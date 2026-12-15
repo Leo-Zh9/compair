@@ -7,6 +7,10 @@
    "from": "frame",
    "target": "inst:f.m5_3",
    "to": "leg"
+  },
+  {
+   "category": "quantity_changed",
+   "target": "def:m5"
   }
  ],
  "head_export": {},

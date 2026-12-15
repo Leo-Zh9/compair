@@ -1,0 +1,110 @@
+// Package report renders a revision comparison for people (Markdown) and tools (CSV).
+package report
+
+import (
+	"encoding/csv"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"github.com/Leo-Zh9/datum/services/api/internal/diff"
+)
+
+var order = []string{diff.Added, diff.Removed, diff.GeometryModified, diff.GeometryUnknown, diff.PositionModified,
+	diff.QuantityChanged, diff.HierarchyChanged, diff.MetadataChanged, diff.UnresolvedIdentity}
+
+func Markdown(w io.Writer, title string, r *diff.Report) {
+	fmt.Fprintf(w, "## %s\n\n", title)
+	if len(r.Changes) == 0 {
+		fmt.Fprintln(w, "No changes found.")
+		return
+	}
+	var parts []string
+	for _, c := range order {
+		if n := r.Counts[c]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ReplaceAll(c, "_", " ")))
+		}
+	}
+	fmt.Fprintf(w, "%s.\n\n", strings.Join(parts, ", "))
+	fmt.Fprintln(w, "| Change | Component | Detail |")
+	fmt.Fprintln(w, "|---|---|---|")
+	for _, cat := range order {
+		for _, c := range r.Changes {
+			if c.Category != cat || c.Category == diff.QuantityChanged {
+				continue
+			}
+			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), esc(c.Name), esc(detail(c)))
+		}
+	}
+	var bom []diff.BOMLine
+	for _, l := range r.BOM {
+		if l.Delta != 0 {
+			bom = append(bom, l)
+		}
+	}
+	if len(bom) > 0 {
+		fmt.Fprint(w, "\n**Bill of materials**\n\n")
+		fmt.Fprintln(w, "| Part | Before | After | Change |")
+		fmt.Fprintln(w, "|---|---:|---:|---:|")
+		for _, l := range bom {
+			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", esc(l.Name), l.BaseQty, l.HeadQty, l.Delta)
+		}
+	}
+	if len(r.Impacted) > 0 {
+		fmt.Fprint(w, "\n**Assemblies containing a change** (structural dependency, not a verdict)\n\n")
+		for _, im := range r.Impacted {
+			fmt.Fprintf(w, "- %s: %s\n", esc(im.Name), esc(strings.Join(im.Because, "; ")))
+		}
+	}
+}
+
+func detail(c diff.Change) string {
+	switch c.Category {
+	case diff.PositionModified:
+		if m, ok := c.Evidence.(map[string]float64); ok {
+			return fmt.Sprintf("moved %.3f mm, turned %.3f°", m["translation_mm"], m["rotation_deg"])
+		}
+	case diff.GeometryModified:
+		b, _ := c.Before.(map[string]any)
+		a, _ := c.After.(map[string]any)
+		if b != nil && a != nil {
+			return fmt.Sprintf("volume %.1f → %.1f mm³, faces %v → %v", b["volume_mm3"], a["volume_mm3"], b["faces"], a["faces"])
+		}
+	case diff.GeometryUnknown:
+		return "geometry differs in the file but the exact check could not decide"
+	case diff.MetadataChanged, diff.HierarchyChanged:
+		return fmt.Sprintf("%s: %v → %v", orDefault(c.Field, "parent"), c.Before, c.After)
+	case diff.UnresolvedIdentity:
+		return "more than one plausible match; needs confirmation"
+	}
+	return ""
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
+}
+
+func esc(s string) string { return strings.ReplaceAll(s, "|", "\\|") }
+
+func CSV(w io.Writer, r *diff.Report) error {
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"category", "level", "component", "field", "before", "after"})
+	cs := append([]diff.Change(nil), r.Changes...)
+	sort.SliceStable(cs, func(i, j int) bool { return cs[i].Category < cs[j].Category })
+	for _, c := range cs {
+		cw.Write([]string{c.Category, c.Level, c.Name, c.Field, fmtAny(c.Before), fmtAny(c.After)})
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+func fmtAny(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}

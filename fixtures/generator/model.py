@@ -255,3 +255,17 @@ def finalize(spec: dict) -> dict:
 
     walk(spec["root"])
     return {"definitions": defs, "instances": insts}
+
+
+def quantities(spec: dict) -> dict:
+    """Occurrences of each definition under the root, counted by walking the spec."""
+    out: dict[str, int] = {}
+
+    def walk(aid, mult):
+        for c in spec["assemblies"][aid]["children"]:
+            out[c["ref"]] = out.get(c["ref"], 0) + mult
+            if c["ref"] in spec["assemblies"]:
+                walk(c["ref"], mult)
+
+    walk(spec["root"], 1)
+    return out

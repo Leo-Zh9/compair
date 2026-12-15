@@ -6,6 +6,7 @@
 import copy
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +75,18 @@ def pairs():
         "names anonymised, one bearing removed and its twin moved into its place", anon_remove_move, {}, True
 
 
+STAMP = re.compile(r"(FILE_NAME\('[^']*',')\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(')")
+
+
+def pin_timestamp(path):
+    """FreeCAD writes the export time into the header. Pinning it makes the
+    fixtures byte-reproducible, so file hashes in results stay comparable."""
+    with open(path) as f:
+        text = f.read()
+    with open(path, "w") as f:
+        f.write(STAMP.sub(r"\g<1>2000-01-01T00:00:00\g<2>", text, count=1))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     index = []
@@ -83,10 +96,18 @@ def main():
         base = M.gantry()
         head = copy.deepcopy(base)
         expected = mutate(head)
+        qb, qh = M.quantities(base), M.quantities(head)
+        qty = {f"def:{k}" for k in set(qb) | set(qh) if qb.get(k, 0) != qh.get(k, 0)}
+        declared = {e["target"] for e in expected if e["category"] == "quantity_changed"}
+        assert declared <= qty, (name, declared - qty)
+        expected = [e for e in expected if e["category"] != "quantity_changed"] + [
+            {"category": "quantity_changed", "target": t} for t in sorted(qty)]
         base_ids = M.finalize(base)
         head_ids = M.finalize(head)
         export(base, os.path.join(d, "base.step"))
         export(head, os.path.join(d, "head.step"), **head_opts)
+        pin_timestamp(os.path.join(d, "base.step"))
+        pin_timestamp(os.path.join(d, "head.step"))
         truth = {
             "pair": name,
             "description": desc,

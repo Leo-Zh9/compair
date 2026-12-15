@@ -15,10 +15,6 @@
    "target": "inst:f.leg_3"
   },
   {
-   "category": "quantity_changed",
-   "target": "def:leg"
-  },
-  {
    "category": "added",
    "target": "def:chain"
   },
@@ -29,6 +25,18 @@
   {
    "category": "quantity_changed",
    "target": "def:chain"
+  },
+  {
+   "category": "quantity_changed",
+   "target": "def:foot"
+  },
+  {
+   "category": "quantity_changed",
+   "target": "def:leg"
+  },
+  {
+   "category": "quantity_changed",
+   "target": "def:leg_tube"
   }
  ],
  "head_export": {},

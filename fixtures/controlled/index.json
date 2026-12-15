@@ -1,114 +1,110 @@
-{
- "generator": "fixtures/generator/run.py",
- "freecad": "26.3.0 (20261203)",
- "pairs": [
-  {
-   "pair": "c01_reexport_same",
-   "description": "same model exported twice",
-   "difficult": false,
-   "expected": 0
-  },
-  {
-   "pair": "c02_reexport_ap242",
-   "description": "same model, AP242 instead of AP214",
-   "difficult": false,
-   "expected": 0
-  },
-  {
-   "pair": "c03_reexport_nurbs",
-   "description": "same model, every surface converted to B-splines",
-   "difficult": false,
-   "expected": 0
-  },
-  {
-   "pair": "c04_resize_rail",
-   "description": "linear rail 360 -> 380 mm long",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c05_add_hole",
-   "description": "extra hole in the carriage plate",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c06_remove_bearing",
-   "description": "one carriage bearing removed",
-   "difficult": false,
-   "expected": 2
-  },
-  {
-   "pair": "c07_add_screw",
-   "description": "fifth frame screw added",
-   "difficult": false,
-   "expected": 2
-  },
-  {
-   "pair": "c08_move_carriage",
-   "description": "second carriage moved 40 mm along x",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c09_rotate_motor",
-   "description": "motor unit turned 90 degrees",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c10_rename_part",
-   "description": "m5 screw definition renamed",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c11_reparent",
-   "description": "frame screw moved into the leg assembly",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c12_anonymized_resize",
-   "description": "every name replaced by a generic one, foot pad radius 18 -> 20",
-   "difficult": false,
-   "expected": 15
-  },
-  {
-   "pair": "c13_combined",
-   "description": "motor taller, rail moved, a leg removed, cable chain added",
-   "difficult": false,
-   "expected": 7
-  },
-  {
-   "pair": "c14_interference",
-   "description": "rail pushed 5 mm down into the base plate",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c15_mirror_bracket",
-   "description": "motor mount replaced by its mirror image",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "c16_hole_shift",
-   "description": "one carriage plate hole moved 2 mm",
-   "difficult": false,
-   "expected": 1
-  },
-  {
-   "pair": "d01_anonymized_swap",
-   "description": "names anonymised and two identical bearings swap places",
-   "difficult": true,
-   "expected": 16
-  },
-  {
-   "pair": "d02_anonymized_remove_move",
-   "description": "names anonymised, one bearing removed and its twin moved into its place",
-   "difficult": true,
-   "expected": 17
-  }
- ]
-}
+[
+ {
+  "pair": "c01_reexport_same",
+  "description": "same model exported twice",
+  "difficult": false,
+  "expected": 0
+ },
+ {
+  "pair": "c02_reexport_ap242",
+  "description": "same model, AP242 instead of AP214",
+  "difficult": false,
+  "expected": 0
+ },
+ {
+  "pair": "c03_reexport_nurbs",
+  "description": "same model, every surface converted to B-splines",
+  "difficult": false,
+  "expected": 0
+ },
+ {
+  "pair": "c04_resize_rail",
+  "description": "linear rail 360 -> 380 mm long",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "c05_add_hole",
+  "description": "extra hole in the carriage plate",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "c06_remove_bearing",
+  "description": "one carriage bearing removed",
+  "difficult": false,
+  "expected": 2
+ },
+ {
+  "pair": "c07_add_screw",
+  "description": "fifth frame screw added",
+  "difficult": false,
+  "expected": 2
+ },
+ {
+  "pair": "c08_move_carriage",
+  "description": "second carriage moved 40 mm along x",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "c09_rotate_motor",
+  "description": "motor unit turned 90 degrees",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "c10_rename_part",
+  "description": "m5 screw definition renamed",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "c11_reparent",
+  "description": "frame screw moved into the leg assembly",
+  "difficult": false,
+  "expected": 2
+ },
+ {
+  "pair": "c12_anonymized_resize",
+  "description": "every name replaced by a generic one, foot pad radius 18 -> 20",
+  "difficult": false,
+  "expected": 15
+ },
+ {
+  "pair": "c13_combined",
+  "description": "motor taller, rail moved, a leg removed, cable chain added",
+  "difficult": false,
+  "expected": 9
+ },
+ {
+  "pair": "c14_interference",
+  "description": "rail pushed 5 mm down into the base plate",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "c15_mirror_bracket",
+  "description": "motor mount replaced by its mirror image",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "c16_hole_shift",
+  "description": "one carriage plate hole moved 2 mm",
+  "difficult": false,
+  "expected": 1
+ },
+ {
+  "pair": "d01_anonymized_swap",
+  "description": "names anonymised and two identical bearings swap places",
+  "difficult": true,
+  "expected": 16
+ },
+ {
+  "pair": "d02_anonymized_remove_move",
+  "description": "names anonymised, one bearing removed and its twin moved into its place",
+  "difficult": true,
+  "expected": 17
+ }
+]

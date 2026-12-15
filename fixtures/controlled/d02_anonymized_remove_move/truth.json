@@ -77,12 +77,12 @@
    "target": "inst:car.bearing_2"
   },
   {
-   "category": "quantity_changed",
-   "target": "def:bearing"
-  },
-  {
    "category": "position_modified",
    "target": "inst:car.bearing_3"
+  },
+  {
+   "category": "quantity_changed",
+   "target": "def:bearing"
   }
  ],
  "head_export": {},
