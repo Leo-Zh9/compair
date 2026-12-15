@@ -1,0 +1,2109 @@
+{
+ "environment": {
+  "cpus": 10,
+  "go": "go1.27.5",
+  "goarch": "arm64",
+  "goos": "darwin",
+  "timestamp": "20261215T214401Z"
+ },
+ "results": [
+  {
+   "pair": "c01_reexport_same",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.039
+  },
+  {
+   "pair": "c01_reexport_same",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.063
+  },
+  {
+   "pair": "c01_reexport_same",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.118
+  },
+  {
+   "pair": "c01_reexport_same",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.138
+  },
+  {
+   "pair": "c02_reexport_ap242",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.045
+  },
+  {
+   "pair": "c02_reexport_ap242",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.08
+  },
+  {
+   "pair": "c02_reexport_ap242",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.11
+  },
+  {
+   "pair": "c02_reexport_ap242",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.124
+  },
+  {
+   "pair": "c03_reexport_nurbs",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.052
+  },
+  {
+   "pair": "c03_reexport_nurbs",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.076
+  },
+  {
+   "pair": "c03_reexport_nurbs",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.115
+  },
+  {
+   "pair": "c03_reexport_nurbs",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.171
+  },
+  {
+   "pair": "c04_resize_rail",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.044
+  },
+  {
+   "pair": "c04_resize_rail",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.072
+  },
+  {
+   "pair": "c04_resize_rail",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.108
+  },
+  {
+   "pair": "c04_resize_rail",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.137
+  },
+  {
+   "pair": "c05_add_hole",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.04
+  },
+  {
+   "pair": "c05_add_hole",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.073
+  },
+  {
+   "pair": "c05_add_hole",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.115
+  },
+  {
+   "pair": "c05_add_hole",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.116
+  },
+  {
+   "pair": "c06_remove_bearing",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.051
+  },
+  {
+   "pair": "c06_remove_bearing",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.093
+  },
+  {
+   "pair": "c06_remove_bearing",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.127
+  },
+  {
+   "pair": "c06_remove_bearing",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.108
+  },
+  {
+   "pair": "c07_add_screw",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.046
+  },
+  {
+   "pair": "c07_add_screw",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.081
+  },
+  {
+   "pair": "c07_add_screw",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.122
+  },
+  {
+   "pair": "c07_add_screw",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.11
+  },
+  {
+   "pair": "c08_move_carriage",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.05
+  },
+  {
+   "pair": "c08_move_carriage",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.082
+  },
+  {
+   "pair": "c08_move_carriage",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.103
+  },
+  {
+   "pair": "c08_move_carriage",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.11
+  },
+  {
+   "pair": "c09_rotate_motor",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.053
+  },
+  {
+   "pair": "c09_rotate_motor",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.08
+  },
+  {
+   "pair": "c09_rotate_motor",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.113
+  },
+  {
+   "pair": "c09_rotate_motor",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.121
+  },
+  {
+   "pair": "c10_rename_part",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 13,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 23,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 19,
+    "FN": 1,
+    "FPs": [
+     "added def:m5",
+     "added inst:car.m5_0",
+     "added inst:car.m5_1",
+     "added inst:car.m5_2",
+     "added inst:car.m5_3",
+     "added inst:f.m5_0",
+     "added inst:f.m5_1",
+     "added inst:f.m5_2",
+     "added inst:f.m5_3",
+     "quantity_changed def:m5",
+     "removed def:m5",
+     "removed inst:car.m5_0",
+     "removed inst:car.m5_1",
+     "removed inst:car.m5_2",
+     "removed inst:car.m5_3",
+     "removed inst:f.m5_0",
+     "removed inst:f.m5_1",
+     "removed inst:f.m5_2",
+     "removed inst:f.m5_3"
+    ],
+    "FNs": [
+     "metadata_changed def:m5"
+    ]
+   },
+   "match_ms_p50": 0.039
+  },
+  {
+   "pair": "c10_rename_part",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.078
+  },
+  {
+   "pair": "c10_rename_part",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.115
+  },
+  {
+   "pair": "c10_rename_part",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.116
+  },
+  {
+   "pair": "c11_reparent",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.047
+  },
+  {
+   "pair": "c11_reparent",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.077
+  },
+  {
+   "pair": "c11_reparent",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.115
+  },
+  {
+   "pair": "c11_reparent",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.11
+  },
+  {
+   "pair": "c12_anonymized_resize",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 0,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 0,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 103,
+    "FN": 15,
+    "FPs": [
+     "added def:base",
+     "added def:bearing",
+     "added def:carriage",
+     "added def:carriage_plate",
+     "added def:foot",
+     "added def:frame",
+     "added def:leg",
+     "added def:leg_tube",
+     "added def:m3",
+     "added def:m5",
+     "added def:motor",
+     "added def:motor_unit",
+     "added def:mount",
+     "added def:rail",
+     "added inst:car.bearing_0",
+     "added inst:car.bearing_1",
+     "added inst:car.bearing_2",
+     "added inst:car.bearing_3",
+     "added inst:car.m5_0",
+     "added inst:car.m5_1",
+     "added inst:car.m5_2",
+     "added inst:car.m5_3",
+     "added inst:car.motor",
+     "added inst:car.plate",
+     "added inst:f.base",
+     "added inst:f.car_0",
+     "added inst:f.car_1",
+     "added inst:f.leg_0",
+     "added inst:f.leg_1",
+     "added inst:f.leg_2",
+     "added inst:f.leg_3",
+     "added inst:f.m5_0",
+     "added inst:f.m5_1",
+     "added inst:f.m5_2",
+     "added inst:f.m5_3",
+     "added inst:f.rail_0",
+     "added inst:f.rail_1",
+     "added inst:leg.foot",
+     "added inst:leg.tube",
+     "added inst:mu.m3_0",
+     "added inst:mu.m3_1",
+     "added inst:mu.m3_2",
+     "added inst:mu.m3_3",
+     "added inst:mu.motor",
+     "added inst:mu.mount",
+     "quantity_changed def:base",
+     "quantity_changed def:bearing",
+     "quantity_changed def:carriage",
+     "quantity_changed def:carriage_plate",
+     "quantity_changed def:foot",
+     "quantity_changed def:leg",
+     "quantity_changed def:leg_tube",
+     "quantity_changed def:m3",
+     "quantity_changed def:m5",
+     "quantity_changed def:motor",
+     "quantity_changed def:motor_unit",
+     "quantity_changed def:mount",
+     "quantity_changed def:rail",
+     "removed def:base",
+     "removed def:bearing",
+     "removed def:carriage",
+     "removed def:carriage_plate",
+     "removed def:foot",
+     "removed def:frame",
+     "removed def:leg",
+     "removed def:leg_tube",
+     "removed def:m3",
+     "removed def:m5",
+     "removed def:motor",
+     "removed def:motor_unit",
+     "removed def:mount",
+     "removed def:rail",
+     "removed inst:car.bearing_0",
+     "removed inst:car.bearing_1",
+     "removed inst:car.bearing_2",
+     "removed inst:car.bearing_3",
+     "removed inst:car.m5_0",
+     "removed inst:car.m5_1",
+     "removed inst:car.m5_2",
+     "removed inst:car.m5_3",
+     "removed inst:car.motor",
+     "removed inst:car.plate",
+     "removed inst:f.base",
+     "removed inst:f.car_0",
+     "removed inst:f.car_1",
+     "removed inst:f.leg_0",
+     "removed inst:f.leg_1",
+     "removed inst:f.leg_2",
+     "removed inst:f.leg_3",
+     "removed inst:f.m5_0",
+     "removed inst:f.m5_1",
+     "removed inst:f.m5_2",
+     "removed inst:f.m5_3",
+     "removed inst:f.rail_0",
+     "removed inst:f.rail_1",
+     "removed inst:leg.foot",
+     "removed inst:leg.tube",
+     "removed inst:mu.m3_0",
+     "removed inst:mu.m3_1",
+     "removed inst:mu.m3_2",
+     "removed inst:mu.m3_3",
+     "removed inst:mu.motor",
+     "removed inst:mu.mount"
+    ],
+    "FNs": [
+     "geometry_modified def:foot",
+     "metadata_changed def:base",
+     "metadata_changed def:bearing",
+     "metadata_changed def:carriage",
+     "metadata_changed def:carriage_plate",
+     "metadata_changed def:foot",
+     "metadata_changed def:frame",
+     "metadata_changed def:leg",
+     "metadata_changed def:leg_tube",
+     "metadata_changed def:m3",
+     "metadata_changed def:m5",
+     "metadata_changed def:motor",
+     "metadata_changed def:motor_unit",
+     "metadata_changed def:mount",
+     "metadata_changed def:rail"
+    ]
+   },
+   "match_ms_p50": 0.077
+  },
+  {
+   "pair": "c12_anonymized_resize",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 15,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.147
+  },
+  {
+   "pair": "c12_anonymized_resize",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 15,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.116
+  },
+  {
+   "pair": "c12_anonymized_resize",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 15,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.163
+  },
+  {
+   "pair": "c13_combined",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 9,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.052
+  },
+  {
+   "pair": "c13_combined",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 9,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.081
+  },
+  {
+   "pair": "c13_combined",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 9,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.117
+  },
+  {
+   "pair": "c13_combined",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 30,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 9,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.133
+  },
+  {
+   "pair": "c14_interference",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.045
+  },
+  {
+   "pair": "c14_interference",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.072
+  },
+  {
+   "pair": "c14_interference",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.106
+  },
+  {
+   "pair": "c14_interference",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.135
+  },
+  {
+   "pair": "c15_mirror_bracket",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.049
+  },
+  {
+   "pair": "c15_mirror_bracket",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.089
+  },
+  {
+   "pair": "c15_mirror_bracket",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.11
+  },
+  {
+   "pair": "c15_mirror_bracket",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.145
+  },
+  {
+   "pair": "c16_hole_shift",
+   "difficult": false,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.043
+  },
+  {
+   "pair": "c16_hole_shift",
+   "difficult": false,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.089
+  },
+  {
+   "pair": "c16_hole_shift",
+   "difficult": false,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.162
+  },
+  {
+   "pair": "c16_hole_shift",
+   "difficult": false,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 31,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 1,
+    "FP": 0,
+    "FN": 0
+   },
+   "match_ms_p50": 0.148
+  },
+  {
+   "pair": "d01_anonymized_swap",
+   "difficult": true,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 0,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 0,
+    "Incorrect": 0,
+    "Truth": 31,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 0,
+    "FP": 103,
+    "FN": 16,
+    "FPs": [
+     "added def:base",
+     "added def:bearing",
+     "added def:carriage",
+     "added def:carriage_plate",
+     "added def:foot",
+     "added def:frame",
+     "added def:leg",
+     "added def:leg_tube",
+     "added def:m3",
+     "added def:m5",
+     "added def:motor",
+     "added def:motor_unit",
+     "added def:mount",
+     "added def:rail",
+     "added inst:car.bearing_0",
+     "added inst:car.bearing_1",
+     "added inst:car.bearing_2",
+     "added inst:car.bearing_3",
+     "added inst:car.m5_0",
+     "added inst:car.m5_1",
+     "added inst:car.m5_2",
+     "added inst:car.m5_3",
+     "added inst:car.motor",
+     "added inst:car.plate",
+     "added inst:f.base",
+     "added inst:f.car_0",
+     "added inst:f.car_1",
+     "added inst:f.leg_0",
+     "added inst:f.leg_1",
+     "added inst:f.leg_2",
+     "added inst:f.leg_3",
+     "added inst:f.m5_0",
+     "added inst:f.m5_1",
+     "added inst:f.m5_2",
+     "added inst:f.m5_3",
+     "added inst:f.rail_0",
+     "added inst:f.rail_1",
+     "added inst:leg.foot",
+     "added inst:leg.tube",
+     "added inst:mu.m3_0",
+     "added inst:mu.m3_1",
+     "added inst:mu.m3_2",
+     "added inst:mu.m3_3",
+     "added inst:mu.motor",
+     "added inst:mu.mount",
+     "quantity_changed def:base",
+     "quantity_changed def:bearing",
+     "quantity_changed def:carriage",
+     "quantity_changed def:carriage_plate",
+     "quantity_changed def:foot",
+     "quantity_changed def:leg",
+     "quantity_changed def:leg_tube",
+     "quantity_changed def:m3",
+     "quantity_changed def:m5",
+     "quantity_changed def:motor",
+     "quantity_changed def:motor_unit",
+     "quantity_changed def:mount",
+     "quantity_changed def:rail",
+     "removed def:base",
+     "removed def:bearing",
+     "removed def:carriage",
+     "removed def:carriage_plate",
+     "removed def:foot",
+     "removed def:frame",
+     "removed def:leg",
+     "removed def:leg_tube",
+     "removed def:m3",
+     "removed def:m5",
+     "removed def:motor",
+     "removed def:motor_unit",
+     "removed def:mount",
+     "removed def:rail",
+     "removed inst:car.bearing_0",
+     "removed inst:car.bearing_1",
+     "removed inst:car.bearing_2",
+     "removed inst:car.bearing_3",
+     "removed inst:car.m5_0",
+     "removed inst:car.m5_1",
+     "removed inst:car.m5_2",
+     "removed inst:car.m5_3",
+     "removed inst:car.motor",
+     "removed inst:car.plate",
+     "removed inst:f.base",
+     "removed inst:f.car_0",
+     "removed inst:f.car_1",
+     "removed inst:f.leg_0",
+     "removed inst:f.leg_1",
+     "removed inst:f.leg_2",
+     "removed inst:f.leg_3",
+     "removed inst:f.m5_0",
+     "removed inst:f.m5_1",
+     "removed inst:f.m5_2",
+     "removed inst:f.m5_3",
+     "removed inst:f.rail_0",
+     "removed inst:f.rail_1",
+     "removed inst:leg.foot",
+     "removed inst:leg.tube",
+     "removed inst:mu.m3_0",
+     "removed inst:mu.m3_1",
+     "removed inst:mu.m3_2",
+     "removed inst:mu.m3_3",
+     "removed inst:mu.motor",
+     "removed inst:mu.mount"
+    ],
+    "FNs": [
+     "metadata_changed def:base",
+     "metadata_changed def:bearing",
+     "metadata_changed def:carriage",
+     "metadata_changed def:carriage_plate",
+     "metadata_changed def:foot",
+     "metadata_changed def:frame",
+     "metadata_changed def:leg",
+     "metadata_changed def:leg_tube",
+     "metadata_changed def:m3",
+     "metadata_changed def:m5",
+     "metadata_changed def:motor",
+     "metadata_changed def:motor_unit",
+     "metadata_changed def:mount",
+     "metadata_changed def:rail",
+     "position_modified inst:car.bearing_0",
+     "position_modified inst:car.bearing_1"
+    ]
+   },
+   "match_ms_p50": 0.073
+  },
+  {
+   "pair": "d01_anonymized_swap",
+   "difficult": true,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 29,
+    "Incorrect": 2,
+    "Truth": 31,
+    "Unresolved": 0,
+    "Wrong": [
+     "car.bearing_0 -\u003e car.bearing_1",
+     "car.bearing_1 -\u003e car.bearing_0"
+    ]
+   },
+   "changes": {
+    "TP": 14,
+    "FP": 0,
+    "FN": 2,
+    "FNs": [
+     "position_modified inst:car.bearing_0",
+     "position_modified inst:car.bearing_1"
+    ]
+   },
+   "match_ms_p50": 0.14
+  },
+  {
+   "pair": "d01_anonymized_swap",
+   "difficult": true,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 29,
+    "Incorrect": 2,
+    "Truth": 31,
+    "Unresolved": 0,
+    "Wrong": [
+     "car.bearing_0 -\u003e car.bearing_1",
+     "car.bearing_1 -\u003e car.bearing_0"
+    ]
+   },
+   "changes": {
+    "TP": 14,
+    "FP": 0,
+    "FN": 2,
+    "FNs": [
+     "position_modified inst:car.bearing_0",
+     "position_modified inst:car.bearing_1"
+    ]
+   },
+   "match_ms_p50": 0.1
+  },
+  {
+   "pair": "d01_anonymized_swap",
+   "difficult": true,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 29,
+    "Incorrect": 2,
+    "Truth": 31,
+    "Unresolved": 0,
+    "Wrong": [
+     "car.bearing_0 -\u003e car.bearing_1",
+     "car.bearing_1 -\u003e car.bearing_0"
+    ]
+   },
+   "changes": {
+    "TP": 14,
+    "FP": 0,
+    "FN": 2,
+    "FNs": [
+     "position_modified inst:car.bearing_0",
+     "position_modified inst:car.bearing_1"
+    ]
+   },
+   "match_ms_p50": 0.127
+  },
+  {
+   "pair": "d02_anonymized_remove_move",
+   "difficult": true,
+   "matcher": "exact_id",
+   "definitions": {
+    "Correct": 0,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 0,
+    "Incorrect": 0,
+    "Truth": 30,
+    "Unresolved": 0
+   },
+   "changes": {
+    "TP": 2,
+    "FP": 100,
+    "FN": 15,
+    "FPs": [
+     "added def:base",
+     "added def:bearing",
+     "added def:carriage",
+     "added def:carriage_plate",
+     "added def:foot",
+     "added def:frame",
+     "added def:leg",
+     "added def:leg_tube",
+     "added def:m3",
+     "added def:m5",
+     "added def:motor",
+     "added def:motor_unit",
+     "added def:mount",
+     "added def:rail",
+     "added inst:car.bearing_0",
+     "added inst:car.bearing_1",
+     "added inst:car.bearing_3",
+     "added inst:car.m5_0",
+     "added inst:car.m5_1",
+     "added inst:car.m5_2",
+     "added inst:car.m5_3",
+     "added inst:car.motor",
+     "added inst:car.plate",
+     "added inst:f.base",
+     "added inst:f.car_0",
+     "added inst:f.car_1",
+     "added inst:f.leg_0",
+     "added inst:f.leg_1",
+     "added inst:f.leg_2",
+     "added inst:f.leg_3",
+     "added inst:f.m5_0",
+     "added inst:f.m5_1",
+     "added inst:f.m5_2",
+     "added inst:f.m5_3",
+     "added inst:f.rail_0",
+     "added inst:f.rail_1",
+     "added inst:leg.foot",
+     "added inst:leg.tube",
+     "added inst:mu.m3_0",
+     "added inst:mu.m3_1",
+     "added inst:mu.m3_2",
+     "added inst:mu.m3_3",
+     "added inst:mu.motor",
+     "added inst:mu.mount",
+     "quantity_changed def:base",
+     "quantity_changed def:carriage",
+     "quantity_changed def:carriage_plate",
+     "quantity_changed def:foot",
+     "quantity_changed def:leg",
+     "quantity_changed def:leg_tube",
+     "quantity_changed def:m3",
+     "quantity_changed def:m5",
+     "quantity_changed def:motor",
+     "quantity_changed def:motor_unit",
+     "quantity_changed def:mount",
+     "quantity_changed def:rail",
+     "removed def:base",
+     "removed def:bearing",
+     "removed def:carriage",
+     "removed def:carriage_plate",
+     "removed def:foot",
+     "removed def:frame",
+     "removed def:leg",
+     "removed def:leg_tube",
+     "removed def:m3",
+     "removed def:m5",
+     "removed def:motor",
+     "removed def:motor_unit",
+     "removed def:mount",
+     "removed def:rail",
+     "removed inst:car.bearing_0",
+     "removed inst:car.bearing_1",
+     "removed inst:car.bearing_3",
+     "removed inst:car.m5_0",
+     "removed inst:car.m5_1",
+     "removed inst:car.m5_2",
+     "removed inst:car.m5_3",
+     "removed inst:car.motor",
+     "removed inst:car.plate",
+     "removed inst:f.base",
+     "removed inst:f.car_0",
+     "removed inst:f.car_1",
+     "removed inst:f.leg_0",
+     "removed inst:f.leg_1",
+     "removed inst:f.leg_2",
+     "removed inst:f.leg_3",
+     "removed inst:f.m5_0",
+     "removed inst:f.m5_1",
+     "removed inst:f.m5_2",
+     "removed inst:f.m5_3",
+     "removed inst:f.rail_0",
+     "removed inst:f.rail_1",
+     "removed inst:leg.foot",
+     "removed inst:leg.tube",
+     "removed inst:mu.m3_0",
+     "removed inst:mu.m3_1",
+     "removed inst:mu.m3_2",
+     "removed inst:mu.m3_3",
+     "removed inst:mu.motor",
+     "removed inst:mu.mount"
+    ],
+    "FNs": [
+     "metadata_changed def:base",
+     "metadata_changed def:bearing",
+     "metadata_changed def:carriage",
+     "metadata_changed def:carriage_plate",
+     "metadata_changed def:foot",
+     "metadata_changed def:frame",
+     "metadata_changed def:leg",
+     "metadata_changed def:leg_tube",
+     "metadata_changed def:m3",
+     "metadata_changed def:m5",
+     "metadata_changed def:motor",
+     "metadata_changed def:motor_unit",
+     "metadata_changed def:mount",
+     "metadata_changed def:rail",
+     "position_modified inst:car.bearing_3"
+    ]
+   },
+   "match_ms_p50": 0.072
+  },
+  {
+   "pair": "d02_anonymized_remove_move",
+   "difficult": true,
+   "matcher": "name_path",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 29,
+    "Incorrect": 1,
+    "Truth": 30,
+    "Unresolved": 0,
+    "Wrong": [
+     "car.bearing_2 -\u003e car.bearing_3"
+    ]
+   },
+   "changes": {
+    "TP": 15,
+    "FP": 1,
+    "FN": 2,
+    "FPs": [
+     "removed inst:car.bearing_3"
+    ],
+    "FNs": [
+     "position_modified inst:car.bearing_3",
+     "removed inst:car.bearing_2"
+    ]
+   },
+   "match_ms_p50": 0.132
+  },
+  {
+   "pair": "d02_anonymized_remove_move",
+   "difficult": true,
+   "matcher": "geometry",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 29,
+    "Incorrect": 1,
+    "Truth": 30,
+    "Unresolved": 0,
+    "Wrong": [
+     "car.bearing_2 -\u003e car.bearing_3"
+    ]
+   },
+   "changes": {
+    "TP": 15,
+    "FP": 1,
+    "FN": 2,
+    "FPs": [
+     "removed inst:car.bearing_3"
+    ],
+    "FNs": [
+     "position_modified inst:car.bearing_3",
+     "removed inst:car.bearing_2"
+    ]
+   },
+   "match_ms_p50": 0.101
+  },
+  {
+   "pair": "d02_anonymized_remove_move",
+   "difficult": true,
+   "matcher": "combined",
+   "definitions": {
+    "Correct": 14,
+    "Incorrect": 0,
+    "Truth": 14,
+    "Unresolved": 0
+   },
+   "instances": {
+    "Correct": 29,
+    "Incorrect": 1,
+    "Truth": 30,
+    "Unresolved": 0,
+    "Wrong": [
+     "car.bearing_2 -\u003e car.bearing_3"
+    ]
+   },
+   "changes": {
+    "TP": 15,
+    "FP": 1,
+    "FN": 2,
+    "FPs": [
+     "removed inst:car.bearing_3"
+    ],
+    "FNs": [
+     "position_modified inst:car.bearing_3",
+     "removed inst:car.bearing_2"
+    ]
+   },
+   "match_ms_p50": 0.135
+  }
+ ]
+}

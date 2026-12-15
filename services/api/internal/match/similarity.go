@@ -126,7 +126,7 @@ func GeometrySimilarity(a, b *extraction.Definition) float64 {
 		s += t.d * t.w
 		w += t.w
 	}
-	return math.Exp(-(s / w) / 0.1)
+	return math.Exp(-(s / w) / 0.25)
 }
 
 func d2Distance(a, b []float64) float64 {

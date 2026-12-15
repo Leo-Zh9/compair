@@ -1,0 +1,138 @@
+"""Command line entry points.
+
+datum-geom extract FILE.step OUT_DIR       extraction.json + geom/*.brep + mesh/*.glb
+datum-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
+datum-geom interfere REQUEST.json          narrow-phase checks for placed pairs
+datum-geom worker                          claim jobs from PostgreSQL
+
+Batch commands read a JSON request and print a JSON response on stdout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+
+import numpy as np
+
+
+def _quiet_occt():
+    from OCP.Message import Message, Message_Gravity
+
+    try:
+        for p in Message.DefaultMessenger_s().Printers():
+            p.SetTraceLevel(Message_Gravity.Message_Fail)
+    except Exception:
+        pass
+
+
+class ShapeCache:
+    def __init__(self, dirs: list[str]):
+        self.dirs = dirs
+        self.shapes = {}
+        self.props = {}
+
+    def shape(self, h: str):
+        if h not in self.shapes:
+            from .extract import load_brep
+
+            for d in self.dirs:
+                p = os.path.join(d, f"{h}.brep")
+                if os.path.exists(p):
+                    self.shapes[h] = load_brep(p)
+                    break
+            else:
+                raise FileNotFoundError(f"no B-rep for {h}")
+        return self.shapes[h]
+
+    def prop(self, h: str):
+        if h not in self.props:
+            from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID
+
+            from .props import count, mass_props
+
+            s = self.shape(h)
+            self.props[h] = {**mass_props(s), "faces": count(s, TopAbs_FACE), "edges": count(s, TopAbs_EDGE),
+                             "solids": count(s, TopAbs_SOLID)}
+        return self.props[h]
+
+
+def cmd_equivalence(req: dict) -> dict:
+    from .equivalence import compare
+
+    cache = ShapeCache(req["geom_dirs"])
+    out = []
+    for p in req["pairs"]:
+        a, b = p["base"], p["head"]
+        t0 = time.perf_counter()
+        try:
+            r = compare(cache.shape(a), cache.prop(a), a, cache.shape(b), cache.prop(b), b)
+        except FileNotFoundError as e:
+            r = {"state": "inconclusive", "evidence": {"reason": str(e)}}
+        r["ms"] = round((time.perf_counter() - t0) * 1000, 3)
+        out.append({"base": a, "head": b, **r})
+    return {"results": out}
+
+
+def cmd_interfere(req: dict) -> dict:
+    from .interference import check
+
+    cache = ShapeCache(req["geom_dirs"])
+    out = []
+    for t in req["tasks"]:
+        t0 = time.perf_counter()
+        rel = np.array(t["relative"], dtype=float).reshape(4, 4)
+        r = check(cache.shape(t["a"]), cache.shape(t["b"]), rel)
+        r["ms"] = round((time.perf_counter() - t0) * 1000, 3)
+        out.append({"key": t["key"], **r})
+    return {"results": out}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="datum-geom")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("extract")
+    e.add_argument("step")
+    e.add_argument("out")
+    e.add_argument("--no-meshes", action="store_true")
+    for name in ("equivalence", "interfere"):
+        p = sub.add_parser(name)
+        p.add_argument("request", help="JSON request file, or - for stdin")
+    sub.add_parser("worker")
+    sub.add_parser("version")
+    args = ap.parse_args(argv)
+    if args.cmd == "version":
+        from . import limits
+
+        json.dump({"algo": limits.ALGO_VERSIONS, "lin_tol": limits.LIN_TOL, "prop_rel_tol": limits.PROP_REL_TOL,
+                   "vol_abs_tol": limits.VOL_ABS_TOL}, sys.stdout, sort_keys=True)
+        return
+    _quiet_occt()
+
+    if args.cmd == "extract":
+        from .extract import extract
+        from .step_import import ImportError_
+
+        try:
+            doc = extract(args.step, args.out, with_meshes=not args.no_meshes)
+        except ImportError_ as err:
+            json.dump({"error": {"code": err.code, "message": err.message}}, sys.stdout)
+            sys.exit(2)
+        json.dump({"definitions": len(doc["definitions"]), "instances": len(doc["instances"]),
+                   "timing_s": doc["timing_s"]}, sys.stdout)
+        return
+    if args.cmd == "worker":
+        from .worker import run
+
+        run()
+        return
+    req = json.load(sys.stdin if args.request == "-" else open(args.request))
+    res = cmd_equivalence(req) if args.cmd == "equivalence" else cmd_interfere(req)
+    json.dump(res, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

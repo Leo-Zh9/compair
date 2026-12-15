@@ -58,11 +58,21 @@ def bbox(shape: TopoDS_Shape) -> list[float]:
     return [lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()]
 
 
+ANALYTIC = {"plane", "cylinder", "cone", "sphere", "torus"}
+
+
 def mass_props(shape: TopoDS_Shape) -> dict:
+    """Volume and surface integrals. Analytic faces integrate exactly with the default
+    Gauss rule; B-spline and other free-form faces need adaptive integration, which
+    the default skips (0.9% volume error on a B-spline cylinder in testing)."""
     vp = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, vp)
     sp = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(shape, sp)
+    if set(surface_types(shape)) <= ANALYTIC:
+        BRepGProp.VolumeProperties_s(shape, vp)
+        BRepGProp.SurfaceProperties_s(shape, sp)
+    else:
+        BRepGProp.VolumeProperties_s(shape, vp, limits.GPROP_EPS, False)
+        BRepGProp.SurfaceProperties_s(shape, sp, limits.GPROP_EPS, False)
     volume = vp.Mass()
     if abs(volume) > 1e-9:
         c = vp.CentreOfMass()

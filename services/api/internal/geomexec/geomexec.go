@@ -20,8 +20,24 @@ import (
 
 type Runner struct {
 	Bin      string // datum-geom executable
-	CacheDir string // extraction cache, keyed by file sha256
+	CacheDir string // extraction cache, keyed by file sha256 and worker algorithm versions
 	Calls    int    // subprocess launches, for benchmarks
+	version  string
+}
+
+// Version is a short hash of the worker's algorithm versions and tolerances. It is
+// part of every cache key, so a changed algorithm never reuses an old result.
+func (r *Runner) Version() (string, error) {
+	if r.version != "" {
+		return r.version, nil
+	}
+	out, err := r.run(nil, "version")
+	if err != nil {
+		return "", fmt.Errorf("datum-geom version: %w: %s", err, lastLine(out))
+	}
+	sum := sha256.Sum256([]byte(lastLine(out)))
+	r.version = hex.EncodeToString(sum[:])[:12]
+	return r.version, nil
 }
 
 func New() *Runner {
@@ -57,7 +73,11 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	dir := filepath.Join(r.CacheDir, "extract", sum)
+	v, err := r.Version()
+	if err != nil {
+		return nil, "", err
+	}
+	dir := filepath.Join(r.CacheDir, "extract", v, sum)
 	if e, err := extraction.Load(filepath.Join(dir, "extraction.json")); err == nil {
 		return e, dir, nil
 	}

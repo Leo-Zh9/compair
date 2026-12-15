@@ -90,11 +90,56 @@ type matcher struct {
 	ambiguous  map[string]bool   // def keys (either side) in an ambiguous match
 	out        []DefMatch
 	qb, qh     map[string]int
+	pb, ph     map[string]map[[3]int64]int // def -> world positions of its occurrences
+}
+
+const occurrenceLimit = 500000
+
+// positions buckets each definition's occurrence origins on a 0.01 mm grid.
+func positions(a *graph.Assembly) map[string]map[[3]int64]int {
+	out := map[string]map[[3]int64]int{}
+	occ, err := a.Occurrences(occurrenceLimit)
+	if err != nil {
+		return out
+	}
+	for _, o := range occ {
+		t := o.World.Translation()
+		k := [3]int64{int64(math.Round(t[0] * 100)), int64(math.Round(t[1] * 100)), int64(math.Round(t[2] * 100))}
+		if out[o.Def] == nil {
+			out[o.Def] = map[[3]int64]int{}
+		}
+		out[o.Def][k]++
+	}
+	return out
+}
+
+// placementOverlap: share of occurrences that sit at the same world origin.
+func (m *matcher) placementOverlap(bk, hk string) float64 {
+	a, b := m.pb[bk], m.ph[hk]
+	na, nb, same := 0, 0, 0
+	for _, v := range a {
+		na += v
+	}
+	for k, v := range b {
+		nb += v
+		same += min(v, a[k])
+	}
+	if max(na, nb) == 0 {
+		return 0
+	}
+	return float64(same) / float64(max(na, nb))
 }
 
 func Match(b, h *graph.Assembly, o Options) *Result {
 	m := &matcher{o: o, b: b, h: h, bh: map[string]string{}, hb: map[string]string{},
 		ambiguous: map[string]bool{}, qb: b.Quantities(), qh: h.Quantities()}
+	if o.Geometry {
+		m.pb, m.ph = positions(b), positions(h)
+	}
+	// The two roots are the compared product by definition.
+	if b.Defs[b.Root].Kind == h.Defs[h.Root].Kind && (o.Context || o.Geometry) {
+		m.accept(b.Root, h.Root, 1, "root", 1, []Evidence{{Signal: "root", Value: 1}})
+	}
 	m.stage1()
 	for pass := 0; pass < 2; pass++ {
 		m.stage23("part", pass == 1)
@@ -334,6 +379,9 @@ func (m *matcher) score(bk, hk string) (float64, []Evidence) {
 		}
 		qb, qh := m.qb[bk], m.qh[hk]
 		add("quantity", 1-rel(float64(qb), float64(qh)), 0.25)
+		if m.o.Geometry {
+			add("placement", m.placementOverlap(bk, hk), 1.5)
+		}
 	}
 	if w == 0 {
 		return 0, ev

@@ -10,8 +10,11 @@ PARSE_MEMORY_BYTES = int(os.environ.get("DATUM_PARSE_MEMORY_BYTES", 4 * 1024 * 1
 
 # Linear tolerance in mm. Distances at or below it count as touching.
 LIN_TOL = 1e-4
-# Mass-property screen: relative differences above this mean "different".
-PROP_REL_TOL = 1e-4
+# Mass-property screen: relative differences above this mean "different". Below it
+# the boolean check decides. Adaptive integration error is about 1e-5 relative.
+PROP_REL_TOL = 1e-3
+# Relative accuracy for adaptive volume and area integration of free-form faces.
+GPROP_EPS = 1e-6
 # Absolute volume (mm^3) below which a boolean common counts as empty.
 VOL_ABS_TOL = 1e-3
 # Mesh deflection for visualisation and sampled descriptors.
@@ -22,9 +25,9 @@ D2_QUANTILES = 32
 
 # Bumped whenever an algorithm's output can change; part of every cache key.
 ALGO_VERSIONS = {
-    "extract": "1",
-    "part_props": "1",
+    "extract": "2",
+    "part_props": "2",
     "mesh": "1",
-    "equivalence": "1",
+    "equivalence": "2",
     "interference": "1",
 }

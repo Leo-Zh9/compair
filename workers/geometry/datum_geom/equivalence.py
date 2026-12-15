@@ -31,7 +31,7 @@ def _rel(a: float, b: float) -> float:
 
 def _volume(shape: TopoDS_Shape) -> float:
     p = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, p)
+    BRepGProp.VolumeProperties_s(shape, p, limits.GPROP_EPS, False)
     return p.Mass()
 
 

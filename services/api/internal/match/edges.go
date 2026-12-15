@@ -189,6 +189,17 @@ func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]b
 	}
 	got := assign(score, 0)
 	countChanged := len(restB) != len(restH)
+	// Without usable names, identical repeats with a count change cannot say which
+	// one was removed: every pairing in the group is equally consistent.
+	allGeneric := func(es []*graph.Edge) bool {
+		for _, e := range es {
+			if !IsGeneric(e.Name) {
+				return false
+			}
+		}
+		return true
+	}
+	anonymous := allGeneric(restB) || allGeneric(restH)
 	for i, j := range got {
 		if j < 0 {
 			continue
@@ -200,10 +211,10 @@ func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]b
 		ev := []Evidence{{Signal: "placement_cost", Value: math.Round(cost*1e6) / 1e6}}
 		// With anonymous repeats, a count change plus a moved survivor can be read
 		// two ways (this one moved, or a different one was removed). Ask.
-		if countChanged && !samePlacement(e.Transform, x.Transform) {
+		if countChanged && (anonymous || !samePlacement(e.Transform, x.Transform)) {
 			status = "ambiguous"
-			ev = append(ev, Evidence{Signal: "count_changed_with_move", Value: 1,
-				Detail: "identical placements are interchangeable; confirm which instance was removed"})
+			ev = append(ev, Evidence{Signal: "count_changed", Value: 1,
+				Detail: "identical repeats are interchangeable; confirm which instance was removed or added"})
 		}
 		out = append(out, EdgeMatch{Base: e.Key, Head: x.Key, Method: "placement", Status: status, Evidence: ev})
 	}
