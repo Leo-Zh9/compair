@@ -1,0 +1,968 @@
+{
+ "benchmark": "E",
+ "startedAt": "2026-12-15T23:39:18.945Z",
+ "finishedAt": "2026-12-15T23:42:25.882Z",
+ "browser": "Chrome/158.0.8127.108",
+ "chromeArgs": [
+  "--headless=new",
+  "--remote-debugging-port=9334",
+  "--window-size=1600,1000",
+  "--force-device-scale-factor=1",
+  "--enable-precise-memory-info",
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--disable-background-timer-throttling",
+  "--disable-renderer-backgrounding",
+  "--disable-backgrounding-occluded-windows",
+  "about:blank"
+ ],
+ "gpu": {
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+  "idleRafPerSec": 60.388877829610315,
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+ },
+ "viewport": {
+  "width": 1600,
+  "height": 1000,
+  "deviceScaleFactor": 1
+ },
+ "server": "next start (production build), 127.0.0.1:3000",
+ "runs": [
+  {
+   "workload": "L",
+   "variant": "optimised",
+   "run": 0,
+   "warmup": true,
+   "loadMs": 484,
+   "heapAtLoad": 31764437,
+   "heapAfterGc": 15415550,
+   "bytes": {
+    "transfer": 1320159,
+    "encoded": 1285059,
+    "decoded": 6275710,
+    "entries": 117,
+    "meshRequests": 98,
+    "meshTransfer": 782272,
+    "documentTransfer": 89138,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.22823920281622498,
+   "selectionMs": 13,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 6,
+   "digestCount": 1249,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "baseline",
+   "run": 0,
+   "warmup": true,
+   "loadMs": 516.2000000476837,
+   "heapAtLoad": 60418881,
+   "heapAfterGc": 49180269,
+   "bytes": {
+    "transfer": 1333794,
+    "encoded": 1298994,
+    "decoded": 6701173,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782324,
+    "documentTransfer": 103028,
+    "pending": 0
+   },
+   "fps": 60.00318953831434,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.4,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 2.080066434568741,
+   "selectionMs": 16.700000047683716,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 6,
+   "digestCount": 1249,
+   "rows": 1346,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "optimised",
+   "run": 1,
+   "warmup": false,
+   "loadMs": 472.60000014305115,
+   "heapAtLoad": 31641149,
+   "heapAfterGc": 15413666,
+   "bytes": {
+    "transfer": 1319751,
+    "encoded": 1284951,
+    "decoded": 6275701,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782176,
+    "documentTransfer": 89138,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.21029901821351923,
+   "selectionMs": 12.900000095367432,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 6,
+   "digestCount": 1249,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "baseline",
+   "run": 1,
+   "warmup": false,
+   "loadMs": 530.5999999046326,
+   "heapAtLoad": 60596029,
+   "heapAfterGc": 49183745,
+   "bytes": {
+    "transfer": 1333741,
+    "encoded": 1298941,
+    "decoded": 6701173,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782272,
+    "documentTransfer": 103028,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 2.1093023314428487,
+   "selectionMs": 19.100000143051147,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 6,
+   "digestCount": 1249,
+   "rows": 1346,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "baseline",
+   "run": 2,
+   "warmup": false,
+   "loadMs": 524.1000001430511,
+   "heapAtLoad": 72921099,
+   "heapAfterGc": 49152571,
+   "bytes": {
+    "transfer": 1333623,
+    "encoded": 1298823,
+    "decoded": 6701173,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782154,
+    "documentTransfer": 103028,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 2.0691029787855686,
+   "selectionMs": 19.700000047683716,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 5,
+   "digestCount": 1249,
+   "rows": 1346,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "optimised",
+   "run": 2,
+   "warmup": false,
+   "loadMs": 486.60000014305115,
+   "heapAtLoad": 26724293,
+   "heapAfterGc": 15415862,
+   "bytes": {
+    "transfer": 1319805,
+    "encoded": 1285005,
+    "decoded": 6275701,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782229,
+    "documentTransfer": 89138,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.21960132462637766,
+   "selectionMs": 13.799999952316284,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 6,
+   "digestCount": 1249,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "optimised",
+   "run": 3,
+   "warmup": false,
+   "loadMs": 480.09999990463257,
+   "heapAtLoad": 31377187,
+   "heapAfterGc": 15415260,
+   "bytes": {
+    "transfer": 1319813,
+    "encoded": 1285013,
+    "decoded": 6275701,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782237,
+    "documentTransfer": 89138,
+    "pending": 0
+   },
+   "fps": 60.00318953831434,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.4,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.22126245340239567,
+   "selectionMs": 11,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 6,
+   "digestCount": 1249,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "baseline",
+   "run": 3,
+   "warmup": false,
+   "loadMs": 505.7999999523163,
+   "heapAtLoad": 60142086,
+   "heapAfterGc": 49139505,
+   "bytes": {
+    "transfer": 1333656,
+    "encoded": 1298856,
+    "decoded": 6701173,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782186,
+    "documentTransfer": 103028,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 1.9013288931989194,
+   "selectionMs": 19.299999952316284,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 5,
+   "digestCount": 1249,
+   "rows": 1346,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "baseline",
+   "run": 4,
+   "warmup": false,
+   "loadMs": 502.7999999523163,
+   "heapAtLoad": 67899133,
+   "heapAfterGc": 49141685,
+   "bytes": {
+    "transfer": 1333652,
+    "encoded": 1298852,
+    "decoded": 6701173,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782181,
+    "documentTransfer": 103028,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 2.0265780897235555,
+   "selectionMs": 18.40000009536743,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 5,
+   "digestCount": 1249,
+   "rows": 1346,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "optimised",
+   "run": 4,
+   "warmup": false,
+   "loadMs": 492.40000009536743,
+   "heapAtLoad": 30849483,
+   "heapAfterGc": 15433600,
+   "bytes": {
+    "transfer": 1319784,
+    "encoded": 1284984,
+    "decoded": 6275701,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782207,
+    "documentTransfer": 89138,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.24983388403325382,
+   "selectionMs": 10.799999952316284,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 7,
+   "digestCount": 1249,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "optimised",
+   "run": 5,
+   "warmup": false,
+   "loadMs": 490.7000000476837,
+   "heapAtLoad": 30918205,
+   "heapAfterGc": 15435418,
+   "bytes": {
+    "transfer": 1319889,
+    "encoded": 1285089,
+    "decoded": 6275701,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782315,
+    "documentTransfer": 89138,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.2574750775118603,
+   "selectionMs": 27.199999809265137,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 7,
+   "digestCount": 1249,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "L",
+   "variant": "baseline",
+   "run": 5,
+   "warmup": false,
+   "loadMs": 511.80000019073486,
+   "heapAtLoad": 59908724,
+   "heapAfterGc": 49127075,
+   "bytes": {
+    "transfer": 1333673,
+    "encoded": 1298873,
+    "decoded": 6701173,
+    "entries": 116,
+    "meshRequests": 98,
+    "meshTransfer": 782207,
+    "documentTransfer": 103028,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 2.1684385502457224,
+   "selectionMs": 16.5,
+   "selectedKey": "178.96",
+   "selectedOk": true,
+   "expected": 1249,
+   "drawn": 1249,
+   "framesAtLoad": 5,
+   "digestCount": 1249,
+   "rows": 1346,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "a56fa20e4e5e7b3c4ea3ece0a0dfc0e0711cc551a9db247db9b825de69ead008"
+  },
+  {
+   "workload": "M",
+   "variant": "optimised",
+   "run": 0,
+   "warmup": true,
+   "loadMs": 432.60000014305115,
+   "heapAtLoad": 17071544,
+   "heapAfterGc": 10337461,
+   "bytes": {
+    "transfer": 683121,
+    "encoded": 667521,
+    "decoded": 2807065,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214361,
+    "documentTransfer": 20322,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.1744186054432511,
+   "selectionMs": 11,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 3,
+   "digestCount": 289,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "baseline",
+   "run": 0,
+   "warmup": true,
+   "loadMs": 452.7000000476837,
+   "heapAtLoad": 27377407,
+   "heapAfterGc": 18264744,
+   "bytes": {
+    "transfer": 686891,
+    "encoded": 671291,
+    "decoded": 2905796,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214409,
+    "documentTransfer": 24046,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.48239203307319717,
+   "selectionMs": 25.799999952316284,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 4,
+   "digestCount": 289,
+   "rows": 322,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "optimised",
+   "run": 1,
+   "warmup": false,
+   "loadMs": 428.7000000476837,
+   "heapAtLoad": 16315280,
+   "heapAfterGc": 10277001,
+   "bytes": {
+    "transfer": 683130,
+    "encoded": 667530,
+    "decoded": 2807065,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214367,
+    "documentTransfer": 20322,
+    "pending": 0
+   },
+   "fps": 60.003189538314324,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.400000000001,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.11960132177485976,
+   "selectionMs": 12.599999904632568,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 2,
+   "digestCount": 289,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "baseline",
+   "run": 1,
+   "warmup": false,
+   "loadMs": 452.7000000476837,
+   "heapAtLoad": 25870328,
+   "heapAfterGc": 18289185,
+   "bytes": {
+    "transfer": 686837,
+    "encoded": 671237,
+    "decoded": 2905796,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214348,
+    "documentTransfer": 24046,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.45514950403739446,
+   "selectionMs": 11.400000095367432,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 4,
+   "digestCount": 289,
+   "rows": 322,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "baseline",
+   "run": 2,
+   "warmup": false,
+   "loadMs": 444.90000009536743,
+   "heapAtLoad": 26707659,
+   "heapAfterGc": 18256476,
+   "bytes": {
+    "transfer": 686820,
+    "encoded": 671220,
+    "decoded": 2905796,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214332,
+    "documentTransfer": 24046,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.47441859974021533,
+   "selectionMs": 12.099999904632568,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 4,
+   "digestCount": 289,
+   "rows": 322,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "optimised",
+   "run": 2,
+   "warmup": false,
+   "loadMs": 426.7000000476837,
+   "heapAtLoad": 16330210,
+   "heapAfterGc": 10261435,
+   "bytes": {
+    "transfer": 683088,
+    "encoded": 667488,
+    "decoded": 2807065,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214329,
+    "documentTransfer": 20322,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.15016611945193473,
+   "selectionMs": 11.199999809265137,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 2,
+   "digestCount": 289,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "optimised",
+   "run": 3,
+   "warmup": false,
+   "loadMs": 437.7999999523163,
+   "heapAtLoad": 16810908,
+   "heapAfterGc": 10343309,
+   "bytes": {
+    "transfer": 683076,
+    "encoded": 667476,
+    "decoded": 2807065,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214315,
+    "documentTransfer": 20322,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.1342192813011499,
+   "selectionMs": 10.299999952316284,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 3,
+   "digestCount": 289,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "baseline",
+   "run": 3,
+   "warmup": false,
+   "loadMs": 444.5,
+   "heapAtLoad": 27208711,
+   "heapAfterGc": 18254804,
+   "bytes": {
+    "transfer": 686869,
+    "encoded": 671269,
+    "decoded": 2905796,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214384,
+    "documentTransfer": 24046,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.5498338822906595,
+   "selectionMs": 11.099999904632568,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 4,
+   "digestCount": 289,
+   "rows": 322,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "baseline",
+   "run": 4,
+   "warmup": false,
+   "loadMs": 439.2000000476837,
+   "heapAtLoad": 26006190,
+   "heapAfterGc": 18176291,
+   "bytes": {
+    "transfer": 686802,
+    "encoded": 671202,
+    "decoded": 2905796,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214317,
+    "documentTransfer": 24046,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.4495016498819142,
+   "selectionMs": 13.100000143051147,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 3,
+   "digestCount": 289,
+   "rows": 322,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "optimised",
+   "run": 4,
+   "warmup": false,
+   "loadMs": 431,
+   "heapAtLoad": 16736729,
+   "heapAfterGc": 10337078,
+   "bytes": {
+    "transfer": 683103,
+    "encoded": 667503,
+    "decoded": 2807065,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214345,
+    "documentTransfer": 20322,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.14119602041783127,
+   "selectionMs": 10.799999952316284,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 3,
+   "digestCount": 289,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "optimised",
+   "run": 5,
+   "warmup": false,
+   "loadMs": 429.40000009536743,
+   "heapAtLoad": 15905828,
+   "heapAfterGc": 10333805,
+   "bytes": {
+    "transfer": 683093,
+    "encoded": 667493,
+    "decoded": 2807065,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214329,
+    "documentTransfer": 20322,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.12724252396643757,
+   "selectionMs": 9.599999904632568,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 3,
+   "digestCount": 289,
+   "rows": 63,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  },
+  {
+   "workload": "M",
+   "variant": "baseline",
+   "run": 5,
+   "warmup": false,
+   "loadMs": 444,
+   "heapAtLoad": 26695616,
+   "heapAfterGc": 18267401,
+   "bytes": {
+    "transfer": 686879,
+    "encoded": 671279,
+    "decoded": 2905796,
+    "entries": 52,
+    "meshRequests": 34,
+    "meshTransfer": 214392,
+    "documentTransfer": 24046,
+    "pending": 0
+   },
+   "fps": 60.001993421708356,
+   "orbit": {
+    "frames": 301,
+    "ms": 5016.5,
+    "rafs": 301
+   },
+   "renderMsPerFrame": 0.539202656856803,
+   "selectionMs": 10.700000047683716,
+   "selectedKey": "1479.1441",
+   "selectedOk": true,
+   "expected": 289,
+   "drawn": 289,
+   "framesAtLoad": 4,
+   "digestCount": 289,
+   "rows": 322,
+   "canvas": [
+    914,
+    879
+   ],
+   "digest": "27b09887c41d7b6e8eb701f530102f605fe78e8cf2666904b1cd6df403c3d70c"
+  }
+ ]
+}
