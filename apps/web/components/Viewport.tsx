@@ -1,9 +1,19 @@
 "use client";
 import { GizmoHelper, GizmoViewport, OrbitControls } from "@react-three/drei";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Box3, Color, InstancedMesh, Matrix4, PerspectiveCamera, Sphere, Vector3 } from "three";
+import { addAfterEffect, Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Box3, Color, InstancedMesh, Matrix4, type Mesh, type MeshStandardMaterial, PerspectiveCamera, Sphere, Vector3 } from "three";
+import {
+  benchActive,
+  benchAfterRender,
+  benchBeforeRender,
+  benchColoursApplied,
+  benchDrawn,
+  benchExpected,
+  type RenderVariant,
+} from "@/lib/bench";
 import { useMesh } from "@/lib/meshes";
+import { SELECTED } from "@/lib/model";
 
 export interface ViewItem {
   key: string;
@@ -30,6 +40,8 @@ interface Props {
   fitNonce: number;
   onPick?: (layerId: string, key: string) => void;
   caption?: string;
+  // "baseline" is the unoptimised path kept for Benchmark E.
+  variant?: RenderVariant;
 }
 
 const noRaycast = () => null;
@@ -40,12 +52,14 @@ interface OrbitControlsImpl {
 }
 
 function InstancedGroup({
+  id,
   sha,
   items,
   opacity,
   pickable,
   onPick,
 }: {
+  id: string;
   sha: string;
   items: ViewItem[];
   opacity: number;
@@ -71,8 +85,11 @@ function InstancedGroup({
     // Raycasting tests the instance bounds, so they must follow the matrices.
     mesh.computeBoundingBox();
     mesh.computeBoundingSphere();
+    benchDrawn(id, items.length);
+    benchColoursApplied(items, SELECTED);
     invalidate();
-  }, [items, geometry, invalidate]);
+  }, [id, items, geometry, invalidate]);
+  useEffect(() => () => benchDrawn(id, 0), [id]);
 
   if (!geometry || items.length === 0) return null;
 
@@ -88,34 +105,154 @@ function InstancedGroup({
       ref={ref}
       args={[geometry, undefined, items.length]}
       dispose={null}
-      {...(pickable
-        ? {
-            onClick: click,
-            onPointerOver: (e: ThreeEvent<PointerEvent>) => {
-              e.stopPropagation();
-              document.body.style.cursor = "pointer";
-            },
-            onPointerOut: () => {
-              document.body.style.cursor = "";
-            },
-          }
-        : { raycast: noRaycast })}
+      {...(pickable ? pointerProps(click) : { raycast: noRaycast })}
     >
-      {opacity < 1 ? (
-        <meshStandardMaterial
-          color="white"
-          transparent
-          opacity={opacity}
-          depthWrite={false}
-          polygonOffset
-          polygonOffsetFactor={2}
-          polygonOffsetUnits={2}
-        />
-      ) : (
-        <meshStandardMaterial color="white" metalness={0.05} roughness={0.7} />
-      )}
+      <Material color="white" opacity={opacity} />
     </instancedMesh>
   );
+}
+
+function Material({ color, opacity }: { color: string; opacity: number }) {
+  return opacity < 1 ? (
+    <meshStandardMaterial
+      color={color}
+      transparent
+      opacity={opacity}
+      depthWrite={false}
+      polygonOffset
+      polygonOffsetFactor={2}
+      polygonOffsetUnits={2}
+    />
+  ) : (
+    <meshStandardMaterial color={color} metalness={0.05} roughness={0.7} />
+  );
+}
+
+const pointerProps = (onClick: (e: ThreeEvent<MouseEvent>) => void) => ({
+  onClick,
+  onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    document.body.style.cursor = "pointer";
+  },
+  onPointerOut: () => {
+    document.body.style.cursor = "";
+  },
+});
+
+// Baseline for Benchmark E: one Mesh per occurrence with its own copy of the geometry and
+// its own material, so every occurrence is a separate draw call and a separate GPU buffer.
+// Memoised on the item's fields so React work stays comparable with the instanced path.
+const BaselineMesh = memo(
+  function BaselineMesh({
+    item,
+    opacity,
+    pickable,
+    onPick,
+  }: {
+    item: ViewItem;
+    opacity: number;
+    pickable: boolean;
+    onPick?: (key: string) => void;
+  }) {
+    const shared = useMesh(item.meshSha);
+    const geometry = useMemo(() => shared?.clone() ?? null, [shared]);
+    useEffect(() => () => geometry?.dispose(), [geometry]);
+    const matrix = useMemo(() => new Matrix4().fromArray(item.world).transpose(), [item.world]);
+    const ref = useRef<Mesh>(null);
+    const invalidate = useThree((s) => s.invalidate);
+    useLayoutEffect(() => {
+      if (!geometry || !ref.current) return;
+      benchDrawn(item.key, 1);
+      benchColoursApplied([item], SELECTED);
+      invalidate();
+    }, [item, geometry, invalidate]);
+    useEffect(() => () => benchDrawn(item.key, 0), [item.key]);
+
+    if (!geometry) return null;
+    const click = (e: ThreeEvent<MouseEvent>) => {
+      if (e.delta > 4) return;
+      e.stopPropagation();
+      onPick?.(item.key);
+    };
+    return (
+      <mesh ref={ref} matrixAutoUpdate={false} matrix={matrix} geometry={geometry} {...(pickable ? pointerProps(click) : { raycast: noRaycast })}>
+        <Material color={item.color} opacity={opacity} />
+      </mesh>
+    );
+  },
+  (a, b) =>
+    a.item.key === b.item.key &&
+    a.item.color === b.item.color &&
+    a.item.meshSha === b.item.meshSha &&
+    a.item.world === b.item.world &&
+    a.opacity === b.opacity &&
+    a.pickable === b.pickable,
+);
+
+// Benchmark E probe: counts rendered frames, reports the first complete frame and
+// selection highlights, and runs the scripted orbit.
+function BenchProbe() {
+  const get = useThree((s) => s.get);
+  useFrame(benchBeforeRender);
+  useEffect(() => {
+    const s = benchActive();
+    if (!s) return;
+    const off = addAfterEffect(benchAfterRender);
+    s.orbit = (ms = 5000) =>
+      new Promise((resolve) => {
+        const { camera, controls, invalidate } = get();
+        const c = controls as unknown as OrbitControlsImpl;
+        const target = c.target.clone();
+        const start = camera.position.clone();
+        const offset = start.clone().sub(target);
+        const axis = new Vector3(0, 0, 1);
+        const f0 = s.frames;
+        let rafs = 0;
+        let t0 = -1;
+        const step = (now: number) => {
+          if (t0 < 0) t0 = now;
+          const t = now - t0;
+          if (t >= ms) {
+            camera.position.copy(start);
+            c.update();
+            invalidate();
+            resolve({ frames: s.frames - f0, ms: t, rafs });
+            return;
+          }
+          rafs++;
+          camera.position.copy(target).add(offset.clone().applyAxisAngle(axis, (2 * Math.PI * t) / ms));
+          c.update();
+          invalidate();
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+    // What is on screen: one entry per drawn occurrence (vertex count and world matrix),
+    // so the two variants can be checked for drawing the same thing.
+    s.digest = () => {
+      const out: string[] = [];
+      const m = new Matrix4();
+      const round = (e: number[]) => e.map((x) => (Math.abs(x) < 5e-4 ? 0 : x).toFixed(3)).join(",");
+      get().scene.traverse((o) => {
+        const mesh = o as InstancedMesh;
+        if (!mesh.isMesh || !mesh.visible || !(mesh.material as MeshStandardMaterial).isMeshStandardMaterial) return;
+        const n = mesh.geometry.getAttribute("position")?.count ?? 0;
+        if (mesh.isInstancedMesh) {
+          for (let i = 0; i < mesh.count; i++) {
+            mesh.getMatrixAt(i, m);
+            out.push(`${n}|${round(m.premultiply(mesh.matrixWorld).elements)}`);
+          }
+        } else out.push(`${n}|${round(mesh.matrixWorld.elements)}`);
+      });
+      return out.sort();
+    };
+    return () => {
+      off();
+      s.orbit = null;
+      s.digest = null;
+    };
+  }, [get]);
+  return null;
 }
 
 function frame(camera: PerspectiveCamera, controls: OrbitControlsImpl, b: number[], margin: number) {
@@ -162,7 +299,7 @@ function CameraRig({ focusBox, allBox, frameNonce, fitNonce }: Omit<Props, "laye
   return null;
 }
 
-export default function Viewport({ layers, focusBox, allBox, frameNonce, fitNonce, onPick, caption }: Props) {
+export default function Viewport({ layers, focusBox, allBox, frameNonce, fitNonce, onPick, caption, variant = "optimised" }: Props) {
   const groups = useMemo(() => {
     const out: { id: string; sha: string; items: ViewItem[]; opacity: number; pickable: boolean; layer: string }[] = [];
     for (const layer of layers) {
@@ -179,6 +316,8 @@ export default function Viewport({ layers, focusBox, allBox, frameNonce, fitNonc
     return out;
   }, [layers]);
 
+  useEffect(() => benchExpected(layers.reduce((n, l) => n + l.items.length, 0)), [layers]);
+
   return (
     <div className="viewport">
       <Canvas
@@ -190,16 +329,30 @@ export default function Viewport({ layers, focusBox, allBox, frameNonce, fitNonc
         <hemisphereLight args={["#ffffff", "#8a8f98", 1.6]} />
         <directionalLight position={[1, -2, 3]} intensity={1.4} />
         <directionalLight position={[-2, 1, -1]} intensity={0.5} />
-        {groups.map((g) => (
-          <InstancedGroup
-            key={g.id}
-            sha={g.sha}
-            items={g.items}
-            opacity={g.opacity}
-            pickable={g.pickable}
-            onPick={onPick ? (key) => onPick(g.layer, key) : undefined}
-          />
-        ))}
+        {variant === "baseline"
+          ? groups.flatMap((g) =>
+              g.items.map((it) => (
+                <BaselineMesh
+                  key={`${g.layer}:${it.key}`}
+                  item={it}
+                  opacity={g.opacity}
+                  pickable={g.pickable}
+                  onPick={onPick ? (key) => onPick(g.layer, key) : undefined}
+                />
+              )),
+            )
+          : groups.map((g) => (
+              <InstancedGroup
+                key={g.id}
+                id={g.id}
+                sha={g.sha}
+                items={g.items}
+                opacity={g.opacity}
+                pickable={g.pickable}
+                onPick={onPick ? (key) => onPick(g.layer, key) : undefined}
+              />
+            ))}
+        {benchActive() && <BenchProbe />}
         <OrbitControls makeDefault enableDamping={false} screenSpacePanning />
         <CameraRig focusBox={focusBox} allBox={allBox} frameNonce={frameNonce} fitNonce={fitNonce} />
         <GizmoHelper alignment="bottom-right" margin={[56, 56]}>

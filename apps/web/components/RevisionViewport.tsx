@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import { useMemo } from "react";
 import type { RevisionModel } from "@/lib/contracts";
 import { isUnder, isVisible, leavesUnder, MARKED, NEUTRAL, SELECTED, worldBox, type ModelIndex } from "@/lib/model";
+import { useBenchConfig } from "@/lib/bench";
 import { actions, useAppDispatch, useWorkbench } from "@/lib/store";
 import type { ViewItem, ViewLayer } from "./Viewport";
 
@@ -40,6 +41,7 @@ export default function RevisionViewport({ model, idx }: { model: RevisionModel;
   const frameNonce = useWorkbench((s) => s.frameNonce);
   const fitNonce = useWorkbench((s) => s.fitNonce);
   const selKey = selection?.side === "head" ? selection.key : null;
+  const { render } = useBenchConfig();
 
   const visibleLeaves = useMemo(() => idx.leaves.filter((l) => isVisible(l.key, hidden, isolated)), [idx, hidden, isolated]);
 
@@ -75,6 +77,7 @@ export default function RevisionViewport({ model, idx }: { model: RevisionModel;
       allBox={allBox}
       frameNonce={frameNonce}
       fitNonce={fitNonce}
+      variant={render}
       onPick={(_, key) => dispatch(actions.selectOccurrence({ selection: { side: "head", key } }))}
     />
   );

@@ -1,6 +1,7 @@
 "use client";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Finding, RevisionModel, RevisionStatus } from "@/lib/contracts";
+import { BenchContext, benchStart, parseBench } from "@/lib/bench";
 import { encodeSel, indexModel } from "@/lib/model";
 import { useWorkbench } from "@/lib/store";
 import { useQuerySync } from "@/lib/url";
@@ -15,13 +16,18 @@ export default function WorkbenchClient({
   findings,
   status,
   compareBase,
+  benchQuery = {},
 }: {
   revisionId: number;
   model: RevisionModel | null;
   findings: Finding[];
   status: RevisionStatus;
   compareBase: string;
+  benchQuery?: { render?: string; tree?: string; bench?: string };
 }) {
+  const [bench] = useState(() => parseBench(benchQuery));
+  // Before any child renders, so the viewport finds the probe in place.
+  if (typeof window !== "undefined") benchStart(bench);
   const idx = useMemo(() => (model ? indexModel(model) : null), [model]);
   const selection = useWorkbench((s) => s.selection);
   useQuerySync({ sel: selection ? encodeSel(selection.key) : null });
@@ -44,25 +50,27 @@ export default function WorkbenchClient({
   }
 
   return (
-    <div className="wb-grid">
-      <div className="wb-col">
-        <Explorer model={model} idx={idx} />
+    <BenchContext.Provider value={bench}>
+      <div className="wb-grid">
+        <div className="wb-col">
+          <Explorer model={model} idx={idx} />
+        </div>
+        <div className="wb-col">
+          <section className="panel grow">
+            <div className="panel-head">
+              <ViewportToolbar />
+              <span className="small muted">{idx.leaves.length} part occurrences · mm</span>
+            </div>
+            <div className="grow" style={{ position: "relative" }}>
+              <RevisionViewport model={model} idx={idx} />
+            </div>
+          </section>
+        </div>
+        <div className="wb-col">
+          <Properties model={model} idx={idx} findings={findings} />
+          {analysis}
+        </div>
       </div>
-      <div className="wb-col">
-        <section className="panel grow">
-          <div className="panel-head">
-            <ViewportToolbar />
-            <span className="small muted">{idx.leaves.length} part occurrences · mm</span>
-          </div>
-          <div className="grow" style={{ position: "relative" }}>
-            <RevisionViewport model={model} idx={idx} />
-          </div>
-        </section>
-      </div>
-      <div className="wb-col">
-        <Properties model={model} idx={idx} findings={findings} />
-        {analysis}
-      </div>
-    </div>
+    </BenchContext.Provider>
   );
 }

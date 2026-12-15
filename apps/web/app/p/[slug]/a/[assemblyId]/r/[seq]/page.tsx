@@ -14,10 +14,10 @@ export default async function RevisionPage({
   searchParams,
 }: {
   params: Promise<{ slug: string; assemblyId: string; seq: string }>;
-  searchParams: Promise<{ sel?: string }>;
+  searchParams: Promise<{ sel?: string; render?: string; tree?: string; bench?: string }>;
 }) {
   const { slug, assemblyId: rawA, seq: rawSeq } = await params;
-  const { sel } = await searchParams;
+  const { sel, render, tree, bench } = await searchParams;
   const assemblyId = parseId(rawA);
   const seq = parseId(rawSeq);
   const found = assemblyId ? await getAssembly(slug, assemblyId) : null;
@@ -62,7 +62,14 @@ export default async function RevisionPage({
           key={revision.id}
           preloaded={{ revisionId: revision.id, selection: selKey !== null && model?.occurrences.some((o) => o.key === selKey) ? { side: "head", key: selKey } : null }}
         >
-          <WorkbenchClient revisionId={revision.id} model={model} findings={findings} status={revision.status as RevisionStatus} compareBase={`${base}/compare`} />
+          <WorkbenchClient
+            revisionId={revision.id}
+            model={model}
+            findings={findings}
+            status={revision.status as RevisionStatus}
+            compareBase={`${base}/compare`}
+            benchQuery={{ render, tree, bench }}
+          />
         </StoreProvider>
       </main>
     </>

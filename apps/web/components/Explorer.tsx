@@ -2,6 +2,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Occurrence, RevisionModel } from "@/lib/contracts";
+import { benchMarkSelect, useBenchConfig } from "@/lib/bench";
 import { ancestors, isVisible, label, pathNames, ROOT, type ModelIndex } from "@/lib/model";
 import { actions, useAppDispatch, useWorkbench } from "@/lib/store";
 
@@ -21,7 +22,12 @@ export default function Explorer({ model, idx }: { model: RevisionModel; idx: Mo
   const hidden = useWorkbench((s) => s.hidden);
   const isolated = useWorkbench((s) => s.isolated);
   const [tab, setTab] = useState<"tree" | "bom">("tree");
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set([ROOT]));
+  const { render, expandAll } = useBenchConfig();
+  // The baseline variant (Benchmark E) puts every row in the DOM instead of virtualising.
+  const flat = render === "baseline";
+  const [expanded, setExpanded] = useState<Set<string>>(() =>
+    expandAll ? new Set([ROOT, ...[...idx.children].filter(([, kids]) => kids.length > 0).map(([k]) => k)]) : new Set([ROOT]),
+  );
   const selectedKey = selection?.side === "head" ? selection.key : null;
 
   const qty = useMemo(() => new Map(model.bom.map((b) => [b.versionId, b.quantity])), [model.bom]);
@@ -72,7 +78,7 @@ export default function Explorer({ model, idx }: { model: RevisionModel; idx: Mo
 
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
-    count: rows.length,
+    count: flat ? 0 : rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => 22,
     overscan: 24,
@@ -80,9 +86,13 @@ export default function Explorer({ model, idx }: { model: RevisionModel; idx: Mo
 
   useEffect(() => {
     if (selectedKey === null || tab !== "tree") return;
+    if (flat) {
+      scroller.current?.querySelector(`[data-key="${CSS.escape(selectedKey)}"]`)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const i = rows.findIndex((r) => r.occ.key === selectedKey);
     if (i >= 0) virtual.scrollToIndex(i, { align: "auto" });
-  }, [selectedKey, rows, virtual, tab]);
+  }, [selectedKey, rows, virtual, tab, flat]);
 
   const toggle = (key: string) =>
     setExpanded((prev) => {
@@ -93,6 +103,44 @@ export default function Explorer({ model, idx }: { model: RevisionModel; idx: Mo
     });
 
   const select = (key: string) => dispatch(actions.selectOccurrence({ selection: { side: "head", key }, frame: true }));
+
+  const renderRow = (r: Row, style: React.CSSProperties) => {
+    const o = r.occ;
+    const shown = isVisible(o.key, hidden, isolated);
+    return (
+      <div
+        key={o.key || "root"}
+        role="treeitem"
+        data-key={o.key}
+        data-kind={o.kind}
+        aria-selected={o.key === selectedKey}
+        aria-expanded={r.hasChildren ? r.expanded : undefined}
+        className={`tree-row${o.key === selectedKey ? " sel" : ""}${shown ? "" : " hidden-occ"}`}
+        style={{ ...style, paddingLeft: 4 + r.depth * 14 }}
+        onClick={(e) => {
+          benchMarkSelect(o.key, e.timeStamp);
+          select(o.key);
+        }}
+        title={pathNames(idx, o.key) || o.defName}
+      >
+        <span
+          className="twisty"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (r.hasChildren && !search) toggle(o.key);
+          }}
+        >
+          {r.hasChildren ? (r.expanded ? "▾" : "▸") : ""}
+        </span>
+        <span className={`kind ${o.kind}`} />
+        <span className="name">
+          {label(o)}
+          {r.subtitle && <span className="muted"> · {r.subtitle}</span>}
+        </span>
+        {o.key !== ROOT && <span className="qty">×{qty.get(o.versionId) ?? 1}</span>}
+      </div>
+    );
+  };
 
   return (
     <section className="panel grow">
@@ -123,41 +171,15 @@ export default function Explorer({ model, idx }: { model: RevisionModel; idx: Mo
             </label>
           </div>
           <div ref={scroller} className="scroll grow" role="tree">
-            <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
-              {virtual.getVirtualItems().map((v) => {
-                const r = rows[v.index];
-                const o = r.occ;
-                const shown = isVisible(o.key, hidden, isolated);
-                return (
-                  <div
-                    key={o.key || "root"}
-                    role="treeitem"
-                    aria-selected={o.key === selectedKey}
-                    aria-expanded={r.hasChildren ? r.expanded : undefined}
-                    className={`tree-row${o.key === selectedKey ? " sel" : ""}${shown ? "" : " hidden-occ"}`}
-                    style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)`, paddingLeft: 4 + r.depth * 14 }}
-                    onClick={() => select(o.key)}
-                    title={pathNames(idx, o.key) || o.defName}
-                  >
-                    <span
-                      className="twisty"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (r.hasChildren && !search) toggle(o.key);
-                      }}
-                    >
-                      {r.hasChildren ? (r.expanded ? "▾" : "▸") : ""}
-                    </span>
-                    <span className={`kind ${o.kind}`} />
-                    <span className="name">
-                      {label(o)}
-                      {r.subtitle && <span className="muted"> · {r.subtitle}</span>}
-                    </span>
-                    {o.key !== ROOT && <span className="qty">×{qty.get(o.versionId) ?? 1}</span>}
-                  </div>
-                );
-              })}
-            </div>
+            {flat ? (
+              rows.map((r) => renderRow(r, {}))
+            ) : (
+              <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
+                {virtual
+                  .getVirtualItems()
+                  .map((v) => renderRow(rows[v.index], { position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)` }))}
+              </div>
+            )}
           </div>
         </>
       ) : (
