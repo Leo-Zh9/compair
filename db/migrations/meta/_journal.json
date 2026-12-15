@@ -36,6 +36,13 @@
       "when": 1797371887928,
       "tag": "0004_revision_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797372330934,
+      "tag": "0005_bom_dag",
+      "breakpoints": true
     }
   ]
 }

@@ -91,3 +91,28 @@ Frozen in the commit that adds this section.
 - gantry: every pair's state and common volume compared with FreeCAD's own `Shape.common` and `distToShape` on shapes built directly from the generator spec, without the STEP round trip. FreeCAD runs the same Open CASCADE kernel, so this checks import, placement and classification, not the kernel itself.
 
 Change, before the first complete run: the exhaustive method is not run on rack L. Its 1,249 part occurrences give 779,376 pairs per trial, and a first attempt was stopped while the request was being built. L keeps the broad method; missed intersections are measured on S, M, the gantry and the designed cases.
+
+## Benchmark D: database queries
+
+Frozen in the commit that adds this section.
+
+**Workloads.** Synthetic revision graphs written straight into PostgreSQL by `bench-db` (database `datum_bench`): `levels` of assembly definitions, `pool` distinct sub-assemblies per level, each assembly placing `fanout` of the next level's sub-assemblies `repeat` times each plus `leaves` parts. Sub-assemblies are shared, so occurrences grow much faster than definitions, as in real assemblies built from repeated modules.
+
+| Size | levels | pool | fanout | repeat | leaves |
+|---|---:|---:|---:|---:|---:|
+| small | 3 | 4 | 2 | 2 | 3 |
+| medium | 4 | 8 | 3 | 2 | 5 |
+| large | 5 | 12 | 3 | 3 | 6 |
+
+**Queries.**
+- traversal: `count(*) from datum_occurrences(rev)` (every path, with world transforms)
+- where-used: `datum_where_used(rev, leaf)` for one leaf part used everywhere
+- BOM: `datum_bom(rev)` (path expansion) against `datum_bom_dag(rev)` (topological roll-up)
+- revision comparison: BOM difference of two revisions (full join on part identity)
+- review filtering: `v_review_status` for one comparison filtered to pending decisions, with 2,000 change records and decisions
+
+**Metrics.** `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` per query: execution time (median of 5 after one warm-up), rows produced by every plan node summed ("rows examined"), shared buffers hit and read, index names used, and sort or hash memory where the plan reports it. Plans are saved. A statement timeout of 120 s is recorded as a timeout, not a number.
+
+**Equivalence.** Two implementations are compared only after checking that they return the same rows. Where they differ, no speed comparison is reported.
+
+**Index experiment.** Same queries with and without an extra composite index on `component_instances (revision_id, child_version_id)`, to check whether the where-used traversal needs it.
