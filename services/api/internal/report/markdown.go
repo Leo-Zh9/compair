@@ -8,7 +8,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
+	"github.com/Leo-Zh9/datum/services/api/internal/graph"
 )
 
 var order = []string{diff.Added, diff.Removed, diff.GeometryModified, diff.GeometryUnknown, diff.PositionModified,
@@ -107,4 +109,46 @@ func fmtAny(v any) string {
 		return ""
 	}
 	return fmt.Sprint(v)
+}
+
+// Interference lists positive-volume overlaps and inconclusive checks. Contact is
+// counted but not listed: touching faces are normal in an assembly.
+func Interference(w io.Writer, a *graph.Assembly, out *analysis.Output) {
+	st := out.Stats
+	counts := map[string]int{}
+	for _, p := range out.Pairs {
+		counts[p.Result.State]++
+	}
+	fmt.Fprintf(w, "%d part occurrences, %d candidate pairs after the broad phase, %d exact checks.\n\n",
+		st.Occurrences, st.CandidatePairs, st.PairsComputed)
+	fmt.Fprintf(w, "clear %d, contact %d, interference %d, inconclusive %d\n\n",
+		counts["clear"], counts["contact"], counts["interference"], counts["inconclusive"])
+	if counts["interference"]+counts["inconclusive"] == 0 {
+		return
+	}
+	fmt.Fprintln(w, "| State | Part A | Part B | Overlap mm³ |")
+	fmt.Fprintln(w, "|---|---|---|---:|")
+	for _, p := range out.Pairs {
+		if p.Result.State != "interference" && p.Result.State != "inconclusive" {
+			continue
+		}
+		fmt.Fprintf(w, "| %s | %s | %s | %.3f |\n", p.Result.State, esc(occName(a, p.A)), esc(occName(a, p.B)), p.Result.CommonVolume)
+	}
+	fmt.Fprintln(w, "\nOverlap is geometry, not a verdict: modelled threads and press fits overlap on purpose.")
+}
+
+func occName(a *graph.Assembly, id string) string {
+	d := a.Root
+	parts := []string{}
+	for _, k := range strings.Split(id, "/") {
+		e := a.Edges[k]
+		n := e.Name
+		if n == "" {
+			n = a.Defs[e.Child].Name
+		}
+		parts = append(parts, n)
+		d = e.Child
+	}
+	_ = d
+	return strings.Join(parts, " / ")
 }

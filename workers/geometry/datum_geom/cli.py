@@ -77,6 +77,18 @@ def cmd_equivalence(req: dict) -> dict:
     return {"results": out}
 
 
+def cmd_parts(req: dict) -> dict:
+    from .props import part_properties
+
+    cache = ShapeCache(req["geom_dirs"])
+    out = []
+    for t in req["tasks"]:
+        t0 = time.perf_counter()
+        props = part_properties(cache.shape(t["geometry"]))
+        out.append({"key": t["key"], "result": props, "ms": round((time.perf_counter() - t0) * 1000, 3)})
+    return {"results": out}
+
+
 def cmd_interfere(req: dict) -> dict:
     from .interference import check
 
@@ -86,6 +98,7 @@ def cmd_interfere(req: dict) -> dict:
         t0 = time.perf_counter()
         rel = np.array(t["relative"], dtype=float).reshape(4, 4)
         r = check(cache.shape(t["a"]), cache.shape(t["b"]), rel)
+        r["booleans"], r["distances"] = r["ops"]["boolean"], r["ops"]["distance"]
         r["ms"] = round((time.perf_counter() - t0) * 1000, 3)
         out.append({"key": t["key"], **r})
     return {"results": out}
@@ -98,7 +111,7 @@ def main(argv=None):
     e.add_argument("step")
     e.add_argument("out")
     e.add_argument("--no-meshes", action="store_true")
-    for name in ("equivalence", "interfere"):
+    for name in ("equivalence", "interfere", "parts"):
         p = sub.add_parser(name)
         p.add_argument("request", help="JSON request file, or - for stdin")
     sub.add_parser("worker")
@@ -130,7 +143,7 @@ def main(argv=None):
         run()
         return
     req = json.load(sys.stdin if args.request == "-" else open(args.request))
-    res = cmd_equivalence(req) if args.cmd == "equivalence" else cmd_interfere(req)
+    res = {"equivalence": cmd_equivalence, "interfere": cmd_interfere, "parts": cmd_parts}[args.cmd](req)
     json.dump(res, sys.stdout)
 
 

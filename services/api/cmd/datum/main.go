@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
 	"github.com/Leo-Zh9/datum/services/api/internal/geomexec"
 	"github.com/Leo-Zh9/datum/services/api/internal/graph"
@@ -18,6 +19,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "analyze" {
+		analyzeCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) < 2 || os.Args[1] != "diff" {
 		fmt.Fprintln(os.Stderr, "usage: datum diff [-matcher combined] [-format md|json|csv] BASE.step HEAD.step")
 		os.Exit(2)
@@ -98,4 +103,37 @@ func splitComma(s string) []string {
 		}
 	}
 	return out
+}
+
+func analyzeCmd(args []string) {
+	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
+	exhaustive := fs.Bool("exhaustive", false, "check every pair instead of using the broad phase")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "usage: datum analyze [-exhaustive] FILE.step")
+		os.Exit(2)
+	}
+	g := geomexec.New()
+	e, dir, err := g.Extract(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
+	a, err := graph.New(e)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
+	v, err := g.Versions()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
+	out, err := analysis.Run(a, analysis.NewMemoryCache(), geomexec.Executor{R: g, GeomDirs: []string{filepath.Join(dir, "geom")}},
+		analysis.Options{Mode: analysis.Baseline, Exhaustive: *exhaustive, Versions: v})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
+	report.Interference(os.Stdout, a, out)
 }

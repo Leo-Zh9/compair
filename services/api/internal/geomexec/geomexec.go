@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
 )
@@ -166,4 +167,61 @@ func (q Equivalence) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.Geom
 		out[diff.GeomPair{Base: x.Base, Head: x.Head}] = diff.GeomResult{State: x.State, Evidence: x.Evidence}
 	}
 	return out, nil
+}
+
+// Executor implements analysis.Executor with batch subprocess calls.
+type Executor struct {
+	R        *Runner
+	GeomDirs []string
+}
+
+func (x Executor) Parts(tasks []analysis.PartTask) (map[string]json.RawMessage, error) {
+	var resp struct {
+		Results []struct {
+			Key    string          `json:"key"`
+			Result json.RawMessage `json:"result"`
+		} `json:"results"`
+	}
+	if err := x.R.Batch("parts", map[string]any{"geom_dirs": x.GeomDirs, "tasks": tasks}, &resp); err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	for _, r := range resp.Results {
+		out[r.Key] = r.Result
+	}
+	return out, nil
+}
+
+func (x Executor) Pairs(tasks []analysis.PairTask) (map[string]analysis.PairResult, error) {
+	var resp struct {
+		Results []struct {
+			Key string `json:"key"`
+			analysis.PairResult
+		} `json:"results"`
+	}
+	if err := x.R.Batch("interfere", map[string]any{"geom_dirs": x.GeomDirs, "tasks": tasks}, &resp); err != nil {
+		return nil, err
+	}
+	out := map[string]analysis.PairResult{}
+	for _, r := range resp.Results {
+		out[r.Key] = r.PairResult
+	}
+	return out, nil
+}
+
+// Versions reads the worker's algorithm versions and tolerances.
+func (r *Runner) Versions() (analysis.Versions, error) {
+	out, err := r.run(nil, "version")
+	if err != nil {
+		return analysis.Versions{}, err
+	}
+	var v struct {
+		Algo   map[string]string `json:"algo"`
+		LinTol float64           `json:"lin_tol"`
+		VolTol float64           `json:"vol_abs_tol"`
+	}
+	if err := json.Unmarshal([]byte(lastLine(out)), &v); err != nil {
+		return analysis.Versions{}, err
+	}
+	return analysis.Versions{PartProps: v.Algo["part_props"], Interference: v.Algo["interference"], LinTol: v.LinTol, VolTol: v.VolTol}, nil
 }
