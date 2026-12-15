@@ -1,0 +1,30 @@
+{
+ "note": "Real CAD revision pairs from public repositories. Files are fetched by fetch.py into .data/datasets and are not committed. Each side is pinned to an upstream commit.",
+ "pairs": [
+  {"name": "stealthburner-cw2", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
+   "base": {"commit": "e6cc7d7b1d68a9c1707e0b089f6d283f2d530d41", "path": "CAD/Clockwork2.stp"},
+   "head": {"commit": "5a2a1fd0f86acc9204232f64b62abddbb71ca22a", "path": "CAD/Clockwork2.stp"},
+   "upstream_label": "SB Release -> Addressed a number of RC1 issues",
+   "known_change": "issue #24: a downstream modder compared these commits by hand and found the CW2 latch changed thickness without a changelog entry"},
+  {"name": "voron-tap-r1-r2", "repo": "VoronDesign/Voron-Tap", "license": "GPL-3.0",
+   "base": {"commit": "a6b4cb662ddc7b3fe458ab6d74bdaa6078111b88", "path": "CAD/VORON_Tap_r1.step"},
+   "head": {"commit": "6c07fca26cd33d3296bf1b41b22c93f737daf0ca", "path": "CAD/VORON_Tap_r2.step"},
+   "upstream_label": "reducing chamfer on Tap_center (issue #15)"},
+  {"name": "vzbot-panels", "repo": "VzBoT3D/VzBoT-Vz330", "license": "CC-BY-NC-4.0",
+   "base": {"commit": "ccd0fea2f1653a243d2984d67e2175341b783181", "path": "CAD/Enclosure panels/Panels.step"},
+   "head": {"commit": "b822f659286d7e288468f2e68ad6294a9495ec51", "path": "CAD/Enclosure panels/Panels.step"},
+   "upstream_label": "fixed top cover top panel holes for rear trims"},
+  {"name": "vzbot-awd-mounts", "repo": "VzBoT3D/VzBoT-Vz330", "license": "CC-BY-NC-4.0",
+   "base": {"commit": "36e6dcd080ae01991fe506732c3675ca3ef365fd", "path": "CAD/AWD mode/VZ330 AWD Front idlers_motormounts.step"},
+   "head": {"commit": "e7061036cd9c96a5a676ceed37d3c18894e816d8", "path": "CAD/AWD mode/VZ330 AWD Front idlers_motormounts.step"},
+   "upstream_label": "Corrected holes for nuts on the AWD front idler/motor mounts"},
+  {"name": "doomcube-frame", "repo": "FrankenVoron/DoomCube-2", "license": "GPL-3.0",
+   "base": {"commit": "ac4685e306cca9779609b1a0f100297c4dbd3061", "path": "Mods/mvieleers/my_doomcube/CAD/frame.step"},
+   "head": {"commit": "28e4529d2a676273070f7ba6a9c009231bcbd7da", "path": "Mods/mvieleers/my_doomcube/CAD/frame.step"},
+   "upstream_label": "Added bottom extrusions"},
+  {"name": "jubilee-groovemount", "repo": "machineagency/jubilee", "license": "CC-BY-4.0",
+   "base": {"commit": "77c2d4a432738e5f72714a622e3d5d958c071c36", "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"},
+   "head": {"commit": "293691b8b3d87cccdf0bf0cad8f8053a6a033b7e", "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"},
+   "upstream_label": "flipping wedge plate orientation on default bmg tool"}
+ ]
+}

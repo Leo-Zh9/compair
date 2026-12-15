@@ -12,6 +12,7 @@ type Props struct {
 	Area             float64        `json:"area"`
 	Centroid         [3]float64     `json:"centroid"`
 	PrincipalMoments [3]float64     `json:"principal_moments"`
+	PrincipalAxes    [][3]float64   `json:"principal_axes"`
 	BBox             [6]float64     `json:"bbox"`
 	Dims             [3]float64     `json:"dims"`
 	Solids           int            `json:"solids"`

@@ -84,6 +84,79 @@ def _obb_frames(shape: TopoDS_Shape) -> list[np.ndarray]:
     return frames
 
 
+def _surface_points(shape: TopoDS_Shape, per_face: int) -> list:
+    """Points that lie exactly on the shape's faces: triangulation nodes, at least
+    one per face, spread evenly over each face's node list."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+
+    BRepMesh_IncrementalMesh(shape, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
+    pts = []
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    while exp.More():
+        face = TopoDS.Face(exp.Current())
+        loc = TopLoc_Location()
+        tri = BRep_Tool.Triangulation_s(face, loc)
+        if tri is not None and tri.NbNodes() > 0:
+            n = tri.NbNodes()
+            step = max(1, n // per_face)
+            for i in range(1, n + 1, step):
+                pts.append(tri.Node(i).Transformed(loc.Transformation()))
+        exp.Next()
+    return pts
+
+
+def _closest(points, shape):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    pairs, worst = [], 0.0
+    for p in points:
+        d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(p).Vertex(), shape)
+        if not d.IsDone():
+            return None, float("inf")
+        q = d.PointOnShape2(1)
+        pairs.append(((p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())))
+        worst = max(worst, d.Value())
+    return pairs, worst
+
+
+def _kabsch(pairs) -> np.ndarray:
+    """Rigid transform that best maps the first points of each pair onto the second."""
+    P = np.array([p for p, _ in pairs])
+    Q = np.array([q for _, q in pairs])
+    cp, cq = P.mean(axis=0), Q.mean(axis=0)
+    U, _, Vt = np.linalg.svd((P - cp).T @ (Q - cq))
+    d = np.sign(np.linalg.det(Vt.T @ U.T))
+    R = Vt.T @ np.diag([1, 1, d]) @ U.T
+    m = np.eye(4)
+    m[:3, :3] = R
+    m[:3, 3] = cq - R @ cp
+    return m
+
+
+def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, per_face: int = 3):
+    """Aligns b onto a with m, refines the alignment once with a closest-point rigid
+    fit, then returns (largest distance from sampled surface points of either shape
+    to the other, refined transform). Distances are exact point-to-shape distances;
+    the points are samples, so a difference that avoids every sample can be missed."""
+    moved = _moved(b, m)
+    pairs, _ = _closest(_surface_points(moved, per_face), a)
+    if pairs is None:
+        return float("inf"), m
+    m = _kabsch(pairs) @ m
+    moved = _moved(b, m)
+    _, d1 = _closest(_surface_points(moved, per_face), a)
+    if d1 > limits.LIN_TOL:
+        return d1, m
+    _, d2 = _closest(_surface_points(a, per_face), moved)
+    return max(d1, d2), m
+
+
 def _alignments(pa: dict, pb: dict, a: TopoDS_Shape | None = None,
                 b: TopoDS_Shape | None = None) -> tuple[list[tuple[str, np.ndarray]], bool]:
     """Candidate rigid transforms taking B onto A. The second value is False when
@@ -151,14 +224,30 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
             tried.append({"alignment": name, "error": type(e).__name__})
             continue
         symdiff = max(0.0, va + vb - 2 * common)
-        tried.append({"alignment": name, "symdiff_mm3": float(f"{symdiff:.6g}")})
+        entry = {"alignment": name, "symdiff_mm3": symdiff}
+        tried.append(entry)
+        same_topo = pa["faces"] == pb["faces"] and pa["edges"] == pb["edges"]
+        if symdiff > skin and same_topo and max(screens.values()) <= 1e-6:
+            # Booleans cannot resolve exactly coincident faces from two separate
+            # topologies (they report no overlap). Mass properties already agree
+            # to 1e-6, so check the surfaces directly.
+            dev, refined = surface_deviation(a, b, m)
+            entry["surface_deviation_mm"] = dev
+            if dev <= limits.LIN_TOL:
+                ev["method"] = "sampled_surface_deviation"
+                ev["alignment"] = name
+                ev["transform"] = [float(x) for x in refined.reshape(-1)]
+                ev["surface_deviation_mm"] = dev
+                ev["candidates"] = tried
+                ev["note"] = "boolean overlap failed on coincident faces; surfaces agree at every sampled point"
+                return {"state": EQUIVALENT, "evidence": ev}
         if symdiff <= skin:
             ev["method"] = "boolean_symmetric_difference"
             ev["alignment"] = name
+            ev["transform"] = [float(x) for x in m.reshape(-1)]
             ev["symdiff_mm3"] = symdiff
             ev["skin_tolerance_mm3"] = skin
             ev["candidates"] = tried
-            same_topo = pa["faces"] == pb["faces"] and pa["edges"] == pb["edges"]
             if not same_topo:
                 ev["reason"] = "shapes coincide within tolerance but face or edge counts differ"
                 return {"state": INCONCLUSIVE, "evidence": ev}

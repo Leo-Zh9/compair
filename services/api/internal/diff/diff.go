@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
 	"github.com/Leo-Zh9/datum/services/api/internal/graph"
@@ -60,6 +61,14 @@ type BOMLine struct {
 
 type Report struct {
 	Matcher    string            `json:"matcher"`
+	// Placement edges whose transform changed while every part below them stayed
+	// put in world space: the exporter moved a frame and compensated.
+	Reframed   int               `json:"reframed_placements"`
+	// The world transform most matched parts agree on, when it is not the identity:
+	// the exporter put the whole model somewhere else. Moves are judged after it.
+	Registration *Registration   `json:"registration,omitempty"`
+	// Parts that only turned about their axis of mass symmetry; not listed as moves.
+	SymmetricSpins int           `json:"symmetric_spins"`
 	Changes    []Change          `json:"changes"`
 	BOM        []BOMLine         `json:"bom"`
 	Impacted   []Impact          `json:"impacted_assemblies"`
@@ -101,6 +110,9 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 		}
 	}
 
+	world := worldMoves(b, h, m, geo)
+	r.Registration = world.reg
+	r.SymmetricSpins = world.spins
 	changedHead := map[string][]string{} // head def -> reasons, for impact
 	for _, dm := range m.Defs {
 		switch dm.Status {
@@ -175,13 +187,29 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 			}
 		case "matched":
 			eb, eh := b.Edges[em.Base], h.Edges[em.Head]
-			if !samePlacement(eb.Transform, eh.Transform) {
+			edgeChanged := !samePlacement(eb.Transform, eh.Transform)
+			st := world.under[em.Head]
+			if st == nil {
+				st = &edgeStats{}
+			}
+			child := h.Defs[eh.Child]
+			var cause bool
+			if child.Kind == "part" {
+				cause = st.moved > 0 && (edgeChanged || world.reoriginated[eh.Child])
+			} else {
+				cause = st.total > 0 && st.moved == st.total && edgeChanged
+			}
+			if cause {
 				add(Change{Category: PositionModified, Level: "instance", Base: em.Base, Head: em.Head,
 					Name: edgeName(h, eh), Before: eb.Transform.Translation(), After: eh.Transform.Translation(),
-					Evidence: map[string]float64{
-						"translation_mm": round6(graph.TranslationDistance(eb.Transform, eh.Transform)),
-						"rotation_deg":   round6(graph.RotationAngle(eb.Transform, eh.Transform) * 180 / math.Pi)}})
+					Evidence: map[string]any{
+						"world_translation_mm": round6(st.dt),
+						"world_rotation_deg":   round6(st.dr * 180 / math.Pi),
+						"translation_mm":       round6(graph.TranslationDistance(eb.Transform, eh.Transform)),
+						"rotation_deg":         round6(graph.RotationAngle(eb.Transform, eh.Transform) * 180 / math.Pi)}})
 				changedHead[eh.Parent] = append(changedHead[eh.Parent], "instance moved")
+			} else if edgeChanged && st.moved == 0 {
+				r.Reframed++
 			}
 			if eb.Name != eh.Name && !match.IsGeneric(eb.Name) && !match.IsGeneric(eh.Name) {
 				add(Change{Category: MetadataChanged, Level: "instance", Base: em.Base, Head: em.Head,
@@ -302,4 +330,270 @@ func impacted(h *graph.Assembly, changed map[string][]string) []Impact {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// World-space tolerances: alignment transforms come from a fit, so they carry a
+// little more error than placements read from the file.
+const (
+	worldTranslationMM = 1e-3
+	worldRotationRad   = 1e-5
+)
+
+type Registration struct {
+	TranslationMM  [3]float64 `json:"translation_mm"`
+	RotationDeg    float64    `json:"rotation_deg"`
+	Agreeing       int        `json:"agreeing_occurrences"`
+	NextLargest    int        `json:"next_largest_group"`
+	Of             int        `json:"of_occurrences"`
+}
+
+type edgeStats struct {
+	total, moved int
+	dt, dr       float64 // world delta of the first moved part below
+}
+
+type worldState struct {
+	reg          *Registration
+	spins        int
+	under        map[string]*edgeStats // head edge key -> part occurrences below it
+	reoriginated map[string]bool       // head part def whose geometry sits elsewhere in its own frame
+}
+
+// worldMoves compares every matched part occurrence in world space. A head part's
+// geometry may sit elsewhere in its own frame than the base part's (the
+// equivalence check returns the transform M with base ~ M * head), so the head
+// placement is corrected by M^-1 before comparing.
+func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResult) worldState {
+	ws := worldState{under: map[string]*edgeStats{}, reoriginated: map[string]bool{}}
+	hb := map[string]string{}
+	for _, e := range m.Edges {
+		if e.Status == "matched" {
+			hb[e.Head] = e.Base
+		}
+	}
+	align := map[string]graph.Mat{} // head def -> M^-1
+	for bk, hk := range m.DefMap {
+		db, dh := b.Defs[bk], h.Defs[hk]
+		if dh.Kind != "part" || db.Geometry == dh.Geometry {
+			continue
+		}
+		g, ok := geo[GeomPair{db.Geometry, dh.Geometry}]
+		if !ok || g.State != "equivalent" {
+			continue
+		}
+		raw, ok := g.Evidence["transform"].([]any)
+		if !ok || len(raw) != 16 {
+			continue
+		}
+		var mt graph.Mat
+		for i, v := range raw {
+			f, _ := v.(float64)
+			mt[i] = f
+		}
+		if graph.TranslationDistance(mt, graph.Identity) > worldTranslationMM || graph.RotationAngle(mt, graph.Identity) > worldRotationRad {
+			align[hk] = mt.RigidInverse()
+			ws.reoriginated[hk] = true
+		}
+	}
+	bo, err1 := b.Occurrences(500000)
+	ho, err2 := h.Occurrences(500000)
+	if err1 != nil || err2 != nil {
+		return ws
+	}
+	byID := map[string]graph.Occurrence{}
+	for _, o := range bo {
+		byID[o.ID()] = o
+	}
+	type pair struct {
+		path      []string
+		base, eff graph.Mat
+		anchor    bool // geometry identical or proven equivalent: its frame is known
+		def       string
+	}
+	modified := map[string]bool{}
+	for bk, hk := range m.DefMap {
+		db, dh := b.Defs[bk], h.Defs[hk]
+		if dh.Kind == "part" && db.Geometry != dh.Geometry {
+			if g, ok := geo[GeomPair{db.Geometry, dh.Geometry}]; !ok || g.State != "equivalent" {
+				modified[hk] = true
+			}
+		}
+	}
+	var pairs []pair
+	for _, o := range ho {
+		if h.Defs[o.Def].Kind != "part" || len(o.Path) == 0 {
+			continue
+		}
+		bpath := make([]string, len(o.Path))
+		ok := true
+		for i, k := range o.Path {
+			if bpath[i], ok = hb[k]; !ok {
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		bocc, found := byID[strings.Join(bpath, "/")]
+		if !found {
+			continue
+		}
+		eff := o.World
+		if a, ok := align[o.Def]; ok {
+			eff = eff.Mul(a)
+		}
+		pairs = append(pairs, pair{o.Path, bocc.World, eff, !modified[o.Def], o.Def})
+	}
+	// Registration: the most common world transform G with eff = G * base.
+	counts := map[string]int{}
+	rep := map[string]graph.Mat{}
+	anchors := 0
+	for _, p := range pairs {
+		if !p.anchor {
+			continue
+		}
+		anchors++
+		g := p.eff.Mul(p.base.RigidInverse())
+		k := coarse(g)
+		counts[k]++
+		rep[k] = g
+	}
+	reg := graph.Identity
+	best, bestN, second := "", 0, 0
+	for k, n := range counts {
+		if n > bestN || (n == bestN && k < best) {
+			best, bestN, second = k, n, bestN
+		} else if n > second {
+			second = n
+		}
+	}
+	// A clear plurality, not only a majority: parts that spin about their own axis
+	// or were renumbered scatter into small groups of their own.
+	if bestN >= 3 && bestN >= 2*second && (graph.TranslationDistance(rep[best], graph.Identity) > worldTranslationMM ||
+		graph.RotationAngle(rep[best], graph.Identity) > worldRotationRad) {
+		reg = rep[best]
+		ws.reg = &Registration{TranslationMM: reg.Translation(), RotationDeg: graph.RotationAngle(reg, graph.Identity) * 180 / math.Pi,
+			Agreeing: bestN, NextLargest: second, Of: anchors}
+	}
+	for _, p := range pairs {
+		want := reg.Mul(p.base)
+		dt := graph.TranslationDistance(want, p.eff)
+		dr := graph.RotationAngle(want, p.eff)
+		moved := dt > worldTranslationMM || dr > worldRotationRad
+		if moved && !p.anchor {
+			// Changed geometry has no exact frame correspondence. Judge it by where
+			// its mass sits: moved if the world centroid shifted by more than 2% of
+			// the part's size. A heuristic, stated as such in the evidence.
+			moved = centroidShift(b, h, m, p.def, p.base, want, p.eff) > 0.02*diag(h.Defs[p.def].Props)
+			dr = 0
+		}
+		if moved && p.anchor && spinOnly(h.Defs[p.def].Props, want, p.eff) {
+			moved = false
+			ws.spins++
+		}
+		for _, k := range p.path {
+			st := ws.under[k]
+			if st == nil {
+				st = &edgeStats{}
+				ws.under[k] = st
+			}
+			st.total++
+			if moved {
+				if st.moved == 0 {
+					st.dt, st.dr = dt, dr
+				}
+				st.moved++
+			}
+		}
+	}
+	return ws
+}
+
+// coarse buckets a transform at 0.01 mm and 1e-4 so near-equal transforms group.
+func coarse(m graph.Mat) string {
+	var sb strings.Builder
+	for i, v := range m[:12] {
+		if i%4 == 3 {
+			fmt.Fprintf(&sb, "%.2f,", v)
+		} else {
+			fmt.Fprintf(&sb, "%.4f,", v)
+		}
+	}
+	return strings.ReplaceAll(sb.String(), "-0.00", "0.00")
+}
+
+// spinOnly: the part's world centroid did not move and it only turned about its
+// principal axis of mass symmetry (the axis whose moment differs from the other
+// two, which are equal). For a body of revolution that is no change at all; for a
+// hex head or a keyed shaft it might be one. Shape symmetry is not checked.
+func spinOnly(p *extraction.Props, a, b graph.Mat) bool {
+	if p == nil {
+		return false
+	}
+	m := p.PrincipalMoments
+	scale := math.Max(math.Abs(m[2]), 1e-12)
+	var axis int
+	switch {
+	case math.Abs(m[0]-m[1]) <= 1e-6*scale && math.Abs(m[2]-m[1]) > 1e-3*scale:
+		axis = 2
+	case math.Abs(m[1]-m[2]) <= 1e-6*scale && math.Abs(m[0]-m[1]) > 1e-3*scale:
+		axis = 0
+	default:
+		return false
+	}
+	// Local symmetry axis and centroid, then compare their world images.
+	var ax [3]float64
+	if p.PrincipalAxes != nil {
+		ax = p.PrincipalAxes[axis]
+	} else {
+		return false
+	}
+	c := p.Centroid
+	apply := func(t graph.Mat, v [3]float64, w float64) [3]float64 {
+		var out [3]float64
+		for r := 0; r < 3; r++ {
+			out[r] = t[r*4]*v[0] + t[r*4+1]*v[1] + t[r*4+2]*v[2] + w*t[r*4+3]
+		}
+		return out
+	}
+	ca, cb := apply(a, c, 1), apply(b, c, 1)
+	if math.Hypot(math.Hypot(ca[0]-cb[0], ca[1]-cb[1]), ca[2]-cb[2]) > worldTranslationMM {
+		return false
+	}
+	xa, xb := apply(a, ax, 0), apply(b, ax, 0)
+	dot := math.Abs(xa[0]*xb[0] + xa[1]*xb[1] + xa[2]*xb[2])
+	return dot >= 1-1e-9
+}
+
+func diag(p *extraction.Props) float64 {
+	if p == nil {
+		return 0
+	}
+	return math.Sqrt(p.Dims[0]*p.Dims[0] + p.Dims[1]*p.Dims[1] + p.Dims[2]*p.Dims[2])
+}
+
+// centroidShift: distance between the base part's world centroid (moved by the
+// registration) and the head part's world centroid.
+func centroidShift(b, h *graph.Assembly, m *match.Result, headDef string, baseWorld, want, eff graph.Mat) float64 {
+	var baseDef string
+	for bk, hk := range m.DefMap {
+		if hk == headDef {
+			baseDef = bk
+		}
+	}
+	pb, ph := b.Defs[baseDef], h.Defs[headDef]
+	if pb == nil || pb.Props == nil || ph.Props == nil {
+		return math.Inf(1)
+	}
+	apply := func(t graph.Mat, v [3]float64) [3]float64 {
+		var o [3]float64
+		for r := 0; r < 3; r++ {
+			o[r] = t[r*4]*v[0] + t[r*4+1]*v[1] + t[r*4+2]*v[2] + t[r*4+3]
+		}
+		return o
+	}
+	reg := want.Mul(baseWorld.RigidInverse())
+	cb := apply(reg.Mul(baseWorld), pb.Props.Centroid)
+	ch := apply(eff, ph.Props.Centroid)
+	return math.Sqrt((cb[0]-ch[0])*(cb[0]-ch[0]) + (cb[1]-ch[1])*(cb[1]-ch[1]) + (cb[2]-ch[2])*(cb[2]-ch[2]))
 }

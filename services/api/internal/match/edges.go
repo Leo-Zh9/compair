@@ -3,7 +3,9 @@ package match
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/graph"
 )
@@ -138,11 +140,40 @@ func sortedEdgeKeys(a *graph.Assembly) []string {
 	return ks
 }
 
+var counterSuffix = regexp.MustCompile(`[\s_\-.:]*(\(\d+\)|\d+|v\d+)$`)
+
+// stem drops an exporter's occurrence counter ("M3x25 SHCS:2", "Bolt (3)").
+func stem(name string) string {
+	n := normalizeName(name)
+	for {
+		t := strings.TrimSpace(counterSuffix.ReplaceAllString(n, ""))
+		if t == n || t == "" {
+			return n
+		}
+		n = t
+	}
+}
+
+// countersOnly: the names in a group of identical parts differ only by a counter,
+// which exporters renumber freely, so they say nothing about which is which.
+func countersOnly(es []*graph.Edge) bool {
+	if len(es) < 2 {
+		return false
+	}
+	s := stem(es[0].Name)
+	for _, e := range es[1:] {
+		if stem(e.Name) != s {
+			return false
+		}
+	}
+	return true
+}
+
 func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]bool) []EdgeMatch {
 	var out []EdgeMatch
 	used := map[*graph.Edge]bool{}
 	var restB []*graph.Edge
-	if o.Names {
+	if o.Names && !countersOnly(eb) && !countersOnly(eh) {
 		byName := map[string][]*graph.Edge{}
 		for _, e := range eh {
 			if !IsGeneric(e.Name) {
@@ -180,26 +211,38 @@ func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]b
 	}
 	// Placement assignment. Score is high for nearby placements; any pairing is
 	// allowed because a moved part is still the same part.
+	// Factor out a shift the whole group shares (a re-framed parent), so the
+	// assignment pairs parts by where they are relative to each other.
+	var shift [3]float64
+	if len(restB) == len(restH) && len(restB) > 1 {
+		for _, e := range restH {
+			t := e.Transform.Translation()
+			for k := range shift {
+				shift[k] += t[k] / float64(len(restH))
+			}
+		}
+		for _, e := range restB {
+			t := e.Transform.Translation()
+			for k := range shift {
+				shift[k] -= t[k] / float64(len(restB))
+			}
+		}
+	}
 	score := make([][]float64, len(restB))
 	for i, e := range restB {
 		score[i] = make([]float64, len(restH))
+		bt := e.Transform
+		bt[3], bt[7], bt[11] = bt[3]+shift[0], bt[7]+shift[1], bt[11]+shift[2]
 		for j, x := range restH {
-			score[i][j] = 1 / (1 + placementCost(e.Transform, x.Transform))
+			score[i][j] = 1 / (1 + placementCost(bt, x.Transform))
 		}
 	}
 	got := assign(score, 0)
 	countChanged := len(restB) != len(restH)
-	// Without usable names, identical repeats with a count change cannot say which
-	// one was removed: every pairing in the group is equally consistent.
-	allGeneric := func(es []*graph.Edge) bool {
-		for _, e := range es {
-			if !IsGeneric(e.Name) {
-				return false
-			}
-		}
-		return true
-	}
-	anonymous := allGeneric(restB) || allGeneric(restH)
+	// Identical repeats are told apart by placement. If the count changed and every
+	// survivor stayed put, the vacated (or new) placement is the removed (or added)
+	// part. If a survivor also moved, "this one moved" and "a different one was
+	// removed" both fit, so the pairing is marked ambiguous.
 	for i, j := range got {
 		if j < 0 {
 			continue
@@ -211,7 +254,7 @@ func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]b
 		ev := []Evidence{{Signal: "placement_cost", Value: math.Round(cost*1e6) / 1e6}}
 		// With anonymous repeats, a count change plus a moved survivor can be read
 		// two ways (this one moved, or a different one was removed). Ask.
-		if countChanged && (anonymous || !samePlacement(e.Transform, x.Transform)) {
+		if countChanged && !samePlacement(e.Transform, x.Transform) {
 			status = "ambiguous"
 			ev = append(ev, Evidence{Signal: "count_changed", Value: 1,
 				Detail: "identical repeats are interchangeable; confirm which instance was removed or added"})

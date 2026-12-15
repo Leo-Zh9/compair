@@ -29,6 +29,16 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 		}
 	}
 	fmt.Fprintf(w, "%s.\n\n", strings.Join(parts, ", "))
+	if g := r.Registration; g != nil {
+		fmt.Fprintf(w, "The whole model sits elsewhere in this export: %d of %d matched parts with unchanged geometry moved by the same transform (%.3f, %.3f, %.3f) mm, %.3f°. That is a coordinate change, not a design change; moves below are relative to it.\n\n",
+			g.Agreeing, g.Of, g.TranslationMM[0], g.TranslationMM[1], g.TranslationMM[2], g.RotationDeg)
+	}
+	if r.SymmetricSpins > 0 {
+		fmt.Fprintf(w, "%d part occurrences only turned about their own axis of mass symmetry with the centre fixed. They are not listed as moves; whether the shape itself is symmetric about that axis was not checked.\n\n", r.SymmetricSpins)
+	}
+	if r.Reframed > 0 {
+		fmt.Fprintf(w, "%d placements changed only because the exporter moved a part or sub-assembly frame; nothing moved in world space, so they are not listed.\n\n", r.Reframed)
+	}
 	fmt.Fprintln(w, "| Change | Component | Detail |")
 	fmt.Fprintln(w, "|---|---|---|")
 	for _, cat := range order {
@@ -64,8 +74,8 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 func detail(c diff.Change) string {
 	switch c.Category {
 	case diff.PositionModified:
-		if m, ok := c.Evidence.(map[string]float64); ok {
-			return fmt.Sprintf("moved %.3f mm, turned %.3f°", m["translation_mm"], m["rotation_deg"])
+		if m, ok := c.Evidence.(map[string]any); ok {
+			return fmt.Sprintf("moved %.3f mm, turned %.3f° (in world space)", m["world_translation_mm"], m["world_rotation_deg"])
 		}
 	case diff.GeometryModified:
 		b, _ := c.Before.(map[string]any)
