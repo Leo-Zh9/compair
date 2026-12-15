@@ -1,0 +1,30 @@
+"""Resource limits and the numerical tolerance policy. See docs/geometry.md."""
+
+import os
+
+MAX_STEP_BYTES = int(os.environ.get("DATUM_MAX_STEP_BYTES", 200 * 1024 * 1024))
+MAX_DEFINITIONS = int(os.environ.get("DATUM_MAX_DEFINITIONS", 20000))
+MAX_INSTANCES = int(os.environ.get("DATUM_MAX_INSTANCES", 200000))
+PARSE_TIMEOUT_S = int(os.environ.get("DATUM_PARSE_TIMEOUT_S", 600))
+PARSE_MEMORY_BYTES = int(os.environ.get("DATUM_PARSE_MEMORY_BYTES", 4 * 1024 * 1024 * 1024))
+
+# Linear tolerance in mm. Distances at or below it count as touching.
+LIN_TOL = 1e-4
+# Mass-property screen: relative differences above this mean "different".
+PROP_REL_TOL = 1e-4
+# Absolute volume (mm^3) below which a boolean common counts as empty.
+VOL_ABS_TOL = 1e-3
+# Mesh deflection for visualisation and sampled descriptors.
+MESH_LINEAR_DEFLECTION = 0.1
+MESH_ANGULAR_DEFLECTION = 0.5
+D2_SAMPLES = 4096
+D2_QUANTILES = 32
+
+# Bumped whenever an algorithm's output can change; part of every cache key.
+ALGO_VERSIONS = {
+    "extract": "1",
+    "part_props": "1",
+    "mesh": "1",
+    "equivalence": "1",
+    "interference": "1",
+}

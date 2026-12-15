@@ -1,0 +1,8 @@
+cadquery-ocp-novtk==8.0.1.1.0
+numpy==2.5.5
+psycopg[binary]==3.2.13
+minio==7.2.20
+prometheus-client==0.23.1
+
+[dev]
+pytest==8.4.2

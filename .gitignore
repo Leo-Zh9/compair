@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.next/
+bin/
+.pgdata/
+.pgsock/
+.pgport
+.data/
+*.log
+.DS_Store
+.env
+coverage/

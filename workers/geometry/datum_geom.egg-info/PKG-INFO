@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: datum-geom
+Version: 0.1.0
+Summary: STEP assembly extraction, geometry fingerprints, tessellation and interference checks
+Requires-Python: <3.13,>=3.12
+Requires-Dist: cadquery-ocp-novtk==8.0.1.1.0
+Requires-Dist: numpy==2.5.5
+Requires-Dist: psycopg[binary]==3.2.13
+Requires-Dist: minio==7.2.20
+Requires-Dist: prometheus-client==0.23.1
+Provides-Extra: dev
+Requires-Dist: pytest==8.4.2; extra == "dev"

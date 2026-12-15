@@ -1,0 +1,2 @@
+[console_scripts]
+datum-geom = datum_geom.cli:main

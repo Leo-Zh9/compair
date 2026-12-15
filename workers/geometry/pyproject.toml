@@ -1,0 +1,25 @@
+[project]
+name = "datum-geom"
+version = "0.1.0"
+description = "STEP assembly extraction, geometry fingerprints, tessellation and interference checks"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "cadquery-ocp-novtk==8.0.1.1.0",
+  "numpy==2.5.5",
+  "psycopg[binary]==3.2.13",
+  "minio==7.2.20",
+  "prometheus-client==0.23.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==8.4.2"]
+
+[project.scripts]
+datum-geom = "datum_geom.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["datum_geom"]
