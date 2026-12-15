@@ -69,3 +69,23 @@ The cache is PostgreSQL (`analysis_results`), emptied between trials.
 **Agreement.** For each head revision, the incremental output must equal the baseline output: the same candidate pair set (by occurrence path), and for each pair the same state and the same common volume and minimum distance within 1e-9 relative. Any mismatch is reported as a failure, not averaged away.
 
 **Trials.** 3 per workload and path; report median and range.
+
+## Benchmark C: interference analysis
+
+Frozen in the commit that adds this section.
+
+**Workloads.**
+- `fixtures/interference/cases.step`: 13 designed pairs with analytic answers (`truth.json`): overlapping, face, edge and point contact, sub-tolerance gaps and overlaps, exact and press fits in holes, containment, coincident solids.
+- `fixtures/controlled/c14_interference/head.step`: the gantry with a rail pushed into the base plate.
+- Benchmark B racks S, M and L (base revisions), and M `geom-5` for the incremental method.
+
+**Methods.**
+- exhaustive: every pair of part occurrences goes to the narrow phase
+- broad: sweep-and-prune on world AABBs with a margin of the linear tolerance, then the narrow phase
+- incremental: candidates from the previous revision for occurrences that did not move or change, plus the broad phase for those that did (needs a base revision)
+
+**Metrics.** Candidate pairs, exact kernel operations (distance queries plus booleans), narrow-phase wall time, pairs per state, inconclusive results, and missed intersections: pairs the exhaustive method finds in contact or interference that a method never checks.
+
+**Correctness.**
+- designed cases: state must equal the analytic state; common volume within 1e-6 relative of the analytic volume
+- gantry: every pair's state and common volume compared with FreeCAD's own `Shape.common` and `distToShape` on shapes built directly from the generator spec, without the STEP round trip. FreeCAD runs the same Open CASCADE kernel, so this checks import, placement and classification, not the kernel itself.
