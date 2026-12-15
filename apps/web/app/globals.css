@@ -467,3 +467,7 @@ pre.json {
 .diff-down {
   color: var(--removed);
 }
+
+.wb-col > .panel > .scroll {
+  flex: 1 1 0;
+}

@@ -146,7 +146,7 @@ export default function Properties({ model, idx, findings }: { model: RevisionMo
   const markedKeys = marked ? marked.join("|") : null;
 
   return (
-    <section className="panel grow">
+    <section className="panel" style={{ flex: "3 1 0" }}>
       <div className="panel-head">
         <h2>Properties</h2>
         <span className="badge">{occ.kind}</span>

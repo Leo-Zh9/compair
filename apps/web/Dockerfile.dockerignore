@@ -1,0 +1,15 @@
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+.git
+.data
+.pgdata
+.pgsock
+.venv
+results
+datasets
+fixtures
+benchmarks
+docs
+services
+workers
