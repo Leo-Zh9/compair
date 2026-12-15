@@ -8,6 +8,7 @@ Equal volume, area or bounding box never proves equivalence on its own: the fina
 from __future__ import annotations
 
 import itertools
+import time
 
 import numpy as np
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
@@ -84,9 +85,10 @@ def _obb_frames(shape: TopoDS_Shape) -> list[np.ndarray]:
     return frames
 
 
-def _surface_points(shape: TopoDS_Shape, per_face: int) -> list:
-    """Points that lie exactly on the shape's faces: triangulation nodes, at least
-    one per face, spread evenly over each face's node list."""
+def _surface_points(shape: TopoDS_Shape, cap: int) -> list:
+    """Points that lie exactly on the shape's faces (triangulation nodes). At most
+    `cap` points: an even share per face, at least one per face while the face
+    count allows; on parts with more faces than `cap`, every k-th face."""
     from OCP.BRep import BRep_Tool
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.TopAbs import TopAbs_FACE
@@ -95,33 +97,44 @@ def _surface_points(shape: TopoDS_Shape, per_face: int) -> list:
     from OCP.TopoDS import TopoDS
 
     BRepMesh_IncrementalMesh(shape, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
-    pts = []
+    faces = []
     exp = TopExp_Explorer(shape, TopAbs_FACE)
     while exp.More():
-        face = TopoDS.Face(exp.Current())
+        faces.append(TopoDS.Face(exp.Current()))
+        exp.Next()
+    if not faces:
+        return []
+    stride = max(1, -(-len(faces) // cap))
+    per_face = max(1, cap // len(faces))
+    pts = []
+    for face in faces[::stride]:
         loc = TopLoc_Location()
         tri = BRep_Tool.Triangulation_s(face, loc)
-        if tri is not None and tri.NbNodes() > 0:
-            n = tri.NbNodes()
-            step = max(1, n // per_face)
-            for i in range(1, n + 1, step):
-                pts.append(tri.Node(i).Transformed(loc.Transformation()))
-        exp.Next()
-    return pts
+        if tri is None or tri.NbNodes() == 0:
+            continue
+        n = tri.NbNodes()
+        step = max(1, n // per_face)
+        for i in range(1, n + 1, step):
+            pts.append(tri.Node(i).Transformed(loc.Transformation()))
+    return pts[: cap * 2]
 
 
-def _closest(points, shape):
+def _closest(points, shape, stop_above=None, deadline=None):
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
     pairs, worst = [], 0.0
     for p in points:
+        if deadline is not None and time.monotonic() > deadline:
+            return None, float("inf")
         d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(p).Vertex(), shape)
         if not d.IsDone():
             return None, float("inf")
         q = d.PointOnShape2(1)
         pairs.append(((p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())))
         worst = max(worst, d.Value())
+        if stop_above is not None and worst > stop_above:
+            return pairs, worst
     return pairs, worst
 
 
@@ -139,21 +152,23 @@ def _kabsch(pairs) -> np.ndarray:
     return m
 
 
-def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, per_face: int = 3):
+def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, deadline: float):
     """Aligns b onto a with m, refines the alignment once with a closest-point rigid
     fit, then returns (largest distance from sampled surface points of either shape
     to the other, refined transform). Distances are exact point-to-shape distances;
-    the points are samples, so a difference that avoids every sample can be missed."""
+    the points are samples (at most SURFACE_SAMPLES per side), so a difference that
+    avoids every sample can be missed. Returns inf when the deadline passes."""
     moved = _moved(b, m)
-    pairs, _ = _closest(_surface_points(moved, per_face), a)
-    if pairs is None:
-        return float("inf"), m
+    coarse = _surface_points(moved, 60)
+    pairs, worst = _closest(coarse, a, stop_above=1.0, deadline=deadline)
+    if pairs is None or worst > 1.0 or len(pairs) < 3:
+        return worst, m  # wrong alignment, or out of time
     m = _kabsch(pairs) @ m
     moved = _moved(b, m)
-    _, d1 = _closest(_surface_points(moved, per_face), a)
+    _, d1 = _closest(_surface_points(moved, limits.SURFACE_SAMPLES), a, stop_above=limits.LIN_TOL, deadline=deadline)
     if d1 > limits.LIN_TOL:
         return d1, m
-    _, d2 = _closest(_surface_points(a, per_face), moved)
+    _, d2 = _closest(_surface_points(a, limits.SURFACE_SAMPLES), moved, stop_above=limits.LIN_TOL, deadline=deadline)
     return max(d1, d2), m
 
 
@@ -209,10 +224,14 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         return {"state": INCONCLUSIVE, "evidence": ev}
 
     cands, complete = _alignments(pa, pb, a, b)
+    deadline = time.monotonic() + limits.EQUIVALENCE_BUDGET_S
     va, vb = pa["volume"], pb["volume"]
     skin = limits.LIN_TOL * 0.5 * (pa["area"] + pb["area"])
     tried = []
     for name, m in cands:
+        if time.monotonic() > deadline:
+            tried.append({"alignment": name, "error": "time budget exceeded"})
+            break
         try:
             moved = b if name == "identity" else _moved(b, m)
             op = BRepAlgoAPI_Common(a, moved)
@@ -231,8 +250,10 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
             # Booleans cannot resolve exactly coincident faces from two separate
             # topologies (they report no overlap). Mass properties already agree
             # to 1e-6, so check the surfaces directly.
-            dev, refined = surface_deviation(a, b, m)
+            dev, refined = surface_deviation(a, b, m, deadline)
             entry["surface_deviation_mm"] = dev
+            if time.monotonic() > deadline:
+                entry["error"] = "time budget exceeded"
             if dev <= limits.LIN_TOL:
                 ev["method"] = "sampled_surface_deviation"
                 ev["alignment"] = name
