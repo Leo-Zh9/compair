@@ -192,24 +192,27 @@ def op_anonymize(spec, prefix="Part", seed=0):
 
 def rack(modules: int, depth: int, repeat: int, seed: int = 1) -> dict:
     """Scalable workload for benchmarks: a rack of `modules` bays, each bay a nested
-    stack `depth` levels deep, each level carrying `repeat` identical fasteners and one
-    level-specific plate. Distinct geometry grows with modules*depth."""
+    stack `depth` levels deep. Each level is one plate with `repeat` fasteners passing
+    through clearance holes (radial gap 0.2 mm), except fastener 0, which goes through
+    solid plate: one known interference per level. Levels sit 6 mm apart, so fasteners
+    also pass through the clearance holes of the level above. Every plate has distinct
+    geometry (thickness steps of 0.01 mm)."""
     parts = {"fastener": part("fastener_m4", cyl(2, 10), (0.3, 0.3, 0.32)),
              "rail": part("rack_rail", box(60 * modules + 40, 20, 20))}
+    xs = [5 + (40 / max(repeat - 1, 1)) * r for r in range(repeat)]
     asms = {}
     for m in range(modules):
         prev = None
         for d in range(depth):
             pid = f"plate_{m}_{d}"
-            parts[pid] = part(f"plate_m{m}_l{d}", box(50, 40, 4 + 0.1 * ((m * 7 + d * 3 + seed) % 5),
-                                                          holes=[(25, 20, 3 + (m + d) % 3)]))
+            holes = [(x, 5, 2.2) for x in xs[1:]] + [(25, 25, 3 + (m + d) % 3)]
+            parts[pid] = part(f"plate_m{m}_l{d}", box(50, 40, 4 + 0.01 * (m * depth + d), holes=holes))
             aid = f"level_{m}_{d}"
             kids = [inst(f"{aid}.plate", "plate", pid, (0, 0, 0))]
-            for r in range(repeat):
-                kids.append(inst(f"{aid}.f{r}", f"f{r}", "fastener",
-                                 (5 + (40 / max(repeat - 1, 1)) * r, 5, -12)))
+            for r, x in enumerate(xs):
+                kids.append(inst(f"{aid}.f{r}", f"f{r}", "fastener", (x, 5, -3)))
             if prev is not None:
-                kids.append(inst(f"{aid}.sub", "sub", prev, (0, 0, 30)))
+                kids.append(inst(f"{aid}.sub", "sub", prev, (0, 0, 6)))
             asms[aid] = {"name": f"level_m{m}_l{d}", "children": kids}
             prev = aid
     asms["rack"] = {"name": "rack", "children": [inst("rack.rail", "rail", "rail", (-20, -30, -20))] + [

@@ -1,0 +1,1 @@
+ALTER TABLE "interference_findings" ALTER COLUMN "result_id" DROP NOT NULL;

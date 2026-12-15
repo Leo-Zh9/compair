@@ -45,6 +45,14 @@ type Options struct {
 	// Previous revision's candidate pairs and occurrence boxes, plus the
 	// occurrences that did not change, for incremental candidate generation.
 	Prior *Prior
+	// Defer returns the missing work in Output.Pending instead of running it. The
+	// service hands that to a worker job and plans again when it finishes.
+	Defer bool
+}
+
+type Pending struct {
+	Parts []PartTask `json:"parts"`
+	Pairs []PairTask `json:"pairs"`
 }
 
 // Prior lets the incremental planner keep earlier candidate pairs between
@@ -68,6 +76,7 @@ type Output struct {
 	Pairs     []PairOutcome              `json:"pairs"`
 	Parts     map[string]json.RawMessage `json:"-"`
 	Summaries map[string]AssemblySummary `json:"summaries"`
+	Pending   *Pending                   `json:"pending,omitempty"`
 }
 
 func Run(a *graph.Assembly, cache Cache, ex Executor, o Options) (*Output, error) {
@@ -140,7 +149,24 @@ func Run(a *graph.Assembly, cache Cache, ex Executor, o Options) (*Output, error
 			needPairs = append(needPairs, pairTasks[k])
 		}
 	}
+	if o.Defer && len(needParts)+len(needPairs) > 0 {
+		st.DBQueries = cache.Queries() - q0
+		st.TotalMs = ms(time.Since(t0))
+		return &Output{Stats: st, Pending: &Pending{Parts: needParts, Pairs: needPairs}}, nil
+	}
 	fresh := map[string]Entry{}
+	if ex == nil {
+		// Planning only, after the worker ran: anything still missing is a pair the
+		// kernel could not decide (inconclusive results are not cached).
+		if len(needParts) > 0 {
+			return nil, fmt.Errorf("%d part property results missing", len(needParts))
+		}
+		for _, t := range needPairs {
+			b, _ := json.Marshal(PairResult{State: "inconclusive", Reason: "geometry kernel could not decide"})
+			have[t.Key] = b
+		}
+		needPairs = nil
+	}
 	if len(needParts) > 0 {
 		res, err := ex.Parts(needParts)
 		if err != nil {

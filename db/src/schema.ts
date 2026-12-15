@@ -339,6 +339,9 @@ export const revisionAnalyses = pgTable(
     jobId: ref("job_id").notNull().references(() => analysisJobs.id),
     mode: text("mode").notNull(),
     stats: jsonb("stats").notNull(),
+    // [occurrence A, occurrence B, cache key] for every candidate pair, so the next
+    // revision's incremental planner can keep pairs between unchanged occurrences.
+    pairs: jsonb("pairs").notNull().default(sql`'[]'::jsonb`),
     createdAt: created(),
   },
   (t) => [
@@ -360,7 +363,7 @@ export const interferenceFindings = pgTable(
     state: text("state").notNull(),
     commonVolume: doublePrecision("common_volume"),
     minDistance: doublePrecision("min_distance"),
-    resultId: ref("result_id").notNull().references(() => analysisResults.id),
+    resultId: ref("result_id").references(() => analysisResults.id),
   },
   (t) => [
     unique("interference_findings_pair").on(t.analysisId, t.aPath, t.bPath),
@@ -368,6 +371,14 @@ export const interferenceFindings = pgTable(
     check("interference_state", sql`${t.state} in ('clear', 'contact', 'interference', 'inconclusive')`),
   ],
 );
+
+// Algorithm versions the running geometry workers implement. The planner builds
+// cache keys from these, and a worker refuses tasks keyed for another version.
+export const algorithmVersions = pgTable("algorithm_versions", {
+  name: text("name").primaryKey(),
+  version: text("version").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const outbox = pgTable(
   "outbox",
@@ -384,6 +395,20 @@ export const outbox = pgTable(
     lastError: text("last_error"),
   },
   (t) => [index("outbox_unpublished").on(t.createdAt).where(sql`${t.publishedAt} is null`)],
+);
+
+// Per-revision activity feed, written by the activity consumer. The event id is the
+// key, so a redelivered event cannot add a second row.
+export const revisionActivity = pgTable(
+  "revision_activity",
+  {
+    eventId: uuid("event_id").primaryKey(),
+    revisionId: ref("revision_id").notNull().references(() => revisions.id),
+    eventType: text("event_type").notNull(),
+    payload: jsonb("payload").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("revision_activity_revision").on(t.revisionId, t.occurredAt)],
 );
 
 export const processedEvents = pgTable(

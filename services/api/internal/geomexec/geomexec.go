@@ -12,7 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
@@ -23,6 +25,7 @@ type Runner struct {
 	Bin      string // datum-geom executable
 	CacheDir string // extraction cache, keyed by file sha256 and worker algorithm versions
 	Calls    int    // subprocess launches, for benchmarks
+	MaxRSS   int64  // peak resident memory of any worker process, bytes
 	version  string
 }
 
@@ -109,6 +112,17 @@ func (r *Runner) run(stdin []byte, args ...string) ([]byte, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if cmd.ProcessState != nil {
+		if ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
+			rss := int64(ru.Maxrss)
+			if runtime.GOOS == "linux" {
+				rss *= 1024
+			}
+			if rss > r.MaxRSS {
+				r.MaxRSS = rss
+			}
+		}
+	}
 	if err != nil {
 		return append(out, stderr.Bytes()...), err
 	}

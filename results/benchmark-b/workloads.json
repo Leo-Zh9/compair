@@ -1,0 +1,114 @@
+{
+ "freecad": [
+  "26",
+  "3",
+  "0",
+  "20261203 (Git shallow)"
+ ],
+ "workloads": {
+  "S": {
+   "modules": 4,
+   "depth": 3,
+   "repeat": 4,
+   "base": "d5a299083df9ba9a47c261261c367300011e8b7c856ae0f7035122b891c7dd6c",
+   "heads": {
+    "geom-5": {
+     "sha256": "b0b621470f5a56665fd884072fd87dd02c6d1e6093d3cb94209142f68269ab96",
+     "changes": 1
+    }
+   }
+  },
+  "M": {
+   "modules": 8,
+   "depth": 4,
+   "repeat": 8,
+   "base": "1c6ad5c9cc38e13dca6bbe5799cff03ba1ce6be30bc0b257a32c57279ce3179b",
+   "heads": {
+    "geom-1": {
+     "sha256": "2046ed182cc77dc81c1bf067f82332bcdea0da2f9a5ecf1caee0431420d224b3",
+     "changes": 1
+    },
+    "geom-5": {
+     "sha256": "a1dea820f40018fae9e0ecf95ee8ef9ac79d12fdf19af0bc0f7af863d1249753",
+     "changes": 2
+    },
+    "geom-20": {
+     "sha256": "8f33c96a351546b0c9d52c58ed0ec34e26d2bfe66f322ea4f5f91a764b82e2ed",
+     "changes": 7
+    },
+    "move-5": {
+     "sha256": "32740d6a262d940c7be1fc9d8a5eae6d2b0852eb23fff291791b9e56f3bdb595",
+     "changes": 13
+    },
+    "rename-5": {
+     "sha256": "0d9da7fd3b50103c2ecf4c33334f37e1f4862058f94e5695974aedebe0326c26",
+     "changes": 2
+    },
+    "bay-move": {
+     "sha256": "c34a26f5f20e901a9200c28b89685898ca7bf65b6d79001ddb8513ce05ba7045",
+     "changes": 1
+    }
+   }
+  },
+  "L": {
+   "modules": 16,
+   "depth": 6,
+   "repeat": 12,
+   "base": "52c7337217054d1603712fbd2b3f89a012ba5c0cdb1197faece9d151e689ef22",
+   "heads": {
+    "geom-5": {
+     "sha256": "056c81b25b318e2b1ca0f1c2d876236255387068d4e0ce8ef91d31ee8554f7f4",
+     "changes": 5
+    }
+   }
+  },
+  "M-shallow": {
+   "modules": 8,
+   "depth": 2,
+   "repeat": 8,
+   "base": "3b46f4da3c36cf9a685acab9e14395a6f3baea20ff066e5a0218a6d1703d1e80",
+   "heads": {
+    "geom-5": {
+     "sha256": "d8be3d449490ab1b30339f2af187a7e3536e020c9106a178fe455c40c8a3476c",
+     "changes": 1
+    }
+   }
+  },
+  "M-deep": {
+   "modules": 8,
+   "depth": 8,
+   "repeat": 8,
+   "base": "df9a89fb58689c7781dd3fe90acc3872c5c08a63936febab0f3c5c950af56758",
+   "heads": {
+    "geom-5": {
+     "sha256": "13e14fa1286437c05775efeb89ac1debf2a8926350d2ce12dcbb40f2e21bd6e5",
+     "changes": 4
+    }
+   }
+  },
+  "M-sparse": {
+   "modules": 8,
+   "depth": 4,
+   "repeat": 2,
+   "base": "37f3a3417b8af93a25449f7087a7b8dd29ac27721e869d0a7121089c66f4d41d",
+   "heads": {
+    "geom-5": {
+     "sha256": "b72987221ad01c385ba0da927d624b560fd47a65f2167fb4541a7ca202554194",
+     "changes": 2
+    }
+   }
+  },
+  "M-dense": {
+   "modules": 8,
+   "depth": 4,
+   "repeat": 16,
+   "base": "6ec879a18467ba539b0110ebaedd70362dc7e045d61b23aa215185ff8a841070",
+   "heads": {
+    "geom-5": {
+     "sha256": "9eb915d7e746b1ccdc555f140c409e6691046c6eab783595a873b4fd9d9b6c7a",
+     "changes": 2
+    }
+   }
+  }
+ }
+}
