@@ -116,3 +116,22 @@ Frozen in the commit that adds this section.
 **Equivalence.** Two implementations are compared only after checking that they return the same rows. Where they differ, no speed comparison is reported.
 
 **Index experiment.** Same queries with and without an extra composite index on `component_instances (revision_id, child_version_id)`, to check whether the where-used traversal needs it.
+
+## Benchmark E: frontend scalability
+
+Frozen in the commit that adds this section.
+
+**Workload.** Rack L (16 bays, 6 levels, 12 fasteners per level: 1,249 part occurrences, 98 distinct geometries) imported through the running application, plus one smaller revision (rack M) for scale.
+
+**Variants.**
+- baseline: one `THREE.Mesh` per occurrence with its own geometry and material, and the full occurrence tree rendered without virtualisation
+- optimised: one shared geometry and one `InstancedMesh` per distinct geometry, and the virtualised tree
+
+**Metrics.** Same browser, same window size (1600x1000), same camera, same machine, 5 runs each after one warm-up:
+- initial load: navigation start to the first frame with every mesh drawn
+- JS heap after load (`performance.memory.usedJSHeapSize`, Chrome only)
+- frame rate while orbiting for 5 s (requestAnimationFrame count)
+- selection latency: click in the tree to the frame that shows the highlight
+- network payload: bytes transferred for the page, data and meshes
+
+Both variants must draw the same set of occurrences at the same world transforms; the variant switch is a query parameter, not a different build.
