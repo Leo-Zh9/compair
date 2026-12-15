@@ -29,5 +29,5 @@ ALGO_VERSIONS = {
     "part_props": "2",
     "mesh": "1",
     "equivalence": "2",
-    "interference": "1",
+    "interference": "2",
 }

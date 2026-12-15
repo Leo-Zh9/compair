@@ -43,6 +43,13 @@
       "when": 1797372330934,
       "tag": "0005_bom_dag",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797372437016,
+      "tag": "0006_bom_dag_reentrant",
+      "breakpoints": true
     }
   ]
 }

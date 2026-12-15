@@ -37,7 +37,7 @@ def check(a: TopoDS_Shape, b: TopoDS_Shape, rel: np.ndarray) -> dict:
         if not dss.IsDone():
             return {**out, "state": INCONCLUSIVE, "reason": "distance query failed"}
         dist = dss.Value()
-        out["min_distance_mm"] = float(f"{dist:.6g}")
+        out["min_distance_mm"] = float(dist)
         if dist > limits.LIN_TOL:
             return {**out, "state": CLEAR}
         ops["boolean"] += 1
@@ -49,7 +49,7 @@ def check(a: TopoDS_Shape, b: TopoDS_Shape, rel: np.ndarray) -> dict:
         vol = p.Mass()
     except Exception as e:
         return {**out, "state": INCONCLUSIVE, "reason": type(e).__name__}
-    out["common_volume_mm3"] = float(f"{vol:.6g}")
+    out["common_volume_mm3"] = float(vol)
     if vol > limits.VOL_ABS_TOL:
         return {**out, "state": INTERFERENCE}
     return {**out, "state": CONTACT}

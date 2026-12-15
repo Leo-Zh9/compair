@@ -1,0 +1,735 @@
+{
+ "checks": {
+  "designed_cases": {
+   "cases": 13,
+   "correct": 13,
+   "results": [
+    {
+     "Case": "overlap_2mm",
+     "Want": "interference",
+     "Got": "interference",
+     "WantVol": 200,
+     "GotVol": 199.99999999999994,
+     "OK": true
+    },
+    {
+     "Case": "face_contact",
+     "Want": "contact",
+     "Got": "contact",
+     "WantVol": 0,
+     "GotVol": 0,
+     "OK": true
+    },
+    {
+     "Case": "gap_0_5mm",
+     "Want": "clear",
+     "Got": "clear",
+     "WantVol": 0,
+     "GotVol": 0,
+     "OK": true
+    },
+    {
+     "Case": "gap_below_tolerance",
+     "Want": "contact",
+     "Got": "contact",
+     "WantVol": 0,
+     "GotVol": 0,
+     "OK": true
+    },
+    {
+     "Case": "exact_fit_pin",
+     "Want": "contact",
+     "Got": "contact",
+     "WantVol": 0,
+     "GotVol": 0,
+     "OK": true
+    },
+    {
+     "Case": "press_fit_pin",
+     "Want": "interference",
+     "Got": "interference",
+     "WantVol": 31.73008580125685,
+     "GotVol": 31.730085801256678,
+     "OK": true
+    },
+    {
+     "Case": "clearance_pin",
+     "Want": "clear",
+     "Got": "clear",
+     "WantVol": 0,
+     "GotVol": 0,
+     "OK": true
+    },
+    {
+     "Case": "contained",
+     "Want": "interference",
+     "Got": "interference",
+     "WantVol": 8,
+     "GotVol": 7.999999999999998,
+     "OK": true
+    },
+    {
+     "Case": "edge_contact",
+     "Want": "contact",
+     "Got": "contact",
+     "WantVol": 0,
+     "GotVol": 0,
+     "OK": true
+    },
+    {
+     "Case": "coincident",
+     "Want": "interference",
+     "Got": "interference",
+     "WantVol": 1000,
+     "GotVol": 999.9999999999998,
+     "OK": true
+    },
+    {
+     "Case": "thin_overlap",
+     "Want": "interference",
+     "Got": "interference",
+     "WantVol": 0.1,
+     "GotVol": 0.0999999999976353,
+     "OK": true
+    },
+    {
+     "Case": "overlap_below_tolerance",
+     "Want": "contact",
+     "Got": "contact",
+     "WantVol": 0,
+     "GotVol": 0.000500000010106305,
+     "OK": true
+    },
+    {
+     "Case": "pin_through_plate",
+     "Want": "interference",
+     "Got": "interference",
+     "WantVol": 125.66370614359172,
+     "GotVol": 125.66370614359168,
+     "OK": true
+    }
+   ]
+  },
+  "freecad_gantry_c14": {
+   "agree": 60,
+   "datum_non_clear": 60,
+   "disagree": [],
+   "freecad_non_clear": 60
+  }
+ },
+ "environment": {
+  "cpus": 10,
+  "go": "go1.27.5",
+  "goarch": "arm64",
+  "goos": "darwin",
+  "timestamp": "20261215T221338Z",
+  "versions": {
+   "part_props": "2",
+   "interference": "2",
+   "lin_tol": 0.0001,
+   "vol_abs_tol": 0.001
+  }
+ },
+ "rows": [
+  {
+   "workload": "designed-cases",
+   "method": "exhaustive",
+   "trial": 1,
+   "candidate_pairs": 325,
+   "kernel_ops": 284,
+   "narrow_ms": 1132.811,
+   "total_ms": 1134.026,
+   "states": {
+    "clear": 314,
+    "contact": 5,
+    "interference": 6
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "designed-cases",
+   "method": "broad",
+   "trial": 1,
+   "candidate_pairs": 12,
+   "kernel_ops": 23,
+   "narrow_ms": 882.4,
+   "total_ms": 882.673,
+   "states": {
+    "clear": 1,
+    "contact": 5,
+    "interference": 6
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "designed-cases",
+   "method": "exhaustive",
+   "trial": 2,
+   "candidate_pairs": 325,
+   "kernel_ops": 284,
+   "narrow_ms": 1151.784,
+   "total_ms": 1152.837,
+   "states": {
+    "clear": 314,
+    "contact": 5,
+    "interference": 6
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "designed-cases",
+   "method": "broad",
+   "trial": 2,
+   "candidate_pairs": 12,
+   "kernel_ops": 23,
+   "narrow_ms": 859.2,
+   "total_ms": 859.41,
+   "states": {
+    "clear": 1,
+    "contact": 5,
+    "interference": 6
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "designed-cases",
+   "method": "exhaustive",
+   "trial": 3,
+   "candidate_pairs": 325,
+   "kernel_ops": 284,
+   "narrow_ms": 1129.757,
+   "total_ms": 1130.839,
+   "states": {
+    "clear": 314,
+    "contact": 5,
+    "interference": 6
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "designed-cases",
+   "method": "broad",
+   "trial": 3,
+   "candidate_pairs": 12,
+   "kernel_ops": 23,
+   "narrow_ms": 867.811,
+   "total_ms": 868.149,
+   "states": {
+    "clear": 1,
+    "contact": 5,
+    "interference": 6
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "exhaustive",
+   "trial": 1,
+   "candidate_pairs": 990,
+   "kernel_ops": 863,
+   "narrow_ms": 6477.629,
+   "total_ms": 6480.439,
+   "states": {
+    "clear": 930,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "broad",
+   "trial": 1,
+   "candidate_pairs": 64,
+   "kernel_ops": 68,
+   "narrow_ms": 998.097,
+   "total_ms": 998.403,
+   "states": {
+    "clear": 4,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "incremental",
+   "trial": 1,
+   "candidate_pairs": 64,
+   "kernel_ops": 68,
+   "narrow_ms": 931.619,
+   "total_ms": 931.932,
+   "states": {
+    "clear": 4,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "exhaustive",
+   "trial": 2,
+   "candidate_pairs": 990,
+   "kernel_ops": 863,
+   "narrow_ms": 6738.741,
+   "total_ms": 6760.874,
+   "states": {
+    "clear": 930,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "broad",
+   "trial": 2,
+   "candidate_pairs": 64,
+   "kernel_ops": 68,
+   "narrow_ms": 2697.597,
+   "total_ms": 2698.411,
+   "states": {
+    "clear": 4,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "incremental",
+   "trial": 2,
+   "candidate_pairs": 64,
+   "kernel_ops": 68,
+   "narrow_ms": 1544.124,
+   "total_ms": 1544.467,
+   "states": {
+    "clear": 4,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "exhaustive",
+   "trial": 3,
+   "candidate_pairs": 990,
+   "kernel_ops": 863,
+   "narrow_ms": 6932.153,
+   "total_ms": 6940.526,
+   "states": {
+    "clear": 930,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "broad",
+   "trial": 3,
+   "candidate_pairs": 64,
+   "kernel_ops": 68,
+   "narrow_ms": 915.698,
+   "total_ms": 916.033,
+   "states": {
+    "clear": 4,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "gantry-c14",
+   "method": "incremental",
+   "trial": 3,
+   "candidate_pairs": 64,
+   "kernel_ops": 68,
+   "narrow_ms": 913.45,
+   "total_ms": 913.922,
+   "states": {
+    "clear": 4,
+    "contact": 31,
+    "interference": 29
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-S",
+   "method": "exhaustive",
+   "trial": 1,
+   "candidate_pairs": 1830,
+   "kernel_ops": 871,
+   "narrow_ms": 2533.583,
+   "total_ms": 2538.739,
+   "states": {
+    "clear": 1770,
+    "interference": 60
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-S",
+   "method": "broad",
+   "trial": 1,
+   "candidate_pairs": 144,
+   "kernel_ops": 144,
+   "narrow_ms": 1073.38,
+   "total_ms": 1074.032,
+   "states": {
+    "clear": 84,
+    "interference": 60
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-S",
+   "method": "exhaustive",
+   "trial": 2,
+   "candidate_pairs": 1830,
+   "kernel_ops": 871,
+   "narrow_ms": 2271.718,
+   "total_ms": 2276.357,
+   "states": {
+    "clear": 1770,
+    "interference": 60
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-S",
+   "method": "broad",
+   "trial": 2,
+   "candidate_pairs": 144,
+   "kernel_ops": 144,
+   "narrow_ms": 1066.534,
+   "total_ms": 1067.249,
+   "states": {
+    "clear": 84,
+    "interference": 60
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-S",
+   "method": "exhaustive",
+   "trial": 3,
+   "candidate_pairs": 1830,
+   "kernel_ops": 871,
+   "narrow_ms": 2189.955,
+   "total_ms": 2195.45,
+   "states": {
+    "clear": 1770,
+    "interference": 60
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-S",
+   "method": "broad",
+   "trial": 3,
+   "candidate_pairs": 144,
+   "kernel_ops": 144,
+   "narrow_ms": 1008.407,
+   "total_ms": 1009.182,
+   "states": {
+    "clear": 84,
+    "interference": 60
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M",
+   "method": "exhaustive",
+   "trial": 1,
+   "candidate_pairs": 41616,
+   "kernel_ops": 10415,
+   "narrow_ms": 21341.85,
+   "total_ms": 21428.306,
+   "states": {
+    "clear": 41344,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M",
+   "method": "broad",
+   "trial": 1,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1822.272,
+   "total_ms": 1825.098,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M",
+   "method": "exhaustive",
+   "trial": 2,
+   "candidate_pairs": 41616,
+   "kernel_ops": 10415,
+   "narrow_ms": 21122.825,
+   "total_ms": 21210.678,
+   "states": {
+    "clear": 41344,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M",
+   "method": "broad",
+   "trial": 2,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1852.029,
+   "total_ms": 1854.929,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M",
+   "method": "exhaustive",
+   "trial": 3,
+   "candidate_pairs": 41616,
+   "kernel_ops": 10415,
+   "narrow_ms": 20515.519,
+   "total_ms": 20609.937,
+   "states": {
+    "clear": 41344,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M",
+   "method": "broad",
+   "trial": 3,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1877.181,
+   "total_ms": 1880.081,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-L",
+   "method": "broad",
+   "trial": 1,
+   "candidate_pairs": 6848,
+   "kernel_ops": 3344,
+   "narrow_ms": 11728.563,
+   "total_ms": 11751.456,
+   "states": {
+    "clear": 2816,
+    "interference": 4032
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-L",
+   "method": "broad",
+   "trial": 2,
+   "candidate_pairs": 6848,
+   "kernel_ops": 3344,
+   "narrow_ms": 10584.283,
+   "total_ms": 10604.627,
+   "states": {
+    "clear": 2816,
+    "interference": 4032
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-L",
+   "method": "broad",
+   "trial": 3,
+   "candidate_pairs": 6848,
+   "kernel_ops": 3344,
+   "narrow_ms": 10729.869,
+   "total_ms": 10749.626,
+   "states": {
+    "clear": 2816,
+    "interference": 4032
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "exhaustive",
+   "trial": 1,
+   "candidate_pairs": 41616,
+   "kernel_ops": 10415,
+   "narrow_ms": 20454.755,
+   "total_ms": 20540.436,
+   "states": {
+    "clear": 41344,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "broad",
+   "trial": 1,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1780.991,
+   "total_ms": 1783.759,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "incremental",
+   "trial": 1,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1821.434,
+   "total_ms": 1825.168,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "exhaustive",
+   "trial": 2,
+   "candidate_pairs": 41616,
+   "kernel_ops": 10415,
+   "narrow_ms": 24492.868,
+   "total_ms": 24589.36,
+   "states": {
+    "clear": 41344,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "broad",
+   "trial": 2,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 2722.104,
+   "total_ms": 2725.553,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "incremental",
+   "trial": 2,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1883.214,
+   "total_ms": 1886.374,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "exhaustive",
+   "trial": 3,
+   "candidate_pairs": 41616,
+   "kernel_ops": 10415,
+   "narrow_ms": 20228.336,
+   "total_ms": 20318.326,
+   "states": {
+    "clear": 41344,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "broad",
+   "trial": 3,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1863.872,
+   "total_ms": 1866.982,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  },
+  {
+   "workload": "rack-M-geom-5",
+   "method": "incremental",
+   "trial": 3,
+   "candidate_pairs": 832,
+   "kernel_ops": 724,
+   "narrow_ms": 1848.968,
+   "total_ms": 1852.672,
+   "states": {
+    "clear": 560,
+    "interference": 272
+   },
+   "inconclusive": 0,
+   "missed_intersections": 0
+  }
+ ]
+}

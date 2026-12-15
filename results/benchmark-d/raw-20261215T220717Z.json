@@ -1,0 +1,620 @@
+{
+ "environment": {
+  "cpus": 10,
+  "go": "go1.27.5",
+  "goarch": "arm64",
+  "goos": "darwin",
+  "postgres": "PostgreSQL 16.16 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit",
+  "timestamp": "20261215T220717Z"
+ },
+ "graphs": {
+  "large": {
+   "definitions": 147,
+   "edges": 861,
+   "occurrences": 531433
+  },
+  "medium": {
+   "definitions": 82,
+   "edges": 342,
+   "occurrences": 10879
+  },
+  "small": {
+   "definitions": 32,
+   "edges": 84,
+   "occurrences": 421
+  }
+ },
+ "measures": [
+  {
+   "size": "small",
+   "query": "traversal",
+   "variant": "recursive",
+   "execution_ms": [
+    5.985,
+    5.825,
+    5.782,
+    5.766,
+    5.759
+   ],
+   "median_ms": 5.782,
+   "rows_out": 1,
+   "rows_examined": 2524,
+   "shared_hit": 26,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 72,
+   "timeout": false,
+   "plan_file": "small-traversal-recursive.json"
+  },
+  {
+   "size": "small",
+   "query": "where_used",
+   "variant": "recursive",
+   "execution_ms": [
+    0.113,
+    0.111,
+    0.11,
+    0.109,
+    0.113
+   ],
+   "median_ms": 0.111,
+   "rows_out": 13,
+   "rows_examined": 1629,
+   "shared_hit": 27,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 24,
+   "timeout": false,
+   "plan_file": "small-where_used-recursive.json"
+  },
+  {
+   "size": "small",
+   "query": "bom",
+   "variant": "path_expansion",
+   "execution_ms": [
+    0.189,
+    0.188,
+    0.195,
+    0.194,
+    0.189
+   ],
+   "median_ms": 0.189,
+   "rows_out": 27,
+   "rows_examined": 3124,
+   "shared_hit": 29,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 24,
+   "timeout": false,
+   "plan_file": "small-bom-path_expansion.json"
+  },
+  {
+   "size": "small",
+   "query": "bom",
+   "variant": "dag_rollup",
+   "execution_ms": [
+    2.399,
+    2.007,
+    2.195,
+    2.434,
+    2.256
+   ],
+   "median_ms": 2.256,
+   "rows_out": 27,
+   "rows_examined": 27,
+   "shared_hit": 1704,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 0,
+   "timeout": false,
+   "plan_file": "small-bom-dag_rollup.json"
+  },
+  {
+   "size": "small",
+   "query": "revision_comparison",
+   "variant": "path_expansion",
+   "execution_ms": [
+    0.401,
+    0.393,
+    0.408,
+    0.407,
+    0.402
+   ],
+   "median_ms": 0.402,
+   "rows_out": 1,
+   "rows_examined": 6347,
+   "shared_hit": 58,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 24,
+   "timeout": false,
+   "plan_file": "small-revision_comparison-path_expansion.json"
+  },
+  {
+   "size": "small",
+   "query": "revision_comparison",
+   "variant": "dag_rollup",
+   "execution_ms": [
+    4.14,
+    4.167,
+    4.203,
+    4.296,
+    4.114
+   ],
+   "median_ms": 4.167,
+   "rows_out": 1,
+   "rows_examined": 109,
+   "shared_hit": 3534,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 26,
+   "timeout": false,
+   "plan_file": "small-revision_comparison-dag_rollup.json"
+  },
+  {
+   "size": "small",
+   "query": "review_filter",
+   "variant": "view",
+   "execution_ms": [
+    0.553,
+    0.544,
+    0.541,
+    0.546,
+    0.543
+   ],
+   "median_ms": 0.544,
+   "rows_out": 1000,
+   "rows_examined": 8000,
+   "shared_hit": 31,
+   "shared_read": 0,
+   "indexes": [
+    "change_records_part"
+   ],
+   "sort_hash_kb": 87,
+   "timeout": false,
+   "plan_file": "small-review_filter-view.json"
+  },
+  {
+   "size": "small",
+   "query": "traversal",
+   "variant": "recursive+rev_child_index",
+   "execution_ms": [
+    5.902,
+    6.095,
+    5.798,
+    6.001,
+    5.91
+   ],
+   "median_ms": 5.91,
+   "rows_out": 1,
+   "rows_examined": 2524,
+   "shared_hit": 26,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 72,
+   "timeout": false,
+   "plan_file": "small-traversal-recursive+rev_child_index.json"
+  },
+  {
+   "size": "small",
+   "query": "where_used",
+   "variant": "recursive+rev_child_index",
+   "execution_ms": [
+    0.115,
+    0.113,
+    0.113,
+    0.114,
+    0.112
+   ],
+   "median_ms": 0.113,
+   "rows_out": 13,
+   "rows_examined": 1629,
+   "shared_hit": 27,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 24,
+   "timeout": false,
+   "plan_file": "small-where_used-recursive+rev_child_index.json"
+  },
+  {
+   "size": "medium",
+   "query": "traversal",
+   "variant": "recursive",
+   "execution_ms": [
+    154.31,
+    157.732,
+    153.305,
+    156.766,
+    151.98
+   ],
+   "median_ms": 154.31,
+   "rows_out": 1,
+   "rows_examined": 56446,
+   "shared_hit": 151,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 2069,
+   "timeout": false,
+   "plan_file": "medium-traversal-recursive.json"
+  },
+  {
+   "size": "medium",
+   "query": "where_used",
+   "variant": "recursive",
+   "execution_ms": [
+    1.395,
+    1.385,
+    1.381,
+    1.426,
+    1.406
+   ],
+   "median_ms": 1.395,
+   "rows_out": 33,
+   "rows_examined": 26403,
+   "shared_hit": 143,
+   "shared_read": 0,
+   "indexes": [
+    "component_instances_child"
+   ],
+   "sort_hash_kb": 108,
+   "timeout": false,
+   "plan_file": "medium-where_used-recursive.json"
+  },
+  {
+   "size": "medium",
+   "query": "bom",
+   "variant": "path_expansion",
+   "execution_ms": [
+    3.455,
+    3.411,
+    3.504,
+    3.514,
+    3.63
+   ],
+   "median_ms": 3.504,
+   "rows_out": 71,
+   "rows_examined": 67920,
+   "shared_hit": 158,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 429,
+   "timeout": false,
+   "plan_file": "medium-bom-path_expansion.json"
+  },
+  {
+   "size": "medium",
+   "query": "bom",
+   "variant": "dag_rollup",
+   "execution_ms": [
+    3.138,
+    3.326,
+    3.067,
+    3.086,
+    3.093
+   ],
+   "median_ms": 3.093,
+   "rows_out": 71,
+   "rows_examined": 71,
+   "shared_hit": 1927,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 0,
+   "timeout": false,
+   "plan_file": "medium-bom-dag_rollup.json"
+  },
+  {
+   "size": "medium",
+   "query": "revision_comparison",
+   "variant": "path_expansion",
+   "execution_ms": [
+    7.199,
+    7.403,
+    7.018,
+    7.102,
+    7.32
+   ],
+   "median_ms": 7.199,
+   "rows_out": 1,
+   "rows_examined": 136897,
+   "shared_hit": 316,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 437,
+   "timeout": false,
+   "plan_file": "medium-revision_comparison-path_expansion.json"
+  },
+  {
+   "size": "medium",
+   "query": "revision_comparison",
+   "variant": "dag_rollup",
+   "execution_ms": [
+    6.465,
+    6.57,
+    6.585,
+    6.685,
+    6.346
+   ],
+   "median_ms": 6.57,
+   "rows_out": 1,
+   "rows_examined": 285,
+   "shared_hit": 4009,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 27,
+   "timeout": false,
+   "plan_file": "medium-revision_comparison-dag_rollup.json"
+  },
+  {
+   "size": "medium",
+   "query": "review_filter",
+   "variant": "view",
+   "execution_ms": [
+    0.855,
+    0.853,
+    0.883,
+    0.911,
+    0.894
+   ],
+   "median_ms": 0.883,
+   "rows_out": 1000,
+   "rows_examined": 13000,
+   "shared_hit": 61,
+   "shared_read": 0,
+   "indexes": [
+    "change_records_part"
+   ],
+   "sort_hash_kb": 174,
+   "timeout": false,
+   "plan_file": "medium-review_filter-view.json"
+  },
+  {
+   "size": "medium",
+   "query": "traversal",
+   "variant": "recursive+rev_child_index",
+   "execution_ms": [
+    160.361,
+    169.728,
+    168.932,
+    154.59,
+    153.221
+   ],
+   "median_ms": 160.361,
+   "rows_out": 1,
+   "rows_examined": 56446,
+   "shared_hit": 151,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 2069,
+   "timeout": false,
+   "plan_file": "medium-traversal-recursive+rev_child_index.json"
+  },
+  {
+   "size": "medium",
+   "query": "where_used",
+   "variant": "recursive+rev_child_index",
+   "execution_ms": [
+    1.513,
+    1.43,
+    1.404,
+    1.409,
+    1.408
+   ],
+   "median_ms": 1.409,
+   "rows_out": 33,
+   "rows_examined": 26403,
+   "shared_hit": 143,
+   "shared_read": 0,
+   "indexes": [
+    "component_instances_child"
+   ],
+   "sort_hash_kb": 108,
+   "timeout": false,
+   "plan_file": "medium-where_used-recursive+rev_child_index.json"
+  },
+  {
+   "size": "large",
+   "query": "traversal",
+   "variant": "recursive",
+   "execution_ms": [
+    8321.468,
+    8312.771,
+    8189.18,
+    8390.354,
+    11494.38
+   ],
+   "median_ms": 8321.468,
+   "rows_out": 1,
+   "rows_examined": 2657167,
+   "shared_hit": 1146643,
+   "shared_read": 0,
+   "indexes": [
+    "component_instances_parent"
+   ],
+   "sort_hash_kb": 0,
+   "timeout": false,
+   "plan_file": "large-traversal-recursive.json"
+  },
+  {
+   "size": "large",
+   "query": "where_used",
+   "variant": "recursive",
+   "execution_ms": [
+    73.53,
+    68.189,
+    133.752,
+    78.808,
+    72.205
+   ],
+   "median_ms": 73.53,
+   "rows_out": 61,
+   "rows_examined": 1002670,
+   "shared_hit": 476,
+   "shared_read": 0,
+   "indexes": [
+    "component_instances_child"
+   ],
+   "sort_hash_kb": 5023,
+   "timeout": false,
+   "plan_file": "large-where_used-recursive.json"
+  },
+  {
+   "size": "large",
+   "query": "bom",
+   "variant": "path_expansion",
+   "execution_ms": [
+    472.296,
+    511.581,
+    411.529,
+    484.705,
+    541.162
+   ],
+   "median_ms": 484.705,
+   "rows_out": 122,
+   "rows_examined": 3189885,
+   "shared_hit": 1146656,
+   "shared_read": 0,
+   "indexes": [
+    "component_instances_parent"
+   ],
+   "sort_hash_kb": 61,
+   "timeout": false,
+   "plan_file": "large-bom-path_expansion.json"
+  },
+  {
+   "size": "large",
+   "query": "bom",
+   "variant": "dag_rollup",
+   "execution_ms": [
+    11.656,
+    11.865,
+    13.379,
+    11.268,
+    12.793
+   ],
+   "median_ms": 11.865,
+   "rows_out": 122,
+   "rows_examined": 122,
+   "shared_hit": 2180,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 0,
+   "timeout": false,
+   "plan_file": "large-bom-dag_rollup.json"
+  },
+  {
+   "size": "large",
+   "query": "revision_comparison",
+   "variant": "path_expansion",
+   "execution_ms": [
+    1253.858,
+    977.045,
+    817.012,
+    786.331,
+    786.216
+   ],
+   "median_ms": 817.012,
+   "rows_out": 1,
+   "rows_examined": 6410389,
+   "shared_hit": 2294041,
+   "shared_read": 0,
+   "indexes": [
+    "component_instances_parent"
+   ],
+   "sort_hash_kb": 61,
+   "timeout": false,
+   "plan_file": "large-revision_comparison-path_expansion.json"
+  },
+  {
+   "size": "large",
+   "query": "revision_comparison",
+   "variant": "dag_rollup",
+   "execution_ms": [
+    11.761,
+    11.843,
+    11.999,
+    12.165,
+    11.754
+   ],
+   "median_ms": 11.843,
+   "rows_out": 1,
+   "rows_examined": 489,
+   "shared_hit": 4594,
+   "shared_read": 0,
+   "indexes": null,
+   "sort_hash_kb": 29,
+   "timeout": false,
+   "plan_file": "large-revision_comparison-dag_rollup.json"
+  },
+  {
+   "size": "large",
+   "query": "review_filter",
+   "variant": "view",
+   "execution_ms": [
+    1.053,
+    1.078,
+    1.078,
+    1.059,
+    1.053
+   ],
+   "median_ms": 1.059,
+   "rows_out": 1000,
+   "rows_examined": 16000,
+   "shared_hit": 54,
+   "shared_read": 0,
+   "indexes": [
+    "change_records_comparison_category",
+    "change_records_part"
+   ],
+   "sort_hash_kb": 284,
+   "timeout": false,
+   "plan_file": "large-review_filter-view.json"
+  },
+  {
+   "size": "large",
+   "query": "traversal",
+   "variant": "recursive+rev_child_index",
+   "execution_ms": [
+    8550.413,
+    8909.717,
+    8134.346,
+    7779.613,
+    7904.269
+   ],
+   "median_ms": 8134.346,
+   "rows_out": 1,
+   "rows_examined": 2657167,
+   "shared_hit": 1146643,
+   "shared_read": 0,
+   "indexes": [
+    "component_instances_parent"
+   ],
+   "sort_hash_kb": 0,
+   "timeout": false,
+   "plan_file": "large-traversal-recursive+rev_child_index.json"
+  },
+  {
+   "size": "large",
+   "query": "where_used",
+   "variant": "recursive+rev_child_index",
+   "execution_ms": [
+    54.244,
+    53.49,
+    54.679,
+    56.199,
+    52.305
+   ],
+   "median_ms": 54.244,
+   "rows_out": 61,
+   "rows_examined": 1007836,
+   "shared_hit": 200,
+   "shared_read": 0,
+   "indexes": [
+    "bench_ci_rev_child",
+    "component_instances_child"
+   ],
+   "sort_hash_kb": 5023,
+   "timeout": false,
+   "plan_file": "large-where_used-recursive+rev_child_index.json"
+  }
+ ]
+}
