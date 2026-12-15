@@ -15,7 +15,7 @@ import FreeCAD as App  # noqa: E402
 
 import model as M  # noqa: E402
 from freecad_build import export  # noqa: E402
-from run import pin_timestamp  # noqa: E402
+from stamp import pin_timestamp  # noqa: E402
 
 App.ParamGet("User parameter:BaseApp/Preferences/Document").SetBool("DuplicateLabels", True)
 OUT = os.environ.get("DATUM_WORKLOADS_OUT", os.path.join(os.path.dirname(__file__), "..", "..", ".data", "workloads"))

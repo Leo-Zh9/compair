@@ -19,6 +19,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "verify-incremental" {
+		verifyIncremental(os.Args[2:])
+		return
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "analyze" {
 		analyzeCmd(os.Args[2:])
 		return
@@ -136,4 +140,57 @@ func analyzeCmd(args []string) {
 		os.Exit(2)
 	}
 	report.Interference(os.Stdout, a, out)
+}
+
+// verifyIncremental analyses HEAD from scratch and incrementally after BASE, and
+// exits 1 unless both give the same candidate pairs and the same results.
+func verifyIncremental(args []string) {
+	if len(args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: datum verify-incremental BASE.step HEAD.step")
+		os.Exit(2)
+	}
+	g := geomexec.New()
+	die := func(err error) {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "datum:", err)
+			os.Exit(2)
+		}
+	}
+	eb, db, err := g.Extract(args[0])
+	die(err)
+	eh, dh, err := g.Extract(args[1])
+	die(err)
+	ab, err := graph.New(eb)
+	die(err)
+	ah, err := graph.New(eh)
+	die(err)
+	v, err := g.Versions()
+	die(err)
+	ex := geomexec.Executor{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}}
+	full, err := analysis.Run(ah, analysis.NewMemoryCache(), ex, analysis.Options{Mode: analysis.Baseline, Versions: v})
+	die(err)
+	cache := analysis.NewMemoryCache()
+	prev, err := analysis.Run(ab, cache, ex, analysis.Options{Mode: analysis.Baseline, Versions: v})
+	die(err)
+	prior, err := analysis.PriorFrom(ab, ah, match.Match(ab, ah, match.Combined), prev, 200000)
+	die(err)
+	inc, err := analysis.Run(ah, cache, ex, analysis.Options{Mode: analysis.Incremental, Versions: v, Prior: prior})
+	die(err)
+	want := map[string]analysis.PairResult{}
+	for _, p := range full.Pairs {
+		want[p.A+"|"+p.B] = p.Result
+	}
+	bad := 0
+	for _, p := range inc.Pairs {
+		w, ok := want[p.A+"|"+p.B]
+		if !ok || w.State != p.Result.State || w.CommonVolume != p.Result.CommonVolume || w.MinDistance != p.Result.MinDistance {
+			bad++
+		}
+		delete(want, p.A+"|"+p.B)
+	}
+	bad += len(want)
+	fmt.Printf("pairs %d, recomputed %d of %d, mismatches %d\n", len(full.Pairs), inc.Stats.PairsComputed, full.Stats.PairsComputed, bad)
+	if bad > 0 {
+		os.Exit(1)
+	}
 }

@@ -5,6 +5,10 @@ export LC_ALL=C
 cd "$(dirname "$0")/.."
 PGBIN="${PGBIN:-$(dirname "$(command -v postgres)")}"
 PORT="${DATUM_PG_PORT:-55432}"
+if [ "${1:-}" = "stop" ]; then
+  "$PGBIN/pg_ctl" -D .pgdata stop -m fast >/dev/null 2>&1 || true
+  exit 0
+fi
 mkdir -p .pgsock
 if [ ! -f .pgdata/PG_VERSION ]; then
   "$PGBIN/initdb" -D .pgdata -U datum --auth=trust --encoding=UTF8 >/dev/null

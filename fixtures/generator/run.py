@@ -6,7 +6,6 @@
 import copy
 import json
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,6 +14,7 @@ import FreeCAD as App  # noqa: E402
 
 import model as M  # noqa: E402
 from freecad_build import export  # noqa: E402
+from stamp import pin_timestamp  # noqa: E402
 
 App.ParamGet("User parameter:BaseApp/Preferences/Document").SetBool("DuplicateLabels", True)
 
@@ -75,18 +75,6 @@ def pairs():
         "names anonymised, one bearing removed and its twin moved into its place", anon_remove_move, {}, True
 
 
-STAMP = re.compile(r"(FILE_NAME\('[^']*',')\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(')")
-
-
-def pin_timestamp(path):
-    """FreeCAD writes the export time into the header. Pinning it makes the
-    fixtures byte-reproducible, so file hashes in results stay comparable."""
-    with open(path) as f:
-        text = f.read()
-    with open(path, "w") as f:
-        f.write(STAMP.sub(r"\g<1>2000-01-01T00:00:00\g<2>", text, count=1))
-
-
 def main():
     os.makedirs(OUT, exist_ok=True)
     index = []
@@ -124,5 +112,4 @@ def main():
         json.dump(index, f, indent=1)
 
 
-if __name__ == "__main__":
-    main()
+main()

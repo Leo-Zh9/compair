@@ -18,7 +18,7 @@ import Part  # noqa: E402
 
 import model as M  # noqa: E402
 from freecad_build import build_shape, export, placement  # noqa: E402
-from run import pin_timestamp  # noqa: E402
+from stamp import pin_timestamp  # noqa: E402
 
 App.ParamGet("User parameter:BaseApp/Preferences/Document").SetBool("DuplicateLabels", True)
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
