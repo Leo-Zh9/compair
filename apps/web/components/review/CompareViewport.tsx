@@ -2,7 +2,7 @@
 import dynamic from "next/dynamic";
 import { useMemo } from "react";
 import type { ChangeRow, RevisionModel } from "@/lib/contracts";
-import { isUnder, leavesUnder, MARKED, NEUTRAL, SELECTED, worldBox, type ModelIndex } from "@/lib/model";
+import { isUnder, leavesUnder, MARKED, NEUTRAL, SELECTED, unionBox, worldBox, type ModelIndex } from "@/lib/model";
 import type { ChangeMap } from "@/lib/review";
 import { actions, useAppDispatch, useWorkbench, type Side } from "@/lib/store";
 import type { ViewItem, ViewLayer } from "../Viewport";
@@ -49,11 +49,18 @@ export default function CompareViewport({ base, head, baseIdx, headIdx, map, cha
     const headColor = (k: string) => selected("head", k) ?? map.headColor.get(k) ?? NEUTRAL;
     const baseColor = (k: string) => selected("base", k) ?? map.baseColor.get(k) ?? NEUTRAL;
     const changedBase = (k: string) => map.baseColor.has(k) || selected("base", k) !== null;
-    const overlay: ViewLayer[] = [
+    const inPair = (k: string) => !!marked && marked.some((m) => isUnder(k, m));
+    const overlay: ViewLayer[] = marked
+      ? [
+          // A marked pair is usually buried inside the assembly; everything else turns see-through.
+          { id: "head", items: items(head, headIdx, () => MARKED, inPair), pickable: true },
+          { id: "head-rest", items: items(head, headIdx, () => NEUTRAL, (k) => !inPair(k)), opacity: 0.18, pickable: false },
+        ]
+      : [
       { id: "head", items: items(head, headIdx, headColor), pickable: true },
       { id: "base-changed", items: items(base, baseIdx, baseColor, changedBase), opacity: 0.38, pickable: true },
       { id: "base-rest", items: items(base, baseIdx, () => NEUTRAL, (k) => !changedBase(k)), opacity: 0.12, pickable: false },
-    ];
+        ];
     const side = {
       base: [{ id: "base", items: items(base, baseIdx, baseColor), pickable: true }] as ViewLayer[],
       head: [{ id: "head", items: items(head, headIdx, headColor), pickable: true }] as ViewLayer[],
@@ -71,32 +78,12 @@ export default function CompareViewport({ base, head, baseIdx, headIdx, map, cha
       b = target.base;
       h = target.head;
     } else if (selection) (selection.side === "base" ? b : h).push(selection.key);
-    const occs = [...leavesUnder(baseIdx, b), ...leavesUnder(headIdx, h)];
-    const boxes = [worldBox(leavesUnder(baseIdx, b), base.geometries), worldBox(leavesUnder(headIdx, h), head.geometries)].filter(
-      (x): x is number[] => x !== null,
-    );
-    if (occs.length === 0 || boxes.length === 0) return null;
-    return boxes.reduce((acc, x) => [
-      Math.min(acc[0], x[0]),
-      Math.min(acc[1], x[1]),
-      Math.min(acc[2], x[2]),
-      Math.max(acc[3], x[3]),
-      Math.max(acc[4], x[4]),
-      Math.max(acc[5], x[5]),
-    ]);
+    const boxes = [worldBox(leavesUnder(baseIdx, b), base.geometries), worldBox(leavesUnder(headIdx, h), head.geometries)];
+    return unionBox(boxes);
   }, [marked, target, selection, baseIdx, headIdx, base.geometries, head.geometries]);
 
   const allBox = useMemo(() => {
-    const boxes = [worldBox(baseIdx.leaves, base.geometries), worldBox(headIdx.leaves, head.geometries)].filter((x): x is number[] => x !== null);
-    if (boxes.length === 0) return null;
-    return boxes.reduce((acc, x) => [
-      Math.min(acc[0], x[0]),
-      Math.min(acc[1], x[1]),
-      Math.min(acc[2], x[2]),
-      Math.max(acc[3], x[3]),
-      Math.max(acc[4], x[4]),
-      Math.max(acc[5], x[5]),
-    ]);
+    return unionBox([worldBox(baseIdx.leaves, base.geometries), worldBox(headIdx.leaves, head.geometries)]);
   }, [baseIdx, headIdx, base.geometries, head.geometries]);
 
   const onPick = (layerId: string, key: string) => {

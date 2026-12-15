@@ -45,15 +45,23 @@ export default function RevisionViewport({ model, idx }: { model: RevisionModel;
 
   const layers = useMemo<ViewLayer[]>(() => {
     const items: ViewItem[] = [];
+    const rest: ViewItem[] = [];
     for (const l of visibleLeaves) {
       const sha = model.geometries[l.geometryId!]?.meshSha;
       if (!sha) continue;
-      let color = NEUTRAL;
-      if (marked && marked.some((k) => isUnder(l.key, k))) color = MARKED;
-      else if (selKey !== null && isUnder(l.key, selKey)) color = SELECTED;
+      if (marked) {
+        // A marked pair is usually buried inside the assembly; everything else turns see-through.
+        if (marked.some((k) => isUnder(l.key, k))) items.push({ key: l.key, meshSha: sha, world: l.world, color: MARKED });
+        else rest.push({ key: l.key, meshSha: sha, world: l.world, color: NEUTRAL });
+        continue;
+      }
+      const color = selKey !== null && isUnder(l.key, selKey) ? SELECTED : NEUTRAL;
       items.push({ key: l.key, meshSha: sha, world: l.world, color });
     }
-    return [{ id: "head", items, pickable: true }];
+    return [
+      { id: "head", items, pickable: true },
+      { id: "context", items: rest, opacity: 0.18, pickable: false },
+    ];
   }, [visibleLeaves, model.geometries, selKey, marked]);
 
   const focusKeys = marked ?? (selKey !== null ? [selKey] : []);

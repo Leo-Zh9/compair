@@ -147,6 +147,19 @@ export function worldBox(occs: Occurrence[], geometries: RevisionModel["geometri
   return box;
 }
 
+export function unionBox(boxes: (number[] | null)[]): number[] | null {
+  const list = boxes.filter((b): b is number[] => b !== null);
+  if (list.length === 0) return null;
+  return list.reduce((a, b) => [
+    Math.min(a[0], b[0]),
+    Math.min(a[1], b[1]),
+    Math.min(a[2], b[2]),
+    Math.max(a[3], b[3]),
+    Math.max(a[4], b[4]),
+    Math.max(a[5], b[5]),
+  ]);
+}
+
 export function fmt(v: number | null | undefined, digits = 2) {
   if (v === null || v === undefined || !Number.isFinite(v)) return "–";
   const abs = Math.abs(v);

@@ -91,16 +91,25 @@ export function UploadForm({ assemblyId, nextSeq }: { assemblyId: number; nextSe
   );
 }
 
-// Follows an importing revision over the event stream and reloads the page data
-// once its status changes.
-export function LiveStatus({ revisionId, status }: { revisionId: number; status: RevisionRow["status"] }) {
+// Follows a revision that is still importing, or ready but still waiting for its
+// comparison, and reloads the page data when either arrives.
+export function LiveStatus({
+  revisionId,
+  status,
+  awaitingComparison,
+}: {
+  revisionId: number;
+  status: RevisionRow["status"];
+  awaitingComparison: boolean;
+}) {
   const router = useRouter();
-  const live = status === "importing";
+  const live = status === "importing" || awaitingComparison;
   const { snapshot, connected } = useRevisionStream(live ? revisionId : null);
   const current = snapshot?.status ?? status;
+  const compared = awaitingComparison && !!snapshot?.comparison_id;
   useEffect(() => {
-    if (snapshot && snapshot.status !== status) router.refresh();
-  }, [snapshot, status, router]);
+    if (snapshot && (snapshot.status !== status || compared)) router.refresh();
+  }, [snapshot, status, compared, router]);
   const active = snapshot?.jobs.filter((j) => j.state === "running" || j.state === "queued") ?? [];
   return (
     <span className="row" style={{ gap: 4 }}>
@@ -109,6 +118,7 @@ export function LiveStatus({ revisionId, status }: { revisionId: number; status:
         <span className="small muted">
           {connected ? "live" : "connecting"}
           {active.length > 0 && `: ${active.map((j) => `${j.kind} ${j.state}`).join(", ")}`}
+          {active.length === 0 && current === "ready" && awaitingComparison && ": waiting for comparison"}
         </span>
       )}
     </span>

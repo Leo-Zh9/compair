@@ -20,6 +20,9 @@ export default async function AssemblyPage({ params }: { params: Promise<{ slug:
   const { assembly, project } = found;
   const [revisions, comparisons] = await Promise.all([listRevisions(assemblyId), listComparisons(assemblyId)]);
   const nextSeq = (revisions[0]?.seq ?? 0) + 1;
+  const compared = new Set(comparisons.map((c) => c.headRevisionId));
+  const awaiting = (r: (typeof revisions)[number]) =>
+    r.status === "ready" && !compared.has(r.id) && revisions.some((p) => p.seq < r.seq && p.status === "ready");
   const base = `/p/${slug}/a/${assemblyId}`;
 
   return (
@@ -55,7 +58,7 @@ export default async function AssemblyPage({ params }: { params: Promise<{ slug:
                   <td className="num">{r.seq}</td>
                   <td>{r.label}</td>
                   <td className="wrap">
-                    <LiveStatus revisionId={r.id} status={r.status} />
+                    <LiveStatus revisionId={r.id} status={r.status} awaitingComparison={awaiting(r)} />
                     {r.status === "failed" && <div className="error small">{errorText(r.importError)}</div>}
                   </td>
                   <td className="mono" title={r.sourceSha}>
@@ -85,7 +88,7 @@ export default async function AssemblyPage({ params }: { params: Promise<{ slug:
             <h2>Compare</h2>
           </div>
           <div className="panel-body stack">
-            <ComparePicker slug={slug} assemblyId={assemblyId} revisions={revisions} />
+            <ComparePicker key={revisions.length} slug={slug} assemblyId={assemblyId} revisions={revisions} />
             <table>
               <thead>
                 <tr>
