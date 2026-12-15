@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
@@ -19,6 +20,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "git" {
+		gitCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "verify-incremental" {
 		verifyIncremental(os.Args[2:])
 		return
@@ -28,7 +33,11 @@ func main() {
 		return
 	}
 	if len(os.Args) < 2 || os.Args[1] != "diff" {
-		fmt.Fprintln(os.Stderr, "usage: datum diff [-matcher combined] [-format md|json|csv] BASE.step HEAD.step")
+		fmt.Fprintln(os.Stderr, `usage:
+  datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
+  datum git [-format md|json|csv] REV1 REV2 PATH [PATH_AT_REV2]
+  datum analyze [-exhaustive] FILE.step
+  datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet("diff", flag.ExitOnError)
@@ -193,4 +202,66 @@ func verifyIncremental(args []string) {
 	if bad > 0 {
 		os.Exit(1)
 	}
+}
+
+// gitCmd diffs a STEP file between two commits of the current repository. The
+// second path is for files renamed between the commits.
+func gitCmd(args []string) {
+	fs := flag.NewFlagSet("git", flag.ExitOnError)
+	format := fs.String("format", "md", "md | json | csv")
+	fs.Parse(args)
+	if fs.NArg() < 3 || fs.NArg() > 4 {
+		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] REV1 REV2 PATH [PATH_AT_REV2]")
+		os.Exit(2)
+	}
+	r1, r2, p1 := fs.Arg(0), fs.Arg(1), fs.Arg(2)
+	p2 := p1
+	if fs.NArg() == 4 {
+		p2 = fs.Arg(3)
+	}
+	dir, err := os.MkdirTemp("", "datum-git-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
+	defer os.RemoveAll(dir)
+	show := func(rev, path, out string) {
+		cmd := exec.Command("git", "show", rev+":"+path)
+		f, err := os.Create(out)
+		if err == nil {
+			cmd.Stdout = f
+			cmd.Stderr = os.Stderr
+			err = cmd.Run()
+			f.Close()
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "datum: git show %s:%s: %v\n", rev, path, err)
+			os.Exit(2)
+		}
+	}
+	base, head := filepath.Join(dir, "base.step"), filepath.Join(dir, "head.step")
+	show(r1, p1, base)
+	show(r2, p2, head)
+	r, err := run(base, head, "combined")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
+	switch *format {
+	case "json":
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", " ")
+		enc.Encode(r)
+	case "csv":
+		report.CSV(os.Stdout, r)
+	default:
+		report.Markdown(os.Stdout, fmt.Sprintf("%s (%s) → %s (%s)", filepath.Base(p1), short(r1), filepath.Base(p2), short(r2)), r)
+	}
+}
+
+func short(rev string) string {
+	if len(rev) > 10 {
+		return rev[:10]
+	}
+	return rev
 }
