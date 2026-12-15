@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "datum",
+      "credentials": [{ "accessKey": "datum", "secretKey": "datum-local-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

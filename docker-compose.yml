@@ -1,0 +1,110 @@
+# Full local stack. `make up` builds and starts it; `make smoke` pushes a revision pair through it.
+name: datum
+
+x-env: &env
+  DATABASE_URL: postgres://datum:${POSTGRES_PASSWORD}@postgres:5432/datum
+  DATUM_STORAGE: s3://datum?endpoint=objects:8333&secure=false
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+  S3_SECRET_KEY: ${S3_SECRET_KEY}
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg17
+    environment:
+      POSTGRES_USER: datum
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: datum
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datum -d datum"]
+      interval: 2s
+      retries: 30
+    ports: ["127.0.0.1:${POSTGRES_PORT:-15433}:5432"]
+
+  kafka:
+    image: apache/kafka-native:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 6
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1 || nc -z localhost 9092"]
+      interval: 3s
+      retries: 40
+
+  # S3-compatible object storage for STEP files, B-reps and meshes.
+  objects:
+    image: chrislusf/seaweedfs:4.00
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -ip.bind=0.0.0.0
+    volumes:
+      - blobs:/data
+      - ./deploy/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || wget -q -S -O /dev/null http://127.0.0.1:8333/ 2>&1 | grep -q HTTP"]
+      interval: 3s
+      retries: 40
+
+  migrate:
+    build: { context: ., dockerfile: db/Dockerfile }
+    image: datum-migrate:local
+    environment: { DATABASE_URL: "postgres://datum:${POSTGRES_PASSWORD}@postgres:5432/datum" }
+    depends_on: { postgres: { condition: service_healthy } }
+
+  api:
+    build: { context: services/api }
+    image: datum-api:local
+    environment:
+      <<: *env
+      DATUM_KAFKA: kafka:9092
+      DATUM_ROLES: api,jobs,relay
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      objects: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ready <&3"]
+      interval: 3s
+      retries: 20
+    ports: ["127.0.0.1:${API_PORT:-18080}:8080"]
+
+  worker:
+    build: { context: workers/geometry }
+    image: datum-worker:local
+    environment:
+      <<: *env
+      DATUM_LEASE_S: "60"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      objects: { condition: service_healthy }
+    deploy:
+      replicas: ${WORKER_REPLICAS:-2}
+      resources: { limits: { memory: 2g } }
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    image: datum-web:local
+    environment:
+      <<: *env
+      DATUM_API_URL: http://api:8080
+    depends_on:
+      api: { condition: service_healthy }
+    ports: ["127.0.0.1:${WEB_PORT:-13000}:3000"]
+
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"]
+    depends_on: [api, worker]
+
+volumes:
+  pgdata:
+  blobs:

@@ -41,6 +41,22 @@ func (r *Runner) persist(ctx context.Context, j *Job) error {
 		return fmt.Errorf("%w: %v", ErrPermanent, err)
 	}
 	rev := *j.RevisionID
+	// Revisions are compared in order: wait while an earlier one is still importing.
+	var earlier int64
+	if err := r.S.Pool.QueryRow(ctx, `select coalesce(min(p.id), 0) from revisions r join revisions p on p.assembly_id = r.assembly_id
+		where r.id = $1 and p.seq < r.seq and p.status = 'importing'`, rev).Scan(&earlier); err != nil {
+		return err
+	}
+	if earlier != 0 {
+		return r.S.Tx(ctx, func(tx pgx.Tx) error {
+			if err := finish(ctx, tx, j, map[string]any{"waiting_for_revision": earlier}); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `insert into analysis_jobs (kind, revision_id, payload, run_after) values ('persist', $1, $2, now() + interval '2 seconds')`,
+				rev, j.Payload)
+			return err
+		})
+	}
 	return r.S.Tx(ctx, func(tx pgx.Tx) error {
 		var status string
 		if err := tx.QueryRow(ctx, `select status from revisions where id = $1 for update`, rev).Scan(&status); err != nil {

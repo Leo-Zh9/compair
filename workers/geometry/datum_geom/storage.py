@@ -36,6 +36,16 @@ class S3Store:
         self.c = Minio(endpoint, access_key=os.environ.get("S3_ACCESS_KEY"), secret_key=os.environ.get("S3_SECRET_KEY"),
                        secure=secure)
         self.bucket = bucket
+        import time
+
+        for _ in range(30):
+            try:
+                if not self.c.bucket_exists(bucket):
+                    self.c.make_bucket(bucket)
+                return
+            except Exception:
+                time.sleep(1)
+        raise RuntimeError(f"bucket {bucket} unavailable")
 
     def put_file(self, key, path, content_type):
         self.c.fput_object(self.bucket, key, path, content_type=content_type)

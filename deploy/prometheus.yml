@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: datum-api
+    static_configs: [{ targets: ["api:8080"] }]
+  - job_name: datum-worker
+    dns_sd_configs: [{ names: ["worker"], type: A, port: 9101 }]

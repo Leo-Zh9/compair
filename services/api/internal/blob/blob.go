@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -40,7 +41,7 @@ func Open(spec string) (Store, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &s3Store{c: c, bucket: u.Host}, nil
+		return &s3Store{c: c, bucket: u.Host}, ensureBucket(c, u.Host)
 	}
 	return nil, fmt.Errorf("unsupported storage %q", spec)
 }
@@ -101,4 +102,22 @@ func ReadAll(ctx context.Context, s Store, key string) ([]byte, error) {
 	}
 	defer r.Close()
 	return io.ReadAll(r)
+}
+
+func ensureBucket(c *minio.Client, bucket string) error {
+	ctx := context.Background()
+	var err error
+	for i := 0; i < 30; i++ {
+		var ok bool
+		if ok, err = c.BucketExists(ctx, bucket); err == nil && ok {
+			return nil
+		}
+		if err == nil {
+			if err = c.MakeBucket(ctx, bucket, minio.MakeBucketOptions{}); err == nil {
+				return nil
+			}
+		}
+		time.Sleep(time.Second)
+	}
+	return fmt.Errorf("bucket %s: %w", bucket, err)
 }
