@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: worker } }
+  template:
+    metadata:
+      labels: { app: worker }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9101" }
+    spec:
+      # Leases make a killed worker's job safe to retry; give in-flight work time to finish.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: datum-worker:local
+          imagePullPolicy: Never
+          envFrom: [{ configMapRef: { name: datum-config } }, { secretRef: { name: datum-secrets } }]
+          ports: [{ containerPort: 9101 }]
+          readinessProbe: { httpGet: { path: /metrics, port: 9101 }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /metrics, port: 9101 }, periodSeconds: 20, failureThreshold: 3 }
+          resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: "2", memory: 2Gi } }
+---
+# Workers scale on CPU between 1 and 4 replicas; queued jobs wait in PostgreSQL meanwhile.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: worker }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: worker }
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+  behavior:
+    scaleDown: { stabilizationWindowSeconds: 120 }

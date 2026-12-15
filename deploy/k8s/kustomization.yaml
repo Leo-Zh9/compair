@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: datum
+resources:
+  - namespace.yaml
+  - infra.yaml
+  - migrate.yaml
+  - api.yaml
+  - worker.yaml
+  - web.yaml
+configMapGenerator:
+  - name: datum-config
+    literals:
+      - DATUM_STORAGE=s3://datum?endpoint=objects:8333&secure=false
+      - DATUM_KAFKA=kafka:9092
+      - DATUM_API_URL=http://api:8080
+      - DATUM_LEASE_S=60
+  - name: seaweedfs-s3
+    files: [s3.json=seaweedfs-s3.json]
+secretGenerator:
+  # Local development values. A real cluster gets these from its secret store.
+  - name: datum-secrets
+    literals:
+      - DATABASE_URL=postgres://datum:datum-local@postgres:5432/datum
+      - POSTGRES_PASSWORD=datum-local
+      - S3_ACCESS_KEY=datum
+      - S3_SECRET_KEY=datum-local-secret

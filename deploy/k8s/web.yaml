@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      containers:
+        - name: web
+          image: datum-web:local
+          imagePullPolicy: Never
+          envFrom: [{ configMapRef: { name: datum-config } }, { secretRef: { name: datum-secrets } }]
+          ports: [{ containerPort: 3000 }]
+          readinessProbe: { httpGet: { path: /, port: 3000 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /, port: 3000 }, periodSeconds: 15 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: "1", memory: 512Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web }
+spec: { selector: { app: web }, ports: [{ port: 3000 }] }
