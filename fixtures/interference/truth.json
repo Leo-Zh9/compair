@@ -1,0 +1,97 @@
+{
+ "lin_tol_mm": 0.0001,
+ "vol_tol_mm3": 0.001,
+ "cases": [
+  {
+   "case": "overlap_2mm",
+   "a": "overlap_2mm / a",
+   "b": "overlap_2mm / b",
+   "state": "interference",
+   "common_volume_mm3": 200
+  },
+  {
+   "case": "face_contact",
+   "a": "face_contact / a",
+   "b": "face_contact / b",
+   "state": "contact",
+   "common_volume_mm3": 0
+  },
+  {
+   "case": "gap_0_5mm",
+   "a": "gap_0_5mm / a",
+   "b": "gap_0_5mm / b",
+   "state": "clear",
+   "common_volume_mm3": 0
+  },
+  {
+   "case": "gap_below_tolerance",
+   "a": "gap_below_tolerance / a",
+   "b": "gap_below_tolerance / b",
+   "state": "contact",
+   "common_volume_mm3": 0
+  },
+  {
+   "case": "exact_fit_pin",
+   "a": "exact_fit_pin / a",
+   "b": "exact_fit_pin / b",
+   "state": "contact",
+   "common_volume_mm3": 0
+  },
+  {
+   "case": "press_fit_pin",
+   "a": "press_fit_pin / a",
+   "b": "press_fit_pin / b",
+   "state": "interference",
+   "common_volume_mm3": 31.73008580125685
+  },
+  {
+   "case": "clearance_pin",
+   "a": "clearance_pin / a",
+   "b": "clearance_pin / b",
+   "state": "clear",
+   "common_volume_mm3": 0
+  },
+  {
+   "case": "contained",
+   "a": "contained / a",
+   "b": "contained / b",
+   "state": "interference",
+   "common_volume_mm3": 8
+  },
+  {
+   "case": "edge_contact",
+   "a": "edge_contact / a",
+   "b": "edge_contact / b",
+   "state": "contact",
+   "common_volume_mm3": 0
+  },
+  {
+   "case": "coincident",
+   "a": "coincident / a",
+   "b": "coincident / b",
+   "state": "interference",
+   "common_volume_mm3": 1000
+  },
+  {
+   "case": "thin_overlap",
+   "a": "thin_overlap / a",
+   "b": "thin_overlap / b",
+   "state": "interference",
+   "common_volume_mm3": 0.1
+  },
+  {
+   "case": "overlap_below_tolerance",
+   "a": "overlap_below_tolerance / a",
+   "b": "overlap_below_tolerance / b",
+   "state": "contact",
+   "common_volume_mm3": 0
+  },
+  {
+   "case": "pin_through_plate",
+   "a": "pin_through_plate / a",
+   "b": "pin_through_plate / b",
+   "state": "interference",
+   "common_volume_mm3": 125.66370614359172
+  }
+ ]
+}

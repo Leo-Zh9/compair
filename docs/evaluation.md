@@ -89,3 +89,5 @@ Frozen in the commit that adds this section.
 **Correctness.**
 - designed cases: state must equal the analytic state; common volume within 1e-6 relative of the analytic volume
 - gantry: every pair's state and common volume compared with FreeCAD's own `Shape.common` and `distToShape` on shapes built directly from the generator spec, without the STEP round trip. FreeCAD runs the same Open CASCADE kernel, so this checks import, placement and classification, not the kernel itself.
+
+Change, before the first complete run: the exhaustive method is not run on rack L. Its 1,249 part occurrences give 779,376 pairs per trial, and a first attempt was stopped while the request was being built. L keeps the broad method; missed intersections are measured on S, M, the gantry and the designed cases.

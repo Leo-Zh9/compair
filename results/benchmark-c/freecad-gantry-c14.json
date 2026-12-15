@@ -1,0 +1,432 @@
+{
+ "freecad": [
+  "26",
+  "3",
+  "0",
+  "20261203 (Git shallow)"
+ ],
+ "occurrences": 45,
+ "pairs_checked": 990,
+ "non_clear": [
+  {
+   "a": "base",
+   "b": "leg_0 / tube",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "base",
+   "b": "leg_1 / tube",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "base",
+   "b": "leg_2 / tube",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "base",
+   "b": "leg_3 / tube",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "base",
+   "b": "rail_0",
+   "state": "interference",
+   "common_volume_mm3": 26522.870615736043,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "base",
+   "b": "rail_1",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "leg_0 / tube",
+   "b": "leg_0 / foot",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "leg_1 / tube",
+   "b": "leg_1 / foot",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "leg_2 / tube",
+   "b": "leg_2 / foot",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "leg_3 / tube",
+   "b": "leg_3 / foot",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "rail_1",
+   "b": "carriage_1 / bearing_2",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "rail_1",
+   "b": "carriage_1 / bearing_3",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / bearing_0",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / bearing_1",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / bearing_2",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / bearing_3",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / m5_0",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / m5_1",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / m5_2",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / m5_3",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / plate",
+   "b": "carriage_0 / motor_unit / mount",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / bearing_0",
+   "b": "carriage_0 / bearing_2",
+   "state": "interference",
+   "common_volume_mm3": 1920.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / bearing_0",
+   "b": "carriage_0 / m5_0",
+   "state": "interference",
+   "common_volume_mm3": 39.2699081698724,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / bearing_1",
+   "b": "carriage_0 / bearing_3",
+   "state": "interference",
+   "common_volume_mm3": 1920.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / bearing_1",
+   "b": "carriage_0 / m5_1",
+   "state": "interference",
+   "common_volume_mm3": 39.26990816987242,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / bearing_2",
+   "b": "carriage_0 / m5_2",
+   "state": "interference",
+   "common_volume_mm3": 39.2699081698724,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / bearing_3",
+   "b": "carriage_0 / m5_3",
+   "state": "interference",
+   "common_volume_mm3": 39.26990816987242,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / mount",
+   "b": "carriage_0 / motor_unit / motor",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / mount",
+   "b": "carriage_0 / motor_unit / m3_0",
+   "state": "interference",
+   "common_volume_mm3": 35.342917352885195,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / mount",
+   "b": "carriage_0 / motor_unit / m3_1",
+   "state": "interference",
+   "common_volume_mm3": 35.342917352885195,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / mount",
+   "b": "carriage_0 / motor_unit / m3_2",
+   "state": "interference",
+   "common_volume_mm3": 31.471064752745452,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / mount",
+   "b": "carriage_0 / motor_unit / m3_3",
+   "state": "interference",
+   "common_volume_mm3": 31.47106475274542,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / motor",
+   "b": "carriage_0 / motor_unit / m3_0",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288518,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / motor",
+   "b": "carriage_0 / motor_unit / m3_1",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288518,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / motor",
+   "b": "carriage_0 / motor_unit / m3_2",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288519,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_0 / motor_unit / motor",
+   "b": "carriage_0 / motor_unit / m3_3",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288519,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / bearing_0",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / bearing_1",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / bearing_2",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / bearing_3",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / m5_0",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / m5_1",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / m5_2",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / m5_3",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / plate",
+   "b": "carriage_1 / motor_unit / mount",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / bearing_0",
+   "b": "carriage_1 / bearing_2",
+   "state": "interference",
+   "common_volume_mm3": 1920.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / bearing_0",
+   "b": "carriage_1 / m5_0",
+   "state": "interference",
+   "common_volume_mm3": 39.2699081698724,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / bearing_1",
+   "b": "carriage_1 / bearing_3",
+   "state": "interference",
+   "common_volume_mm3": 1920.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / bearing_1",
+   "b": "carriage_1 / m5_1",
+   "state": "interference",
+   "common_volume_mm3": 39.26990816987245,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / bearing_2",
+   "b": "carriage_1 / m5_2",
+   "state": "interference",
+   "common_volume_mm3": 39.2699081698725,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / bearing_3",
+   "b": "carriage_1 / m5_3",
+   "state": "interference",
+   "common_volume_mm3": 39.269908169872544,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / mount",
+   "b": "carriage_1 / motor_unit / motor",
+   "state": "contact",
+   "common_volume_mm3": 0.0,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / mount",
+   "b": "carriage_1 / motor_unit / m3_0",
+   "state": "interference",
+   "common_volume_mm3": 35.342917352885166,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / mount",
+   "b": "carriage_1 / motor_unit / m3_1",
+   "state": "interference",
+   "common_volume_mm3": 35.3429173528853,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / mount",
+   "b": "carriage_1 / motor_unit / m3_2",
+   "state": "interference",
+   "common_volume_mm3": 31.471064752745413,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / mount",
+   "b": "carriage_1 / motor_unit / m3_3",
+   "state": "interference",
+   "common_volume_mm3": 31.471064752745484,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / motor",
+   "b": "carriage_1 / motor_unit / m3_0",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288516,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / motor",
+   "b": "carriage_1 / motor_unit / m3_1",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288529,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / motor",
+   "b": "carriage_1 / motor_unit / m3_2",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288516,
+   "min_distance_mm": 0.0
+  },
+  {
+   "a": "carriage_1 / motor_unit / motor",
+   "b": "carriage_1 / motor_unit / m3_3",
+   "state": "interference",
+   "common_volume_mm3": 35.34291735288529,
+   "min_distance_mm": 0.0
+  }
+ ]
+}

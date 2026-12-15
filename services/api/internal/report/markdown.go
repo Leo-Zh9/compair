@@ -119,7 +119,7 @@ func Interference(w io.Writer, a *graph.Assembly, out *analysis.Output) {
 	for _, p := range out.Pairs {
 		counts[p.Result.State]++
 	}
-	fmt.Fprintf(w, "%d part occurrences, %d candidate pairs after the broad phase, %d exact checks.\n\n",
+	fmt.Fprintf(w, "%d part occurrences, %d candidate pairs, %d exact checks.\n\n",
 		st.Occurrences, st.CandidatePairs, st.PairsComputed)
 	fmt.Fprintf(w, "clear %d, contact %d, interference %d, inconclusive %d\n\n",
 		counts["clear"], counts["contact"], counts["interference"], counts["inconclusive"])
@@ -132,12 +132,13 @@ func Interference(w io.Writer, a *graph.Assembly, out *analysis.Output) {
 		if p.Result.State != "interference" && p.Result.State != "inconclusive" {
 			continue
 		}
-		fmt.Fprintf(w, "| %s | %s | %s | %.3f |\n", p.Result.State, esc(occName(a, p.A)), esc(occName(a, p.B)), p.Result.CommonVolume)
+		fmt.Fprintf(w, "| %s | %s | %s | %.3f |\n", p.Result.State, esc(OccName(a, p.A)), esc(OccName(a, p.B)), p.Result.CommonVolume)
 	}
 	fmt.Fprintln(w, "\nOverlap is geometry, not a verdict: modelled threads and press fits overlap on purpose.")
 }
 
-func occName(a *graph.Assembly, id string) string {
+// OccName renders an occurrence path with instance names.
+func OccName(a *graph.Assembly, id string) string {
 	d := a.Root
 	parts := []string{}
 	for _, k := range strings.Split(id, "/") {
