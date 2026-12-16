@@ -79,7 +79,9 @@ func PartOccurrences(a *graph.Assembly, limit int) ([]Occ, error) {
 	var out []Occ
 	for _, o := range all {
 		d := a.Defs[o.Def]
-		if d.Kind != "part" || d.Props == nil {
+		// Parts with no faces (empty placeholders some exporters write) have no
+		// geometry to check.
+		if d.Kind != "part" || d.Props == nil || d.Props.Faces == 0 {
 			continue
 		}
 		out = append(out, Occ{ID: o.ID(), Def: o.Def, Geometry: d.Geometry, World: o.World, Box: worldBox(o.World, d.Props.BBox)})

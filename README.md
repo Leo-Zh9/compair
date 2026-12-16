@@ -14,12 +14,14 @@ Six revision pairs from public repositories, pinned to their commits ([datasets/
 
 | Pair | Upstream commit message | datum |
 |---|---|---|
-| Voron Stealthburner Clockwork2 | Addressed a number of RC1 issues | Latch geometry changed (2,920.3 → 2,951.1 mm³), the change a user found by hand in #24; the whole model sits 192 mm elsewhere in the new export, reported once instead of as 53 moves |
+| Voron Stealthburner Clockwork2 | Addressed a number of RC1 issues | Latch geometry changed (2,920.3 → 2,951.1 mm³), the change a user found by diffing the STEP files in #24; `reprint` shows the released latch STL already had that shape, so the old STEP was behind the STL. The whole model sits 192 mm elsewhere in the new export, reported once instead of as 53 moves |
 | VzBoT top panel | fixed top cover top panel holes | 1 part changed, with the same volume and face count (the holes moved) |
 | VzBoT AWD mounts | corrected holes for nuts | two pulley mounts changed; 14 T-nut placements removed |
 | DoomCube frame | Added bottom extrusions | 2020-420 extrusions 9 → 11, two new 2020-280 extrusions, new screws |
 | Jubilee groovemount | flipping wedge plate orientation | wedge plate turned 180° in place, its screws and inserts moved with it |
 | Voron Tap r1 → r2 | reducing chamfer on Tap_center | centre body changed, optical switch and PCB models removed; 4 threaded inserts undecided |
+
+Going further back through Voron-Tap and Stealthburner history with `analyze` and STL checks turned up a likely cause for an unanswered Voron-Tap issue (#86): the printable roof of the diagonal screw counterbores starts below the seated screw head, so the heads overlap Tap_Front by 7.5 mm³ each in every revision since r1. That and three smaller findings are written up, unposted, in [results/real/findings-draft.md](results/real/findings-draft.md).
 
 Most of what makes real files hard came from these pairs, not from my generated fixtures: identical solids that booleans cannot overlap, part geometry re-origined inside its own frame, sub-assemblies re-framed, a whole model moved, screws renumbered between exports, and Fusion 360 giving every placed screw its own definition. [docs/revisions.md](docs/revisions.md) and [docs/geometry.md](docs/geometry.md) say how each is handled, and where it is still noisy.
 
