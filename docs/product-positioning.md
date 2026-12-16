@@ -1,0 +1,58 @@
+# Datum product story
+
+## Position
+
+Review STEP changes before merge.
+
+Datum helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
+
+Start with small hardware teams that already keep STEP exports in GitHub. Their immediate task is deciding whether a revision is ready to merge. Teams working across CAD tools can use STEP as the common input, with the limitation that STEP omits native feature history and design intent.
+
+## Reasons to choose it
+
+| Team question | Datum's answer | Evidence to show |
+|---|---|---|
+| What actually changed? | An assembly-aware comparison of geometry, placements and quantities. | A visible new opening, moved carriage, added guide and removed support. |
+| Is this a real edit or export noise? | Matching and registration account for some renumbering, part frame changes and whole-model moves. | A real re-export case with its evidence and remaining uncertainty. |
+| Which repeated parts and assemblies are affected? | Definition and placement relationships, affected assemblies and quantities. | One plate edit affecting two placements, followed by the quantity report. |
+| How does this enter our review? | CLI reports and a GitHub Action with job summaries, a same-repository PR comment and an optional failure policy. | The workflow file, actual Action output and a configured check. |
+
+Visual comparison already exists in other CAD products. Onshape documents comparisons between versions, workspaces and history points, including colour-coded geometry differences. The proposed differentiation is the combination of neutral STEP input, assembly semantics and Git-based review. Exclusivity and competitive superiority have not been established.
+
+Source reviewed: https://cad.onshape.com/help/Content/Document/compare.htm
+
+## Adoption
+
+1. Try a sample, then compare two STEP exports in the browser. No account or upload is needed. This comparison is approximate and can miss small geometry edits and mirrored or flipped parts.
+2. For a team already using GitHub, add one workflow file, check out full history, select CAD paths and run the Action. Start in report-only mode. The default token can update a comment on same-repository PRs; fork PRs use the job summary. An administrator must configure any required merge check.
+3. Use the CLI and JSON/CSV reports in other automation. Local installation currently requires Go, Python geometry dependencies and other setup. There is no universal one-click integration.
+
+The GitHub Action installs its dependencies and builds the CLI on a runner. Measure a clean first run before advertising setup or execution times. Publishing a pinned release and simplifying installation are adoption work still to do.
+
+The full workbench is a separate self-hosted stack with PostgreSQL, Kafka, storage and workers. Its deployment and operational requirements make it a later path. A production hosted team service, native CAD plugins and enterprise controls are outside the current release claim.
+
+The public sample view link preserves selection, visibility and view settings. It does not share private local files, annotations, approvals or the complete workbench review history.
+
+## Next film
+
+Use one engineering decision as the thread: can this revision be merged?
+
+- 0–4 seconds establishes a hardware revision awaiting review and a clearly visible change.
+- 4–11 seconds compares the same part from a fixed matching angle, with the 26 mm opening readable immediately. Select it and identify both affected placements.
+- 11–18 seconds shows the moved carriage and removed support, then the resulting quantity changes. Each shot answers a review question.
+- 18–26 seconds shows how a team adopts the check: CAD path, workflow, job summary and same-repository PR comment. Record a real successful Action run before this sequence is published.
+- 26–32 seconds ends with a concrete next action to compare files or add the check.
+
+Bulk visibility supports the review. It does not need its own chapter. The real hardware case can be a separate proof clip. Interference, STL reprint analysis and performance benchmarks belong in deeper demonstrations unless customer evidence makes one the primary buying reason.
+
+## Camera and sound
+
+Keep the old and new geometry at the same scale, angle and lighting. Frame the new feature so it is visible before any rotation. Use camera movement inside the 3D scene. Move in response to selection, retain assembly context, and allow a deliberate reading hold. Avoid zooming into a screen crop that hides the relationship between the selected row and part. Keep controls and captions away from the viewport edge.
+
+Use an original, sparse electronic track around 116 BPM, with a deep bass line, dry percussion and restrained texture. Put transitions on musical phrases and interaction sounds on actual actions. Music supports the review sequence. It should leave room for optional narration and readable captions.
+
+## Release state
+
+The current film remains the tested 38-second feature demonstration. This document sets the direction for its next edit. The new positioning, soundtrack and camera treatment are not yet implemented in the published film.
+
+Local site changes through commit 4829215 have passed production builds and desktop/mobile playback checks. Production Vercel deployment still needs authenticated project access or a successful repository push. The GitHub release is a saved draft, with Marketplace publication pending.
