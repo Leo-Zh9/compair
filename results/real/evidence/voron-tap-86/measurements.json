@@ -1,0 +1,32 @@
+{
+ "STEP": {
+  "wall_at_floor_mm": 1.6999999999998678,
+  "wall_1mm_above_floor_mm": 2.0899999999998595,
+  "other_side_wall_1mm_mm": 3.0100000000000318,
+  "head_radius_mm": 2.7500000131993554,
+  "overlap_area_in_section_mm2": 1.5079
+ },
+ "STL": {
+  "wall_at_floor_mm": 1.7099999999998676,
+  "wall_1mm_above_floor_mm": 2.0899999999998595,
+  "other_side_wall_1mm_mm": 3.000000000000032,
+  "head_radius_mm": 2.7500000131993554,
+  "overlap_area_in_section_mm2": 1.5039
+ },
+ "overlap_volume_mm3": 7.493751845820608,
+ "screw_axis_origin_world_mm": [
+  18.704532162965094,
+  20.86317977220986,
+  62.003791521360846
+ ],
+ "screw_axis_direction_world": [
+  1.3343252940128804e-09,
+  0.7660444403541222,
+  0.6427876129815662
+ ],
+ "section_plane_normal_world": [
+  -0.9999999960568139,
+  -5.7081890352419366e-05,
+  6.802962314694956e-05
+ ]
+}
