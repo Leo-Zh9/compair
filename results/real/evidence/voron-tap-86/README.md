@@ -24,7 +24,7 @@ Evidence for a comment on https://github.com/VoronDesign/Voron-Tap/issues/86. No
 | distance out from the floor where the sloped wall reaches 2.75 mm | 2.27 mm | |
 
 Overlap per screw, 7.49 mm³ as placed in the assembly, split at the floor plane:
-- 5.38 mm³ beyond the floor: the sloped wall cutting into the head. This is the finding.
+- 5.38 mm³ beyond the floor: the sloped wall cutting into the head (the finding itself).
 - 2.12 mm³ in the 0.16 mm band between the floor and the head, all the way round: the assembly places the head slightly into the floor, which is likely just how the screw was positioned.
 - With the head moved out onto the floor (0.165 mm), the overlap is 5.19 mm³, all of it the wedge (`scripts/screw_backout.py`; for the -x screw the kernel reports contact at exactly that position, because the head's face then lies in the floor's plane, so that one value is not usable).
 
