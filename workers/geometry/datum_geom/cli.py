@@ -104,6 +104,17 @@ def cmd_interfere(req: dict) -> dict:
     return {"results": out}
 
 
+def _finite(v):
+    """JSON has no Infinity or NaN: emit null for them."""
+    if isinstance(v, float) and not (v == v and abs(v) != float("inf")):
+        return None
+    if isinstance(v, dict):
+        return {k: _finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_finite(x) for x in v]
+    return v
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="datum-geom")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -144,7 +155,7 @@ def main(argv=None):
         return
     req = json.load(sys.stdin if args.request == "-" else open(args.request))
     res = {"equivalence": cmd_equivalence, "interfere": cmd_interfere, "parts": cmd_parts}[args.cmd](req)
-    json.dump(res, sys.stdout)
+    json.dump(_finite(res), sys.stdout, allow_nan=False)
 
 
 if __name__ == "__main__":

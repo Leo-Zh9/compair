@@ -10,13 +10,15 @@ Every run is kept, including the ones that exposed a bug. Each `raw-*.json` reco
 | `20261215T214401Z` | After those fixes. Invalid for `name_path`: it still used the placement signal, which the frozen definition does not allow. |
 | `20261215T214443Z` | `name_path` restricted to names and parent names, as frozen. |
 | `20261215T225053Z` | After the real-data changes (registration, world-space moves). Combined change precision fell to 0.745: counter-only names made every count change in a group of identical parts ambiguous, including ones where the survivors had not moved. |
-| `20261215T225145Z` | Current. Ambiguity only when a survivor moved. |
+| `20261215T225145Z` | Ambiguity only when a survivor moved. |
+| `20261216T002103Z` | Current: rerun with the final code (equivalence version 4, sampled surface check capped). Same numbers as `225145Z`. |
 
 ## Benchmark B: incremental analysis (`benchmark-b/`)
 
 | Run | What it was |
 |---|---|
-| `20261215T220037Z` | All workloads, 3 trials. Worker algorithm `interference` version 1, which rounded volumes to 6 significant figures in its output. Agreement compares baseline and incremental from the same worker, so the rounding affects both sides equally. |
+| `20261215T220037Z` | All workloads, 3 trials. Worker algorithm `interference` version 1, which rounded volumes to 6 significant figures in its output. Agreement compares baseline and incremental from the same worker, so the rounding affects both sides equally. These are the reported numbers. |
+| `partial-rerun-20261216.log` | Rerun with the final code (full-precision output). Stopped at "No space left on device" during rack L trial 2; only stderr survives. The trials it finished give the same counts (3,080 → 156 pair checks, 3,017 cache hits on L). Its wall times are higher (17.8 s → 2.8 s on L) because other jobs were using the CPU. |
 
 ## Benchmark C: interference (`benchmark-c/`)
 

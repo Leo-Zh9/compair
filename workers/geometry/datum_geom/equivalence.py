@@ -251,7 +251,7 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
             # topologies (they report no overlap). Mass properties already agree
             # to 1e-6, so check the surfaces directly.
             dev, refined = surface_deviation(a, b, m, deadline)
-            entry["surface_deviation_mm"] = dev
+            entry["surface_deviation_mm"] = dev if np.isfinite(dev) else None
             if time.monotonic() > deadline:
                 entry["error"] = "time budget exceeded"
             if dev <= limits.LIN_TOL:

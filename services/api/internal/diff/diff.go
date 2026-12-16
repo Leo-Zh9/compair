@@ -71,6 +71,10 @@ type Report struct {
 	SymmetricSpins int           `json:"symmetric_spins"`
 	Changes    []Change          `json:"changes"`
 	BOM        []BOMLine         `json:"bom"`
+	// Parts grouped by identical geometry: what you would buy or print. Exporters
+	// such as Fusion 360 give every placed screw its own definition, which splits
+	// the per-definition BOM into many one-off lines.
+	GeometryBOM []BOMLine        `json:"geometry_bom"`
 	Impacted   []Impact          `json:"impacted_assemblies"`
 	Matches    *match.Result     `json:"matches"`
 	Counts     map[string]int    `json:"counts"`
@@ -219,6 +223,7 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 	}
 
 	r.BOM = bom(b, h, m)
+	r.GeometryBOM = geometryBOM(b, h, m)
 	for _, l := range r.BOM {
 		if l.Delta != 0 {
 			add(Change{Category: QuantityChanged, Level: "definition", Base: l.Base, Head: l.Head, Name: l.Name,
@@ -596,4 +601,56 @@ func centroidShift(b, h *graph.Assembly, m *match.Result, headDef string, baseWo
 	cb := apply(reg.Mul(baseWorld), pb.Props.Centroid)
 	ch := apply(eff, ph.Props.Centroid)
 	return math.Sqrt((cb[0]-ch[0])*(cb[0]-ch[0]) + (cb[1]-ch[1])*(cb[1]-ch[1]) + (cb[2]-ch[2])*(cb[2]-ch[2]))
+}
+
+func geometryBOM(b, h *graph.Assembly, m *match.Result) []BOMLine {
+	qb, qh := b.Quantities(), h.Quantities()
+	type group struct {
+		name     string
+		base, hd int
+	}
+	groups := map[string]*group{}
+	key := map[string]string{} // base geometry -> group key
+	get := func(k, name string) *group {
+		if groups[k] == nil {
+			groups[k] = &group{name: name}
+		}
+		return groups[k]
+	}
+	for _, k := range b.DefKeys() {
+		d := b.Defs[k]
+		if d.Kind != "part" {
+			continue
+		}
+		gk := d.Geometry
+		if hk, ok := m.DefMap[k]; ok {
+			gk = h.Defs[hk].Geometry // a changed part's group follows its match
+		}
+		key[d.Geometry] = gk
+		get(gk, d.Name).base += qb[k]
+	}
+	for _, k := range h.DefKeys() {
+		d := h.Defs[k]
+		if d.Kind != "part" {
+			continue
+		}
+		g := get(d.Geometry, d.Name)
+		g.hd += qh[k]
+		g.name = shortest(g.name, d.Name)
+	}
+	var out []BOMLine
+	for _, g := range groups {
+		if g.base != g.hd {
+			out = append(out, BOMLine{Name: g.name, Kind: "part", BaseQty: g.base, HeadQty: g.hd, Delta: g.hd - g.base})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func shortest(a, b string) string {
+	if a == "" || (b != "" && len(b) < len(a)) {
+		return b
+	}
+	return a
 }

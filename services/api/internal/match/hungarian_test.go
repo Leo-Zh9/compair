@@ -13,7 +13,7 @@ func TestAssignMaximisesAndRespectsMinimum(t *testing.T) {
 }
 
 func TestGenericNames(t *testing.T) {
-	for _, n := range []string{"", "Part001", "Link0012", "Assembly 3", "body_17"} {
+	for _, n := range []string{"", "Part001", "Link0012", "Assembly 3", "body_17", "NAUO51"} {
 		if !IsGeneric(n) {
 			t.Errorf("%q should be generic", n)
 		}

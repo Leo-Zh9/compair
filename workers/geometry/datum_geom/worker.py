@@ -186,6 +186,9 @@ def check_versions(tasks, field, name):
 
 
 def store_results(conn, job, rows):
+    from .cli import _finite
+
+    rows = [(k, t, a, _finite(i), _finite(r), m) for k, t, a, i, r, m in rows]
     conn.execute("""insert into analysis_results (cache_key, analysis_type, algo, inputs, result, job_id, compute_ms)
         select k, t, a, i, r, %s, m from unnest(%s::text[], %s::text[], %s::text[], %s::jsonb[], %s::jsonb[], %s::float8[]) as u(k, t, a, i, r, m)
         on conflict (cache_key) do nothing""",

@@ -63,10 +63,33 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", esc(l.Name), l.BaseQty, l.HeadQty, l.Delta)
 		}
 	}
+	if len(r.GeometryBOM) > 0 {
+		fmt.Fprint(w, "\n**Parts by geometry** (identical shapes counted together, whatever the exporter called them)\n\n")
+		fmt.Fprintln(w, "| Part | Before | After | Change |")
+		fmt.Fprintln(w, "|---|---:|---:|---:|")
+		for _, l := range r.GeometryBOM {
+			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", esc(l.Name), l.BaseQty, l.HeadQty, l.Delta)
+		}
+	}
 	if len(r.Impacted) > 0 {
 		fmt.Fprint(w, "\n**Assemblies containing a change** (structural dependency, not a verdict)\n\n")
+		seen := map[string]bool{}
+		shown, more := 0, 0
 		for _, im := range r.Impacted {
-			fmt.Fprintf(w, "- %s: %s\n", esc(im.Name), esc(strings.Join(im.Because, "; ")))
+			line := fmt.Sprintf("- %s: %s\n", esc(im.Name), esc(strings.Join(im.Because, "; ")))
+			if seen[line] {
+				continue
+			}
+			seen[line] = true
+			if shown == 15 {
+				more++
+				continue
+			}
+			fmt.Fprint(w, line)
+			shown++
+		}
+		if more > 0 {
+			fmt.Fprintf(w, "- and %d more\n", more)
 		}
 	}
 }

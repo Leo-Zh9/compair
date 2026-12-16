@@ -135,3 +135,13 @@ Frozen in the commit that adds this section.
 - network payload: bytes transferred for the page, data and meshes
 
 Both variants must draw the same set of occurrences at the same world transforms; the variant switch is a query parameter, not a different build.
+
+## Results
+
+Summaries and raw data are in `results/`; `results/README.md` explains every run, including the failed ones.
+
+- **A** (`benchmark-a/summary-20261216T002103Z.md`): standard set, combined and geometry-only matchers 224/224 definitions, 494/494 instances, change precision and recall 1.000; product ids only 209/224, 455/494, change precision 0.153, recall 0.579; names and path 212/224, 460/494 (10 and 22 unresolved), 0.258, 0.658. Difficult set, combined: 28/28 definitions, 58/61 instances, 3 incorrect (geometrically indistinguishable swaps), change precision 0.967, recall 0.879.
+- **B** (`benchmark-b/summary-20261215T220037Z.md`): 0 mismatches in every trial of every workload. Rack L, 5% of plates reshaped: 3,080 → 156 pair checks, 10.5 s → 1.4 s. Rack M: bay move 646 → 4 checks, rename 642 → 0 (7 ms). First incremental run on an empty cache: same cost as the baseline.
+- **C** (`benchmark-c/summary-20261215T221338Z.md`): no missed intersections for the broad or incremental method on any workload; rack M 41,616 → 832 candidate pairs, 21.1 s → 1.9 s narrow phase; designed cases 13/13; FreeCAD agreement 60/60.
+- **D** (`benchmark-d/summary-20261215T220717Z.md`): implementations agreed at every size. Large graph: BOM roll-up 11.9 ms vs 485 ms, revision comparison 11.8 ms vs 817 ms; small graph: roll-up slower (2.3 vs 0.2 ms). Composite index: large where-used 74 → 54 ms, no change elsewhere; not added.
+- **E** (`benchmark-e/summary-20261215T233918Z.md`): rack L, optimised vs baseline: heap at load 29.5 vs 57.8 MiB, CPU per frame 0.22 vs 2.07 ms, 63 vs 1,346 DOM rows, load 487 vs 512 ms; frame rate capped at 60 for both.
