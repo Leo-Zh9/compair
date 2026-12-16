@@ -23,7 +23,10 @@ MESH_ANGULAR_DEFLECTION = 0.5
 D2_SAMPLES = 4096
 # Sampled surface comparison: points per side, and the time allowed per part pair.
 SURFACE_SAMPLES = 400
-EQUIVALENCE_BUDGET_S = float(os.environ.get("DATUM_EQUIVALENCE_BUDGET_S", 20))
+# Work budget per part pair, counted in exact distance queries so the result does
+# not depend on machine load. The wall-clock limit is only a safety net.
+EQUIVALENCE_MAX_QUERIES = 4000
+EQUIVALENCE_BUDGET_S = float(os.environ.get("DATUM_EQUIVALENCE_BUDGET_S", 300))
 D2_QUANTILES = 32
 
 # Bumped whenever an algorithm's output can change; part of every cache key.
@@ -31,6 +34,6 @@ ALGO_VERSIONS = {
     "extract": "2",
     "part_props": "2",
     "mesh": "1",
-    "equivalence": "4",
+    "equivalence": "5",
     "interference": "2",
 }

@@ -119,14 +119,27 @@ def _surface_points(shape: TopoDS_Shape, cap: int) -> list:
     return pts[: cap * 2]
 
 
-def _closest(points, shape, stop_above=None, deadline=None):
+class Budget:
+    """Exact distance queries left for one part pair, plus a wall-clock safety net."""
+
+    def __init__(self):
+        self.queries = limits.EQUIVALENCE_MAX_QUERIES
+        self.deadline = time.monotonic() + limits.EQUIVALENCE_BUDGET_S
+
+    def spent(self) -> bool:
+        return self.queries <= 0 or time.monotonic() > self.deadline
+
+
+def _closest(points, shape, stop_above=None, budget=None):
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
     pairs, worst = [], 0.0
     for p in points:
-        if deadline is not None and time.monotonic() > deadline:
-            return None, float("inf")
+        if budget is not None:
+            if budget.spent():
+                return None, float("inf")
+            budget.queries -= 1
         d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(p).Vertex(), shape)
         if not d.IsDone():
             return None, float("inf")
@@ -152,23 +165,23 @@ def _kabsch(pairs) -> np.ndarray:
     return m
 
 
-def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, deadline: float):
+def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, budget: Budget):
     """Aligns b onto a with m, refines the alignment once with a closest-point rigid
     fit, then returns (largest distance from sampled surface points of either shape
     to the other, refined transform). Distances are exact point-to-shape distances;
     the points are samples (at most SURFACE_SAMPLES per side), so a difference that
-    avoids every sample can be missed. Returns inf when the deadline passes."""
+    avoids every sample can be missed. Returns inf when the budget runs out."""
     moved = _moved(b, m)
     coarse = _surface_points(moved, 60)
-    pairs, worst = _closest(coarse, a, stop_above=1.0, deadline=deadline)
+    pairs, worst = _closest(coarse, a, stop_above=1.0, budget=budget)
     if pairs is None or worst > 1.0 or len(pairs) < 3:
         return worst, m  # wrong alignment, or out of time
     m = _kabsch(pairs) @ m
     moved = _moved(b, m)
-    _, d1 = _closest(_surface_points(moved, limits.SURFACE_SAMPLES), a, stop_above=limits.LIN_TOL, deadline=deadline)
+    _, d1 = _closest(_surface_points(moved, limits.SURFACE_SAMPLES), a, stop_above=limits.LIN_TOL, budget=budget)
     if d1 > limits.LIN_TOL:
         return d1, m
-    _, d2 = _closest(_surface_points(a, limits.SURFACE_SAMPLES), moved, stop_above=limits.LIN_TOL, deadline=deadline)
+    _, d2 = _closest(_surface_points(a, limits.SURFACE_SAMPLES), moved, stop_above=limits.LIN_TOL, budget=budget)
     return max(d1, d2), m
 
 
@@ -224,13 +237,13 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         return {"state": INCONCLUSIVE, "evidence": ev}
 
     cands, complete = _alignments(pa, pb, a, b)
-    deadline = time.monotonic() + limits.EQUIVALENCE_BUDGET_S
+    budget = Budget()
     va, vb = pa["volume"], pb["volume"]
     skin = limits.LIN_TOL * 0.5 * (pa["area"] + pb["area"])
     tried = []
     for name, m in cands:
-        if time.monotonic() > deadline:
-            tried.append({"alignment": name, "error": "time budget exceeded"})
+        if budget.spent():
+            tried.append({"alignment": name, "error": "work budget exceeded"})
             break
         try:
             moved = b if name == "identity" else _moved(b, m)
@@ -250,10 +263,10 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
             # Booleans cannot resolve exactly coincident faces from two separate
             # topologies (they report no overlap). Mass properties already agree
             # to 1e-6, so check the surfaces directly.
-            dev, refined = surface_deviation(a, b, m, deadline)
+            dev, refined = surface_deviation(a, b, m, budget)
             entry["surface_deviation_mm"] = dev if np.isfinite(dev) else None
-            if time.monotonic() > deadline:
-                entry["error"] = "time budget exceeded"
+            if budget.spent():
+                entry["error"] = "work budget exceeded"
             if dev <= limits.LIN_TOL:
                 ev["method"] = "sampled_surface_deviation"
                 ev["alignment"] = name
