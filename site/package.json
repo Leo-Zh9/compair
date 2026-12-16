@@ -1,0 +1,22 @@
+{
+  "name": "datum-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "vendor": "node scripts/copy-vendor.mjs",
+    "dev": "npm run vendor && vite",
+    "build": "npm run vendor && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "eval": "node scripts/eval-fixtures.ts"
+  },
+  "dependencies": {
+    "occt-import-js": "0.0.23",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.4"
+  }
+}

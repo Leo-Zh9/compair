@@ -1,0 +1,28 @@
+[
+  {
+    "name": "stealthburner-cw2",
+    "project": "Voron Stealthburner",
+    "title": "Voron Stealthburner Clockwork2, RC1 to release",
+    "summary": "Six parts changed shape, including the latch that a user found by hand in issue #24. The new export also puts the whole model 192 mm elsewhere; I report that once instead of as 53 moves.",
+    "issue": {
+      "label": "Voron-Stealthburner#24",
+      "url": "https://github.com/VoronDesign/Voron-Stealthburner/issues/24"
+    },
+    "focus": "Latch",
+    "story": "In Voron-Stealthburner#24 a downstream maintainer compared these two commits by hand and found that the latch had changed without a changelog entry. datum finds it from the two STEP files alone: Latch volume 2,920.3 → 2,951.1 mm³, faces 165 → 139. It is highlighted below; tap any part or row to look at the rest."
+  },
+  {
+    "name": "jubilee-groovemount",
+    "project": "Jubilee",
+    "title": "Jubilee Bondtech groovemount tool, wedge plate flipped",
+    "summary": "The wedge plate turned 180 degrees in place and its screws and inserts moved with it. One screw could not be decided by the exact geometry check and is reported as inconclusive.",
+    "focus": "wedge_plate"
+  },
+  {
+    "name": "doomcube-frame",
+    "project": "DoomCube 2",
+    "title": "DoomCube frame, bottom extrusions added",
+    "summary": "Two 2020-420 extrusions and two 2020-280 extrusions were added with their screws. Fusion 360 gives every placed screw its own definition, so the BOM grouped by identical geometry is the readable one here.",
+    "focus": "HFSB5-2020-280-TPW v2"
+  }
+]
