@@ -112,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
-      - uses: Leo-Zh9/datum@main
+      - uses: Leo-Zh9/datum@v0.3.0
         with:
           paths: "CAD/*.step"
           fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
