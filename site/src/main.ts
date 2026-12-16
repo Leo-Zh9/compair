@@ -57,13 +57,10 @@ function sampleFromHash(): SampleInfo | undefined {
 function initSamples() {
   const list = $("#samples");
   for (const s of samples) {
-    const card = h("button", { class: "sample", type: "button", "data-name": s.name, "aria-pressed": "false" },
-      h("span", { class: "sample-project" }, s.project),
-      h("span", { class: "sample-what" }, s.short ?? s.summary),
-      h("span", { class: "sample-meta" }, `${s.repo} · ${s.license}`),
-    );
-    card.addEventListener("click", () => openSample(s));
-    list.append(card);
+    const chip = h("button", { class: "sample", type: "button", "data-name": s.name, "aria-pressed": "false", title: s.hook ?? s.title },
+      h("span", { class: "dot", "aria-hidden": "true" }), s.label ?? s.project);
+    chip.addEventListener("click", () => openSample(s));
+    list.append(chip);
   }
   // a shared link (#sample=...) opens that sample, on load and when the hash changes
   window.addEventListener("hashchange", () => {
@@ -106,35 +103,51 @@ function setFile(side: Side, f: File | undefined) {
 }
 
 function initDrop() {
+  const dialog = $<HTMLDialogElement>("#own");
   const drop = $("#drop");
-  // a file dropped next to the drop zone must not make the browser open it
-  window.addEventListener("dragover", (e) => e.preventDefault());
-  window.addEventListener("drop", (e) => e.preventDefault());
+  $("#open-own").addEventListener("click", () => dialog.showModal());
+  $("#own-limits").addEventListener("click", (e) => {
+    e.preventDefault();
+    dialog.close();
+    const d = $<HTMLDetailsElement>("#limits-browser");
+    d.open = true;
+    d.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
   document.querySelectorAll<HTMLInputElement>('.slot input[type="file"]').forEach((inp) => {
     inp.addEventListener("change", () => setFile(inp.dataset.side as Side, inp.files?.[0]));
   });
-  const over = (e: DragEvent) => {
-    e.preventDefault();
-    drop.classList.add("over");
-  };
-  drop.addEventListener("dragenter", over);
-  drop.addEventListener("dragover", over);
-  drop.addEventListener("dragleave", (e) => {
-    if (!drop.contains(e.relatedTarget as Node)) drop.classList.remove("over");
-  });
-  drop.addEventListener("drop", (e) => {
-    e.preventDefault();
-    drop.classList.remove("over");
-    const dropped = [...(e.dataTransfer?.files ?? [])];
-    const slot = (e.target as HTMLElement).closest<HTMLElement>(".slot");
+  const take = (dropped: File[], slot?: Side) => {
     if (dropped.length >= 2) {
       // two at once: the older file is the old revision
       const [a, b] = dropped.slice(0, 2).sort((x, y) => x.lastModified - y.lastModified);
       setFile("base", a);
       setFile("head", b);
     } else if (dropped.length === 1) {
-      setFile((slot?.dataset.side as Side) ?? (files.base ? "head" : "base"), dropped[0]);
+      setFile(slot ?? (files.base ? "head" : "base"), dropped[0]);
     }
+  };
+  drop.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    drop.classList.add("over");
+  });
+  drop.addEventListener("dragleave", (e) => {
+    if (!drop.contains(e.relatedTarget as Node)) drop.classList.remove("over");
+  });
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    drop.classList.remove("over");
+    const slot = (e.target as HTMLElement).closest<HTMLElement>(".slot")?.dataset.side as Side | undefined;
+    take([...(e.dataTransfer?.files ?? [])], slot);
+  });
+  // files dropped anywhere else on the page open the dialog with them filled in
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const dropped = [...(e.dataTransfer?.files ?? [])];
+    if (!dropped.length) return;
+    take(dropped);
+    if (!dialog.open) dialog.showModal();
   });
   $("#compare").addEventListener("click", runCompare);
 }
@@ -150,6 +163,7 @@ async function runCompare() {
     }
   }
   btn.disabled = true;
+  $<HTMLDialogElement>("#own").close();
   loading++;
   document.querySelectorAll<HTMLElement>(".sample").forEach((el) => {
     el.classList.remove("on");
@@ -158,7 +172,7 @@ async function runCompare() {
   history.replaceState(null, "", location.pathname + location.search);
   const title = `${files.base.name} → ${files.head.name}`;
   showResultShell(title, "approximate");
-  $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
+  window.scrollTo({ top: 0, behavior: "smooth" });
   try {
     const out = await compareFiles(files.base, files.head, (m) => {
       status.textContent = m;
@@ -172,6 +186,7 @@ async function runCompare() {
   } catch (e) {
     status.textContent = `Could not compare: ${(e as Error).message}`;
     viewerMessage(`Could not compare: ${(e as Error).message}`);
+    $<HTMLDialogElement>("#own").showModal();
   } finally {
     btn.disabled = false;
   }
@@ -189,14 +204,19 @@ function viewerMessage(m: string) {
 // page does not shift when the data arrives.
 function showResultShell(title: string, mode: "loading" | "approximate", sample?: SampleInfo) {
   $("#result-title").textContent = title;
+  $("#result-kicker").textContent = sample
+    ? `${sample.repo} · ${short(sample.base.commit)} → ${short(sample.head.commit)}`
+    : "your files · compared in this browser";
+  $("#result-hook").textContent = sample ? (sample.hook ?? "") : "Approximate: meshes only. Open the limits below for what this cannot see.";
   setMode(mode === "approximate" ? "approximate" : "exact");
-  renderCounts(sample?.counts ?? {}, !!sample);
-  $("#result-story").textContent = sample ? (sample.story ?? sample.summary) : "";
+  renderSummary(sample?.counts ?? {}, !!sample);
   $("#copy-link").hidden = !sample;
   $("#result-notes").replaceChildren();
   $("#changes tbody").replaceChildren();
+  $("#change-count").textContent = "";
   $("#tab-body").replaceChildren();
   $("#attribution").replaceChildren();
+  $("#source").hidden = !sample;
   $("#viewer-caption").textContent = "";
   getViewer().clear();
   viewerMessage(mode === "approximate" ? "Reading the files…" : "Loading the sample…");
@@ -204,21 +224,24 @@ function showResultShell(title: string, mode: "loading" | "approximate", sample?
 
 function setMode(mode: "exact" | "approximate") {
   const el = $("#result-mode");
-  if (mode === "exact") {
-    el.textContent = "Computed ahead of time with datum diff (exact geometry)";
-    el.className = "mode exact";
-  } else {
-    el.textContent = "Compared in this browser. Approximate: meshes only, see the limits below";
-    el.className = "mode approx";
-  }
+  el.textContent = mode === "exact" ? "exact · datum diff" : "approximate · in browser";
+  el.className = "badge mono" + (mode === "exact" ? "" : " approx");
+  el.title = mode === "exact"
+    ? "Computed ahead of time with datum diff and exact geometry checks"
+    : "Compared in this browser from triangle meshes";
 }
 
-function renderCounts(counts: Record<string, number>, known: boolean) {
-  const el = $("#result-counts");
-  el.replaceChildren(
-    ...PRIORITY.filter((c) => counts[c]).map((c) => h("span", { class: "chip" }, swatch(c), `${counts[c]} ${LABEL[c]}`)),
-  );
-  if (known && !Object.keys(counts).length) el.append(h("span", { class: "chip" }, "no changes found"));
+// One line per kind of change; metadata and quantity counts are in the details.
+const SUMMARY: [Category, string][] = [
+  ["geometry_modified", "reshaped"], ["position_modified", "moved"], ["added", "added"], ["removed", "removed"],
+  ["hierarchy_changed", "re-parented"], ["geometry_inconclusive", "inconclusive"], ["unresolved_identity", "unresolved"],
+];
+
+function renderSummary(counts: Record<string, number>, known: boolean) {
+  const el = $("#result-summary");
+  const items = SUMMARY.filter(([c]) => counts[c]).map(([c, label]) => h("span", {}, swatch(c), `${counts[c]} ${label}`));
+  el.replaceChildren(...items);
+  if (known && !items.length) el.append(h("span", {}, Object.keys(counts).length ? "no geometry or position changes" : "no changes found"));
 }
 
 function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string) {
@@ -227,12 +250,18 @@ function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string)
   filter = "default";
   $("#result-title").textContent = sample?.title ?? title ?? "";
   setMode(report.mode === "exact" ? "exact" : "approximate");
-  renderCounts(report.counts, true);
+  renderSummary(report.counts, true);
 
   const notes = $("#result-notes");
   notes.replaceChildren();
-  const note = (t: string) => notes.append(h("p", {}, t));
-  if (sample?.story) note(sample.summary);
+  const note = (t: string, cls = "") => notes.append(h("p", cls ? { class: cls } : {}, t));
+  if (sample?.story) note(sample.story, "lead");
+  if (sample) note(sample.summary);
+  const all = PRIORITY.filter((c) => report.counts[c]).map((c) => `${report.counts[c]} ${LABEL[c]}`).join(" · ");
+  if (all) note(`All records: ${all}.`, "facts");
+  note(report.mode === "exact"
+    ? "Computed ahead of time with datum diff, using exact geometry checks."
+    : "Compared in this browser from triangle meshes. See the in-browser limits below.");
   const reg = report.registration;
   if (reg) {
     const t = reg.translation_mm;
@@ -243,7 +272,7 @@ function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string)
         `): ${reg.agreeing_occurrences} of ${reg.of_occurrences} ` +
         (report.mode === "exact" ? "matched parts with known frames" : "uniquely named parts with unchanged shape") +
         ` moved by exactly that. ` +
-        `That is the exporter's coordinate change, so I report it once. Moves below are relative to it, and the 3D view draws the new revision in the old one's frame.`,
+        `That is the exporter's coordinate change, so I report it once. Moves are relative to it, and the 3D view draws the new revision in the old one's frame.`,
     );
   }
   if (report.reframed_placements) {
@@ -261,6 +290,12 @@ function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string)
   renderChanges();
   renderBom();
   renderAttribution(sample);
+  for (const sel of [".panel-head", ".changes"]) {
+    const el = $(sel);
+    el.classList.remove("fade-in");
+    void el.offsetWidth; // restart the animation
+    el.classList.add("fade-in");
+  }
   viewerMessage("");
   const v = getViewer();
   v.load(scene);
@@ -309,16 +344,16 @@ function detail(c: Change): string {
       const parts = [`volume ${fmt(b.volume_mm3)} → ${fmt(a.volume_mm3)} mm³`];
       if (b.faces !== undefined && a.faces !== undefined) parts.push(`faces ${b.faces} → ${a.faces}`);
       else parts.push(`area ${fmt(b.area_mm2)} → ${fmt(a.area_mm2)} mm²`);
-      return parts.join(", ");
+      return parts.join(" · ");
     }
     case "geometry_inconclusive":
       return "geometry differs in the file; the exact check could not decide";
     case "position_modified": {
       if (typeof ev.world_translation_mm === "number") {
-        return `moved ${fmt(ev.world_translation_mm as number, 3)} mm, turned ${fmt((ev.world_rotation_deg as number) ?? 0, 1)}°`;
+        return `${fmt(ev.world_translation_mm as number, 3)} mm · turned ${fmt((ev.world_rotation_deg as number) ?? 0, 1)}°`;
       }
       if (typeof ev.centroid_moved_mm === "number") {
-        return `centre moved ${fmt(ev.centroid_moved_mm, 3)} mm` + (ev.turned ? ", turned" : "");
+        return `centre ${fmt(ev.centroid_moved_mm, 3)} mm` + (ev.turned ? " · turned" : "");
       }
       return `${vec(c.before)} → ${vec(c.after)}`;
     }
@@ -342,13 +377,13 @@ function detail(c: Change): string {
 function renderChanges() {
   const body = $("#changes tbody");
   const rows = visibleChanges();
-  $("#change-count").textContent = `(${rows.length})`;
+  $("#change-count").textContent = String(rows.length);
   body.replaceChildren(
     ...rows.map(([c, i]) => {
       const tr = h("tr", { "data-i": String(i), tabindex: "0" },
-        h("td", { class: "cat" }, swatch(c.category), LABEL[c.category]),
+        h("td", { class: "cat" }, swatch(c.category), h("span", { class: "sr-only" }, LABEL[c.category])),
         h("td", { class: "comp", title: c.name }, c.name),
-        h("td", { class: "det" }, detail(c)),
+        h("td", { class: "det" }, h("span", { class: "cat-label", "aria-hidden": "true" }, LABEL[c.category]), detail(c)),
       );
       if (i === selectedRow) tr.classList.add("sel");
       if (!c.occ.base.length && !c.occ.head.length) tr.classList.add("no3d");
@@ -362,7 +397,7 @@ function renderChanges() {
       return tr;
     }),
   );
-  if (!rows.length) body.append(h("tr", {}, h("td", { colspan: "3", class: "muted" }, "Nothing in this category.")));
+  if (!rows.length) body.append(h("tr", { class: "empty" }, h("td", { colspan: "3" }, "Nothing in this category.")));
 }
 
 function selectRow(i: number | null, opts: { camera?: boolean; scroll?: boolean } = { camera: true }) {
@@ -381,7 +416,7 @@ function selectRow(i: number | null, opts: { camera?: boolean; scroll?: boolean 
   if (tr instanceof HTMLElement && opts.scroll) {
     // scroll the table, never the page
     const wrap = $("#changes-wrap");
-    const top = tr.offsetTop - wrap.clientHeight / 3;
+    const top = tr.offsetTop - 44;
     wrap.scrollTop = Math.max(0, top);
   }
   v.select(c.occ.base, c.occ.head, !!opts.camera);
@@ -501,7 +536,7 @@ async function copyLink() {
   const btn = $("#copy-link");
   try {
     await navigator.clipboard.writeText(url);
-    btn.textContent = "Link copied";
+    btn.textContent = "Copied";
   } catch {
     // clipboard blocked (plain http, old browser): show the link to copy by hand
     window.prompt("Link to this sample:", url);
@@ -527,16 +562,15 @@ function init() {
       getViewer().setMode(b.dataset.view as ViewMode);
     }),
   );
-  // the hero buttons scroll; they must not replace a shared #sample= link
-  document.querySelectorAll<HTMLAnchorElement>('.cta a[href^="#"]').forEach((a) =>
-    a.addEventListener("click", (e) => {
-      e.preventDefault();
-      $(a.getAttribute("href")!).scrollIntoView({ behavior: "smooth", block: "start" });
-    }),
-  );
   $("#copy-link").addEventListener("click", copyLink);
   $("#fit").addEventListener("click", () => getViewer().fit());
-  $<HTMLInputElement>("#dim").addEventListener("change", (e) => getViewer().setDim((e.target as HTMLInputElement).checked));
+  $("#dim").addEventListener("click", (e) => {
+    const b = e.currentTarget as HTMLButtonElement;
+    const on = !b.classList.contains("on");
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    getViewer().setDim(on);
+  });
   document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((b) =>
     b.addEventListener("click", () => {
       bomTab = b.dataset.tab!;

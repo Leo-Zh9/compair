@@ -5,211 +5,180 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>What changed in my CAD? · datum</title>
     <meta name="description" content="Compare two revisions of a STEP assembly: which parts were added, removed, reshaped or moved, and how the BOM changed. Real samples from open hardware, or your own files in the browser." />
-    <meta name="theme-color" content="#1f2328" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f2328'/%3E%3Crect x='3' y='3' width='6' height='6' fill='%23aab0b8'/%3E%3Crect x='7' y='7' width='6' height='6' fill='%23ea580c'/%3E%3C/svg%3E" />
-    <link rel="canonical" href="https://leo-zh9.github.io/datum/" />
+    <meta name="theme-color" content="#0b0f14" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b0f14'/%3E%3Crect x='3' y='3' width='6' height='6' fill='none' stroke='%2339d0d8'/%3E%3Crect x='7' y='7' width='6' height='6' fill='%23f0883e'/%3E%3C/svg%3E" />
+    <!-- %SITE_URL% is set in vite.config.ts (SITE_URL env var, default the GitHub Pages URL) -->
+    <link rel="canonical" href="%SITE_URL%" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://leo-zh9.github.io/datum/" />
+    <meta property="og:url" content="%SITE_URL%" />
     <meta property="og:title" content="What changed in my CAD?" />
     <meta property="og:description" content="datum compares two exports of a STEP assembly and shows which parts were added, removed, reshaped or moved. Try it on real revisions from open hardware, or on your own files in the browser." />
-    <meta property="og:image" content="https://leo-zh9.github.io/datum/media/preview.png" />
+    <meta property="og:image" content="%SITE_URL%media/preview.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="The datum demo: a Voron Stealthburner extruder in 3D with the reshaped latch highlighted, next to the list of changes." />
+    <meta property="og:image:alt" content="A Voron Stealthburner extruder in 3D with the reshaped latch highlighted, next to the list of changes." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="What changed in my CAD?" />
     <meta name="twitter:description" content="Compare two exports of a STEP assembly: added, removed, reshaped and moved parts, and the BOM difference." />
-    <meta name="twitter:image" content="https://leo-zh9.github.io/datum/media/preview.png" />
+    <meta name="twitter:image" content="%SITE_URL%media/preview.png" />
     <!-- the default sample starts downloading while the page script loads -->
     <link rel="preload" href="samples/stealthburner-cw2/scene.json" as="fetch" crossorigin="anonymous" />
     <link rel="preload" href="samples/stealthburner-cw2/report.json" as="fetch" crossorigin="anonymous" />
     <link rel="preload" href="samples/stealthburner-cw2/geometry.bin" as="fetch" crossorigin="anonymous" />
   </head>
   <body>
-    <header class="top">
-      <a class="brand" href="#">datum</a>
-      <nav>
-        <a href="#how">How it works</a>
-        <a href="#limits">Limits</a>
-        <a href="#cli">Command line</a>
-        <a href="https://github.com/Leo-Zh9/datum">GitHub</a>
-      </nav>
+    <a class="skip" href="#panel">Skip to the change list</a>
+    <header class="bar">
+      <h1 class="brand"><span class="logo">datum</span><span class="tagline">What changed in my CAD?</span></h1>
+      <nav id="samples" class="samples" aria-label="Real revisions from open hardware"></nav>
+      <button type="button" id="open-own" class="btn accent">Your files</button>
     </header>
 
-    <main>
-      <section class="hero">
-        <div class="hero-text">
-          <h1>What changed in my CAD?</h1>
-          <p class="pitch">datum compares two exports of a STEP assembly and shows which parts were added, removed, reshaped or moved, and how the bill of materials changed.</p>
-          <p class="context">Hardware projects keep STEP files in git, and a text diff of one is unreadable. Below is a real revision pair from the Voron Stealthburner, already compared.</p>
-        </div>
-        <div class="cta">
-          <a class="btn primary" href="#result">Try a real revision</a>
-          <a class="btn" href="#own">Compare your own files</a>
-        </div>
-      </section>
-
-      <section id="result" class="result" aria-label="Comparison result">
-        <div class="samples-bar">
-          <h2 class="eyebrow">Real revisions from open hardware, computed with the full tool</h2>
-          <div id="samples" class="sample-list"></div>
-        </div>
-
-        <div class="result-head">
-          <div class="result-title">
-            <h2 id="result-title"></h2>
-            <p id="result-mode" class="mode"></p>
-          </div>
-          <div class="result-actions">
-            <div id="result-counts" class="counts"></div>
-            <button type="button" id="copy-link" class="small-btn" title="Copy a link to this sample">Copy link</button>
-          </div>
-        </div>
-        <p id="result-story" class="story"></p>
-
-        <div class="workbench">
-          <div class="pane viewer-pane">
-            <div class="toolbar">
-              <div class="seg" role="group" aria-label="View">
+    <main class="stage" id="result">
+      <div class="viewer-wrap">
+        <div id="viewer" class="viewer" role="img" aria-label="3D view of both revisions. Drag to turn, pinch or scroll to zoom, tap a part to find its change.">
+          <div id="legend" class="legend"></div>
+          <div id="viewer-msg" class="viewer-msg">Loading the sample…</div>
+          <div class="vfoot">
+            <div id="viewer-caption" class="viewer-caption mono" aria-live="polite"></div>
+            <div class="vtools" role="toolbar" aria-label="View">
+              <div class="seg">
                 <button type="button" data-view="overlay" class="on" aria-pressed="true">Overlay</button>
                 <button type="button" data-view="split" aria-pressed="false">Side by side</button>
               </div>
-              <button type="button" id="fit">Fit</button>
-              <label class="check"><input type="checkbox" id="dim" checked /> Fade unchanged</label>
-              <span class="hint">Drag to turn, pinch or scroll to zoom, tap a part</span>
-            </div>
-            <div id="viewer" class="viewer" role="img" aria-label="3D view of both revisions. Drag to orbit, pinch or scroll to zoom, tap a part to find its change.">
-              <div id="legend" class="legend" aria-label="Colours"></div>
-              <div id="viewer-msg" class="viewer-msg">Loading the sample…</div>
-              <div id="viewer-caption" class="viewer-caption"></div>
-            </div>
-          </div>
-
-          <div class="pane changes-pane">
-            <div class="pane-head">
-              <h3>Changes <span id="change-count" class="muted"></span></h3>
-              <select id="filter" aria-label="Filter by category"></select>
-            </div>
-            <div class="table-wrap" id="changes-wrap">
-              <table class="grid" id="changes">
-                <thead><tr><th>Category</th><th>Component</th><th>Detail</th></tr></thead>
-                <tbody></tbody>
-              </table>
+              <button type="button" id="fit" title="Fit the model in view">Fit</button>
+              <button type="button" id="dim" class="on" aria-pressed="true" title="Fade parts that did not change">Fade unchanged</button>
             </div>
           </div>
         </div>
+      </div>
 
-        <div id="result-notes" class="notes"></div>
+      <aside id="panel" class="panel" aria-label="Comparison result" tabindex="-1">
+        <div class="panel-head">
+          <p id="result-kicker" class="kicker mono"></p>
+          <h2 id="result-title"></h2>
+          <p id="result-hook" class="hook"></p>
+          <p id="result-summary" class="summary mono"></p>
+          <div class="panel-actions">
+            <span id="result-mode" class="badge mono"></span>
+            <button type="button" id="copy-link" class="link-btn">Copy link</button>
+          </div>
+        </div>
 
-        <div class="pane bom-pane">
+        <div class="changes">
+          <div class="changes-head">
+            <h3>Changes <span id="change-count" class="mono muted"></span></h3>
+            <select id="filter" aria-label="Filter by category"></select>
+          </div>
+          <div class="table-wrap" id="changes-wrap">
+            <table id="changes" class="changes-list">
+              <thead class="sr-only"><tr><th>Category</th><th>Component</th><th>Detail</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <details class="more" id="about">
+          <summary>About this result</summary>
+          <div id="result-notes" class="notes"></div>
+        </details>
+        <details class="more" id="bom">
+          <summary>Bill of materials</summary>
           <div class="tabs" role="tablist">
-            <button type="button" role="tab" data-tab="geom" class="on">BOM by identical geometry</button>
-            <button type="button" role="tab" data-tab="def">BOM by definition</button>
-            <button type="button" role="tab" data-tab="impact">Assemblies containing a change</button>
+            <button type="button" role="tab" data-tab="geom" class="on">By geometry</button>
+            <button type="button" role="tab" data-tab="def">By definition</button>
+            <button type="button" role="tab" data-tab="impact">Assemblies</button>
           </div>
-          <div id="tab-body" class="table-wrap"></div>
-        </div>
+          <div id="tab-body" class="tab-body"></div>
+        </details>
+        <details class="more" id="source">
+          <summary>Source and licence</summary>
+          <div id="attribution" class="attribution"></div>
+        </details>
+      </aside>
+    </main>
 
-        <div id="attribution" class="attribution"></div>
-      </section>
-
+    <footer class="below">
       <section id="how" class="how">
         <h2>How it works</h2>
         <ol class="steps">
-          <li>
-            <b>Read both files.</b>
-            I read each STEP file with Open CASCADE and keep its assembly structure: each part definition, every place it is used, its name and its exact geometry.
-          </li>
-          <li>
-            <b>Match the parts.</b>
-            Exporters rename parts and renumber screws between revisions, so I pair parts by geometry, names and position together. A name alone is never trusted.
-          </li>
-          <li>
-            <b>Compare each pair.</b>
-            Each pair gets an exact geometry check, and positions are compared in world space. A model the exporter moved is reported once. Quantities go into a BOM difference.
-          </li>
+          <li><b>Read.</b> Each STEP file is read with Open CASCADE: part definitions, placements, names, exact geometry.</li>
+          <li><b>Match.</b> Parts are paired by geometry, names and position, because exporters rename and renumber freely.</li>
+          <li><b>Compare.</b> Exact geometry check per pair, positions in world space, then a BOM difference.</li>
         </ol>
       </section>
 
-      <section id="own" class="own">
-        <h2>Compare your own files</h2>
-        <p class="own-lead">Drop two STEP exports (.step or .stp) of the same assembly: the older revision on the left, the newer one on the right. If you drop both at once, I take the older file as the old revision.</p>
-        <div id="drop" class="drop">
-          <div class="slots">
-            <label class="slot" data-side="base">
-              <span class="slot-title">Old revision</span>
-              <span class="slot-file" id="base-file">Drop a .step file here, or click to choose</span>
-              <input type="file" accept=".step,.stp,.STEP,.STP" data-side="base" />
-            </label>
-            <label class="slot" data-side="head">
-              <span class="slot-title">New revision</span>
-              <span class="slot-file" id="head-file">Drop a .step file here, or click to choose</span>
-              <input type="file" accept=".step,.stp,.STEP,.STP" data-side="head" />
-            </label>
-          </div>
-          <div class="own-actions">
-            <button id="compare" type="button" class="btn primary" disabled>Compare in this browser</button>
-            <p id="drop-status" class="status" role="status" aria-live="polite"></p>
-          </div>
-          <ul class="own-notes">
-            <li>Your files stay in this browser. Nothing is uploaded.</li>
-            <li>This mode is approximate. It compares triangle meshes, so small, mirrored or flipped changes can be missed (<a href="#limits-browser">what it cannot see</a>).</li>
-            <li>The first comparison downloads a 7.6 MB STEP reader (3.1 MB compressed). Your browser keeps it after that.</li>
+      <section class="ref">
+        <details id="limits">
+          <summary>Limits of datum</summary>
+          <ul>
+            <li>STEP only (AP203, AP214, AP242). No native SolidWorks, CATIA, Inventor or Fusion files, and no external references between files.</li>
+            <li>STEP carries geometry, names, colours and the assembly structure. It does not carry feature history, parameters, materials or stable part ids, so changes to those are invisible.</li>
+            <li>Identical parts with no useful names are told apart only by where they sit. Two identical bearings that swap places look exactly like no change.</li>
+            <li>The exact geometry check uses booleans, and a sampled surface comparison (400 points per side) when booleans fail on coincident faces. A difference that avoids every sample and keeps volume, area and inertia within 1e-6 would be missed. Each part pair gets a fixed budget of 4,000 exact distance queries; past that it is reported as inconclusive, never guessed.</li>
+            <li>A part that only turned about its own axis of symmetry is counted as a spin and not listed as a move. Whether the shape really is symmetric about that axis (a hex head is not) is not checked.</li>
+            <li>Parts whose geometry changed have no exact frame to compare, so whether they also moved is a heuristic (centroid shift over 2% of their size).</li>
+            <li>Colour changes are reported every time, and exporters change colours freely.</li>
           </ul>
-        </div>
-      </section>
-
-      <section id="limits" class="limits">
-        <h2>Limits</h2>
-        <div class="cols">
-          <div>
-            <h3>What datum reads and does not</h3>
-            <ul>
-              <li>STEP only (AP203, AP214, AP242). No native SolidWorks, CATIA, Inventor or Fusion files, and no external references between files.</li>
-              <li>STEP carries geometry, names, colours and the assembly structure. It does not carry feature history, parameters, materials or stable part ids, so changes to those are invisible.</li>
-              <li>Identical parts with no useful names are told apart only by where they sit. Two identical bearings that swap places look exactly like no change.</li>
-              <li>The exact geometry check uses booleans, and a sampled surface comparison (400 points per side) when booleans fail on coincident faces. A difference that avoids every sample and keeps volume, area and inertia within 1e-6 would be missed. Each part pair gets a fixed budget of 4,000 exact distance queries; past that it is reported as inconclusive, never guessed.</li>
-              <li>A part that only turned about its own axis of symmetry is counted as a spin and not listed as a move. Whether the shape really is symmetric about that axis (a hex head is not) is not checked.</li>
-              <li>Parts whose geometry changed have no exact frame to compare, so whether they also moved is a heuristic (centroid shift over 2% of their size).</li>
-              <li>Colour changes are reported every time, and exporters change colours freely.</li>
-            </ul>
-          </div>
-          <div id="limits-browser">
-            <h3>What the in-browser mode cannot see</h3>
-            <p class="muted">Dropped files are read with Open CASCADE compiled to WebAssembly (occt-import-js). It gives one triangle mesh per solid with its placement already applied. Compared with <code>datum diff</code>:</p>
-            <ul>
-              <li><b>No exact geometry comparison.</b> Shapes are compared by mesh volume, area and second moments, within 0.2 to 0.4%. I set that so a B-spline re-export of the same part does not show as a change. A change smaller than that is missed: on my test set, a hole moved 2 mm in a plate was not seen.</li>
-              <li><b>Mirrored or flipped parts.</b> A mirror image, or a part turned 180° about one of its own principal axes, has the same mass properties. A mirrored bracket shows as moved instead of reshaped. A flipped plate shows as unchanged.</li>
-              <li><b>No definitions or placements.</b> Every solid is its own mesh, so there is no re-origined part or re-framed sub-assembly to correct for, and a moved sub-assembly is reported as each of its parts moving. The reader flattens sub-assemblies below the first level.</li>
-              <li><b>Instance identity by name and position only.</b> Parts are paired by name with counters removed, then by shape, then by place. When the count of a part changes, only parts that stayed roughly in place are paired. The rest are reported as removed and added.</li>
-              <li><b>Whole-model moves</b> are recovered as a translation only. Moves under about 0.02 mm are not reported.</li>
-              <li><b>No interference check</b> and no coincident-geometry handling.</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <section id="cli" class="cli">
-        <h2>Command line</h2>
-        <p>The full tool is a Go command and a Python geometry worker. The samples above are its output, unchanged.</p>
+        </details>
+        <details id="limits-browser">
+          <summary>What the in-browser mode cannot see</summary>
+          <p>Dropped files are read with Open CASCADE compiled to WebAssembly (occt-import-js). It gives one triangle mesh per solid with its placement already applied. Compared with <code>datum diff</code>:</p>
+          <ul>
+            <li><b>No exact geometry comparison.</b> Shapes are compared by mesh volume, area and second moments, within 0.2 to 0.4%. I set that so a B-spline re-export of the same part does not show as a change. A change smaller than that is missed: on my test set, a hole moved 2 mm in a plate was not seen.</li>
+            <li><b>Mirrored or flipped parts.</b> A mirror image, or a part turned 180° about one of its own principal axes, has the same mass properties. A mirrored bracket shows as moved instead of reshaped. A flipped plate shows as unchanged.</li>
+            <li><b>No definitions or placements.</b> Every solid is its own mesh, so there is no re-origined part or re-framed sub-assembly to correct for, and a moved sub-assembly is reported as each of its parts moving. The reader flattens sub-assemblies below the first level.</li>
+            <li><b>Instance identity by name and position only.</b> Parts are paired by name with counters removed, then by shape, then by place. When the count of a part changes, only parts that stayed roughly in place are paired. The rest are reported as removed and added.</li>
+            <li><b>Whole-model moves</b> are recovered as a translation only. Moves under about 0.02 mm are not reported.</li>
+            <li><b>No interference check</b> and no coincident-geometry handling.</li>
+          </ul>
+        </details>
+        <details id="cli">
+          <summary>Command line</summary>
+          <p>The full tool is a Go command and a Python geometry worker. The samples are its output, unchanged.</p>
 <pre><code>datum diff old.step new.step                       # Markdown report
 datum diff -format json old.step new.step          # or csv
 datum diff -fail-on geometry_modified,removed a.step b.step   # exit 1 for CI
 datum git v1.0 HEAD CAD/frame.step                 # one file between two commits
 datum git a6b4cb6 6c07fca CAD/VORON_Tap_r1.step CAD/VORON_Tap_r2.step   # renamed file</code></pre>
-        <p>Source, setup and the measured results: <a href="https://github.com/Leo-Zh9/datum">github.com/Leo-Zh9/datum</a></p>
+        </details>
       </section>
-    </main>
 
-    <footer>
-      <p>
-        Built by Leo Zhang. Sample models belong to their projects and are shown under their licences, linked with each sample.
+      <p class="credits">
+        Built by Leo Zhang. <a href="https://github.com/Leo-Zh9/datum">Source, setup and measured results on GitHub</a>.
+        Sample models belong to their projects and are shown under their licences, listed with each sample.
         3D view: <a href="https://threejs.org">three.js</a> (MIT). STEP reading in the browser:
         <a href="https://github.com/kovacsv/occt-import-js">occt-import-js</a> 0.0.23 and
         <a href="https://dev.opencascade.org">Open CASCADE</a> (LGPL-2.1), served unmodified as separate files with their
         <a href="vendor/occt-import-js/license.occt-import-js.txt">licence</a> and <a href="vendor/occt-import-js/license.occt.txt">Open CASCADE's</a>.
       </p>
     </footer>
+
+    <dialog id="own" class="own" aria-labelledby="own-title">
+      <form method="dialog" class="own-close"><button type="submit" aria-label="Close">Close</button></form>
+      <h2 id="own-title">Compare your own files</h2>
+      <p class="own-lead">Two STEP exports (.step or .stp) of the same assembly. Old on the left, new on the right.</p>
+      <div id="drop" class="drop">
+        <label class="slot" data-side="base">
+          <span class="slot-title">Old revision</span>
+          <span class="slot-file mono" id="base-file">drop a file or click</span>
+          <input type="file" accept=".step,.stp,.STEP,.STP" data-side="base" />
+        </label>
+        <label class="slot" data-side="head">
+          <span class="slot-title">New revision</span>
+          <span class="slot-file mono" id="head-file">drop a file or click</span>
+          <input type="file" accept=".step,.stp,.STEP,.STP" data-side="head" />
+        </label>
+      </div>
+      <button id="compare" type="button" class="btn accent wide" disabled>Compare in this browser</button>
+      <p id="drop-status" class="status" role="status" aria-live="polite"></p>
+      <ul class="own-notes">
+        <li>Files stay in this browser. Nothing is uploaded.</li>
+        <li>Approximate: meshes only, so small, mirrored or flipped changes can be missed. <a href="#limits-browser" id="own-limits">Details</a></li>
+        <li>First use downloads a 7.6 MB STEP reader (3.1 MB compressed), once.</li>
+      </ul>
+    </dialog>
 
     <noscript><p class="noscript">This page needs JavaScript for the 3D view and the comparison.</p></noscript>
     <script type="module" src="/src/main.ts"></script>

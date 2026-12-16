@@ -35,6 +35,8 @@ interface Item {
 const mat = (color: string, opacity = 1) =>
   new MeshLambertMaterial({
     color: new Color(color),
+    // a little self-light keeps colours clear against the dark background
+    emissive: new Color(color).multiplyScalar(0.22),
     transparent: opacity < 1,
     opacity,
     depthWrite: opacity >= 1,
@@ -62,8 +64,8 @@ export class Viewer {
   private userMoved = false;
 
   private materials = {
-    ghost: mat("#8a929c", 0.1),
-    fade: mat(NEUTRAL, 0.25),
+    ghost: mat("#c9d6e3", 0.07),
+    fade: mat(NEUTRAL, 0.16),
     neutral: mat(NEUTRAL),
     selected: mat(SELECTED),
     byCat: new Map<string, MeshLambertMaterial>(),
@@ -72,9 +74,10 @@ export class Viewer {
   };
 
   constructor(private host: HTMLElement) {
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setClearColor(0xf3f4f6);
+    // transparent: the page draws the blueprint grid behind the canvas
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setScissorTest(true);
     host.prepend(this.renderer.domElement);
     this.labels = document.createElement("div");
@@ -88,7 +91,7 @@ export class Viewer {
     this.controls.addEventListener("change", () => this.invalidate());
     this.controls.addEventListener("start", () => (this.userMoved = true));
     for (const s of Object.values(this.scenes)) {
-      s.add(new AmbientLight(0xffffff, 1.4));
+      s.add(new AmbientLight(0xffffff, 1.2));
       const key = new DirectionalLight(0xffffff, 1.6);
       key.position.set(1, -1.5, 2);
       s.add(key);
@@ -98,7 +101,7 @@ export class Viewer {
     }
     for (const [cat, c] of Object.entries(COLOR)) {
       this.materials.byCat.set(cat, mat(c!));
-      this.materials.byCatFaded.set(cat, mat(c!, 0.3));
+      this.materials.byCatFaded.set(cat, mat(c!, 0.32));
     }
     new ResizeObserver(() => this.resize()).observe(host);
     this.installPicking();
@@ -229,7 +232,7 @@ export class Viewer {
 
   fit() {
     this.userMoved = false;
-    if (!this.bounds.isEmpty()) this.frameBox(this.bounds, 0.85, true);
+    if (!this.bounds.isEmpty()) this.frameBox(this.bounds, 1.0, true);
   }
 
   private frameBox(box: Box3, margin: number, resetDirection = false) {
@@ -264,7 +267,7 @@ export class Viewer {
     this.renderer.domElement.style.height = h + "px";
     this.updateAspect();
     // a phone turning or a layout change: refit unless the view was moved by hand
-    if (!this.userMoved && !this.bounds.isEmpty()) this.frameBox(this.bounds, 0.85, true);
+    if (!this.userMoved && !this.bounds.isEmpty()) this.frameBox(this.bounds, 1.0, true);
     this.invalidate();
   }
 

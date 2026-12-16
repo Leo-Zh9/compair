@@ -88,7 +88,8 @@ export interface SampleInfo {
   project: string;
   title: string;
   summary: string;
-  short?: string;
+  hook?: string;
+  label?: string;
   issue?: { label: string; url: string };
   story?: string;
   focus?: string;
@@ -103,17 +104,19 @@ export interface SampleInfo {
   bytes: number;
 }
 
+// Change colours, the main app's hues tuned for a dark background: each is at
+// least 4.5:1 against the viewer background, so they also work as text.
 export const COLOR: Partial<Record<Category, string>> = {
-  added: "#16a34a",
-  removed: "#dc2626",
-  geometry_modified: "#ea580c",
-  position_modified: "#2563eb",
-  hierarchy_changed: "#2563eb",
-  geometry_inconclusive: "#9333ea",
-  unresolved_identity: "#9333ea",
+  added: "#3fb950",
+  removed: "#ff6b61",
+  geometry_modified: "#f0883e",
+  position_modified: "#58a6ff",
+  hierarchy_changed: "#58a6ff",
+  geometry_inconclusive: "#bc8cff",
+  unresolved_identity: "#bc8cff",
 };
 
-export const NEUTRAL = "#aab0b8";
+export const NEUTRAL = "#9aa4b1";
 export const SELECTED = "#facc15";
 
 export const PRIORITY: Category[] = [
@@ -131,7 +134,7 @@ export const PRIORITY: Category[] = [
 export const LABEL: Record<Category, string> = {
   added: "added",
   removed: "removed",
-  geometry_modified: "geometry changed",
+  geometry_modified: "reshaped",
   geometry_inconclusive: "geometry inconclusive",
   position_modified: "moved",
   quantity_changed: "quantity changed",

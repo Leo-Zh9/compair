@@ -5,7 +5,7 @@ A static page that shows what datum finds between two revisions of a STEP assemb
 - **Samples**: three real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`.
 - **Your own files**: two dropped STEP files are read in the browser with Open CASCADE compiled to WebAssembly ([occt-import-js](https://github.com/kovacsv/occt-import-js)) and compared as meshes. Nothing is uploaded. This mode is approximate, and the page says what it cannot see.
 
-Vite, TypeScript and three.js; no framework.
+Vite, TypeScript and three.js; no framework. The first screen is the 3D result of the Stealthburner sample with one line per kind of change; everything else (notes, BOM, attribution, limits, command line) sits behind collapsed sections.
 
 ## Run it
 
@@ -13,11 +13,19 @@ Vite, TypeScript and three.js; no framework.
 cd site
 npm ci
 npm run dev        # http://localhost:5173
-npm run build      # dist/, about 14 MB, 7.6 MB of it the WebAssembly reader
+npm run build      # dist/, about 15 MB, 7.6 MB of it the WebAssembly reader
 npm run preview    # serves dist/
 ```
 
-`npm run build` copies occt-import-js from `node_modules` into `public/vendor/` (not committed) and type-checks.
+`npm run build` copies occt-import-js from `node_modules` into `public/vendor/` and `media/preview.png` into `public/media/` (neither committed), and type-checks.
+
+The build uses relative paths, so the same `dist/` works under `/datum/` on GitHub Pages or at the root of another static host. The only absolute URL is the one in the link-preview tags (`og:image` needs one). It is a single constant in `vite.config.ts`, overridden by `SITE_URL`:
+
+```bash
+SITE_URL=https://example.vercel.app/ npm run build
+```
+
+A sample opens from its link: `#sample=stealthburner-cw2`, `#sample=jubilee-groovemount`, `#sample=doomcube-frame`. "Copy link" in the panel copies it.
 
 ## Samples
 
@@ -33,7 +41,7 @@ For each pair it:
 2. reads the extraction that run left in the cache, `$DATUM_CACHE/extract/<version>/<sha256 of file>/`, where `<version>` is the first 12 hex digits of the SHA-256 of `datum-geom version`'s last line, the same key the Go runner uses;
 3. composes world transforms down the definition graph from the root, as `services/api/internal/graph` does;
 4. packs every distinct mesh once (by geometry hash) into `geometry.bin`: float32 positions, 16- or 32-bit indices, no normals. The cached meshes (0.1 mm deflection) come to 6.4 MB for all three samples, under budget, so nothing is re-tessellated;
-5. writes `scene.json` (part occurrences of both sides with world transforms), `report.json` (the report without match internals, each change annotated with the occurrences it covers) and `index.json` (text, attribution and counts; the text is in `scripts/samples.json`, the attribution comes from `datasets/manifest.json`).
+5. writes `scene.json` (part occurrences of both sides with world transforms), `report.json` (the report without match internals, each change annotated with the occurrences it covers) and `src/sample-index.json` (text, attribution and counts; the text is in `scripts/samples.json`, the attribution comes from `datasets/manifest.json`). The index is bundled into the page script, so the default sample's heading is there on first paint.
 
 When the exporter moved the whole model, the report gives the translation and angle; `build_samples.py` recovers the full transform from the matched parts so the 3D view can draw the new revision in the old one's frame.
 
@@ -110,4 +118,6 @@ The build uses relative paths, so it works at either URL without changes.
 - `index.html`, `src/`: the page. `src/approx/` is the in-browser diff; `public/parse-worker.js` reads one STEP file per Web Worker.
 - `scripts/build-samples.sh`, `build_samples.py`, `build_index.py`, `samples.json`: sample data.
 - `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures.
-- `screenshots/`: the page on a desktop and a phone.
+- `screenshots/`: the first version of the page on a desktop and a phone.
+- `review/`: before and after screenshots of the redesign, and the drafts for the X post.
+- `media/`: `preview.png`, the 1200x630 link-preview still (also `og:image`), and `demo.mp4`, a 25 s screen recording.
