@@ -200,6 +200,20 @@ export function CompareApp() {
 
   const rows = useMemo(() => (result ? changeRows(result.report, result.scene) : []), [result]);
 
+  // the most important change touching a part, or null when the part is unchanged
+  const changeAt = useCallback(
+    (side: Side, index: number): number | null => {
+      if (!result) return null;
+      let best: number | null = null;
+      result.report.changes.forEach((c, i) => {
+        if (!c.occ[side].includes(index)) return;
+        if (best === null || PRIORITY.indexOf(c.category) < PRIORITY.indexOf(result.report.changes[best].category)) best = i;
+      });
+      return best;
+    },
+    [result],
+  );
+
   const selected = useMemo(() => {
     if (!result) return { base: [] as number[], head: [] as number[] };
     if (row !== null) return result.report.changes[row].occ;
@@ -224,12 +238,7 @@ export function CompareApp() {
         setPick(null);
         return;
       }
-      // the most important change touching this part
-      let best: number | null = null;
-      result.report.changes.forEach((c, i) => {
-        if (!c.occ[side].includes(index)) return;
-        if (best === null || PRIORITY.indexOf(c.category) < PRIORITY.indexOf(result.report.changes[best].category)) best = i;
-      });
+      const best = changeAt(side, index);
       setPick(best === null ? { side, index } : null);
       setRow(best);
       if (best !== null) {
@@ -241,7 +250,20 @@ export function CompareApp() {
         setScrollKey((k) => k + 1);
       }
     },
-    [result],
+    [result, changeAt],
+  );
+
+  // a part as the caption names it: the change and the part's own name, as in the table
+  const describe = useCallback(
+    (side: Side, index: number): string => {
+      if (!result) return "";
+      const i = changeAt(side, index);
+      if (i !== null) return `${LABEL[result.report.changes[i].category]}: ${rows[i]?.part ?? result.report.changes[i].name}`;
+      const o = result.scene[side][index];
+      const path = o?.path || o?.name || "";
+      return `${side === "base" ? "old" : "new"}: ${path.split(" / ").pop()} (unchanged)`;
+    },
+    [result, rows, changeAt],
   );
 
   const caption = useMemo(() => {
@@ -249,14 +271,17 @@ export function CompareApp() {
     if (row !== null) {
       const c = result.report.changes[row];
       const n = c.occ.base.length + c.occ.head.length;
-      return `${LABEL[c.category]}: ${c.name}${n ? "" : " (not shown in 3D)"}`;
+      return `${LABEL[c.category]}: ${rows[row]?.part ?? c.name}${n ? "" : " (not shown in 3D)"}`;
     }
-    if (pick) {
-      const o = result.scene[pick.side][pick.index];
-      return `${pick.side === "base" ? "old" : "new"}: ${o?.path || o?.name || ""} (unchanged)`;
-    }
+    if (pick) return describe(pick.side, pick.index);
     return "";
-  }, [result, row, pick]);
+  }, [result, row, pick, rows, describe]);
+
+  // hover lives in the caption only, so moving the mouse does not re-render the page
+  const hoverSink = useRef<((h: { side: Side; index: number } | null) => void) | null>(null);
+  const onHover = useCallback((side: Side, index: number | null) => {
+    hoverSink.current?.(index === null ? null : { side, index });
+  }, []);
 
   const copyLink = async () => {
     if (!sampleName) return;
@@ -368,6 +393,7 @@ export function CompareApp() {
                 frameKey={frameKey}
                 fitKey={fitKey}
                 onPick={onPick}
+                onHover={onHover}
               />
             )}
             {message && (
@@ -403,12 +429,7 @@ export function CompareApp() {
               <span className="hidden pointer-coarse:inline">Drag to turn · pinch to zoom · tap a part</span>
             </p>
 
-            <p
-              className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] truncate rounded-sm bg-bg/80 px-1.5 font-mono text-xs leading-6 text-fg empty:hidden sm:left-4"
-              aria-live="polite"
-            >
-              {caption}
-            </p>
+            <Caption text={caption} describe={describe} sink={hoverSink} resetKey={result} />
           </div>
 
           <div
@@ -570,5 +591,42 @@ export function CompareApp() {
         }}
       />
     </div>
+  );
+}
+
+// The line under the 3D view: the selected part, and the part under the mouse as a fainter hint.
+function Caption({
+  text,
+  describe,
+  sink,
+  resetKey,
+}: {
+  text: string;
+  describe: (side: Side, index: number) => string;
+  sink: React.RefObject<((h: { side: Side; index: number } | null) => void) | null>;
+  resetKey: unknown;
+}) {
+  const [hover, setHover] = useState<{ side: Side; index: number } | null>(null);
+  useEffect(() => {
+    sink.current = (h) => setHover((cur) => (cur?.side === h?.side && cur?.index === h?.index ? cur : h));
+    return () => {
+      sink.current = null;
+    };
+  }, [sink]);
+  useEffect(() => setHover(null), [resetKey]);
+  const hint = hover ? describe(hover.side, hover.index) : "";
+  const showHint = hint && hint !== text;
+  if (!text && !showHint) return null;
+  return (
+    <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] truncate rounded-sm bg-bg/80 px-1.5 font-mono text-xs leading-6 sm:left-4">
+      <span className="text-fg" aria-live="polite">
+        {text}
+      </span>
+      {showHint && (
+        <span className="text-faint" aria-hidden="true">
+          {text ? "  ·  " : ""}pointing at {hint}
+        </span>
+      )}
+    </p>
   );
 }
