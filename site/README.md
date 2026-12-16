@@ -1,43 +1,60 @@
 # Demo site: "What changed in my CAD?"
 
-A static page that shows what datum finds between two revisions of a STEP assembly. Static files only, no server, $0 to host.
+The public website of datum: a landing page at `/` and the app at `/compare/`. Static files only, no server code and no runtime services, $0 to host. Production: https://datum-diff.vercel.app/
 
-- **Samples**: three real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`.
-- **Your own files**: two dropped STEP files are read in the browser with Open CASCADE compiled to WebAssembly ([occt-import-js](https://github.com/kovacsv/occt-import-js)) and compared as meshes. Nothing is uploaded. This mode is approximate, and the page says what it cannot see.
+- **Samples**: real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one; the default is `stealthburner-cw2`.
+- **Your files**: two STEP files are read in the browser with Open CASCADE compiled to WebAssembly ([occt-import-js](https://github.com/kovacsv/occt-import-js)) and compared as meshes. Nothing is uploaded. This mode is approximate, and the page says what it cannot see. `/compare/?files=1` opens the file dialog.
 
-Vite, TypeScript and three.js; no framework.
+Next.js (App Router, `output: "export"`), React, TypeScript, Tailwind CSS 4, React Three Fiber and drei for the 3D view, TanStack Table for the tables, Geist through `next/font`. Versions are pinned in `package.json`.
 
 ## Run it
 
 ```bash
 cd site
 npm ci
-npm run dev        # http://localhost:5173
-npm run build      # dist/, about 14 MB, 7.6 MB of it the WebAssembly reader
-npm run preview    # serves dist/
+npm run dev          # http://localhost:3000
+npm run build        # out/, about 19 MB, 7.6 MB of it the WebAssembly reader
+npx tsc --noEmit
+python3 -m http.server -d out 4173   # serve the build
 ```
 
-`npm run build` copies occt-import-js from `node_modules` into `public/vendor/` (not committed) and type-checks.
+`npm run vendor` (run by `dev` and `build`) copies occt-import-js and `scripts/parse-worker.js` into `public/vendor/occt-import-js-<version>-<hash>/` and the link-preview still into `public/media/` (neither committed). The directory name carries a hash of the five files and is written to `src/lib/vendor.json`, so a new reader or worker is a new URL and `vercel.json` can let browsers cache that directory for a year.
+
+### Where it is served
+
+- **Vercel** (production), project Root Directory `site`. `vercel.json` sets the framework, `npm ci`, `npm run build`, the `out` directory and the cache header for `/vendor/`.
+- **GitHub Pages**, under `/datum/`: `.github/workflows/site.yml` builds with `NEXT_PUBLIC_BASE_PATH=/datum`, checks that `out/` stays under 25 MB and deploys it when Pages is turned on with "GitHub Actions" as its source; otherwise the deploy job is skipped. Next adds the base path to page links and assets; `src/lib/paths.ts` adds it to fetched samples, the worker and plain links.
+
+The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ (`src/lib/site.ts`, `src/app/layout.tsx`).
+
+## Pages and code
+
+- `src/app/page.tsx`: the landing page. The Voron-Tap finding and the CLI and Action snippets live in `src/lib/site.ts`, so they change in one place.
+- `src/app/compare/page.tsx` → `src/components/app/CompareApp.tsx`: the app. `Viewer3D.tsx` (loaded with `next/dynamic`, so three.js is not in any page's first load), `ChangesTable.tsx`, `BomPanel.tsx`, `AboutPanel.tsx`, `FilesDialog.tsx`.
+- `src/data.ts`: loads a sample, or reads two files in Web Workers (one per file) and runs `src/approx/`, the in-browser diff.
+- `src/lib/rows.ts`: turns change records into table rows (part, assembly, volume, faces, moved by).
+- `src/app/globals.css`: the Tailwind theme: colours, the type scale and the spacing step.
 
 ## Samples
 
 `scripts/build-samples.sh` rebuilds `public/samples/` with the real pipeline. It needs `make setup` at the repo root and the STEP pairs fetched by `datasets/fetch.py` into `.data/datasets/`.
 
-```bash
-site/scripts/build-samples.sh                     # all samples in scripts/samples.json
-site/scripts/build-samples.sh stealthburner-cw2   # one
-```
+To add a sample:
+1. Add its line to `scripts/samples.json` (name as in `datasets/manifest.json`, label, title, summary, hook, optional story, issue and focus part). The order there is the order on the site.
+2. Run `site/scripts/build-samples.sh <name>`. It writes `public/samples/<name>/` and regenerates `src/sample-index.json`, which the landing cards, the sample switcher and the footer credits read.
 
-For each pair it:
+To drop one, remove its line and its directory and run `python3 site/scripts/build_index.py site/scripts/samples.json datasets/manifest.json site/public/samples site/src/sample-index.json`.
+
+For each pair the script:
 1. runs `datum diff -format json base.step head.step` (the Jubilee pair takes about 7 minutes: exact geometry checks);
 2. reads the extraction that run left in the cache, `$DATUM_CACHE/extract/<version>/<sha256 of file>/`, where `<version>` is the first 12 hex digits of the SHA-256 of `datum-geom version`'s last line, the same key the Go runner uses;
 3. composes world transforms down the definition graph from the root, as `services/api/internal/graph` does;
-4. packs every distinct mesh once (by geometry hash) into `geometry.bin`: float32 positions, 16- or 32-bit indices, no normals. The cached meshes (0.1 mm deflection) come to 6.4 MB for all three samples, under budget, so nothing is re-tessellated;
-5. writes `scene.json` (part occurrences of both sides with world transforms), `report.json` (the report without match internals, each change annotated with the occurrences it covers) and `index.json` (text, attribution and counts; the text is in `scripts/samples.json`, the attribution comes from `datasets/manifest.json`).
+4. packs every distinct mesh once (by geometry hash) into `geometry.bin`: float32 positions, 16- or 32-bit indices, no normals. The cached meshes are 0.1 mm deflection, so nothing is re-tessellated;
+5. writes `scene.json` (part occurrences of both sides with world transforms), `report.json` (the report without match internals, each change annotated with the occurrences it covers) and `src/sample-index.json` (text, attribution and counts; the text is in `scripts/samples.json`, the attribution comes from `datasets/manifest.json`). The index is bundled into the pages, so sample cards and the default sample's heading are in the HTML.
 
 When the exporter moved the whole model, the report gives the translation and angle; `build_samples.py` recovers the full transform from the matched parts so the 3D view can draw the new revision in the old one's frame.
 
-Only pairs whose licence allows redistribution are on the page: Stealthburner and DoomCube (GPL-3.0), Jubilee (CC-BY-4.0). The VzBoT pairs are CC-BY-NC and stay out; `build_index.py` refuses any licence not on its list.
+Only pairs whose licence allows redistribution are on the page; `build_index.py` refuses any licence not on its list (GPL-3.0, CC-BY-4.0). The VzBoT pairs are CC-BY-NC and stay out.
 
 ## How good is the in-browser mode
 
@@ -64,50 +81,17 @@ On the real pairs (`.data/datasets`, same code under Node):
 - Jubilee: finds the screws, inserts and fan shroud solids that moved, and also lists a heater block that `datum diff` does not; it misses the wedge plate itself (turned 180° in place, so its mass properties do not change).
 - DoomCube: the BOM by geometry agrees on the additions (2020-280 extrusions 0 → 2, 2020-420 +2, the new screws); where screw counts changed it reports screws removed and added rather than pairing them.
 
-## Publish it
-
-The workflow `.github/workflows/site.yml` builds the site on every push to `main` that touches `site/`, and deploys it to GitHub Pages only when Pages is turned on with GitHub Actions as its source. Until then the build runs and the deploy job is skipped.
-
-GitHub Pages on a **private** repository needs a paid plan (Pro, Team or Enterprise). `Leo-Zh9/datum` is private today. There are two free routes.
-
-### Option A (recommended): make `Leo-Zh9/datum` public
-
-Recommended because the workflow is already in place, every push updates the site, and the page's repository link becomes real. Before you do it, check the history for anything private: everything ever committed becomes readable.
-
-1. Push `main` with the site commits.
-2. Open https://github.com/Leo-Zh9/datum/settings, scroll to **Danger Zone**, click **Change visibility** → **Change to public**, and click through the confirmation dialogs (GitHub may ask you to type `Leo-Zh9/datum` and to re-authenticate). The label next to the repository name changes from "Private" to "Public".
-3. Open https://github.com/Leo-Zh9/datum/settings/pages. Under **Build and deployment** → **Source**, choose **GitHub Actions** (not "Deploy from a branch"). There is nothing to save; the choice applies at once.
-4. Open https://github.com/Leo-Zh9/datum/actions/workflows/site.yml, click **Run workflow** → branch `main` → **Run workflow**. When both jobs are green, the deploy job shows the URL: https://leo-zh9.github.io/datum/
-5. Point the page's repository links at the repo. Done: they link to `https://github.com/Leo-Zh9/datum`.
-
-If step 4's deploy job is skipped, the build log says "Pages is off, or its source is not GitHub Actions": step 3 did not take.
-
-### Option B: a separate public repository with only the built site
-
-Keeps `datum` private. Each update is a manual rebuild and push.
-
-1. Open https://github.com/new. Owner `Leo-Zh9`, name `datum-demo`, **Public**, no README, no licence → **Create repository**.
-2. Build and push the site:
-   ```bash
-   cd /Users/leozhang/datum/site && npm ci && npm run build
-   cd dist && git init -b main && git add -A && git commit -m "publish site"
-   git remote add origin https://github.com/Leo-Zh9/datum-demo.git && git push -u origin main
-   ```
-3. Open https://github.com/Leo-Zh9/datum-demo/settings/pages. **Source**: **Deploy from a branch**; **Branch**: `main`, folder `/ (root)` → **Save**. After a minute the page shows "Your site is live at https://leo-zh9.github.io/datum-demo/".
-4. Delete `site/dist/.git` afterwards if you do not want to keep that clone.
-
-The build uses relative paths, so it works at either URL without changes.
-
 ## Licences
 
-- three.js 0.187.0: MIT, bundled.
-- occt-import-js 0.0.23: LGPL-2.1; Open CASCADE: LGPL-2.1 with its exception. Served unmodified as separate files in `vendor/occt-import-js/` with both licence texts, and loaded at run time, so they can be replaced. Source: https://github.com/kovacsv/occt-import-js
-- Build tools (Vite, Rolldown, TypeScript, Lightning CSS): not shipped.
+- three.js 0.187.0, React Three Fiber, drei, React, Next.js, TanStack Table: MIT, bundled. Geist: OFL-1.1, self-hosted.
+- occt-import-js 0.0.23: LGPL-2.1; Open CASCADE: LGPL-2.1 with its exception. Served unmodified as separate files in `vendor/occt-import-js-<version>-<hash>/` with both licence texts, and loaded at run time, so they can be replaced. Source: https://github.com/kovacsv/occt-import-js
+- Build tools (TypeScript, Tailwind, PostCSS): not shipped.
 - Sample models: their projects' licences, shown and linked next to each sample with the repository and both commit hashes.
 
-## Files
+## Other files
 
-- `index.html`, `src/`: the page. `src/approx/` is the in-browser diff; `public/parse-worker.js` reads one STEP file per Web Worker.
-- `scripts/build-samples.sh`, `build_samples.py`, `build_index.py`, `samples.json`: sample data.
-- `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures.
-- `screenshots/`: the page on a desktop and a phone.
+- `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures (`npm run eval`).
+- `screenshots/`: the first version of the page on a desktop and a phone.
+- `review/`: screenshots of each redesign (`v2-*` is this one) and the drafts for the X post.
+- `media/`: `preview.png`, the 1200x630 link-preview still (also `og:image`), and `demo.mp4`, a 25 s screen recording of the previous version.
+- `public/images/hero-stealthburner.jpg`: the landing page's picture of the app.

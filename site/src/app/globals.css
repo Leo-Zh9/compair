@@ -1,0 +1,272 @@
+@import "tailwindcss";
+
+/*
+  The Tailwind config for the site (Tailwind 4 reads it from this @theme block).
+  One theme: near-black page, white type, greys for everything else. The only colour
+  is the product: the change colours below and the 3D view.
+  Contrast on --color-bg: fg 19:1, muted 7.8:1, faint 5.7:1, every change colour >= 4.5:1.
+*/
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* type scale: 12 / 13 / 15 / 18 / 24 / 32 / 44 px, each with its own line height */
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 2.5rem;
+  --text-3xl: 2.75rem;
+  --text-3xl--line-height: 3.125rem;
+
+  /* spacing: Tailwind's 4 px step; the site uses 1, 2, 3, 4, 6, 8, 12, 16, 24 of it */
+  --spacing: 0.25rem;
+
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-black: #000;
+  --color-white: #fff;
+  --color-bg: #0a0a0a;
+  --color-raised: #141414;
+  --color-hover: #1c1c1c;
+  --color-line: #262626;
+  --color-line-strong: #404040;
+  --color-fg: #fafafa;
+  --color-muted: #a3a3a3;
+  --color-faint: #8a8a8a;
+
+  --color-added: #3fb950;
+  --color-removed: #ff6b61;
+  --color-reshaped: #f0883e;
+  --color-moved: #58a6ff;
+  --color-undecided: #bc8cff;
+  --color-selected: #facc15;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    overflow-x: hidden;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-fg);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  ::selection {
+    background: var(--color-fg);
+    color: var(--color-bg);
+  }
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
+  }
+  summary {
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@layer components {
+  /* Buttons. Primary is the one action on a screen; secondary and ghost step back. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border-radius: var(--radius-md);
+    border: 1px solid transparent;
+    font-size: var(--text-sm);
+    line-height: 1;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 120ms, border-color 120ms, color 120ms;
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+  }
+  .btn-lg {
+    min-height: 2.75rem;
+    padding: 0 1.25rem;
+    font-size: var(--text-base);
+  }
+  .btn-primary {
+    background: var(--color-fg);
+    color: var(--color-bg);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: #d4d4d4;
+  }
+  .btn-primary:disabled {
+    background: var(--color-hover);
+    color: var(--color-faint);
+    border-color: var(--color-line);
+  }
+  .btn-secondary {
+    border-color: var(--color-line-strong);
+    background: var(--color-bg);
+    color: var(--color-fg);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    border-color: var(--color-fg);
+    background: var(--color-hover);
+  }
+  .btn-ghost {
+    color: var(--color-muted);
+    padding: 0 0.625rem;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    color: var(--color-fg);
+    background: var(--color-hover);
+  }
+  /* a toggle that is on: a white outline and a raised fill; segments fill white */
+  .btn-secondary[aria-pressed="true"] {
+    border-color: var(--color-fg);
+    background: var(--color-hover);
+  }
+  .seg > [aria-pressed="true"],
+  .seg > [aria-selected="true"] {
+    background: var(--color-fg);
+    color: var(--color-bg);
+    border-color: var(--color-fg);
+  }
+  /* the box in front of an on/off button's label */
+  .check {
+    width: 0.75rem;
+    height: 0.75rem;
+    border: 1.5px solid currentColor;
+    border-radius: 2px;
+    flex: none;
+  }
+  [aria-pressed="true"] > .check {
+    background: currentColor;
+    box-shadow: inset 0 0 0 2px var(--color-hover);
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-md);
+    padding: 2px;
+    gap: 2px;
+    background: var(--color-bg);
+  }
+  .seg > button {
+    min-height: 1.875rem;
+    padding: 0 0.75rem;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
+    color: var(--color-muted);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 120ms, color 120ms;
+  }
+  .seg > button:hover:not([aria-pressed="true"]):not([aria-selected="true"]) {
+    color: var(--color-fg);
+    background: var(--color-hover);
+  }
+
+  .link {
+    color: var(--color-fg);
+    text-decoration: underline;
+    text-decoration-color: var(--color-line-strong);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 120ms;
+  }
+  .link:hover {
+    text-decoration-color: var(--color-fg);
+  }
+
+  .swatch {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 2px;
+    flex: none;
+  }
+
+  /* a disclosure: one line until opened */
+  .disclosure > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 0;
+    font-weight: 500;
+    list-style: none;
+  }
+  .disclosure > summary::before {
+    content: "+";
+    width: 1rem;
+    font-family: var(--font-mono);
+    color: var(--color-muted);
+  }
+  .disclosure[open] > summary::before {
+    content: "−";
+  }
+  .disclosure > summary:hover {
+    color: var(--color-white);
+  }
+
+  .prose-list {
+    list-style: disc;
+    padding-left: 1.25rem;
+    color: var(--color-muted);
+  }
+  .prose-list > li + li {
+    margin-top: 0.5rem;
+  }
+  .prose-list b {
+    color: var(--color-fg);
+    font-weight: 500;
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

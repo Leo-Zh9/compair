@@ -1,0 +1,122 @@
+// Table rows derived from a report: one per change record, with the numbers split
+// into columns so they can be sorted.
+
+import { LABEL, PRIORITY } from "../types.ts";
+import type { Category, Change, Report, Scene } from "../types.ts";
+import { colourHex, fmt } from "./format.ts";
+
+export interface ChangeRow {
+  i: number; // index into report.changes
+  cat: Category;
+  rank: number; // PRIORITY order, for sorting by change type
+  name: string; // the record's full name
+  part: string;
+  assembly: string;
+  volBefore?: number;
+  volAfter?: number;
+  facesBefore?: number;
+  facesAfter?: number;
+  movedMm?: number;
+  movedDeg?: number;
+  turned?: boolean; // approximate mode knows only that it turned
+  detail: string;
+  in3d: boolean;
+}
+
+function parentOf(path: string) {
+  const i = path.lastIndexOf(" / ");
+  return i < 0 ? "" : path.slice(0, i);
+}
+
+function commonPrefix(paths: string[]) {
+  if (!paths.length) return "";
+  const split = paths.map((p) => p.split(" / "));
+  const out: string[] = [];
+  for (let k = 0; k < split[0].length; k++) {
+    const seg = split[0][k];
+    if (split.every((s) => s[k] === seg)) out.push(seg);
+    else break;
+  }
+  return out.join(" / ");
+}
+
+function detail(c: Change): string {
+  const ev = (c.evidence ?? {}) as Record<string, unknown>;
+  switch (c.category) {
+    case "geometry_modified": {
+      const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;
+      if (b?.faces === undefined && b?.area_mm2 !== undefined && a?.area_mm2 !== undefined) {
+        return `area ${fmt(b.area_mm2)} → ${fmt(a.area_mm2)} mm²`;
+      }
+      return "";
+    }
+    case "geometry_inconclusive":
+      return "geometry differs in the file; the exact check could not decide";
+    case "quantity_changed":
+      return `quantity ${c.before} → ${c.after}`;
+    case "metadata_changed":
+      if (c.field === "color") return `colour ${colourHex(c.before)} → ${colourHex(c.after)}`;
+      return `${c.field ?? "name"}: ${c.before ?? ""} → ${c.after ?? ""}`;
+    case "hierarchy_changed":
+      return `parent ${c.before || "top level"} → ${c.after || "top level"}`;
+    case "added":
+    case "removed":
+      return c.level === "definition" ? "part or assembly definition" : c.level === "instance" ? "placement" : "";
+    case "unresolved_identity":
+      return "ambiguous match; needs a person";
+    case "position_modified":
+      if (typeof ev.world_translation_mm !== "number" && typeof ev.centroid_moved_mm !== "number") {
+        return `${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`;
+      }
+      return "";
+    default:
+      return "";
+  }
+}
+
+export function changeRows(report: Report, scene: Scene): ChangeRow[] {
+  return report.changes.map((c, i) => {
+    let part = c.name;
+    let assembly = "";
+    if (c.level === "instance" && c.name.includes(" / ")) {
+      // an instance record is named by its path: the last segment is the placement
+      assembly = parentOf(c.name);
+      part = c.name.slice(assembly.length + 3);
+    } else {
+      const side = c.occ.head.length ? "head" : "base";
+      const parents = [...new Set(c.occ[side].map((k) => parentOf(scene[side][k]?.path ?? "")))];
+      if (parents.length === 1) assembly = parents[0];
+      else if (parents.length > 1) assembly = commonPrefix(parents) || `${parents.length} assemblies`;
+    }
+    const row: ChangeRow = {
+      i,
+      cat: c.category,
+      rank: PRIORITY.indexOf(c.category),
+      name: c.name,
+      part,
+      assembly,
+      detail: detail(c),
+      in3d: c.occ.base.length + c.occ.head.length > 0,
+    };
+    if (c.category === "geometry_modified") {
+      const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;
+      row.volBefore = b?.volume_mm3;
+      row.volAfter = a?.volume_mm3;
+      row.facesBefore = b?.faces;
+      row.facesAfter = a?.faces;
+    }
+    if (c.category === "position_modified") {
+      const ev = (c.evidence ?? {}) as Record<string, unknown>;
+      if (typeof ev.world_translation_mm === "number") {
+        row.movedMm = ev.world_translation_mm;
+        row.movedDeg = typeof ev.world_rotation_deg === "number" ? ev.world_rotation_deg : 0;
+      } else if (typeof ev.centroid_moved_mm === "number") {
+        row.movedMm = ev.centroid_moved_mm;
+        row.turned = !!ev.turned;
+      }
+    }
+    return row;
+  });
+}
+
+export const catLabel = (c: Category) => LABEL[c];

@@ -10,7 +10,8 @@
   },
   "focus": "Latch",
   "story": "In Voron-Stealthburner#24 a downstream maintainer compared these two commits by hand and found that the latch had changed with no changelog entry. datum finds it from the two STEP files alone: Latch volume 2,920.3 → 2,951.1 mm³, faces 165 → 139. It is highlighted in yellow. Tap any part or row to look at the rest.",
-  "short": "Latch reshaped, the change from issue #24. The exporter moved the whole model 192 mm.",
+  "hook": "Finds the latch change from issue #24 using only the two STEP files.",
+  "label": "Stealthburner",
   "repo": "VoronDesign/Voron-Stealthburner",
   "repo_url": "https://github.com/VoronDesign/Voron-Stealthburner",
   "license": "GPL-3.0",
@@ -39,7 +40,8 @@
   "title": "Jubilee Bondtech groovemount tool, wedge plate flipped",
   "summary": "The wedge plate turned 180 degrees in place and its screws and inserts moved with it. One screw could not be decided by the exact geometry check and is reported as inconclusive.",
   "focus": "wedge_plate",
-  "short": "Wedge plate flipped 180° in place. Its screws and inserts moved with it.",
+  "hook": "The wedge plate turned 180° in place, and its screws and inserts moved with it.",
+  "label": "Jubilee",
   "repo": "machineagency/jubilee",
   "repo_url": "https://github.com/machineagency/jubilee",
   "license": "CC-BY-4.0",
@@ -63,34 +65,37 @@
   "bytes": 3715947
  },
  {
-  "name": "doomcube-frame",
-  "project": "DoomCube 2",
-  "title": "DoomCube frame, bottom extrusions added",
-  "summary": "Two 2020-420 extrusions and two 2020-280 extrusions were added with their screws. Fusion 360 gives every placed screw its own definition, so the BOM grouped by identical geometry is the readable one here.",
-  "focus": "HFSB5-2020-280-TPW v2",
-  "short": "Bottom extrusions added: two 2020-420, two 2020-280 and their screws.",
-  "repo": "FrankenVoron/DoomCube-2",
-  "repo_url": "https://github.com/FrankenVoron/DoomCube-2",
+  "name": "stealthchanger-sb-backplate",
+  "project": "StealthChanger",
+  "title": "StealthChanger backplate, clearance fix (#129)",
+  "summary": "One part changed shape: the Backplate, 16,048.2 → 16,033.3 mm³, with the same 391 faces and the same bounding box. The only other record is the root assembly's version name. Nothing else among its 10 parts is reported.",
+  "issue": {
+   "label": "StealthChanger#129",
+   "url": "https://github.com/DraftShift/StealthChanger/issues/129"
+  },
+  "focus": "Backplate",
+  "story": "In StealthChanger#129 a user reported that the backplate at 8418f3d interferes with the shuttle in the recess between the top dowels and needs about 0.15 mm more clearance on the rounded corners. The maintainer closed it as fixed in 1c3050c. Between those two commits datum finds one reshaped part, the Backplate: volume 16,048.2 → 16,033.3 mm³ (−14.9 mm³), highlighted in yellow. Checked against the shuttle STEP with datum's interference check: the old backplate overlaps it by 0.046 mm³ at the corner, the new one only touches it.",
+  "hook": "One part changed: the backplate pocket that issue #129 reported.",
+  "label": "StealthChanger",
+  "repo": "DraftShift/StealthChanger",
+  "repo_url": "https://github.com/DraftShift/StealthChanger",
   "license": "GPL-3.0",
   "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
-  "upstream_label": "Added bottom extrusions",
+  "upstream_label": "Fix a very small interference (issue #129)",
   "base": {
-   "commit": "ac4685e306cca9779609b1a0f100297c4dbd3061",
-   "path": "Mods/mvieleers/my_doomcube/CAD/frame.step",
-   "url": "https://github.com/FrankenVoron/DoomCube-2/blob/ac4685e306cca9779609b1a0f100297c4dbd3061/Mods/mvieleers/my_doomcube/CAD/frame.step"
+   "commit": "8418f3d176a565976266675dca49a6b3b4ed128e",
+   "path": "CAD/Backplates/StealthBurner.step",
+   "url": "https://github.com/DraftShift/StealthChanger/blob/8418f3d176a565976266675dca49a6b3b4ed128e/CAD/Backplates/StealthBurner.step"
   },
   "head": {
-   "commit": "28e4529d2a676273070f7ba6a9c009231bcbd7da",
-   "path": "Mods/mvieleers/my_doomcube/CAD/frame.step",
-   "url": "https://github.com/FrankenVoron/DoomCube-2/blob/28e4529d2a676273070f7ba6a9c009231bcbd7da/Mods/mvieleers/my_doomcube/CAD/frame.step"
+   "commit": "1c3050cfe53fa98924885a5075ad040a30844e1e",
+   "path": "CAD/Backplates/StealthBurner.step",
+   "url": "https://github.com/DraftShift/StealthChanger/blob/1c3050cfe53fa98924885a5075ad040a30844e1e/CAD/Backplates/StealthBurner.step"
   },
   "counts": {
-   "added": 44,
-   "metadata_changed": 1,
-   "position_modified": 4,
-   "quantity_changed": 27,
-   "removed": 26
+   "geometry_modified": 1,
+   "metadata_changed": 1
   },
-  "bytes": 1229590
+  "bytes": 348280
  }
 ]
