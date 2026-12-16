@@ -41,13 +41,22 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 	}
 	fmt.Fprintln(w, "| Change | Component | Detail |")
 	fmt.Fprintln(w, "|---|---|---|")
+	colours := 0
 	for _, cat := range order {
 		for _, c := range r.Changes {
 			if c.Category != cat || c.Category == diff.QuantityChanged {
 				continue
 			}
+			// Exporters reassign colours freely; one line says how many, the JSON has each.
+			if c.Category == diff.MetadataChanged && c.Field == "color" {
+				colours++
+				continue
+			}
 			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), esc(c.Name), esc(detail(c)))
 		}
+	}
+	if colours > 0 {
+		fmt.Fprintf(w, "| metadata changed | %d parts | colour only (listed in the JSON report) |\n", colours)
 	}
 	var bom []diff.BOMLine
 	for _, l := range r.BOM {
