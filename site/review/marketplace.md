@@ -10,10 +10,10 @@ Built for hardware teams that keep STEP exports in GitHub. Datum reports changes
 
 Teams already versioning STEP exports in GitHub can add one workflow without changing CAD tools. Native CAD feature history, hosted private-file sharing and enterprise deployment are outside this release claim.
 
-Local validation passed for failure rules, report-only mode, no changes, renamed files, additions, deletions and invalid input. A successful production runner installation remains to be verified after repository access is restored.
+Local validation passed for failure rules, report-only mode, no changes, renamed files, additions, deletions and invalid input. A clean GitHub runner installed and executed the Action successfully in https://github.com/Leo-Zh9/datum/actions/runs/49903069640.
 
-## Draft status
+## Release status
 
-Saved at https://github.com/Leo-Zh9/datum/releases/edit/untagged-8ea0be77642feec69048
+Published at https://github.com/Leo-Zh9/datum/releases/tag/v0.3.0
 
-The proposed tag is `v0.3.0`, targeting `main`. Saving the draft created no tag. The Marketplace checkbox is clear. GitHub rejected the listing metadata because the description in the remote `action.yml` exceeds its character limit. Push the shortened local description before selecting Code review and Continuous integration and publishing.
+The tag points to tested commit 41e32419f106e1cb7918f76b06a5b3ad4010d916. The Marketplace publishing setting remains to be enabled in the release editor. Use Code review as the primary category and Continuous integration as the optional second category. The action description now meets GitHub's character limit.

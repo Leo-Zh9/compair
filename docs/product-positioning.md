@@ -55,4 +55,4 @@ Use an original, sparse electronic track around 116 BPM, with a deep bass line, 
 
 The current film remains the tested 38-second feature demonstration. This document sets the direction for its next edit. The new positioning, soundtrack and camera treatment are not yet implemented in the published film.
 
-Local site changes through commit 4829215 have passed production builds and desktop/mobile playback checks. Production Vercel deployment still needs authenticated project access or a successful repository push. The GitHub release is a saved draft, with Marketplace publication pending.
+The site is deployed at https://datum-diff.vercel.app/. Production builds and desktop/mobile playback checks passed. Datum STEP Review v0.3.0 is published from commit 41e32419f106e1cb7918f76b06a5b3ad4010d916. Its installation and report passed on a clean GitHub runner: https://github.com/Leo-Zh9/datum/actions/runs/49903069640. Marketplace listing still requires the release page publishing setting.
