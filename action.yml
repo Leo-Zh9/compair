@@ -1,0 +1,75 @@
+name: datum revision report
+description: Comments on a pull request with what changed in each STEP assembly it touches (parts added, removed, reshaped or moved, BOM changes).
+author: Leo Zhang
+branding:
+  icon: box
+  color: orange
+inputs:
+  paths:
+    description: Space-separated git pathspecs of the CAD files to report on.
+    default: "*.step *.stp *.STEP *.STP"
+  base:
+    description: Base commit. Defaults to the pull request's base.
+    default: ""
+  head:
+    description: Head commit. Defaults to the pull request's head.
+    default: ""
+  comment:
+    description: Post or update one comment on the pull request ("true" or "false").
+    default: "true"
+  fail-on:
+    description: Comma-separated change categories that fail the step, e.g. geometry_modified,removed. Empty never fails.
+    default: ""
+  github-token:
+    description: Token used to comment.
+    default: ${{ github.token }}
+outputs:
+  changed-files:
+    description: Number of CAD files compared.
+    value: ${{ steps.report.outputs.changed-files }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: ${{ github.action_path }}/workers/geometry/requirements.lock
+    - uses: actions/setup-go@v6
+      with:
+        go-version: "1.27.5"
+        cache-dependency-path: ${{ github.action_path }}/services/api/go.sum
+    - name: Install datum
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/datum-venv"
+        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps -r "${{ github.action_path }}/workers/geometry/requirements.lock"
+        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps "${{ github.action_path }}/workers/geometry"
+        cd "${{ github.action_path }}/services/api" && go build -o "$RUNNER_TEMP/datum" ./cmd/datum
+    - id: report
+      name: Compare CAD files
+      shell: bash
+      env:
+        DATUM_GEOM: ${{ runner.temp }}/datum-venv/bin/datum-geom
+        DATUM_CACHE: ${{ runner.temp }}/datum-cache
+        DATUM: ${{ runner.temp }}/datum
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
+        PATHS: ${{ inputs.paths }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event.pull_request.number && steps.report.outputs.changed-files != '0'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+        BODY_FILE: ${{ runner.temp }}/datum-report.md
+      run: bash "${{ github.action_path }}/.github/actions/revision-report/comment.sh"
+    - name: Fail on selected changes
+      if: steps.report.outputs.failed == 'true'
+      shell: bash
+      run: |
+        echo "CAD changes in categories ${{ inputs.fail-on }} were found."
+        exit 1
