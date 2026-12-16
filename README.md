@@ -68,6 +68,14 @@ services/api/bin/datum git a6b4cb6 6c07fca CAD/VORON_Tap_r1.step CAD/VORON_Tap_r
 services/api/bin/datum analyze -exhaustive assembly.step       # interference check
 ```
 
+For printed parts, `reprint` answers "what do I need to print again?". It ties each STL in the repo to a STEP part by shape (volume and surface area, so print orientation and file names don't matter) and flags STL files that disagree with the STEP:
+
+```bash
+services/api/bin/datum reprint -stl STLs/Clockwork2 e6cc7d7 5a2a1fd CAD/Clockwork2.stp
+```
+
+On Voron Stealthburner (RC1 → the fix commit), that run lists main_body and the PCB cable door to reprint, shows that the latch STL already had the new shape at RC1 (the old STEP was behind the STL), and that both guidler STLs still had the old shape after the STEP changed ([report](results/real/stealthburner-cw2-reprint.md)).
+
 `datum diff -format json|csv` writes machine-readable reports, and `-fail-on geometry_modified,removed` exits 1 when such a change is found.
 
 On pull requests, the GitHub Action posts one comment per PR (and keeps it up to date) with the report for every STEP file the PR changes, renames included:

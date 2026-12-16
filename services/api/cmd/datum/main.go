@@ -20,6 +20,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "reprint" {
+		reprintCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "git" {
 		gitCmd(os.Args[2:])
 		return
@@ -36,6 +40,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, `usage:
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
   datum git [-format md|json|csv] REV1 REV2 PATH [PATH_AT_REV2]
+  datum reprint -stl DIR REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)
@@ -79,29 +84,35 @@ func main() {
 }
 
 func run(base, head, matcher string) (*diff.Report, error) {
+	r, _, _, err := runGraphs(base, head, matcher)
+	return r, err
+}
+
+func runGraphs(base, head, matcher string) (*diff.Report, *graph.Assembly, *graph.Assembly, error) {
 	opts, err := match.Preset(matcher)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	g := geomexec.New()
 	eb, db, err := g.Extract(base)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	eh, dh, err := g.Extract(head)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	ab, err := graph.New(eb)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", base, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", base, err)
 	}
 	ah, err := graph.New(eh)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", head, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", head, err)
 	}
 	m := match.Match(ab, ah, opts)
-	return diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
+	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
+	return r, ab, ah, err
 }
 
 func splitComma(s string) []string {
