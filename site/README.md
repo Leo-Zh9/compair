@@ -93,5 +93,5 @@ On the real pairs (`.data/datasets`, same code under Node):
 - `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures (`npm run eval`).
 - `screenshots/`: the first version of the page on a desktop and a phone.
 - `review/`: screenshots of each redesign (`v2-*` is this one) and the drafts for the X post.
-- `media/`: `preview.png`, the 1200x630 link-preview still (also `og:image`), and `demo.mp4`, a 25 s screen recording of the previous version.
+- `media/`: `preview.png`, the 1200x630 link-preview still (also `og:image`), and `demo.mp4`, a 32 s screen recording of the live site (landing page, Stealthburner, side by side with linked cameras, StealthChanger, Jubilee).
 - `public/images/hero-stealthburner.jpg`: the landing page's picture of the app.
