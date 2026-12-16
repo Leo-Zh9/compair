@@ -11,7 +11,7 @@ const config: NextConfig = {
   serverExternalPackages: ["pg", "minio"],
   poweredByHeader: false,
   devIndicators: false,
-  // Keep next dev from writing extra markdown files into the app directory.
+  // Stop next dev from writing extra files into the app.
   agentRules: false,
   experimental: { agentUpgrade: false },
 };

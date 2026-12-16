@@ -1,4 +1,4 @@
-// CI for datum. The agent needs Go 1.27, uv, Node 24 with pnpm 10, PostgreSQL 16
+// CI for datum. The Jenkins agent needs Go 1.27, uv, Node 24 with pnpm 10, PostgreSQL 16
 // binaries on PATH and Docker. FreeCAD is optional: without it the fixture
 // reproducibility stage is skipped and the committed fixtures are used as they are.
 pipeline {
