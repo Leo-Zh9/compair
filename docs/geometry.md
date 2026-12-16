@@ -21,13 +21,13 @@ Native SolidWorks, CATIA, Inventor or Fusion files are not read. External refere
 
 ## Per-part properties
 
-Computed in the definition's own frame: volume, area, centroid, principal moments and axes, axis-aligned box and sorted dimensions, solid/shell/face/edge/vertex counts, a surface-type histogram, and a D2 shape distribution (32 quantiles of distances between 4,096 area-weighted surface samples, fixed seed). Volume and area use the default Gauss rule for analytic faces and adaptive integration (relative accuracy 1e-6) when any face is free-form. The default rule gave a 0.9% volume error on a B-spline cylinder, which is why.
+Computed in the definition's own frame: volume, area, centroid, principal moments and axes, axis-aligned box and sorted dimensions, solid/shell/face/edge/vertex counts, a surface-type histogram, and a D2 shape distribution (32 quantiles of distances between 4,096 area-weighted surface samples, fixed seed). Volume and area use the default Gauss rule for analytic faces and adaptive integration (relative accuracy 1e-6) when any face is free-form. I added the adaptive rule because the default one gave a 0.9% volume error on a B-spline cylinder.
 
 ## Three identities
 
-- **file bytes**: SHA-256 of the uploaded file. Identical files are one artifact.
-- **kernel data**: SHA-256 of the binary B-rep without triangulation. Equal hashes mean identical geometry; different hashes mean nothing, because two exports of the same part usually differ.
-- **geometric equivalence**: decided by the layered check below.
+- File bytes: SHA-256 of the uploaded file. Identical files are one artifact.
+- Kernel data: SHA-256 of the binary B-rep without triangulation. Equal hashes mean identical geometry; different hashes mean nothing, because two exports of the same part usually differ.
+- Geometric equivalence: decided by the layered check below.
 
 ## Equivalence check
 
@@ -61,7 +61,7 @@ Every algorithm has a version in `workers/geometry/datum_geom/limits.py`; versio
 
 - Broad phase: each part occurrence gets a conservative world AABB (its local box's 8 corners transformed); sweep-and-prune on x, then y and z overlap, with `lin_tol` margin.
 - Narrow phase, in A's frame with B moved by A⁻¹B: minimum distance (`BRepExtrema_DistShapeShape`); above `lin_tol` → clear. Otherwise the boolean common volume: above `vol_abs_tol` → interference, else contact. Any kernel failure → inconclusive.
-- States: clear, contact, interference, inconclusive. Contact is normal and is not reported as interference. Interference is geometry, not a verdict: modelled threads and press fits overlap on purpose. Nothing here is a safety or manufacturability check.
+- States: clear, contact, interference, inconclusive. Contact is normal and is not reported as interference. An interference result is a geometric fact only: modelled threads and press fits overlap on purpose, and nothing here is a safety or manufacturability check.
 
 Checks against independent answers (Benchmark C):
 - 13 designed cases with analytic volumes (face, edge and point contact, sub-tolerance gaps and overlaps, exact and press fits, containment, coincident solids): 13 correct.

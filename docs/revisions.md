@@ -4,8 +4,8 @@ A revised CAD export can rename, renumber, re-origin and re-order everything, so
 
 ## Two levels
 
-- **definitions**: reusable parts and sub-assemblies, matched first
-- **instances**: placement edges (one placement of a definition inside a parent), matched inside each matched pair of parent definitions, only between edges whose children are the same matched definition
+- definitions: reusable parts and sub-assemblies, matched first
+- instances: placement edges (one placement of a definition inside a parent), matched inside each matched pair of parent definitions, only between edges whose children are the same matched definition
 
 ## Definition matching
 
