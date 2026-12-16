@@ -170,46 +170,83 @@ def main():
         hs = np.arange(h_lo - 3.0, h_hi + 1.0, STEP_RES)
     img_screw = fill(seg_screw, rs, hs)
 
+    # The counterbore floor, read on the side where the bore is wide enough: the
+    # first part pixel going from the head's far end back towards the shank,
+    # halfway between the through hole and the head edge.
+    img_front = fill(seg_part, rs, hs)
+    r_probe = -2.2
+    col = int(np.argmin(np.abs(rs - r_probe)))
+    rows = np.where(img_front[:, col])[0]
+    head_rows = (hs >= h_lo) & (hs <= h_hi)
+    cand = [k for k in rows if head_rows[k]]
+    true_floor = float(hs[min(cand)] if into == -1 else hs[max(cand)]) if cand else floor_h
+    seat_depth = abs(floor_h - true_floor)
+
+    # Split the overlap at the floor plane: (a) the band between the floor and the
+    # head as placed, all round the head; (b) the wedge beyond the floor.
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+
+    fp = origin + z * true_floor
+    face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*fp), gp_Dir(*z))).Face()
+    beyond = origin + z * (true_floor + into * 5)
+    half = BRepPrimAPI_MakeHalfSpace(face, gp_Pnt(*beyond)).Solid()
+    wedge_vol = mass_props(BRepAlgoAPI_Common(common, half).Shape())["volume"]
+    band_vol = cprops["volume"] - wedge_vol
+    # How far out from the floor the sloped wall reaches the head radius.
+    head_r0 = float(np.abs(head[:, :, 0]).max())
+    reach = None
+    for step in np.arange(0, 4, STEP_RES):
+        w = wall_radius(img_front, rs, hs, true_floor + into * step)
+        if w is not None and w >= head_r0:
+            reach = float(step)
+            break
+
     results = {}
     for label, seg, name in (("STEP", seg_part, "step"), ("STL", seg_stl, "stl")):
         img_part = fill(seg, rs, hs)
         overlap = img_part & img_screw
+        band_rows = ((hs - true_floor) * into <= 0)[:, None]  # between floor and head top
         canvas = np.zeros(img_part.shape, dtype=int)
         canvas[img_part] = 1
         canvas[img_screw] = 2
-        canvas[overlap] = 3
+        canvas[overlap & ~band_rows] = 3
+        canvas[overlap & band_rows] = 4
         sgn = into
-        w0 = wall_radius(img_part, rs, hs, floor_h + sgn * 0.05)
-        w1 = wall_radius(img_part, rs, hs, floor_h + sgn * 1.0)
-        w_other = wall_radius(img_part, rs, hs, floor_h + sgn * 1.0, side=-1)
+        w0 = wall_radius(img_part, rs, hs, true_floor + sgn * 0.05)
+        w1 = wall_radius(img_part, rs, hs, true_floor + sgn * 1.0)
+        w_other = wall_radius(img_part, rs, hs, true_floor + sgn * 1.0, side=-1)
         head_r = float(np.abs(head[:, :, 0]).max())  # now measured from the true axis
         results[label] = {"wall_at_floor_mm": w0, "wall_1mm_above_floor_mm": w1, "other_side_wall_1mm_mm": w_other,
                           "head_radius_mm": head_r,
                           "overlap_area_in_section_mm2": float(overlap.sum() * STEP_RES ** 2)}
 
         fig, ax = plt.subplots(figsize=(6, 6 * len(hs) / len(rs)), dpi=200)
-        cmap = ListedColormap(["#ffffff", "#b9bec6", "#7fa7e0", "#e0322b"])
-        ax.imshow(canvas, origin="lower", extent=(rs[0], rs[-1], hs[0], hs[-1]), cmap=cmap, vmin=0, vmax=3,
+        cmap = ListedColormap(["#ffffff", "#b9bec6", "#7fa7e0", "#e0322b", "#f2b233"])
+        ax.imshow(canvas, origin="lower", extent=(rs[0], rs[-1], hs[0], hs[-1]), cmap=cmap, vmin=0, vmax=4,
                   interpolation="nearest")
         ax.axvline(0, color="#333", lw=0.6, ls=(0, (6, 3)))
-        ax.axhline(floor_h, color="#333", lw=0.5, ls=":")
+        ax.axhline(true_floor, color="#333", lw=0.5, ls=":")
+        ax.text(3.05, true_floor + into * 0.25, "counterbore floor", fontsize=6.5, color="#333", va="center")
         for x in (head_r, -head_r):
             ax.axvline(x, color="#2b5fb0", lw=0.5, ls=":")
         if w0 is not None:
-            ax.annotate(f"wall {w0:.2f} mm from the axis at the floor", xy=(w0, floor_h + sgn * 0.05), xytext=(-4.3, floor_h - sgn * 1.2),
+            ax.annotate(f"wall {w0:.2f} mm from the axis at the floor", xy=(w0, true_floor + sgn * 0.05), xytext=(-4.3, true_floor - sgn * 1.2),
                         fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
         if w1 is not None:
-            ax.annotate(f"{w1:.2f} mm, 1 mm out from the floor", xy=(w1, floor_h + sgn * 1.0),
-                        xytext=(-4.3, floor_h + sgn * 2.6), fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
+            ax.annotate(f"{w1:.2f} mm, 1 mm out from the floor", xy=(w1, true_floor + sgn * 1.0),
+                        xytext=(-4.3, true_floor + sgn * 2.6), fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
         if w_other is not None:
-            ax.annotate(f"other side: {w_other:.2f} mm", xy=(-w_other, floor_h + sgn * 1.0),
-                        xytext=(-4.3, floor_h + sgn * 3.2), fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
+            ax.annotate(f"other side: {w_other:.2f} mm", xy=(-w_other, true_floor + sgn * 1.0),
+                        xytext=(-4.3, true_floor + sgn * 3.2), fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
         ax.text(head_r + 0.05, hs[-1] - 0.3, f"head radius {head_r:.2f} mm", fontsize=6.5, color="#2b5fb0")
         ax.set_xlabel("distance from the screw axis, mm")
         ax.set_ylabel("along the screw axis, mm")
         src = step_name if label == "STEP" else os.path.basename(stl_path)
         ax.set_title(f"Tap_Front ({label}: {src}) cut through the M3x20 axis\n"
-                     f"grey: Tap_Front, blue: seated M3x20 SHCS, red: overlap", fontsize=8)
+                     f"grey: Tap_Front, blue: M3x20 SHCS as placed in the assembly\n"
+                     f"red: sloped wall cutting into the head, amber: head placed {seat_depth:.2f} mm into the floor", fontsize=7.5)
         ax.tick_params(labelsize=7)
         fig.tight_layout()
         os.makedirs(out, exist_ok=True)
@@ -217,6 +254,10 @@ def main():
         plt.close(fig)
 
     results["overlap_volume_mm3"] = float(cprops["volume"])
+    results["wedge_beyond_floor_mm3"] = float(wedge_vol)
+    results["floor_band_mm3"] = float(band_vol)
+    results["head_placed_into_floor_mm"] = float(seat_depth)
+    results["sloped_wall_reaches_head_radius_at_mm_from_floor"] = reach
     results["screw_axis_origin_world_mm"] = [float(x) for x in origin]
     results["screw_axis_direction_world"] = [float(x) for x in z]
     results["section_plane_normal_world"] = [float(x) for x in n]
