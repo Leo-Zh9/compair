@@ -70,6 +70,29 @@ services/api/bin/datum analyze -exhaustive assembly.step       # interference ch
 
 `datum diff -format json|csv` writes machine-readable reports, and `-fail-on geometry_modified,removed` exits 1 when such a change is found.
 
+On pull requests, the GitHub Action posts one comment per PR (and keeps it up to date) with the report for every STEP file the PR changes, renames included:
+
+```yaml
+on:
+  pull_request:
+    paths: ["**/*.step", "**/*.stp"]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  cad-report:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: Leo-Zh9/datum@main
+        with:
+          paths: "CAD/*.step"
+          fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
+```
+
+It runs on the free GitHub-hosted runners in about a minute for a small assembly. Pull requests from forks get a read-only token, so there the report goes to the job summary instead of a comment.
+
 The full application, with uploads, the review workflow and the 3D workbench:
 
 ```bash
