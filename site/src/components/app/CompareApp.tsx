@@ -351,7 +351,7 @@ export function CompareApp() {
         </div>
       </header>
 
-      <main className="flex-1 lg:grid lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(30rem,48%)]">
+      <main className="flex-1 lg:grid lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(30rem,54%)]">
         {/* 3D view */}
         <section
           aria-label="3D view"

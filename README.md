@@ -4,7 +4,7 @@ datum compares two revisions of a STEP assembly and tells you what changed: whic
 
 Hardware projects such as Voron, Jubilee and VzBoT keep STEP assemblies in git, and a git diff of a STEP file is unreadable. In [Voron-Stealthburner#24](https://github.com/VoronDesign/Voron-Stealthburner/issues/24) a downstream maintainer compared two releases by hand to find out what had changed.
 
-There is a browser demo with nothing to install: [What changed in my CAD?](https://datum-diff.vercel.app/). It has real revision pairs from Voron, Jubilee and DoomCube, or you can drop in two STEP files of your own (they never leave the browser).
+There is a browser demo with nothing to install: [What changed in my CAD?](https://datum-diff.vercel.app/). It has real revision pairs from Voron Stealthburner, Jubilee and StealthChanger, or you can drop in two STEP files of your own (they never leave the browser).
 
 I also wanted to measure how much geometry analysis can be skipped by tracking which parts and placements changed between revisions, without changing any result.
 

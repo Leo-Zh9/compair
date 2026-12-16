@@ -34,7 +34,7 @@ const columns = [
       return !q || row.original.name.toLowerCase().includes(q);
     },
     cell: (c) => (
-      <span className="block max-w-[13rem] truncate" title={c.row.original.name}>
+      <span className="block max-w-[11rem] truncate" title={c.row.original.name}>
         {c.getValue()}
       </span>
     ),
