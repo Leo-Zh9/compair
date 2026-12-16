@@ -1,0 +1,78 @@
+# Voron-Tap R8 (CAD/VORON_Tap_R8.step at 9f64de1, unchanged at main 29e9000): targeted checks
+# extraction: workers/geometry/.venv/bin/datum-geom extract head.step XDIR --no-meshes
+
+## M3x20 diagonal screw vs Tap_Front, stepping the screw out of its seat
+part: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / Tap_Front:1
+screw: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / M3x20 SHCS v3 (1):1
+insert: Tap RC 8 v3 / X_Carriage:1 / X Carriage Upper:1 / M3 Threaded Insert (1) v1:3
+out 0.000 mm  part: interference common  7.494 mm3 gap 0.000 mm  insert: interference common 1.414 mm3
+out 0.165 mm  part: interference common  5.187 mm3 gap 0.000 mm  insert: interference common 1.324 mm3
+out 0.250 mm  part: interference common  4.712 mm3 gap 0.000 mm  insert: interference common 1.278 mm3
+out 0.500 mm  part: interference common  3.464 mm3 gap 0.000 mm  insert: interference common 1.142 mm3
+out 1.000 mm  part: interference common  1.604 mm3 gap 0.000 mm  insert: interference common 0.871 mm3
+out 1.500 mm  part: interference common  0.508 mm3 gap 0.000 mm  insert: interference common 0.600 mm3
+out 2.000 mm  part: interference common  0.044 mm3 gap 0.000 mm  insert: interference common 0.329 mm3
+out 2.500 mm  part: clear        common  0.000 mm3 gap 0.100 mm  insert: interference common 0.058 mm3
+out 3.000 mm  part: clear        common  0.000 mm3 gap 0.196 mm  insert: clear common 0.000 mm3
+
+part: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / Tap_Front:1
+screw: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / M3x20 SHCS v3 (1):2
+insert: Tap RC 8 v3 / X_Carriage:1 / X Carriage Upper:1 / M3 Threaded Insert (1) v1:4
+out 0.000 mm  part: interference common  7.494 mm3 gap 0.000 mm  insert: interference common 1.414 mm3
+out 0.165 mm  part: contact      common  0.000 mm3 gap 0.000 mm  insert: interference common 1.324 mm3
+out 0.250 mm  part: interference common  4.712 mm3 gap 0.000 mm  insert: interference common 1.278 mm3
+out 0.500 mm  part: interference common  3.464 mm3 gap 0.000 mm  insert: interference common 1.142 mm3
+out 1.000 mm  part: interference common  1.604 mm3 gap 0.000 mm  insert: interference common 0.871 mm3
+out 1.500 mm  part: interference common  0.508 mm3 gap 0.000 mm  insert: interference common 0.600 mm3
+out 2.000 mm  part: interference common  0.044 mm3 gap 0.000 mm  insert: interference common 0.329 mm3
+out 2.500 mm  part: clear        common  0.000 mm3 gap 0.100 mm  insert: interference common 0.058 mm3
+out 3.000 mm  part: clear        common  0.000 mm3 gap 0.200 mm  insert: clear common 0.000 mm3
+
+## Tap_Front vs each Upper variant, where they overlap (world frame)
+A: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / Tap_Front:1
+B: Tap RC 8 v3 / X_Carriage:1 / X Carriage Upper:1 / Upper_PCB:1
+frame: world
+relative transform A^-1 B:
+[[ 1.      0.      0.     -0.0153]
+ [ 0.      1.      0.     -2.3123]
+ [ 0.      0.      1.      0.5355]
+ [ 0.      0.      0.      1.    ]]
+piece vol   27.600 mm3  area   103.22 mm2  thickness~ 0.535 mm  centre (17.90, 20.94, 58.80)  extent (13.70, 4.98, 21.75)
+piece vol    7.549 mm3  area    38.68 mm2  thickness~ 0.390 mm  centre (16.27, 20.13, 55.87)  extent (11.78, 2.99, 21.63)
+piece vol   34.306 mm3  area   142.73 mm2  thickness~ 0.481 mm  centre (-17.51, 20.76, 58.17)  extent (13.19, 4.42, 21.58)
+piece vol    2.177 mm3  area    51.72 mm2  thickness~ 0.084 mm  centre (-17.95, 21.53, 59.29)  extent (11.86, 4.33, 3.71)
+total 71.632 mm3
+
+A: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / Tap_Front:1
+B: Tap RC 8 v3 / X_Carriage:1 / X Carriage Upper:1 / Upper_optical_wired:1
+frame: world
+relative transform A^-1 B:
+[[ 1.  0.  0. -0.]
+ [ 0.  1.  0. -1.]
+ [ 0.  0.  1.  0.]
+ [ 0.  0.  0.  1.]]
+piece vol   27.476 mm3  area   102.74 mm2  thickness~ 0.535 mm  centre (17.85, 20.92, 58.73)  extent (13.70, 4.92, 21.74)
+piece vol    7.475 mm3  area    38.40 mm2  thickness~ 0.389 mm  centre (16.31, 20.12, 55.77)  extent (11.78, 2.99, 21.63)
+piece vol   34.122 mm3  area   141.85 mm2  thickness~ 0.481 mm  centre (-17.48, 20.74, 58.09)  extent (13.19, 4.42, 21.58)
+piece vol    1.998 mm3  area    52.28 mm2  thickness~ 0.076 mm  centre (-18.34, 21.72, 59.16)  extent (11.91, 5.99, 5.66)
+total 71.071 mm3
+
+A: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / Tap_Front:1
+B: Tap RC 8 v3 / X_Carriage:1 / X Carriage Upper:1 / Upper_D2HW:1 / COMPOUND
+frame: world
+relative transform A^-1 B:
+[[ 1.     -0.      0.     -0.0153]
+ [ 0.      1.      0.     -2.3123]
+ [ 0.      0.      1.      0.5355]
+ [ 0.      0.      0.      1.    ]]
+piece vol   27.600 mm3  area   103.22 mm2  thickness~ 0.535 mm  centre (17.90, 20.94, 58.80)  extent (13.70, 4.98, 21.75)
+piece vol    7.549 mm3  area    38.68 mm2  thickness~ 0.390 mm  centre (16.27, 20.13, 55.87)  extent (11.78, 2.99, 21.63)
+piece vol   34.306 mm3  area   142.73 mm2  thickness~ 0.481 mm  centre (-17.51, 20.76, 58.17)  extent (13.19, 4.42, 21.58)
+piece vol    0.488 mm3  area    48.61 mm2  thickness~ 0.020 mm  centre (-17.81, 21.28, 59.49)  extent (11.78, 4.85, 5.64)
+total 69.943 mm3
+
+## same pairs in r6 (CAD/VORON_Tap_r6.step at 4e5b82b)
+interference dist   0.0000 common    84.679  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Front:1 / Front_Body:1  <>  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Upper:1 / Upper_optical_wired:1
+interference dist   0.0000 common    84.679  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Front:1 / Front_Body:1  <>  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Upper:1 / Upper_D2HW:1
+interference dist   0.0000 common     7.494  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Front:1 / Front_Body:1  <>  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Front:1 / M3x20 SHCS v3 (1):1
+interference dist   0.0000 common     7.494  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Front:1 / Front_Body:1  <>  VORON_Tap_r5 v1 / X_Carriage:1 / X Carriage Front:1 / M3x20 SHCS v3 (1):2

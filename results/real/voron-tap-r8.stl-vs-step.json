@@ -1,0 +1,1167 @@
+[
+ {
+  "stl": "Tap_Center_left_r8.stl",
+  "step_part": [
+   "Center-left"
+  ],
+  "geometry": "0d470ef4aa516133a295ef1d88143179885286ce4b11541395dd050fbb1fe33a",
+  "descriptor_rank": [
+   {
+    "names": [
+     "Center-left"
+    ],
+    "max_log_err": 0.0005
+   },
+   {
+    "names": [
+     "Center-right"
+    ],
+    "max_log_err": 0.0083
+   },
+   {
+    "names": [
+     "OPB970 v2"
+    ],
+    "max_log_err": 0.6278
+   }
+  ],
+  "volume_stl": 569.76,
+  "volume_step": 569.48,
+  "volume_rel": 0.00049,
+  "area_rel": -5e-05,
+  "sample_spacing_mm": 0.105,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0454,
+   "p99": 0.1227,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0454,
+   "p99": 0.1228,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    0.93479,
+    -0.16376,
+    -0.3152,
+    -66.85292
+   ],
+   [
+    -0.16486,
+    0.58601,
+    -0.79336,
+    -56.05044
+   ],
+   [
+    0.31463,
+    0.79359,
+    0.5208,
+    -195.23464
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Tap_Center_right_r8.stl",
+  "step_part": [
+   "Center-right"
+  ],
+  "geometry": "7f09fb4f37f6df05688b63b67cbeb8bc3d7e595dacb311e4cc96703b3cd34817",
+  "descriptor_rank": [
+   {
+    "names": [
+     "Center-right"
+    ],
+    "max_log_err": 0.0005
+   },
+   {
+    "names": [
+     "Center-left"
+    ],
+    "max_log_err": 0.0086
+   },
+   {
+    "names": [
+     "OPB970 v2"
+    ],
+    "max_log_err": 0.6193
+   }
+  ],
+  "volume_stl": 571.23,
+  "volume_step": 570.96,
+  "volume_rel": 0.00048,
+  "area_rel": -4e-05,
+  "sample_spacing_mm": 0.105,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0461,
+   "p99": 0.122,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0459,
+   "p99": 0.124,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    0.92351,
+    0.19317,
+    0.33138,
+    -139.45969
+   ],
+   [
+    0.19505,
+    0.5074,
+    -0.83935,
+    -55.81488
+   ],
+   [
+    -0.33028,
+    0.83978,
+    0.43091,
+    -93.9411
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Tap_Front_r8.stl",
+  "step_part": [
+   "Tap_Front"
+  ],
+  "geometry": "0f3eb3dda71e562b02f8e2c41cd8f6da2d7e705e10712e6d29a2a2f2fe740ad4",
+  "descriptor_rank": [
+   {
+    "names": [
+     "Tap_Front"
+    ],
+    "max_log_err": 0.0004
+   },
+   {
+    "names": [
+     "Tap_Center_6mm_rods"
+    ],
+    "max_log_err": 0.3314
+   },
+   {
+    "names": [
+     "Upper_optical_wired"
+    ],
+    "max_log_err": 2.226
+   }
+  ],
+  "volume_stl": 14227.6,
+  "volume_step": 14222.57,
+  "volume_rel": 0.00035,
+  "area_rel": -8e-05,
+  "sample_spacing_mm": 0.385,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0262,
+   "p99": 0.1468,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0236,
+   "p99": 0.1471,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    0.00033,
+    -0.00029,
+    -172.98913
+   ],
+   [
+    0.00029,
+    -0.00019,
+    1.0,
+    -24.98422
+   ],
+   [
+    0.00033,
+    -1.0,
+    -0.00019,
+    237.05037
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Tap_Upper_D2HW_r8.stl",
+  "step_part": [
+   "COMPOUND"
+  ],
+  "geometry": "eab07078d007cc035e20cac208aa8e006a515aa5d514f911b78b8609ef6110c3",
+  "descriptor_rank": [
+   {
+    "names": [
+     "COMPOUND"
+    ],
+    "max_log_err": 0.0005
+   },
+   {
+    "names": [
+     "Upper_PCB"
+    ],
+    "max_log_err": 0.2322
+   },
+   {
+    "names": [
+     "Upper_optical_wired"
+    ],
+    "max_log_err": 0.3245
+   }
+  ],
+  "volume_stl": 6835.11,
+  "volume_step": 6833.11,
+  "volume_rel": 0.00029,
+  "area_rel": -0.00012,
+  "sample_spacing_mm": 0.27,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0524,
+   "p99": 0.1493,
+   "max": 0.706
+  },
+  "step_to_stl": {
+   "p50": 0.0501,
+   "p99": 0.1487,
+   "max": 2.137
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     16.11,
+     26.97,
+     69.8
+    ],
+    "points": 168,
+    "max_dev": 0.706,
+    "extent": [
+     4.38,
+     0.78,
+     4.3
+    ]
+   },
+   {
+    "centre": [
+     -16.28,
+     26.97,
+     69.95
+    ],
+    "points": 200,
+    "max_dev": 0.7,
+    "extent": [
+     4.41,
+     0.77,
+     4.37
+    ]
+   },
+   {
+    "centre": [
+     -15.86,
+     22.2,
+     68.99
+    ],
+    "points": 54,
+    "max_dev": 0.282,
+    "extent": [
+     5.22,
+     0.19,
+     4.8
+    ]
+   },
+   {
+    "centre": [
+     -17.23,
+     22.21,
+     71.76
+    ],
+    "points": 20,
+    "max_dev": 0.282,
+    "extent": [
+     3.58,
+     0.13,
+     2.1
+    ]
+   },
+   {
+    "centre": [
+     15.26,
+     22.2,
+     69.82
+    ],
+    "points": 45,
+    "max_dev": 0.281,
+    "extent": [
+     4.08,
+     0.18,
+     5.21
+    ]
+   },
+   {
+    "centre": [
+     9.03,
+     33.98,
+     66.65
+    ],
+    "points": 33,
+    "max_dev": 0.279,
+    "extent": [
+     5.09,
+     0.16,
+     4.54
+    ]
+   }
+  ],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     8.17,
+     34.17,
+     67.61
+    ],
+    "points": 293,
+    "max_dev": 2.137,
+    "extent": [
+     4.94,
+     0.08,
+     4.9
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -1e-05,
+    0.00012,
+    -118.26067
+   ],
+   [
+    -0.00012,
+    -0.00038,
+    1.0,
+    -43.4935
+   ],
+   [
+    -1e-05,
+    -1.0,
+    -0.00038,
+    263.75675
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Tap_Upper_PCB_r8.stl",
+  "step_part": [
+   "Upper_PCB"
+  ],
+  "geometry": "d9afca823c06a1959c5b045e49c65eac24ea18ec44c4d8f995310ee6b598c91e",
+  "descriptor_rank": [
+   {
+    "names": [
+     "Upper_PCB"
+    ],
+    "max_log_err": 0.0007
+   },
+   {
+    "names": [
+     "Upper_optical_wired"
+    ],
+    "max_log_err": 0.0919
+   },
+   {
+    "names": [
+     "COMPOUND"
+    ],
+    "max_log_err": 0.2328
+   }
+  ],
+  "volume_stl": 7145.65,
+  "volume_step": 7142.01,
+  "volume_rel": 0.00051,
+  "area_rel": -0.0002,
+  "sample_spacing_mm": 0.285,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0481,
+   "p99": 0.1491,
+   "max": 0.704
+  },
+  "step_to_stl": {
+   "p50": 0.0472,
+   "p99": 0.1477,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     -16.24,
+     26.95,
+     69.73
+    ],
+    "points": 191,
+    "max_dev": 0.704,
+    "extent": [
+     4.36,
+     0.77,
+     4.3
+    ]
+   },
+   {
+    "centre": [
+     16.11,
+     26.96,
+     69.76
+    ],
+    "points": 150,
+    "max_dev": 0.701,
+    "extent": [
+     4.44,
+     0.79,
+     4.28
+    ]
+   },
+   {
+    "centre": [
+     16.09,
+     22.19,
+     68.9
+    ],
+    "points": 38,
+    "max_dev": 0.283,
+    "extent": [
+     5.12,
+     0.19,
+     4.77
+    ]
+   },
+   {
+    "centre": [
+     -15.84,
+     22.19,
+     71.15
+    ],
+    "points": 36,
+    "max_dev": 0.281,
+    "extent": [
+     5.19,
+     0.18,
+     3.7
+    ]
+   },
+   {
+    "centre": [
+     17.06,
+     22.2,
+     71.81
+    ],
+    "points": 15,
+    "max_dev": 0.268,
+    "extent": [
+     3.5,
+     0.18,
+     2.09
+    ]
+   },
+   {
+    "centre": [
+     -16.39,
+     22.16,
+     67.74
+    ],
+    "points": 10,
+    "max_dev": 0.248,
+    "extent": [
+     3.52,
+     0.17,
+     0.68
+    ]
+   }
+  ],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -0.00035,
+    -0.00028,
+    -181.5176
+   ],
+   [
+    0.00028,
+    6e-05,
+    1.0,
+    -43.65473
+   ],
+   [
+    -0.00035,
+    -1.0,
+    6e-05,
+    205.66337
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Tap_Upper_Wired_r8.stl",
+  "step_part": [
+   "Upper_optical_wired"
+  ],
+  "geometry": "480726b8d9dffac2a1d853d089477d46fb9c1d4ab703f897ae130317c4c81dc3",
+  "descriptor_rank": [
+   {
+    "names": [
+     "Upper_optical_wired"
+    ],
+    "max_log_err": 0.0007
+   },
+   {
+    "names": [
+     "Upper_PCB"
+    ],
+    "max_log_err": 0.0925
+   },
+   {
+    "names": [
+     "COMPOUND"
+    ],
+    "max_log_err": 0.3249
+   }
+  ],
+  "volume_stl": 7103.68,
+  "volume_step": 7100.45,
+  "volume_rel": 0.00045,
+  "area_rel": -0.00016,
+  "sample_spacing_mm": 0.293,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0421,
+   "p99": 0.1488,
+   "max": 0.689
+  },
+  "step_to_stl": {
+   "p50": 0.0424,
+   "p99": 0.1487,
+   "max": 1.615
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     16.26,
+     25.62,
+     70.52
+    ],
+    "points": 163,
+    "max_dev": 0.689,
+    "extent": [
+     4.18,
+     1.42,
+     4.34
+    ]
+   },
+   {
+    "centre": [
+     -16.07,
+     25.68,
+     70.3
+    ],
+    "points": 152,
+    "max_dev": 0.631,
+    "extent": [
+     4.24,
+     1.31,
+     4.26
+    ]
+   },
+   {
+    "centre": [
+     -17.25,
+     20.89,
+     70.05
+    ],
+    "points": 30,
+    "max_dev": 0.28,
+    "extent": [
+     4.64,
+     0.18,
+     5.13
+    ]
+   },
+   {
+    "centre": [
+     16.82,
+     20.9,
+     70.29
+    ],
+    "points": 27,
+    "max_dev": 0.277,
+    "extent": [
+     4.92,
+     0.18,
+     4.98
+    ]
+   },
+   {
+    "centre": [
+     14.64,
+     20.87,
+     72.05
+    ],
+    "points": 25,
+    "max_dev": 0.274,
+    "extent": [
+     3.09,
+     0.17,
+     2.79
+    ]
+   },
+   {
+    "centre": [
+     -14.38,
+     20.86,
+     71.79
+    ],
+    "points": 11,
+    "max_dev": 0.263,
+    "extent": [
+     2.2,
+     0.15,
+     2.63
+    ]
+   }
+  ],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     -16.22,
+     25.17,
+     70.36
+    ],
+    "points": 165,
+    "max_dev": 1.615,
+    "extent": [
+     4.1,
+     0.67,
+     3.96
+    ]
+   },
+   {
+    "centre": [
+     15.95,
+     25.17,
+     70.6
+    ],
+    "points": 191,
+    "max_dev": 1.603,
+    "extent": [
+     4.11,
+     1.65,
+     3.4
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -0.00032,
+    0.00046,
+    -181.72362
+   ],
+   [
+    -0.00046,
+    -0.00021,
+    1.0,
+    -45.26382
+   ],
+   [
+    -0.00032,
+    -1.0,
+    -0.00021,
+    234.43481
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "[a]_Tap_Belt_Cover_r8_x2.stl",
+  "step_part": [
+   "6mm belt cover (1)(Mirror)"
+  ],
+  "geometry": "0c902ec1b4c557012573168d75f93e9bd1197039cbfec441a2a98ca81fc8c7eb",
+  "descriptor_rank": [
+   {
+    "names": [
+     "6mm belt cover (1)(Mirror)"
+    ],
+    "max_log_err": 0.1843
+   },
+   {
+    "names": [
+     "6mm belt cover (1)"
+    ],
+    "max_log_err": 0.1843
+   },
+   {
+    "names": [
+     "COMPOUND"
+    ],
+    "max_log_err": 0.3094
+   }
+  ],
+  "volume_stl": 338.78,
+  "volume_step": 401.52,
+  "volume_rel": -0.15626,
+  "area_rel": -0.05138,
+  "sample_spacing_mm": 0.09,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.1368,
+   "p99": 0.3645,
+   "max": 0.395
+  },
+  "step_to_stl": {
+   "p50": 0.1441,
+   "p99": 0.368,
+   "max": 0.398
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     -18.92,
+     22.27,
+     -43.42
+    ],
+    "points": 3096,
+    "max_dev": 0.395,
+    "extent": [
+     4.92,
+     0.31,
+     5.58
+    ]
+   },
+   {
+    "centre": [
+     -19.08,
+     22.24,
+     -47.88
+    ],
+    "points": 2153,
+    "max_dev": 0.363,
+    "extent": [
+     4.94,
+     0.3,
+     6.66
+    ]
+   },
+   {
+    "centre": [
+     -18.97,
+     22.2,
+     -52.93
+    ],
+    "points": 2579,
+    "max_dev": 0.332,
+    "extent": [
+     4.92,
+     0.29,
+     5.13
+    ]
+   },
+   {
+    "centre": [
+     -14.31,
+     22.2,
+     -43.02
+    ],
+    "points": 2556,
+    "max_dev": 0.317,
+    "extent": [
+     4.98,
+     2.76,
+     4.88
+    ]
+   },
+   {
+    "centre": [
+     -17.99,
+     22.68,
+     -55.99
+    ],
+    "points": 1926,
+    "max_dev": 0.301,
+    "extent": [
+     4.88,
+     1.98,
+     3.69
+    ]
+   },
+   {
+    "centre": [
+     -13.74,
+     22.56,
+     -47.22
+    ],
+    "points": 2875,
+    "max_dev": 0.283,
+    "extent": [
+     4.61,
+     2.79,
+     6.78
+    ]
+   }
+  ],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     -19.12,
+     21.97,
+     -43.16
+    ],
+    "points": 3233,
+    "max_dev": 0.398,
+    "extent": [
+     4.89,
+     0.58,
+     5.64
+    ]
+   },
+   {
+    "centre": [
+     -19.13,
+     21.94,
+     -47.9
+    ],
+    "points": 2560,
+    "max_dev": 0.365,
+    "extent": [
+     4.96,
+     0.51,
+     6.76
+    ]
+   },
+   {
+    "centre": [
+     -19.1,
+     21.93,
+     -52.83
+    ],
+    "points": 2631,
+    "max_dev": 0.335,
+    "extent": [
+     4.9,
+     0.48,
+     5.32
+    ]
+   },
+   {
+    "centre": [
+     -14.46,
+     21.94,
+     -42.88
+    ],
+    "points": 2548,
+    "max_dev": 0.319,
+    "extent": [
+     5.11,
+     0.51,
+     4.93
+    ]
+   },
+   {
+    "centre": [
+     -18.35,
+     22.38,
+     -56.14
+    ],
+    "points": 1948,
+    "max_dev": 0.304,
+    "extent": [
+     4.91,
+     2.34,
+     3.85
+    ]
+   },
+   {
+    "centre": [
+     -14.06,
+     22.01,
+     -47.24
+    ],
+    "points": 2441,
+    "max_dev": 0.288,
+    "extent": [
+     4.54,
+     3.14,
+     6.68
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    0.99983,
+    -0.00095,
+    0.01847,
+    -135.67038
+   ],
+   [
+    -0.01847,
+    -0.00684,
+    0.99981,
+    74.9585
+   ],
+   [
+    -0.00082,
+    -0.99998,
+    -0.00686,
+    168.25029
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "[a]_Tap_Center_r8.stl",
+  "step_part": [
+   "Tap_Center_6mm_rods"
+  ],
+  "geometry": "7f3518227f143fd828685c3229959820e12e3ea60158067b09148cdc7d93357c",
+  "descriptor_rank": [
+   {
+    "names": [
+     "Tap_Center_6mm_rods"
+    ],
+    "max_log_err": 0.0007
+   },
+   {
+    "names": [
+     "Tap_Front"
+    ],
+    "max_log_err": 0.3304
+   },
+   {
+    "names": [
+     "Upper_optical_wired"
+    ],
+    "max_log_err": 1.8951
+   }
+  ],
+  "volume_stl": 14592.76,
+  "volume_step": 14582.33,
+  "volume_rel": 0.00072,
+  "area_rel": -0.00022,
+  "sample_spacing_mm": 0.43,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0034,
+   "p99": 0.1461,
+   "max": 0.28
+  },
+  "step_to_stl": {
+   "p50": 0.0033,
+   "p99": 0.1477,
+   "max": 2.132
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     17.3,
+     44.35,
+     27.6
+    ],
+    "points": 15,
+    "max_dev": 0.28,
+    "extent": [
+     1.98,
+     0.17,
+     6.71
+    ]
+   },
+   {
+    "centre": [
+     8.51,
+     25.02,
+     57.48
+    ],
+    "points": 15,
+    "max_dev": 0.28,
+    "extent": [
+     3.6,
+     0.14,
+     6.23
+    ]
+   },
+   {
+    "centre": [
+     -8.44,
+     25.03,
+     40.23
+    ],
+    "points": 11,
+    "max_dev": 0.278,
+    "extent": [
+     4.23,
+     0.18,
+     5.57
+    ]
+   },
+   {
+    "centre": [
+     17.19,
+     44.31,
+     32.93
+    ],
+    "points": 6,
+    "max_dev": 0.276,
+    "extent": [
+     2.05,
+     0.11,
+     1.83
+    ]
+   },
+   {
+    "centre": [
+     12.05,
+     25.05,
+     57.22
+    ],
+    "points": 7,
+    "max_dev": 0.267,
+    "extent": [
+     2.13,
+     0.14,
+     3.89
+    ]
+   },
+   {
+    "centre": [
+     12.3,
+     25.02,
+     61.12
+    ],
+    "points": 5,
+    "max_dev": 0.255,
+    "extent": [
+     2.31,
+     0.17,
+     1.8
+    ]
+   }
+  ],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     -10.15,
+     24.85,
+     38.21
+    ],
+    "points": 109,
+    "max_dev": 2.132,
+    "extent": [
+     6.01,
+     0.05,
+     4.28
+    ]
+   },
+   {
+    "centre": [
+     9.84,
+     24.84,
+     39.15
+    ],
+    "points": 170,
+    "max_dev": 2.058,
+    "extent": [
+     6.11,
+     0.05,
+     6.04
+    ]
+   },
+   {
+    "centre": [
+     10.44,
+     25.15,
+     57.96
+    ],
+    "points": 77,
+    "max_dev": 1.862,
+    "extent": [
+     5.57,
+     0.17,
+     2.82
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -6e-05,
+    3e-05,
+    -129.74316
+   ],
+   [
+    -3e-05,
+    0.00011,
+    1.0,
+    -12.42246
+   ],
+   [
+    -6e-05,
+    -1.0,
+    0.00011,
+    192.90519
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ }
+]

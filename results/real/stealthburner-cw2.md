@@ -10,11 +10,11 @@ The whole model sits elsewhere in this export: 31 of 52 matched parts with uncha
 
 | Change | Component | Detail |
 |---|---|---|
-| geometry modified | cable_cover_for_pcb | volume 9567.6 → 9687.4 mm³, faces 108 → 117 |
 | geometry modified | main_body | volume 24585.8 → 24468.9 mm³, faces 468 → 461 |
 | geometry modified | Latch | volume 2920.3 → 2951.1 mm³, faces 165 → 139 |
 | geometry modified | M3 Thumb Screw (1) (1) | volume 427.8 → 417.5 mm³, faces 7 → 9 |
 | geometry modified | guidler_b | volume 1916.9 → 1917.6 mm³, faces 123 → 123 |
+| geometry modified | cable_cover_for_pcb | volume 9567.6 → 9687.4 mm³, faces 108 → 117 |
 | geometry modified | guilder_a | volume 3353.6 → 3371.0 mm³, faces 167 → 168 |
 | position modified | CW2 Revised Guidler Assembly / Direct_Drivegear_without_setscrew:1 (Direct_Drivegear_without_setscrew (1) (1)) | moved 0.072 mm, turned 49.772° (in world space) |
 | position modified | CW2 Revised Guidler Assembly / Driveshaft Assembly:1 (Driveshaft Assembly (1)) | moved 0.340 mm, turned 5.429° (in world space) |
@@ -31,20 +31,6 @@ The whole model sits elsewhere in this export: 31 of 52 matched parts with uncha
 | position modified | Driveshaft Assembly (1) / MR825 Ballbearing 5x8x2:2 (MR825 Ballbearing 5x8x2) | moved 25.600 mm, turned 61.639° (in world space) |
 | position modified | Driveshaft Assembly (1) / MR825 Ballbearing 5x8x2:1 (MR825 Ballbearing 5x8x2) | moved 25.600 mm, turned 43.387° (in world space) |
 | position modified | Driveshaft Assembly (1) / M3x2 Setscrew:1 (DIN 913 - M3 x 2) | moved 0.189 mm, turned 5.462° (in world space) |
-| metadata changed | cable_cover_for_pcb | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | CW2 chain anchor (3-hole) | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | NewShuttle | color: [0.8308 0.8308 0.8308] → [0.5583 0 0] |
-| metadata changed | chain_anchor_2hole | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | main_body | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | Latch | color: [0.8308 0.8308 0.8308] → [0.5583 0 0] |
-| metadata changed | cable_cover | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | M3 Thumb Screw (1) (1) | color: [0.3515 0.3515 0.3515] → [] |
-| metadata changed | guidler_b | color: [0.8308 0.8308 0.8308] → [0.5583 0 0] |
-| metadata changed | chain_anchor_2hole_sw | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | chain_anchor_3hole_sw | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | pcb_spacer | color: [0.8308 0.8308 0.8308] → [0.5583 0 0] |
-| metadata changed | motor_plate | color: [0.8308 0.8308 0.8308] → [0.0086 0.0086 0.0086] |
-| metadata changed | guilder_a | color: [0.8308 0.8308 0.8308] → [0.5583 0 0] |
 | metadata changed | Direct_Drivegear_without_setscrew:1 | name: bmg_driven_gear_subassy → Direct_Drivegear_without_setscrew:1 |
 | metadata changed | Driveshaft Assembly:1 | name: bmg_driveshaft_subassy → Driveshaft Assembly:1 |
 | metadata changed | Latch:1 | name: latch → Latch:1 |
@@ -83,6 +69,7 @@ The whole model sits elsewhere in this export: 31 of 52 matched parts with uncha
 | metadata changed | MR825 Ballbearing 5x8x2:1 | name: MR825 Ballbearing 5x8x2:2 → MR825 Ballbearing 5x8x2:1 |
 | metadata changed | BMG Drive Gear:1 | name: bmg_drive_gear → BMG Drive Gear:1 |
 | metadata changed | M3x2 Setscrew:1 | name: DIN 913 - M3 x 2:1 → M3x2 Setscrew:1 |
+| metadata changed | 14 parts | colour only (listed in the JSON report) |
 
 **Assemblies containing a change** (structural dependency, not a verdict)
 

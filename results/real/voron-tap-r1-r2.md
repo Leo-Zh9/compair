@@ -39,19 +39,18 @@
 | removed | Tap_Photosensor_PCB_Short v1 / _autosave-Tap_Photosensor_PCB PCB (1):1 (_autosave-Tap_Photosensor_PCB PCB (1)) |  |
 | removed | Upper_optical WPboard / Tap_Photosensor_PCB_Short v1:1 (Tap_Photosensor_PCB_Short v1) |  |
 | geometry modified | Center optical v1 | volume 14480.0 → 14287.9 mm³, faces 981 → 951 |
-| geometry modified | Front_Body | volume 14242.9 → 14017.8 mm³, faces 672 → 610 |
 | geometry modified | Belt 6mm | volume 481.9 → 529.9 mm³, faces 31 → 33 |
+| geometry modified | Front_Body | volume 14242.9 → 14017.8 mm³, faces 672 → 610 |
 | geometry modified | Center-right | volume 498.9 → 498.9 mm³, faces 92 → 92 |
 | geometry inconclusive | M3 Threaded Insert (1) v1 (1) (1) | geometry differs in the file but the exact check could not decide |
-| geometry inconclusive | M3 Threaded Insert (1) v1 (2) | geometry differs in the file but the exact check could not decide |
 | geometry inconclusive | M3 Threaded Insert (1) v1 | geometry differs in the file but the exact check could not decide |
+| geometry inconclusive | M3 Threaded Insert (1) v1 (2) | geometry differs in the file but the exact check could not decide |
 | geometry inconclusive | COMPOUND | geometry differs in the file but the exact check could not decide |
 | position modified | VORON_TAP_r1 v3 / Belt 6mm:1 (Belt 6mm) | moved 1.000 mm, turned 0.000° (in world space) |
 | position modified | VORON_TAP_r1 v3 / Belt 6mm:2 (Belt 6mm) | moved 1.000 mm, turned 0.000° (in world space) |
 | position modified | X Carriage Front / M3x16 SHCS v3:1 (M3x16 SHCS v3) | moved 0.460 mm, turned 0.000° (in world space) |
 | position modified | X Carriage Front / M3x16 SHCS v3:2 (M3x16 SHCS v3) | moved 0.460 mm, turned 0.000° (in world space) |
 | metadata changed | VORON_TAP_r1 v3 | name: (Unsaved) → VORON_TAP_r1 v3 |
-| metadata changed | Center optical v1 | color: [] → [0.6724 0.0044 0] |
 | metadata changed | M3x20 SHCS v3 (1):1 | name: M3x20 SHCS v3 (1):2 → M3x20 SHCS v3 (1):1 |
 | metadata changed | M3x20 SHCS v3 (1):2 | name: M3x20 SHCS v3 (1):1 → M3x20 SHCS v3 (1):2 |
 | metadata changed | M3x6 BHCS v1:1 | name: M3x6 BHCS v1:5 → M3x6 BHCS v1:1 |
@@ -60,6 +59,7 @@
 | metadata changed | M3x6 BHCS v1:4 | name: M3x6 BHCS v1:2 → M3x6 BHCS v1:4 |
 | metadata changed | M3x6 BHCS v1:5 | name: M3x6 BHCS v1:3 → M3x6 BHCS v1:5 |
 | metadata changed | M3x6 BHCS v1:6 | name: M3x6 BHCS v1:4 → M3x6 BHCS v1:6 |
+| metadata changed | 1 parts | colour only (listed in the JSON report) |
 
 **Bill of materials**
 
