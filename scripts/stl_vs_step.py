@@ -179,7 +179,7 @@ def point_tri_dist(p, tri, chunk=64):
 
 def clusters(points, dist, thresh, radius=1.5, top=6):
     """Greedy grouping of deviating points; returns centre, count, max deviation."""
-    idx = np.where(dist > thresh)[0]
+    idx = np.where(np.nan_to_num(dist) > thresh)[0]
     idx = idx[np.argsort(-dist[idx])]
     used = np.zeros(len(points), bool)
     out = []
@@ -260,6 +260,11 @@ def main():
         stl_tri_moved = tri @ r.T + t
         for d_est, pts, tris in ((d_fwd, moved_stl, step_tri), (d_rev, step_pts, stl_tri_moved)):
             f = np.where(d_est > a.thresh)[0]
+            if len(f) > 4000:  # a misregistered or very different pair: keep the run bounded
+                keep = np.zeros(len(d_est), bool)
+                keep[np.random.default_rng(9).choice(f, 4000, replace=False)] = True
+                d_est[f[~keep[f]]] = np.nan
+                f = np.where(keep)[0]
             if len(f):
                 d_est[f] = point_tri_dist(pts[f], tris)
         spacing = float(np.sqrt(pr["area"] / a.samples))
@@ -271,10 +276,10 @@ def main():
             "area_rel": round(ps["area"] / pr["area"] - 1, 5),
             "sample_spacing_mm": round(spacing, 3),
         "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
-            "stl_to_step": {"p50": round(float(np.median(d_fwd)), 4), "p99": round(float(np.quantile(d_fwd, 0.99)), 4),
-                            "max": round(float(d_fwd.max()), 3)},
-            "step_to_stl": {"p50": round(float(np.median(d_rev)), 4), "p99": round(float(np.quantile(d_rev, 0.99)), 4),
-                            "max": round(float(d_rev.max()), 3)},
+            "stl_to_step": {"p50": round(float(np.nanmedian(d_fwd)), 4), "p99": round(float(np.nanquantile(d_fwd, 0.99)), 4),
+                            "max": round(float(np.nanmax(d_fwd)), 3)},
+            "step_to_stl": {"p50": round(float(np.nanmedian(d_rev)), 4), "p99": round(float(np.nanquantile(d_rev, 0.99)), 4),
+                            "max": round(float(np.nanmax(d_rev)), 3)},
             "stl_regions_off_step": clusters(moved_stl, d_fwd, a.thresh),
             "step_regions_off_stl": clusters(step_pts, d_rev, a.thresh),
             "transform_stl_to_step": np.vstack([np.hstack([r, t[:, None]]), [0, 0, 0, 1]]).round(5).tolist(),

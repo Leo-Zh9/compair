@@ -1,0 +1,1876 @@
+[
+ {
+  "stl": "Clockwork2.5__Direct_Drive__[a]_guidler_a.stl",
+  "step_part": [
+   "CW2.5_[a]_guidler_a"
+  ],
+  "geometry": "18faf0e456a784ad9d04c0401d1d3421473d84f881f4cd4003df663c1c13b185",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_[a]_guidler_a"
+    ],
+    "max_log_err": 0.094
+   },
+   {
+    "names": [
+     "CW2.5_[a]_latch"
+    ],
+    "max_log_err": 0.3681
+   },
+   {
+    "names": [
+     "V7_wo_fanV7_Fitment_CAD_wo_fan_1.3"
+    ],
+    "max_log_err": 0.8936
+   }
+  ],
+  "volume_stl": 3475.85,
+  "volume_step": 3475.65,
+  "volume_rel": 6e-05,
+  "area_rel": 0.09858,
+  "sample_spacing_mm": 0.208,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0711,
+   "p99": 0.1476,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0713,
+   "p99": 0.1478,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    0.00055,
+    0.00019,
+    -211.24995
+   ],
+   [
+    0.00019,
+    8e-05,
+    -1.0,
+    105.97636
+   ],
+   [
+    -0.00055,
+    1.0,
+    8e-05,
+    -37.02205
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__[a]_guidler_b.stl",
+  "step_part": [
+   "CW2.5_[a]_guidler_b"
+  ],
+  "geometry": "fe55d022e5d7f8001da7cb063ce7b057b3706b598746ece7b044639c96c81e29",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_[a]_guidler_b"
+    ],
+    "max_log_err": 0.0001
+   },
+   {
+    "names": [
+     "adxl_mount_generic_15.5_hole_c-c"
+    ],
+    "max_log_err": 0.1525
+   },
+   {
+    "names": [
+     "CW2.5_[a]_shuttle"
+    ],
+    "max_log_err": 0.8648
+   }
+  ],
+  "volume_stl": 1917.83,
+  "volume_step": 1917.67,
+  "volume_rel": 9e-05,
+  "area_rel": -6e-05,
+  "sample_spacing_mm": 0.163,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0643,
+   "p99": 0.1455,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0642,
+   "p99": 0.1454,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -1e-05,
+    0.0002,
+    -121.10326
+   ],
+   [
+    -0.0002,
+    3e-05,
+    1.0,
+    -101.06332
+   ],
+   [
+    -1e-05,
+    -1.0,
+    3e-05,
+    254.18149
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__[a]_hall_effect_bracket.stl",
+  "step_part": [
+   "CW2.5_[a]_hall_effect_bracket"
+  ],
+  "geometry": "f03c1d2ab63af21d58daa557c7d8efbae5f93546df02dba43383bc2b9d941be2",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_[a]_hall_effect_bracket"
+    ],
+    "max_log_err": 0.0001
+   },
+   {
+    "names": [
+     "CW2.5_[a]_hall_effect_retained_bracket"
+    ],
+    "max_log_err": 0.17
+   },
+   {
+    "names": [
+     "JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical"
+    ],
+    "max_log_err": 0.6568
+   }
+  ],
+  "volume_stl": 244.15,
+  "volume_step": 244.15,
+  "volume_rel": -1e-05,
+  "area_rel": -4e-05,
+  "sample_spacing_mm": 0.075,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0381,
+   "p99": 0.1367,
+   "max": 0.282
+  },
+  "step_to_stl": {
+   "p50": 0.0379,
+   "p99": 0.0916,
+   "max": 0.143
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     3.48,
+     -5.0,
+     114.87
+    ],
+    "points": 551,
+    "max_dev": 0.282,
+    "extent": [
+     3.96,
+     0.19,
+     3.96
+    ]
+   }
+  ],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -0.00046,
+    0.00016,
+    -78.97716
+   ],
+   [
+    -0.00016,
+    -0.0001,
+    1.0,
+    -120.10446
+   ],
+   [
+    -0.00046,
+    -1.0,
+    -0.0001,
+    206.1799
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__[a]_hall_effect_bracket_diy.stl",
+  "step_part": [
+   "CW2.5_[a]_hall_effect_retained_bracket"
+  ],
+  "geometry": "3da0a13914babff13b3ca5c09e3645b57de9cca7570e827bd6143b81d3298b7c",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_[a]_hall_effect_retained_bracket"
+    ],
+    "max_log_err": 0.0002
+   },
+   {
+    "names": [
+     "CW2.5_[a]_hall_effect_bracket"
+    ],
+    "max_log_err": 0.1701
+   },
+   {
+    "names": [
+     "JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical"
+    ],
+    "max_log_err": 0.7393
+   }
+  ],
+  "volume_stl": 205.97,
+  "volume_step": 205.97,
+  "volume_rel": -3e-05,
+  "area_rel": -5e-05,
+  "sample_spacing_mm": 0.08,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0403,
+   "p99": 0.098,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0401,
+   "p99": 0.0981,
+   "max": 0.145
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -0.00011,
+    6e-05,
+    -60.00245
+   ],
+   [
+    -6e-05,
+    3e-05,
+    1.0,
+    -120.27697
+   ],
+   [
+    -0.00011,
+    -1.0,
+    3e-05,
+    171.35547
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__[a]_latch.stl",
+  "step_part": [
+   "CW2.5_[a]_latch"
+  ],
+  "geometry": "d4450a08241811dfcb6c4fb17afd2c1943d4ca994ee6ca0ecd4b37353303f7c6",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_[a]_latch"
+    ],
+    "max_log_err": 0.0001
+   },
+   {
+    "names": [
+     "CW2.5_[a]_guidler_a"
+    ],
+    "max_log_err": 0.368
+   },
+   {
+    "names": [
+     "V7_wo_fanV7_Fitment_CAD_wo_fan_1.3"
+    ],
+    "max_log_err": 0.7109
+   }
+  ],
+  "volume_stl": 3069.55,
+  "volume_step": 3069.25,
+  "volume_rel": 0.0001,
+  "area_rel": -7e-05,
+  "sample_spacing_mm": 0.19,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.07,
+   "p99": 0.1471,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0696,
+   "p99": 0.1471,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -4e-05,
+    0.00038,
+    -214.1624
+   ],
+   [
+    0.00038,
+    -4e-05,
+    -1.0,
+    132.61179
+   ],
+   [
+    4e-05,
+    1.0,
+    -4e-05,
+    -43.94942
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__[a]_latch_shuttle.stl",
+  "step_part": [
+   "CW2.5_[a]_shuttle"
+  ],
+  "geometry": "3167633ea6efe16aebe677fc397511f6390e9bb4962bc921bb887c94c83965df",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_[a]_shuttle"
+    ],
+    "max_log_err": 0.0001
+   },
+   {
+    "names": [
+     "adxl_mount_generic_15.5_hole_c-c"
+    ],
+    "max_log_err": 0.735
+   },
+   {
+    "names": [
+     "CW2.5_[a]_guidler_b"
+    ],
+    "max_log_err": 0.8647
+   }
+  ],
+  "volume_stl": 1519.68,
+  "volume_step": 1519.47,
+  "volume_rel": 0.00014,
+  "area_rel": -6e-05,
+  "sample_spacing_mm": 0.138,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0591,
+   "p99": 0.1421,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.059,
+   "p99": 0.1418,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -0.00012,
+    -8e-05,
+    -228.30809
+   ],
+   [
+    -8e-05,
+    0.0,
+    -1.0,
+    122.96356
+   ],
+   [
+    0.00012,
+    1.0,
+    0.0,
+    -34.47566
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__main_body_collet.stl",
+  "step_part": [
+   "CW2.5_Main_Body_Collet"
+  ],
+  "geometry": "c619e64f90ca6c1c575024b0d0b3b05a9b443d758108928ea448eea906f1d295",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_Main_Body_Collet"
+    ],
+    "max_log_err": 0.0002
+   },
+   {
+    "names": [
+     "COMPOUND"
+    ],
+    "max_log_err": 0.0062
+   },
+   {
+    "names": [
+     "SW_Carriage_Right"
+    ],
+    "max_log_err": 0.3412
+   }
+  ],
+  "volume_stl": 22786.56,
+  "volume_step": 22783.19,
+  "volume_rel": 0.00015,
+  "area_rel": -6e-05,
+  "sample_spacing_mm": 0.491,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0702,
+   "p99": 0.1477,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0527,
+   "p99": 0.1463,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -0.00044,
+    -5e-05,
+    -211.76033
+   ],
+   [
+    5e-05,
+    -0.00019,
+    1.0,
+    -104.01587
+   ],
+   [
+    -0.00044,
+    -1.0,
+    -0.00019,
+    301.30461
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__main_body_ecas04.stl",
+  "step_part": [
+   "COMPOUND"
+  ],
+  "geometry": "369ce7b538055492358f7c9a4d82932f5bb43b5db6774182338e333eb8115394",
+  "descriptor_rank": [
+   {
+    "names": [
+     "COMPOUND"
+    ],
+    "max_log_err": 0.0002
+   },
+   {
+    "names": [
+     "CW2.5_Main_Body_Collet"
+    ],
+    "max_log_err": 0.0058
+   },
+   {
+    "names": [
+     "SW_Carriage_Right"
+    ],
+    "max_log_err": 0.3461
+   }
+  ],
+  "volume_stl": 22715.44,
+  "volume_step": 22712.11,
+  "volume_rel": 0.00015,
+  "area_rel": -6e-05,
+  "sample_spacing_mm": 0.491,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0682,
+   "p99": 0.1479,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0518,
+   "p99": 0.147,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    0.00012,
+    -0.00011,
+    -149.46137
+   ],
+   [
+    0.00011,
+    0.00014,
+    1.0,
+    -104.07687
+   ],
+   [
+    0.00012,
+    -1.0,
+    0.00014,
+    301.16225
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__Direct_Drive__motor_plate.stl",
+  "step_part": [
+   "CW2.5_motor_plate"
+  ],
+  "geometry": "d291b188a2a1734f235519b46fbfc5c296825973649ec93016b069bc22d4cf47",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_motor_plate"
+    ],
+    "max_log_err": 0.0004
+   },
+   {
+    "names": [
+     "x_carriage_frame_left"
+    ],
+    "max_log_err": 0.4033
+   },
+   {
+    "names": [
+     "x_carriage_frame_right"
+    ],
+    "max_log_err": 0.414
+   }
+  ],
+  "volume_stl": 15871.25,
+  "volume_step": 15866.12,
+  "volume_rel": 0.00032,
+  "area_rel": 1e-05,
+  "sample_spacing_mm": 0.382,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0687,
+   "p99": 0.1479,
+   "max": 0.339
+  },
+  "step_to_stl": {
+   "p50": 0.0687,
+   "p99": 0.148,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     -21.28,
+     17.01,
+     115.23
+    ],
+    "points": 6,
+    "max_dev": 0.339,
+    "extent": [
+     3.7,
+     0.37,
+     3.92
+    ]
+   },
+   {
+    "centre": [
+     17.96,
+     22.21,
+     71.62
+    ],
+    "points": 1,
+    "max_dev": 0.275,
+    "extent": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "centre": [
+     -29.43,
+     22.2,
+     89.57
+    ],
+    "points": 3,
+    "max_dev": 0.265,
+    "extent": [
+     1.44,
+     0.11,
+     3.58
+    ]
+   },
+   {
+    "centre": [
+     -6.48,
+     22.22,
+     74.98
+    ],
+    "points": 2,
+    "max_dev": 0.248,
+    "extent": [
+     2.35,
+     0.09,
+     1.25
+    ]
+   },
+   {
+    "centre": [
+     -32.12,
+     22.15,
+     99.01
+    ],
+    "points": 2,
+    "max_dev": 0.231,
+    "extent": [
+     0.17,
+     0.03,
+     0.24
+    ]
+   },
+   {
+    "centre": [
+     5.07,
+     22.24,
+     70.35
+    ],
+    "points": 1,
+    "max_dev": 0.231,
+    "extent": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -1e-05,
+    3e-05,
+    -60.00478
+   ],
+   [
+    3e-05,
+    -1e-05,
+    -1.0,
+    118.80134
+   ],
+   [
+    1e-05,
+    1.0,
+    -1e-05,
+    18.10218
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__[a]_pcb_spacer.stl",
+  "step_part": [
+   "CW2.5_[a]_pcb_spacer"
+  ],
+  "geometry": "a54ed33eb1776677e940945d48ae2089877fd1b4e2e1028b4b8c706324e93a54",
+  "descriptor_rank": [
+   {
+    "names": [
+     "CW2.5_[a]_pcb_spacer"
+    ],
+    "max_log_err": 0.0002
+   },
+   {
+    "names": [
+     "PRODUCT_NAME_5"
+    ],
+    "max_log_err": 0.2983
+   },
+   {
+    "names": [
+     "PRODUCT_NAME_4"
+    ],
+    "max_log_err": 0.2983
+   }
+  ],
+  "volume_stl": 307.76,
+  "volume_step": 307.75,
+  "volume_rel": 2e-05,
+  "area_rel": -5e-05,
+  "sample_spacing_mm": 0.094,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0453,
+   "p99": 0.1139,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.045,
+   "p99": 0.1124,
+   "max": 0.149
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    -5e-05,
+    0.00022,
+    -1.0,
+    116.90862
+   ],
+   [
+    -6e-05,
+    1.0,
+    0.00022,
+    -98.34688
+   ],
+   [
+    1.0,
+    6e-05,
+    -5e-05,
+    -116.2469
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__cable_anchor_umbilical.stl",
+  "step_part": [
+   "cable_anchor_umbilical"
+  ],
+  "geometry": "91f80567c2d9437d2de96f9e9bd647edaf634c74c3fd7b30c82d51677843e0a1",
+  "descriptor_rank": [
+   {
+    "names": [
+     "cable_anchor_umbilical"
+    ],
+    "max_log_err": 0.0003
+   },
+   {
+    "names": [
+     "4010 Axial Fan"
+    ],
+    "max_log_err": 1.0914
+   },
+   {
+    "names": [
+     "x_carriage_frame_right"
+    ],
+    "max_log_err": 1.2737
+   }
+  ],
+  "volume_stl": 8250.63,
+  "volume_step": 8249.08,
+  "volume_rel": 0.00019,
+  "area_rel": -5e-05,
+  "sample_spacing_mm": 0.281,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0867,
+   "p99": 0.1486,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0862,
+   "p99": 0.1487,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    0.00021,
+    -0.00013,
+    1.0,
+    -133.33332
+   ],
+   [
+    0.0002,
+    1.0,
+    0.00013,
+    -174.94687
+   ],
+   [
+    -1.0,
+    0.0002,
+    0.00021,
+    -299.66212
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__cable_cover.stl",
+  "step_part": [
+   "Cover"
+  ],
+  "geometry": "869aaa7f65a3232fe2f2e211264e8b2d1d50b9a71cf2dfde20ca978f014ea86d",
+  "descriptor_rank": [
+   {
+    "names": [
+     "Cover"
+    ],
+    "max_log_err": 0.0307
+   },
+   {
+    "names": [
+     "RevoVoron_Rear"
+    ],
+    "max_log_err": 0.4444
+   },
+   {
+    "names": [
+     "CW2.5_motor_plate"
+    ],
+    "max_log_err": 0.5388
+   }
+  ],
+  "volume_stl": 9257.41,
+  "volume_step": 9110.87,
+  "volume_rel": 0.01608,
+  "area_rel": 0.03121,
+  "sample_spacing_mm": 0.386,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0783,
+   "p99": 0.1495,
+   "max": 5.152
+  },
+  "step_to_stl": {
+   "p50": 0.0784,
+   "p99": 0.1488,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [
+   {
+    "centre": [
+     -0.5,
+     155.86,
+     134.66
+    ],
+    "points": 94,
+    "max_dev": 5.152,
+    "extent": [
+     5.7,
+     3.82,
+     4.18
+    ]
+   },
+   {
+    "centre": [
+     0.5,
+     152.05,
+     134.55
+    ],
+    "points": 74,
+    "max_dev": 4.997,
+    "extent": [
+     5.62,
+     6.25,
+     3.62
+    ]
+   },
+   {
+    "centre": [
+     -2.68,
+     150.5,
+     132.55
+    ],
+    "points": 25,
+    "max_dev": 2.965,
+    "extent": [
+     5.63,
+     5.31,
+     2.71
+    ]
+   },
+   {
+    "centre": [
+     3.43,
+     150.11,
+     132.13
+    ],
+    "points": 7,
+    "max_dev": 1.666,
+    "extent": [
+     3.04,
+     1.69,
+     1.47
+    ]
+   },
+   {
+    "centre": [
+     2.95,
+     156.75,
+     132.09
+    ],
+    "points": 5,
+    "max_dev": 1.631,
+    "extent": [
+     3.84,
+     0.58,
+     1.22
+    ]
+   },
+   {
+    "centre": [
+     -4.28,
+     156.04,
+     132.0
+    ],
+    "points": 7,
+    "max_dev": 1.218,
+    "extent": [
+     1.13,
+     1.97,
+     0.92
+    ]
+   }
+  ],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -8e-05,
+    -5e-05,
+    -59.9788
+   ],
+   [
+    -5e-05,
+    -0.00061,
+    -1.0,
+    256.46917
+   ],
+   [
+    8e-05,
+    1.0,
+    -0.00061,
+    -95.671
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__chain_anchor_2hole.stl",
+  "step_part": [
+   "cable_anchor_umbilical"
+  ],
+  "geometry": "91f80567c2d9437d2de96f9e9bd647edaf634c74c3fd7b30c82d51677843e0a1",
+  "descriptor_rank": [
+   {
+    "names": [
+     "cable_anchor_umbilical"
+    ],
+    "max_log_err": 0.6425
+   },
+   {
+    "names": [
+     "bottom (1)"
+    ],
+    "max_log_err": 0.9851
+   },
+   {
+    "names": [
+     "4010 Axial Fan"
+    ],
+    "max_log_err": 1.0211
+   }
+  ],
+  "volume_stl": 7591.98,
+  "volume_step": 8249.08,
+  "volume_rel": -0.07966,
+  "area_rel": -0.19592,
+  "sample_spacing_mm": 0.281,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0,
+   "p99": 0.1471,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 1.8744,
+   "p99": 16.6431,
+   "max": 18.193
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     -309.63,
+     134.63,
+     -195.15
+    ],
+    "points": 72,
+    "max_dev": 18.193,
+    "extent": [
+     4.27,
+     4.63,
+     5.93
+    ]
+   },
+   {
+    "centre": [
+     -306.51,
+     133.7,
+     -195.44
+    ],
+    "points": 31,
+    "max_dev": 18.089,
+    "extent": [
+     2.03,
+     4.18,
+     4.49
+    ]
+   },
+   {
+    "centre": [
+     -309.56,
+     135.07,
+     -190.45
+    ],
+    "points": 53,
+    "max_dev": 16.865,
+    "extent": [
+     3.23,
+     4.15,
+     4.59
+    ]
+   },
+   {
+    "centre": [
+     -308.58,
+     134.55,
+     -186.56
+    ],
+    "points": 56,
+    "max_dev": 15.981,
+    "extent": [
+     5.0,
+     4.18,
+     4.12
+    ]
+   },
+   {
+    "centre": [
+     -308.58,
+     130.59,
+     -196.32
+    ],
+    "points": 47,
+    "max_dev": 15.56,
+    "extent": [
+     5.0,
+     3.59,
+     3.98
+    ]
+   },
+   {
+    "centre": [
+     -308.4,
+     130.15,
+     -192.83
+    ],
+    "points": 25,
+    "max_dev": 13.646,
+    "extent": [
+     4.89,
+     4.29,
+     3.57
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    0.12414,
+    0.95039,
+    0.28523,
+    -464.35772
+   ],
+   [
+    0.80371,
+    0.07228,
+    -0.59062,
+    36.19554
+   ],
+   [
+    -0.58193,
+    0.30256,
+    -0.75486,
+    -53.03732
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__chain_anchor_2hole_SW.stl",
+  "step_part": [
+   "cable_anchor_umbilical"
+  ],
+  "geometry": "91f80567c2d9437d2de96f9e9bd647edaf634c74c3fd7b30c82d51677843e0a1",
+  "descriptor_rank": [
+   {
+    "names": [
+     "cable_anchor_umbilical"
+    ],
+    "max_log_err": 0.6509
+   },
+   {
+    "names": [
+     "bottom (1)"
+    ],
+    "max_log_err": 0.9766
+   },
+   {
+    "names": [
+     "V7_wo_fanV7_Fitment_CAD_wo_fan_1.3"
+    ],
+    "max_log_err": 1.0388
+   }
+  ],
+  "volume_stl": 6465.73,
+  "volume_step": 8249.08,
+  "volume_rel": -0.21619,
+  "area_rel": -0.23991,
+  "sample_spacing_mm": 0.281,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0,
+   "p99": 0.1482,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 1.6402,
+   "p99": 17.247,
+   "max": 19.229
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     -309.53,
+     134.62,
+     -195.06
+    ],
+    "points": 68,
+    "max_dev": 19.229,
+    "extent": [
+     4.27,
+     4.18,
+     6.29
+    ]
+   },
+   {
+    "centre": [
+     -306.43,
+     133.68,
+     -195.56
+    ],
+    "points": 33,
+    "max_dev": 18.396,
+    "extent": [
+     1.73,
+     4.4,
+     4.3
+    ]
+   },
+   {
+    "centre": [
+     -309.21,
+     134.96,
+     -189.63
+    ],
+    "points": 34,
+    "max_dev": 17.551,
+    "extent": [
+     4.4,
+     4.37,
+     5.15
+    ]
+   },
+   {
+    "centre": [
+     -308.16,
+     134.13,
+     -186.21
+    ],
+    "points": 58,
+    "max_dev": 16.883,
+    "extent": [
+     5.0,
+     4.34,
+     4.29
+    ]
+   },
+   {
+    "centre": [
+     -308.68,
+     130.81,
+     -196.39
+    ],
+    "points": 53,
+    "max_dev": 16.81,
+    "extent": [
+     5.0,
+     4.13,
+     3.79
+    ]
+   },
+   {
+    "centre": [
+     -309.49,
+     130.89,
+     -188.99
+    ],
+    "points": 38,
+    "max_dev": 14.18,
+    "extent": [
+     3.76,
+     3.78,
+     5.7
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    0.20425,
+    0.96905,
+    0.13866,
+    -512.13228
+   ],
+   [
+    0.80399,
+    -0.08525,
+    -0.5885,
+    103.4321
+   ],
+   [
+    -0.55847,
+    0.23168,
+    -0.79652,
+    -92.17743
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__chain_anchor_3hole.stl",
+  "step_part": [
+   "cable_anchor_umbilical"
+  ],
+  "geometry": "91f80567c2d9437d2de96f9e9bd647edaf634c74c3fd7b30c82d51677843e0a1",
+  "descriptor_rank": [
+   {
+    "names": [
+     "cable_anchor_umbilical"
+    ],
+    "max_log_err": 0.6759
+   },
+   {
+    "names": [
+     "bottom (1)"
+    ],
+    "max_log_err": 0.9668
+   },
+   {
+    "names": [
+     "V7_wo_fanV7_Fitment_CAD_wo_fan_1.3"
+    ],
+    "max_log_err": 1.0138
+   }
+  ],
+  "volume_stl": 7491.22,
+  "volume_step": 8249.08,
+  "volume_rel": -0.09187,
+  "area_rel": -0.18529,
+  "sample_spacing_mm": 0.281,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0,
+   "p99": 0.147,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 1.78,
+   "p99": 15.929,
+   "max": 17.663
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     -308.69,
+     134.62,
+     -195.04
+    ],
+    "points": 93,
+    "max_dev": 17.663,
+    "extent": [
+     5.0,
+     4.22,
+     6.28
+    ]
+   },
+   {
+    "centre": [
+     -309.79,
+     134.52,
+     -189.63
+    ],
+    "points": 56,
+    "max_dev": 15.958,
+    "extent": [
+     3.67,
+     4.14,
+     6.68
+    ]
+   },
+   {
+    "centre": [
+     -309.61,
+     134.49,
+     -186.18
+    ],
+    "points": 36,
+    "max_dev": 15.871,
+    "extent": [
+     4.4,
+     4.32,
+     3.64
+    ]
+   },
+   {
+    "centre": [
+     -309.32,
+     130.23,
+     -196.31
+    ],
+    "points": 36,
+    "max_dev": 15.509,
+    "extent": [
+     5.0,
+     4.61,
+     3.87
+    ]
+   },
+   {
+    "centre": [
+     -306.64,
+     134.02,
+     -187.03
+    ],
+    "points": 16,
+    "max_dev": 15.311,
+    "extent": [
+     2.24,
+     4.02,
+     3.53
+    ]
+   },
+   {
+    "centre": [
+     -306.96,
+     129.5,
+     -194.72
+    ],
+    "points": 33,
+    "max_dev": 13.379,
+    "extent": [
+     2.39,
+     5.39,
+     4.98
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    0.14041,
+    0.94443,
+    0.29722,
+    -487.89035
+   ],
+   [
+    0.80873,
+    0.06378,
+    -0.58472,
+    86.69103
+   ],
+   [
+    -0.57118,
+    0.32247,
+    -0.75483,
+    -104.52874
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Clockwork2.5__chain_anchor_3hole_SW.stl",
+  "step_part": [
+   "cable_anchor_umbilical"
+  ],
+  "geometry": "91f80567c2d9437d2de96f9e9bd647edaf634c74c3fd7b30c82d51677843e0a1",
+  "descriptor_rank": [
+   {
+    "names": [
+     "cable_anchor_umbilical"
+    ],
+    "max_log_err": 0.6712
+   },
+   {
+    "names": [
+     "bottom (1)"
+    ],
+    "max_log_err": 0.9564
+   },
+   {
+    "names": [
+     "V7_wo_fanV7_Fitment_CAD_wo_fan_1.3"
+    ],
+    "max_log_err": 1.0185
+   }
+  ],
+  "volume_stl": 6450.62,
+  "volume_step": 8249.08,
+  "volume_rel": -0.21802,
+  "area_rel": -0.2193,
+  "sample_spacing_mm": 0.281,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0,
+   "p99": 0.148,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 1.6735,
+   "p99": 25.0555,
+   "max": 26.518
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [
+   {
+    "centre": [
+     -309.1,
+     134.97,
+     -195.27
+    ],
+    "points": 71,
+    "max_dev": 26.518,
+    "extent": [
+     4.44,
+     3.82,
+     6.25
+    ]
+   },
+   {
+    "centre": [
+     -306.58,
+     133.54,
+     -195.67
+    ],
+    "points": 34,
+    "max_dev": 26.174,
+    "extent": [
+     2.57,
+     4.85,
+     4.56
+    ]
+   },
+   {
+    "centre": [
+     -309.45,
+     134.93,
+     -190.07
+    ],
+    "points": 60,
+    "max_dev": 24.258,
+    "extent": [
+     4.51,
+     4.35,
+     5.97
+    ]
+   },
+   {
+    "centre": [
+     -309.29,
+     130.72,
+     -196.13
+    ],
+    "points": 31,
+    "max_dev": 24.052,
+    "extent": [
+     4.2,
+     3.85,
+     4.28
+    ]
+   },
+   {
+    "centre": [
+     -307.33,
+     134.24,
+     -186.39
+    ],
+    "points": 40,
+    "max_dev": 22.008,
+    "extent": [
+     4.9,
+     4.13,
+     4.23
+    ]
+   },
+   {
+    "centre": [
+     -310.11,
+     130.13,
+     -192.15
+    ],
+    "points": 43,
+    "max_dev": 21.477,
+    "extent": [
+     4.21,
+     4.64,
+     6.59
+    ]
+   }
+  ],
+  "transform_stl_to_step": [
+   [
+    0.89965,
+    0.43214,
+    -0.06233,
+    -511.16868
+   ],
+   [
+    -0.32249,
+    0.75392,
+    0.57236,
+    -64.20485
+   ],
+   [
+    0.29433,
+    -0.49483,
+    0.81763,
+    -202.8815
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Stealthburner__[c]_stealthburner_LED_diffuser.stl",
+  "step_part": [
+   "LED_Diffuser"
+  ],
+  "geometry": "f7edf760b7a9636ba378c8332ab23a045e8c3870e568b37e160eff6188966501",
+  "descriptor_rank": [
+   {
+    "names": [
+     "LED_Diffuser"
+    ],
+    "max_log_err": 0.0
+   },
+   {
+    "names": [
+     "PinSocket_2x05_P2.54mm_Horizontal"
+    ],
+    "max_log_err": 0.265
+   },
+   {
+    "names": [
+     "Part36"
+    ],
+    "max_log_err": 0.2804
+   }
+  ],
+  "volume_stl": 477.49,
+  "volume_step": 477.5,
+  "volume_rel": -1e-05,
+  "area_rel": -1e-05,
+  "sample_spacing_mm": 0.099,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0438,
+   "p99": 0.1161,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0445,
+   "p99": 0.1171,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    -7e-05,
+    0.0004,
+    -43.65273
+   ],
+   [
+    0.0004,
+    0.00045,
+    -1.0,
+    -32.41779
+   ],
+   [
+    7e-05,
+    1.0,
+    0.00045,
+    71.81312
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Stealthburner__[o]_stealthburner_LED_carrier.stl",
+  "step_part": [
+   "LED_Carrier"
+  ],
+  "geometry": "8b5ae0272c1a8e3b7cbbb315628f21e64b5729d4705fadaba33bda63416052d0",
+  "descriptor_rank": [
+   {
+    "names": [
+     "LED_Carrier"
+    ],
+    "max_log_err": 0.0001
+   },
+   {
+    "names": [
+     "asxl345_sensor_generic"
+    ],
+    "max_log_err": 0.3663
+   },
+   {
+    "names": [
+     "PRODUCT_NAME_2"
+    ],
+    "max_log_err": 0.889
+   }
+  ],
+  "volume_stl": 851.65,
+  "volume_step": 851.6,
+  "volume_rel": 5e-05,
+  "area_rel": -2e-05,
+  "sample_spacing_mm": 0.132,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0557,
+   "p99": 0.14,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0557,
+   "p99": 0.1402,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    -1.0,
+    0.00023,
+    -0.00029,
+    -60.15297
+   ],
+   [
+    -0.00029,
+    -0.00021,
+    1.0,
+    -32.02065
+   ],
+   [
+    0.00023,
+    1.0,
+    0.00021,
+    81.96642
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ {
+  "stl": "Stealthburner__[o]_stealthburner_LED_diffuser_mask.stl",
+  "step_part": [
+   "LED_Diffuser_Mask"
+  ],
+  "geometry": "20997aab6fee450fa0fb15151e0338d9981b83b3e221fb168cfb253938d44d23",
+  "descriptor_rank": [
+   {
+    "names": [
+     "LED_Diffuser_Mask"
+    ],
+    "max_log_err": 0.0001
+   },
+   {
+    "names": [
+     "kicad_embedded_C2661C11953E729DE9D667C6BEF4D675"
+    ],
+    "max_log_err": 0.3908
+   },
+   {
+    "names": [
+     "Part36"
+    ],
+    "max_log_err": 0.4078
+   }
+  ],
+  "volume_stl": 284.0,
+  "volume_step": 283.96,
+  "volume_rel": 0.00013,
+  "area_rel": -3e-05,
+  "sample_spacing_mm": 0.111,
+  "note": "distances above thresh are exact point-to-triangle distances to the fine STEP tessellation (0.01 mm) or the STL",
+  "stl_to_step": {
+   "p50": 0.0496,
+   "p99": 0.1291,
+   "max": 0.15
+  },
+  "step_to_stl": {
+   "p50": 0.0498,
+   "p99": 0.1286,
+   "max": 0.15
+  },
+  "stl_regions_off_step": [],
+  "step_regions_off_stl": [],
+  "transform_stl_to_step": [
+   [
+    1.0,
+    0.00099,
+    0.00111,
+    -22.67144
+   ],
+   [
+    -0.00111,
+    -0.00032,
+    1.0,
+    -36.76863
+   ],
+   [
+    0.00099,
+    -1.0,
+    -0.00032,
+    90.7953
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ }
+]
