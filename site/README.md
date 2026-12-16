@@ -19,10 +19,10 @@ npm run preview    # serves dist/
 
 `npm run build` copies occt-import-js from `node_modules` into `public/vendor/` and `media/preview.png` into `public/media/` (neither committed), and type-checks.
 
-The build uses relative paths, so the same `dist/` works under `/datum/` on GitHub Pages or at the root of another static host. The only absolute URL is the one in the link-preview tags (`og:image` needs one). It is a single constant in `vite.config.ts`, overridden by `SITE_URL`:
+The build uses relative paths, so the same `dist/` works under `/datum/` on GitHub Pages or at the root of another static host. The only absolute URL is the one in the link-preview tags (`og:image` needs one). It is a single constant in `vite.config.ts`, set to the Vercel deployment (https://datum-diff.vercel.app/, built from `main`), and overridden by `SITE_URL`:
 
 ```bash
-SITE_URL=https://example.vercel.app/ npm run build
+SITE_URL=https://leo-zh9.github.io/datum/ npm run build
 ```
 
 A sample opens from its link: `#sample=stealthburner-cw2`, `#sample=jubilee-groovemount`, `#sample=doomcube-frame`. "Copy link" in the panel copies it.
