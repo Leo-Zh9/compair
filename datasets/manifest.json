@@ -25,6 +25,31 @@
   {"name": "jubilee-groovemount", "repo": "machineagency/jubilee", "license": "CC-BY-4.0",
    "base": {"commit": "77c2d4a432738e5f72714a622e3d5d958c071c36", "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"},
    "head": {"commit": "293691b8b3d87cccdf0bf0cad8f8053a6a033b7e", "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"},
-   "upstream_label": "flipping wedge plate orientation on default bmg tool"}
+   "upstream_label": "flipping wedge plate orientation on default bmg tool"},
+  {"name": "stealthburner-cw25-fix", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
+   "base": {"commit": "a1eaf59227c28a801826228ff8093e977f67e36a", "path": "CAD/Stealthburner_CW2.5_Assembly.step"},
+   "head": {"commit": "1572a42e6df5d2f0ddf04a2145be4dc9c3693723", "path": "CAD/Stealthburner_CW2.5_Assembly.step"},
+   "upstream_label": "Correct motor plate and shuttle STLs, manual (#154)"},
+  {"name": "voron-tap-r6-r8", "repo": "VoronDesign/Voron-Tap", "license": "GPL-3.0",
+   "base": {"commit": "4e5b82b6069f24fce575a351cf02519537f83a10", "path": "CAD/VORON_Tap_r6.step"},
+   "head": {"commit": "9f64de1367964f6b57a41b0aaa19372976037209", "path": "CAD/VORON_Tap_R8.step"},
+   "upstream_label": "Updating to RC8 (#62)",
+   "note": "head blob f69475fc is unchanged at main 29e900094a0f094aad88493c76ec5a6d39f94812"}
+ ],
+ "stl_checks": [
+  {"name": "stealthburner-cw25", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
+   "commit": "1572a42e6df5d2f0ddf04a2145be4dc9c3693723", "step": "CAD/Stealthburner_CW2.5_Assembly.step",
+   "stl_dirs": ["STLs/Clockwork2.5", "STLs/Stealthburner (top-level files only)"],
+   "local": ".data/datasets/stealthburner-cw25-fix/stl",
+   "note": "the two STLs replaced by #154 are also kept from a1eaf59227c28a801826228ff8093e977f67e36a in stl-base"},
+  {"name": "voron-tap-r8", "repo": "VoronDesign/Voron-Tap", "license": "GPL-3.0",
+   "commit": "29e900094a0f094aad88493c76ec5a6d39f94812", "step": "CAD/VORON_Tap_R8.step",
+   "stl_dirs": ["STLs (the *_r8 files)"], "bom": "BOM.md, Manual/R8_errata.md",
+   "local": ".data/datasets/voron-tap-r6-r8/stl-head"},
+  {"name": "stealthburner-cw2-final", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
+   "step_commit": "75a2ab079c5aa3a0b6fbb0957de764ce13879da3", "step": "CAD/Stealthburner_CW2_Assembly.step",
+   "commit": "8bcb9c246fac19d8ac03931ef97fa07c5e5f0f2b", "stl_dirs": ["STLs/Clockwork2 (Bowden folder left out)"],
+   "local": ".data/datasets/stealthburner-cw2-final",
+   "note": "last CW2 state before the CW2.5 release; the STEP did not change between the two commits"}
  ]
 }
