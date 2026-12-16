@@ -383,14 +383,17 @@ export default function Viewer3D(props: ViewerProps) {
     for (const p of shared.panes.values()) p.invalidate();
   }, [model, dim, selSets, shared]);
 
-  // a new model: fit every pane
+  // a new model: frame every pane
   const firstModel = useRef(model);
   useEffect(() => {
     if (firstModel.current === model) return;
     firstModel.current = model;
+    // a sample opens on the change it is about, if it names one
     for (const p of shared.panes.values()) {
       p.userMoved = false;
-      frameBox(p, model.bounds, 1, true, false);
+      const sel = shared.hasSelection() ? shared.selectionBox(p.id) : null;
+      if (sel && !sel.isEmpty()) frameBox(p, sel, 2.5, true, false);
+      else frameBox(p, model.bounds, 1, true, false);
     }
   }, [model, shared]);
 

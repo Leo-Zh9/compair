@@ -23,12 +23,17 @@
     "label": "Jubilee"
   },
   {
-    "name": "doomcube-frame",
-    "project": "DoomCube 2",
-    "title": "DoomCube frame, bottom extrusions added",
-    "summary": "Two 2020-420 extrusions and two 2020-280 extrusions were added with their screws. Fusion 360 gives every placed screw its own definition, so the BOM grouped by identical geometry is the readable one here.",
-    "focus": "HFSB5-2020-280-TPW v2",
-    "hook": "Bottom extrusions added: two 2020-420, two 2020-280 and their screws.",
-    "label": "DoomCube"
+    "name": "stealthchanger-sb-backplate",
+    "project": "StealthChanger",
+    "title": "StealthChanger backplate, clearance fix (#129)",
+    "summary": "One part changed shape: the Backplate, 16,048.2 → 16,033.3 mm³, with the same 391 faces and the same bounding box. The only other record is the root assembly's version name. Nothing else among its 10 parts is reported.",
+    "issue": {
+      "label": "StealthChanger#129",
+      "url": "https://github.com/DraftShift/StealthChanger/issues/129"
+    },
+    "focus": "Backplate",
+    "story": "In StealthChanger#129 a user reported that the backplate at 8418f3d interferes with the shuttle in the recess between the top dowels and needs about 0.15 mm more clearance on the rounded corners. The maintainer closed it as fixed in 1c3050c. Between those two commits datum finds one reshaped part, the Backplate: volume 16,048.2 → 16,033.3 mm³ (−14.9 mm³), highlighted in yellow. Checked against the shuttle STEP with datum's interference check: the old backplate overlaps it by 0.046 mm³ at the corner, the new one only touches it.",
+    "hook": "One part changed: the backplate pocket that issue #129 reported.",
+    "label": "StealthChanger"
   }
 ]
