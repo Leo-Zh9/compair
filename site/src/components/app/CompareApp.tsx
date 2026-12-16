@@ -291,7 +291,12 @@ export function CompareApp() {
   const shownTitle = result?.title ?? (sampleName ? sample?.title : files.base && files.head ? `${files.base.name} → ${files.head.name}` : "");
 
   const tabs: { id: Tab; label: string; n?: number }[] = [
-    { id: "changes", label: "Changes", n: result ? rows.length : undefined },
+    {
+      id: "changes",
+      label: "Changes",
+      // before the data arrives, the bundled index already knows the count
+      n: result ? rows.length : sampleName && sample ? Object.values(sample.counts).reduce((a, b) => a + b, 0) : undefined,
+    },
     { id: "bom", label: "Bill of materials" },
     { id: "about", label: "About" },
   ];
@@ -433,7 +438,10 @@ export function CompareApp() {
                     <path d="M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1M3 3l1.5 1.5M13 13l-1.5-1.5" />
                   )}
                 </svg>
-                {linked ? "Cameras linked" : "Cameras unlinked"}
+                <span>
+                  <span className="sm:hidden">{linked ? "Linked" : "Unlinked"}</span>
+                  <span className="hidden sm:inline">{linked ? "Cameras linked" : "Cameras unlinked"}</span>
+                </span>
               </button>
             )}
             <div className="ml-auto flex items-center gap-2">
@@ -448,7 +456,9 @@ export function CompareApp() {
                 title="Fade parts that did not change"
               >
                 <span className="check" aria-hidden="true" />
-                Fade unchanged
+                <span>
+                  Fade<span className="hidden sm:inline"> unchanged</span>
+                </span>
               </button>
             </div>
           </div>

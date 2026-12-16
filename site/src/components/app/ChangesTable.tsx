@@ -23,7 +23,7 @@ const col = createColumnHelper<ChangeRow>();
 const arrow = (a?: number, b?: number, digits = 1) =>
   a === undefined || b === undefined ? "" : `${digits ? fmt(a, digits) : a} → ${digits ? fmt(b, digits) : b}`;
 
-export const swatchColor = (c: Category) => COLOR[c] ?? "#525252";
+export const swatchColor = (c: Category) => COLOR[c] ?? "#737373";
 
 const columns = [
   col.accessor("part", {
