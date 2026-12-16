@@ -133,12 +133,12 @@ export const LABEL: Record<Category, string> = {
   added: "added",
   removed: "removed",
   geometry_modified: "reshaped",
-  geometry_inconclusive: "geometry inconclusive",
+  geometry_inconclusive: "shape inconclusive",
   position_modified: "moved",
   quantity_changed: "quantity changed",
   metadata_changed: "metadata changed",
   hierarchy_changed: "re-parented",
-  unresolved_identity: "unresolved identity",
+  unresolved_identity: "match inconclusive",
 };
 
 // The colours the 3D view uses, with the record categories each one stands for.
@@ -147,5 +147,5 @@ export const LEGEND: { key: string; label: string; color: string; cats: Category
   { key: "removed", label: "removed", color: COLOR.removed!, cats: ["removed"] },
   { key: "reshaped", label: "reshaped", color: COLOR.geometry_modified!, cats: ["geometry_modified"] },
   { key: "moved", label: "moved", color: COLOR.position_modified!, cats: ["position_modified", "hierarchy_changed"] },
-  { key: "undecided", label: "undecided", color: COLOR.unresolved_identity!, cats: ["geometry_inconclusive", "unresolved_identity"] },
+  { key: "inconclusive", label: "inconclusive", color: COLOR.unresolved_identity!, cats: ["geometry_inconclusive", "unresolved_identity"] },
 ];

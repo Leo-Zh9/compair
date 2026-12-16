@@ -1,6 +1,6 @@
 # X post drafts
 
-Attach `site/media/demo.mp4` (1280x720, 26 s, 1.3 MB). The link preview uses `site/media/preview.png` once the new build is deployed.
+Attach `site/media/demo.mp4` (1280x720, 32 s, 1.4 MB). The link preview uses `site/media/preview.png`.
 
 Lengths count the link as 23 characters, as X does. No hashtag in either.
 

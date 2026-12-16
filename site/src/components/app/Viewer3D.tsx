@@ -40,6 +40,7 @@ export interface ViewerProps {
   frameKey: number; // changes when the selection should be framed
   fitKey: number; // changes when the whole model should be framed
   onPick: (side: Side, index: number | null) => void;
+  onHover: (side: Side, index: number | null) => void; // the part under the mouse, for the caption
 }
 
 // ------------------------------------------------------------------ materials
@@ -255,7 +256,7 @@ function syncFrom(shared: Shared, from: Pane) {
   shared.syncing = false;
 }
 
-function PaneScene({ id, objects, shared, onPick }: { id: string; objects: Group[]; shared: Shared; onPick: ViewerProps["onPick"] }) {
+function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objects: Group[]; shared: Shared; onPick: ViewerProps["onPick"]; onHover: ViewerProps["onHover"] }) {
   const { camera, invalidate, size } = useThree();
   const controls = useRef<OrbitControlsImpl>(null);
   const pane = useRef<Pane | null>(null);
@@ -302,13 +303,25 @@ function PaneScene({ id, objects, shared, onPick }: { id: string; objects: Group
     onPick(it.side, it.index);
   };
 
+  // hover is a mouse hint only: no touch, and nothing while a drag turns the view
+  const move = (e: ThreeEvent<PointerEvent>) => {
+    if (e.pointerType === "touch" || e.buttons) return;
+    const it = e.object.userData.item as Item | undefined;
+    if (!it) return;
+    e.stopPropagation();
+    onHover(it.side, it.index);
+  };
+  const out = (e: ThreeEvent<PointerEvent>) => {
+    if (e.pointerType !== "touch") onHover("head", null);
+  };
+
   return (
     <>
       <ambientLight intensity={0.8} />
       <directionalLight position={[1, -1.5, 2]} intensity={1.45} />
       <directionalLight position={[-1.5, 1, -0.5]} intensity={0.6} />
       {objects.map((o) => (
-        <primitive key={o.uuid} object={o} onClick={click} />
+        <primitive key={o.uuid} object={o} onClick={click} onPointerMove={move} onPointerOut={out} />
       ))}
       <OrbitControls
         ref={controls}
@@ -329,7 +342,7 @@ function PaneScene({ id, objects, shared, onPick }: { id: string; objects: Group
   );
 }
 
-function View({ id, objects, shared, onPick, label }: { id: string; objects: Group[]; shared: Shared; onPick: ViewerProps["onPick"]; label?: string }) {
+function View({ id, objects, shared, onPick, onHover, label }: { id: string; objects: Group[]; shared: Shared; onPick: ViewerProps["onPick"]; onHover: ViewerProps["onHover"]; label?: string }) {
   return (
     <div className="relative min-h-0 min-w-0">
       <Canvas
@@ -344,7 +357,7 @@ function View({ id, objects, shared, onPick, label }: { id: string; objects: Gro
         style={{ position: "absolute", inset: 0, touchAction: "none" }}
         aria-hidden="true"
       >
-        <PaneScene id={id} objects={objects} shared={shared} onPick={onPick} />
+        <PaneScene id={id} objects={objects} shared={shared} onPick={onPick} onHover={onHover} />
       </Canvas>
       {label && (
         <span className="pointer-events-none absolute left-3 top-3 rounded-sm border border-line-strong bg-bg px-2 py-0.5 text-xs font-medium text-fg sm:left-4 sm:top-4">
@@ -356,7 +369,7 @@ function View({ id, objects, shared, onPick, label }: { id: string; objects: Gro
 }
 
 export default function Viewer3D(props: ViewerProps) {
-  const { scene, mode, linked, dim, selected: selSets, hidden, frameKey, fitKey, onPick } = props;
+  const { scene, mode, linked, dim, selected: selSets, hidden, frameKey, fitKey, onPick, onHover } = props;
   const model = useMemo(() => buildModel(scene), [scene]);
   useEffect(() => () => model.dispose(), [model]);
 
@@ -455,15 +468,15 @@ export default function Viewer3D(props: ViewerProps) {
     <div ref={host} className="absolute inset-0">
       {mode === "overlay" ? (
         <div className="grid h-full">
-          <View id="overlay" objects={model.overlay} shared={shared} onPick={onPick} />
+          <View id="overlay" objects={model.overlay} shared={shared} onPick={onPick} onHover={onHover} />
         </div>
       ) : (
         <div className={`grid h-full gap-px bg-line ${vertical ? "grid-rows-2" : "grid-cols-2"}`}>
           <div className="relative grid bg-bg">
-            <View id="base" objects={[model.base]} shared={shared} onPick={onPick} label="Old revision" />
+            <View id="base" objects={[model.base]} shared={shared} onPick={onPick} onHover={onHover} label="Old revision" />
           </div>
           <div className="relative grid bg-bg">
-            <View id="head" objects={[model.head]} shared={shared} onPick={onPick} label="New revision" />
+            <View id="head" objects={[model.head]} shared={shared} onPick={onPick} onHover={onHover} label="New revision" />
           </div>
         </div>
       )}

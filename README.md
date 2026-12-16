@@ -95,7 +95,7 @@ On Voron Stealthburner (RC1 → the fix commit), that run lists main_body and th
 
 `datum diff -format json|csv` writes machine-readable reports, and `-fail-on geometry_modified,removed` exits 1 when such a change is found.
 
-The private GitHub Action compares modified and renamed STEP files and lists added or deleted files. Use it in workflows with access to this repository.
+The GitHub Action compares modified and renamed STEP files and lists added or deleted files.
 
 ```yaml
 on:
