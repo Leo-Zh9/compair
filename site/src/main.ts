@@ -414,10 +414,19 @@ function selectRow(i: number | null, opts: { camera?: boolean; scroll?: boolean 
   const tr = document.querySelector(`#changes tr[data-i="${selectedRow}"]`);
   tr?.classList.add("sel");
   if (tr instanceof HTMLElement && opts.scroll) {
-    // scroll the table, never the page
+    // scroll the table, never the page: put the selected row at the top, just
+    // below the sticky header, so no row is left half-hidden above it
     const wrap = $("#changes-wrap");
-    const top = tr.offsetTop - 44;
-    wrap.scrollTop = Math.max(0, top);
+    const place = () => {
+      const head = wrap.querySelector("thead");
+      const pad = head instanceof HTMLElement ? head.offsetHeight : 0;
+      const delta = tr.getBoundingClientRect().top - wrap.getBoundingClientRect().top - pad;
+      wrap.scrollTop = Math.max(0, wrap.scrollTop + delta);
+    };
+    // Row heights settle after layout and web fonts, so place it again then.
+    place();
+    requestAnimationFrame(() => requestAnimationFrame(place));
+    document.fonts?.ready.then(place);
   }
   v.select(c.occ.base, c.occ.head, !!opts.camera);
   const n = c.occ.base.length + c.occ.head.length;
