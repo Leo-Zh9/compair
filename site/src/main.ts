@@ -1,5 +1,6 @@
 import "./style.css";
-import { compareFiles, loadIndex, loadSample } from "./data.ts";
+import { compareFiles, loadSample } from "./data.ts";
+import sampleIndex from "./sample-index.json";
 import { Viewer } from "./viewer.ts";
 import type { ViewMode } from "./viewer.ts";
 import { COLOR, LABEL, PRIORITY } from "./types.ts";
@@ -46,43 +47,49 @@ function getViewer() {
 
 // ---------------------------------------------------------------- samples
 
-async function initSamples() {
+const samples = sampleIndex as unknown as SampleInfo[];
+
+function sampleFromHash(): SampleInfo | undefined {
+  const name = new URLSearchParams(location.hash.slice(1)).get("sample");
+  return samples.find((s) => s.name === name);
+}
+
+function initSamples() {
   const list = $("#samples");
-  let samples: SampleInfo[];
-  try {
-    samples = await loadIndex();
-  } catch (e) {
-    list.textContent = `Could not load the samples: ${(e as Error).message}`;
-    return;
-  }
   for (const s of samples) {
-    const counts = PRIORITY.filter((c) => s.counts[c] && c !== "metadata_changed" && c !== "quantity_changed")
-      .map((c) => `${s.counts[c]} ${LABEL[c]}`)
-      .join(" · ");
-    const card = h("button", { class: "sample", type: "button", role: "listitem", "data-name": s.name },
-      h("span", { class: "sample-title" }, s.title),
-      h("span", { class: "sample-summary" }, s.summary),
-      h("span", { class: "sample-meta" }, `${s.repo} · ${short(s.base.commit)} → ${short(s.head.commit)} · ${s.license} · ${(s.bytes / 1e6).toFixed(1)} MB`),
-      h("span", { class: "sample-counts" }, counts),
+    const card = h("button", { class: "sample", type: "button", "data-name": s.name, "aria-pressed": "false" },
+      h("span", { class: "sample-project" }, s.project),
+      h("span", { class: "sample-what" }, s.short ?? s.summary),
+      h("span", { class: "sample-meta" }, `${s.repo} · ${s.license}`),
     );
     card.addEventListener("click", () => openSample(s));
     list.append(card);
   }
-  const fromHash = new URLSearchParams(location.hash.slice(1)).get("sample");
-  const first = samples.find((s) => s.name === fromHash) ?? samples[0];
-  if (first) openSample(first, false);
+  // a shared link (#sample=...) opens that sample, on load and when the hash changes
+  window.addEventListener("hashchange", () => {
+    const s = sampleFromHash();
+    if (s && s.name !== current?.sample?.name) openSample(s);
+  });
+  openSample(sampleFromHash() ?? samples[0]);
 }
 
-async function openSample(s: SampleInfo, scroll = true) {
-  document.querySelectorAll(".sample").forEach((el) => el.classList.toggle("on", (el as HTMLElement).dataset.name === s.name));
-  history.replaceState(null, "", `#sample=${s.name}`);
-  showResultShell(s.title, "loading");
-  if (scroll) $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
+let loading = 0;
+
+async function openSample(s: SampleInfo) {
+  const token = ++loading;
+  document.querySelectorAll<HTMLElement>(".sample").forEach((el) => {
+    el.classList.toggle("on", el.dataset.name === s.name);
+    el.setAttribute("aria-pressed", String(el.dataset.name === s.name));
+  });
+  if (new URLSearchParams(location.hash.slice(1)).get("sample") !== s.name) {
+    history.replaceState(null, "", `#sample=${s.name}`);
+  }
+  showResultShell(s.title, "loading", s);
   try {
     const { scene, report } = await loadSample(s.name);
-    show(report, scene, s);
+    if (token === loading) show(report, scene, s);
   } catch (e) {
-    viewerMessage(`Could not load this sample: ${(e as Error).message}`);
+    if (token === loading) viewerMessage(`Could not load this sample: ${(e as Error).message}`);
   }
 }
 
@@ -143,7 +150,11 @@ async function runCompare() {
     }
   }
   btn.disabled = true;
-  document.querySelectorAll(".sample").forEach((el) => el.classList.remove("on"));
+  loading++;
+  document.querySelectorAll<HTMLElement>(".sample").forEach((el) => {
+    el.classList.remove("on");
+    el.setAttribute("aria-pressed", "false");
+  });
   history.replaceState(null, "", location.pathname + location.search);
   const title = `${files.base.name} → ${files.head.name}`;
   showResultShell(title, "approximate");
@@ -174,20 +185,40 @@ function viewerMessage(m: string) {
   el.hidden = !m;
 }
 
-function showResultShell(title: string, mode: "loading" | "approximate") {
-  const r = $("#result");
-  r.hidden = false;
+// Fills the heading straight away (for a sample, from the bundled index), so the
+// page does not shift when the data arrives.
+function showResultShell(title: string, mode: "loading" | "approximate", sample?: SampleInfo) {
   $("#result-title").textContent = title;
-  $("#result-mode").textContent = mode === "approximate" ? "In-browser, approximate" : "";
-  $("#result-mode").className = "mode" + (mode === "approximate" ? " approx" : "");
-  $("#result-counts").replaceChildren();
+  setMode(mode === "approximate" ? "approximate" : "exact");
+  renderCounts(sample?.counts ?? {}, !!sample);
+  $("#result-story").textContent = sample ? (sample.story ?? sample.summary) : "";
+  $("#copy-link").hidden = !sample;
   $("#result-notes").replaceChildren();
   $("#changes tbody").replaceChildren();
   $("#tab-body").replaceChildren();
   $("#attribution").replaceChildren();
   $("#viewer-caption").textContent = "";
   getViewer().clear();
-  viewerMessage("Loading…");
+  viewerMessage(mode === "approximate" ? "Reading the files…" : "Loading the sample…");
+}
+
+function setMode(mode: "exact" | "approximate") {
+  const el = $("#result-mode");
+  if (mode === "exact") {
+    el.textContent = "Computed ahead of time with datum diff (exact geometry)";
+    el.className = "mode exact";
+  } else {
+    el.textContent = "Compared in this browser. Approximate: meshes only, see the limits below";
+    el.className = "mode approx";
+  }
+}
+
+function renderCounts(counts: Record<string, number>, known: boolean) {
+  const el = $("#result-counts");
+  el.replaceChildren(
+    ...PRIORITY.filter((c) => counts[c]).map((c) => h("span", { class: "chip" }, swatch(c), `${counts[c]} ${LABEL[c]}`)),
+  );
+  if (known && !Object.keys(counts).length) el.append(h("span", { class: "chip" }, "no changes found"));
 }
 
 function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string) {
@@ -195,26 +226,13 @@ function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string)
   selectedRow = null;
   filter = "default";
   $("#result-title").textContent = sample?.title ?? title ?? "";
-  const mode = $("#result-mode");
-  if (report.mode === "exact") {
-    mode.textContent = "Computed with datum diff (exact geometry), ahead of time";
-    mode.className = "mode exact";
-  } else {
-    mode.textContent = "In-browser, approximate: compared as meshes, see the limits below";
-    mode.className = "mode approx";
-  }
-
-  const counts = $("#result-counts");
-  counts.replaceChildren(
-    ...PRIORITY.filter((c) => report.counts[c]).map((c) =>
-      h("span", { class: "chip" }, swatch(c), `${report.counts[c]} ${LABEL[c]}`)),
-  );
-  if (!report.changes.length) counts.append(h("span", { class: "chip" }, "no changes found"));
+  setMode(report.mode === "exact" ? "exact" : "approximate");
+  renderCounts(report.counts, true);
 
   const notes = $("#result-notes");
   notes.replaceChildren();
   const note = (t: string) => notes.append(h("p", {}, t));
-  if (sample?.story) notes.append(h("p", { class: "story" }, sample.story));
+  if (sample?.story) note(sample.summary);
   const reg = report.registration;
   if (reg) {
     const t = reg.translation_mm;
@@ -225,18 +243,18 @@ function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string)
         `): ${reg.agreeing_occurrences} of ${reg.of_occurrences} ` +
         (report.mode === "exact" ? "matched parts with known frames" : "uniquely named parts with unchanged shape") +
         ` moved by exactly that. ` +
-        `That is the exporter's coordinate change, reported once; moves below are relative to it, and the 3D view draws the new revision in the old one's frame.`,
+        `That is the exporter's coordinate change, so I report it once. Moves below are relative to it, and the 3D view draws the new revision in the old one's frame.`,
     );
   }
   if (report.reframed_placements) {
-    note(`${report.reframed_placements} placements changed only because the exporter moved a part or sub-assembly frame; nothing moved in world space, so they are not listed.`);
+    note(`${report.reframed_placements} placements changed only because the exporter moved a part or sub-assembly frame. Nothing moved in world space, so they are not listed.`);
   }
   if (report.symmetric_spins) {
     note(`${report.symmetric_spins} part${report.symmetric_spins > 1 ? "s" : ""} only turned about ${report.symmetric_spins > 1 ? "their" : "its"} own axis of symmetry, centre fixed, and ${report.symmetric_spins > 1 ? "are" : "is"} not listed as moves.`);
   }
   for (const n of report.notes ?? []) note(n);
   if (report.mode === "approximate") {
-    note("Each solid is compared on its own: a moved sub-assembly shows as each of its parts moving. Mirrored parts, small reshapes and parts flipped in place can be missed.");
+    note("Each solid is compared on its own, so a moved sub-assembly shows as each of its parts moving. Mirrored parts, small reshapes and parts flipped in place can be missed.");
   }
 
   renderFilter();
@@ -476,6 +494,21 @@ function renderAttribution(s?: SampleInfo) {
   );
 }
 
+async function copyLink() {
+  const name = current?.sample?.name;
+  if (!name) return;
+  const url = `${location.origin}${location.pathname}#sample=${name}`;
+  const btn = $("#copy-link");
+  try {
+    await navigator.clipboard.writeText(url);
+    btn.textContent = "Link copied";
+  } catch {
+    // clipboard blocked (plain http, old browser): show the link to copy by hand
+    window.prompt("Link to this sample:", url);
+  }
+  setTimeout(() => (btn.textContent = "Copy link"), 1800);
+}
+
 // ---------------------------------------------------------------- wiring
 
 function init() {
@@ -487,10 +520,21 @@ function init() {
   });
   document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((b) =>
     b.addEventListener("click", () => {
-      document.querySelectorAll("[data-view]").forEach((x) => x.classList.toggle("on", x === b));
+      document.querySelectorAll("[data-view]").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      });
       getViewer().setMode(b.dataset.view as ViewMode);
     }),
   );
+  // the hero buttons scroll; they must not replace a shared #sample= link
+  document.querySelectorAll<HTMLAnchorElement>('.cta a[href^="#"]').forEach((a) =>
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      $(a.getAttribute("href")!).scrollIntoView({ behavior: "smooth", block: "start" });
+    }),
+  );
+  $("#copy-link").addEventListener("click", copyLink);
   $("#fit").addEventListener("click", () => getViewer().fit());
   $<HTMLInputElement>("#dim").addEventListener("change", (e) => getViewer().setDim((e.target as HTMLInputElement).checked));
   document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((b) =>
@@ -500,9 +544,12 @@ function init() {
     }),
   );
   const legend = $("#legend");
-  for (const [cat, label] of [["added", "added"], ["removed", "removed"], ["geometry_modified", "geometry changed"], ["position_modified", "moved"], ["unresolved_identity", "unresolved / inconclusive"]] as [Category, string][]) {
-    legend.append(h("span", {}, swatch(cat), label));
+  for (const [cat, label] of [["added", "added"], ["removed", "removed"], ["geometry_modified", "reshaped"], ["position_modified", "moved"], ["unresolved_identity", "undecided"]] as [Category, string][]) {
+    legend.append(h("span", { title: LABEL[cat] }, swatch(cat), label));
   }
+  const sel = h("span", { title: "selected" });
+  sel.append(h("span", { class: "sw sel-sw" }), "selected");
+  legend.append(sel);
 }
 
 init();

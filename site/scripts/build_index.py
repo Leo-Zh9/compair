@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Writes samples/index.json: each sample's text, attribution and change counts."""
+"""Writes src/sample-index.json: each sample's text, attribution and change counts.
+
+It is bundled into the page script, so the sample cards and the default sample's
+heading render with the first paint instead of after a fetch."""
 
 import json
 import sys
@@ -17,7 +20,7 @@ def blob(pair, side):
     return f"https://github.com/{pair['repo']}/blob/{s['commit']}/{quote(s['path'])}"
 
 
-def main(samples_path, manifest_path, out_dir):
+def main(samples_path, manifest_path, out_dir, index_path):
     samples = json.loads(Path(samples_path).read_text())
     pairs = {p["name"]: p for p in json.loads(Path(manifest_path).read_text())["pairs"]}
     out = Path(out_dir)
@@ -43,9 +46,9 @@ def main(samples_path, manifest_path, out_dir):
             "counts": report.get("counts") or {},
             "bytes": size,
         })
-    (out / "index.json").write_text(json.dumps(index, indent=1))
+    Path(index_path).write_text(json.dumps(index, indent=1, ensure_ascii=False) + "\n")
     print(f"index: {len(index)} samples", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

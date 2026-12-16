@@ -88,6 +88,7 @@ export interface SampleInfo {
   project: string;
   title: string;
   summary: string;
+  short?: string;
   issue?: { label: string; url: string };
   story?: string;
   focus?: string;

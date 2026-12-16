@@ -2,16 +2,10 @@
 
 import { approximateDiff } from "./approx/diff.ts";
 import { flatten, OCCT_PARAMS } from "./approx/flatten.ts";
-import type { OcctMesh, OcctNode, } from "./approx/flatten.ts";
-import type { MeshData, Report, SampleInfo, Scene } from "./types.ts";
+import type { OcctMesh, OcctNode } from "./approx/flatten.ts";
+import type { MeshData, Report, Scene } from "./types.ts";
 
 const base = import.meta.env.BASE_URL;
-
-export async function loadIndex(): Promise<SampleInfo[]> {
-  const r = await fetch(`${base}samples/index.json`);
-  if (!r.ok) throw new Error(`samples index: HTTP ${r.status}`);
-  return r.json();
-}
 
 interface PackedMesh {
   v: number;

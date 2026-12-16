@@ -41,5 +41,5 @@ for n in "${names[@]}"; do
     --head-cache "$DATUM_CACHE/extract/$version/$hsum" --out "$out"
 done
 
-python3 "$here/build_index.py" "$here/samples.json" "$repo/datasets/manifest.json" "$out"
+python3 "$here/build_index.py" "$here/samples.json" "$repo/datasets/manifest.json" "$out" "$repo/site/src/sample-index.json"
 du -sh "$out"
