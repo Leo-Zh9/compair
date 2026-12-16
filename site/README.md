@@ -78,7 +78,7 @@ Recommended because the workflow is already in place, every push updates the sit
 2. Open https://github.com/Leo-Zh9/datum/settings, scroll to **Danger Zone**, click **Change visibility** → **Change to public**, and click through the confirmation dialogs (GitHub may ask you to type `Leo-Zh9/datum` and to re-authenticate). The label next to the repository name changes from "Private" to "Public".
 3. Open https://github.com/Leo-Zh9/datum/settings/pages. Under **Build and deployment** → **Source**, choose **GitHub Actions** (not "Deploy from a branch"). There is nothing to save; the choice applies at once.
 4. Open https://github.com/Leo-Zh9/datum/actions/workflows/site.yml, click **Run workflow** → branch `main` → **Run workflow**. When both jobs are green, the deploy job shows the URL: https://leo-zh9.github.io/datum/
-5. (Done: the repository links now point to `https://github.com/Leo-Zh9/datum`, and push.
+5. Point the page's repository links at the repo. Done: they link to `https://github.com/Leo-Zh9/datum`.
 
 If step 4's deploy job is skipped, the build log says "Pages is off, or its source is not GitHub Actions": step 3 did not take.
 
