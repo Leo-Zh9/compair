@@ -75,7 +75,7 @@ spec:
       containers:
         - name: seaweedfs
           image: chrislusf/seaweedfs:4.00
-          args: [server, -dir=/data, -s3, -s3.port=8333, -s3.config=/etc/seaweedfs/s3.json, -ip.bind=0.0.0.0]
+          args: [server, -dir=/data, -s3, -s3.port=8333, -s3.config=/etc/seaweedfs/s3.json, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=256, -volume.max=4]
           ports: [{ containerPort: 8333 }]
           readinessProbe: { tcpSocket: { port: 8333 }, periodSeconds: 3 }
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
