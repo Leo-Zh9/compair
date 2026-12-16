@@ -9,7 +9,7 @@ How the STL checks work: `scripts/stl_vs_step.py` pairs each STL with the STEP p
 Confidence: high that the geometry is as described; medium that it is unintended.
 
 - `datum analyze` on R8: `Tap_Front` × `M3x20 SHCS v3 (1):1` and `:2`, 7.494 mm³ each. Same in r6 (7.494) and r1 (7.493).
-- The overlap is on the head, not the thread: all of it is 1.70–2.75 mm from the screw axis, inside the 3 mm head.
+- The overlap is on the head, not the thread: all of it is 1.70–2.75 mm from the screw axis, inside the 3 mm head. Split at the floor plane (`evidence/voron-tap-86/`): 5.38 mm³ is the sloped wall cutting into the head, 2.12 mm³ is a 0.16 mm band where the assembly places the head into the floor all round (likely just placement). With the head on the floor, 5.19 mm³, all wedge. The section images, repro steps and the revised comment are in `evidence/voron-tap-86/README.md`, which supersedes the comment below.
 - Tap_Front has a Ø3.4 through hole and a Ø6.0 counterbore with a flat floor. On one half the bore wall is a sloped B-spline surface (the support-free roof), and the slope starts inside the seated head: 2.10 mm from the axis 1 mm above the floor, 1.70 mm at the floor. The head needs 2.75 mm.
 - Backing the screw out along its axis: still 0.044 mm³ at 2.0 mm out, clear at 2.5 mm (0.10 mm gap). At 2.5 mm out its engagement with the Upper's heat-set insert falls from 1.414 to 0.058 mm³; at 3 mm it no longer reaches the insert.
 - `STLs/Tap_Front_r8.stl` matches the STEP part within 0.15 mm everywhere (volume +0.03%), so the printed part has the same pocket.
