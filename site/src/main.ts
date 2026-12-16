@@ -290,7 +290,7 @@ function show(report: Report, scene: Scene, sample?: SampleInfo, title?: string)
   renderChanges();
   renderBom();
   renderAttribution(sample);
-  for (const sel of [".panel-head", ".changes"]) {
+  for (const sel of [".changes"]) {
     const el = $(sel);
     el.classList.remove("fade-in");
     void el.offsetWidth; // restart the animation
@@ -534,13 +534,27 @@ async function copyLink() {
   if (!name) return;
   const url = `${location.origin}${location.pathname}#sample=${name}`;
   const btn = $("#copy-link");
+  let ok = false;
   try {
     await navigator.clipboard.writeText(url);
-    btn.textContent = "Copied";
+    ok = true;
   } catch {
-    // clipboard blocked (plain http, old browser): show the link to copy by hand
-    window.prompt("Link to this sample:", url);
+    // no clipboard permission (unfocused tab, old browser): the older route
+    const t = h("textarea", { readonly: "", "aria-hidden": "true" });
+    t.value = url;
+    t.style.position = "fixed";
+    t.style.opacity = "0";
+    document.body.append(t);
+    t.select();
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    t.remove();
   }
+  btn.textContent = ok ? "Copied" : "Copy failed";
+  btn.title = url;
   setTimeout(() => (btn.textContent = "Copy link"), 1800);
 }
 
@@ -563,7 +577,7 @@ function init() {
     }),
   );
   $("#copy-link").addEventListener("click", copyLink);
-  $("#fit").addEventListener("click", () => getViewer().fit());
+  $("#fit").addEventListener("click", () => getViewer().fit(true));
   $("#dim").addEventListener("click", (e) => {
     const b = e.currentTarget as HTMLButtonElement;
     const on = !b.classList.contains("on");

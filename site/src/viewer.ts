@@ -62,6 +62,7 @@ export class Viewer {
   onPick: (side: Side, index: number | null) => void = () => {};
   private labels: HTMLDivElement;
   private userMoved = false;
+  private tween: { t0: number; from: { p: Vector3; t: Vector3 }; to: { p: Vector3; t: Vector3 } } | null = null;
 
   private materials = {
     ghost: mat("#c9d6e3", 0.07),
@@ -89,7 +90,10 @@ export class Viewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = false;
     this.controls.addEventListener("change", () => this.invalidate());
-    this.controls.addEventListener("start", () => (this.userMoved = true));
+    this.controls.addEventListener("start", () => {
+      this.userMoved = true;
+      this.tween = null;
+    });
     for (const s of Object.values(this.scenes)) {
       s.add(new AmbientLight(0xffffff, 1.2));
       const key = new DirectionalLight(0xffffff, 1.6);
@@ -105,7 +109,8 @@ export class Viewer {
     }
     new ResizeObserver(() => this.resize()).observe(host);
     this.installPicking();
-    const loop = () => {
+    const loop = (now: number) => {
+      this.stepTween(now);
       if (this.needsRender) this.render();
       requestAnimationFrame(loop);
     };
@@ -202,7 +207,7 @@ export class Viewer {
         if (want && inView) box.expandByObject(it.mesh);
       }
       if (!box.isEmpty()) {
-        this.frameBox(box, 2.5);
+        this.frameBox(box, 2.5, false, true);
         this.userMoved = true;
       }
     }
@@ -230,12 +235,12 @@ export class Viewer {
     this.invalidate();
   }
 
-  fit() {
+  fit(animate = false) {
     this.userMoved = false;
-    if (!this.bounds.isEmpty()) this.frameBox(this.bounds, 1.0, true);
+    if (!this.bounds.isEmpty()) this.frameBox(this.bounds, 1.0, true, animate);
   }
 
-  private frameBox(box: Box3, margin: number, resetDirection = false) {
+  private frameBox(box: Box3, margin: number, resetDirection = false, animate = false) {
     const sphere = box.getBoundingSphere(new Sphere());
     const r = Math.max(sphere.radius, 1) * margin;
     const fov = (this.camera.fov * Math.PI) / 180;
@@ -244,13 +249,39 @@ export class Viewer {
     const dir = resetDirection
       ? new Vector3(1, -1.4, 0.9).normalize()
       : this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.copy(sphere.center);
-    this.camera.position.copy(sphere.center).addScaledVector(dir, d);
+    const target = sphere.center.clone();
+    const position = sphere.center.clone().addScaledVector(dir, d);
     this.camera.near = Math.max(d / 1000, 0.01);
     this.camera.far = d * 100;
     this.camera.updateProjectionMatrix();
-    this.controls.update();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!animate || reduced) {
+      this.tween = null;
+      this.controls.target.copy(target);
+      this.camera.position.copy(position);
+      this.controls.update();
+      this.invalidate();
+      return;
+    }
+    // a short ease to the new view, under 200 ms
+    this.tween = {
+      t0: performance.now(),
+      from: { p: this.camera.position.clone(), t: this.controls.target.clone() },
+      to: { p: position, t: target },
+    };
     this.invalidate();
+  }
+
+  private stepTween(now: number) {
+    const tw = this.tween;
+    if (!tw) return;
+    const k = Math.min(1, (now - tw.t0) / 180);
+    const e = 1 - (1 - k) ** 3;
+    this.camera.position.lerpVectors(tw.from.p, tw.to.p, e);
+    this.controls.target.lerpVectors(tw.from.t, tw.to.t, e);
+    this.controls.update();
+    if (k >= 1) this.tween = null;
+    this.needsRender = true;
   }
 
   private size() {
