@@ -14,6 +14,9 @@ inputs:
   head:
     description: Head commit. Defaults to the pull request's head.
     default: ""
+  stl-dir:
+    description: Directory of STL files. When set, the report also lists which prints changed, and STL files that disagree with the STEP.
+    default: ""
   comment:
     description: Post or update one comment on the pull request ("true" or "false").
     default: "true"
@@ -55,6 +58,7 @@ runs:
         HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         PATHS: ${{ inputs.paths }}
         FAIL_ON: ${{ inputs.fail-on }}
+        STL_DIR: ${{ inputs.stl-dir }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
     - name: Comment on the pull request
       if: inputs.comment == 'true' && github.event.pull_request.number && steps.report.outputs.changed-files != '0'

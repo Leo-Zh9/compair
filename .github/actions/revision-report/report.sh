@@ -27,6 +27,10 @@ for line in "${lines[@]}"; do
   echo >> "$OUT"
   if "$DATUM" git "$BASE" "$HEAD" "$old" "$new" > "$RUNNER_TEMP/one.md" 2> "$RUNNER_TEMP/one.err"; then
     cat "$RUNNER_TEMP/one.md" >> "$OUT"
+    if [ -n "${STL_DIR:-}" ]; then
+      echo >> "$OUT"
+      "$DATUM" reprint -stl "$STL_DIR" "$BASE" "$HEAD" "$old" "$new" >> "$OUT" 2>> "$RUNNER_TEMP/one.err" || echo "Reprint list failed: \`$(tail -1 "$RUNNER_TEMP/one.err")\`" >> "$OUT"
+    fi
     if [ -n "$FAIL_ON" ]; then
       "$DATUM" git -format json "$BASE" "$HEAD" "$old" "$new" > "$RUNNER_TEMP/one.json"
       python3 - "$FAIL_ON" "$RUNNER_TEMP/one.json" <<'PY' || failed=true
