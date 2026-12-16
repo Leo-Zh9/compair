@@ -4,6 +4,8 @@ datum compares two revisions of a STEP assembly and tells you what changed: whic
 
 Hardware projects such as Voron, Jubilee and VzBoT keep STEP assemblies in git, and a git diff of a STEP file is unreadable. In [Voron-Stealthburner#24](https://github.com/VoronDesign/Voron-Stealthburner/issues/24) a downstream maintainer compared two releases by hand to find out what had changed.
 
+Try it in the browser, no install: **[What changed in my CAD?](https://leo-zh9.github.io/datum/)** Real revision pairs from Voron, Jubilee and DoomCube, or drop two STEP files of your own (they never leave the browser).
+
 The question I set out to answer: how much geometry analysis can be skipped by tracking which parts and placements changed between revisions, without changing any result?
 
 ![change review](docs/screenshots/review.png)
@@ -131,3 +133,7 @@ Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [re
 - The surface check for re-exported parts is sampled (400 points per side) and has a fixed work budget per part pair (4,000 exact distance queries), so complex parts can come back inconclusive.
 - Colour changes are reported every time, and exporters change colours freely.
 - Kubernetes ran on a local single-node k3d cluster only ([results/k8s](results/k8s/run-20261216.md)); nothing is deployed anywhere. The Jenkinsfile has not run in Jenkins; its checks (`scripts/ci-checks.sh`) run locally, and the same comparison runs on GitHub Actions through the action.
+
+## Licence
+
+MIT for the code ([LICENSE](LICENSE)). Third-party design data keeps its own licence: the sample revision pairs under `site/public/samples/` and the images in `results/real/evidence/` are derived from GPL-3.0 and CC-BY-4.0 designs, attributed next to each one (`datasets/manifest.json`, `site/public/samples/index.json`). The demo site loads occt-import-js and Open CASCADE (LGPL-2.1) unmodified, as separate files.
