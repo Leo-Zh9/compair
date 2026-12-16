@@ -1,0 +1,8 @@
+Jubilee
+License: CC-BY-4.0 (see LICENSE.txt)
+
+Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for the Datum viewer.
+
+base: https://raw.githubusercontent.com/machineagency/jubilee/77c2d4a432738e5f72714a622e3d5d958c071c36/tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP
+
+head: https://raw.githubusercontent.com/machineagency/jubilee/293691b8b3d87cccdf0bf0cad8f8053a6a033b7e/tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP

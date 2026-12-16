@@ -44,7 +44,7 @@ jobs:
         run: |
           size=$(du -sm out | cut -f1)
           echo "out is ${size} MB"
-          test "$size" -le 25
+          test "$size" -le 28
       - name: Is Pages turned on?
         id: pages
         env:

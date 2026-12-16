@@ -1,0 +1,4 @@
+Datum demo
+License: MIT (see LICENSE.txt)
+
+Designed demonstration by Datum. Source STEP files are base.step and head.step in this directory. The generator is examples/gantry-review/generate.py in the source repository.

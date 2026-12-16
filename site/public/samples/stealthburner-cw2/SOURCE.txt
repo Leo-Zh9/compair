@@ -1,0 +1,8 @@
+Voron Stealthburner
+License: GPL-3.0 (see LICENSE.txt)
+
+Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for the Datum viewer.
+
+base: https://raw.githubusercontent.com/VoronDesign/Voron-Stealthburner/e6cc7d7b1d68a9c1707e0b089f6d283f2d530d41/CAD/Clockwork2.stp
+
+head: https://raw.githubusercontent.com/VoronDesign/Voron-Stealthburner/5a2a1fd0f86acc9204232f64b62abddbb71ca22a/CAD/Clockwork2.stp

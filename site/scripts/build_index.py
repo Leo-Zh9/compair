@@ -6,6 +6,8 @@ heading render with the first paint instead of after a fetch."""
 
 import json
 import sys
+import shutil
+from urllib.parse import quote
 from pathlib import Path
 
 LICENSE_URL = {
@@ -27,6 +29,22 @@ def main(samples_path, manifest_path, out_dir, index_path):
         d = out / s["name"]
         if not (d / "report.json").exists():
             continue
+        # Ship the complete design licence and the corresponding STEP source locations.
+        licence = Path(__file__).resolve().parent.parent / "licenses" / (p["license"] + ".txt")
+        shutil.copyfile(licence, d / "LICENSE.txt")
+        notice = f"{s['project']}\nLicense: {p['license']} (see LICENSE.txt)\n\n"
+        if s.get("source") == "demo":
+            root = Path(__file__).resolve().parents[2]
+            for side in ("base", "head"):
+                shutil.copyfile(root / p[side]["path"], d / (side + ".step"))
+            notice += "Designed demonstration by Datum. Source STEP files are base.step and head.step in this directory. The generator is examples/gantry-review/generate.py in the source repository.\n"
+        else:
+            notice += "Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for the Datum viewer.\n"
+            for side in ("base", "head"):
+                ref = p[side]
+                url = f"https://raw.githubusercontent.com/{p['repo']}/{ref['commit']}/{quote(ref['path'])}"
+                notice += f"\n{side}: {url}\n"
+        (d / "SOURCE.txt").write_text(notice)
         report = json.loads((d / "report.json").read_text())
         size = sum(f.stat().st_size for f in d.iterdir())
         index.append({

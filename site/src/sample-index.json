@@ -27,7 +27,7 @@
    "quantity_changed": 4,
    "removed": 1
   },
-  "bytes": 77623
+  "bytes": 294826
  },
  {
   "name": "doomcube-frame",
@@ -56,7 +56,7 @@
    "quantity_changed": 27,
    "removed": 26
   },
-  "bytes": 1231583
+  "bytes": 1267223
  },
  {
   "name": "stealthburner-cw2",
@@ -83,7 +83,7 @@
    "metadata_changed": 52,
    "position_modified": 15
   },
-  "bytes": 1731834
+  "bytes": 1767455
  },
  {
   "name": "jubilee-groovemount",
@@ -110,7 +110,7 @@
    "metadata_changed": 1,
    "position_modified": 8
   },
-  "bytes": 3716417
+  "bytes": 3735726
  },
  {
   "name": "stealthchanger-sb-backplate",
@@ -136,6 +136,6 @@
    "geometry_modified": 1,
    "metadata_changed": 1
   },
-  "bytes": 348350
+  "bytes": 383984
  }
 ]

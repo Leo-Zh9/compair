@@ -1,5 +1,6 @@
 import { BrowserLimits, DatumLimits } from "@/components/Limits";
 import { fmt } from "@/lib/format";
+import { asset } from "@/lib/paths";
 import { short } from "@/lib/samples";
 import { LABEL, PRIORITY } from "@/types";
 import type { Report, SampleInfo } from "@/types";
@@ -79,6 +80,10 @@ export function AboutPanel({
           <h3 className="text-base font-medium">Source and licence</h3>
           <p className="text-muted">
             {sample.project}, {sample.repo}, licensed {sample.license} ({a(sample.license_url, "licence")}).
+          </p>
+          <p className="flex flex-wrap gap-x-4 gap-y-2">
+            {a(asset(`/samples/${sample.name}/SOURCE.txt`), "Source files and attribution")}
+            {a(asset(`/samples/${sample.name}/LICENSE.txt`), "Full licence text")}
           </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-faint">Old</dt>

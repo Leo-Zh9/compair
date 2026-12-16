@@ -1,0 +1,8 @@
+StealthChanger
+License: GPL-3.0 (see LICENSE.txt)
+
+Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for the Datum viewer.
+
+base: https://raw.githubusercontent.com/DraftShift/StealthChanger/8418f3d176a565976266675dca49a6b3b4ed128e/CAD/Backplates/StealthBurner.step
+
+head: https://raw.githubusercontent.com/DraftShift/StealthChanger/1c3050cfe53fa98924885a5075ad040a30844e1e/CAD/Backplates/StealthBurner.step

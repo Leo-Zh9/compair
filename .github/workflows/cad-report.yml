@@ -1,5 +1,15 @@
 name: CAD revision report
 on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: Base commit for the installation check
+        default: ac9be38c70cecd436e5081443adf00c5a748d4b1
+        required: true
+      head_ref:
+        description: Head commit for the installation check
+        default: 19c7362fa550c45f3ebdcbda27351e46f4d9b8eb
+        required: true
   pull_request:
     paths: ["**/*.step", "**/*.stp", "**/*.STEP", "**/*.STP"]
 permissions:
@@ -15,3 +25,6 @@ jobs:
       - uses: ./
         with:
           paths: "examples/*.step"
+          base: ${{ github.event.inputs.base_ref || github.event.pull_request.base.sha }}
+          head: ${{ github.event.inputs.head_ref || github.event.pull_request.head.sha }}
+          comment: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}

@@ -23,7 +23,7 @@ python3 -m http.server -d out 4173   # serve the build
 ### Where it is served
 
 - **Vercel** (production), project Root Directory `site`. `vercel.json` sets the framework, `npm ci`, `npm run build`, the `out` directory and the cache header for `/vendor/`.
-- **GitHub Pages**, under `/datum/`: `.github/workflows/site.yml` builds with `NEXT_PUBLIC_BASE_PATH=/datum`, checks that `out/` stays under 25 MB and deploys it when Pages is turned on with "GitHub Actions" as its source; otherwise the deploy job is skipped. Next adds the base path to page links and assets; `src/lib/paths.ts` adds it to fetched samples, the worker and plain links.
+- **GitHub Pages**, under `/datum/`: `.github/workflows/site.yml` builds with `NEXT_PUBLIC_BASE_PATH=/datum`, checks that `out/` stays under 28 MB and deploys it when Pages is turned on with "GitHub Actions" as its source; otherwise the deploy job is skipped. Next adds the base path to page links and assets; `src/lib/paths.ts` adds it to fetched samples, the worker and plain links.
 
 The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ (`src/lib/site.ts`, `src/app/layout.tsx`).
 
@@ -104,3 +104,5 @@ Selecting a change targets its placements. Selecting a mesh or a Parts row targe
 The Parts tab filters by name, path, visibility or change status. Hide, Show and Isolate work on all matching placements. Undo restores up to 30 previous views. The report and BOM are independent of visibility.
 
 Copy view link includes the public sample, selection, hidden parts, layout, fading and camera linking. Files compared locally never get a share link.
+
+Each public sample includes the complete design licence in `LICENSE.txt` and source locations in `SOURCE.txt`. The designed gantry also includes both source STEP files. `build_index.py` regenerates these notices.
