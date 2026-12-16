@@ -1,6 +1,6 @@
 # In-browser comparison timing (`upload-timing/`)
 
-How long "compare your own files" takes on the live demo, https://datum-diff.vercel.app/, measured from outside the page. Nothing is uploaded: the files are read in the browser, so the time is the STEP reader and the comparison, not a transfer. Raw numbers, every run and the scripts that took them are in `raw-20261216T032955Z.json`.
+How long "compare your own files" takes on the live demo, https://datum-diff.vercel.app/, measured from outside the page. Nothing is uploaded: the files are read in the browser, so the time is the STEP reader and the comparison, not a transfer. Raw numbers, every run and the scripts that took them are in `raw-20261216T032955Z.json`. To run them again, save `run.mjs` and `batch.sh` from its `method_sources` into `timing/` at the repo root and start `batch.sh` from the root.
 
 Setup: Apple M5, macOS 26.6, Google Chrome 158.0.8127.108 in new headless mode (WebGL on ANGLE Metal, the real GPU), driven by playwright-core 1.66.0, viewport 1440x900. The site was the Vite build deployed at the time (`assets/index-D1SEjFQu.js`). Network: my home connection, which moved the 3.08 MB WebAssembly body at 13 to 89 Mbps across the cold runs (median 53 Mbps, median 470 ms for the body).
 
