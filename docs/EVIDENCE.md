@@ -54,13 +54,8 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 - Reproduce: `apps/web/scripts/benchmark-e/run.mjs` (see `results/benchmark-e/summary-*.md`).
 - Limits: localhost serving, so no network latency; the whole occurrence tree loads with the page.
 
-## Three strongest contributions
+## Main results
 
 1. Revision comparison that holds up on real CAD exports (entry 1): it finds the change a user had to find by hand, and the handling of re-framing, registration, renumbering and coincident geometry came from real files, not from my own fixtures.
 2. Incremental geometry analysis with measured savings and zero disagreement (entry 2).
 3. PostgreSQL dependency traversal: a 41× faster BOM roll-up with identical results, measured with saved plans (entry 3).
-
-Candidate résumé lines, built only from the numbers above:
-- Built a CAD revision analysis engine (Go, Python, Open CASCADE) that matches components across STEP exports and classifies geometry, placement and BOM changes; on a public 3D-printer toolhead it found the undocumented latch change a contributor had located by hand.
-- Designed content-addressed incremental geometry analysis keyed by B-rep hash and relative placement, cutting exact interference checks from 3,080 to 156 and analysis time from 10.5 s to 1.4 s on a 1,249-part assembly with identical results across all trials.
-- Replaced a path-expanding recursive CTE with a topological BOM roll-up in PostgreSQL, 485 ms → 11.9 ms on a 531k-occurrence assembly graph with identical results.

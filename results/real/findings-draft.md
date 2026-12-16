@@ -1,6 +1,6 @@
 # Findings in real revision histories (draft)
 
-Nothing here has been posted, filed or sent. These are drafts for me to decide on. Every number comes from the files in this folder, run on 2026-12-15 with equivalence algorithm version 5.
+Section 1 is posted on Voron-Tap#86 (https://github.com/VoronDesign/Voron-Tap/issues/86#issuecomment-7757268517), in the revised form in `evidence/voron-tap-86/`. Sections 2–4 have not been posted, filed or sent; they are drafts for me to decide on. Every number comes from the files in this folder, run on 2026-12-15 with equivalence algorithm version 5.
 
 How the STL checks work: `scripts/stl_vs_step.py` pairs each STL with the STEP part whose volume, area and principal moments are closest, lines them up with rigid ICP, and measures surface deviation both ways. Points above 0.15 mm are re-measured against a 0.01 mm tessellation. On parts that agree, volume agrees within 0.01–0.07% and every point is within 0.15 mm.
 

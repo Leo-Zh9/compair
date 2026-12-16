@@ -1,6 +1,6 @@
 # Voron-Tap #86: the diagonal M3x20 heads overlap Tap_Front
 
-Evidence for a comment on https://github.com/VoronDesign/Voron-Tap/issues/86. Not posted.
+Evidence for my comment on Voron-Tap#86, posted 16 Dec 2026: https://github.com/VoronDesign/Voron-Tap/issues/86#issuecomment-7757268517 (text in `comment.md`).
 
 ## Files
 
