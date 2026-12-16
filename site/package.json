@@ -1,22 +1,34 @@
 {
   "name": "datum-site",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "vendor": "node scripts/copy-vendor.mjs",
-    "dev": "npm run vendor && vite",
-    "build": "npm run vendor && tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev": "npm run vendor && next dev",
+    "build": "npm run vendor && next build",
+    "typecheck": "tsc --noEmit",
     "eval": "node scripts/eval-fixtures.ts"
   },
   "dependencies": {
+    "@react-three/drei": "10.7.9",
+    "@react-three/fiber": "9.8.2",
+    "@tanstack/react-table": "8.21.3",
+    "geist": "1.10.0",
+    "next": "16.5.2",
     "occt-import-js": "0.0.23",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
-    "typescript": "7.0.2",
-    "vite": "8.4.4"
+    "postcss": "8.5.35",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
   }
 }

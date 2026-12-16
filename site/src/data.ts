@@ -3,9 +3,8 @@
 import { approximateDiff } from "./approx/diff.ts";
 import { flatten, OCCT_PARAMS } from "./approx/flatten.ts";
 import type { OcctMesh, OcctNode } from "./approx/flatten.ts";
+import { asset, VENDOR } from "./lib/paths.ts";
 import type { MeshData, Report, Scene } from "./types.ts";
-
-const base = import.meta.env.BASE_URL;
 
 interface PackedMesh {
   v: number;
@@ -15,12 +14,18 @@ interface PackedMesh {
   u16: boolean;
 }
 
+async function get(url: string) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status} for ${url}`);
+  return r;
+}
+
 export async function loadSample(name: string): Promise<{ scene: Scene; report: Report }> {
-  const dir = `${base}samples/${name}/`;
+  const dir = asset(`/samples/${name}/`);
   const [sceneJson, reportJson, bin] = await Promise.all([
-    fetch(dir + "scene.json").then((r) => r.json()),
-    fetch(dir + "report.json").then((r) => r.json()),
-    fetch(dir + "geometry.bin").then((r) => r.arrayBuffer()),
+    get(dir + "scene.json").then((r) => r.json()),
+    get(dir + "report.json").then((r) => r.json()),
+    get(dir + "geometry.bin").then((r) => r.arrayBuffer()),
   ]);
   const meshes: MeshData[] = (sceneJson.meshes as PackedMesh[]).map((m) => ({
     positions: new Float32Array(bin, m.po, m.v * 3),
@@ -41,7 +46,7 @@ interface WorkerResult {
 // WebAssembly STEP reader on first use; the browser caches it after that.
 function parseInWorker(file: File): Promise<{ root: OcctNode; meshes: OcctMesh[] }> {
   return new Promise((resolve, reject) => {
-    const w = new Worker(`${base}parse-worker.js`);
+    const w = new Worker(VENDOR + "parse-worker.js");
     w.onmessage = (e: MessageEvent<WorkerResult>) => {
       w.terminate();
       if (e.data.ok && e.data.root && e.data.meshes) resolve({ root: e.data.root, meshes: e.data.meshes });
@@ -52,7 +57,11 @@ function parseInWorker(file: File): Promise<{ root: OcctNode; meshes: OcctMesh[]
       reject(new Error(e.message || "the STEP reader failed to load"));
     };
     file.arrayBuffer().then(
-      (buf) => w.postMessage({ buffer: buf, params: OCCT_PARAMS, vendor: new URL(`${base}vendor/occt-import-js/`, location.href).href }, [buf]),
+      (buf) =>
+        w.postMessage(
+          { buffer: buf, params: OCCT_PARAMS, vendor: new URL(VENDOR, location.href).href },
+          [buf],
+        ),
       reject,
     );
   });
@@ -64,6 +73,8 @@ export async function compareFiles(baseFile: File, headFile: File, progress: (ms
   const [b, h] = await Promise.all([parseInWorker(baseFile), parseInWorker(headFile)]);
   const parsed = performance.now();
   progress("Comparing…");
+  // let the message paint before the diff blocks the main thread
+  await new Promise((r) => setTimeout(r, 30));
   const baseParsed = flatten(b.root, b.meshes);
   const headParsed = flatten(h.root, h.meshes);
   if (!baseParsed.parts.length || !headParsed.parts.length) {

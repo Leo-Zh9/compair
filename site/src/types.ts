@@ -104,8 +104,8 @@ export interface SampleInfo {
   bytes: number;
 }
 
-// Change colours, the main app's hues tuned for a dark background: each is at
-// least 4.5:1 against the viewer background, so they also work as text.
+// Change colours: the only colour on the site. Tuned for the near-black page; each is
+// at least 4.5:1 against it, so a swatch or a label in that colour stays readable.
 export const COLOR: Partial<Record<Category, string>> = {
   added: "#3fb950",
   removed: "#ff6b61",
@@ -116,7 +116,7 @@ export const COLOR: Partial<Record<Category, string>> = {
   unresolved_identity: "#bc8cff",
 };
 
-export const NEUTRAL = "#9aa4b1";
+export const NEUTRAL = "#a3a3a3";
 export const SELECTED = "#facc15";
 
 export const PRIORITY: Category[] = [
@@ -142,3 +142,12 @@ export const LABEL: Record<Category, string> = {
   hierarchy_changed: "re-parented",
   unresolved_identity: "unresolved identity",
 };
+
+// The colours the 3D view uses, with the record categories each one stands for.
+export const LEGEND: { key: string; label: string; color: string; cats: Category[] }[] = [
+  { key: "added", label: "added", color: COLOR.added!, cats: ["added"] },
+  { key: "removed", label: "removed", color: COLOR.removed!, cats: ["removed"] },
+  { key: "reshaped", label: "reshaped", color: COLOR.geometry_modified!, cats: ["geometry_modified"] },
+  { key: "moved", label: "moved", color: COLOR.position_modified!, cats: ["position_modified", "hierarchy_changed"] },
+  { key: "undecided", label: "undecided", color: COLOR.unresolved_identity!, cats: ["geometry_inconclusive", "unresolved_identity"] },
+];
