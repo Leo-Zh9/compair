@@ -351,7 +351,7 @@ export function CompareApp() {
         </div>
       </header>
 
-      <main className="flex-1 lg:grid lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(30rem,54%)]">
+      <main className="flex-1 lg:grid lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(30rem,55%)]">
         {/* 3D view */}
         <section
           aria-label="3D view"
@@ -477,7 +477,7 @@ export function CompareApp() {
             <h1 className="line-clamp-2 min-h-[2lh] text-lg font-semibold leading-snug lg:line-clamp-1 lg:min-h-[1lh]" title={shownTitle}>
               {shownTitle}
             </h1>
-            <p className="line-clamp-2 min-h-[2lh] text-sm text-muted xl:min-h-[1lh]">
+            <p className="line-clamp-2 min-h-[2lh] text-sm text-muted lg:min-h-[1lh]">
               {sampleName ? sample?.hook : "Approximate: meshes only. The About tab says what this cannot see."}
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
