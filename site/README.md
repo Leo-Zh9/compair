@@ -2,7 +2,7 @@
 
 The public website of datum: a landing page at `/` and the app at `/compare/`. Static files only, no server code and no runtime services, $0 to host. Production: https://datum-diff.vercel.app/
 
-- **Samples**: real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one; the default is `stealthburner-cw2`.
+- **Samples**: a designed gantry demonstration and real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one; the default is `gantry-review`.
 - **Your files**: two STEP files are read in the browser with Open CASCADE compiled to WebAssembly ([occt-import-js](https://github.com/kovacsv/occt-import-js)) and compared as meshes. Nothing is uploaded. This mode is approximate, and the page says what it cannot see. `/compare/?files=1` opens the file dialog.
 
 Next.js (App Router, `output: "export"`), React, TypeScript, Tailwind CSS 4, React Three Fiber and drei for the 3D view, TanStack Table for the tables, Geist through `next/font`. Versions are pinned in `package.json`.
@@ -93,12 +93,14 @@ On the real pairs (`.data/datasets`, same code under Node):
 - `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures (`npm run eval`).
 - `screenshots/`: the first version of the page on a desktop and a phone.
 - `review/`: screenshots of each redesign (`v2-*` is this one) and the drafts for the X post.
-- `media/review.mp4` is a 21-second, 1080p60 walkthrough with stereo sound. The demo plays on request. Its English sound captions are in `public/review.vtt`. `public/media-orbit.mp4` is the 9.6-second animation of the Clockwork2 latch. Both use the Voron Stealthburner design under GPL-3.0.
+- `media/review.mp4` is a 38-second, 1080p60 walkthrough with stereo sound. The demo plays on request. Its English sound captions are in `public/review.vtt`. `public/media-orbit.mp4` is an 8.2-second animation of the designed gantry sample (MIT). The walkthrough includes the DoomCube frame (GPL-3.0).
 - `media/preview.png` is the social preview. `public/images/orbit.jpg` is the reduced-motion poster.
 - `media/demo.mp4` and `media/demo-preview.png` document the earlier 32-second tour of three sample assemblies.
 
 ## Visibility
 
-Selecting a change targets its placements. Selecting a mesh or a Parts row targets one placement. The Parts tab filters by name, path, visibility or change status. Hide, Show and Isolate work on all matching placements. Undo restores up to 30 previous views. The report and BOM are independent of visibility.
+Selecting a change targets its placements. Selecting a mesh or a Parts row targets one placement. The default gantry is a designed demonstration with a large opening, moved carriage, added guide and removed support. DoomCube is a real revision with added frame crossbars.
+
+The Parts tab filters by name, path, visibility or change status. Hide, Show and Isolate work on all matching placements. Undo restores up to 30 previous views. The report and BOM are independent of visibility.
 
 Copy view link includes the public sample, selection, hidden parts, layout, fading and camera linking. Files compared locally never get a share link.

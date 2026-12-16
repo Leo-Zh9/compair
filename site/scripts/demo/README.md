@@ -1,6 +1,6 @@
 # Demo production
 
-The 21-second cut combines interface captures, shaded renders of the real Clockwork2 meshes and an original instrumental score. All motion is evaluated at 60 fps. The captions and volume figures come from the sample report. Voron Design's model is GPL-3.0. Its source and revision details are recorded in the sample index.
+The 38-second cut combines interface captures, shaded renders of the designed gantry meshes and an original instrumental score. All motion is evaluated at 60 fps. The geometry and quantity figures come from the sample report. The gantry is labelled as a designed demo and its source STEP files are in `examples/gantry-review`. The DoomCube segment uses a real public revision under GPL-3.0, recorded in the sample index.
 
 ## Render
 
@@ -12,12 +12,14 @@ The script writes `cut/datum.mp4` in that directory. Review it before replacing 
 
 ## Timing
 
-- 0–4 s shows the complete assembly and identifies the six reshaped parts.
-- 4–12 s selects the latch, isolates it and switches to side by side.
-- 12–18 s compares both revisions at the same camera angle and shows the volume change.
-- 18–21 s closes with the product and website.
+- 0–4 s introduces the designed gantry revision.
+- 4–8 s shows the new 26 mm opening on a carriage plate.
+- 8–21 s reviews the shape change, 70 mm move, added guide and removed support.
+- 21–32 s checks quantities, hides unchanged parts and copies a view link.
+- 32–35 s shows added crossbars in the real DoomCube revision.
+- 35–38 s closes with the product and website.
 
-The music uses synthesized instruments. Clicks align to selection, isolation and layout changes. There is no recorded speech. Instruction labels are part of the picture. Optional sound captions are in `site/public/review.vtt`.
+The music uses synthesized instruments. Clicks align to bulk hiding and copying the view link. There is no recorded speech. Instruction labels are part of the picture. Optional sound captions are in `site/public/review.vtt`.
 
 ## References
 

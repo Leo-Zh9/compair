@@ -10,7 +10,7 @@ export function Footer() {
           {SAMPLES.map(s => (
             <p key={s.name}>{s.project} · {s.repo} · <a className="link" href={s.license_url}>{s.license}</a></p>
           ))}
-          <p>The animation and walkthrough use the Voron Stealthburner Clockwork2 model. See About in each sample for revision details.</p>
+          <p>The gantry animation uses a designed Datum sample. The walkthrough also includes the DoomCube frame (GPL-3.0). See About in each sample for source details.</p>
           <p>Rendered with Three.js and React Three Fiber (MIT). STEP import uses{" "}
             <a className="link" href={`${VENDOR}license.occt-import-js.txt`}>occt-import-js {OCCT_VERSION}</a> and{" "}
             <a className="link" href={`${VENDOR}license.occt.txt`}>Open CASCADE</a> (LGPL-2.1).</p>

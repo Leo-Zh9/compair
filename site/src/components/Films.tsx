@@ -15,11 +15,11 @@ export function Orbit() {
     <figure className="relative mx-auto w-full max-w-[min(68svh,620px)]">
       <video ref={ref} loop muted playsInline preload="none" poster={asset("/images/orbit.jpg")}
         src={asset("/media-orbit.mp4")} className="aspect-square w-full"
-        aria-label="The Clockwork2 assembly rotates, revealing the reshaped latch in orange."
+        aria-label="A gantry assembly rotates, showing the carriage plates and the added cable guide."
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
       <figcaption className="flex items-center justify-center gap-3 text-xs text-muted">
         <span className="inline-block size-2 rounded-full bg-reshaped" />
-        <span>Clockwork2 &nbsp; / &nbsp; Latch</span>
+        <span>Gantry &nbsp; / &nbsp; Designed sample</span>
         <button className="grid size-9 cursor-pointer place-items-center rounded-full hover:bg-hover hover:text-fg"
           aria-label={playing ? "Pause animation" : "Play animation"}
           onClick={() => playing ? ref.current?.pause() : ref.current?.play().catch(() => {})}>
@@ -54,20 +54,20 @@ export function Walkthrough() {
       <dialog ref={dialog} aria-label="Review a STEP assembly" className="m-auto w-[94vw] max-w-5xl rounded-lg border border-line-strong bg-bg text-fg"
         onClose={() => video.current?.pause()} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
         <div className="flex items-center justify-between px-4 py-2 text-sm">
-          <span className="mr-auto">Clockwork2 · 21 s</span>
+          <span className="mr-auto">Gantry review · 38 s</span>
           <a className="btn btn-ghost" href={asset("/media/review.mp4")} download="datum-step-review.mp4">
             Download
           </a>
           <button className="btn btn-ghost" onClick={() => dialog.current?.close()} aria-label="Close demo">Close ×</button>
         </div>
         <video ref={video} className="aspect-video max-h-[75svh] w-full" controls playsInline preload="none"
-          src={asset("/media/review.mp4")} aria-label="Comparing two revisions of the Clockwork2 latch"
+          src={asset("/media/review.mp4")} aria-label="Reviewing shape, placement, parts and quantities in a gantry revision"
           aria-describedby="demo-description">
           <track kind="captions" srcLang="en" label="English" src={asset("/review.vtt")} />
         </video>
         <p id="demo-description" className="sr-only">
-          Six of 58 parts changed shape. Select the latch in Changes, choose Isolate, then Side by side.
-          The latch volume increased by 1.05%, from 2,920.3 to 2,951.1 cubic millimetres.
+          Two carriage plates gain a 26 millimetre opening. A carriage moves 70 millimetres.
+          A cable guide is added and one support is removed. Check quantities, hide unchanged parts and share the view.
         </p>
       </dialog>
     </>

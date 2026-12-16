@@ -85,6 +85,7 @@ export interface Scene {
 }
 
 export interface SampleInfo {
+  source?: "demo";
   name: string;
   project: string;
   title: string;

@@ -1,7 +1,7 @@
 import numpy as np
 from scipy import signal
 from scipy.io.wavfile import write
-sr=48000; dur=21; N=sr*dur
+sr=48000; dur=38; N=sr*dur
 s=np.zeros((N,2));mel=np.zeros_like(s);rng=np.random.default_rng(123)
 S=np.sin;P=2*np.pi
 def hz(n):return 440*2**((n-69)/12)
@@ -34,6 +34,7 @@ def drum(at):
  play(at,(noise(t,[950,6100])+.4*S(194*t*P)*np.exp(-t*55))*np.exp(-t*24),.102)
  play(at+.014,noise(t,[2200,11000])*np.exp(-t*33),.056,-.45)
 seq=[(38,[54,57,61,64]),(42,[52,56,57,61]),(33,[52,56,59,61]),(40,[52,56,59,66]),(38,[54,57,61,64]),(42,[52,56,57,61]),(33,[52,56,59,61]),(40,[52,56,59,66]),(38,[54,57,61,64]),(33,[52,56,59,61,64])]
+seq=(seq[:8]*3)[:19]
 for bar,(root,notes) in enumerate(seq):
  at=bar*2
  for i,n in enumerate(notes):
@@ -44,7 +45,7 @@ for bar,(root,notes) in enumerate(seq):
  for x,l,amp in [(0,.65,.16),(.777,.36,.096),(1.504,.29,.115)] if bar not in [0,9] else [(0,1.35,.15)]:
   t=ts(l+.38);ph=P*hz(root)*t
   play(at+x,(S(ph)+.29*S(2*ph)+.1*S(3*ph))*(1-np.exp(-t*45))*np.exp(-np.maximum(t-l+.18,0)*13),amp)
- if 1<=bar<=8:
+ if 1<=bar<=17:
   kick(at);kick(at+(.75 if bar%2 else 1.51),.215)
   if bar in (2,5,6):kick(at+1.75,.14)
   drum(at+1)
@@ -53,14 +54,16 @@ for bar,(root,notes) in enumerate(seq):
    hat(at+k*.25+.009*(k%2),(.056 if k%2 else .021)*rng.uniform(.78,1.12),(-1)**k*.29)
   if bar in (2,4,7):hat(at+1.88,.032,.35)
  else:kick(at,.24)
- if bar<9:
+ if bar<18:
   for i,k in enumerate([0,2,3,1,2,3,0,1]):
    if i in [2,5] or bar==0 and i%2==1:continue
    note(at+i*.25+.012*(i%2),notes[k]+12,.046 if i%2 else .061,(-1)**i*.36,.16)
 for at,n in [(0,81),(.375,76),(1.25,73),(2,76),(2.75,73),(3.5,68),(4,71),(5.75,76),(6.5,71),(7.25,68),(8,73),(8.375,69),(9,76),(10.5,73),(11.25,68),(12,81),(12.375,76),(13.25,73),(14,76),(14.75,71),(15.5,68),(16,69),(16.75,73),(17.5,76),(18,69),(18.25,76),(18.5,83),(18.75,85)]:
  note(at,n,.107 if at<18 else .099,rng.uniform(-.16,.16),.37 if at<18 else .48)
-for at in (5.75,8,10.5):snap(at)
-for at in (3.93,4.95,6.51,7.47,8.53,9.87,11.06,12,14,18):swoop(at,.71 if at in [3.93,12,18] else .52,.103 if at in [3.93,12,18] else .054, (-1)**int(at)*.35)
+for at,n in [(20,76),(20.75,73),(22,71),(22.75,68),(24,81),(24.375,76),(25.25,73),(26,76),(26.75,71),(27.5,68),(28,73),(28.375,69),(29,76),(30.5,73),(31.25,68),(32,81),(32.75,76),(33.5,73),(35.2,69),(35.45,76),(35.7,83),(35.95,85)]:
+ note(at,n,.107,.1 if int(at)%2 else -.1,.4)
+for at in (26.85,29.30):snap(at)
+for at in (4,8,11.4,15,18.1,21.2,25.1,28.8,32.2,35.2):swoop(at,.64,.082,(-1)**int(at)*.35)
 t=ts(dur)
 for lag,v in [(.375,.22),(.75,.11),(1.125,.055)]:
  n=int(sr*lag);s[n:]+=mel[:-n,::-1]*v

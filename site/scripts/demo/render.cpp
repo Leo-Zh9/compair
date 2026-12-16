@@ -21,23 +21,23 @@ float smooth(float v){v=sat(v);return v*v*(3-2*v);}
 float sq(float v){return v*v;}
 V shader(V n,float ao,int id){
  n=n.unit();float x=n.dot(rightV),y=n.dot(up),z=fabs(n.dot(eye));
- bool latch=id==19,metal=(id>=10&&id<19)||(id>=21&&id<=56);
+ bool focal=id==9||id==24,metal=true;
  float oc=.28f+.72f*sqrtf(ao+iso*(1-ao)*.77f);
  float key=sat(-.54f*x+.78f*y+.32f*z);
  float rim=powf(1-z,3)*.55f;
  float spec=expf(-sq((x+.43f)*10)-sq((y-.55f)*3))*.48f+expf(-sq((x-.92f)*17)-sq((y-.1f)*2))*.78f+expf(-sq((y-.83f)*14)-sq((x+.08)*2))*.45f;
  float fill=.3f+.62f*key+.19f*sat(.85f*x-.45f*y+.2f*z);
- V dye=latch?V{325,133,20}:metal?V{161,169,185}:V{118,126,142};
+ V dye=focal?V{325,133,20}:metal?V{161,169,185}:V{118,126,142};
  if(id==99)dye={195,205,220};
  if(id==1||id==57)dye=dye*.62f;
- if(id>=36&&id<=52)dye={203,155,100};
- return (dye*fill+V{251,247,242}*((spec+rim)*(latch?.59f:metal?1.f:.47f)))*oc;
+ if(id==43)dye={70,245,120};
+ return (dye*fill+V{251,247,242}*((spec+rim)*(focal?.59f:metal?1.f:.47f)))*oc;
 }
 void render(Part&p){
  vector<Vert> a=p.v;
  for(auto&v:a){
   V q=v.p-center;
-  float f=zoom/(1-q.dot(eye)/290);
+  float f=zoom/(1-q.dot(eye)/1500);
   v.p={S*.5f+q.dot(rightV)*f,S*.5f-q.dot(up)*f,q.dot(eye)};
  }
  for(auto t:p.t){
@@ -55,7 +55,7 @@ void render(Part&p){
  }
 }
 int main(int argc,char**argv){
- vector<Part> parts;int mode=atoi(argv[3]);ifstream file(mode?"latches.bin":"parts.bin",ios::binary);
+ vector<Part> parts;int mode=atoi(argv[3]);ifstream file(mode?"plates.bin":"parts.bin",ios::binary);
  int id,n,m;while(file.read((char*)&id,4)){file.read((char*)&n,4);file.read((char*)&m,4);Part p{id};p.v.resize(n);p.t.resize(m);file.read((char*)p.v.data(),n*sizeof(Vert));file.read((char*)p.t.data(),m*sizeof(Tri));parts.push_back(move(p));}
  for(int k=atoi(argv[1]);k<atoi(argv[2]);k++){
   float t=k/60.f, az,el;
@@ -63,13 +63,13 @@ int main(int argc,char**argv){
   if(!mode){
    az=-1.51f+.365f*t+.13f*sinf(1.7f*t);
    el=.27f+.21f*sinf(t*.85f);
-   center=V{0,19,96};
-   zoom=S/(116.f+7.f*t);
+   center=V{200,150,100};
+   zoom=S/(650.f-8.f*t);
   }else{
-   az=.83f-.32f*t+.06f*sinf(1.65*t);
-   el=.32f-.21f*sinf(1.04f*t);
-   center=V{-14,9,118};
-   zoom=S/51.f;
+   az=-.35f+.11f*t;
+   el=1.08f+.10f*sinf(t*.85f);
+   center=V{105,65,168};
+   zoom=S/112.f;
   }
   eye=V{sinf(az)*cosf(el),-cosf(az)*cosf(el),sinf(el)};
   rightV=V{0,0,1}.cross(eye).unit();up=eye.cross(rightV);

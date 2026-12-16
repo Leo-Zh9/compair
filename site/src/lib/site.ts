@@ -1,2 +1,2 @@
 export const SITE_URL = "https://datum-diff.vercel.app/";
-export const DEFAULT_SAMPLE = "stealthburner-cw2";
+export const DEFAULT_SAMPLE = "gantry-review";

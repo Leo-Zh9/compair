@@ -13,6 +13,8 @@ Datum compares two STEP revisions. Review geometry changes, moved parts and quan
 
 ![change review](docs/screenshots/review.png)
 
+The default [gantry demo](examples/gantry-review/) shows a new 26 mm opening, a 70 mm carriage move, an added cable guide and a removed support. It is a designed sample. DoomCube and the other hardware examples use public revision pairs.
+
 ## What it found in real revisions
 
 Six revision pairs from public repositories, pinned to their commits ([datasets/](datasets/README.md), reports in [results/real/](results/real/README.md)):

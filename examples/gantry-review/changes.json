@@ -1,0 +1,33 @@
+{
+  "description": "Designed demonstration assembly. Added a 26 mm opening to both carriage plates, moved the rear carriage 70 mm, removed a support and added a cable guide.",
+  "expected": [
+    {
+      "category": "geometry_modified",
+      "target": "def:carriage_plate"
+    },
+    {
+      "category": "position_modified",
+      "target": "inst:f.car_1"
+    },
+    {
+      "category": "removed",
+      "target": "inst:f.leg_3"
+    },
+    {
+      "category": "quantity_changed",
+      "target": "def:leg"
+    },
+    {
+      "category": "added",
+      "target": "def:chain"
+    },
+    {
+      "category": "added",
+      "target": "inst:f.chain"
+    },
+    {
+      "category": "quantity_changed",
+      "target": "def:chain"
+    }
+  ]
+}

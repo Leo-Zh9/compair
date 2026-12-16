@@ -29,6 +29,10 @@ mkdir -p "$out"
 for n in "${names[@]}"; do
   base="$data/$n/base.step"
   head="$data/$n/head.step"
+  if [ "$n" = "gantry-review" ]; then
+    base="$repo/examples/gantry-review/base.step"
+    head="$repo/examples/gantry-review/head.step"
+  fi
   [ -f "$base" ] && [ -f "$head" ] || { echo "missing $base or $head (run datasets/fetch.py)" >&2; exit 1; }
   echo "== $n: datum diff (can take several minutes)" >&2
   # exit code 1 only means changes were found with -fail-on; we do not pass it

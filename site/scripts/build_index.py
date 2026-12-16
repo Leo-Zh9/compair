@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 LICENSE_URL = {
+    "MIT": "https://opensource.org/license/mit",
     "GPL-3.0": "https://www.gnu.org/licenses/gpl-3.0.html",
     "CC-BY-4.0": "https://creativecommons.org/licenses/by/4.0/",
 }

@@ -559,7 +559,7 @@ export function CompareApp() {
           <div className="space-y-2 px-4 pb-4 pt-5 sm:px-6">
             <p className="truncate font-mono text-xs text-faint">
               {sample && sampleName
-                ? `${sample.project} · ${short(sample.base.commit)} → ${short(sample.head.commit)}`
+                ? sample.source === "demo" ? "Designed sample · R1 → R2" : `${sample.project} · ${short(sample.base.commit)} → ${short(sample.head.commit)}`
                 : sampleName === null
                   ? "Local files"
                   : " "}

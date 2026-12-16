@@ -1,82 +1,254 @@
 {
- "note": "Real CAD revision pairs from public repositories. Files are fetched by fetch.py into .data/datasets and are not committed. Each side is pinned to an upstream commit.",
+ "note": "CAD revision pairs from public repositories and the designed gantry demonstration. Public hardware files are fetched by fetch.py into .data/datasets. Each side is pinned to an upstream commit. The designed gantry files are committed in examples/gantry-review.",
  "pairs": [
-  {"name": "stealthburner-cw2", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
-   "base": {"commit": "e6cc7d7b1d68a9c1707e0b089f6d283f2d530d41", "path": "CAD/Clockwork2.stp"},
-   "head": {"commit": "5a2a1fd0f86acc9204232f64b62abddbb71ca22a", "path": "CAD/Clockwork2.stp"},
+  {
+   "name": "stealthburner-cw2",
+   "repo": "VoronDesign/Voron-Stealthburner",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "e6cc7d7b1d68a9c1707e0b089f6d283f2d530d41",
+    "path": "CAD/Clockwork2.stp"
+   },
+   "head": {
+    "commit": "5a2a1fd0f86acc9204232f64b62abddbb71ca22a",
+    "path": "CAD/Clockwork2.stp"
+   },
    "upstream_label": "SB Release -> Addressed a number of RC1 issues",
-   "known_change": "issue #24: a downstream modder compared these commits by hand and found the CW2 latch changed thickness without a changelog entry"},
-  {"name": "voron-tap-r1-r2", "repo": "VoronDesign/Voron-Tap", "license": "GPL-3.0",
-   "base": {"commit": "a6b4cb662ddc7b3fe458ab6d74bdaa6078111b88", "path": "CAD/VORON_Tap_r1.step"},
-   "head": {"commit": "6c07fca26cd33d3296bf1b41b22c93f737daf0ca", "path": "CAD/VORON_Tap_r2.step"},
-   "upstream_label": "reducing chamfer on Tap_center (issue #15)"},
-  {"name": "vzbot-panels", "repo": "VzBoT3D/VzBoT-Vz330", "license": "CC-BY-NC-4.0",
-   "base": {"commit": "ccd0fea2f1653a243d2984d67e2175341b783181", "path": "CAD/Enclosure panels/Panels.step"},
-   "head": {"commit": "b822f659286d7e288468f2e68ad6294a9495ec51", "path": "CAD/Enclosure panels/Panels.step"},
-   "upstream_label": "fixed top cover top panel holes for rear trims"},
-  {"name": "vzbot-awd-mounts", "repo": "VzBoT3D/VzBoT-Vz330", "license": "CC-BY-NC-4.0",
-   "base": {"commit": "36e6dcd080ae01991fe506732c3675ca3ef365fd", "path": "CAD/AWD mode/VZ330 AWD Front idlers_motormounts.step"},
-   "head": {"commit": "e7061036cd9c96a5a676ceed37d3c18894e816d8", "path": "CAD/AWD mode/VZ330 AWD Front idlers_motormounts.step"},
-   "upstream_label": "Corrected holes for nuts on the AWD front idler/motor mounts"},
-  {"name": "doomcube-frame", "repo": "FrankenVoron/DoomCube-2", "license": "GPL-3.0",
-   "base": {"commit": "ac4685e306cca9779609b1a0f100297c4dbd3061", "path": "Mods/mvieleers/my_doomcube/CAD/frame.step"},
-   "head": {"commit": "28e4529d2a676273070f7ba6a9c009231bcbd7da", "path": "Mods/mvieleers/my_doomcube/CAD/frame.step"},
-   "upstream_label": "Added bottom extrusions"},
-  {"name": "jubilee-groovemount", "repo": "machineagency/jubilee", "license": "CC-BY-4.0",
-   "base": {"commit": "77c2d4a432738e5f72714a622e3d5d958c071c36", "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"},
-   "head": {"commit": "293691b8b3d87cccdf0bf0cad8f8053a6a033b7e", "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"},
-   "upstream_label": "flipping wedge plate orientation on default bmg tool"},
-  {"name": "stealthburner-cw25-fix", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
-   "base": {"commit": "a1eaf59227c28a801826228ff8093e977f67e36a", "path": "CAD/Stealthburner_CW2.5_Assembly.step"},
-   "head": {"commit": "1572a42e6df5d2f0ddf04a2145be4dc9c3693723", "path": "CAD/Stealthburner_CW2.5_Assembly.step"},
-   "upstream_label": "Correct motor plate and shuttle STLs, manual (#154)"},
-  {"name": "voron-tap-r6-r8", "repo": "VoronDesign/Voron-Tap", "license": "GPL-3.0",
-   "base": {"commit": "4e5b82b6069f24fce575a351cf02519537f83a10", "path": "CAD/VORON_Tap_r6.step"},
-   "head": {"commit": "9f64de1367964f6b57a41b0aaa19372976037209", "path": "CAD/VORON_Tap_R8.step"},
+   "known_change": "issue #24: a downstream modder compared these commits by hand and found the CW2 latch changed thickness without a changelog entry"
+  },
+  {
+   "name": "voron-tap-r1-r2",
+   "repo": "VoronDesign/Voron-Tap",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "a6b4cb662ddc7b3fe458ab6d74bdaa6078111b88",
+    "path": "CAD/VORON_Tap_r1.step"
+   },
+   "head": {
+    "commit": "6c07fca26cd33d3296bf1b41b22c93f737daf0ca",
+    "path": "CAD/VORON_Tap_r2.step"
+   },
+   "upstream_label": "reducing chamfer on Tap_center (issue #15)"
+  },
+  {
+   "name": "vzbot-panels",
+   "repo": "VzBoT3D/VzBoT-Vz330",
+   "license": "CC-BY-NC-4.0",
+   "base": {
+    "commit": "ccd0fea2f1653a243d2984d67e2175341b783181",
+    "path": "CAD/Enclosure panels/Panels.step"
+   },
+   "head": {
+    "commit": "b822f659286d7e288468f2e68ad6294a9495ec51",
+    "path": "CAD/Enclosure panels/Panels.step"
+   },
+   "upstream_label": "fixed top cover top panel holes for rear trims"
+  },
+  {
+   "name": "vzbot-awd-mounts",
+   "repo": "VzBoT3D/VzBoT-Vz330",
+   "license": "CC-BY-NC-4.0",
+   "base": {
+    "commit": "36e6dcd080ae01991fe506732c3675ca3ef365fd",
+    "path": "CAD/AWD mode/VZ330 AWD Front idlers_motormounts.step"
+   },
+   "head": {
+    "commit": "e7061036cd9c96a5a676ceed37d3c18894e816d8",
+    "path": "CAD/AWD mode/VZ330 AWD Front idlers_motormounts.step"
+   },
+   "upstream_label": "Corrected holes for nuts on the AWD front idler/motor mounts"
+  },
+  {
+   "name": "doomcube-frame",
+   "repo": "FrankenVoron/DoomCube-2",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "ac4685e306cca9779609b1a0f100297c4dbd3061",
+    "path": "Mods/mvieleers/my_doomcube/CAD/frame.step"
+   },
+   "head": {
+    "commit": "28e4529d2a676273070f7ba6a9c009231bcbd7da",
+    "path": "Mods/mvieleers/my_doomcube/CAD/frame.step"
+   },
+   "upstream_label": "Added bottom extrusions"
+  },
+  {
+   "name": "jubilee-groovemount",
+   "repo": "machineagency/jubilee",
+   "license": "CC-BY-4.0",
+   "base": {
+    "commit": "77c2d4a432738e5f72714a622e3d5d958c071c36",
+    "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"
+   },
+   "head": {
+    "commit": "293691b8b3d87cccdf0bf0cad8f8053a6a033b7e",
+    "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"
+   },
+   "upstream_label": "flipping wedge plate orientation on default bmg tool"
+  },
+  {
+   "name": "stealthburner-cw25-fix",
+   "repo": "VoronDesign/Voron-Stealthburner",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "a1eaf59227c28a801826228ff8093e977f67e36a",
+    "path": "CAD/Stealthburner_CW2.5_Assembly.step"
+   },
+   "head": {
+    "commit": "1572a42e6df5d2f0ddf04a2145be4dc9c3693723",
+    "path": "CAD/Stealthburner_CW2.5_Assembly.step"
+   },
+   "upstream_label": "Correct motor plate and shuttle STLs, manual (#154)"
+  },
+  {
+   "name": "voron-tap-r6-r8",
+   "repo": "VoronDesign/Voron-Tap",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "4e5b82b6069f24fce575a351cf02519537f83a10",
+    "path": "CAD/VORON_Tap_r6.step"
+   },
+   "head": {
+    "commit": "9f64de1367964f6b57a41b0aaa19372976037209",
+    "path": "CAD/VORON_Tap_R8.step"
+   },
    "upstream_label": "Updating to RC8 (#62)",
-   "note": "head blob f69475fc is unchanged at main 29e900094a0f094aad88493c76ec5a6d39f94812"},
-  {"name": "stealthchanger-sb-backplate", "repo": "DraftShift/StealthChanger", "license": "GPL-3.0",
-   "base": {"commit": "8418f3d176a565976266675dca49a6b3b4ed128e", "path": "CAD/Backplates/StealthBurner.step"},
-   "head": {"commit": "1c3050cfe53fa98924885a5075ad040a30844e1e", "path": "CAD/Backplates/StealthBurner.step"},
+   "note": "head blob f69475fc is unchanged at main 29e900094a0f094aad88493c76ec5a6d39f94812"
+  },
+  {
+   "name": "stealthchanger-sb-backplate",
+   "repo": "DraftShift/StealthChanger",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "8418f3d176a565976266675dca49a6b3b4ed128e",
+    "path": "CAD/Backplates/StealthBurner.step"
+   },
+   "head": {
+    "commit": "1c3050cfe53fa98924885a5075ad040a30844e1e",
+    "path": "CAD/Backplates/StealthBurner.step"
+   },
    "upstream_label": "Fix a very small interference (issue #129)",
    "known_change": "issue #129: a user reported that the backplate at 8418f3d interferes with the shuttle in the recess between the top dowels and needs 0.15 mm more clearance on the rounded corners; the maintainer closed it as fixed in 1c3050c",
-   "extra": {"commit": "1c3050cfe53fa98924885a5075ad040a30844e1e", "path": "CAD/SC V1.1 Shuttle + extras.step", "local": ".data/datasets/stealthchanger-sb-backplate/shuttle.step",
-             "note": "the shuttle is not in the backplate STEP; this is the shuttle export in force at both commits (last changed at aa89ef47d08681de766b6846a451dac9de73d232)"}},
-  {"name": "micron-pin-mod", "repo": "PrintersForAnts/Micron", "license": "GPL-3.0",
-   "base": {"commit": "39946c42edee22109fc4ec89929a915bb20d5dbd", "path": "Mods/hartk1213/Pin_Mod/CAD/Micron_Pin_Mod.step"},
-   "head": {"commit": "45ae76dd0ba9d0ad4abeb9e0ad5dcfb74eb7d0c1", "path": "Mods/hartk1213/Pin_Mod/CAD/Micron_Pin_Mod.step"},
+   "extra": {
+    "commit": "1c3050cfe53fa98924885a5075ad040a30844e1e",
+    "path": "CAD/SC V1.1 Shuttle + extras.step",
+    "local": ".data/datasets/stealthchanger-sb-backplate/shuttle.step",
+    "note": "the shuttle is not in the backplate STEP; this is the shuttle export in force at both commits (last changed at aa89ef47d08681de766b6846a451dac9de73d232)"
+   }
+  },
+  {
+   "name": "micron-pin-mod",
+   "repo": "PrintersForAnts/Micron",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "39946c42edee22109fc4ec89929a915bb20d5dbd",
+    "path": "Mods/hartk1213/Pin_Mod/CAD/Micron_Pin_Mod.step"
+   },
+   "head": {
+    "commit": "45ae76dd0ba9d0ad4abeb9e0ad5dcfb74eb7d0c1",
+    "path": "Mods/hartk1213/Pin_Mod/CAD/Micron_Pin_Mod.step"
+   },
    "upstream_label": "Updated CAD with XY Joint pins & bearing stack HW, and removed erroneous washers on AB drives where plastic nubs serve the same purpose",
-   "note": "evaluated as a demo pair, not chosen"},
-  {"name": "klicky-ng-v7-v8", "repo": "jlas1/Klicky-Probe", "license": "GPL-3.0",
-   "base": {"commit": "f0307a886224e14d3e196759c8794dcc8ec40ef5", "path": "CAD/KlickyNGProbe v7.step"},
-   "head": {"commit": "3a2fe255f30c185f57b22ba4d14b3e1da5cfa5a5", "path": "CAD/KlickyNGProbe v8.step"},
+   "note": "evaluated as a demo pair, not chosen"
+  },
+  {
+   "name": "klicky-ng-v7-v8",
+   "repo": "jlas1/Klicky-Probe",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "f0307a886224e14d3e196759c8794dcc8ec40ef5",
+    "path": "CAD/KlickyNGProbe v7.step"
+   },
+   "head": {
+    "commit": "3a2fe255f30c185f57b22ba4d14b3e1da5cfa5a5",
+    "path": "CAD/KlickyNGProbe v8.step"
+   },
    "upstream_label": "improved probe parallelism with the bed (CAD/README.md: improved probe body, reducing probe tilt)",
-   "note": "evaluated as a demo pair, not chosen"},
-  {"name": "modulardock-links", "repo": "DraftShift/ModularDock", "license": "GPL-3.0",
-   "base": {"commit": "80284e399b8d6b7a455662d36053498dbba70867", "path": "CAD/Links.step"},
-   "head": {"commit": "4e8fcac7e2855ec36b9030799fcc1086d7490c91", "path": "CAD/Links.step"},
+   "note": "evaluated as a demo pair, not chosen"
+  },
+  {
+   "name": "modulardock-links",
+   "repo": "DraftShift/ModularDock",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "80284e399b8d6b7a455662d36053498dbba70867",
+    "path": "CAD/Links.step"
+   },
+   "head": {
+    "commit": "4e8fcac7e2855ec36b9030799fcc1086d7490c91",
+    "path": "CAD/Links.step"
+   },
    "upstream_label": "Update Rail mounting bolts to use M5x10s instead for the less common M5x12s",
-   "note": "evaluated as a demo pair, not chosen; the bolts are not in Links.step"},
-  {"name": "blobifier-step-fix", "repo": "Carrot-collective/Blobifier", "license": "GPL-3.0",
-   "base": {"commit": "c6f4e9c10644d0988c444077f4cd7801a0094e9b", "path": "Source files/Blobifier.step"},
-   "head": {"commit": "cef0ef920a405289e3605bba43e834b8701d8af5", "path": "Source files/Blobifier.step"},
+   "note": "evaluated as a demo pair, not chosen; the bolts are not in Links.step"
+  },
+  {
+   "name": "blobifier-step-fix",
+   "repo": "Carrot-collective/Blobifier",
+   "license": "GPL-3.0",
+   "base": {
+    "commit": "c6f4e9c10644d0988c444077f4cd7801a0094e9b",
+    "path": "Source files/Blobifier.step"
+   },
+   "head": {
+    "commit": "cef0ef920a405289e3605bba43e834b8701d8af5",
+    "path": "Source files/Blobifier.step"
+   },
    "upstream_label": "Fix .step file (#11): issue #11, .step does not include tray part",
-   "note": "evaluated as a demo pair, not chosen; base is 34 MB and includes a whole Stealthburner toolhead that head leaves out"}
+   "note": "evaluated as a demo pair, not chosen; base is 34 MB and includes a whole Stealthburner toolhead that head leaves out"
+  },
+  {
+   "name": "gantry-review",
+   "repo": "Leo-Zh9/datum",
+   "license": "MIT",
+   "upstream_label": "Designed demonstration assembly",
+   "base": {
+    "commit": "R1",
+    "path": "examples/gantry-review/base.step"
+   },
+   "head": {
+    "commit": "R2",
+    "path": "examples/gantry-review/head.step"
+   }
+  }
  ],
  "stl_checks": [
-  {"name": "stealthburner-cw25", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
-   "commit": "1572a42e6df5d2f0ddf04a2145be4dc9c3693723", "step": "CAD/Stealthburner_CW2.5_Assembly.step",
-   "stl_dirs": ["STLs/Clockwork2.5", "STLs/Stealthburner (top-level files only)"],
+  {
+   "name": "stealthburner-cw25",
+   "repo": "VoronDesign/Voron-Stealthburner",
+   "license": "GPL-3.0",
+   "commit": "1572a42e6df5d2f0ddf04a2145be4dc9c3693723",
+   "step": "CAD/Stealthburner_CW2.5_Assembly.step",
+   "stl_dirs": [
+    "STLs/Clockwork2.5",
+    "STLs/Stealthburner (top-level files only)"
+   ],
    "local": ".data/datasets/stealthburner-cw25-fix/stl",
-   "note": "the two STLs replaced by #154 are also kept from a1eaf59227c28a801826228ff8093e977f67e36a in stl-base"},
-  {"name": "voron-tap-r8", "repo": "VoronDesign/Voron-Tap", "license": "GPL-3.0",
-   "commit": "29e900094a0f094aad88493c76ec5a6d39f94812", "step": "CAD/VORON_Tap_R8.step",
-   "stl_dirs": ["STLs (the *_r8 files)"], "bom": "BOM.md, Manual/R8_errata.md",
-   "local": ".data/datasets/voron-tap-r6-r8/stl-head"},
-  {"name": "stealthburner-cw2-final", "repo": "VoronDesign/Voron-Stealthburner", "license": "GPL-3.0",
-   "step_commit": "75a2ab079c5aa3a0b6fbb0957de764ce13879da3", "step": "CAD/Stealthburner_CW2_Assembly.step",
-   "commit": "8bcb9c246fac19d8ac03931ef97fa07c5e5f0f2b", "stl_dirs": ["STLs/Clockwork2 (Bowden folder left out)"],
+   "note": "the two STLs replaced by #154 are also kept from a1eaf59227c28a801826228ff8093e977f67e36a in stl-base"
+  },
+  {
+   "name": "voron-tap-r8",
+   "repo": "VoronDesign/Voron-Tap",
+   "license": "GPL-3.0",
+   "commit": "29e900094a0f094aad88493c76ec5a6d39f94812",
+   "step": "CAD/VORON_Tap_R8.step",
+   "stl_dirs": [
+    "STLs (the *_r8 files)"
+   ],
+   "bom": "BOM.md, Manual/R8_errata.md",
+   "local": ".data/datasets/voron-tap-r6-r8/stl-head"
+  },
+  {
+   "name": "stealthburner-cw2-final",
+   "repo": "VoronDesign/Voron-Stealthburner",
+   "license": "GPL-3.0",
+   "step_commit": "75a2ab079c5aa3a0b6fbb0957de764ce13879da3",
+   "step": "CAD/Stealthburner_CW2_Assembly.step",
+   "commit": "8bcb9c246fac19d8ac03931ef97fa07c5e5f0f2b",
+   "stl_dirs": [
+    "STLs/Clockwork2 (Bowden folder left out)"
+   ],
    "local": ".data/datasets/stealthburner-cw2-final",
-   "note": "last CW2 state before the CW2.5 release; the STEP did not change between the two commits"}
+   "note": "last CW2 state before the CW2.5 release; the STEP did not change between the two commits"
+  }
  ]
 }

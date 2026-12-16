@@ -23,95 +23,41 @@ function pointer(x,y,dt){
  let sc=1-.17*Math.exp(-Math.pow(dt/.071,2));g.scale(sc,sc);
  g.shadowBlur=9;g.shadowColor='#000b';g.shadowOffsetY=3;g.beginPath();g.moveTo(0,0);g.lineTo(1,41);g.lineTo(11,31);g.lineTo(21,49);g.lineTo(29,45);g.lineTo(20,27);g.lineTo(37,26);g.closePath();g.lineJoin='round';g.strokeStyle=B;g.lineWidth=4;g.stroke();g.fillStyle=W;g.fill();g.restore()
 }
-async function intro(){
- let k=frame, pic=await loadImage('cut/r0/'+k+'.png');
- let sz=1125-39*t+140*r(3.38,4.18);
- let cx=1375-13*t;
- g.drawImage(pic,cx-sz/2,542-sz/2,sz,sz);
- g.save();g.translate(115-12*t,0);
- mark(10,101,52);text('datum',79,148,62,W,'strong','left',-.061);
- text("58 parts.",0,458,154,W,'strong','left',-.069);
- rise(t-.23,54,()=>text('6 reshaped.',0,610,148,A,'strong','left',-.069));
- rise(t-1.16,35,()=>text('What changed in the latch?',7,745,56,W,'sans'));
- rise(t-1.8,18,()=>text('CLOCKWORK2    /    STEP REVIEW',9,951,27,G,'numbers','left',.04));g.restore()
+const sequence=[
+ [8,11.4,'overview','Find the changes.','Shape, placement, additions and removals.',[1.08,720,405],[1.40,850,400]],
+ [11.4,15,'moved','Check what moved.','Rear carriage · 70 mm',[1.65,520,420],[2.02,320,405]],
+ [15,18.1,'added','See what was added.','Cable guide · 0 → 1',[1.9,350,440],[2.15,310,430]],
+ [18.1,21.2,'removed','Catch a missing support.','Leg assembly · 4 → 3',[1.7,390,470],[2.08,320,480]],
+ [21.2,25.1,'bom','Check the quantities.','The bill of materials updates with the revision.',[1.25,900,410],[1.72,1030,453]],
+ [25.1,28.8,'parts','Remove the visual clutter.','Hide unchanged parts in one step.',[1.3,900,370],[1.45,720,410],'filtered',26.85,[1040,310,1187,315]],
+ [28.8,32.2,'shared','Send the view to your team.','The link keeps your selection and hidden parts.',[1.14,720,405],[1.41,900,312]],
+ [32.2,35.2,'doom','Review real hardware, too.','DoomCube · new frame crossbars',[1.13,720,405],[1.28,520,420]]
+];
+function header(a,b,dt,num){rise(dt,28,()=>{text(num,120,78,31,A,'numbers');text(a,202,80,58,W);text(b,203,135,31,G)});mark(1760,47,40)}
+function screen(scene){
+ const [start,stop,name,title,subtitle,a,b,after,click,pos]=scene;let dt=t-start,u=cl(dt/(stop-start)),m=e(u);
+ let z=mix(a[0],b[0],m)+.017*dt,xx=mix(a[1],b[1],m),yy=mix(a[2],b[2],m),scale=z*1.11,w=1680,h=850;
+ const mx=(a,b)=>Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)/8))*8,fit=(x,min,max)=>-mx(-max,-mx(min,x));xx=fit(xx,w/2/scale,1440-w/2/scale);yy=fit(yy,h/2/scale,810-h/2/scale);
+ g.save();g.translate(960,594);rounded(-840,-425,w,h,22);g.clip();rect(-840,-425,w,h,B);g.scale(scale,scale);g.translate(-xx,-yy);g.drawImage(assets[name],0,0,1440,810);
+ if(after){g.save();g.globalAlpha*=r(click,click+.15);g.drawImage(assets[after],0,0,1440,810);g.restore()}
+ if(pos){let p=e((dt-.5)/(click-start-.5));g.save();g.globalAlpha*=e(dt/.3)*(1-r(click+.1,click+.45));pointer(mix(pos[0],pos[2],p),mix(pos[1],pos[3],p),t-click);g.restore()}
+ g.restore();g.strokeStyle='#3b3b3e';g.lineWidth=1.6;rounded(120,169,w,h,22);g.stroke();header(title,subtitle,dt,'0'+(sequence.indexOf(scene)+1));rect(120,1042,1680,3,'#27272a');rect(120,1042,1680*cl((t-8)/27.2),3,A)
 }
-function ui(){
- let a=r(4.32,5.69),b=r(5.93,6.94),d=r(6.92,7.86),f=r(8.01,9.06),h=r(9.27,10.33),j=r(10.47,11.52);
- function pan(...keys){return [a,b,d,f,h,j].reduce((x,k,i)=>x+(keys[i+1]-keys[i])*k,keys[0])}
- let zoom=pan(1.08,2.25,1.30,2.16,1.31,1.83,2.30)+.03*Math.sin((t-4)*3.05)+.014*(t-4);
- let xx=pan(720,896,560,320,405,325,320)+7*Math.sin((t-4)*2.33),yy=pan(405,580,403,646,405,640,400);
- let u=cl((t-3.68)/.52), sc=1-.09*(1-e(u)),y0=568+(1-e(u))*170;
- g.save();g.translate(960,y0);g.scale(sc,sc);
- const w=1680,hgt=884;
- g.save();rounded(-840,-442,w,hgt,23);g.clip();rect(-840,-442,w,hgt,B);
- let z=zoom*1.095;
- const mx=(a,b)=>Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)/8))*8,fit=(x,min,max)=>-mx(-max,-mx(min,x));
- xx=fit(xx,w/2/z,1440-w/2/z);yy=fit(yy,hgt/2/z,810-hgt/2/z);
- const show=(name,alpha)=>{if(alpha<=0)return;g.save();g.globalAlpha*=alpha;g.drawImage(assets[name],-xx*z,-yy*z,1440*z,810*z);g.restore()};
- if(t<5.94)show('empty',1);
- if(t<8.25)show('select',r(5.75,5.94));
- if(t<10.71)show('single',r(8,8.24));show('dual',r(10.5,10.7));
- let p=r(4.43,5.71),q=r(6.17,7.93),s=r(9.26,10.45);
- let x=1170-420*p-632*q+28*s,y=301+301*p+129*q+52*s-74*Math.sin(p*Math.PI)-78*Math.sin(q*Math.PI)-14*Math.sin(s*Math.PI);
- g.globalAlpha*=r(4.11,4.5)*(1-r(10.68,11.15));
- pointer((x-xx)*z,(y-yy)*z,t-(t<7?5.75:t<9.25?8:10.5));g.restore();
- rounded(-840,-442,w,hgt,23);g.lineWidth=2;g.strokeStyle='#454548';g.stroke();g.restore();
- let stamps=[3.76,6.55,9.13,11.95];
- for(let i=0;i<3;i++)if(t>=stamps[i]&&t<stamps[i+1]){
-  let fade=r(stamps[i],stamps[i]+.2)*(1-r(stamps[i+1]-.2,stamps[i+1]));
-  g.save();g.globalAlpha*=fade;
-  text('0'+(i+1),123,84,34,A,'numbers');text(['Select the latch.','Isolate it from the assembly.','Compare revisions side by side.'][i],206,84+14*(1-fade),52,W);
-  g.restore()
- }
- mark(1754,50,40);
- rect(120,1043,1680,3,'#28282a');rect(120,1043,1680*cl((t-4)/8),3,A)
+async function hero(){
+ let im=await loadImage('cut/rmain/'+Math.min(245,frame)+'.png'),sz=1020+8*t;
+ g.drawImage(im,1400-sz/2,559-sz/2,sz,sz);g.save();g.translate(125-4*t,0);mark(0,100,53);text('datum',73,148,63,W,'strong');text('One revision.',0,435,133,W,'strong');rise(t-.28,45,()=>text('Four changes.',0,580,120,A,'strong'));rise(t-1.2,24,()=>text('Review every one in 3D.',0,713,51,W));text('GANTRY   /   DESIGNED SAMPLE',4,951,26,G,'numbers','left',.035);g.restore()
 }
-async function pair(){
- let i=frame-702;
- const [old,now]=await Promise.all([99,19].map(id=>loadImage('cut/r'+id+'/'+i+'.png')));
- const sz=763+12*(t-12)+82*r(17.55,18.2);
- for(let k=0;k<2;k++){
-  let x=525+870*k;g.drawImage(k?now:old,x-sz/2,543-sz/2,sz,sz);
- }
- rect(959,244,2,584,'#2e2e30');
- rise(t-11.93,25,()=>text('Latch volume',960,118,65,W,'sans','center'));
- for(let k=0;k<2;k++){
- let x=525+870*k;
- rise(t-12.19-k*.19,25,()=>{text(k?'NEW REVISION':'OLD REVISION',x,875,28,k?A:G,'numbers','center',.06);text(k?'2,951.1 mm³':'2,920.3 mm³',x,962,67,W,'sans','center')});
- }
- let p=r(13.8,14.26);
- g.save();g.globalAlpha*=p;rect(578,144,764*p,2,A);g.restore();
- rise(t-14.08,20,()=>text('+1.05%',960,215,50,A,'sans','center'));
+async function plates(){
+ const idx=Math.min(245,Math.max(0,frame-240)),ims=await Promise.all([99,9].map(id=>loadImage('cut/r'+id+'/'+idx+'.png'))),sz=827+13*(t-4);
+ text('A new 26 mm opening.',960,119,72,W,'strong','center');
+ for(let k=0;k<2;k++){let x=500+k*920;g.drawImage(ims[k],x-sz/2,580-sz/2,sz,sz);text(k?'NEW REVISION':'OLD REVISION',x,968,29,k?A:G,'numbers','center',.035)}rect(959,300,2,580,'#303033');text('One shape change · two carriage plates',960,181,36,G,'sans','center');
 }
-function end(){
- const a=t-18,z=1.03-.04*a+.1*(1-r(18,18.63));
- g.save();g.translate(960,524);g.scale(z,z);
- mark(-347,-113,151,(1-r(17.84,18.67))*11);text('datum',-151,25,185,W,'strong','left',-.064);
- rise(a-.14,38,()=>text('Review STEP changes in 3D.',0,143,54,W,'sans','center'));
- rise(a-.48,23,()=>text('datum-diff.vercel.app',0,238,37,A,'numbers','center',-.024));g.restore();
+function closing(){let dt=t-35.2;g.save();g.translate(960,513);g.scale(1.05-.015*dt,1.05-.015*dt);mark(-346,-111,151,(1-e(dt/.8))*10);text('datum',-152,27,185,W,'strong','left',-.064);rise(dt-.17,25,()=>text('Review STEP changes in 3D.',0,151,55,W,'sans','center'));rise(dt-.52,18,()=>text('datum-diff.vercel.app',0,250,38,A,'numbers','center',-.02));g.restore()}
+async function draw(i){frame=i;t=i/60;rect(0,0,1920,1080,B);
+ if(t<4.15){g.save();g.globalAlpha=1-r(3.8,4.15);await hero();g.restore()}
+ if(t>=3.9&&t<8.16){g.save();g.globalAlpha=r(3.9,4.18)*(1-r(7.86,8.16));await plates();g.restore()}
+ for(let scene of sequence){const [a,b]=scene;if(t>=a-.12&&t<b+.12){g.save();g.globalAlpha=r(a-.12,a+.12)*(1-r(b-.12,b+.12));screen(scene);g.restore()}}
+ if(t>=35.08){g.save();g.globalAlpha=r(35.08,35.39);closing();g.restore()}
 }
-function layer(alpha,fn){if(alpha>0){g.save();g.globalAlpha=alpha;fn();g.restore()}}
-async function draw(k){
- frame=k;t=k/60;rect(0,0,1920,1080,B);
- if(t<4.17){g.save();g.globalAlpha=1-r(3.55,3.88);await intro();g.restore()}
- if(t>=3.68&&t<12.10){
- let T=t;
- const blur=[[4.4,5.6],[6,7.9],[8.1,8.98],[9.4,10.26],[10.55,11.47]].some(([a,b])=>T>=a&&T<=b);
- if(blur){
- const out=g;
- for(let a of [-.24,0,.24]){
-   t=T+a/60;g=bg;rect(0,0,1920,1080,B);g.save();ui();g.restore();
-   g=out;g.globalAlpha=a<0?1:a>0?.25:.667;g.drawImage(blurFrame,0,0);g.globalAlpha=1;
- }
- t=T;
- }else layer(r(3.7,4.04)*(1-r(11.68,12.08)),ui);
-}
- if(t>=11.7&&t<18.2){g.save();g.globalAlpha=r(11.70,12.05)*(1-r(17.75,18.16));await pair();g.restore()}
- layer(r(17.91,18.22),end);
-}
-(async()=>{
- for(let n of ['empty','select','single','dual'])assets[n]=await loadImage('cut/'+n+'.png');
- if(process.argv[2]){
- for(let k of process.argv.slice(2)){await draw(+k);fs.writeFileSync('cut/p'+k+'.jpg',c.toBuffer('image/jpeg',93))}return}
- for(let i=0;i<1260;i++){if(i%60===0)console.error(i);await draw(i);if(!process.stdout.write(c.data()))await once(process.stdout,'drain')}
-})().catch(e=>{console.error(e);process.exit(1)})
+(async()=>{for(let n of new Set(sequence.flatMap(s=>[s[2],s[7]]).filter(Boolean)))assets[n]=await loadImage('cut/'+n+'.png');if(process.argv.length>2){for(let i of process.argv.slice(2)){await draw(+i);fs.writeFileSync('cut/proof'+i+'.jpg',c.toBuffer('image/jpeg',92))}return}
+for(let i=0;i<2280;i++){await draw(i);if(i%120===0)console.error(i);if(!process.stdout.write(c.data()))await once(process.stdout,'drain')}})().catch(e=>{console.error(e);process.exit(1)})

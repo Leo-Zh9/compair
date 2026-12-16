@@ -1,9 +1,28 @@
 [
   {
+    "name": "gantry-review",
+    "project": "Datum demo",
+    "title": "Gantry \u00b7 R1 to R2",
+    "summary": "A designed demo with a 26 mm opening, a new cable guide, a 70 mm carriage move and one removed support.",
+    "hook": "A new opening, added hardware, a moved carriage and a removed support.",
+    "focus": "carriage_plate",
+    "label": "Gantry",
+    "source": "demo"
+  },
+  {
+    "name": "doomcube-frame",
+    "project": "DoomCube",
+    "title": "DoomCube \u00b7 Added frame crossbars",
+    "summary": "A real printer revision adds bottom crossbars and changes the fasteners. Open BOM to compare part quantities.",
+    "hook": "New frame crossbars and a revised fastener list.",
+    "label": "DoomCube",
+    "focus": "HFSB5-2020-280-TPW v2"
+  },
+  {
     "name": "stealthburner-cw2",
     "project": "Voron Stealthburner",
-    "title": "Clockwork2 · RC1 to release",
-    "summary": "The latch volume increased from 2,920.3 to 2,951.1 mm³. Its face count dropped from 165 to 139.",
+    "title": "Clockwork2 \u00b7 RC1 to release",
+    "summary": "The latch volume increased from 2,920.3 to 2,951.1 mm\u00b3. Its face count dropped from 165 to 139.",
     "focus": "Latch",
     "hook": "Six parts changed shape, including the latch.",
     "label": "Stealthburner"
@@ -11,17 +30,17 @@
   {
     "name": "jubilee-groovemount",
     "project": "Jubilee",
-    "title": "Jubilee · Bondtech groovemount",
+    "title": "Jubilee \u00b7 Bondtech groovemount",
     "summary": "Three placements need a closer look. The exact geometry check was inconclusive.",
     "focus": "wedge_plate",
-    "hook": "The wedge plate turned 180° with its screws and inserts.",
+    "hook": "The wedge plate turned 180\u00b0 with its screws and inserts.",
     "label": "Jubilee"
   },
   {
     "name": "stealthchanger-sb-backplate",
     "project": "StealthChanger",
-    "title": "StealthChanger · Backplate",
-    "summary": "The volume fell by 14.9 mm³. Face count and overall dimensions stayed the same.",
+    "title": "StealthChanger \u00b7 Backplate",
+    "summary": "The volume fell by 14.9 mm\u00b3. Face count and overall dimensions stayed the same.",
     "focus": "Backplate",
     "hook": "The backplate pocket changed.",
     "label": "StealthChanger"
