@@ -151,6 +151,7 @@ export function ChangesTable({
     getRowId: (r) => String(r.i),
   });
   const visible = table.getRowModel().rows;
+  const selectedVisible = visible.some((r) => r.original.i === selected);
 
   // keep the selected row in view, scrolling the table only, never the page
   const wrap = useRef<HTMLDivElement>(null);
@@ -168,7 +169,7 @@ export function ChangesTable({
   const toggle = (c: Category) => setCats(cats.includes(c) ? cats.filter((x) => x !== c) : [...cats, c]);
 
   const moveFocus = (e: React.KeyboardEvent<HTMLTableRowElement>, k: number) => {
-    const next = e.key === "ArrowDown" ? k + 1 : e.key === "ArrowUp" ? k - 1 : -1;
+    const next = e.key === "ArrowDown" ? k + 1 : e.key === "ArrowUp" ? k - 1 : e.key === "Home" ? 0 : e.key === "End" ? visible.length - 1 : -1;
     if (next < 0 || next >= visible.length) return;
     e.preventDefault();
     wrap.current?.querySelector<HTMLElement>(`tr[data-k="${next}"]`)?.focus();
@@ -226,7 +227,7 @@ export function ChangesTable({
       <div ref={wrap} className="relative max-h-[70svh] min-h-0 flex-1 overflow-auto border-t border-line lg:max-h-none" tabIndex={-1}>
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">
-            Changes. Click a column header to sort. Select a row to show the part in 3D.
+            Changes. Click a column header to sort. Select a row to show the part in 3D; the arrow keys move between rows.
           </caption>
           <thead className="sticky top-0 z-10 bg-bg">
             {table.getHeaderGroups().map((hg) => (
@@ -269,12 +270,14 @@ export function ChangesTable({
             {visible.map((row, k) => {
               const r = row.original;
               const sel = r.i === selected;
+              // one tab stop for the table body: the selected row, else the first; arrows move between rows
+              const stop = selectedVisible ? sel : k === 0;
               return (
                 <tr
                   key={row.id}
                   data-i={r.i}
                   data-k={k}
-                  tabIndex={0}
+                  tabIndex={stop ? 0 : -1}
                   aria-selected={sel}
                   onClick={() => onSelect(r.i)}
                   onKeyDown={(e) => {

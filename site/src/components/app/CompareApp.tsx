@@ -339,7 +339,6 @@ export function CompareApp() {
           <button
             type="button"
             className="btn btn-primary"
-            aria-pressed={sampleName === null && !!result ? true : undefined}
             onClick={() => setDialog(true)}
           >
             <span aria-hidden="true" className="font-mono text-base leading-none">+</span> Your files
@@ -351,86 +350,93 @@ export function CompareApp() {
         {/* 3D view */}
         <section
           aria-label="3D view"
-          className="relative h-[52svh] min-h-80 border-b border-line lg:h-auto lg:min-h-0 lg:border-b-0 lg:border-r"
+          className="flex flex-col border-b border-line lg:min-h-0 lg:border-b-0 lg:border-r"
         >
-          {result && (
-            <Viewer3D
-              scene={result.scene}
-              mode={mode}
-              linked={linked}
-              dim={dim}
-              selected={selected}
-              frameKey={frameKey}
-              fitKey={fitKey}
-              onPick={onPick}
-            />
-          )}
-          {message && (
-            <p className="absolute inset-0 grid place-items-center px-8 text-center text-sm text-muted" role="status">
-              {message}
-            </p>
-          )}
-
-          {/* legend: only the kinds of change in this result */}
-          <ul
-            className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-x-3 gap-y-1 rounded-md bg-bg/80 px-2.5 py-1.5 text-xs empty:hidden sm:left-4 sm:top-4"
-            aria-label="Colours in the 3D view"
-          >
-            {legend.map((l) => (
-              <li key={l.key} className="flex items-center gap-1.5" title={l.cats.map((c) => LABEL[c]).join(", ")}>
-                <span className="swatch" style={{ background: l.color }} aria-hidden="true" />
-                {l.label}
-                <span className="font-mono tabular-nums text-muted">{l.n}</span>
-              </li>
-            ))}
-            {result && anySelected && (
-              <li className="flex items-center gap-1.5">
-                <span className="swatch" style={{ background: SELECTED }} aria-hidden="true" />
-                selected
-              </li>
+          <div className="relative h-[50svh] min-h-72 lg:h-auto lg:min-h-0 lg:flex-1">
+            {result && (
+              <Viewer3D
+                scene={result.scene}
+                mode={mode}
+                linked={linked}
+                dim={dim}
+                selected={selected}
+                frameKey={frameKey}
+                fitKey={fitKey}
+                onPick={onPick}
+              />
             )}
-          </ul>
+            {message && (
+              <p className="absolute inset-0 grid place-items-center px-8 text-center text-sm text-muted" role="status">
+                {message}
+              </p>
+            )}
 
-          <p className="pointer-events-none absolute right-4 top-4 hidden text-xs text-faint xl:block">
-            <span className="pointer-coarse:hidden">Drag to turn · scroll to zoom · click a part</span>
-            <span className="hidden pointer-coarse:inline">Drag to turn · pinch to zoom · tap a part</span>
-          </p>
+            {/* legend: only the kinds of change in this result */}
+            <ul
+              className={`pointer-events-none absolute left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-x-3 gap-y-1 rounded-md bg-bg/80 px-2.5 py-1.5 text-xs empty:hidden sm:left-4 ${
+                mode === "split" ? "top-12 sm:top-14" : "top-3 sm:top-4"
+              }`}
+              aria-label="Colours in the 3D view"
+            >
+              {legend.map((l) => (
+                <li key={l.key} className="flex items-center gap-1.5" title={l.cats.map((c) => LABEL[c]).join(", ")}>
+                  <span className="swatch" style={{ background: l.color }} aria-hidden="true" />
+                  {l.label}
+                  <span className="font-mono tabular-nums text-muted">{l.n}</span>
+                </li>
+              ))}
+              {result && anySelected && (
+                <li className="flex items-center gap-1.5">
+                  <span className="swatch" style={{ background: SELECTED }} aria-hidden="true" />
+                  selected
+                </li>
+              )}
+            </ul>
 
-          <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-between gap-2 sm:inset-x-4 sm:bottom-4">
+            <p className={`pointer-events-none absolute right-4 top-4 hidden text-xs text-faint ${mode === "overlay" ? "xl:block" : ""}`}>
+              <span className="pointer-coarse:hidden">Drag to turn · scroll to zoom · click a part</span>
+              <span className="hidden pointer-coarse:inline">Drag to turn · pinch to zoom · tap a part</span>
+            </p>
+
             <p
-              className="min-w-0 max-w-full truncate rounded-sm bg-bg/80 px-1.5 font-mono text-xs leading-6 text-fg empty:hidden"
+              className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] truncate rounded-sm bg-bg/80 px-1.5 font-mono text-xs leading-6 text-fg empty:hidden sm:left-4"
               aria-live="polite"
             >
               {caption}
             </p>
-            <div role="toolbar" aria-label="View" className="ml-auto flex flex-wrap items-center justify-end gap-2">
-              <div className="seg" role="group" aria-label="Layout">
-                <button type="button" aria-pressed={mode === "overlay"} onClick={() => setMode("overlay")}>
-                  Overlay
-                </button>
-                <button type="button" aria-pressed={mode === "split"} onClick={() => setMode("split")}>
-                  Side by side
-                </button>
-              </div>
-              {mode === "split" && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  aria-pressed={linked}
-                  onClick={() => setLinked((v) => !v)}
-                  title={linked ? "The two views move together. Click to move each on its own." : "Each view moves on its own. Click to move them together."}
-                >
-                  <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    {linked ? (
-                      <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1" />
-                    ) : (
-                      <path d="M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1M3 3l1.5 1.5M13 13l-1.5-1.5" />
-                    )}
-                  </svg>
-                  {linked ? "Linked" : "Unlinked"}
-                  <span className="sr-only"> cameras</span>
-                </button>
-              )}
+          </div>
+
+          <div
+            role="toolbar"
+            aria-label="View"
+            className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0"
+          >
+            <div className="seg" role="group" aria-label="Layout">
+              <button type="button" aria-pressed={mode === "overlay"} onClick={() => setMode("overlay")}>
+                Overlay
+              </button>
+              <button type="button" aria-pressed={mode === "split"} onClick={() => setMode("split")}>
+                Side by side
+              </button>
+            </div>
+            {mode === "split" && (
+              <button
+                type="button"
+                className={`btn btn-secondary ${linked ? "border-fg! bg-hover!" : ""}`}
+                onClick={() => setLinked((v) => !v)}
+                title={linked ? "The two views turn together. Click to turn each on its own." : "Each view turns on its own. Click to turn them together."}
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  {linked ? (
+                    <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1" />
+                  ) : (
+                    <path d="M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1M3 3l1.5 1.5M13 13l-1.5-1.5" />
+                  )}
+                </svg>
+                {linked ? "Cameras linked" : "Cameras unlinked"}
+              </button>
+            )}
+            <div className="ml-auto flex items-center gap-2">
               <button type="button" className="btn btn-secondary" onClick={() => setFitKey((k) => k + 1)} title="Fit the model in view">
                 Fit
               </button>

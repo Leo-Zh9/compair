@@ -336,7 +336,7 @@ function View({ id, objects, shared, onPick, label }: { id: string; objects: Gro
         <PaneScene id={id} objects={objects} shared={shared} onPick={onPick} />
       </Canvas>
       {label && (
-        <span className="pointer-events-none absolute right-3 top-3 rounded-sm bg-bg/80 px-2 py-0.5 text-xs text-muted">
+        <span className="pointer-events-none absolute left-3 top-3 rounded-sm border border-line-strong bg-bg px-2 py-0.5 text-xs font-medium text-fg sm:left-4 sm:top-4">
           {label}
         </span>
       )}

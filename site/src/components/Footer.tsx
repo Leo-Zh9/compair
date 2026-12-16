@@ -33,7 +33,7 @@ export function Footer() {
           <p>
             3D view: <a className="link" href="https://threejs.org">three.js</a> and{" "}
             <a className="link" href="https://github.com/pmndrs/react-three-fiber">React Three Fiber</a> (MIT). STEP reading
-            in the browser: <a className="link" href="https://github.com/kovacsv/occt-import-js">occt-import-js</a> {OCCT_VERSION}
+            in the browser: <a className="link" href="https://github.com/kovacsv/occt-import-js">occt-import-js</a> {OCCT_VERSION}{" "}
             and <a className="link" href="https://dev.opencascade.org">Open CASCADE</a> (LGPL-2.1), served unmodified as
             separate files with their{" "}
             <a className="link" href={`${VENDOR}license.occt-import-js.txt`}>licence</a> and{" "}

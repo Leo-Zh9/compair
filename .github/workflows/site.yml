@@ -1,7 +1,8 @@
 name: Demo site
-# Builds site/ (static files only) and deploys it to GitHub Pages when Pages is
-# turned on for this repository with "GitHub Actions" as the source. While Pages is
-# off, the build still runs and the deploy job is skipped. See site/README.md.
+# Builds site/ (a Next.js static export: HTML, JS and data files, no server) and
+# deploys it to GitHub Pages when Pages is turned on for this repository with
+# "GitHub Actions" as the source. While Pages is off, the build still runs and the
+# deploy job is skipped. See site/README.md.
 on:
   push:
     branches: [main]
@@ -33,12 +34,16 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
-      # the sample data in site/public/samples is committed; this does not rerun the CAD pipeline
+      - run: npx tsc --noEmit
+      # the sample data in site/public/samples is committed; this does not rerun the CAD pipeline.
+      # Pages serves the site under /datum/, so every page and file URL gets that prefix.
       - run: npm run build
+        env:
+          NEXT_PUBLIC_BASE_PATH: /datum
       - name: Check the size budget
         run: |
-          size=$(du -sm dist | cut -f1)
-          echo "dist is ${size} MB"
+          size=$(du -sm out | cut -f1)
+          echo "out is ${size} MB"
           test "$size" -le 25
       - name: Is Pages turned on?
         id: pages
@@ -54,7 +59,7 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: steps.pages.outputs.enabled == 'true'
         with:
-          path: site/dist
+          path: site/out
 
   deploy:
     needs: build
