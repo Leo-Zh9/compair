@@ -118,6 +118,6 @@ Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [re
 
 - STEP only: no native SolidWorks, CATIA, Inventor or Fusion files, and no external references between files.
 - Interference is geometry, not engineering judgement: modelled threads and press fits overlap on purpose. Nothing here checks safety or manufacturability.
-- The surface check for re-exported parts is sampled (400 points per side) and gives up after 20 s per part pair, so complex parts can come back inconclusive.
+- The surface check for re-exported parts is sampled (400 points per side) and has a fixed work budget per part pair (4,000 exact distance queries), so complex parts can come back inconclusive.
 - Colour changes are reported every time, and exporters change colours freely.
 - Kubernetes ran on a local single-node k3d cluster only ([results/k8s](results/k8s/run-20261216.md)); nothing is deployed anywhere. The Jenkinsfile has not run in Jenkins; its checks (`scripts/ci-checks.sh`) run locally, and the same comparison runs on GitHub Actions through the action.

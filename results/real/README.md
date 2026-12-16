@@ -17,7 +17,7 @@ Every item below came from one of these files, not from the controlled fixtures:
 - **Coincident booleans.** On re-exported parts, `BRepAlgoAPI_Common` of two identical solids returned no overlap, so 7 unchanged CW2 parts were reported as modified. Added the sampled surface check with a rigid refinement (`docs/geometry.md`).
 - **Re-origined geometry, re-framed placements, a moved model.** 53 "moves" on CW2 became 15 once positions were judged in world space after alignment and registration (`docs/revisions.md`).
 - **Exporter counters.** `M3x25 SHCS:2` and `:1` swapped between exports; counter-only names no longer identify instances.
-- **Unbounded sampling.** The first surface check ran for over an hour on one AWD part; now 400 points per side and 20 s per pair.
+- **Unbounded sampling.** The first surface check ran for over an hour on one AWD part; now 400 points per side and a budget of 4,000 distance queries per pair. A first version of that budget counted seconds instead, so results changed with machine load; counting queries made two runs identical.
 - **`Infinity` in JSON.** A timed-out check produced a value JSON cannot hold and failed the whole report; non-finite values are now null.
 - **Fusion 360 definitions.** Added the BOM grouped by identical geometry.
 - **STEP default names.** `NAUO51`-style instance names count as generic.

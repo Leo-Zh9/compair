@@ -121,7 +121,7 @@
               <li>STEP only (AP203, AP214, AP242). No native SolidWorks, CATIA, Inventor or Fusion files, and no external references between files.</li>
               <li>STEP carries geometry, names, colours and the assembly structure. It does not carry feature history, parameters, materials or stable part ids, so changes to those are invisible.</li>
               <li>Identical parts with no useful names are told apart only by where they sit. Two identical bearings that swap places look exactly like no change.</li>
-              <li>The exact geometry check uses booleans, and a sampled surface comparison (400 points per side) when booleans fail on coincident faces. A difference that avoids every sample and keeps volume, area and inertia within 1e-6 would be missed. Each part pair gets 20 s; past that it is reported as inconclusive, never guessed.</li>
+              <li>The exact geometry check uses booleans, and a sampled surface comparison (400 points per side) when booleans fail on coincident faces. A difference that avoids every sample and keeps volume, area and inertia within 1e-6 would be missed. Each part pair gets a fixed budget of 4,000 exact distance queries; past that it is reported as inconclusive, never guessed.</li>
               <li>A part that only turned about its own axis of symmetry is counted as a spin, not listed as a move. Whether the shape really is symmetric about that axis (a hex head is not) is not checked.</li>
               <li>Parts whose geometry changed have no exact frame to compare, so whether they also moved is a heuristic (centroid shift over 2% of their size).</li>
               <li>Colour changes are reported every time, and exporters change colours freely.</li>
