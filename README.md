@@ -120,4 +120,4 @@ Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [re
 - Interference is geometry, not engineering judgement: modelled threads and press fits overlap on purpose. Nothing here checks safety or manufacturability.
 - The surface check for re-exported parts is sampled (400 points per side) and gives up after 20 s per part pair, so complex parts can come back inconclusive.
 - Colour changes are reported every time, and exporters change colours freely.
-- Kubernetes manifests (`deploy/k8s`) are written but have not run: the local Docker VM ran out of disk and every pod was evicted. The Jenkinsfile has not run in Jenkins either; its checks (`scripts/ci-checks.sh`) run locally.
+- Kubernetes ran on a local single-node k3d cluster only ([results/k8s](results/k8s/run-20261216.md)); nothing is deployed anywhere. The Jenkinsfile has not run in Jenkins; its checks (`scripts/ci-checks.sh`) run locally, and the same comparison runs on GitHub Actions through the action.

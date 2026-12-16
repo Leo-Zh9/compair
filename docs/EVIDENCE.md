@@ -41,7 +41,8 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 - **Mechanism**: job queue in PostgreSQL (`SKIP LOCKED` claims, leases, owner tokens, bounded retries with backoff, dead jobs, a reaper); completion, follow-up job and outbox event in one transaction; outbox relay to Kafka keyed by revision; consumers idempotent by event id; SSE that sends a full snapshot on every connect.
 - **Code**: `db/migrations/0001_functions.sql` (job functions), `workers/geometry/datum_geom/worker.py`, `services/api/internal/{jobs,events,api}`. Commit `de6e6a2`.
 - **Result**: `scripts/recovery.sh` against the Compose stack: a worker frozen mid-extraction loses its lease, the other worker redoes the job (attempt 2), and the frozen worker's late completion is refused; one persist, revision ready, 71 placements as in the file (`results/recovery/`). `scripts/smoke.sh` pushes a controlled pair through upload, Kafka and the report, and matches ground truth.
-- **Limits**: one Kafka broker; at-least-once delivery, no exactly-once claim; Kubernetes manifests not yet run.
+- **Kubernetes** (local k3d, one node): the same smoke test passed; the worker autoscaler scaled to 4 pods under load; a force-killed worker pod's job was redone by another pod after its lease expired, 75 s (`results/k8s/run-20261216.md`).
+- **Limits**: one Kafka broker; at-least-once delivery, no exactly-once claim; Kubernetes only on a local single-node cluster.
 
 ## 5. Engineering workbench
 

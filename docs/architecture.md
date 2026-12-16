@@ -97,4 +97,5 @@ Prometheus metrics (`/metrics` on the Go service, `:9101` on each worker): CAD i
 
 - `docker compose up` runs PostgreSQL, Kafka (KRaft), SeaweedFS (S3 API), migrations, the Go service, two workers, the web app and Prometheus. `scripts/smoke.sh` pushes a controlled pair through it and checks the report against ground truth.
 - `Jenkinsfile`: build, migrations from zero, unit tests, fixture reproducibility, ground-truth and agreement checks (`scripts/ci-checks.sh`), images, and a stack smoke test on main.
-- `deploy/k8s`: kustomize manifests with separate API and worker deployments, probes, resource limits, ConfigMap and Secret, and a CPU-based autoscaler for workers. These have not run successfully yet; see the README.
+- `deploy/k8s`: kustomize manifests with separate API and worker deployments, probes, resource limits, ConfigMap and Secret, and a CPU-based autoscaler for workers. Run on a local k3d cluster: smoke test passed, workers autoscaled to 4 under load, and a force-killed worker's job was redone after its lease expired (`results/k8s/`).
+- `action.yml`: a GitHub Action that comments a revision report on pull requests touching STEP files.
