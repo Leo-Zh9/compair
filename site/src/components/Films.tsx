@@ -54,11 +54,21 @@ export function Walkthrough() {
       <dialog ref={dialog} aria-label="Review a STEP assembly" className="m-auto w-[94vw] max-w-5xl rounded-lg border border-line-strong bg-bg text-fg"
         onClose={() => video.current?.pause()} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
         <div className="flex items-center justify-between px-4 py-2 text-sm">
-          <span>Review a STEP assembly</span>
+          <span className="mr-auto">Clockwork2 · 21 s</span>
+          <a className="btn btn-ghost" href={asset("/media/review.mp4")} download="datum-step-review.mp4">
+            Download
+          </a>
           <button className="btn btn-ghost" onClick={() => dialog.current?.close()} aria-label="Close demo">Close ×</button>
         </div>
-        <video ref={video} className="max-h-[75svh] w-full" controls muted playsInline preload="none"
-          src={asset("/media/review.mp4")} aria-label="Select the latch, isolate it, compare revisions and restore the full assembly." />
+        <video ref={video} className="aspect-video max-h-[75svh] w-full" controls playsInline preload="none"
+          src={asset("/media/review.mp4")} aria-label="Comparing two revisions of the Clockwork2 latch"
+          aria-describedby="demo-description">
+          <track kind="captions" srcLang="en" label="English" src={asset("/review.vtt")} />
+        </video>
+        <p id="demo-description" className="sr-only">
+          Six of 58 parts changed shape. Select the latch in Changes, choose Isolate, then Side by side.
+          The latch volume increased by 1.05%, from 2,920.3 to 2,951.1 cubic millimetres.
+        </p>
       </dialog>
     </>
   );

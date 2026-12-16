@@ -93,7 +93,7 @@ On the real pairs (`.data/datasets`, same code under Node):
 - `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures (`npm run eval`).
 - `screenshots/`: the first version of the page on a desktop and a phone.
 - `review/`: screenshots of each redesign (`v2-*` is this one) and the drafts for the X post.
-- `media/review.mp4` is the 18-second walkthrough. `public/media-orbit.mp4` is the 9.6-second animation of the Clockwork2 latch. Both use the Voron Stealthburner design under GPL-3.0.
+- `media/review.mp4` is a 21-second, 1080p60 walkthrough with stereo sound. The demo plays on request. Its English sound captions are in `public/review.vtt`. `public/media-orbit.mp4` is the 9.6-second animation of the Clockwork2 latch. Both use the Voron Stealthburner design under GPL-3.0.
 - `media/preview.png` is the social preview. `public/images/orbit.jpg` is the reduced-motion poster.
 - `media/demo.mp4` and `media/demo-preview.png` document the earlier 32-second tour of three sample assemblies.
 

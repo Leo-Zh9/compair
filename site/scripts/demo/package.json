@@ -1,0 +1,8 @@
+{
+  "name": "datum-demo-production",
+  "private": true,
+  "dependencies": {
+    "@napi-rs/canvas": "0.1.100",
+    "playwright": "1.62.1"
+  }
+}
