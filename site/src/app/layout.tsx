@@ -5,35 +5,24 @@ import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const description =
-  "Compare two revisions of a STEP assembly: which parts were added, removed, reshaped or moved, and how the bill of materials changed. Real samples from open hardware, or your own files in the browser.";
+  "Review two STEP revisions in 3D. Isolate parts, inspect geometry changes and compare quantities. Your files stay in your browser.";
+const title = "Datum — 3D CAD review";
+const image = `${SITE_URL}media/preview.png`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "datum: what changed in my CAD?", template: "%s · datum" },
+  title: { default: title, template: "%s · Datum" },
   description,
   alternates: { canonical: SITE_URL },
   openGraph: {
     type: "website",
     url: SITE_URL,
-    siteName: "datum",
-    title: "What changed in my CAD?",
-    description:
-      "datum compares two exports of a STEP assembly and shows which parts were added, removed, reshaped or moved. Try it on real revisions from open hardware, or on your own files in the browser.",
-    images: [
-      {
-        url: `${SITE_URL}media/preview.png`,
-        width: 1200,
-        height: 630,
-        alt: "A Voron Stealthburner extruder in 3D with the reshaped latch highlighted, next to the list of changes.",
-      },
-    ],
+    siteName: "Datum",
+    title,
+    description,
+    images: [{ url: image, width: 1200, height: 630, alt: "The Clockwork2 assembly with its reshaped latch in orange." }],
   },
-  twitter: {
-    card: "summary_large_image",
-    title: "What changed in my CAD?",
-    description: "Compare two exports of a STEP assembly: added, removed, reshaped and moved parts, and the BOM difference.",
-    images: [`${SITE_URL}media/preview.png`],
-  },
+  twitter: { card: "summary_large_image", title, description, images: [image] },
 };
 
 export const viewport: Viewport = {

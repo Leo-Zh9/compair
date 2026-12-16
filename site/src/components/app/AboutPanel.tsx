@@ -33,12 +33,11 @@ export function AboutPanel({
     <div className="space-y-8 px-4 py-6 text-sm sm:px-6">
       <section className="space-y-3">
         <h3 className="text-base font-medium">{title}</h3>
-        {sample?.story && <p className="text-base text-fg">{sample.story}</p>}
         {sample && <p className="text-muted">{sample.summary}</p>}
         {all && <p className="font-mono text-xs text-muted">All records: {all}.</p>}
         <p className="text-muted">
           {exact
-            ? "Computed ahead of time with datum diff, using exact geometry checks."
+            ? "This sample uses exact geometry checks."
             : "Compared in this browser from triangle meshes. See the in-browser limits below."}
         </p>
         {reg && (
@@ -47,8 +46,7 @@ export function AboutPanel({
             the new file ({reg.translation_mm.map((v) => fmt(v)).join(", ")} mm
             {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}): {reg.agreeing_occurrences} of {reg.of_occurrences}{" "}
             {exact ? "matched parts with known frames" : "uniquely named parts with unchanged shape"} moved by exactly that.
-            That is the exporter&apos;s coordinate change, so I report it once. Moves are relative to it, and the 3D view
-            draws the new revision in the old one&apos;s frame.
+            Datum aligns the two exports before measuring individual moves.
           </p>
         )}
         {report.reframed_placements > 0 && (
@@ -80,25 +78,20 @@ export function AboutPanel({
         <section className="space-y-3">
           <h3 className="text-base font-medium">Source and licence</h3>
           <p className="text-muted">
-            {sample.project}, {a(sample.repo_url, sample.repo)}, licensed {sample.license} ({a(sample.license_url, "licence")}).
+            {sample.project}, {sample.repo}, licensed {sample.license} ({a(sample.license_url, "licence")}).
           </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-faint">Old</dt>
             <dd className="min-w-0 truncate font-mono text-xs leading-5">
-              {a(sample.base.url, `${sample.base.path} @ ${short(sample.base.commit)}`)}
+              {`${sample.base.path} @ ${short(sample.base.commit)}`}
             </dd>
             <dt className="text-faint">New</dt>
             <dd className="min-w-0 truncate font-mono text-xs leading-5">
-              {a(sample.head.url, `${sample.head.path} @ ${short(sample.head.commit)}`)}
+              {`${sample.head.path} @ ${short(sample.head.commit)}`}
             </dd>
           </dl>
           <p className="text-muted">
-            Upstream commit message: “{sample.upstream_label}”.
-            {sample.issue && <> See {a(sample.issue.url, sample.issue.label)}.</>}
-          </p>
-          <p className="text-faint">
-            The meshes shown are tessellations of the original STEP files made by datum; the files themselves are linked
-            above.
+            The meshes are derived from the STEP revisions above.
           </p>
         </section>
       )}

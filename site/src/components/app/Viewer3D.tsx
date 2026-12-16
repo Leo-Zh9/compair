@@ -25,6 +25,7 @@ import {
 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { COLOR, NEUTRAL, SELECTED } from "@/types";
+import type { Mask } from "@/lib/visibility";
 import type { Category, Occurrence, Scene, Side } from "@/types";
 
 export type ViewMode = "overlay" | "split";
@@ -34,7 +35,8 @@ export interface ViewerProps {
   mode: ViewMode;
   linked: boolean;
   dim: boolean;
-  selected: { base: number[]; head: number[] };
+  selected: Mask;
+  hidden: Mask;
   frameKey: number; // changes when the selection should be framed
   fitKey: number; // changes when the whole model should be framed
   onPick: (side: Side, index: number | null) => void;
@@ -63,7 +65,7 @@ function makeMaterials() {
   const byCatFaded = new Map<string, MeshLambertMaterial>();
   for (const [cat, c] of Object.entries(COLOR)) {
     byCat.set(cat, mat(c!));
-    byCatFaded.set(cat, mat(c!, 0.32));
+    byCatFaded.set(cat, mat(c!, 0.27));
   }
   return {
     ghost: mat("#d4d4d4", 0.07),
@@ -129,9 +131,6 @@ function buildModel(scene: Scene): Model {
       mesh.matrix.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], 0, 0, 0, 1);
       const item: Item = { mesh, side, index, occ: o, overlay };
       mesh.userData.item = item;
-      // in the overlay the old revision is a ghost behind the new one; only removed
-      // parts, which have nothing in front of them, can be picked there
-      if (overlay && side === "base" && o.s !== "removed") mesh.raycast = noRaycast;
       group.add(mesh);
       items.push(item);
     });
@@ -153,7 +152,18 @@ function buildModel(scene: Scene): Model {
   };
 }
 
-function restyle(model: Model, dim: boolean, selected: { base: Set<number>; head: Set<number> }) {
+function applyVisibility(model: Model, hidden: Mask) {
+  model.bounds.makeEmpty();
+  for (const { mesh, side, index, overlay, occ } of model.items) {
+    mesh.visible = !hidden[side].has(index);
+    // Three's raycaster also hits invisible meshes. Skip them and the old overlay ghosts.
+    const ghost = overlay && side === "base" && occ.s !== "removed";
+    mesh.raycast = mesh.visible && !ghost ? Mesh.prototype.raycast : noRaycast;
+    if (overlay && mesh.visible) model.bounds.expandByObject(mesh);
+  }
+}
+
+function restyle(model: Model, dim: boolean, selected: Mask) {
   const m = M();
   const anySel = selected.base.size + selected.head.size > 0;
   for (const it of model.items) {
@@ -190,6 +200,7 @@ const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, animate: boolean) {
+  if (box.isEmpty()) return;
   const sphere = box.getBoundingSphere(new Sphere());
   const r = Math.max(sphere.radius, 1) * margin;
   const cam = p.camera;
@@ -293,8 +304,8 @@ function PaneScene({ id, objects, shared, onPick }: { id: string; objects: Group
 
   return (
     <>
-      <ambientLight intensity={1.2} />
-      <directionalLight position={[1, -1.5, 2]} intensity={1.6} />
+      <ambientLight intensity={0.8} />
+      <directionalLight position={[1, -1.5, 2]} intensity={1.45} />
       <directionalLight position={[-1.5, 1, -0.5]} intensity={0.6} />
       {objects.map((o) => (
         <primitive key={o.uuid} object={o} onClick={click} />
@@ -345,14 +356,16 @@ function View({ id, objects, shared, onPick, label }: { id: string; objects: Gro
 }
 
 export default function Viewer3D(props: ViewerProps) {
-  const { scene, mode, linked, dim, selected, frameKey, fitKey, onPick } = props;
+  const { scene, mode, linked, dim, selected: selSets, hidden, frameKey, fitKey, onPick } = props;
   const model = useMemo(() => buildModel(scene), [scene]);
   useEffect(() => () => model.dispose(), [model]);
 
-  const selSets = useMemo(() => ({ base: new Set(selected.base), head: new Set(selected.head) }), [selected]);
-
-  // one object shared by the panes; refreshed on every render, read in handlers
   const sharedRef = useRef<Shared | null>(null);
+  useEffect(() => {
+    applyVisibility(model, hidden);
+    for (const p of sharedRef.current?.panes.values() ?? []) p.invalidate();
+  }, [model, hidden]);
+
   if (!sharedRef.current) {
     sharedRef.current = {
       panes: new Map(),

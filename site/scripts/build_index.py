@@ -7,17 +7,11 @@ heading render with the first paint instead of after a fetch."""
 import json
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
 LICENSE_URL = {
     "GPL-3.0": "https://www.gnu.org/licenses/gpl-3.0.html",
     "CC-BY-4.0": "https://creativecommons.org/licenses/by/4.0/",
 }
-
-
-def blob(pair, side):
-    s = pair[side]
-    return f"https://github.com/{pair['repo']}/blob/{s['commit']}/{quote(s['path'])}"
 
 
 def main(samples_path, manifest_path, out_dir, index_path):
@@ -37,12 +31,11 @@ def main(samples_path, manifest_path, out_dir, index_path):
         index.append({
             **s,
             "repo": p["repo"],
-            "repo_url": f"https://github.com/{p['repo']}",
             "license": p["license"],
             "license_url": LICENSE_URL[p["license"]],
             "upstream_label": p["upstream_label"],
-            "base": {**p["base"], "url": blob(p, "base")},
-            "head": {**p["head"], "url": blob(p, "head")},
+            "base": p["base"],
+            "head": p["head"],
             "counts": report.get("counts") or {},
             "bytes": size,
         })

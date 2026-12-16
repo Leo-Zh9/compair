@@ -1,13 +1,14 @@
 {
   "name": "datum-site",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "vendor": "node scripts/copy-vendor.mjs",
     "dev": "npm run vendor && next dev",
     "build": "npm run vendor && next build",
     "typecheck": "tsc --noEmit",
+    "test": "node --test scripts/visibility.test.mjs",
     "eval": "node scripts/eval-fixtures.ts"
   },
   "dependencies": {

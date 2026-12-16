@@ -4,7 +4,7 @@
 // view on one side and the result on the other.
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { compareFiles, loadSample } from "@/data";
 import { fmt } from "@/lib/format";
@@ -12,9 +12,11 @@ import { legendCounts } from "@/lib/legend";
 import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
-import { DEFAULT_SAMPLE, REPO_URL } from "@/lib/site";
+import { DEFAULT_SAMPLE } from "@/lib/site";
 import { LABEL, PRIORITY, SELECTED } from "@/types";
 import type { Category, Report, SampleInfo, Scene, Side } from "@/types";
+import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
+import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
 import { ChangesTable, defaultFilter } from "./ChangesTable";
@@ -33,7 +35,7 @@ interface Result {
   notes: string[];
 }
 
-type Tab = "changes" | "bom" | "about";
+type Tab = "parts" | "changes" | "bom" | "about";
 
 const sampleCache = new Map<string, Promise<{ scene: Scene; report: Report }>>();
 const fetchSample = (name: string) => {
@@ -67,9 +69,13 @@ export function CompareApp() {
   const [frameKey, setFrameKey] = useState(0);
   const [tab, setTab] = useState<Tab>("changes");
 
-  // selection: a change row, or a part with no change picked in 3D
+  // A change may cover several placements. Picking a mesh targets just one.
   const [row, setRow] = useState<number | null>(null);
-  const [pick, setPick] = useState<{ side: Side; index: number } | null>(null);
+  const [partFilter, setPartFilter] = useState("all");
+  const [partQuery, setPartQuery] = useState("");
+  const [pick, setPick] = useState<number | null>(null);
+  const [views, setViews] = useState<Set<number>[]>([new Set()]);
+  const hidden = views[views.length - 1];
   const [scrollKey, setScrollKey] = useState(0);
 
   // table filters
@@ -85,13 +91,36 @@ export function CompareApp() {
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const [limitsOpen, setLimitsOpen] = useState(false);
 
-  const show = useCallback((r: Result) => {
+  const show = useCallback((r: Result, view?: URLSearchParams) => {
     setResult(r);
+    setTab("changes");
+    setViews([new Set()]);
+    setPartFilter("all");
+    setPartQuery("");
+    setCopied("");
     setRow(null);
     setPick(null);
     setQuery("");
     setCats(defaultFilter(r.report.counts));
     setMessage("");
+    if (view?.has("view")) {
+      const count = indexParts(r.scene).parts.length;
+      const valid = (id: number) => Number.isInteger(id) && id >= 0 && id < count;
+      const ids = (view.get("hide") ?? "").split(",").filter(Boolean).map(Number).filter(valid);
+      setViews([new Set(ids)]);
+      setMode(view.get("view") === "split" ? "split" : "overlay");
+      setDim(!view.has("solid"));
+      setLinked(!view.has("unlinked"));
+      const part = Number(view.get("part"));
+      const change = Number(view.get("change"));
+      if (view.has("part") && valid(part)) setPick(part);
+      if (view.has("change") && r.report.changes[change]) {
+        setRow(change);
+        const cat = r.report.changes[change].category;
+        setCats(cur => cur.includes(cat) ? cur : [...cur, cat]);
+      }
+      return;
+    }
     // a sample can name the change worth looking at first
     const focus = r.sample?.focus;
     if (focus) {
@@ -106,17 +135,17 @@ export function CompareApp() {
   }, []);
 
   const openSample = useCallback(
-    async (name: string) => {
+    async (name: string, view?: URLSearchParams) => {
       const s = sampleByName(name);
       const token = ++loadToken.current;
       setSampleName(s.name);
-      setUrl(s.name);
+      if (!view?.has("view")) setUrl(s.name);
       setResult(null);
       setMessage("Loading the sample…");
       try {
         const { scene, report } = await fetchSample(s.name);
         if (token !== loadToken.current) return;
-        show({ report, scene, sample: s, title: s.title, notes: [] });
+        show({ report, scene, sample: s, title: s.title, notes: [] }, view);
       } catch (e) {
         if (token === loadToken.current) setMessage(`Could not load this sample: ${(e as Error).message}`);
       }
@@ -127,7 +156,7 @@ export function CompareApp() {
   // first load: the sample in the URL, or the default; ?files=1 opens the file dialog
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    openSample(q.get("sample") ?? "");
+    openSample(q.get("sample") ?? "", q);
     if (q.has("files")) setDialog(true);
   }, [openSample]);
 
@@ -200,15 +229,26 @@ export function CompareApp() {
 
   const rows = useMemo(() => (result ? changeRows(result.report, result.scene) : []), [result]);
 
-  const selected = useMemo(() => {
-    if (!result) return { base: [] as number[], head: [] as number[] };
-    if (row !== null) return result.report.changes[row].occ;
-    if (pick) return { base: pick.side === "base" ? [pick.index] : [], head: pick.side === "head" ? [pick.index] : [] };
-    return { base: [], head: [] };
-  }, [result, row, pick]);
+  const index = useMemo(() => result && indexParts(result.scene), [result]);
+  const parts = index?.parts ?? [];
+  const targets = useMemo(() => {
+    if (!index) return [];
+    if (pick !== null) return [pick];
+    return result && row !== null ? index.ids(result.report.changes[row].occ) : [];
+  }, [index, result, row, pick]);
+  const selected = useMemo(() => maskFor(parts, targets.filter(i => !hidden.has(i))), [parts, targets, hidden]);
+  const hiddenMask = useMemo(() => maskFor(parts, index ? hidden : []), [parts, hidden, index]);
+  const off = targets.length > 0 && targets.every(i => hidden.has(i));
+  const fit = () => setFitKey(k => k + 1);
+  const changeVisibility = (action: VisibilityAction, ids: number[]) => {
+    const next = updateHidden(parts, hidden, action, ids);
+    if (next.size === hidden.size && [...next].every(i => hidden.has(i))) return;
+    setViews([...views.slice(-30), next]);
+    if (action !== "hide") fit();
+  };
 
   const selectRow = (i: number) => {
-    if (row === i) {
+    if (row === i && pick === null) {
       setRow(null);
       return;
     }
@@ -218,8 +258,8 @@ export function CompareApp() {
   };
 
   const onPick = useCallback(
-    (side: Side, index: number | null) => {
-      if (!result || index === null) {
+    (side: Side, occurrence: number | null) => {
+      if (!result || occurrence === null) {
         setRow(null);
         setPick(null);
         return;
@@ -227,40 +267,46 @@ export function CompareApp() {
       // the most important change touching this part
       let best: number | null = null;
       result.report.changes.forEach((c, i) => {
-        if (!c.occ[side].includes(index)) return;
+        if (!c.occ[side].includes(occurrence)) return;
         if (best === null || PRIORITY.indexOf(c.category) < PRIORITY.indexOf(result.report.changes[best].category)) best = i;
       });
-      setPick(best === null ? { side, index } : null);
+      setPick(index?.lookup[side][occurrence] ?? null);
       setRow(best);
       if (best !== null) {
         const cat = result.report.changes[best].category;
         setCats((cur) => (cur.includes(cat) ? cur : [...cur, cat]));
         const name = result.report.changes[best].name.toLowerCase();
         setQuery((q) => (name.includes(q.trim().toLowerCase()) ? q : ""));
-        setTab("changes");
+        if (tab !== "parts") setTab("changes");
         setScrollKey((k) => k + 1);
       }
     },
-    [result],
+    [result, index, tab],
   );
 
   const caption = useMemo(() => {
     if (!result) return "";
+    if (pick !== null) {
+      const p = parts[pick];
+      return p.path && p.path !== p.name ? `${p.name} · ${p.path}` : p.name;
+    }
     if (row !== null) {
       const c = result.report.changes[row];
       const n = c.occ.base.length + c.occ.head.length;
       return `${LABEL[c.category]}: ${c.name}${n ? "" : " (not shown in 3D)"}`;
     }
-    if (pick) {
-      const o = result.scene[pick.side][pick.index];
-      return `${pick.side === "base" ? "old" : "new"}: ${o?.path || o?.name || ""} (unchanged)`;
-    }
     return "";
-  }, [result, row, pick]);
+  }, [result, row, pick, parts]);
 
   const copyLink = async () => {
     if (!sampleName) return;
-    const url = `${location.origin}${BASE_PATH}/compare/?sample=${sampleName}`;
+    const params = new URLSearchParams({ sample: sampleName, view: mode });
+    if (hidden.size) params.set("hide", [...hidden].join(","));
+    if (row !== null) params.set("change", String(row));
+    if (pick !== null) params.set("part", String(pick));
+    if (!linked) params.set("unlinked", "1");
+    if (!dim) params.set("solid", "1");
+    const url = `${location.origin}${BASE_PATH}/compare/?${params}`;
     let ok = false;
     try {
       await navigator.clipboard.writeText(url);
@@ -286,7 +332,7 @@ export function CompareApp() {
 
   const sample = result?.sample ?? (sampleName ? sampleByName(sampleName) : undefined);
   const legend = result ? legendCounts(result.report.counts) : [];
-  const anySelected = selected.base.length + selected.head.length > 0;
+  const anySelected = selected.base.size + selected.head.size > 0;
   const exact = result ? result.report.mode === "exact" : !!sampleName;
   const shownTitle = result?.title ?? (sampleName ? sample?.title : files.base && files.head ? `${files.base.name} → ${files.head.name}` : "");
 
@@ -297,7 +343,8 @@ export function CompareApp() {
       // before the data arrives, the bundled index already knows the count
       n: result ? rows.length : sampleName && sample ? Object.values(sample.counts).reduce((a, b) => a + b, 0) : undefined,
     },
-    { id: "bom", label: "Bill of materials" },
+    { id: "parts", label: "Parts", n: index?.parts.length },
+    { id: "bom", label: "BOM" },
     { id: "about", label: "About" },
   ];
   const tabKeys = (e: React.KeyboardEvent, k: number) => {
@@ -319,9 +366,7 @@ export function CompareApp() {
 
       {/* top bar */}
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2 sm:px-6 lg:h-14 lg:flex-nowrap lg:py-0">
-        <Link href="/" prefetch={false} className="font-mono text-base font-semibold tracking-tight" aria-label="datum, home">
-          datum
-        </Link>
+        <Brand />
         <nav aria-label="Samples" className="order-3 w-full overflow-x-auto lg:order-none lg:w-auto">
           <div className="seg">
             {SAMPLES.map((s) => (
@@ -338,15 +383,12 @@ export function CompareApp() {
           </div>
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          <a className="btn btn-ghost hidden sm:inline-flex" href={REPO_URL}>
-            GitHub
-          </a>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => setDialog(true)}
           >
-            <span aria-hidden="true" className="font-mono text-base leading-none">+</span> Your files
+            <span aria-hidden="true" className="font-mono text-base leading-none">+</span> Compare files
           </button>
         </div>
       </header>
@@ -365,6 +407,7 @@ export function CompareApp() {
                 linked={linked}
                 dim={dim}
                 selected={selected}
+                hidden={hiddenMask}
                 frameKey={frameKey}
                 fitKey={fitKey}
                 onPick={onPick}
@@ -398,23 +441,48 @@ export function CompareApp() {
               )}
             </ul>
 
-            <p className={`pointer-events-none absolute right-4 top-4 hidden text-xs text-faint ${mode === "overlay" ? "xl:block" : ""}`}>
-              <span className="pointer-coarse:hidden">Drag to turn · scroll to zoom · click a part</span>
-              <span className="hidden pointer-coarse:inline">Drag to turn · pinch to zoom · tap a part</span>
-            </p>
-
+            {parts.length > 0 && hidden.size === parts.length && (
+              <div role="status" className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-muted">
+                All parts hidden
+              </div>
+            )}
             <p
               className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] truncate rounded-sm bg-bg/80 px-1.5 font-mono text-xs leading-6 text-fg empty:hidden sm:left-4"
               aria-live="polite"
             >
-              {caption}
+              {off && "Hidden · "}{caption}
             </p>
           </div>
 
+          {result && (
+            <div role="group" aria-label="Part visibility" className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2 sm:px-4">
+              <button className="btn btn-secondary disabled:opacity-40" disabled={!targets.length}
+                onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
+                {off ? "Show" : "Hide"}{targets.length > 1 && ` (${targets.length})`}
+              </button>
+              <button className="btn btn-secondary disabled:opacity-40" disabled={!targets.length}
+                onClick={() => changeVisibility("isolate", targets)}>Isolate</button>
+              <button className="btn btn-ghost" aria-live="polite" onClick={() => {
+                setPartFilter(hidden.size ? "hidden" : "all");
+                setPartQuery("");
+                setTab("parts");
+                document.getElementById("result")?.scrollIntoView({ block: "nearest" });
+              }}>
+                {hidden.size ? `${hidden.size} hidden` : "Parts"}
+              </button>
+              <div className="ml-auto flex gap-1">
+                {views.length > 1 && <button className="btn btn-ghost" onClick={() => {
+                  setViews(views.slice(0, -1));
+                  fit();
+                }}>Undo</button>}
+                {hidden.size > 0 && <button className="btn btn-secondary" onClick={() => changeVisibility("show", [...hidden])}>Show all</button>}
+              </div>
+            </div>
+          )}
           <div
             role="toolbar"
             aria-label="View"
-            className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0"
+            className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 sm:px-4"
           >
             <div className="seg" role="group" aria-label="Layout">
               <button type="button" aria-pressed={mode === "overlay"} onClick={() => setMode("overlay")}>
@@ -438,14 +506,11 @@ export function CompareApp() {
                     <path d="M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1M3 3l1.5 1.5M13 13l-1.5-1.5" />
                   )}
                 </svg>
-                <span>
-                  <span className="sm:hidden">{linked ? "Linked" : "Unlinked"}</span>
-                  <span className="hidden sm:inline">{linked ? "Cameras linked" : "Cameras unlinked"}</span>
-                </span>
+                {linked ? "Linked" : "Unlinked"}
               </button>
             )}
             <div className="ml-auto flex items-center gap-2">
-              <button type="button" className="btn btn-secondary" onClick={() => setFitKey((k) => k + 1)} title="Fit the model in view">
+              <button type="button" className="btn btn-secondary" onClick={fit} title="Fit visible parts">
                 Fit
               </button>
               <button
@@ -469,16 +534,16 @@ export function CompareApp() {
           <div className="space-y-2 px-4 pb-4 pt-5 sm:px-6">
             <p className="truncate font-mono text-xs text-faint">
               {sample && sampleName
-                ? `${sample.repo} · ${short(sample.base.commit)} → ${short(sample.head.commit)}`
+                ? `${sample.project} · ${short(sample.base.commit)} → ${short(sample.head.commit)}`
                 : sampleName === null
-                  ? "your files · compared in this browser"
+                  ? "Local files"
                   : " "}
             </p>
-            <h1 className="line-clamp-2 min-h-[2lh] text-lg font-semibold leading-snug lg:line-clamp-1 lg:min-h-[1lh]" title={shownTitle}>
+            <h1 className="line-clamp-2 text-lg font-semibold leading-snug lg:line-clamp-1" title={shownTitle}>
               {shownTitle}
             </h1>
-            <p className="line-clamp-2 min-h-[2lh] text-sm text-muted lg:min-h-[1lh]">
-              {sampleName ? sample?.hook : "Approximate: meshes only. The About tab says what this cannot see."}
+            <p className="line-clamp-2 text-sm text-muted">
+              {sampleName ? sample?.hook : "Mesh comparison. See About for limitations."}
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
               <button
@@ -487,11 +552,11 @@ export function CompareApp() {
                 className="rounded-sm border border-line-strong px-1.5 py-0.5 font-mono text-muted hover:border-fg hover:text-fg"
                 title={exact ? "Computed ahead of time with datum diff and exact geometry checks" : "Compared in this browser from triangle meshes"}
               >
-                {exact ? "exact · datum diff" : "approximate · in this browser"}
+                {exact ? "Exact geometry" : "Approximate"}
               </button>
-              {sampleName && (
+              {sampleName && result && (
                 <button type="button" className="link text-muted" onClick={copyLink}>
-                  {copied === "ok" ? "Link copied" : copied === "fail" ? "Copy failed" : "Copy link"}
+                  {copied === "ok" ? "Link copied" : copied === "fail" ? "Copy failed" : "Copy view link"}
                 </button>
               )}
             </div>
@@ -523,7 +588,7 @@ export function CompareApp() {
             id={`panel-${tab}`}
             role="tabpanel"
             aria-labelledby={`tab-${tab}`}
-            className={`flex min-h-0 flex-1 flex-col ${tab === "changes" ? "pt-4" : "lg:overflow-y-auto"}`}
+            className={`flex min-h-0 flex-1 flex-col ${tab === "changes" ? "pt-4" : tab === "parts" ? "" : "lg:overflow-y-auto"}`}
           >
             {!result ? (
               <p className="px-6 py-8 text-sm text-muted">{message}</p>
@@ -539,6 +604,15 @@ export function CompareApp() {
                 onSelect={selectRow}
                 scrollKey={scrollKey}
               />
+            ) : tab === "parts" ? (
+              <PartsPanel
+                parts={parts} hidden={hidden} selected={targets} onVisibility={changeVisibility}
+                filter={partFilter} setFilter={setPartFilter} query={partQuery} setQuery={setPartQuery}
+                onSelect={id => {
+                  setRow(null);
+                  setPick(id === pick ? null : id);
+                  if (id !== pick) setFrameKey(k => k + 1);
+                }} />
             ) : tab === "bom" ? (
               <BomPanel report={result.report} />
             ) : (

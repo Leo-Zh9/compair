@@ -270,3 +270,10 @@ dialog::backdrop {
     animation: none !important;
   }
 }
+
+@media (max-width: 440px) {
+  [aria-label="Part visibility"] .btn {
+    padding-inline: 0.45rem;
+    font-size: 12px;
+  }
+}

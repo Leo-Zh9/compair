@@ -31,7 +31,7 @@ export async function loadSample(name: string): Promise<{ scene: Scene; report: 
     positions: new Float32Array(bin, m.po, m.v * 3),
     index: m.u16 ? new Uint16Array(bin, m.io, m.i) : new Uint32Array(bin, m.io, m.i),
   }));
-  const scene: Scene = { registration: sceneJson.registration, meshes, base: sceneJson.base, head: sceneJson.head };
+  const scene: Scene = { pairs: sceneJson.pairs, registration: sceneJson.registration, meshes, base: sceneJson.base, head: sceneJson.head };
   return { scene, report: { mode: "exact", ...reportJson } };
 }
 

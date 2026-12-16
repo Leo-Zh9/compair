@@ -77,6 +77,7 @@ export interface Report {
 }
 
 export interface Scene {
+  pairs: [number, number][]; // matched base and head occurrence indices
   registration: number[] | null; // head = G * base, row-major 3x4
   meshes: MeshData[];
   base: Occurrence[];
@@ -90,16 +91,13 @@ export interface SampleInfo {
   summary: string;
   hook?: string;
   label?: string;
-  issue?: { label: string; url: string };
-  story?: string;
   focus?: string;
   repo: string;
-  repo_url: string;
   license: string;
   license_url: string;
   upstream_label: string;
-  base: { commit: string; path: string; url: string };
-  head: { commit: string; path: string; url: string };
+  base: { commit: string; path: string };
+  head: { commit: string; path: string };
   counts: Record<string, number>;
   bytes: number;
 }

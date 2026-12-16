@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
@@ -39,7 +40,7 @@ func main() {
 	if len(os.Args) < 2 || os.Args[1] != "diff" {
 		fmt.Fprintln(os.Stderr, `usage:
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
-  datum git [-format md|json|csv] REV1 REV2 PATH [PATH_AT_REV2]
+  datum git [-format md|json|csv] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]
   datum reprint -stl DIR REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
@@ -74,11 +75,13 @@ func main() {
 		}
 		report.Markdown(os.Stdout, t, r)
 	}
-	if *failOn != "" {
-		for _, c := range splitComma(*failOn) {
-			if r.Counts[c] > 0 {
-				os.Exit(1)
-			}
+	checkChanges(r, *failOn)
+}
+
+func checkChanges(r *diff.Report, categories string) {
+	for _, category := range strings.Split(categories, ",") {
+		if r.Counts[strings.TrimSpace(category)] > 0 {
+			os.Exit(1)
 		}
 	}
 }
@@ -113,20 +116,6 @@ func runGraphs(base, head, matcher string) (*diff.Report, *graph.Assembly, *grap
 	m := match.Match(ab, ah, opts)
 	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
 	return r, ab, ah, err
-}
-
-func splitComma(s string) []string {
-	var out []string
-	start := 0
-	for i := 0; i <= len(s); i++ {
-		if i == len(s) || s[i] == ',' {
-			if i > start {
-				out = append(out, s[start:i])
-			}
-			start = i + 1
-		}
-	}
-	return out
 }
 
 func analyzeCmd(args []string) {
@@ -219,10 +208,11 @@ func verifyIncremental(args []string) {
 // second path is for files renamed between the commits.
 func gitCmd(args []string) {
 	fs := flag.NewFlagSet("git", flag.ExitOnError)
+	failOn := fs.String("fail-on", "", "exit 1 for these comma-separated change categories")
 	format := fs.String("format", "md", "md | json | csv")
 	fs.Parse(args)
 	if fs.NArg() < 3 || fs.NArg() > 4 {
-		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] REV1 REV2 PATH [PATH_AT_REV2]")
+		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]")
 		os.Exit(2)
 	}
 	r1, r2, p1 := fs.Arg(0), fs.Arg(1), fs.Arg(2)
@@ -268,6 +258,7 @@ func gitCmd(args []string) {
 	default:
 		report.Markdown(os.Stdout, fmt.Sprintf("%s (%s) → %s (%s)", filepath.Base(p1), short(r1), filepath.Base(p2), short(r2)), r)
 	}
+	checkChanges(r, *failOn)
 }
 
 func short(rev string) string {

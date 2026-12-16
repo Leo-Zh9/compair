@@ -13,6 +13,7 @@ import {
   loadFindings,
   loadGeometryPairs,
   loadImpacted,
+  loadMatchedInstances,
   loadRevisionModel,
 } from "@/lib/data";
 import { parseId } from "@/lib/http";
@@ -43,10 +44,11 @@ export default async function ComparePage({
   const { assembly, project } = found;
   const { base, head, comparison } = cmp;
 
-  const [baseModel, headModel, changes, geometryPairs, bomDiff, impacted, findings, latest, comparisons] = await Promise.all([
+  const [baseModel, headModel, changes, pairs, geometryPairs, bomDiff, impacted, findings, latest, comparisons] = await Promise.all([
     loadRevisionModel(base.id),
     loadRevisionModel(head.id),
     loadChanges(comparisonId),
+    loadMatchedInstances(comparisonId),
     loadGeometryPairs(comparisonId),
     loadBomDiff(base.id, head.id),
     loadImpacted(comparisonId),
@@ -107,6 +109,7 @@ export default async function ComparePage({
             base={baseModel}
             head={headModel}
             changes={changes}
+            pairs={pairs}
             geometryPairs={geometryPairs}
             bomDiff={bomDiff}
             impacted={impacted}

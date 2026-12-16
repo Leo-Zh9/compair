@@ -1,5 +1,5 @@
-name: datum revision report
-description: Comments on a pull request with what changed in each STEP assembly it touches (parts added, removed, reshaped or moved, BOM changes).
+name: Datum STEP Review
+description: Review STEP assembly changes and bill of materials updates in pull requests.
 author: Leo Zhang
 branding:
   icon: box
@@ -21,15 +21,18 @@ inputs:
     description: Post or update one comment on the pull request ("true" or "false").
     default: "true"
   fail-on:
-    description: Comma-separated change categories that fail the step, e.g. geometry_modified,removed. Empty never fails.
+    description: Comma-separated change categories that fail the step, e.g. geometry_modified,removed. Leave empty to report changes without enforcing a policy.
     default: ""
   github-token:
     description: Token used to comment.
     default: ${{ github.token }}
 outputs:
   changed-files:
-    description: Number of CAD files compared.
+    description: Number of changed CAD files, including additions, deletions and renames.
     value: ${{ steps.report.outputs.changed-files }}
+  failed:
+    description: Whether a selected change or comparison error failed the check.
+    value: ${{ steps.report.outputs.failed }}
 runs:
   using: composite
   steps:
@@ -61,17 +64,18 @@ runs:
         STL_DIR: ${{ inputs.stl-dir }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
     - name: Comment on the pull request
-      if: inputs.comment == 'true' && github.event.pull_request.number && steps.report.outputs.changed-files != '0'
+      if: inputs.comment == 'true' && github.event.pull_request.number && !github.event.pull_request.head.repo.fork
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
+        CHANGED_FILES: ${{ steps.report.outputs.changed-files }}
         BODY_FILE: ${{ runner.temp }}/datum-report.md
       run: bash "${{ github.action_path }}/.github/actions/revision-report/comment.sh"
-    - name: Fail on selected changes
+    - name: Check review policy
       if: steps.report.outputs.failed == 'true'
       shell: bash
       run: |
-        echo "CAD changes in categories ${{ inputs.fail-on }} were found."
+        echo "::error::CAD review failed. See the job summary for details."
         exit 1

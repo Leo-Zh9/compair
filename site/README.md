@@ -1,4 +1,4 @@
-# Demo site: "What changed in my CAD?"
+# Datum web demo
 
 The public website of datum: a landing page at `/` and the app at `/compare/`. Static files only, no server code and no runtime services, $0 to host. Production: https://datum-diff.vercel.app/
 
@@ -29,7 +29,7 @@ The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ 
 
 ## Pages and code
 
-- `src/app/page.tsx`: the landing page. The Voron-Tap finding and the CLI and Action snippets live in `src/lib/site.ts`, so they change in one place.
+- `src/app/page.tsx`: the landing page. The animated model respects reduced motion. The walkthrough loads on request.
 - `src/app/compare/page.tsx` → `src/components/app/CompareApp.tsx`: the app. `Viewer3D.tsx` (loaded with `next/dynamic`, so three.js is not in any page's first load), `ChangesTable.tsx`, `BomPanel.tsx`, `AboutPanel.tsx`, `FilesDialog.tsx`.
 - `src/data.ts`: loads a sample, or reads two files in Web Workers (one per file) and runs `src/approx/`, the in-browser diff.
 - `src/lib/rows.ts`: turns change records into table rows (part, assembly, volume, faces, moved by).
@@ -41,7 +41,7 @@ The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ 
 
 To add a sample:
 1. Add its line to `scripts/samples.json` (name as in `datasets/manifest.json`, label, title, summary, hook, optional story, issue and focus part). The order there is the order on the site.
-2. Run `site/scripts/build-samples.sh <name>`. It writes `public/samples/<name>/` and regenerates `src/sample-index.json`, which the landing cards, the sample switcher and the footer credits read.
+2. Run `site/scripts/build-samples.sh <name>`. It writes `public/samples/<name>/` and regenerates `src/sample-index.json`, which the sample switcher and the footer credits read.
 
 To drop one, remove its line and its directory and run `python3 site/scripts/build_index.py site/scripts/samples.json datasets/manifest.json site/public/samples site/src/sample-index.json`.
 
@@ -93,5 +93,11 @@ On the real pairs (`.data/datasets`, same code under Node):
 - `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures (`npm run eval`).
 - `screenshots/`: the first version of the page on a desktop and a phone.
 - `review/`: screenshots of each redesign (`v2-*` is this one) and the drafts for the X post.
-- `media/`: `preview.png`, the 1200x630 link-preview still (also `og:image`), and `demo.mp4`, a 25 s screen recording of the previous version.
-- `public/images/hero-stealthburner.jpg`: the landing page's picture of the app.
+- `media/review.mp4` is the 18-second walkthrough. `public/media-orbit.mp4` is the 9.6-second animation of the Clockwork2 latch. Both use the Voron Stealthburner design under GPL-3.0.
+- `media/preview.png` is the social preview. `public/images/orbit.jpg` is the reduced-motion poster.
+
+## Visibility
+
+Selecting a change targets its placements. Selecting a mesh or a Parts row targets one placement. The Parts tab filters by name, path, visibility or change status. Hide, Show and Isolate work on all matching placements. Undo restores up to 30 previous views. The report and BOM are independent of visibility.
+
+Copy view link includes the public sample, selection, hidden parts, layout, fading and camera linking. Files compared locally never get a share link.

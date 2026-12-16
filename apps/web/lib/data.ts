@@ -244,6 +244,16 @@ export async function getComparison(comparisonId: number) {
   return { comparison: c, base, head };
 }
 
+export async function loadMatchedInstances(comparisonId: number): Promise<[number, number][]> {
+  const { rows } = await pool().query(
+    `select base_ref, head_ref from matches
+     where comparison_id = $1 and level = 'instance' and status in ('matched', 'confirmed', 'reparented')
+       and base_ref is not null and head_ref is not null`,
+    [comparisonId],
+  );
+  return rows.map(row => [Number(row.base_ref), Number(row.head_ref)]);
+}
+
 export async function loadChanges(comparisonId: number): Promise<ChangeRow[]> {
   const { rows } = await pool().query(
     `select cr.id, cr.category, cr.level, cr.base_ref, cr.head_ref, cr.part_id, cr.name, cr.field,

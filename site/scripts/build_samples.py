@@ -144,21 +144,25 @@ def build(name: str, report_path: Path, base_dir: Path, head_dir: Path, out: Pat
 
     base_rows, head_rows = side_scene(base), side_scene(head)
 
+    # Keep the matcher's occurrence pairs for visibility in both revisions.
+    base_index = {o["id"]: i for i, o in enumerate(base_rows)}
+    pairs = []
+    for hi, ho in enumerate(head_rows):
+        path = ho["id"].split("/")
+        if all(p in h2b_edge for p in path):
+            bi = base_index.get("/".join(h2b_edge[p] for p in path))
+            if bi is not None:
+                pairs.append([bi, hi])
+
     # Registration: the exporter moved the whole model. Recover the full transform G
     # (head = G * base) as the most common world delta among matched part
     # occurrences, picking the group nearest the translation the report states.
     reg_matrix = None
     reg = report.get("registration")
     if reg:
-        base_by_id = {o["id"]: o for o in base_rows}
         groups: dict[tuple, list] = {}
-        for ho in head_rows:
-            path = ho["id"].split("/")
-            if not all(p in h2b_edge for p in path):
-                continue
-            bo = base_by_id.get("/".join(h2b_edge[p] for p in path))
-            if not bo:
-                continue
+        for bi, hi in pairs:
+            bo, ho = base_rows[bi], head_rows[hi]
             wh = ho["m"] + [0, 0, 0, 1]
             wb = bo["m"] + [0, 0, 0, 1]
             g = mul(wh, rigid_inverse(wb))
@@ -234,7 +238,7 @@ def build(name: str, report_path: Path, base_dir: Path, head_dir: Path, out: Pat
 
     out.mkdir(parents=True, exist_ok=True)
     (out / "geometry.bin").write_bytes(bytes(blob))
-    scene = {"units": "mm", "registration": reg_matrix, "meshes": meshes, "base": base_rows, "head": head_rows}
+    scene = {"units": "mm", "pairs": pairs, "registration": reg_matrix, "meshes": meshes, "base": base_rows, "head": head_rows}
     (out / "scene.json").write_text(json.dumps(scene, separators=(",", ":")))
     (out / "report.json").write_text(json.dumps(trimmed, separators=(",", ":")))
     return {"meshes": len(meshes), "geometry_bytes": len(blob), "base_parts": len(base_rows),

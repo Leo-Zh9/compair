@@ -421,6 +421,7 @@ export function approximateDiff(baseIn: Parsed, headIn: Parsed, tol: Tolerances 
 
   const meshes: MeshData[] = [...base, ...head].map((p) => ({ positions: p.positions, index: p.index }));
   const scene: Scene = {
+    pairs: pairs.map(([b, h]) => [bi.get(b)!, hi.get(h)!]),
     registration: reg ? [1, 0, 0, reg.t[0], 0, 1, 0, reg.t[1], 0, 0, 1, reg.t[2]] : null,
     meshes,
     base: sceneSide(base, "base", 0),

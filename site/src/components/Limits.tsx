@@ -36,8 +36,7 @@ export function BrowserLimits() {
       <ul className="prose-list">
         <li>
           <b>No exact geometry comparison.</b> Shapes are compared by mesh volume, area and second moments, within 0.2 to
-          0.4%. I set that so a B-spline re-export of the same part does not show as a change. A change smaller than that
-          is missed: on my test set, a hole moved 2 mm in a plate was not seen.
+          0.4%. Small changes can fall below that tolerance. In one test, a 2 mm shift in a hole went undetected.
         </li>
         <li>
           <b>Mirrored or flipped parts.</b> A mirror image, or a part turned 180° about one of its own principal axes, has

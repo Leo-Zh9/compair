@@ -120,7 +120,7 @@ export function FilesDialog({
             <h2 id="files-title" className="text-lg font-semibold">
               Compare your own files
             </h2>
-            <p className="text-sm text-muted">Two STEP exports of the same assembly: the old revision and the new one.</p>
+            <p className="text-sm text-muted">Choose the old and new STEP exports.</p>
           </div>
           <button type="button" className="btn btn-ghost -mr-2 -mt-1" onClick={onClose} aria-label="Close">
             <span aria-hidden="true" className="text-lg leading-none">×</span>
@@ -148,14 +148,13 @@ export function FilesDialog({
         </div>
 
         <ul className="space-y-1.5 border-t border-line pt-4 text-sm text-muted">
-          <li>Files stay in this browser. Nothing is uploaded.</li>
+          <li>Files stay in this browser.</li>
           <li>
-            Approximate: meshes only, so small, mirrored or flipped changes can be missed.{" "}
+            Mesh comparisons can miss small changes and mirrored parts.{" "}
             <button type="button" className="link" onClick={onShowLimits}>
               What it cannot see
             </button>
           </li>
-          <li>First use downloads a 7.6 MB STEP reader (3.1 MB compressed), once.</li>
         </ul>
       </div>
     </dialog>

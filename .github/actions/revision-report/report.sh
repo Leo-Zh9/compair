@@ -1,54 +1,60 @@
 #!/usr/bin/env bash
-# Compares every changed CAD file between BASE and HEAD and writes one Markdown report.
 set -euo pipefail
 OUT="$RUNNER_TEMP/datum-report.md"
-git fetch -q --no-tags origin "$BASE" "$HEAD" 2>/dev/null || true
+: "${BASE:?Set base when running outside a pull request}" "${HEAD:?Missing head commit}"
+# Resolve refs before passing them to the CLI. A missing revision must fail the job.
+resolve() {
+  if ! git rev-parse --verify --quiet --end-of-options "$1^{commit}"; then
+    git fetch -q --no-tags origin -- "$1"
+    git rev-parse --verify 'FETCH_HEAD^{commit}'
+  fi
+}
+BASE=$(resolve "$BASE")
+HEAD=$(resolve "$HEAD")
 read -r -a specs <<< "$PATHS"
-# -M follows renames (Voron-style r1.step -> r2.step).
-mapfile -t lines < <(git diff --name-status -M "$BASE" "$HEAD" -- "${specs[@]}")
+# A rename has two paths. NUL separators also preserve spaces, tabs and non-ASCII names.
+git diff --name-status -z -M "$BASE" "$HEAD" -- "${specs[@]}" > "$RUNNER_TEMP/datum-files"
 {
   echo "<!-- datum-revision-report -->"
-  echo "# CAD revision report"
+  echo "## STEP review"
   echo
-  echo "Compared \`${BASE:0:10}\` → \`${HEAD:0:10}\` with [datum](https://github.com/Leo-Zh9/datum)."
+  echo "Datum · \`${BASE:0:10}\` → \`${HEAD:0:10}\`"
   echo
 } > "$OUT"
+
 n=0
 failed=false
-for line in "${lines[@]}"; do
-  IFS=$'\t' read -r status a b <<< "$line"
-  case "$status" in
-    A) echo "- added \`$a\`" >> "$OUT"; continue ;;
-    D) echo "- deleted \`$a\`" >> "$OUT"; continue ;;
-    R*) old="$a"; new="$b" ;;
-    *) old="$a"; new="$a" ;;
-  esac
+while IFS= read -r -d '' status && IFS= read -r -d '' old; do
   n=$((n + 1))
+  new=$old
+  case "$status" in
+    A|D)
+      label=Added
+      if [[ "$status" == D ]]; then label=Deleted; fi
+      printf -- '- %s `%s`\n' "$label" "${old//\`/}" >> "$OUT"
+      continue ;;
+    R*) IFS= read -r -d '' new ;;
+  esac
   echo >> "$OUT"
-  if "$DATUM" git "$BASE" "$HEAD" "$old" "$new" > "$RUNNER_TEMP/one.md" 2> "$RUNNER_TEMP/one.err"; then
-    cat "$RUNNER_TEMP/one.md" >> "$OUT"
-    if [ -n "${STL_DIR:-}" ]; then
-      echo >> "$OUT"
-      "$DATUM" reprint -stl "$STL_DIR" "$BASE" "$HEAD" "$old" "$new" >> "$OUT" 2>> "$RUNNER_TEMP/one.err" || echo "Reprint list failed: \`$(tail -1 "$RUNNER_TEMP/one.err")\`" >> "$OUT"
-    fi
-    if [ -n "$FAIL_ON" ]; then
-      "$DATUM" git -format json "$BASE" "$HEAD" "$old" "$new" > "$RUNNER_TEMP/one.json"
-      python3 - "$FAIL_ON" "$RUNNER_TEMP/one.json" <<'PY' || failed=true
-import json, sys
-cats = {c.strip() for c in sys.argv[1].split(",") if c.strip()}
-counts = json.load(open(sys.argv[2])).get("counts", {})
-sys.exit(1 if any(counts.get(c, 0) for c in cats) else 0)
-PY
-    fi
-  else
-    echo "## $new" >> "$OUT"
-    echo >> "$OUT"
-    echo "Could not compare this file: \`$(tail -1 "$RUNNER_TEMP/one.err")\`" >> "$OUT"
+  code=0
+  "$DATUM" git -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" >> "$OUT" || code=$?
+  if (( code == 1 )); then
+    failed=true
+    echo "**Review required.** This assembly matches the configured failure policy." >> "$OUT"
+  elif (( code != 0 )); then
+    failed=true
+    printf '**Comparison failed** for `%s`. See the job log.\n' "${new//\`/}" >> "$OUT"
+    continue
   fi
-done
-if [ "$n" = 0 ] && [ "${#lines[@]}" = 0 ]; then
-  echo "No CAD files changed." >> "$OUT"
-fi
+  if [[ -n "${STL_DIR:-}" ]]; then
+    echo >> "$OUT"
+    if ! "$DATUM" reprint -stl "$STL_DIR" "$BASE" "$HEAD" "$old" "$new" >> "$OUT"; then
+      echo "**Reprint check failed.** See the job log." >> "$OUT"
+      failed=true
+    fi
+  fi
+done < "$RUNNER_TEMP/datum-files"
+if (( n == 0 )); then echo "No CAD files changed." >> "$OUT"; fi
 cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
 echo "changed-files=$n" >> "$GITHUB_OUTPUT"
 echo "failed=$failed" >> "$GITHUB_OUTPUT"

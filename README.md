@@ -1,12 +1,15 @@
-# datum
+# Datum
 
-datum compares two revisions of a STEP assembly and tells you what changed: which parts were added, removed, reshaped or moved, how the bill of materials changed, which assemblies contain a change, and which parts now overlap. It works from the exported STEP files alone, so it does not need the CAD program, matching part names or stable ids, all of which exporters break between revisions.
+Datum compares two STEP revisions. Review geometry changes, moved parts and quantity differences in one view.
 
-Hardware projects such as Voron, Jubilee and VzBoT keep STEP assemblies in git, and a git diff of a STEP file is unreadable. In [Voron-Stealthburner#24](https://github.com/VoronDesign/Voron-Stealthburner/issues/24) a downstream maintainer compared two releases by hand to find out what had changed.
+[Open the web app](https://datum-diff.vercel.app/) or run the workbench locally. The browser compares meshes on your device. The CLI and workbench use exact geometry checks.
 
-There is a browser demo with nothing to install: [What changed in my CAD?](https://datum-diff.vercel.app/). It has real revision pairs from Voron Stealthburner, Jubilee and StealthChanger, or you can drop in two STEP files of your own (they never leave the browser).
+## Reviewing an assembly
 
-I also wanted to measure how much geometry analysis can be skipped by tracking which parts and placements changed between revisions, without changing any result.
+- Select a change to see its placements in both revisions. Use **Hide** to remove the selection from view or **Isolate** to inspect it alone.
+- In the web app, open **Parts** to search by part or assembly. Choose **Unchanged** and **Hide matches** to focus on the changes.
+- Use **Undo** or **Show all** to restore parts. Visibility never changes the bill of materials, reports or review decisions.
+- **Copy view link** shares the sample, selection, hidden parts and layout. Local files stay in the browser.
 
 ![change review](docs/screenshots/review.png)
 
@@ -92,7 +95,7 @@ On Voron Stealthburner (RC1 → the fix commit), that run lists main_body and th
 
 `datum diff -format json|csv` writes machine-readable reports, and `-fail-on geometry_modified,removed` exits 1 when such a change is found.
 
-On pull requests, the GitHub Action posts one comment per PR (and keeps it up to date) with the report for every STEP file the PR changes, renames included:
+The private GitHub Action compares modified and renamed STEP files and lists added or deleted files. Use it in workflows with access to this repository.
 
 ```yaml
 on:
@@ -113,7 +116,7 @@ jobs:
           fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
 ```
 
-It runs on the free GitHub-hosted runners in about a minute for a small assembly. Pull requests from forks get a read-only token, so there the report goes to the job summary instead of a comment.
+The job summary always includes the report. With the default token, Datum updates one comment on same-repository pull requests. Comparison errors fail the check. The optional failure policy applies to part changes within compared assemblies.
 
 The full application, with uploads, the review workflow and the 3D workbench:
 
@@ -146,4 +149,4 @@ Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [re
 
 ## Licence
 
-MIT for the code ([LICENSE](LICENSE)). Third-party design data keeps its own licence: the sample revision pairs under `site/public/samples/` and the images in `results/real/evidence/` are derived from GPL-3.0 and CC-BY-4.0 designs, attributed next to each one (`datasets/manifest.json`, `site/public/samples/index.json`). The demo site loads occt-import-js and Open CASCADE (LGPL-2.1) unmodified, as separate files.
+MIT for the code ([LICENSE](LICENSE)). Third-party design data keeps its own licence: the sample revision pairs under `site/public/samples/` and the images in `results/real/evidence/` are derived from GPL-3.0 and CC-BY-4.0 designs, attributed next to each one (`datasets/manifest.json`, `site/src/sample-index.json`). The demo site loads occt-import-js and Open CASCADE (LGPL-2.1) unmodified, as separate files.

@@ -8,6 +8,7 @@ import { useQuerySync } from "@/lib/url";
 import ChangeDetail from "./ChangeDetail";
 import ChangeTable from "./ChangeTable";
 import CompareViewport from "./CompareViewport";
+import { useVisibility } from "./useVisibility";
 import ReviewTabs from "./ReviewTabs";
 
 const LEGEND: [string, string][] = [
@@ -22,6 +23,7 @@ export default function ReviewClient(props: {
   base: RevisionModel;
   head: RevisionModel;
   changes: ChangeRow[];
+  pairs: [number, number][];
   geometryPairs: GeometryPair[];
   bomDiff: BomDiffLine[];
   impacted: ImpactedRow[];
@@ -33,6 +35,7 @@ export default function ReviewClient(props: {
   const baseIdx = useMemo(() => indexModel(base), [base]);
   const headIdx = useMemo(() => indexModel(head), [head]);
   const map = useMemo(() => mapChanges(changes, base, baseIdx, head, headIdx), [changes, base, baseIdx, head, headIdx]);
+  const view = useVisibility(baseIdx, headIdx, props.pairs, map);
   const changeId = useWorkbench((s) => s.selectedChangeId);
   const selection = useWorkbench((s) => s.selection);
   const mode = useWorkbench((s) => s.viewMode);
@@ -68,7 +71,7 @@ export default function ReviewClient(props: {
       </div>
       <div className="wb-col">
         <section className="panel" style={{ flex: "1.4 1 0", display: "flex", flexDirection: "column" }}>
-          <div className="panel-head">
+          <div className="panel-head" style={{ flexWrap: "wrap" }}>
             <div className="row">
               <div className="tabs">
                 <button className={mode === "overlay" ? "on" : ""} onClick={() => dispatch(actions.setViewMode("overlay"))}>
@@ -78,7 +81,13 @@ export default function ReviewClient(props: {
                   Side by side
                 </button>
               </div>
-              <button onClick={() => dispatch(actions.fit())}>Fit view</button>
+              <button onClick={() => dispatch(actions.fit())}>Fit</button>
+              <button disabled={!view.count} onClick={view.toggle}>
+                {view.off ? "Show" : "Hide"}{view.count > 1 && ` (${view.count})`}
+              </button>
+              <button disabled={!view.count} onClick={view.isolate}>Isolate</button>
+              {view.canUndo && <button onClick={view.undo}>Undo</button>}
+              {view.hidden > 0 && <button onClick={view.showAll}>Show all ({view.hidden} hidden)</button>}
             </div>
             <div className="row small">
               {LEGEND.map(([l, c]) => (
@@ -90,7 +99,7 @@ export default function ReviewClient(props: {
             </div>
           </div>
           <div className="grow" style={{ position: "relative" }}>
-            <CompareViewport base={base} head={head} baseIdx={baseIdx} headIdx={headIdx} map={map} changes={changes} />
+            <CompareViewport base={base} head={head} baseIdx={view.visible.base} headIdx={view.visible.head} map={map} changes={changes} />
           </div>
         </section>
         <ReviewTabs

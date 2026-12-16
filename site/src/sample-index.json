@@ -2,100 +2,81 @@
  {
   "name": "stealthburner-cw2",
   "project": "Voron Stealthburner",
-  "title": "Voron Stealthburner Clockwork2, RC1 to release",
-  "summary": "Six parts changed shape, including the latch that a user found by hand in issue #24. The new export also puts the whole model 192 mm elsewhere; I report that once instead of as 53 moves.",
-  "issue": {
-   "label": "Voron-Stealthburner#24",
-   "url": "https://github.com/VoronDesign/Voron-Stealthburner/issues/24"
-  },
+  "title": "Clockwork2 · RC1 to release",
+  "summary": "The latch volume increased from 2,920.3 to 2,951.1 mm³. Its face count dropped from 165 to 139.",
   "focus": "Latch",
-  "story": "In Voron-Stealthburner#24 a downstream maintainer compared these two commits by hand and found that the latch had changed with no changelog entry. datum finds it from the two STEP files alone: Latch volume 2,920.3 → 2,951.1 mm³, faces 165 → 139. It is highlighted in yellow. Tap any part or row to look at the rest.",
-  "hook": "Finds the latch change from issue #24 using only the two STEP files.",
+  "hook": "Six parts changed shape, including the latch.",
   "label": "Stealthburner",
   "repo": "VoronDesign/Voron-Stealthburner",
-  "repo_url": "https://github.com/VoronDesign/Voron-Stealthburner",
   "license": "GPL-3.0",
   "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
   "upstream_label": "SB Release -> Addressed a number of RC1 issues",
   "base": {
    "commit": "e6cc7d7b1d68a9c1707e0b089f6d283f2d530d41",
-   "path": "CAD/Clockwork2.stp",
-   "url": "https://github.com/VoronDesign/Voron-Stealthburner/blob/e6cc7d7b1d68a9c1707e0b089f6d283f2d530d41/CAD/Clockwork2.stp"
+   "path": "CAD/Clockwork2.stp"
   },
   "head": {
    "commit": "5a2a1fd0f86acc9204232f64b62abddbb71ca22a",
-   "path": "CAD/Clockwork2.stp",
-   "url": "https://github.com/VoronDesign/Voron-Stealthburner/blob/5a2a1fd0f86acc9204232f64b62abddbb71ca22a/CAD/Clockwork2.stp"
+   "path": "CAD/Clockwork2.stp"
   },
   "counts": {
    "geometry_modified": 6,
    "metadata_changed": 52,
    "position_modified": 15
   },
-  "bytes": 1731380
+  "bytes": 1731834
  },
  {
   "name": "jubilee-groovemount",
   "project": "Jubilee",
-  "title": "Jubilee Bondtech groovemount tool, wedge plate flipped",
-  "summary": "The wedge plate turned 180 degrees in place and its screws and inserts moved with it. One screw could not be decided by the exact geometry check and is reported as inconclusive.",
+  "title": "Jubilee · Bondtech groovemount",
+  "summary": "Three placements need a closer look. The exact geometry check was inconclusive.",
   "focus": "wedge_plate",
-  "hook": "The wedge plate turned 180° in place, and its screws and inserts moved with it.",
+  "hook": "The wedge plate turned 180° with its screws and inserts.",
   "label": "Jubilee",
   "repo": "machineagency/jubilee",
-  "repo_url": "https://github.com/machineagency/jubilee",
   "license": "CC-BY-4.0",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
   "upstream_label": "flipping wedge plate orientation on default bmg tool",
   "base": {
    "commit": "77c2d4a432738e5f72714a622e3d5d958c071c36",
-   "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP",
-   "url": "https://github.com/machineagency/jubilee/blob/77c2d4a432738e5f72714a622e3d5d958c071c36/tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"
+   "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"
   },
   "head": {
    "commit": "293691b8b3d87cccdf0bf0cad8f8053a6a033b7e",
-   "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP",
-   "url": "https://github.com/machineagency/jubilee/blob/293691b8b3d87cccdf0bf0cad8f8053a6a033b7e/tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"
+   "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"
   },
   "counts": {
    "geometry_inconclusive": 1,
    "metadata_changed": 1,
    "position_modified": 8
   },
-  "bytes": 3715947
+  "bytes": 3716417
  },
  {
   "name": "stealthchanger-sb-backplate",
   "project": "StealthChanger",
-  "title": "StealthChanger backplate, clearance fix (#129)",
-  "summary": "One part changed shape: the Backplate, 16,048.2 → 16,033.3 mm³, with the same 391 faces and the same bounding box. The only other record is the root assembly's version name. Nothing else among its 10 parts is reported.",
-  "issue": {
-   "label": "StealthChanger#129",
-   "url": "https://github.com/DraftShift/StealthChanger/issues/129"
-  },
+  "title": "StealthChanger · Backplate",
+  "summary": "The volume fell by 14.9 mm³. Face count and overall dimensions stayed the same.",
   "focus": "Backplate",
-  "story": "In StealthChanger#129 a user reported that the backplate at 8418f3d interferes with the shuttle in the recess between the top dowels and needs about 0.15 mm more clearance on the rounded corners. The maintainer closed it as fixed in 1c3050c. Between those two commits datum finds one reshaped part, the Backplate: volume 16,048.2 → 16,033.3 mm³ (−14.9 mm³), highlighted in yellow. Checked against the shuttle STEP with datum's interference check: the old backplate overlaps it by 0.046 mm³ at the corner, the new one only touches it.",
-  "hook": "One part changed: the backplate pocket that issue #129 reported.",
+  "hook": "The backplate pocket changed.",
   "label": "StealthChanger",
   "repo": "DraftShift/StealthChanger",
-  "repo_url": "https://github.com/DraftShift/StealthChanger",
   "license": "GPL-3.0",
   "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
   "upstream_label": "Fix a very small interference (issue #129)",
   "base": {
    "commit": "8418f3d176a565976266675dca49a6b3b4ed128e",
-   "path": "CAD/Backplates/StealthBurner.step",
-   "url": "https://github.com/DraftShift/StealthChanger/blob/8418f3d176a565976266675dca49a6b3b4ed128e/CAD/Backplates/StealthBurner.step"
+   "path": "CAD/Backplates/StealthBurner.step"
   },
   "head": {
    "commit": "1c3050cfe53fa98924885a5075ad040a30844e1e",
-   "path": "CAD/Backplates/StealthBurner.step",
-   "url": "https://github.com/DraftShift/StealthChanger/blob/1c3050cfe53fa98924885a5075ad040a30844e1e/CAD/Backplates/StealthBurner.step"
+   "path": "CAD/Backplates/StealthBurner.step"
   },
   "counts": {
    "geometry_modified": 1,
    "metadata_changed": 1
   },
-  "bytes": 348280
+  "bytes": 348350
  }
 ]
