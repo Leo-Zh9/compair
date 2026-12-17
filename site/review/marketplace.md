@@ -14,6 +14,6 @@ Local validation covers Git LFS pointer hydration, JSON report metadata, failure
 
 ## Release status
 
-Release notes: Git LFS support, a downloadable JSON report and cached setup dependencies.
+Release notes: Git LFS support and a downloadable JSON report.
 
 The Marketplace publishing setting remains to be enabled in the release editor. Use Code review as the primary category and Continuous integration as the optional second category. The action description meets GitHub's character limit.
