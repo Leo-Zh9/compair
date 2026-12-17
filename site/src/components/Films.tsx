@@ -8,7 +8,9 @@ export function Orbit() {
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
     const video = ref.current!;
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) video.play().catch(() => {});
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduceMotion && !connection?.saveData) video.play().catch(() => {});
     return () => video.pause();
   }, []);
   return (
@@ -61,7 +63,7 @@ export function Walkthrough() {
   const video = useRef<HTMLVideoElement>(null);
   return (
     <>
-      <button type="button" className="flex cursor-pointer items-center gap-2 text-sm font-medium text-fg hover:text-muted"
+      <button type="button" className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs font-medium text-fg hover:text-muted sm:gap-2 sm:text-sm"
         onClick={() => {
           dialog.current?.showModal();
           if (video.current) {
@@ -69,7 +71,7 @@ export function Walkthrough() {
             video.current.play().catch(() => {});
           }
         }}>
-        <svg viewBox="0 0 20 20" className="size-[18px]" fill="none" aria-hidden="true">
+        <svg viewBox="0 0 20 20" className="size-4 sm:size-[18px]" fill="none" aria-hidden="true">
           <circle cx="10" cy="10" r="9" stroke="currentColor" />
           <path fill="currentColor" d="M8 6.5v7l5-3.5z" />
         </svg>

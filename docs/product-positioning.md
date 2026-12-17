@@ -2,11 +2,11 @@
 
 ## Position
 
-Review STEP changes before merge.
+Review hardware changes before merge.
 
 Datum helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
 
-Start with small hardware teams that already keep STEP exports in GitHub. Their immediate task is deciding whether a revision is ready to merge. Teams working across CAD tools can use STEP as the common input, with the limitation that STEP omits native feature history and design intent.
+Start with small hardware teams that already keep STEP exports in GitHub. Their immediate task is deciding whether a revision is ready to merge. The product supports STEP/STP today and optional STL-to-STEP print checks. Native CAD files and PDM/PLM workflows are not supported yet.
 
 ## Reasons to choose it
 
@@ -21,7 +21,23 @@ Visual comparison already exists in other CAD products. Onshape documents compar
 
 Onshape is the natural choice when its own CAD and PDM workflow is the source of record. Duro is a close adjacent alternative: its public PLM page describes revision comparison, ECO approvals and Git-style workflows. OpenBOM covers CAD integrations, BOMs, revision control and change management. Datum should win the narrower case where STEP exports already live in GitHub and engineers want geometry-aware reports on the pull request. Public product pages do not establish whether Duro or OpenBOM provide the same GitHub-native STEP check; compare them directly with design partners before making that claim.
 
-Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Document/compare.htm), [Onshape PDM](https://www.onshape.com/en/features/data-management), [Duro PLM](https://durolabs.co/product-lifecycle-management/), [OpenBOM product tour](https://www.openbom.com/product-tour).
+Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Document/compare.htm), [Onshape supported formats](https://cad.onshape.com/help/Content/translation.htm), [Onshape PDM](https://www.onshape.com/en/features/data-management), [Duro PLM](https://durolabs.co/product-lifecycle-management/), [OpenBOM product tour](https://www.openbom.com/product-tour).
+
+## Beyond STEP
+
+The larger market is the change-review workflow around engineering data, not a checklist of file extensions. Onshape already compares revisions inside its own CAD history. Duro and OpenBOM cover broader product-data, BOM, and lifecycle workflows. A generic format-count claim would not distinguish Datum from those products.
+
+Onshape's supported-file matrix lists STEP alongside IGES, Parasolid, JT, STL, 3MF, and selected native CAD formats. The non-STEP opportunity falls into three different jobs:
+
+| Path | What it could solve | Product cost to validate |
+|---|---|---|
+| Other neutral CAD formats, such as IGES, JT or Parasolid | More teams can supply export files without changing CAD tools. | Assembly structure, units, colours, topology and identifiers vary by format and exporter. |
+| Manufacturing meshes, including 3MF | Compare the released design with a print or manufactured revision. Datum already offers STL-to-STEP checks in the CLI and Action. | Mesh comparison has different semantics from the STEP assembly diff; avoid implying identical reports. |
+| Native CAD or PDM connectors | Reduce export steps and preserve revision identity and workflow context. | Vendor APIs, permissions, versioning, licensing and support vary. |
+
+Validate the native CAD system, PDM source of truth, export friction, review destination and recurring file types with hardware teams before choosing an adapter. An official export or platform connector may be a better first step than a native-file reader. Keep the review output consistent—geometry, placement, quantity and affected assemblies—where the source format makes those signals available.
+
+Prioritize one non-STEP workflow only after repeated team requests identify it. The product opportunity is a reliable change review that travels through the team's existing release process, with STEP as the first path into that market.
 
 ## Adoption
 

@@ -1,6 +1,6 @@
 # Website benchmark
 
-X posts were unavailable for this review, so these notes do not rank sites by popularity there. I inspected the current public homepages of [Linear](https://linear.app), [Resend](https://resend.com), [Cursor](https://cursor.com), and [Lovable](https://lovable.dev).
+I inspected the current public homepages of [Linear](https://linear.app), [Resend](https://resend.com), [Cursor](https://cursor.com), and [Lovable](https://lovable.dev) as product-design references. These are pattern observations, not a popularity ranking.
 
 ## Patterns worth using
 
@@ -17,6 +17,8 @@ X posts were unavailable for this review, so these notes do not rank sites by po
 
 For Datum, keep the monochrome system and the assembly demo. Place public revision evidence before the GitHub setup, preserve a direct path to try the sample, and keep limitations and file handling plain. Avoid invented customer logos, unsupported accuracy claims, and decorative motion that does not explain a change.
 
+Use a broad hardware-change promise with a narrow support statement. The page names STEP/STP as supported, STL-to-STEP checks as available, and other exchange formats, native CAD and PDM as under discovery. That lets the product speak to the review problem without implying those inputs already work.
+
 ## Next improvements
 
 1. Make the interactive sample as easy to start as the cinematic demo.
@@ -26,6 +28,6 @@ For Datum, keep the monochrome system and the assembly demo. Place public revisi
 
 ## STEP scope
 
-STEP is the name used for ISO 10303 product-data exchange. ISO 10303-21 specifies a clear-text exchange format for transferring product data between computer systems ([ISO catalogue entry](https://www.iso.org/standard/63141.html)). That makes STEP a practical neutral input when teams exchange CAD across tools. It does not make STEP the universal authoring format or review process: native CAD and PDM systems retain design history and workflow context that a STEP export may not contain.
+STEP is the name used for ISO 10303 product-data exchange. ISO 10303-21 specifies a clear-text exchange format for transferring product data between computer systems ([ISO catalogue entry](https://www.iso.org/standard/63141.html)). That makes STEP a practical neutral input when teams exchange CAD across tools. It does not make STEP the universal authoring format or review process: native CAD and PDM systems retain design history and workflow context that a STEP export may not contain. Onshape's [supported-file matrix](https://cad.onshape.com/help/Content/translation.htm) lists STEP, IGES, Parasolid, JT, STL, 3MF, and selected native CAD formats, illustrating the breadth of formats a multi-CAD workflow can encounter.
 
 Datum should describe STEP as a widely supported exchange format and focus its initial team offer on hardware groups already versioning STEP exports in GitHub.

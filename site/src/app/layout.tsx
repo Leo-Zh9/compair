@@ -5,8 +5,8 @@ import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const description =
-  "Review STEP geometry, placement and quantity changes before merge. Compare files in your browser or report revisions in GitHub Actions.";
-const title = "Datum — STEP revision review";
+  "Review hardware changes before merge. Datum compares STEP assemblies and reports geometry, placement and quantity changes in GitHub.";
+const title = "Datum — hardware change review";
 const image = `${SITE_URL}media/preview.png`;
 
 export const metadata: Metadata = {
