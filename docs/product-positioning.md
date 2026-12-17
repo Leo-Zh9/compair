@@ -6,7 +6,9 @@ Review hardware changes before merge.
 
 Datum helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
 
-Start with small hardware teams that already keep STEP exports in GitHub. Their immediate task is deciding whether a revision is ready to merge. The product supports STEP/STP today and optional STL-to-STEP print checks. Native CAD files and PDM/PLM workflows are not supported yet.
+Start with small hardware teams that already keep STEP exports in GitHub and review design changes in pull requests. The user is a mechanical engineer or hardware lead checking whether an assembly change is ready to build or order. STEP/STP is supported for assembly comparison; STL-to-STEP checks are available in the CLI and Action. Native CAD and PDM/PLM workflows are not supported yet.
+
+Public examples show this workflow exists: SparkFun has merged PRs containing enclosure STEP variants and mixed mechanical/electrical CAD updates; Framework's public Laptop 12 repository merged a PR adding a mainboard STEP model. See [public workflow evidence](workflow-evidence.md). These examples prove a GitHub-based hardware handoff, not that teams commonly run automated STEP diffs or that the market is validated.
 
 ## Reasons to choose it
 

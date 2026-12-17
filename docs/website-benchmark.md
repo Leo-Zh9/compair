@@ -5,7 +5,7 @@ I inspected the current public homepages of [Linear](https://linear.app), [Resen
 ## Patterns worth using
 
 - **Say what the product does first.** Linear, Resend, and Cursor put a short product promise in the first screen.
-- **Show the next action beside it.** Resend pairs its message with Get started and a setup prompt. Lovable puts its product input directly in the hero. Datum already offers a local comparison and an interactive sample; the public revision cards make another useful step visible.
+- **Show the next action beside it.** Resend pairs its message with Get started and a setup prompt. Lovable puts its product input directly in the hero. Datum should make the sample the obvious next step and keep setup close by.
 - **Earn trust with product evidence.** Use real interface states, honest examples, source attribution, and concrete outcomes. Keep public project revisions clearly separate from customer stories.
 - **Keep navigation and choices small.** The strongest examples make the primary action easy to spot and leave deeper material below the fold.
 - **Let motion explain the product.** Use it to follow a selected part or reveal a real state change. Keep it brief and respect reduced-motion settings.
@@ -15,16 +15,15 @@ I inspected the current public homepages of [Linear](https://linear.app), [Resen
 - **Respect access needs.** Use strong contrast, semantic headings, captions, and reduced-motion support.
 - **Keep the first screen fast.** Load the promise and first action before large media; defer nonessential animation and imagery.
 
-For Datum, keep the monochrome system and the assembly demo. Place public revision evidence before the GitHub setup, preserve a direct path to try the sample, and keep limitations and file handling plain. Avoid invented customer logos, unsupported accuracy claims, and decorative motion that does not explain a change.
+For Datum, make the first screen do one job: say that it reviews STEP changes in GitHub and open a sample. Follow with one short setup explanation; keep the workflow file collapsed until requested. Drop feature grids, format matrices and duplicate calls to action. Put third-party workflow evidence in a source note, not a customer-logo strip.
 
-Use a broad hardware-change promise with a narrow support statement. The page names STEP/STP as supported, STL-to-STEP checks as available, and other exchange formats, native CAD and PDM as under discovery. That lets the product speak to the review problem without implying those inputs already work.
+Keep the product boundary in one sentence: STEP/STP assembly comparison; STL-to-STEP checks in CLI/Action; native CAD is not supported yet. Do not imply that public GitHub examples are Datum customers or proof of widespread adoption.
 
 ## Next improvements
 
-1. Make the interactive sample as easy to start as the cinematic demo.
-2. Shape the short walkthrough around one merge decision, with a real report visible in the sequence.
-3. Ask hardware teams already using STEP and GitHub to try the workflow. Use their setup questions and review tasks to choose the next change.
-4. Track a small set of privacy-conscious signals—sample opens, local comparisons started, and workflow copies—before changing the page based on clicks.
+1. Watch whether visitors open the sample or expand the GitHub workflow; keep the first screen focused on the stronger path.
+2. Ask hardware teams already using STEP and GitHub to try the workflow. Use their setup questions and review tasks to choose the next change.
+3. Track sample opens, local comparisons and workflow copies before adding more page sections.
 
 ## STEP scope
 
