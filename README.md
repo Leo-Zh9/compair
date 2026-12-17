@@ -136,7 +136,7 @@ Then open http://localhost:13000. Benchmarks: `make bench-a` … `make bench-d`,
 - Incremental analysis: every result is keyed by everything it depends on. Part properties depend on the B-rep; an interference check depends on both B-reps and their relative placement, so moving a whole sub-assembly reuses every check inside it.
 - Service: PostgreSQL holds all state, including the job queue (leases, owner tokens, retries), a transactional outbox to Kafka with idempotent consumers, and live progress over SSE. The Next.js workbench has the assembly tree, a 3D viewport with instanced meshes, the change review with append-only decisions, and JSON/CSV export.
 
-Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [revisions](docs/revisions.md), [evaluation](docs/evaluation.md).
+Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [revisions](docs/revisions.md), [evaluation](docs/evaluation.md), [product positioning](docs/product-positioning.md), [website benchmark](docs/website-benchmark.md).
 
 ![workbench](docs/screenshots/workbench.png)
 

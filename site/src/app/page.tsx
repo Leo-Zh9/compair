@@ -3,6 +3,7 @@ import { Brand } from "@/components/Brand";
 import { Footer } from "@/components/Footer";
 import { Orbit, Walkthrough } from "@/components/Films";
 import { Integration } from "@/components/Integration";
+import { RevisionExamples } from "@/components/RevisionExamples";
 import { DEFAULT_SAMPLE, SITE_URL } from "@/lib/site";
 
 export const metadata = {
@@ -50,6 +51,7 @@ export default function Home() {
           </div>
           <Orbit />
         </section>
+        <RevisionExamples />
         <Integration />
         <section className="workflow-line h-px w-full" aria-hidden="true" />
       </main>
