@@ -19,19 +19,21 @@ Start with small hardware teams that already keep STEP exports in GitHub. Their 
 
 Visual comparison already exists in other CAD products. Onshape documents comparisons between versions, workspaces and history points, including colour-coded geometry differences. The proposed differentiation is the combination of neutral STEP input, assembly semantics and Git-based review. Exclusivity and competitive superiority have not been established.
 
-Source reviewed: https://cad.onshape.com/help/Content/Document/compare.htm
+Onshape is the natural choice when its own CAD and PDM workflow is the source of record. Duro is a close adjacent alternative: its public PLM page describes revision comparison, ECO approvals and Git-style workflows. OpenBOM covers CAD integrations, BOMs, revision control and change management. Datum should win the narrower case where STEP exports already live in GitHub and engineers want geometry-aware reports on the pull request. Public product pages do not establish whether Duro or OpenBOM provide the same GitHub-native STEP check; compare them directly with design partners before making that claim.
+
+Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Document/compare.htm), [Onshape PDM](https://www.onshape.com/en/features/data-management), [Duro PLM](https://durolabs.co/product-lifecycle-management/), [OpenBOM product tour](https://www.openbom.com/product-tour).
 
 ## Adoption
 
 1. Try a sample, then compare two STEP exports in the browser. No account or upload is needed. This comparison is approximate and can miss small geometry edits and mirrored or flipped parts.
-2. For a team already using GitHub, add one workflow file, check out full history, select CAD paths and run the Action. Start in report-only mode. The default token can update a comment on same-repository PRs; fork PRs use the job summary. An administrator must configure any required merge check.
+2. For a team already using GitHub, add one workflow file, check out full history and enable Git LFS. Datum reads LFS objects from both revisions, posts a report on same-repository pull requests and attaches a structured JSON report to the run. Start in report-only mode. An administrator configures any required merge check.
 3. Use the CLI and JSON/CSV reports in other automation. Local installation currently requires Go, Python geometry dependencies and other setup. There is no universal one-click integration.
 
-The GitHub Action installs its dependencies and builds the CLI on a runner. Measure a clean first run before advertising setup or execution times. Publishing a pinned release and simplifying installation are adoption work still to do.
+The GitHub Action installs its dependencies and builds the CLI on a runner. Measure repeated clean runs before advertising setup or execution times. A cold run still has dependency setup time; cache or prebuilt binaries can reduce it after usage data shows this matters.
 
 The full workbench is a separate self-hosted stack with PostgreSQL, Kafka, storage and workers. Its deployment and operational requirements make it a later path. A production hosted team service, native CAD plugins and enterprise controls are outside the current release claim.
 
-The public sample view link preserves selection, visibility and view settings. It does not share private local files, annotations, approvals or the complete workbench review history.
+The public sample view link preserves selection, visibility and view settings. It does not share private local files, annotations, approvals or the complete workbench review history. Browser Markdown and JSON downloads support local reviews; the Action JSON artifact supports PR-based teams.
 
 ## Next film
 

@@ -33,16 +33,21 @@ outputs:
   failed:
     description: Whether a selected change or comparison error failed the check.
     value: ${{ steps.report.outputs.failed }}
+  report-json:
+    description: Path to the structured comparison report.
+    value: ${{ steps.report.outputs.json-report }}
 runs:
   using: composite
   steps:
     - uses: actions/setup-python@v6
       with:
         python-version: "3.12"
+        cache: pip
+        cache-dependency-path: ${{ github.action_path }}/workers/geometry/requirements.lock
     - uses: actions/setup-go@v6
       with:
         go-version: "1.27.5"
-        cache: false
+        cache-dependency-path: ${{ github.action_path }}/services/api/go.sum
     - name: Install datum
       shell: bash
       run: |
@@ -73,6 +78,14 @@ runs:
         CHANGED_FILES: ${{ steps.report.outputs.changed-files }}
         BODY_FILE: ${{ runner.temp }}/datum-report.md
       run: bash "${{ github.action_path }}/.github/actions/revision-report/comment.sh"
+    - name: Upload structured report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: datum-step-review-${{ github.job }}-${{ strategy.job-index }}
+        path: ${{ runner.temp }}/datum-report.json
+        if-no-files-found: warn
+        retention-days: 14
     - name: Check review policy
       if: steps.report.outputs.failed == 'true'
       shell: bash

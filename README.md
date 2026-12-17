@@ -102,7 +102,7 @@ The GitHub Action compares modified and renamed STEP files and lists added or de
 ```yaml
 on:
   pull_request:
-    paths: ["**/*.step", "**/*.stp"]
+    paths: ["**/*.step", "**/*.stp", "**/*.STEP", "**/*.STP"]
 permissions:
   contents: read
   pull-requests: write
@@ -111,14 +111,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
-      - uses: Leo-Zh9/datum@v0.3.0
+        with: { fetch-depth: 0, lfs: true }
+      - uses: Leo-Zh9/datum@v0.4.0
         with:
-          paths: "CAD/*.step"
           fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
 ```
 
-The job summary always includes the report. With the default token, Datum updates one comment on same-repository pull requests. Comparison errors fail the check. The optional failure policy applies to part changes within compared assemblies.
+The job summary includes the comparison, and a JSON report is attached to the run for 14 days. With the default token, Datum updates one comment on same-repository pull requests. Git LFS files are read from both revisions. Comparison errors fail the check. The optional failure policy applies to part changes within compared assemblies.
 
 The full application, with uploads, the review workflow and the 3D workbench:
 

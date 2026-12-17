@@ -4,9 +4,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +42,7 @@ func main() {
 	if len(os.Args) < 2 || os.Args[1] != "diff" {
 		fmt.Fprintln(os.Stderr, `usage:
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
-  datum git [-format md|json|csv] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]
+  datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]
   datum reprint -stl DIR REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
@@ -210,9 +212,10 @@ func gitCmd(args []string) {
 	fs := flag.NewFlagSet("git", flag.ExitOnError)
 	failOn := fs.String("fail-on", "", "exit 1 for these comma-separated change categories")
 	format := fs.String("format", "md", "md | json | csv")
+	jsonOutput := fs.String("json-output", "", "also write the JSON report to this file")
 	fs.Parse(args)
 	if fs.NArg() < 3 || fs.NArg() > 4 {
-		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]")
+		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]")
 		os.Exit(2)
 	}
 	r1, r2, p1 := fs.Arg(0), fs.Arg(1), fs.Arg(2)
@@ -226,27 +229,55 @@ func gitCmd(args []string) {
 		os.Exit(2)
 	}
 	defer os.RemoveAll(dir)
-	show := func(rev, path, out string) {
+	show := func(rev, path, out string) error {
 		cmd := exec.Command("git", "show", rev+":"+path)
 		f, err := os.Create(out)
-		if err == nil {
-			cmd.Stdout = f
-			cmd.Stderr = os.Stderr
-			err = cmd.Run()
-			f.Close()
-		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "datum: git show %s:%s: %v\n", rev, path, err)
-			os.Exit(2)
+			return err
 		}
+		cmd.Stdout = f
+		cmd.Stderr = os.Stderr
+		err = cmd.Run()
+		closeErr := f.Close()
+		if err != nil {
+			return fmt.Errorf("git show %s:%s: %w", rev, path, err)
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		return hydrateGitLFS(out, rev, path)
 	}
 	base, head := filepath.Join(dir, "base.step"), filepath.Join(dir, "head.step")
-	show(r1, p1, base)
-	show(r2, p2, head)
+	if err := show(r1, p1, base); err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
+	if err := show(r2, p2, head); err != nil {
+		fmt.Fprintln(os.Stderr, "datum:", err)
+		os.Exit(2)
+	}
 	r, err := run(base, head, "combined")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "datum:", err)
 		os.Exit(2)
+	}
+	if *jsonOutput != "" {
+		f, err := os.Create(*jsonOutput)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "datum:", err)
+			os.Exit(2)
+		}
+		enc := json.NewEncoder(f)
+		enc.SetIndent("", " ")
+		if err := enc.Encode(r); err != nil {
+			f.Close()
+			fmt.Fprintln(os.Stderr, "datum:", err)
+			os.Exit(2)
+		}
+		if err := f.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "datum:", err)
+			os.Exit(2)
+		}
 	}
 	switch *format {
 	case "json":
@@ -259,6 +290,69 @@ func gitCmd(args []string) {
 		report.Markdown(os.Stdout, fmt.Sprintf("%s (%s) → %s (%s)", filepath.Base(p1), short(r1), filepath.Base(p2), short(r2)), r)
 	}
 	checkChanges(r, *failOn)
+}
+
+const gitLFSPointer = "version https://git-lfs.github.com/spec/v1\n"
+
+// hydrateGitLFS replaces a pointer stored in a Git commit with its real file.
+// git show reads the Git object directly, so the LFS smudge filter must be run
+// explicitly for both historical revisions.
+func hydrateGitLFS(path, rev, sourcePath string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	prefix := make([]byte, len(gitLFSPointer))
+	n, readErr := io.ReadFull(f, prefix)
+	closeErr := f.Close()
+	if closeErr != nil {
+		return closeErr
+	}
+	if n != len(prefix) || readErr != nil || !bytes.Equal(prefix, []byte(gitLFSPointer)) {
+		return nil
+	}
+
+	in, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(path), "datum-lfs-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	cmd := exec.Command("git", "lfs", "smudge")
+	cmd.Stdin = in
+	cmd.Stdout = tmp
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("could not load Git LFS file %s:%s: %w: %s (ensure Git LFS is installed and the object is accessible)", rev, sourcePath, err, strings.TrimSpace(stderr.String()))
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	expanded, err := os.Open(tmpPath)
+	if err != nil {
+		return err
+	}
+	expandedPrefix := make([]byte, len(gitLFSPointer))
+	n, _ = io.ReadFull(expanded, expandedPrefix)
+	closeErr = expanded.Close()
+	if closeErr != nil {
+		return closeErr
+	}
+	if n == len(expandedPrefix) && bytes.Equal(expandedPrefix, []byte(gitLFSPointer)) {
+		return fmt.Errorf("Git LFS left a pointer instead of its file for %s:%s", rev, sourcePath)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	return nil
 }
 
 func short(rev string) string {
