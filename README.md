@@ -1,8 +1,8 @@
 # Datum
 
-Datum compares two STEP revisions. Review geometry changes, moved parts and quantity differences in one view.
+Datum compares CAD exports, meshes, robot descriptions and basic DXF drawings. Inspect geometry changes, moved parts and robot properties in one view. [Supported formats and limits](docs/formats.md)
 
-[Open the web app](https://datum-diff.vercel.app/) or run the workbench locally. The browser compares meshes on your device. The CLI and workbench use exact geometry checks.
+[Open the web app](https://datum-diff.vercel.app/) or run the workbench locally. The browser compares files on your device. The Go CLI and workbench use exact STEP checks.
 
 ## Reviewing an assembly
 
@@ -97,12 +97,26 @@ On Voron Stealthburner (RC1 → the fix commit), that run lists main_body and th
 
 `datum diff -format json|csv` writes machine-readable reports, and `-fail-on geometry_modified,removed` exits 1 when such a change is found.
 
-The GitHub Action compares modified and renamed STEP files and lists added or deleted files.
+The GitHub Action compares modified and renamed files and lists additions and deletions. STEP pairs use the exact pipeline. Other formats use the same checks as the browser. This workflow pins the multi-format revision. Remove paths your team does not review.
 
 ```yaml
 on:
   pull_request:
-    paths: ["**/*.step", "**/*.stp", "**/*.STEP", "**/*.STP"]
+    paths:
+      - "**/*.[sS][tT][eE][pP]"
+      - "**/*.[sS][tT][pP]"
+      - "**/*.[sS][tT][lL]"
+      - "**/*.[oO][bB][jJ]"
+      - "**/*.3[mM][fF]"
+      - "**/*.[iI][gG][sS]"
+      - "**/*.[iI][gG][eE][sS]"
+      - "**/*.[bB][rR][eE][pP]"
+      - "**/*.[gG][lL][bB]"
+      - "**/*.[gG][lL][tT][fF]"
+      - "**/*.[dD][aA][eE]"
+      - "**/*.[uU][rR][dD][fF]"
+      - "**/*.[xX][aA][cC][rR][oO]"
+      - "**/*.[dD][xX][fF]"
 permissions:
   contents: read
   pull-requests: write
@@ -112,12 +126,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0, lfs: true }
-      - uses: Leo-Zh9/datum@v0.4.0
+      - uses: Leo-Zh9/datum@674348d29b9bb4593ff29aac1745db43d0c746ea
         with:
           fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
 ```
 
-The job summary includes the comparison, and a JSON report is attached to the run for 14 days. With the default token, Datum updates one comment on same-repository pull requests. The action runs in GitHub Actions; STEP files are not sent to Datum. Git LFS files are read from both revisions. Comparison errors fail the check. Changes are report-only unless you set `fail-on` to a policy your team wants to enforce.
+The job summary includes the comparison, and a JSON report is attached to the run for 14 days. With the default token, Datum updates one comment on same-repository pull requests. The Action reads files on the runner. Git LFS files are read from both revisions. Comparison errors fail the check. Changes are report-only unless you set `fail-on` to a policy your team wants to enforce.
 
 The full application, with uploads, the review workflow and the 3D workbench:
 
@@ -142,7 +156,7 @@ Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [re
 
 ## Limitations
 
-- STEP only: no native SolidWorks, CATIA, Inventor or Fusion files, and no external references between files.
+- The Go CLI and workbench require STEP. Export native SolidWorks, CATIA, Inventor, Fusion or Onshape designs before review.
 - Interference results are geometry only. Modelled threads and press fits overlap on purpose, and nothing here checks safety or manufacturability.
 - The surface check for re-exported parts is sampled (400 points per side) and has a fixed work budget per part pair (4,000 exact distance queries), so complex parts can come back inconclusive.
 - Colour changes are reported every time, and exporters change colours freely.

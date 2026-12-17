@@ -6,10 +6,20 @@ const workflow = `name: CAD review
 on:
   pull_request:
     paths:
-      - "**/*.step"
-      - "**/*.stp"
-      - "**/*.STEP"
-      - "**/*.STP"
+      - "**/*.[sS][tT][eE][pP]"
+      - "**/*.[sS][tT][pP]"
+      - "**/*.[sS][tT][lL]"
+      - "**/*.[oO][bB][jJ]"
+      - "**/*.3[mM][fF]"
+      - "**/*.[iI][gG][sS]"
+      - "**/*.[iI][gG][eE][sS]"
+      - "**/*.[bB][rR][eE][pP]"
+      - "**/*.[gG][lL][bB]"
+      - "**/*.[gG][lL][tT][fF]"
+      - "**/*.[dD][aA][eE]"
+      - "**/*.[uU][rR][dD][fF]"
+      - "**/*.[xX][aA][cC][rR][oO]"
+      - "**/*.[dD][xX][fF]"
 permissions:
   contents: read
   pull-requests: write
@@ -21,13 +31,13 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@v0.4.0
+      - uses: Leo-Zh9/datum@674348d29b9bb4593ff29aac1745db43d0c746ea
       - name: Link the 3D viewer
         if: always()
         env:
           PR: \${{ github.event.pull_request.html_url }}
         run: |
-          echo "[Compare local STEP files](https://datum-diff.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
+          echo "[Compare local files](https://datum-diff.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
 
 export function Integration() {
   const [copyStatus, setCopyStatus] = useState("");
@@ -50,11 +60,11 @@ export function Integration() {
             Add one workflow. Review changes in the PR.
           </h1>
           <p className="mt-5 max-w-md text-sm leading-relaxed text-muted sm:text-base">
-            Save this workflow in your repository. Datum posts a STEP change summary on same-repository pull requests.
+            Save this workflow in your repository. Datum posts a change summary on same-repository pull requests.
             The job summary links to the local viewer and back to your PR.
           </p>
           <p className="mt-5 font-mono text-[11px] text-faint">
-            The viewer needs both STEP files. They stay on your device.
+            Open both files locally to inspect the changes. Expand Xacro before review.
           </p>
         </div>
         <div className="min-w-0 border-y border-line">
