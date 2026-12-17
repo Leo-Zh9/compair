@@ -117,7 +117,7 @@ jobs:
           fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
 ```
 
-The job summary includes the comparison, and a JSON report is attached to the run for 14 days. With the default token, Datum updates one comment on same-repository pull requests. Git LFS files are read from both revisions. Comparison errors fail the check. The optional failure policy applies to part changes within compared assemblies.
+The job summary includes the comparison, and a JSON report is attached to the run for 14 days. With the default token, Datum updates one comment on same-repository pull requests. The action runs in GitHub Actions; STEP files are not sent to Datum. Git LFS files are read from both revisions. Comparison errors fail the check. Changes are report-only unless you set `fail-on` to a policy your team wants to enforce.
 
 The full application, with uploads, the review workflow and the 3D workbench:
 

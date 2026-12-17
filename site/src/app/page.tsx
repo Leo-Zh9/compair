@@ -15,7 +15,12 @@ export default function Home() {
     <div className="mx-auto flex min-h-svh w-full max-w-[1440px] flex-col px-5 sm:px-8 lg:px-12">
       <header className="flex h-[72px] items-center justify-between border-b border-line sm:h-20">
         <Brand />
-        <Walkthrough />
+        <nav className="flex items-center gap-4 sm:gap-6" aria-label="Main navigation">
+          <Link href="#github-action" className="text-sm font-medium text-muted transition-colors hover:text-white">
+            GitHub setup
+          </Link>
+          <Walkthrough />
+        </nav>
       </header>
       <main className="flex-1">
         <section className="grid min-h-[calc(100svh-5rem)] items-center gap-8 py-8 sm:py-12 lg:grid-cols-[.88fr_1.12fr] lg:gap-10 lg:py-14">
@@ -27,7 +32,7 @@ export default function Home() {
               Review STEP<br />changes before<br />merge.
             </h1>
             <p className="mt-6 max-w-[28rem] text-base leading-relaxed text-muted sm:text-lg">
-              See geometry, placement and quantity changes together—in the review your team already uses.
+              See how geometry, placement and quantities changed across an assembly, right in your GitHub pull request.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <Link href="/compare/?files=1" className="btn btn-lg btn-primary">
@@ -38,9 +43,9 @@ export default function Home() {
               </Link>
             </div>
             <p className="mt-5 flex flex-wrap gap-x-2 gap-y-1 text-xs text-faint">
-              <span>Local files stay in this browser.</span>
+              <span>Browser comparisons stay on your device.</span>
               <span aria-hidden="true">·</span>
-              <span>Pull request reports stay in GitHub.</span>
+              <span>GitHub Actions runs in your repo.</span>
             </p>
           </div>
           <Orbit />

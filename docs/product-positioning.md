@@ -26,8 +26,8 @@ Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Documen
 ## Adoption
 
 1. Try a sample, then compare two STEP exports in the browser. No account or upload is needed. This comparison is approximate and can miss small geometry edits and mirrored or flipped parts.
-2. For a team already using GitHub, add one workflow file, check out full history and enable Git LFS. Datum reads LFS objects from both revisions, posts a report on same-repository pull requests and attaches a structured JSON report to the run. Start in report-only mode. An administrator configures any required merge check.
-3. Use the CLI and JSON/CSV reports in other automation. Local installation currently requires Go, Python geometry dependencies and other setup. There is no universal one-click integration.
+2. For a team already using GitHub, add one workflow file with full history and Git LFS enabled. Datum reads LFS objects from both revisions, runs on the GitHub Actions runner, posts a report on same-repository pull requests and attaches a structured JSON report to the run. CAD files are not uploaded to Datum. Start in report-only mode; an administrator can add a merge rule later.
+3. For other automation, use the CLI and JSON/CSV reports. Local CLI installation still requires Go, Python geometry dependencies and setup; the GitHub Action is the lowest-friction team path.
 
 The GitHub Action installs its dependencies and builds the CLI on a runner. Measure repeated clean runs before advertising setup or execution times. A cold run still has dependency setup time; cache or prebuilt binaries can reduce it after usage data shows this matters.
 
@@ -57,4 +57,4 @@ Use an original, sparse electronic track around 116 BPM, with a deep bass line, 
 
 The current film remains the tested 38-second feature demonstration. This document sets the direction for its next edit. The new positioning, soundtrack and camera treatment are not yet implemented in the published film.
 
-The site is deployed at https://datum-diff.vercel.app/. Production builds and desktop/mobile playback checks passed. Datum STEP Review v0.3.0 is published from commit 41e32419f106e1cb7918f76b06a5b3ad4010d916. Its installation and report passed on a clean GitHub runner: https://github.com/Leo-Zh9/datum/actions/runs/49903069640. Marketplace listing still requires the release page publishing setting.
+The site is deployed at https://datum-diff.vercel.app/. Datum STEP Review v0.4.0 is published from commit bf5b9a0359d052165ad8b746124775d476532e16. Its installation and JSON report passed on a clean GitHub runner: https://github.com/Leo-Zh9/datum/actions/runs/49982393396. The Marketplace publishing checkbox still needs to be enabled from the GitHub release editor.

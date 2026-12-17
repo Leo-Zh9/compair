@@ -23,17 +23,21 @@ export function Orbit() {
           <span className="border border-white/40 px-2 py-1 tracking-[.12em]">4 CHANGES</span>
         </div>
         <div className="orbit-scan pointer-events-none absolute inset-y-0 left-0 w-px bg-white/35 shadow-[0_0_18px_2px_rgba(255,255,255,.2)]" aria-hidden="true" />
-        <div className="absolute inset-x-0 bottom-0 grid grid-cols-3 border-t border-white/20 bg-black/70 backdrop-blur-sm">
-          <div className="border-r border-white/15 px-3 py-3 sm:px-5 sm:py-4">
+        <div className="absolute inset-x-0 bottom-0 grid grid-cols-2 border-t border-white/20 bg-black/70 backdrop-blur-sm sm:grid-cols-4">
+          <div className="orbit-change border-b border-r border-white/15 px-3 py-2.5 sm:border-b-0 sm:px-4 sm:py-3">
             <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">GEOMETRY</span>
-            <span className="mt-1 block text-xs font-medium text-white sm:text-sm">26 mm opening</span>
+            <span className="mt-1 block text-xs font-medium text-white sm:text-sm">Opening +26 mm</span>
           </div>
-          <div className="border-r border-white/15 px-3 py-3 sm:px-5 sm:py-4">
+          <div className="orbit-change border-b border-white/15 px-3 py-2.5 sm:border-b-0 sm:border-r sm:px-4 sm:py-3">
             <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">PLACEMENT</span>
             <span className="mt-1 block text-xs font-medium text-white sm:text-sm">Carriage +70 mm</span>
           </div>
-          <div className="px-3 py-3 sm:px-5 sm:py-4">
-            <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">BOM</span>
+          <div className="orbit-change border-r border-white/15 px-3 py-2.5 sm:px-4 sm:py-3">
+            <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">PARTS</span>
+            <span className="mt-1 block text-xs font-medium text-white sm:text-sm">Cable guide +1</span>
+          </div>
+          <div className="orbit-change px-3 py-2.5 sm:px-4 sm:py-3">
+            <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">QUANTITY</span>
             <span className="mt-1 block text-xs font-medium text-white sm:text-sm">Support −1</span>
           </div>
         </div>
