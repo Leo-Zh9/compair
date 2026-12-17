@@ -82,6 +82,7 @@ function makeMaterials() {
     byCatFaded.set(cat, mat(c!, 0.27));
   }
   return {
+    surface: new MeshPhongMaterial({ vertexColors: true, shininess: 16, specular: 0x505050 }),
     ghost: mat("#d4d4d4", 0.07),
     fade: mat(NEUTRAL, 0.095),
     neutral: mat("#ababab"),
@@ -123,6 +124,23 @@ function buildModel(scene: Scene): Model {
     g.setAttribute("position", new BufferAttribute(m.positions, 3));
     g.setIndex(new BufferAttribute(m.index, 1));
     g.computeVertexNormals();
+    if (m.changedFaces) {
+      const flat = g.toNonIndexed();
+      const region = new Box3(),
+        point = new Vector3();
+      const colors = new Uint8Array(m.index.length * 3);
+      const hot = new Color(COLOR.geometry_modified!).multiplyScalar(255);
+      const cold = new Color(NEUTRAL).multiplyScalar(255);
+      for (let i = 0; i < m.index.length; i++) (m.changedFaces[Math.floor(i / 3)] ? hot : cold).toArray(colors, 3 * i);
+      for (let i = 0; i < m.changedFaces.length; i++) {
+        if (!m.changedFaces[i]) continue;
+        for (let k = 0; k < 3; k++) region.expandByPoint(point.fromArray(m.positions, 3 * m.index[3 * i + k]));
+      }
+      if (!region.isEmpty()) flat.userData.region = region;
+      flat.setAttribute("color", new BufferAttribute(colors, 3, true));
+      flat.computeBoundingSphere();
+      return flat;
+    }
     g.computeBoundingSphere();
     return g;
   });
@@ -228,6 +246,8 @@ function restyle(model: Model, dim: boolean, selected: Mask, mode: ViewMode, cut
     const old = it.overlay && it.side === "base" && category !== "removed";
     let mt = m.neutral;
     if (old) mt = focused && category ? (m.byCatFaded.get(category) ?? m.ghost) : m.ghost;
+    else if ((focused || !any) && category === "geometry_modified" && it.mesh.geometry.hasAttribute("color"))
+      mt = m.surface;
     else if (focused) mt = (category && m.byCat.get(category)) || m.selected;
     else if (!any && category) mt = m.byCat.get(category) || m.neutral;
     else if (dim || (cutaway && it.occ.name === "Tap_Center_6mm_rods")) mt = m.fade;
@@ -597,13 +617,17 @@ export default function Viewer3D(props: ViewerProps) {
   shared.hasSelection = () => selSets.base.size + selSets.head.size > 0;
   shared.selectionBox = (paneId: string) => {
     const box = new Box3();
+    const region = new Box3();
     // linked panes share one camera view, so they frame the selection on both sides
     const sides: Side[] = paneId === "overlay" || paneId === "wipe" || linked ? ["base", "head"] : [paneId as Side];
     for (const it of model.items) {
       if (it.overlay !== (paneId === "overlay")) continue;
-      if (sides.includes(it.side) && selSets[it.side].has(it.index)) box.expandByObject(it.mesh);
+      if (!sides.includes(it.side) || !selSets[it.side].has(it.index)) continue;
+      box.expandByObject(it.mesh);
+      const patch = it.mesh.geometry.userData.region as Box3 | undefined;
+      if (props.active === "geometry_modified" && patch) region.union(patch.clone().applyMatrix4(it.mesh.matrixWorld));
     }
-    return box;
+    return region.isEmpty() ? box : region;
   };
 
   useEffect(() => {

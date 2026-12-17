@@ -44,7 +44,9 @@ export function ChangeList({
       group.filter(
         (r) =>
           cats.includes(r.cat) &&
-          (r.name + " " + displayName(r.part) + " " + r.assembly).toLowerCase().includes(query.toLowerCase().trim()) &&
+          (r.name + " " + r.part + " " + displayName(r.part) + " " + r.assembly)
+            .toLowerCase()
+            .includes(query.toLowerCase().trim()) &&
           (!review || (decisions[r.i] ?? "pending") === review),
       ),
     )
@@ -69,7 +71,8 @@ export function ChangeList({
     <>
       <div className="list-heading">
         <span>
-          {filtered.length} {filtered.length === 1 ? "group" : "groups"} · {records} {records === 1 ? "record" : "records"}
+          {filtered.length} {filtered.length === 1 ? "group" : "groups"} · {records}{" "}
+          {records === 1 ? "record" : "records"}
         </span>
         <button
           aria-expanded={search}
@@ -153,6 +156,14 @@ export function ChangeList({
                     <p>Center carriage shown transparent</p>
                   )}
                   {focus === "Latch" && r.part === "Latch" && <p>STEP changed · released STL unchanged</p>}
+                  {c.category === "property_changed" && (
+                    <p className="wrap-anywhere">
+                      {c.field} · {r.detail}
+                    </p>
+                  )}
+                  {typeof c.evidence?.max_sample_mm === "number" && (
+                    <p>Peak sampled difference · {fmt(c.evidence.max_sample_mm, 3)} mm</p>
+                  )}
                   {n > 1 && <p>{n} placements</p>}
                   {r.volBefore !== undefined && r.volAfter !== undefined && (
                     <p>
@@ -181,7 +192,9 @@ export function ChangeList({
                       {r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ") && (
                         <p>Assembly · {r.assembly}</p>
                       )}
-                      {r.detail && !isUncertain(r) && r.cat !== "quantity_changed" && <p>{r.detail}</p>}
+                      {r.detail && r.cat !== "property_changed" && !isUncertain(r) && r.cat !== "quantity_changed" && (
+                        <p>{r.detail}</p>
+                      )}
                       {r.facesBefore !== undefined && (
                         <p>
                           Faces · {r.facesBefore} → {r.facesAfter}

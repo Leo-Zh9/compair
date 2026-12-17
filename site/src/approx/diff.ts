@@ -1,4 +1,4 @@
-// Approximate revision diff from triangle meshes, for STEP files read in the browser.
+// Approximate revision diff from triangle meshes, in the browser and GitHub Action.
 //
 // occt-import-js gives one mesh per solid with its placement already applied to the
 // vertices, plus the names of the solid and of the component it sits in. There are no
@@ -14,6 +14,7 @@ export interface ParsedPart {
   path: string[]; // component names from the top of the file down to the solid
   positions: Float32Array; // world space, mm
   index: Uint32Array;
+  changedFaces?: Uint8Array;
 }
 
 export interface Parsed {
@@ -234,7 +235,13 @@ function greedyPairs(bs: Part[], hs: Part[], cost: (b: Part, h: Part) => number 
   return out;
 }
 
-export function approximateDiff(baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL): { report: Report; scene: Scene } {
+type SurfaceCheck = (
+  a: ParsedPart, b: ParsedPart, shift: number[], moved: boolean, turned: boolean,
+) => Record<string, number> | undefined;
+
+export function approximateDiff(
+  baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck,
+): { report: Report; scene: Scene } {
   const base = prepare(baseIn), head = prepare(headIn);
   const reg = registration(base, head, tol);
   const shift = reg?.t ?? [0, 0, 0];
@@ -275,6 +282,11 @@ export function approximateDiff(baseIn: Parsed, headIn: Parsed, tol: Tolerances 
   }
   const parentMap = new Map([...parentVotes].map(([b, v]) => [b, [...v].sort((x, y) => y[1] - x[1])[0][0]]));
 
+  if (surface && base.length === 1 && head.length === 1 && !pairs.length) {
+    pairs.push([base[0], head[0]]);
+    paired.add(base[0]); paired.add(head[0]);
+  }
+
   // 3. leftovers renamed and reshaped: same parent, overlapping in place, similar size
   [lb, lh] = left();
   const reshaped = greedyPairs(lb, lh, (b, h) => {
@@ -293,14 +305,16 @@ export function approximateDiff(baseIn: Parsed, headIn: Parsed, tol: Tolerances 
 
   for (const [b, h] of pairs) {
     const occ = { base: [bi.get(b)!], head: [hi.get(h)!] };
-    if (!sameShape(b.d, h.d, tol)) {
+    const same = sameShape(b.d, h.d, tol);
+    const pc = poseChange(b.d, h.d, shift, tol);
+    const evidence = surface?.(b, h, shift, same && pc.isMoved, same && pc.isTurned);
+    if (!same || evidence) {
       add({
-        category: "geometry_modified", name: h.label, occ,
+        category: "geometry_modified", name: h.label, occ, evidence,
         before: { volume_mm3: b.d.vol, area_mm2: b.d.area },
         after: { volume_mm3: h.d.vol, area_mm2: h.d.area },
       });
     } else {
-      const pc = poseChange(b.d, h.d, shift, tol);
       if (pc.isMoved || pc.isTurned) {
         add({
           category: "position_modified", name: h.label, occ,
@@ -419,7 +433,7 @@ export function approximateDiff(baseIn: Parsed, headIn: Parsed, tol: Tolerances 
       return { id: String(i), name: p.label, path: p.path.join(" / "), m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s };
     });
 
-  const meshes: MeshData[] = [...base, ...head].map((p) => ({ positions: p.positions, index: p.index }));
+  const meshes: MeshData[] = [...base, ...head].map((p) => ({ positions: p.positions, index: p.index, changedFaces: p.changedFaces }));
   const scene: Scene = {
     pairs: pairs.map(([b, h]) => [bi.get(b)!, hi.get(h)!]),
     registration: reg ? [1, 0, 0, reg.t[0], 0, 1, 0, reg.t[1], 0, 0, 1, reg.t[2]] : null,

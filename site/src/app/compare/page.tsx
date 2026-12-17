@@ -4,7 +4,7 @@ import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Compare two revisions",
-  description: "Compare STEP revisions, isolate individual parts and review quantity changes.",
+  description: "Compare CAD, mesh and robot revisions, isolate individual parts and review quantity changes.",
   alternates: { canonical: `${SITE_URL}compare/` },
 };
 

@@ -3,7 +3,7 @@
 The [Datum site](https://datum-diff.vercel.app/) serves one static reviewer at `/` and `/compare/`.
 
 - **Samples**: real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one. The default is `jubilee-groovemount`.
-- **Your files**: two STEP files are read in the browser with Open CASCADE compiled to WebAssembly ([occt-import-js](https://github.com/kovacsv/occt-import-js)) and compared as meshes. Nothing is uploaded. This mode is approximate, and the page says what it cannot see. `/compare/?files=1` opens the file dialog.
+- **Your files** stay on the device. The [format guide](../docs/formats.md) covers mixed-format geometry, robot descriptions and DXF drawings.
 
 Next.js (App Router, `output: "export"`), React, TypeScript, Tailwind CSS 4, React Three Fiber and drei for the 3D view, TanStack Table for the tables, Geist through `next/font`. Versions are pinned in `package.json`.
 
@@ -13,12 +13,12 @@ Next.js (App Router, `output: "export"`), React, TypeScript, Tailwind CSS 4, Rea
 cd site
 npm ci
 npm run dev          # http://localhost:3000
-npm run build        # out/, about 19 MB, 7.6 MB of it the WebAssembly reader
+npm run build        # out/, about 20 MB, 7.6 MB of it the WebAssembly reader
 npx tsc --noEmit
 python3 -m http.server -d out 4173   # serve the build
 ```
 
-`npm run vendor` (run by `dev` and `build`) copies occt-import-js and `scripts/parse-worker.js` into `public/vendor/occt-import-js-<version>-<hash>/` and the link-preview still into `public/media/` (neither committed). The directory name carries a hash of the five files and is written to `src/lib/vendor.json`, so a new reader or worker is a new URL and `vercel.json` can let browsers cache that directory for a year.
+`npm run vendor` (run by `dev` and `build`) copies occt-import-js and the bundled `scripts/parse-worker.ts` into `public/vendor/occt-import-js-<version>-<hash>/` and the link-preview still into `public/media/` (neither committed). The directory name carries a hash of the five files and is written to `src/lib/vendor.json`, so a new reader or worker is a new URL and `vercel.json` can let browsers cache that directory for a year.
 
 ### Where it is served
 
@@ -31,7 +31,7 @@ The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ 
 
 - `src/app/page.tsx` renders the reviewer with a short introduction. GitHub setup provides a workflow with a return link from the job summary to the file picker.
 - `src/app/compare/page.tsx` → `src/components/app/CompareApp.tsx`: the app. `Viewer3D.tsx` (loaded with `next/dynamic`, so three.js is not in any page's first load), `ChangeList.tsx`, `BomPanel.tsx`, `AboutPanel.tsx`, `FilesDialog.tsx`.
-- `src/data.ts`: loads a sample, or reads two files in Web Workers (one per file) and runs `src/approx/`, the in-browser diff.
+- `src/data.ts`: loads a sample, or sends both files to a single worker. The worker and GitHub Action share `src/formats/compare.ts`.
 - `src/lib/rows.ts`: turns change records into table rows (part, assembly, volume, faces, moved by).
 - `src/app/globals.css`: the Tailwind theme: colours, the type scale and the spacing step.
 
@@ -72,11 +72,11 @@ Only pairs whose licence allows redistribution are on the page; `build_index.py`
 | c13 combined (motor, rail, leg, chain) | 4 changes | all 4 |
 | c14 rail pushed 5 mm | moved | moved |
 | c15 bracket mirrored | geometry changed | **moved** (a mirror image has the same mass properties) |
-| c16 hole shifted 2 mm | geometry changed | **missed** (below the mesh tolerances) |
+| c16 hole shifted 2 mm | geometry changed | detected on both carriage plates by sampling surfaces |
 | d01 identical bearings swapped | moved (unknowable) | no change, as `datum diff` |
 | d02 bearing removed, twin moved | removed + moved | removed, as `datum diff` |
 
-On the real pairs (`.data/datasets`, same code under Node):
+Earlier descriptor-only results on real pairs (`.data/datasets`, same code under Node):
 - Stealthburner: finds the latch, main body, guidler A and B and cable cover changes and the 192 mm model shift. The thumb screw shows as removed, with two unnamed solids added, instead of changed; the drive gear sub-assembly shows as 12 small part moves where `datum diff` reports one.
 - Jubilee: finds the screws, inserts and fan shroud solids that moved, and also lists a heater block that `datum diff` does not; it misses the wedge plate itself (turned 180° in place, so its mass properties do not change).
 - DoomCube: the BOM by geometry agrees on the additions (2020-280 extrusions 0 → 2, 2020-420 +2, the new screws); where screw counts changed it reports screws removed and added rather than pairing them.

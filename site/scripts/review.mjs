@@ -1,0 +1,64 @@
+// Run from the target worktree. Import the reader only from the installed Action.
+import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import occt from "occt-import-js";
+import { compare } from "../src/formats/compare.ts";
+import { LABEL } from "../src/types.ts";
+
+const args = process.argv.slice(2);
+const git = args[0] === "--git";
+const out = (message) => process.stdout.write(message + "\n");
+const quote = (value) =>
+  String.fromCharCode(96) +
+  String(value ?? "—")
+    .replace(/[\x00-\x1f\x60\x7f]/g, " ")
+    .slice(0, 300) +
+  String.fromCharCode(96);
+function read(name, rev) {
+  let buf = rev
+    ? execFileSync("git", ["cat-file", "blob", rev + ":" + name], { maxBuffer: 100 * 1024 * 1024 })
+    : readFileSync(name);
+  if (rev && buf.subarray(0, 100).toString().startsWith("version https://git-lfs.github.com/spec/v1")) {
+    buf = execFileSync("git", ["lfs", "smudge"], { input: buf, maxBuffer: 100 * 1024 * 1024 });
+  }
+  return { name, bytes: new Uint8Array(buf) };
+}
+try {
+  const [old, next, base, head, json] = git ? args.slice(1) : args;
+  if (!old || !next || (git && (!base || !head || !json))) throw new Error("Expected two revision paths.");
+  // Libraries may log input strings. Keep diagnostics out of Markdown and workflow commands.
+  console.log = console.info = console.warn = console.error = () => {};
+  const unit = process.env.DATUM_UNIT || "mm";
+  const settings = {
+    base: process.env.DATUM_BASE_UNIT || unit,
+    head: process.env.DATUM_HEAD_UNIT || unit,
+    tolerance: Number(process.env.DATUM_THRESHOLD || 0.15),
+  };
+  let cad;
+  const { report } = await compare(read(old, base), read(next, head), () => (cad ??= occt()), settings);
+  if (json) writeFileSync(json, JSON.stringify(report));
+  out("### " + quote(next) + "\n");
+  for (const note of report.notes) out("> " + note);
+  out("");
+  if (!report.changes.length) out("No changes detected within the supported checks.");
+  for (const c of report.changes.slice(0, 30)) {
+    const detail =
+      c.field || c.category === "quantity_changed"
+        ? " · " + quote(c.field ?? "quantity") + " " + quote(c.before) + " → " + quote(c.after)
+        : c.evidence?.max_sample_mm
+          ? " · " + c.evidence.max_sample_mm.toFixed(3) + " mm peak sampled difference"
+          : "";
+    out("- " + quote(c.name) + " · " + LABEL[c.category] + detail);
+  }
+  if (report.changes.length > 30) out("\nSee the JSON report for all " + report.changes.length + " changes.");
+  if ((process.env.FAIL_ON ?? "").split(",").some((c) => report.counts[c.trim()] > 0)) process.exitCode = 1;
+} catch (error) {
+  process.stderr.write(
+    "Datum could not compare files. " +
+      String(error.message)
+        .replace(/[\r\n:]/g, " ")
+        .slice(0, 400) +
+      "\n",
+  );
+  process.exitCode = 2;
+}

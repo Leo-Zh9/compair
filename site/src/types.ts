@@ -10,11 +10,13 @@ export type Category =
   | "position_modified"
   | "hierarchy_changed"
   | "quantity_changed"
+  | "property_changed"
   | "metadata_changed"
   | "unresolved_identity";
 
 export interface MeshData {
   positions: Float32Array;
+  changedFaces?: Uint8Array;
   index: Uint16Array | Uint32Array;
 }
 
@@ -112,6 +114,7 @@ export const COLOR: Partial<Record<Category, string>> = {
   geometry_modified: "#f0883e",
   position_modified: "#58a6ff",
   quantity_changed: "#e0e0e0",
+  property_changed: "#e7b85b",
   metadata_changed: "#c0c0c0",
   hierarchy_changed: "#58a6ff",
   geometry_inconclusive: "#bc8cff",
@@ -130,6 +133,7 @@ export const PRIORITY: Category[] = [
   "position_modified",
   "hierarchy_changed",
   "quantity_changed",
+  "property_changed",
   "metadata_changed",
 ];
 
@@ -140,6 +144,7 @@ export const LABEL: Record<Category, string> = {
   geometry_inconclusive: "shape inconclusive",
   position_modified: "moved",
   quantity_changed: "quantity changed",
+  property_changed: "property changed",
   metadata_changed: "metadata changed",
   hierarchy_changed: "re-parented",
   unresolved_identity: "match inconclusive",
@@ -151,5 +156,6 @@ export const LEGEND: { key: string; label: string; color: string; cats: Category
   { key: "removed", label: "removed", color: COLOR.removed!, cats: ["removed"] },
   { key: "reshaped", label: "reshaped", color: COLOR.geometry_modified!, cats: ["geometry_modified"] },
   { key: "moved", label: "moved", color: COLOR.position_modified!, cats: ["position_modified", "hierarchy_changed"] },
+  { key: "property", label: "property", color: COLOR.property_changed!, cats: ["property_changed"] },
   { key: "inconclusive", label: "inconclusive", color: COLOR.unresolved_identity!, cats: ["geometry_inconclusive", "unresolved_identity"] },
 ];

@@ -39,7 +39,7 @@ export function AboutPanel({
         <p className="text-muted">
           {exact
             ? "This sample uses exact geometry checks."
-            : "Compared in this browser from triangle meshes. See the in-browser limits below."}
+            : "Compared on this device. See the format limits below."}
         </p>
         {reg && (
           <p className="text-muted">
@@ -67,7 +67,7 @@ export function AboutPanel({
             {n}
           </p>
         ))}
-        {!exact && (
+        {!exact && report.bom.length>0 && (
           <p className="text-muted">
             Each solid is compared on its own, so a moved sub-assembly shows as each of its parts moving. Mirrored parts,
             small reshapes and parts flipped in place can be missed.

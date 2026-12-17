@@ -23,12 +23,15 @@ record_json() {
 git diff --name-status -z -M "$BASE" "$HEAD" -- "${specs[@]}" > "$RUNNER_TEMP/datum-files"
 {
   echo "<!-- datum-revision-report -->"
-  echo "## STEP review"
+  echo "## CAD review"
   echo
   echo "Datum · \`${BASE:0:10}\` → \`${HEAD:0:10}\`"
   echo
 } > "$OUT"
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
+SITE="$(cd "$SCRIPT_DIR/../../../site" && pwd)"
+reader_ready=false
 n=0
 comparison=0
 failed=false
@@ -50,19 +53,32 @@ while IFS= read -r -d '' status && IFS= read -r -d '' old; do
   comparison=$((comparison + 1))
   json_file="$JSON_DIR/$(printf '%06d' "$comparison").json"
   code=0
-  "$DATUM" git -json-output "$json_file" -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" >> "$OUT" || code=$?
+  exact=false
+  if [[ "$old" =~ \.[sS][tT][eE]?[pP]$ && "$new" =~ \.[sS][tT][eE]?[pP]$ ]]; then
+    exact=true
+    "$DATUM" git -json-output "$json_file" -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" >> "$OUT" || code=$?
+  else
+    if [[ "$reader_ready" == false ]]; then
+      # Install from the Action's lockfile, outside the pull request's working tree.
+      if [[ -n "${GITHUB_ACTION_PATH:-}" ]]; then
+        (cd "$SITE" && npm ci --ignore-scripts --omit=dev --no-audit --no-fund)
+      fi
+      reader_ready=true
+    fi
+    timeout 120s node "$SITE/scripts/review.mjs" --git "$old" "$new" "$BASE" "$HEAD" "$json_file" >> "$OUT" || code=$?
+  fi
   result_state=analyzed
   if (( code == 1 )); then
     failed=true
     result_state=review_required
-    echo "**Review required.** This assembly matches the configured failure policy." >> "$OUT"
+    echo "**Review required.** This revision matches the configured failure policy." >> "$OUT"
   elif (( code != 0 )); then
     failed=true
     result_state=comparison_failed
     printf '**Comparison failed** for `%s`. See the job log.\n' "${new//\`/}" >> "$OUT"
     json_file=""
   fi
-  if [[ -n "${STL_DIR:-}" ]]; then
+  if [[ "$exact" == true && -n "${STL_DIR:-}" ]]; then
     echo >> "$OUT"
     if ! "$DATUM" reprint -stl "$STL_DIR" "$BASE" "$HEAD" "$old" "$new" >> "$OUT"; then
       echo "**Reprint check failed.** See the job log." >> "$OUT"
@@ -72,7 +88,6 @@ while IFS= read -r -d '' status && IFS= read -r -d '' old; do
   record_json "$status" "$old" "$new" "$json_file" "$result_state"
 done < "$RUNNER_TEMP/datum-files"
 if (( n == 0 )); then echo "No CAD files changed." >> "$OUT"; fi
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 python3 "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
 cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
 echo "changed-files=$n" >> "$GITHUB_OUTPUT"

@@ -1,0 +1,52 @@
+# Compare engineering files
+
+Open [Compare files](https://datum-diff.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON.
+
+## Choose the comparison
+
+| Input | What reviewers see | Boundaries |
+| --- | --- | --- |
+| STEP or STP | Assembly, placement, shape and quantity changes | The GitHub Action uses the exact STEP pipeline for STEP pairs. Browser comparisons use meshes. |
+| IGES, IGS or Open CASCADE BREP | Tessellated parts and surfaces | Names and hierarchy depend on the exporter. BREP defaults to millimeters. |
+| STL or OBJ | Surface changes across two revisions or different formats | Check units and coordinate axes. Comparing an assembly to one STL combines the surfaces and drops the parts list. |
+| 3MF | Build items, nested components, transforms and units | Use one self-contained core model. Required extensions, slicer settings and external parts are outside the review. |
+| GLB, glTF or COLLADA DAE | Static meshes and node transforms | Embed buffers, remove textures and bake animation or compression before export. |
+| URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. |
+| ASCII DXF | Layer, coordinates and sizes for lines, circles, arcs and straight lightweight polylines | Model space only. Stable handles work best. Blocks, annotations, dimensions and drawing tolerances are unsupported. |
+
+Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Files are limited to 100 MB each. Mesh imports allow up to 2,000 parts and three million triangles per revision.
+
+## Read the evidence
+
+Orange patches mark sampled surface differences. Select the record to see the largest sampled distance in millimeters. Swipe to inspect the other side. The default threshold is 0.15 mm. Separate shape checks compare volume, area and moments. A part can therefore be flagged as reshaped without a localized patch. Use the threshold to screen for changes. Manufacturing tolerances require separate verification.
+
+Sampling in both directions helps find moved holes and missing features. It can miss tiny edits and confuse rotations with shape changes. A peak distance describes the surfaces at sampled points. It does not measure the exact displacement of a feature. Open meshes can give misleading volume estimates.
+
+## Robotics
+
+Choose **Try a robot arm comparison** in the empty file picker. Select the forearm mass or elbow limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded.
+
+Expand macros in a trusted ROS workspace before review. Datum never executes Xacro, includes or expressions from a pull request.
+
+```sh
+xacro robot.urdf.xacro > robot.urdf
+```
+
+For repositories that store both files, scope the Action to the generated URDF and the mesh paths. Raw macros cause a comparison error.
+
+## Native CAD
+
+For SolidWorks, Fusion or Onshape, export both revisions as STEP from the same configuration, origin and unit system. Keep the exported path stable in Git. Use the original CAD tool to review feature history, mates, parameters or design intent. Datum does not open proprietary source files or connect to vendor accounts.
+
+## Command line
+
+With Node 24 installed, run from the repository root.
+
+```sh
+cd site
+npm ci
+node scripts/review.mjs public/examples/arm-v1.urdf public/examples/arm-v2.urdf
+DATUM_BASE_UNIT=in DATUM_HEAD_UNIT=mm DATUM_THRESHOLD=0.2 node scripts/review.mjs old.stl new.obj
+```
+
+This command uses the browser comparison engine. Use `datum diff` for exact STEP checks. In GitHub, set the Action inputs `unit` and `surface-threshold` to change the defaults. Supported unit values are `mm`, `cm`, `m` and `in`. The Action reviews modified files and Git-detected renames. It lists new and deleted files separately. Use `fail-on: property_changed` to require review for robot or drawing property edits. Run on a Linux runner with full history and Git LFS enabled.

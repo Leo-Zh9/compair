@@ -54,6 +54,8 @@ function detail(c: Change): string {
       return "The exact check could not confirm a shape change.";
     case "quantity_changed":
       return `quantity ${c.before} → ${c.after}`;
+    case "property_changed":
+      return (c.before ?? "—")+" → "+(c.after ?? "—");
     case "metadata_changed":
       if (c.field === "color") return `colour ${colourHex(c.before)} → ${colourHex(c.after)}`;
       return `${c.field ?? "name"}: ${c.before ?? ""} → ${c.after ?? ""}`;
@@ -76,7 +78,7 @@ function detail(c: Change): string {
 
 export function changeRows(report: Report, scene: Scene): ChangeRow[] {
   return report.changes.map((c, i) => {
-    let part = c.name;
+    let part = c.category==="property_changed" ? c.name+" · "+c.field : c.name;
     let assembly = "";
     if (c.level === "instance" && c.name.includes(" / ")) {
       // an instance record is named by its path: the last segment is the placement

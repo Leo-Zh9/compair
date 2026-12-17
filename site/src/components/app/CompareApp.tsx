@@ -6,6 +6,7 @@
 import dynamic from "next/dynamic";
 import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { defaults, kind, validate, type Settings } from "@/formats/settings";
 import { compareFiles, loadSample } from "@/data";
 import { fmt } from "@/lib/format";
 import { Integration } from "../Integration";
@@ -130,6 +131,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
 
   // your files
   const [dialog, setDialog] = useState(false);
+  const [settings, setSettings] = useState<Settings>(defaults);
   const [files, setFiles] = useState<Files>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -185,7 +187,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     setMessage("");
     if (view && (view.has("view") || view.has("change"))) {
       const t = view.get("tab");
-      if (t === "parts" || t === "bom" || t === "about") setTab(t);
+      if (t === "parts" || (t === "bom" && r.report.bom.length > 0) || t === "about") setTab(t);
       for (const id of ["base", "head", "wipe", "overlay"]) {
         const cam = view.get(id + "Cam");
         if (cam) cameras.current[id] = cam.split(",").map(Number);
@@ -284,7 +286,17 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     const q = new URLSearchParams(location.search);
     if (q.has("files") && location.hash.length > 1) {
       incoming.current = new URLSearchParams(location.hash.slice(1));
-      if (incoming.current.has("pair")) setStatus("Choose the same two STEP revisions to restore this view.");
+      if (incoming.current.has("units")) {
+        const [base, head, t] = incoming.current.get("units")!.split(",");
+        const saved = { base, head, tolerance: Number(t) } as Settings;
+        try {
+          validate(saved);
+          setSettings(saved);
+        } catch {
+          /* ignore invalid URL settings */
+        }
+      }
+      if (incoming.current.has("pair")) setStatus("Choose the same two revisions to restore this view.");
     }
     if (!q.has("files")) {
       const source = githubLink(new URLSearchParams(location.hash.slice(1)).get("source") ?? "");
@@ -292,7 +304,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       openSample(q.get("sample") ?? "", q);
     } else {
       setSampleName(null);
-      setMessage("Choose two STEP files to compare.");
+      setMessage("Choose two files to compare.");
     }
     if (q.has("files")) setDialog(true);
     if (q.has("setup") && !q.has("files")) setup.current?.showModal();
@@ -341,24 +353,39 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     setResult(null);
     const title = `${base.name} → ${head.name}`;
     try {
+      if (Math.max(base.size, head.size) > 100 * 1024 * 1024) throw new Error("Choose files up to 100 MB each.");
+      const selectedSettings = kind(base.name) === "model" ? settings : { ...settings, tolerance: defaults.tolerance };
+      validate(selectedSettings);
       const ids = crypto.subtle ? await Promise.all([fingerprint(base), fingerprint(head)]) : null;
       const view = incoming.current;
       if (view?.has("pair") && (!ids || view.get("pair") !== ids.join("-"))) {
         throw new Error("This link requires the original file pair in the same order.");
       }
-      const out = await compareFiles(base, head, (m) => {
-        setStatus(m);
-        setMessage(m);
-      });
+      const out = await compareFiles(
+        base,
+        head,
+        (m) => {
+          setStatus(m);
+          setMessage(m);
+        },
+        selectedSettings,
+      );
       if (token !== loadToken.current) return;
       setStatus("");
       show(
         {
-          key: ids ? "datum:local:" + ids.join(":") : "datum:session:" + Date.now(),
+          key: ids
+            ? "datum:local:" +
+              ids.join(":") +
+              ":" +
+              [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",") +
+              ":v2"
+            : "datum:session:" + Date.now(),
           report: out.report,
           scene: out.scene,
           title,
           notes: [
+            ...(out.report.notes ?? []),
             `Read both files in ${fmt(out.timing.readMs / 1000)} s and compared them in ${Math.round(out.timing.diffMs)} ms, in this browser.`,
           ],
         },
@@ -500,7 +527,8 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       params.set("sample", sampleName);
       params.set("rev", revision(sampleByName(sampleName)));
     } else if (result.key.startsWith("datum:local:")) {
-      params.set("pair", result.key.split(":").slice(2).join("-"));
+      params.set("pair", result.key.split(":").slice(2, 4).join("-"));
+      params.set("units", result.key.split(":")[4]);
     } else return;
     if (mode === "wipe") params.set("pos", String(wipe));
     if (githubLink(issue) && !sampleName) params.set("source", issue);
@@ -566,8 +594,14 @@ export function CompareApp({ home = false }: { home?: boolean }) {
         .join("\n");
       const changes = report.changes
         .map((c, i) => {
+          const evidence =
+            c.category === "property_changed"
+              ? " · " + c.field + " · " + (c.before ?? "—") + " → " + (c.after ?? "—")
+              : typeof c.evidence?.max_sample_mm === "number"
+                ? " · " + fmt(c.evidence.max_sample_mm, 3) + " mm peak sampled difference"
+                : "";
           const who = c.name || c.head || c.base || "—";
-          return `- **${c.category.replaceAll("_", " ")}** · ${who}${decisions[i] ? " · " + decisions[i] : ""}`;
+          return `- **${c.category.replaceAll("_", " ")}** · ${who}${evidence}${decisions[i] ? " · " + decisions[i] : ""}`;
         })
         .join("\n");
       content = `# ${title || "CAD comparison"}
@@ -609,7 +643,7 @@ Reviewed in Datum.
   const tabs: { id: Tab; label: string }[] = [
     { id: "changes", label: "Changes" },
     { id: "parts", label: "Parts" },
-    { id: "bom", label: "BOM" },
+    ...(result?.report.bom.length ? [{ id: "bom" as const, label: "BOM" }] : []),
     { id: "about", label: "Report" },
   ];
   const isHome = home && !!sample;
@@ -643,7 +677,7 @@ Reviewed in Datum.
       {isHome && (
         <div className="intro">
           <h1>See what changed in your CAD.</h1>
-          <p>Compare STEP files here or review changes in a GitHub pull request.</p>
+          <p>Compare CAD, meshes and robot models here or in a GitHub pull request.</p>
         </div>
       )}
       <main className="workspace">
@@ -778,7 +812,11 @@ Reviewed in Datum.
               <p>
                 {sample
                   ? short(sample.base.commit) + " → " + short(sample.head.commit)
-                  : "Approximate · on this device"}
+                  : result?.notes.some((n) => n.startsWith("Schematic"))
+                    ? "Schematic · external meshes excluded"
+                    : result?.notes.some((n) => n.startsWith("Combined"))
+                      ? "Combined surfaces · no part counts"
+                      : "Approximate · on this device"}
               </p>
             </div>
             {result && (sample || revisionKey) && (
@@ -935,6 +973,8 @@ Reviewed in Datum.
         }}
         files={files}
         setFile={setFile}
+        settings={settings}
+        setSettings={setSettings}
         onCompare={runCompare}
         busy={busy}
         status={status}
@@ -943,7 +983,7 @@ Reviewed in Datum.
           if (!result && !busy) {
             setDialog(true);
             setStatus(
-              "Mesh checks can miss small edits, mirrored parts and ambiguous matches. Use the GitHub Action for exact geometry checks.",
+              "Mesh checks can miss small edits, mirrored parts and ambiguous matches. GitHub uses exact geometry for STEP pairs.",
             );
             return;
           }

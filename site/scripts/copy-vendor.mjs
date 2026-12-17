@@ -1,13 +1,14 @@
 // Copies the STEP reader into public/vendor/<dir>/ before every dev run and build:
 // occt-import-js unmodified, with its licences, so it is served as separate,
-// replaceable files (LGPL-2.1), and the worker that drives it (scripts/parse-worker.js).
+// replaceable files (LGPL-2.1), and the worker that drives it (scripts/parse-worker.ts).
 //
-// <dir> carries the library version and a hash of all four files, so a change to
+// <dir> carries the library version and a hash of the worker and reader files, so a change to
 // any of them is a new URL. That lets the host cache the directory for a year
 // (vercel.json) instead of revalidating 7.6 MB on every visit. The page reads <dir>
 // from src/lib/vendor.json, which this script rewrites.
 //
 // Also copies the link-preview still from media/ so it is served at media/preview.png.
+import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -17,16 +18,35 @@ const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const lib = join(site, "node_modules/occt-import-js");
 const version = JSON.parse(readFileSync(join(lib, "package.json"), "utf8")).version;
 const files = [
-  [join(site, "scripts/parse-worker.js"), "parse-worker.js"],
-  ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [join(lib, "dist", f), f]),
+  ...["three", "three-mesh-bvh", "fflate", "linkedom", "xmlchars"].map((name) => [
+    join(site, "node_modules", name, "LICENSE"),
+    "license." + name + ".txt",
+  ]),
+  [join(site, "licenses", "saxes.txt"), "license.saxes.txt"],
+  ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [
+    join(lib, "dist", f),
+    f,
+  ]),
 ];
-const hash = createHash("sha256");
+const worker = (
+  await build({
+    entryPoints: [join(site, "scripts/parse-worker.ts")],
+    bundle: true,
+    minify: true,
+    platform: "browser",
+    target: "es2022",
+    format: "iife",
+    write: false,
+  })
+).outputFiles[0].contents;
+const hash = createHash("sha256").update(worker);
 for (const [src] of files) hash.update(readFileSync(src));
 const dir = `occt-import-js-${version}-${hash.digest("hex").slice(0, 10)}`;
 
 const vendor = join(site, "public/vendor");
 rmSync(vendor, { recursive: true, force: true });
 mkdirSync(join(vendor, dir), { recursive: true });
+writeFileSync(join(vendor, dir, "parse-worker.js"), worker);
 for (const [src, name] of files) copyFileSync(src, join(vendor, dir, name));
 
 const manifest = join(site, "src/lib/vendor.json");

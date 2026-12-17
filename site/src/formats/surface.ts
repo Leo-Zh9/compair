@@ -1,0 +1,78 @@
+import { BufferAttribute, BufferGeometry, Vector3, Box3 } from "three";
+import { MeshBVH } from "three-mesh-bvh";
+import type { ParsedPart } from "../approx/diff.ts";
+
+function bounds(p: ParsedPart) {
+  return new Box3().setFromArray(p.positions);
+}
+
+// Sample in both directions so removals and additions have equal weight.
+// Compare triangle interiors as well as vertices (e.g. a newly capped hole).
+function sample(src: ParsedPart, target: ParsedPart, shift: Vector3, tolerance: number, budget: number) {
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(target.positions, 3));
+  g.setIndex(new BufferAttribute(target.index.slice(), 1));
+  const tree = new MeshBVH(g);
+  const v = new Vector3(),
+    t = new Vector3();
+  const hit = { point: new Vector3(), distance: 0, faceIndex: 0 };
+  const { positions: p, index } = src;
+  const hot = new Uint8Array(p.length / 3),
+    faces = new Uint8Array(index.length / 3);
+  let max = 0,
+    samples = 0;
+  function check() {
+    const d = tree.closestPointToPoint(v.add(shift), hit)?.distance;
+    if (d === undefined || !Number.isFinite(d)) throw new Error("Could not measure a surface.");
+    samples++;
+    max = Math.max(max, d);
+    return d > tolerance;
+  }
+  const stride = Math.max(1, Math.ceil((p.length + index.length) / (3 * budget)));
+  for (let i = 0; i < p.length / 3; i += stride) {
+    v.fromArray(p, 3 * i);
+    if (check()) hot[i] = 1;
+  }
+  for (let i = 0; i < index.length; i += stride * 3) {
+    const a = index[i],
+      b = index[i + 1],
+      c = index[i + 2];
+    v.fromArray(p, a * 3)
+      .add(t.fromArray(p, b * 3))
+      .add(t.fromArray(p, c * 3))
+      .multiplyScalar(1 / 3);
+    if (check()) faces[i / 3] = 1;
+  }
+  // Avoid interpolating a hot vertex across large unchanged planar faces.
+  for (let i = 0; i < index.length; i += 3) {
+    if (hot[index[i]] + hot[index[i + 1]] + hot[index[i + 2]] === 3) faces[i / 3] = 1;
+  }
+  return { max, samples, faces };
+}
+
+export function surfaces(tolerance: number, count: number) {
+  const budget = Math.max(512, Math.min(100000, Math.floor(500000 / count)));
+  return (a: ParsedPart, b: ParsedPart, offset: number[], moved: boolean, turned: boolean) => {
+    const shift = new Vector3().fromArray(offset);
+    const from = bounds(a).translate(shift),
+      to = bounds(b);
+    // Do not paint rigid translations or rotations as shape changes.
+    if (turned || (moved && Math.max(from.min.distanceTo(to.min), from.max.distanceTo(to.max)) > tolerance)) return;
+    if (
+      !shift.lengthSq() &&
+      a.positions.length === b.positions.length &&
+      a.index.length === b.index.length &&
+      a.positions.every((v, i) => v === b.positions[i]) &&
+      a.index.every((v, i) => v === b.index[i])
+    )
+      return;
+    const left = sample(a, b, shift, tolerance, budget),
+      right = sample(b, a, shift.negate(), tolerance, budget);
+    const max = Math.max(left.max, right.max);
+    if (max > tolerance) {
+      a.changedFaces = left.faces;
+      b.changedFaces = right.faces;
+      return { max_sample_mm: max, threshold_mm: tolerance, samples: left.samples + right.samples };
+    }
+  };
+}

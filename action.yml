@@ -1,5 +1,5 @@
 name: Datum STEP Review
-description: Review STEP assembly changes and bill of materials updates in pull requests.
+description: Review CAD assemblies, meshes, robot descriptions and drawings in pull requests.
 author: Leo Zhang
 branding:
   icon: box
@@ -7,7 +7,13 @@ branding:
 inputs:
   paths:
     description: Space-separated git pathspecs of the CAD files to report on.
-    default: "*.step *.stp *.STEP *.STP"
+    default: ":(icase)*.step :(icase)*.stp :(icase)*.iges :(icase)*.igs :(icase)*.brep :(icase)*.stl :(icase)*.obj :(icase)*.3mf :(icase)*.gltf :(icase)*.glb :(icase)*.dae :(icase)*.urdf :(icase)*.xacro :(icase)*.dxf"
+  unit:
+    description: Units for STL, OBJ, BREP and unitless DXF (mm, cm, m or in).
+    default: "mm"
+  surface-threshold:
+    description: Threshold in mm for sampled surface checks. Does not affect exact STEP checks.
+    default: "0.15"
   base:
     description: Base commit. Defaults to the pull request's base.
     default: ""
@@ -46,6 +52,10 @@ runs:
       with:
         go-version: "1.27.5"
         cache: false
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
     - name: Install datum
       shell: bash
       run: |
@@ -57,6 +67,8 @@ runs:
       name: Compare CAD files
       shell: bash
       env:
+        DATUM_UNIT: ${{ inputs.unit }}
+        DATUM_THRESHOLD: ${{ inputs.surface-threshold }}
         DATUM_GEOM: ${{ runner.temp }}/datum-venv/bin/datum-geom
         DATUM_CACHE: ${{ runner.temp }}/datum-cache
         DATUM: ${{ runner.temp }}/datum

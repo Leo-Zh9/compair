@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { extensions, ext, units, type Settings, type Unit } from "@/formats/settings";
+import { asset } from "@/lib/paths";
 import { mb } from "@/lib/format";
 import type { Side } from "@/types";
 
 export type Files = Partial<Record<Side, File>>;
 
-const isStep = (f: File) => /\.(step|stp)$/i.test(f.name);
+const accept = extensions.map((x) => "." + x).join(",");
 
 function DropSlot({
   side,
@@ -34,14 +36,14 @@ function DropSlot({
         setOver(false);
         onFile(side, e.dataTransfer.files[0]);
       }}
-      className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 py-6 text-center transition-colors focus-within:border-fg focus-within:bg-hover hover:border-fg hover:bg-hover ${
+      className={`flex min-w-0 min-h-32 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 py-6 text-center transition-colors focus-within:border-fg focus-within:bg-hover hover:border-fg hover:bg-hover ${
         over ? "border-fg bg-hover" : file ? "border-line-strong" : "border-line-strong"
       }`}
     >
       <input
         id={id}
         type="file"
-        accept=".step,.stp,.STEP,.STP"
+        accept={accept}
         className="sr-only"
         onChange={(e) => onFile(side, e.target.files?.[0])}
       />
@@ -54,10 +56,13 @@ function DropSlot({
         </>
       ) : (
         <>
-          <span className="text-base font-medium text-fg">
-            <span aria-hidden="true" className="font-mono">+</span> Add {label}
+          <span className="text-sm font-medium text-fg">
+            <span aria-hidden="true" className="font-mono">
+              +
+            </span>{" "}
+            Add {label}
           </span>
-          <span className="text-xs text-muted">Click to choose a .step or .stp file, or drop it here</span>
+          <span className="text-xs text-muted">Choose a file or drop it here</span>
         </>
       )}
     </label>
@@ -70,6 +75,8 @@ export function FilesDialog({
   files,
   setFile,
   onCompare,
+  settings,
+  setSettings,
   busy,
   status,
   onShowLimits,
@@ -79,6 +86,8 @@ export function FilesDialog({
   files: Files;
   setFile: (side: Side, f: File | undefined) => void;
   onCompare: () => void;
+  settings: Settings;
+  setSettings: (s: Settings) => void;
   busy: boolean;
   status: string;
   onShowLimits: () => void;
@@ -92,10 +101,29 @@ export function FilesDialog({
     if (!open && d.open) d.close();
   }, [open]);
 
-  const bad = [files.base, files.head].find((f) => f && !isStep(f));
+  const [exampleError, setExampleError] = useState("");
+  async function example() {
+    try {
+      const [a, b] = await Promise.all(
+        ["arm-v1.urdf", "arm-v2.urdf"].map(async (name) => {
+          const r = await fetch(asset("/examples/" + name));
+          if (!r.ok) throw new Error();
+          return new File([await r.blob()], name);
+        }),
+      );
+      setFile("base", a);
+      setFile("head", b);
+      setExampleError("");
+    } catch {
+      setExampleError("Could not load the example. Try again.");
+    }
+  }
+  const model = ![files.base, files.head].some((f) => f && /\.(urdf|xacro|dxf)$/i.test(f.name));
+  const bad = [files.base, files.head].find((f) => f && !extensions.includes(ext(f.name)));
   const ready = !!files.base && !!files.head && !bad && !busy;
+
   const hint = bad
-    ? `${bad.name} is not a .step or .stp file. Only STEP is supported.`
+    ? `${bad.name} is unsupported. Export STEP or a mesh first.`
     : !files.base && !files.head
       ? "Add both files to compare."
       : !files.base
@@ -120,18 +148,76 @@ export function FilesDialog({
             <h2 id="files-title" className="text-lg font-semibold">
               Compare your own files
             </h2>
-            <p className="text-sm text-muted">Choose the old and new STEP exports.</p>
+            <p className="text-sm text-muted">Compare two models, robot descriptions or drawings.</p>
           </div>
           <button type="button" className="btn btn-ghost -mr-2 -mt-1" onClick={onClose} aria-label="Close">
-            <span aria-hidden="true" className="text-lg leading-none">×</span>
+            <span aria-hidden="true" className="text-lg leading-none">
+              ×
+            </span>
           </button>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3">
           <DropSlot side="base" file={files.base} onFile={setFile} />
           <DropSlot side="head" file={files.head} onFile={setFile} />
         </div>
 
+        <div className="space-y-2 text-sm text-muted">
+          {!files.base && !files.head && (
+            <>
+              <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.</p>
+              <button className="link" type="button" onClick={example}>
+                Try a robot arm comparison ↗
+              </button>
+              {exampleError && <p role="alert">{exampleError}</p>}
+            </>
+          )}
+          {(["base", "head"] as const).map(
+            (side) =>
+              files[side] &&
+              /\.(stl|obj|brep|dxf)$/i.test(files[side]!.name) && (
+                <label key={side} className="flex items-center justify-between gap-2">
+                  {side === "base" ? "Old" : "New"} units {ext(files[side]!.name) === "dxf" && "(if unspecified)"}
+                  <select
+                    className="rounded border border-line-strong bg-bg p-1 text-fg"
+                    value={settings[side]}
+                    onChange={(e) => setSettings({ ...settings, [side]: e.target.value as Unit })}
+                  >
+                    {Object.keys(units).map((u) => (
+                      <option key={u}>{u}</option>
+                    ))}
+                  </select>
+                </label>
+              ),
+          )}
+          {model && (files.base || files.head) && (
+            <label className="flex items-center justify-between gap-2">
+              Surface threshold (mm)
+              <input
+                className="w-24 rounded border border-line-strong bg-bg p-1 text-right text-fg"
+                type="number"
+                min="0.001"
+                max="100"
+                step="any"
+                value={Number.isFinite(settings.tolerance) ? settings.tolerance : ""}
+                onChange={(e) => setSettings({ ...settings, tolerance: e.target.valueAsNumber })}
+              />
+            </label>
+          )}
+          {files.base && files.head && (
+            <button
+              className="link"
+              type="button"
+              onClick={() => {
+                setFile("base", files.head);
+                setFile("head", files.base);
+                setSettings({ ...settings, base: settings.head, head: settings.base });
+              }}
+            >
+              Swap revisions
+            </button>
+          )}
+        </div>
         <div className="space-y-2">
           <button
             type="button"
@@ -150,9 +236,9 @@ export function FilesDialog({
         <ul className="space-y-1.5 border-t border-line pt-4 text-sm text-muted">
           <li>Files stay in this browser.</li>
           <li>
-            Mesh comparisons can miss small changes and mirrored parts.{" "}
+            Small edits can go undetected.{" "}
             <button type="button" className="link" onClick={onShowLimits}>
-              What it cannot see
+              Comparison limits
             </button>
           </li>
         </ul>

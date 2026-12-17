@@ -36,6 +36,8 @@ export function delta(row: ChangeRow) {
       return "Match inconclusive";
     case "hierarchy_changed":
       return "Assembly changed";
+    case "property_changed":
+      return "Changed";
     case "metadata_changed":
       return "Metadata";
     case "quantity_changed":
