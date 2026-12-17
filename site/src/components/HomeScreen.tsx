@@ -17,8 +17,8 @@ export function HomeScreen() {
   ];
 
   return (
-    <div className="flex h-svh w-full flex-col overflow-hidden px-4 sm:px-8 lg:px-12">
-      <header className="mx-auto flex h-14 w-full max-w-[1440px] shrink-0 items-center justify-between border-b border-line sm:h-16">
+    <div className="home-shell">
+      <header className="home-header">
         <Brand />
         <div className="flex items-center gap-2 sm:gap-5">
           <nav aria-label="Product information" className="seg text-xs max-[440px]:[&_button]:px-1 sm:text-sm">
@@ -33,12 +33,12 @@ export function HomeScreen() {
           </Link>
         </div>
       </header>
-      <main className="mx-auto min-h-0 w-full max-w-[1440px] flex-1 py-2 sm:py-6 lg:py-8">
+      <main className="home-main">
         {tab === "review" && (
-          <section key="review" className="tab-panel grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] items-center gap-2 sm:gap-4 lg:grid-cols-[.78fr_1.22fr] lg:grid-rows-1 lg:gap-12">
-            <div className="max-w-xl">
+          <section key="review" className="home-review tab-panel">
+            <div className="home-intro">
               <p className="text-[10px] font-medium tracking-[.18em] text-muted sm:text-xs">HARDWARE TEAMS · GITHUB PRS</p>
-              <h1 className="mt-3 max-w-[11ch] text-[clamp(2.35rem,5.2vw,5rem)] font-medium leading-[.94] tracking-[-.075em] sm:mt-5">
+              <h1 className="home-title">
                 Know what changed before you merge.
               </h1>
               <p className="mt-3 max-w-[27rem] text-sm leading-relaxed text-muted sm:mt-5 sm:text-base">
@@ -55,12 +55,12 @@ export function HomeScreen() {
           </section>
         )}
         {tab === "setup" && (
-          <section key="setup" className="tab-panel mx-auto flex h-full w-full max-w-4xl items-center">
+          <section key="setup" className="home-info tab-panel">
             <Integration />
           </section>
         )}
         {tab === "formats" && (
-          <section key="formats" className="tab-panel mx-auto flex h-full w-full max-w-4xl items-center">
+          <section key="formats" className="home-info tab-panel">
             <div className="w-full">
               <p className="text-xs font-medium tracking-[.18em] text-muted">FORMAT SUPPORT</p>
               <h1 className="mt-4 max-w-[14ch] text-4xl font-medium leading-[.98] tracking-[-.065em] sm:text-6xl">

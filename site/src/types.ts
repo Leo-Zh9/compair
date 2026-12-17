@@ -116,7 +116,7 @@ export const COLOR: Partial<Record<Category, string>> = {
 };
 
 export const NEUTRAL = "#a3a3a3";
-export const SELECTED = "#facc15";
+export const SELECTED = "#ffffff";
 
 export const PRIORITY: Category[] = [
   "removed",

@@ -48,7 +48,7 @@
   --color-reshaped: #f0883e;
   --color-moved: #58a6ff;
   --color-inconclusive: #bc8cff;
-  --color-selected: #facc15;
+  --color-selected: #fff;
 
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -295,4 +295,93 @@ dialog::backdrop {
     padding-inline: 0.45rem;
     font-size: 12px;
   }
+}
+
+/* Landing page: one calm frame, with room for the actual review. */
+.home-shell {
+  height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding-inline: clamp(20px, 4vw, 64px);
+}
+.home-header {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  border-bottom: 1px solid var(--color-line);
+}
+.home-main {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  min-height: 0;
+  flex: 1;
+  padding-block: clamp(24px, 4vh, 48px);
+}
+.home-review {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 80px);
+  height: 100%;
+  min-height: 0;
+}
+.home-title {
+  max-width: 12ch;
+  margin-top: 24px;
+  font-size: clamp(44px, 4.3vw, 72px);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -.065em;
+  text-wrap: balance;
+}
+.home-info {
+  max-width: 1000px;
+  margin-inline: auto;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow-y: auto;
+}
+.product-demo { max-height: 760px; }
+.demo-change { color: var(--color-muted); }
+.demo-change[aria-pressed="true"] { box-shadow: inset 2px 0 var(--color-selected); }
+.seg [aria-pressed="true"] .text-faint { color: #525252; }
+@media (max-width: 1023px) {
+  .home-header { min-height: 68px; gap: 12px; }
+  .home-review { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 24px; }
+  .home-title { max-width: 20ch; font-size: clamp(32px, 5vw, 48px); margin-top: 12px; }
+  .home-main { padding-block: 20px; }
+  .home-intro > p { max-width: 42rem; }
+  .home-info { align-items: safe center; }
+  .demo-viewport { min-height: 160px; }
+}
+@media (max-width: 600px) {
+  .home-shell { padding-inline: 16px; }
+  .home-header { min-height: 94px; flex-wrap: wrap; align-content: center; gap: 10px; }
+  .home-header > div { width: 100%; justify-content: space-between; }
+  .home-title { font-size: 32px; max-width: 20ch; }
+  .home-intro > p:first-child { display: none; }
+  .home-intro > p { margin-top: 10px; font-size: 12px; line-height: 1.5; }
+  .home-intro > div { margin-top: 12px; }
+  .home-intro > div > span { display: none; }
+  .home-main { padding-block: 16px; overflow-y: auto; }
+  .home-review { gap: 20px; min-height: 590px; }
+  .home-info { display: block; padding-block: 8px; }
+  .demo-header .seg > button { padding-inline: 8px; font-size: 12px; }
+  .demo-categories { width: 100%; }
+  .demo-categories > button { flex: 1; min-width: 0; padding-inline: 5px; font-size: 11px; }
+  .demo-change > span:last-child { font-size: 9px; }
+  .demo-change > span:first-child { font-size: 11px; }
+  #github-action h1 { font-size: 36px; max-width: 20ch; }
+}
+@media (min-width: 1024px) and (max-height: 700px) {
+  .home-header { min-height: 64px; }
+  .home-main { padding-block: 20px; }
+  .home-title { font-size: 44px; }
 }

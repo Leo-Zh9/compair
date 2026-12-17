@@ -7,7 +7,7 @@
 // Loaded on demand (next/dynamic), so three.js is not part of any page's first load.
 
 import { OrbitControls } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, events, useFrame, useThree } from "@react-three/fiber";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -37,6 +37,7 @@ export interface ViewerProps {
   dim: boolean;
   selected: Mask;
   hidden: Mask;
+  selectionMargin?: number;
   frameKey: number; // changes when the selection should be framed
   fitKey: number; // changes when the whole model should be framed
   onPick: (side: Side, index: number | null) => void;
@@ -170,7 +171,7 @@ function restyle(model: Model, dim: boolean, selected: Mask) {
   for (const it of model.items) {
     const s: Category | undefined = it.occ.s;
     let mt: MeshLambertMaterial;
-    if (selected[it.side].has(it.index)) mt = m.selected;
+    if (selected[it.side].has(it.index)) mt = (s && m.byCat.get(s)) || m.selected;
     else if (it.overlay && it.side === "base") mt = s === "removed" ? m.removedGhost : m.ghost;
     else if (s && m.byCat.has(s)) mt = (anySel ? m.byCatFaded : m.byCat).get(s)!;
     else mt = dim || anySel ? m.fade : m.neutral;
@@ -259,6 +260,7 @@ function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, a
 }
 
 interface Shared {
+  selectionMargin: number;
   panes: Map<string, Pane>;
   linked: boolean;
   syncing: boolean;
@@ -298,7 +300,7 @@ function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objec
     shared.panes.set(id, p);
     // a new pane opens on the selection if there is one, else on the whole model
     const sel = shared.hasSelection() ? shared.selectionBox(id) : null;
-    if (sel && !sel.isEmpty()) frameBox(p, sel, 2.5, true, false);
+    if (sel && !sel.isEmpty()) frameBox(p, sel, shared.selectionMargin, true, false);
     else frameBox(p, shared.model.bounds, 1, true, false);
     return () => {
       shared.panes.delete(id);
@@ -386,6 +388,18 @@ function View({ id, objects, shared, onPick, onHover, label }: { id: string; obj
   return (
     <div className="relative min-h-0 min-w-0">
       <Canvas
+        events={(state) => ({
+          ...events(state),
+          filter: (hits) => hits.sort((a, b) => {
+            // A translucent context part must not intercept a colored change.
+            const rank = (object: typeof a.object) => {
+              const item = object.userData.item as Item | undefined;
+              if (item?.occ.s && COLOR[item.occ.s]) return 0;
+              return object instanceof Mesh && !(object.material as MeshLambertMaterial).transparent ? 0 : 1;
+            };
+            return rank(a.object) - rank(b.object) || a.distance - b.distance;
+          }),
+        })}
         frameloop="demand"
         flat
         dpr={[1, 2]}
@@ -421,6 +435,7 @@ export default function Viewer3D(props: ViewerProps) {
 
   if (!sharedRef.current) {
     sharedRef.current = {
+      selectionMargin: props.selectionMargin ?? 2.5,
       panes: new Map(),
       linked,
       syncing: false,
@@ -430,6 +445,7 @@ export default function Viewer3D(props: ViewerProps) {
     };
   }
   const shared = sharedRef.current;
+  shared.selectionMargin = props.selectionMargin ?? 2.5;
   shared.linked = linked;
   shared.model = model;
   shared.hasSelection = () => selSets.base.size + selSets.head.size > 0;
@@ -458,7 +474,7 @@ export default function Viewer3D(props: ViewerProps) {
     for (const p of shared.panes.values()) {
       p.userMoved = false;
       const sel = shared.hasSelection() ? shared.selectionBox(p.id) : null;
-      if (sel && !sel.isEmpty()) frameBox(p, sel, 2.5, true, false);
+      if (sel && !sel.isEmpty()) frameBox(p, sel, shared.selectionMargin, true, false);
       else frameBox(p, model.bounds, 1, true, false);
     }
   }, [model, shared]);
@@ -488,7 +504,7 @@ export default function Viewer3D(props: ViewerProps) {
     for (const p of shared.panes.values()) {
       const box = shared.selectionBox(p.id);
       if (box.isEmpty()) continue;
-      frameBox(p, box, 2.5, false, true);
+      frameBox(p, box, shared.selectionMargin, false, true);
       p.userMoved = true;
       if (linked) break;
     }

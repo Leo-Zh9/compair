@@ -32,3 +32,7 @@ Original X clips reviewed through Screen Studio's embedded gallery at https://sc
 - Stripe, settlement settings — https://twitter.com/stripe/status/2001632237390123288
 
 The references informed framing and pacing. Their footage and sound are absent from the Datum video.
+
+## UI regression checks
+
+After building the site, serve `site/out` on port 4173. Run `npm run test:ui` from this directory with its dependencies installed. Set `DATUM_UI_URL` for another server and `DATUM_UI_OUTPUT` for screenshots and results. The check covers seven viewport sizes, all landing tabs, category selection, overlay/split modes, legend separation, horizontal overflow and workflow copying. Chromium is expected at `/usr/bin/chromium`.
