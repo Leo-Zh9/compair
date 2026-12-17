@@ -12,16 +12,36 @@ export function Orbit() {
     return () => video.pause();
   }, []);
   return (
-    <figure className="relative mx-auto w-full max-w-[min(68svh,620px)]">
-      <video ref={ref} loop muted playsInline preload="none" poster={asset("/images/orbit.jpg")}
-        src={asset("/media-orbit.mp4")} className="aspect-square w-full"
-        aria-label="A gantry assembly rotates, showing the carriage plates and the added cable guide."
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
-      <figcaption className="flex items-center justify-center gap-3 text-xs text-muted">
-        <span className="inline-block size-2 rounded-full bg-reshaped" />
-        <span>Gantry &nbsp; / &nbsp; Designed sample</span>
-        <button className="grid size-9 cursor-pointer place-items-center rounded-full hover:bg-hover hover:text-fg"
-          aria-label={playing ? "Pause animation" : "Play animation"}
+    <figure className="relative mx-auto w-full max-w-[min(74svh,760px)]">
+      <div className="orbit-frame relative isolate aspect-square overflow-hidden border border-line-strong bg-black">
+        <video ref={ref} loop muted playsInline preload="none" poster={asset("/images/orbit.jpg")}
+          src={asset("/media-orbit.mp4")} className="aspect-square w-full"
+          aria-label="A gantry assembly rotates, showing the carriage plates and the added cable guide."
+          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+        <div className="pointer-events-none absolute inset-x-4 top-4 flex items-center justify-between text-[10px] font-medium tracking-[.16em] text-white sm:inset-x-6 sm:top-6 sm:text-xs">
+          <span>GANTRY / R1 <span className="mx-1 text-muted">→</span> R2</span>
+          <span className="border border-white/40 px-2 py-1 tracking-[.12em]">4 CHANGES</span>
+        </div>
+        <div className="orbit-scan pointer-events-none absolute inset-y-0 left-0 w-px bg-white/35 shadow-[0_0_18px_2px_rgba(255,255,255,.2)]" aria-hidden="true" />
+        <div className="absolute inset-x-0 bottom-0 grid grid-cols-3 border-t border-white/20 bg-black/70 backdrop-blur-sm">
+          <div className="border-r border-white/15 px-3 py-3 sm:px-5 sm:py-4">
+            <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">GEOMETRY</span>
+            <span className="mt-1 block text-xs font-medium text-white sm:text-sm">26 mm opening</span>
+          </div>
+          <div className="border-r border-white/15 px-3 py-3 sm:px-5 sm:py-4">
+            <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">PLACEMENT</span>
+            <span className="mt-1 block text-xs font-medium text-white sm:text-sm">Carriage +70 mm</span>
+          </div>
+          <div className="px-3 py-3 sm:px-5 sm:py-4">
+            <span className="block text-[9px] tracking-[.16em] text-faint sm:text-[10px]">BOM</span>
+            <span className="mt-1 block text-xs font-medium text-white sm:text-sm">Support −1</span>
+          </div>
+        </div>
+      </div>
+      <figcaption className="flex items-center justify-between border-x border-b border-line-strong px-3 py-1.5 text-xs text-muted sm:px-5">
+        <span>Designed sample · dimensions shown</span>
+        <button className="grid size-9 cursor-pointer place-items-center text-white transition-colors hover:bg-white hover:text-black"
+          aria-label={playing ? "Pause sample animation" : "Play sample animation"}
           onClick={() => playing ? ref.current?.pause() : ref.current?.play().catch(() => {})}>
           <svg viewBox="0 0 16 16" className="size-3" fill="currentColor" aria-hidden="true">
             <path d={playing ? "M3 1h3v14H3zm7 0h3v14h-3z" : "M3 1v14l11-7z"} />

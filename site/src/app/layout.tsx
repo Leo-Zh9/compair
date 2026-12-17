@@ -5,8 +5,8 @@ import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const description =
-  "Review two STEP revisions in 3D. Isolate parts, inspect geometry changes and compare quantities. Your files stay in your browser.";
-const title = "Datum — 3D CAD review";
+  "Review STEP geometry, placement and quantity changes before merge. Compare files in your browser or report revisions in GitHub Actions.";
+const title = "Datum — STEP revision review";
 const image = `${SITE_URL}media/preview.png`;
 
 export const metadata: Metadata = {
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0a0a",
+  themeColor: "#000000",
   colorScheme: "dark",
 };
 

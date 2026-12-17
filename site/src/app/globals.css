@@ -2,9 +2,9 @@
 
 /*
   The Tailwind config for the site (Tailwind 4 reads it from this @theme block).
-  One theme: near-black page, white type, greys for everything else. The only colour
-  is the product: the change colours below and the 3D view.
-  Contrast on --color-bg: fg 19:1, muted 7.8:1, faint 5.7:1, every change colour >= 4.5:1.
+  One theme: black canvas, white type and grayscale controls. Color is reserved for
+  change states in the comparison view.
+  Controls use high-contrast grayscale; status colors stay inside the comparison view.
 */
 @theme {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -34,14 +34,14 @@
   --color-transparent: transparent;
   --color-black: #000;
   --color-white: #fff;
-  --color-bg: #0a0a0a;
-  --color-raised: #141414;
-  --color-hover: #1c1c1c;
-  --color-line: #262626;
-  --color-line-strong: #404040;
-  --color-fg: #fafafa;
-  --color-muted: #a3a3a3;
-  --color-faint: #8a8a8a;
+  --color-bg: #000;
+  --color-raised: #0a0a0a;
+  --color-hover: #151515;
+  --color-line: #242424;
+  --color-line-strong: #505050;
+  --color-fg: #fff;
+  --color-muted: #b8b8b8;
+  --color-faint: #929292;
 
   --color-added: #3fb950;
   --color-removed: #ff6b61;
@@ -277,6 +277,30 @@
   animation: fadeIn 220ms ease-out;
 }
 
+.orbit-frame video {
+  transition: transform 700ms cubic-bezier(.2,.75,.25,1), filter 400ms ease;
+}
+.orbit-frame:hover video {
+  transform: scale(1.025);
+  filter: contrast(1.08);
+}
+.orbit-scan {
+  animation: scan 7s linear infinite;
+}
+@keyframes scan {
+  from { transform: translateX(-130%); }
+  to { transform: translateX(330%); }
+}
+.workflow-line {
+  background: linear-gradient(90deg, #fff 0%, #fff 32%, #484848 32%, #484848 100%);
+  background-size: 220% 100%;
+  animation: workflowProgress 5.5s ease-in-out infinite alternate;
+}
+@keyframes workflowProgress {
+  from { background-position: 0% 0; }
+  to { background-position: 100% 0; }
+}
+
 dialog::backdrop {
   background: rgb(0 0 0 / 0.7);
 }
@@ -288,6 +312,7 @@ dialog::backdrop {
     transition: none !important;
     animation: none !important;
   }
+  .orbit-frame:hover video { transform: none; }
 }
 
 @media (max-width: 440px) {
