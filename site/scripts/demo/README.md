@@ -1,6 +1,6 @@
 # Demo production
 
-The 38-second cut combines interface captures, shaded renders of the designed gantry meshes and an original instrumental score. All motion is evaluated at 60 fps. The geometry and quantity figures come from the sample report. The gantry is labelled as a designed demo and its source STEP files are in `examples/gantry-review`. The DoomCube segment uses a real public revision under GPL-3.0, recorded in the sample index.
+The current 38-second cut combines interface captures, shaded renders of the designed gantry meshes and an original instrumental score. It is a social asset, not the website demo. The DoomCube sample is a public revision under GPL-3.0. The next cut should lead with that visible hardware change and use the same shot scale for both revisions.
 
 ## Render
 
@@ -8,7 +8,7 @@ Requires Linux, Node.js 24, Python 3.12, FFmpeg, g++, Chromium and a built site 
 
 From the repository root, run `bash site/scripts/demo/render.sh`. Set `DATUM_FILM_PYTHON` to the Python environment's executable if needed. `CHROMIUM_PATH` selects Chromium. `DATUM_DEMO_URL` selects the site URL, with its trailing slash. `DATUM_FILM_WORK` overrides the default scratch directory `.data/demo`.
 
-The script writes `cut/datum.mp4` in that directory. Review it before replacing `site/media/review.mp4`. Rebuild the site to copy the replacement into the public assets.
+The script writes `cut/datum.mp4` in that directory. Review it before replacing `site/social/review.mp4`. The social asset is not copied into the website build.
 
 ## Timing
 
@@ -19,7 +19,7 @@ The script writes `cut/datum.mp4` in that directory. Review it before replacing 
 - 32–35 s shows added crossbars in the real DoomCube revision.
 - 35–38 s closes with the product and website.
 
-The music uses synthesized instruments. Clicks align to bulk hiding and copying the view link. There is no recorded speech. Instruction labels are part of the picture. Optional sound captions are in `site/public/review.vtt`.
+The music uses synthesized instruments. Clicks align to bulk hiding and copying the view link. There is no recorded speech. Instruction labels are part of the picture. Captions are in `site/social/review.vtt`.
 
 ## References
 

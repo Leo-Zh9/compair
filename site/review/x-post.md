@@ -1,6 +1,6 @@
 # X post drafts
 
-Attach `site/media/review.mp4` (1920×1080, 60 fps, 38 s). The link preview uses `site/media/preview.png`.
+Attach `site/social/review.mp4` (1920×1080, 60 fps, 38 s). The link preview uses `site/media/preview.png`.
 
 Lengths count the link as 23 characters, as X does. No hashtag in either.
 

@@ -2,7 +2,7 @@
 
 The public website of datum: a landing page at `/` and the app at `/compare/`. Static files only, no server code and no runtime services, $0 to host. Production: https://datum-diff.vercel.app/
 
-- **Samples**: a designed gantry demonstration and real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one; the default is `gantry-review`.
+- **Samples**: real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one; the default is `doomcube-frame`.
 - **Your files**: two STEP files are read in the browser with Open CASCADE compiled to WebAssembly ([occt-import-js](https://github.com/kovacsv/occt-import-js)) and compared as meshes. Nothing is uploaded. This mode is approximate, and the page says what it cannot see. `/compare/?files=1` opens the file dialog.
 
 Next.js (App Router, `output: "export"`), React, TypeScript, Tailwind CSS 4, React Three Fiber and drei for the 3D view, TanStack Table for the tables, Geist through `next/font`. Versions are pinned in `package.json`.
@@ -29,7 +29,7 @@ The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ 
 
 ## Pages and code
 
-- `src/app/page.tsx`: the landing page. The animated model respects reduced motion. The walkthrough loads on request.
+- `src/app/page.tsx` and `src/components/HomeScreen.tsx`: a fixed-height landing page with review, setup and formats tabs. `ProductDemo.tsx` uses the same 3D viewer and change data as `/compare/`.
 - `src/app/compare/page.tsx` → `src/components/app/CompareApp.tsx`: the app. `Viewer3D.tsx` (loaded with `next/dynamic`, so three.js is not in any page's first load), `ChangesTable.tsx`, `BomPanel.tsx`, `AboutPanel.tsx`, `FilesDialog.tsx`.
 - `src/data.ts`: loads a sample, or reads two files in Web Workers (one per file) and runs `src/approx/`, the in-browser diff.
 - `src/lib/rows.ts`: turns change records into table rows (part, assembly, volume, faces, moved by).
@@ -93,13 +93,13 @@ On the real pairs (`.data/datasets`, same code under Node):
 - `scripts/eval-fixtures.ts`: the in-browser mode against the controlled fixtures (`npm run eval`).
 - `screenshots/`: the first version of the page on a desktop and a phone.
 - `review/`: screenshots of each redesign (`v2-*` is this one) and the drafts for the X post.
-- `media/review.mp4` is a 38-second, 1080p60 walkthrough with stereo sound. The demo plays on request. Its English sound captions are in `public/review.vtt`. `public/media-orbit.mp4` is an 8.2-second animation of the designed gantry sample (MIT). The walkthrough includes the DoomCube frame (GPL-3.0).
-- `media/preview.png` is the social preview. `public/images/orbit.jpg` is the reduced-motion poster.
+- `social/review.mp4` and `social/review.vtt` are the 38-second video and captions for the owner's X/Twitter post. They are kept outside `public/` and are not shipped by the website build.
+- `media/preview.png` is the social preview image.
 - `media/demo.mp4` and `media/demo-preview.png` document the earlier 32-second tour of three sample assemblies.
 
 ## Visibility
 
-Selecting a change targets its placements. Selecting a mesh or a Parts row targets one placement. The default gantry is a designed demonstration with a large opening, moved carriage, added guide and removed support. DoomCube is a real revision with added frame crossbars.
+Selecting a change targets its placements. Selecting a mesh or a Parts row targets one placement. The public sample switcher contains real hardware revisions only. The DoomCube sample shows added bottom frame crossbars and revised fasteners. The designed gantry remains source material for the social film.
 
 The Parts tab filters by name, path, visibility or change status. Hide, Show and Isolate work on all matching placements. Undo restores up to 30 previous views. The report and BOM are independent of visibility.
 

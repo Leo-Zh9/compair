@@ -277,27 +277,6 @@
   animation: fadeIn 220ms ease-out;
 }
 
-.orbit-frame video {
-  transition: transform 700ms cubic-bezier(.2,.75,.25,1), filter 400ms ease;
-}
-.orbit-frame:hover video {
-  transform: scale(1.025);
-  filter: contrast(1.08);
-}
-.orbit-scan {
-  animation: scan 7s linear infinite;
-}
-.orbit-change {
-  animation: fadeSlide 260ms ease-out both;
-}
-.orbit-change:nth-child(2) { animation-delay: 70ms; }
-.orbit-change:nth-child(3) { animation-delay: 140ms; }
-.orbit-change:nth-child(4) { animation-delay: 210ms; }
-@keyframes scan {
-  from { transform: translateX(-130%); }
-  to { transform: translateX(330%); }
-}
-
 dialog::backdrop {
   background: rgb(0 0 0 / 0.7);
 }
@@ -309,7 +288,6 @@ dialog::backdrop {
     transition: none !important;
     animation: none !important;
   }
-  .orbit-frame:hover video { transform: none; }
 }
 
 @media (max-width: 440px) {

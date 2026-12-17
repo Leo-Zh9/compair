@@ -13,7 +13,7 @@ Datum compares two STEP revisions. Review geometry changes, moved parts and quan
 
 ![change review](docs/screenshots/review.png)
 
-The default [gantry demo](examples/gantry-review/) shows a new 26 mm opening, a 70 mm carriage move, an added cable guide and a removed support. It is a designed sample. DoomCube and the other hardware examples use public revision pairs.
+The website now opens on the real [DoomCube frame revision](https://datum-diff.vercel.app/compare/?sample=doomcube-frame), which adds bottom frame crossbars and changes the fasteners. The older designed gantry remains as source material for the social film; it is not shown in the product sample switcher.
 
 ## What it found in real revisions
 

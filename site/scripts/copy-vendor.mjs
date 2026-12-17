@@ -40,5 +40,4 @@ if (prev !== next) writeFileSync(manifest, next);
 const media = join(site, "public/media");
 mkdirSync(media, { recursive: true });
 copyFileSync(join(site, "media/preview.png"), join(media, "preview.png"));
-copyFileSync(join(site, "media/review.mp4"), join(media, "review.mp4"));
 console.log(`vendor: public/vendor/${dir}/`);

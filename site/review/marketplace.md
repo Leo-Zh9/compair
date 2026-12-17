@@ -4,7 +4,7 @@ Review STEP revisions before merge.
 
 Built for hardware teams that keep STEP exports in GitHub. Datum reports geometry, placement and quantity changes in the job summary and same-repository pull requests. It reads Git LFS revisions and attaches a structured JSON report to the run. Start in report-only mode, then choose which changes should fail the check.
 
-[Try a sample assembly](https://datum-diff.vercel.app/compare/?sample=gantry-review)
+[Try a sample assembly](https://datum-diff.vercel.app/compare/?sample=doomcube-frame)
 
 ## Intended use
 

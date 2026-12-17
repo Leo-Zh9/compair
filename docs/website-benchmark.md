@@ -15,9 +15,11 @@ I inspected the current public homepages of [Linear](https://linear.app), [Resen
 - **Respect access needs.** Use strong contrast, semantic headings, captions, and reduced-motion support.
 - **Keep the first screen fast.** Load the promise and first action before large media; defer nonessential animation and imagery.
 
-For Datum, make the first screen do one job: say that it reviews STEP changes in GitHub and open a sample. Follow with one short setup explanation; keep the workflow file collapsed until requested. Drop feature grids, format matrices and duplicate calls to action. Put third-party workflow evidence in a source note, not a customer-logo strip.
+For Datum, make the first screen do one job: show the real product reviewing a clear hardware revision. Use a few tabs for the review, setup and format boundary. Keep the layout black and white, omit feature-card grids, and keep the workflow code concise. The homepage is a fixed viewport; the full comparison app remains available from one clear action.
 
-Keep the product boundary in one sentence: STEP/STP assembly comparison; STL-to-STEP checks in CLI/Action; native CAD is not supported yet. Do not imply that public GitHub examples are Datum customers or proof of widespread adoption.
+Keep the product boundary clear: STEP/STP assembly comparison; STL-to-STEP checks in CLI/Action; native CAD is not supported yet. The broader goal is multi-format CAD change review, with the next adapter chosen from team evidence. Do not imply that public GitHub examples are Datum customers or proof of widespread adoption.
+
+Impeccable's `distill` and `critique` guidance shaped the current layout: remove repeated sections, keep one focal proof, use direct labels and limit page choices. No generic component grid or nested card system is needed here.
 
 ## Next improvements
 
