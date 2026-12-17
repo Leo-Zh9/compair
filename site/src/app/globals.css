@@ -258,6 +258,25 @@
   }
 }
 
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fadeSlide {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.tab-panel {
+  animation: fadeSlide 180ms ease-out;
+}
+.legend-item {
+  animation: fadeIn 220ms ease-out;
+}
+
 dialog::backdrop {
   background: rgb(0 0 0 / 0.7);
 }

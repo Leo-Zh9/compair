@@ -457,7 +457,7 @@ export function CompareApp() {
               aria-label="Colours in the 3D view"
             >
               {legend.map((l) => (
-                <li key={l.key} className="flex items-center gap-1.5" title={l.cats.map((c) => LABEL[c]).join(", ")}>
+                <li key={l.key} className="legend-item flex items-center gap-1.5" title={l.cats.map((c) => LABEL[c]).join(", ")}>
                   <span className="swatch" style={{ background: l.color }} aria-hidden="true" />
                   {l.label}
                   <span className="font-mono tabular-nums text-muted">{l.n}</span>
@@ -613,7 +613,7 @@ export function CompareApp() {
             id={`panel-${tab}`}
             role="tabpanel"
             aria-labelledby={`tab-${tab}`}
-            className={`flex min-h-0 flex-1 flex-col ${tab === "changes" ? "pt-4" : tab === "parts" ? "" : "lg:overflow-y-auto"}`}
+            className={`tab-panel flex min-h-0 flex-1 flex-col ${tab === "changes" ? "pt-4" : tab === "parts" ? "" : "lg:overflow-y-auto"}`}
           >
             {!result ? (
               <p className="px-6 py-8 text-sm text-muted">{message}</p>

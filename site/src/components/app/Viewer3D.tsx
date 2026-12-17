@@ -182,10 +182,12 @@ function restyle(model: Model, dim: boolean, selected: Mask) {
 
 // ------------------------------------------------------------------ panes
 
-interface Tween {
-  t0: number;
-  from: { p: Vector3; t: Vector3 };
-  to: { p: Vector3; t: Vector3 };
+interface SpringState {
+  pos: Vector3;
+  vel: Vector3;
+  target: Vector3;
+  stiffness: number;
+  damping: number;
 }
 
 interface Pane {
@@ -193,12 +195,37 @@ interface Pane {
   camera: PerspectiveCamera;
   controls: OrbitControlsImpl;
   invalidate: () => void;
-  tween: Tween | null;
+  springPos: SpringState | null;
+  springTarget: SpringState | null;
   userMoved: boolean;
 }
 
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function makeSpring(current: Vector3, target: Vector3): SpringState {
+  return {
+    pos: current.clone(),
+    vel: new Vector3(),
+    target: target.clone(),
+    stiffness: 140,
+    damping: 24, // roughly critically damped for a short, natural settle
+  };
+}
+
+function stepSpring(s: SpringState, dt: number): boolean {
+  // F = -k (x - target) - b v
+  const force = s.target.clone().sub(s.pos).multiplyScalar(s.stiffness);
+  force.addScaledVector(s.vel, -s.damping);
+  s.vel.addScaledVector(force, dt);
+  s.pos.addScaledVector(s.vel, dt);
+  const settled = s.vel.lengthSq() < 0.0001 && s.pos.distanceToSquared(s.target) < 0.0001;
+  if (settled) {
+    s.pos.copy(s.target);
+    s.vel.set(0, 0, 0);
+  }
+  return settled;
+}
 
 function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, animate: boolean) {
   if (box.isEmpty()) return;
@@ -217,15 +244,17 @@ function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, a
   cam.far = d * 100;
   cam.updateProjectionMatrix();
   if (!animate || reducedMotion()) {
-    p.tween = null;
+    p.springPos = null;
+    p.springTarget = null;
     p.controls.target.copy(target);
     cam.position.copy(position);
     p.controls.update();
     p.invalidate();
     return;
   }
-  // a short ease to the new view, under 200 ms
-  p.tween = { t0: performance.now(), from: { p: cam.position.clone(), t: p.controls.target.clone() }, to: { p: position, t: target } };
+  // spring to the new view: interruptible and frame-rate independent
+  p.springPos = makeSpring(cam.position, position);
+  p.springTarget = makeSpring(p.controls.target, target);
   p.invalidate();
 }
 
@@ -243,7 +272,8 @@ function syncFrom(shared: Shared, from: Pane) {
   shared.syncing = true;
   for (const p of shared.panes.values()) {
     if (p === from) continue;
-    p.tween = null;
+    p.springPos = null;
+    p.springTarget = null;
     p.camera.position.copy(from.camera.position);
     p.camera.near = from.camera.near;
     p.camera.far = from.camera.far;
@@ -263,7 +293,7 @@ function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objec
 
   useEffect(() => {
     if (!controls.current) return;
-    const p: Pane = { id, camera: camera as PerspectiveCamera, controls: controls.current, invalidate, tween: null, userMoved: false };
+    const p: Pane = { id, camera: camera as PerspectiveCamera, controls: controls.current, invalidate, springPos: null, springTarget: null, userMoved: false };
     pane.current = p;
     shared.panes.set(id, p);
     // a new pane opens on the selection if there is one, else on the whole model
@@ -282,17 +312,25 @@ function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objec
     if (p && !p.userMoved && !shared.model.bounds.isEmpty()) frameBox(p, shared.model.bounds, 1, true, false);
   }, [size.width, size.height, shared]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const p = pane.current;
-    const tw = p?.tween;
-    if (!p || !tw) return;
-    const k = Math.min(1, (performance.now() - tw.t0) / 180);
-    const e = 1 - (1 - k) ** 3;
-    p.camera.position.lerpVectors(tw.from.p, tw.to.p, e);
-    p.controls.target.lerpVectors(tw.from.t, tw.to.t, e);
+    if (!p || (!p.springPos && !p.springTarget)) return;
+    const dt = Math.min(delta, 0.05); // clamp large frames
+    let settled = true;
+    if (p.springPos) {
+      const done = stepSpring(p.springPos, dt);
+      p.camera.position.copy(p.springPos.pos);
+      if (done) p.springPos = null;
+      else settled = false;
+    }
+    if (p.springTarget) {
+      const done = stepSpring(p.springTarget, dt);
+      p.controls.target.copy(p.springTarget.pos);
+      if (done) p.springTarget = null;
+      else settled = false;
+    }
     p.controls.update();
-    if (k >= 1) p.tween = null;
-    invalidate();
+    if (!settled) p.invalidate();
   });
 
   const click = (e: ThreeEvent<MouseEvent>) => {
@@ -326,12 +364,14 @@ function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objec
       <OrbitControls
         ref={controls}
         makeDefault
-        enableDamping={false}
+        enableDamping
+        dampingFactor={0.08}
         onStart={() => {
           const p = pane.current;
           if (!p) return;
           p.userMoved = true;
-          p.tween = null;
+          p.springPos = null;
+          p.springTarget = null;
         }}
         onChange={() => {
           const p = pane.current;

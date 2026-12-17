@@ -286,7 +286,7 @@ export function ChangesTable({
                       onSelect(r.i);
                     } else moveFocus(e, k);
                   }}
-                  className={`group cursor-pointer outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg ${
+                  className={`group cursor-pointer outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg ${
                     sel ? "bg-hover" : "hover:bg-raised"
                   } ${r.in3d ? "" : "text-muted"}`}
                 >
