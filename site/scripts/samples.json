@@ -21,8 +21,8 @@
   {
     "name": "stealthburner-cw2",
     "project": "Voron Stealthburner",
-    "title": "Clockwork2 \u00b7 RC1 to release",
-    "summary": "The latch volume increased from 2,920.3 to 2,951.1 mm\u00b3. Its face count dropped from 165 to 139.",
+    "title": "Clockwork2 extruder",
+    "summary": "The STEP latch changed shape. The released latch STL stayed the same.",
     "focus": "Latch",
     "hook": "Six parts changed shape, including the latch.",
     "label": "Stealthburner"
@@ -30,10 +30,10 @@
   {
     "name": "jubilee-groovemount",
     "project": "Jubilee",
-    "title": "Jubilee \u00b7 Bondtech groovemount",
-    "summary": "Three placements need a closer look. The exact geometry check was inconclusive.",
-    "focus": "wedge_plate",
-    "hook": "The wedge plate turned 180\u00b0 with its screws and inserts.",
+    "title": "Bondtech extruder",
+    "summary": "The wedge plate turned 180\u00b0. The shape check for three socket cap screws was inconclusive.",
+    "focus": "v6_hotend_fan_with_shroud",
+    "hook": "The fan assembly moved 26 mm and turned 180\u00b0.",
     "label": "Jubilee"
   },
   {
@@ -44,5 +44,14 @@
     "focus": "Backplate",
     "hook": "The backplate pocket changed.",
     "label": "StealthChanger"
+  },
+  {
+    "name": "voron-tap-r6-r8",
+    "project": "Voron Tap",
+    "title": "Z probe carriage",
+    "summary": "The R8 export includes two mirrored belt covers. Five matches need review.",
+    "hook": "Two 6 mm belt covers appear in R8.",
+    "focus": "6mm belt cover (1)",
+    "label": "Voron Tap"
   }
 ]

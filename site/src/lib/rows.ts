@@ -51,7 +51,7 @@ function detail(c: Change): string {
       return "";
     }
     case "geometry_inconclusive":
-      return "geometry differs in the file; the exact check could not decide";
+      return "The exact check could not confirm a shape change.";
     case "quantity_changed":
       return `quantity ${c.before} → ${c.after}`;
     case "metadata_changed":
@@ -63,7 +63,7 @@ function detail(c: Change): string {
     case "removed":
       return c.level === "definition" ? "part or assembly definition" : c.level === "instance" ? "placement" : "";
     case "unresolved_identity":
-      return "ambiguous match; needs a person";
+      return "Multiple possible matches. Check the part identity.";
     case "position_modified":
       if (typeof ev.world_translation_mm !== "number" && typeof ev.centroid_moved_mm !== "number") {
         return `${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`;

@@ -87,11 +87,11 @@ export function AboutPanel({
           </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-faint">Old</dt>
-            <dd className="min-w-0 truncate font-mono text-xs leading-5">
+            <dd className="min-w-0 wrap-anywhere font-mono text-xs leading-5">
               {`${sample.base.path} @ ${short(sample.base.commit)}`}
             </dd>
             <dt className="text-faint">New</dt>
-            <dd className="min-w-0 truncate font-mono text-xs leading-5">
+            <dd className="min-w-0 wrap-anywhere font-mono text-xs leading-5">
               {`${sample.head.path} @ ${short(sample.head.commit)}`}
             </dd>
           </dl>

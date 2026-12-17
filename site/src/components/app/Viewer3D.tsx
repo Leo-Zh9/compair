@@ -12,13 +12,16 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Box3,
+  EdgesGeometry,
+  LineSegments,
+  LineBasicMaterial,
   BufferAttribute,
   BufferGeometry,
   Color,
   Group,
   Matrix4,
   Mesh,
-  MeshLambertMaterial,
+  MeshPhongMaterial,
   PerspectiveCamera,
   Sphere,
   Vector3,
@@ -28,13 +31,20 @@ import { COLOR, NEUTRAL, SELECTED } from "@/types";
 import type { Mask } from "@/lib/visibility";
 import type { Category, Occurrence, Scene, Side } from "@/types";
 
-export type ViewMode = "overlay" | "split";
+export type ViewMode = "overlay" | "split" | "wipe";
+export type CameraStore = Partial<Record<string, number[]>>;
 
 export interface ViewerProps {
   scene: Scene;
   mode: ViewMode;
   linked: boolean;
   dim: boolean;
+  cutaway: boolean;
+  active?: Category;
+  framing: number;
+  angle: [number, number, number];
+  wipe: number;
+  cameras: CameraStore;
   selected: Mask;
   hidden: Mask;
   selectionMargin?: number;
@@ -47,10 +57,12 @@ export interface ViewerProps {
 // ------------------------------------------------------------------ materials
 
 const mat = (color: string, opacity = 1) =>
-  new MeshLambertMaterial({
+  new MeshPhongMaterial({
     color: new Color(color),
+    shininess: 16,
+    specular: new Color(0x505050),
     // a little self-light keeps colours clear against the dark background
-    emissive: new Color(color).multiplyScalar(0.22),
+    emissive: new Color(color).multiplyScalar(0.065),
     transparent: opacity < 1,
     opacity,
     depthWrite: opacity >= 1,
@@ -63,16 +75,16 @@ const mat = (color: string, opacity = 1) =>
 
 let materials: ReturnType<typeof makeMaterials> | null = null;
 function makeMaterials() {
-  const byCat = new Map<string, MeshLambertMaterial>();
-  const byCatFaded = new Map<string, MeshLambertMaterial>();
+  const byCat = new Map<string, MeshPhongMaterial>();
+  const byCatFaded = new Map<string, MeshPhongMaterial>();
   for (const [cat, c] of Object.entries(COLOR)) {
     byCat.set(cat, mat(c!));
     byCatFaded.set(cat, mat(c!, 0.27));
   }
   return {
     ghost: mat("#d4d4d4", 0.07),
-    fade: mat(NEUTRAL, 0.16),
-    neutral: mat(NEUTRAL),
+    fade: mat(NEUTRAL, 0.095),
+    neutral: mat("#ababab"),
     selected: mat(SELECTED),
     removedGhost: mat(COLOR.removed!, 0.55),
     byCat,
@@ -97,6 +109,9 @@ interface Model {
   head: Group;
   items: Item[];
   bounds: Box3;
+  edgeCache: Map<BufferGeometry, EdgesGeometry>;
+  wipe: { value: number };
+  cut: (material: MeshPhongMaterial | LineBasicMaterial, side: Side) => MeshPhongMaterial | LineBasicMaterial;
   dispose(): void;
 }
 
@@ -118,6 +133,36 @@ function buildModel(scene: Scene): Model {
     const r = scene.registration;
     reg.set(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], 0, 0, 0, 1).invert();
   }
+  // Reveal both revisions in one draw space, with a common camera and depth buffer.
+  const wipe = { value: 0 };
+  const variants = new Map<string, MeshPhongMaterial | LineBasicMaterial>();
+  function cut(source: MeshPhongMaterial | LineBasicMaterial, side: Side) {
+    const key = source.uuid + side;
+    const cached = variants.get(key);
+    if (cached) return cached;
+    const variant = source.clone();
+    variant.customProgramCacheKey = () => "wipe-" + side;
+    variant.onBeforeCompile = (shader) => {
+      shader.uniforms.divider = wipe;
+      shader.vertexShader =
+        "varying vec2 screenPos;\n" +
+        shader.vertexShader.replace(
+          "#include <project_vertex>",
+          "#include <project_vertex>\n screenPos = gl_Position.xw;",
+        );
+      shader.fragmentShader =
+        "varying vec2 screenPos; uniform float divider;\n" +
+        shader.fragmentShader.replace(
+          "void main() {",
+          "void main() { if ((screenPos.x / screenPos.y + 1.0) * 0.5 " +
+            (side === "base" ? ">=" : "<") +
+            " divider) discard;",
+        );
+    };
+    variants.set(key, variant);
+    return variant;
+  }
+  const edgeCache = new Map<BufferGeometry, EdgesGeometry>();
   const items: Item[] = [];
   const build = (side: Side, occ: Occurrence[], overlay: boolean) => {
     const group = new Group();
@@ -150,7 +195,14 @@ function buildModel(scene: Scene): Model {
     head: sh,
     items,
     bounds,
-    dispose: () => geometries.forEach((g) => g.dispose()),
+    wipe,
+    cut,
+    edgeCache,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      variants.forEach((m) => m.dispose());
+      edgeCache.forEach((g) => g.dispose());
+    },
   };
 }
 
@@ -165,19 +217,40 @@ function applyVisibility(model: Model, hidden: Mask) {
   }
 }
 
-function restyle(model: Model, dim: boolean, selected: Mask) {
+const contour = new LineBasicMaterial({ color: 0x101010, transparent: true, opacity: 0.27, depthWrite: false });
+const edgeMaterial = new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false });
+function restyle(model: Model, dim: boolean, selected: Mask, mode: ViewMode, cutaway: boolean, active?: Category) {
   const m = M();
-  const anySel = selected.base.size + selected.head.size > 0;
+  const any = selected.base.size + selected.head.size > 0;
   for (const it of model.items) {
-    const s: Category | undefined = it.occ.s;
-    let mt: MeshLambertMaterial;
-    if (selected[it.side].has(it.index)) mt = (s && m.byCat.get(s)) || m.selected;
-    else if (it.overlay && it.side === "base") mt = s === "removed" ? m.removedGhost : m.ghost;
-    else if (s && m.byCat.has(s)) mt = (anySel ? m.byCatFaded : m.byCat).get(s)!;
-    else mt = dim || anySel ? m.fade : m.neutral;
-    it.mesh.material = mt;
-    // draw opaque parts first so transparent ghosts blend over them
+    const focused = selected[it.side].has(it.index);
+    const category = (focused && active) || it.occ.s;
+    const old = it.overlay && it.side === "base" && category !== "removed";
+    let mt = m.neutral;
+    if (old) mt = focused && category ? (m.byCatFaded.get(category) ?? m.ghost) : m.ghost;
+    else if (focused) mt = (category && m.byCat.get(category)) || m.selected;
+    else if (!any && category) mt = m.byCat.get(category) || m.neutral;
+    else if (dim || (cutaway && it.occ.name === "Tap_Center_6mm_rods")) mt = m.fade;
+    const wipe = !it.overlay && mode === "wipe";
+    it.mesh.material = wipe ? model.cut(mt, it.side) : mt;
     it.mesh.renderOrder = mt.transparent ? 1 : 0;
+    const outlined = !mt.transparent && it.overlay === (mode === "overlay") && (focused || model.items.length < 550);
+    const line = focused ? edgeMaterial : contour;
+    if (outlined && !it.mesh.children.length && it.mesh.geometry.attributes.position.count < 150000) {
+      let geometry = model.edgeCache.get(it.mesh.geometry);
+      if (!geometry) {
+        geometry = new EdgesGeometry(it.mesh.geometry, 42);
+        model.edgeCache.set(it.mesh.geometry, geometry);
+      }
+      const edge = new LineSegments(geometry, line);
+      edge.raycast = noRaycast;
+      it.mesh.add(edge);
+    }
+    const edge = it.mesh.children[0] as LineSegments | undefined;
+    if (edge) {
+      edge.visible = outlined;
+      edge.material = wipe ? model.cut(line, it.side) : line;
+    }
   }
 }
 
@@ -192,6 +265,7 @@ interface SpringState {
 }
 
 interface Pane {
+  direction: Vector3;
   id: string;
   camera: PerspectiveCamera;
   controls: OrbitControlsImpl;
@@ -231,13 +305,15 @@ function stepSpring(s: SpringState, dt: number): boolean {
 function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, animate: boolean) {
   if (box.isEmpty()) return;
   const sphere = box.getBoundingSphere(new Sphere());
-  const r = Math.max(sphere.radius, 1) * margin;
+  // Keep the full product inside the screen even in narrow or stacked panes.
+  const fit = resetDirection && margin < 1 ? Math.max(margin, 0.91 / Math.max(1, p.camera.aspect)) : margin;
+  const r = Math.max(sphere.radius, 1) * fit;
   const cam = p.camera;
   const fov = (cam.fov * Math.PI) / 180;
   const aspect = Math.min(cam.aspect || 1, 1);
   const d = r / Math.sin(Math.atan(Math.tan(fov / 2) * aspect));
   const dir = resetDirection
-    ? new Vector3(1, -1.4, 0.9).normalize()
+    ? p.direction.clone().normalize()
     : cam.position.clone().sub(p.controls.target).normalize();
   const target = sphere.center.clone();
   const position = sphere.center.clone().addScaledVector(dir, d);
@@ -260,6 +336,9 @@ function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, a
 }
 
 interface Shared {
+  framing: number;
+  angle: [number, number, number];
+  cameras: CameraStore;
   selectionMargin: number;
   panes: Map<string, Pane>;
   linked: boolean;
@@ -288,20 +367,57 @@ function syncFrom(shared: Shared, from: Pane) {
   shared.syncing = false;
 }
 
-function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objects: Group[]; shared: Shared; onPick: ViewerProps["onPick"]; onHover: ViewerProps["onHover"] }) {
+function PaneScene({
+  id,
+  objects,
+  shared,
+  onPick,
+  onHover,
+}: {
+  id: string;
+  objects: Group[];
+  shared: Shared;
+  onPick: ViewerProps["onPick"];
+  onHover: ViewerProps["onHover"];
+}) {
   const { camera, invalidate, size } = useThree();
   const controls = useRef<OrbitControlsImpl>(null);
   const pane = useRef<Pane | null>(null);
 
   useEffect(() => {
     if (!controls.current) return;
-    const p: Pane = { id, camera: camera as PerspectiveCamera, controls: controls.current, invalidate, springPos: null, springTarget: null, userMoved: false };
+    const p: Pane = {
+      id,
+      direction: new Vector3(...shared.angle),
+      camera: camera as PerspectiveCamera,
+      controls: controls.current,
+      invalidate,
+      springPos: null,
+      springTarget: null,
+      userMoved: false,
+    };
     pane.current = p;
     shared.panes.set(id, p);
-    // a new pane opens on the selection if there is one, else on the whole model
-    const sel = shared.hasSelection() ? shared.selectionBox(id) : null;
-    if (sel && !sel.isEmpty()) frameBox(p, sel, shared.selectionMargin, true, false);
-    else frameBox(p, shared.model.bounds, 1, true, false);
+    const saved = shared.cameras[id];
+    if (
+      saved &&
+      saved.length === 6 &&
+      saved.every((n) => Number.isFinite(n) && Math.abs(n) < 1e8) &&
+      new Vector3(...saved.slice(0, 3)).distanceTo(new Vector3(...saved.slice(3))) > 0.001
+    ) {
+      p.camera.position.fromArray(saved);
+      p.controls.target.fromArray(saved, 3);
+      const distance = p.camera.position.distanceTo(p.controls.target);
+      p.camera.near = Math.max(distance / 1000, 0.01);
+      p.camera.far = distance * 100;
+      p.camera.updateProjectionMatrix();
+      p.userMoved = true;
+      p.controls.update();
+      invalidate();
+    } else {
+      // a new pane opens on the selection if there is one, else on the whole model
+      frameBox(p, shared.model.bounds, shared.framing, true, false);
+    }
     return () => {
       shared.panes.delete(id);
       pane.current = null;
@@ -311,7 +427,8 @@ function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objec
   // a phone turning or a layout change: refit unless the view was moved by hand
   useEffect(() => {
     const p = pane.current;
-    if (p && !p.userMoved && !shared.model.bounds.isEmpty()) frameBox(p, shared.model.bounds, 1, true, false);
+    if (p && !p.userMoved && !shared.model.bounds.isEmpty())
+      frameBox(p, shared.model.bounds, shared.framing, true, false);
   }, [size.width, size.height, shared]);
 
   useFrame((_, delta) => {
@@ -357,9 +474,10 @@ function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objec
 
   return (
     <>
-      <ambientLight intensity={0.8} />
-      <directionalLight position={[1, -1.5, 2]} intensity={1.45} />
-      <directionalLight position={[-1.5, 1, -0.5]} intensity={0.6} />
+      <hemisphereLight intensity={0.55} color="#ffffff" groundColor="#898989" />
+      <directionalLight position={[1, -1.5, 2]} intensity={2.55} />
+      <directionalLight position={[-1.5, 1, -0.5]} intensity={0.55} />
+      <directionalLight position={[-1, 2, 0.45]} intensity={1.5} />
       {objects.map((o) => (
         <primitive key={o.uuid} object={o} onClick={click} onPointerMove={move} onPointerOut={out} />
       ))}
@@ -377,28 +495,50 @@ function PaneScene({ id, objects, shared, onPick, onHover }: { id: string; objec
         }}
         onChange={() => {
           const p = pane.current;
-          if (p) syncFrom(shared, p);
+          if (p) {
+            shared.cameras[id] = [...p.camera.position.toArray(), ...p.controls.target.toArray()];
+            syncFrom(shared, p);
+          }
         }}
       />
     </>
   );
 }
 
-function View({ id, objects, shared, onPick, onHover, label }: { id: string; objects: Group[]; shared: Shared; onPick: ViewerProps["onPick"]; onHover: ViewerProps["onHover"]; label?: string }) {
+function View({
+  id,
+  objects,
+  shared,
+  onPick,
+  onHover,
+  label,
+}: {
+  id: string;
+  objects: Group[];
+  shared: Shared;
+  onPick: ViewerProps["onPick"];
+  onHover: ViewerProps["onHover"];
+  label?: string;
+}) {
   return (
     <div className="relative min-h-0 min-w-0">
       <Canvas
         events={(state) => ({
           ...events(state),
-          filter: (hits) => hits.sort((a, b) => {
-            // A translucent context part must not intercept a colored change.
-            const rank = (object: typeof a.object) => {
-              const item = object.userData.item as Item | undefined;
-              if (item?.occ.s && COLOR[item.occ.s]) return 0;
-              return object instanceof Mesh && !(object.material as MeshLambertMaterial).transparent ? 0 : 1;
-            };
-            return rank(a.object) - rank(b.object) || a.distance - b.distance;
-          }),
+          filter: (hits) =>
+            hits
+              .filter((hit) => {
+                if (id !== "wipe") return true;
+                const side = (state.getState().pointer.x + 1) / 2 < shared.model.wipe.value ? "base" : "head";
+                return hit.object.userData.item?.side === side;
+              })
+              .sort((a, b) => {
+                // A translucent context part must not intercept a colored change.
+                const rank = (object: typeof a.object) => {
+                  return object instanceof Mesh && !(object.material as MeshPhongMaterial).transparent ? 0 : 1;
+                };
+                return rank(a.object) - rank(b.object) || a.distance - b.distance;
+              }),
         })}
         frameloop="demand"
         flat
@@ -435,6 +575,9 @@ export default function Viewer3D(props: ViewerProps) {
 
   if (!sharedRef.current) {
     sharedRef.current = {
+      framing: props.framing,
+      angle: props.angle,
+      cameras: props.cameras,
       selectionMargin: props.selectionMargin ?? 2.5,
       panes: new Map(),
       linked,
@@ -447,12 +590,15 @@ export default function Viewer3D(props: ViewerProps) {
   const shared = sharedRef.current;
   shared.selectionMargin = props.selectionMargin ?? 2.5;
   shared.linked = linked;
+  shared.angle = props.angle;
+  shared.framing = props.framing;
+  shared.cameras = props.cameras;
   shared.model = model;
   shared.hasSelection = () => selSets.base.size + selSets.head.size > 0;
   shared.selectionBox = (paneId: string) => {
     const box = new Box3();
     // linked panes share one camera view, so they frame the selection on both sides
-    const sides: Side[] = paneId === "overlay" || linked ? ["base", "head"] : [paneId as Side];
+    const sides: Side[] = paneId === "overlay" || paneId === "wipe" || linked ? ["base", "head"] : [paneId as Side];
     for (const it of model.items) {
       if (it.overlay !== (paneId === "overlay")) continue;
       if (sides.includes(it.side) && selSets[it.side].has(it.index)) box.expandByObject(it.mesh);
@@ -461,9 +607,13 @@ export default function Viewer3D(props: ViewerProps) {
   };
 
   useEffect(() => {
-    restyle(model, dim, selSets);
+    model.wipe.value = 1 - props.wipe / 100;
     for (const p of shared.panes.values()) p.invalidate();
-  }, [model, dim, selSets, shared]);
+  }, [model, props.wipe, shared]);
+  useEffect(() => {
+    restyle(model, dim, selSets, mode, props.cutaway, props.active);
+    for (const p of shared.panes.values()) p.invalidate();
+  }, [model, dim, selSets, shared, mode, props.cutaway, props.active]);
 
   // a new model: frame every pane
   const firstModel = useRef(model);
@@ -492,7 +642,7 @@ export default function Viewer3D(props: ViewerProps) {
     lastFit.current = fitKey;
     for (const p of shared.panes.values()) {
       p.userMoved = false;
-      frameBox(p, model.bounds, 1, true, true);
+      frameBox(p, model.bounds, hidden.base.size || hidden.head.size ? 0.89 : shared.framing, true, true);
       if (linked) break; // the others follow
     }
   }, [fitKey, model, linked, shared]);
@@ -522,17 +672,41 @@ export default function Viewer3D(props: ViewerProps) {
 
   return (
     <div ref={host} className="absolute inset-0">
-      {mode === "overlay" ? (
+      {mode === "wipe" ? (
+        <div className="relative grid h-full">
+          <View id="wipe" objects={[model.base, model.head]} shared={shared} onPick={onPick} onHover={onHover} />
+          {props.wipe > 0 && props.wipe < 100 && (
+            <div
+              className="pointer-events-none absolute inset-y-0 w-px bg-white/65"
+              style={{ left: 100 - props.wipe + "%" }}
+            />
+          )}
+        </div>
+      ) : mode === "overlay" ? (
         <div className="grid h-full">
           <View id="overlay" objects={model.overlay} shared={shared} onPick={onPick} onHover={onHover} />
         </div>
       ) : (
         <div className={`grid h-full gap-px bg-line ${vertical ? "grid-rows-2" : "grid-cols-2"}`}>
           <div className="relative grid bg-bg">
-            <View id="base" objects={[model.base]} shared={shared} onPick={onPick} onHover={onHover} label="Old revision" />
+            <View
+              id="base"
+              objects={[model.base]}
+              shared={shared}
+              onPick={onPick}
+              onHover={onHover}
+              label="Old revision"
+            />
           </div>
           <div className="relative grid bg-bg">
-            <View id="head" objects={[model.head]} shared={shared} onPick={onPick} onHover={onHover} label="New revision" />
+            <View
+              id="head"
+              objects={[model.head]}
+              shared={shared}
+              onPick={onPick}
+              onHover={onHover}
+              label="New revision"
+            />
           </div>
         </div>
       )}

@@ -13,7 +13,7 @@ function bomColumns(first: string) {
       header: first,
       sortingFn: (a, b) => a.original.name.localeCompare(b.original.name),
       cell: (c) => (
-        <span className="block max-w-[22rem] truncate" title={c.getValue()}>
+        <span className="block wrap-anywhere whitespace-normal" title={c.getValue()}>
           {c.getValue()}
           {c.row.original.kind === "assembly" && <span className="text-muted"> (assembly)</span>}
         </span>
@@ -57,7 +57,7 @@ function BomTable({ lines, first, caption }: { lines: BOMLine[]; first: string; 
                     key={h.id}
                     scope="col"
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
-                    className={`border-b border-line px-2 text-xs font-medium text-muted first:pl-0 last:pr-0 ${num ? "w-20 text-right" : "text-left"}`}
+                    className={`border-b border-line px-2 text-xs font-medium text-muted first:pl-0 last:pr-0 ${num ? "w-13 text-right" : "text-left"}`}
                   >
                     <button
                       type="button"

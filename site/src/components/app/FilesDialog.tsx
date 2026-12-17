@@ -107,7 +107,7 @@ export function FilesDialog({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onCancel={onClose}
       onClick={(e) => {
         if (e.target === ref.current) onClose(); // a click on the backdrop
       }}

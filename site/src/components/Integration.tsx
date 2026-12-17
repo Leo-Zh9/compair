@@ -21,7 +21,13 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@v0.4.0`;
+      - uses: Leo-Zh9/datum@v0.4.0
+      - name: Link the 3D viewer
+        if: always()
+        env:
+          PR: \${{ github.event.pull_request.html_url }}
+        run: |
+          echo "[Compare local STEP files](https://datum-diff.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
 
 export function Integration() {
   const [copyStatus, setCopyStatus] = useState("");
@@ -44,19 +50,26 @@ export function Integration() {
             Add one workflow. Review changes in the PR.
           </h1>
           <p className="mt-5 max-w-md text-sm leading-relaxed text-muted sm:text-base">
-            The Action compares the pull request with its base revision and posts a summary. Files stay in the GitHub runner.
+            Save this workflow in your repository. Datum posts a STEP change summary on same-repository pull requests.
+            The job summary links to the local viewer and back to your PR.
           </p>
-          <p className="mt-5 font-mono text-[11px] text-faint">1 · Add workflow &nbsp; 2 · Open STEP PR &nbsp; 3 · Review report</p>
+          <p className="mt-5 font-mono text-[11px] text-faint">
+            The viewer needs both STEP files. They stay on your device.
+          </p>
         </div>
         <div className="min-w-0 border-y border-line">
           <div className="flex items-center justify-between gap-3 py-3">
-            <span className="truncate font-mono text-xs text-muted">.github/workflows/cad-review.yml</span>
+            <span className="wrap-anywhere font-mono text-xs text-muted">.github/workflows/cad-review.yml</span>
             <button type="button" className="btn btn-secondary min-h-8 px-3 text-xs" onClick={copy}>
               {copyStatus || "Copy"}
             </button>
-            <span className="sr-only" role="status" aria-live="polite">{copyStatus}</span>
+            <span className="sr-only" role="status" aria-live="polite">
+              {copyStatus}
+            </span>
           </div>
-          <pre className="max-h-[46svh] overflow-auto border-t border-line py-3 text-[11px] leading-5 text-white sm:text-xs sm:leading-6"><code>{workflow}</code></pre>
+          <pre className="max-h-[46svh] overflow-auto border-t border-line py-3 text-[11px] leading-5 text-white sm:text-xs sm:leading-6">
+            <code>{workflow}</code>
+          </pre>
         </div>
       </div>
     </section>

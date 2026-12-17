@@ -1,8 +1,8 @@
 # Datum web demo
 
-The public website of datum: a landing page at `/` and the app at `/compare/`. Static files only, no server code and no runtime services, $0 to host. Production: https://datum-diff.vercel.app/
+The [Datum site](https://datum-diff.vercel.app/) serves one static reviewer at `/` and `/compare/`.
 
-- **Samples**: real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one; the default is `doomcube-frame`.
+- **Samples**: real revision pairs from open-hardware repositories, computed ahead of time with the full tool (`datum diff`, exact geometry) and committed in `public/samples/`. `/compare/?sample=<name>` opens one. The default is `jubilee-groovemount`.
 - **Your files**: two STEP files are read in the browser with Open CASCADE compiled to WebAssembly ([occt-import-js](https://github.com/kovacsv/occt-import-js)) and compared as meshes. Nothing is uploaded. This mode is approximate, and the page says what it cannot see. `/compare/?files=1` opens the file dialog.
 
 Next.js (App Router, `output: "export"`), React, TypeScript, Tailwind CSS 4, React Three Fiber and drei for the 3D view, TanStack Table for the tables, Geist through `next/font`. Versions are pinned in `package.json`.
@@ -29,8 +29,8 @@ The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ 
 
 ## Pages and code
 
-- `src/app/page.tsx` and `src/components/HomeScreen.tsx`: a fixed-height landing page with review, setup and formats tabs. `ProductDemo.tsx` uses the same 3D viewer and change data as `/compare/`.
-- `src/app/compare/page.tsx` → `src/components/app/CompareApp.tsx`: the app. `Viewer3D.tsx` (loaded with `next/dynamic`, so three.js is not in any page's first load), `ChangesTable.tsx`, `BomPanel.tsx`, `AboutPanel.tsx`, `FilesDialog.tsx`.
+- `src/app/page.tsx` renders the reviewer with a short introduction. GitHub setup provides a workflow with a return link from the job summary to the file picker.
+- `src/app/compare/page.tsx` → `src/components/app/CompareApp.tsx`: the app. `Viewer3D.tsx` (loaded with `next/dynamic`, so three.js is not in any page's first load), `ChangeList.tsx`, `BomPanel.tsx`, `AboutPanel.tsx`, `FilesDialog.tsx`.
 - `src/data.ts`: loads a sample, or reads two files in Web Workers (one per file) and runs `src/approx/`, the in-browser diff.
 - `src/lib/rows.ts`: turns change records into table rows (part, assembly, volume, faces, moved by).
 - `src/app/globals.css`: the Tailwind theme: colours, the type scale and the spacing step.
@@ -40,7 +40,7 @@ The canonical URL and `og:image` always point at https://datum-diff.vercel.app/ 
 `scripts/build-samples.sh` rebuilds `public/samples/` with the real pipeline. It needs `make setup` at the repo root and the STEP pairs fetched by `datasets/fetch.py` into `.data/datasets/`.
 
 To add a sample:
-1. Add its line to `scripts/samples.json` (name as in `datasets/manifest.json`, label, title, summary, hook, optional story, issue and focus part). The order there is the order on the site.
+1. Add its line to `scripts/samples.json` (name as in `datasets/manifest.json`, label, title, summary, hook, optional story, issue and focus part). Choose featured models in `src/lib/samples.ts`.
 2. Run `site/scripts/build-samples.sh <name>`. It writes `public/samples/<name>/` and regenerates `src/sample-index.json`, which the sample switcher and the footer credits read.
 
 To drop one, remove its line and its directory and run `python3 site/scripts/build_index.py site/scripts/samples.json datasets/manifest.json site/public/samples site/src/sample-index.json`.
@@ -99,10 +99,12 @@ On the real pairs (`.data/datasets`, same code under Node):
 
 ## Visibility
 
-Selecting a change targets its placements. Selecting a mesh or a Parts row targets one placement. The public sample switcher contains real hardware revisions only. The DoomCube sample shows added bottom frame crossbars and revised fasteners. The designed gantry remains source material for the social film.
+Selecting a change targets its placements. Selecting a mesh or a Parts row targets one placement. The public sample switcher contains real hardware revisions only. Jubilee, Stealthburner and Voron Tap are featured. Old sample URLs remain available. The designed gantry remains source material for the social film.
 
 The Parts tab filters by name, path, visibility or change status. Hide, Show and Isolate work on all matching placements. Undo restores up to 30 previous views. The report and BOM are independent of visibility.
 
-Copy view link includes the public sample, selection, hidden parts, layout, fading and camera linking. Files compared locally never get a share link.
+Copy link preserves the selection, camera, visibility and layout. Public sample links identify both revisions. Local comparison links put SHA-256 fingerprints, view state and an optional GitHub discussion URL in the fragment. Recipients must supply the same files in the same order. View links contain no CAD files or review decisions.
+
+Review decisions are saved in this browser for each revision pair. When a local comparison starts with the previous head file, Report lists the part names flagged for investigation on that revision. Acceptances never carry forward. Use the Markdown or JSON export to share decisions with teammates.
 
 Each public sample includes the complete design licence in `LICENSE.txt` and source locations in `SOURCE.txt`. The designed gantry also includes both source STEP files. `build_index.py` regenerates these notices.

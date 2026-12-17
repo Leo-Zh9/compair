@@ -9,7 +9,10 @@ test("reordered twins keep separate visibility across revisions", () => {
   const { parts, lookup, ids } = indexParts({
     base: [part("bolt"), part("bolt"), part("plate")],
     head: [part("bolt"), part("bolt"), part("clip")],
-    pairs: [[1, 0], [0, 1]],
+    pairs: [
+      [1, 0],
+      [0, 1],
+    ],
   });
   assert.equal(parts.length, 4);
   assert.equal(lookup.base[1], lookup.head[0]);
@@ -31,7 +34,8 @@ test("bulk actions are reversible and ignore rows without meshes", () => {
 
 for (const sample of JSON.parse(readFileSync(new URL("../src/sample-index.json", import.meta.url)))) {
   test(sample.name + " has a one-to-one placement index", () => {
-    const read = name => JSON.parse(readFileSync(new URL(`../public/samples/${sample.name}/${name}.json`, import.meta.url)));
+    const read = (name) =>
+      JSON.parse(readFileSync(new URL(`../public/samples/${sample.name}/${name}.json`, import.meta.url)));
     const scene = read("scene");
     const { parts, ids, lookup } = indexParts(scene);
     assert.equal(parts.length, scene.base.length + scene.head.length - scene.pairs.length);
@@ -44,3 +48,43 @@ for (const sample of JSON.parse(readFileSync(new URL("../src/sample-index.json",
     }
   });
 }
+
+import { groupsFor, savedDecisions, githubLink } from "../src/lib/review.ts";
+import { changeRows } from "../src/lib/rows.ts";
+
+function review(sample) {
+  const load = (name) => JSON.parse(readFileSync(new URL(`../public/samples/${sample}/${name}.json`, import.meta.url)));
+  const report = load("report");
+  const scene = load("scene");
+  const rows = changeRows(report, scene);
+  const groups = groupsFor(rows, scene, report);
+  assert.deepEqual(
+    groups
+      .flat()
+      .map((r) => r.i)
+      .sort((a, b) => a - b),
+    rows.map((r) => r.i),
+  );
+  return { rows, groups };
+}
+test("Jubilee groups placements without merging the inconclusive screws", () => {
+  const { rows, groups } = review("jubilee-groovemount");
+  assert.deepEqual(groups.map((g) => g.length).sort(), [1, 1, 1, 1, 3, 3]);
+  assert.deepEqual(savedDecisions('{"0":"accepted","2":"investigate","99":"accepted"}', rows), { 2: "investigate" });
+});
+test("Tap retains each piece of evidence for each cover", () => {
+  const { groups } = review("voron-tap-r6-r8");
+  const covers = groups.filter((g) => g[0].part.includes("belt cover"));
+  assert.equal(covers.length, 2);
+  for (const g of covers)
+    assert.deepEqual(
+      g.map((r) => r.cat),
+      ["added", "added", "quantity_changed"],
+    );
+});
+test("discussion links are restricted to GitHub issues and pull requests", () => {
+  const url = "https://github.com/VoronDesign/Voron-Tap/pull/62";
+  assert.equal(githubLink(url), url);
+  assert.equal(githubLink("javascript:alert(1)"), "");
+  assert.equal(githubLink("https://github.com.example.org/owner/repo/issues/4"), "");
+});

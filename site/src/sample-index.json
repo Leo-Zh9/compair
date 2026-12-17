@@ -61,8 +61,8 @@
  {
   "name": "stealthburner-cw2",
   "project": "Voron Stealthburner",
-  "title": "Clockwork2 · RC1 to release",
-  "summary": "The latch volume increased from 2,920.3 to 2,951.1 mm³. Its face count dropped from 165 to 139.",
+  "title": "Clockwork2 extruder",
+  "summary": "The STEP latch changed shape. The released latch STL stayed the same.",
   "focus": "Latch",
   "hook": "Six parts changed shape, including the latch.",
   "label": "Stealthburner",
@@ -88,10 +88,10 @@
  {
   "name": "jubilee-groovemount",
   "project": "Jubilee",
-  "title": "Jubilee · Bondtech groovemount",
-  "summary": "Three placements need a closer look. The exact geometry check was inconclusive.",
-  "focus": "wedge_plate",
-  "hook": "The wedge plate turned 180° with its screws and inserts.",
+  "title": "Bondtech extruder",
+  "summary": "The wedge plate turned 180°. The shape check for three socket cap screws was inconclusive.",
+  "focus": "v6_hotend_fan_with_shroud",
+  "hook": "The fan assembly moved 26 mm and turned 180°.",
   "label": "Jubilee",
   "repo": "machineagency/jubilee",
   "license": "CC-BY-4.0",
@@ -137,5 +137,37 @@
    "metadata_changed": 1
   },
   "bytes": 383984
+ },
+ {
+  "name": "voron-tap-r6-r8",
+  "project": "Voron Tap",
+  "title": "Z probe carriage",
+  "summary": "The R8 export includes two mirrored belt covers. Five matches need review.",
+  "hook": "Two 6 mm belt covers appear in R8.",
+  "focus": "6mm belt cover (1)",
+  "label": "Voron Tap",
+  "repo": "VoronDesign/Voron-Tap",
+  "license": "GPL-3.0",
+  "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "upstream_label": "Updating to RC8 (#62)",
+  "base": {
+   "commit": "4e5b82b6069f24fce575a351cf02519537f83a10",
+   "path": "CAD/VORON_Tap_r6.step"
+  },
+  "head": {
+   "commit": "9f64de1367964f6b57a41b0aaa19372976037209",
+   "path": "CAD/VORON_Tap_R8.step"
+  },
+  "counts": {
+   "added": 44,
+   "geometry_modified": 8,
+   "hierarchy_changed": 1,
+   "metadata_changed": 24,
+   "position_modified": 18,
+   "quantity_changed": 40,
+   "removed": 41,
+   "unresolved_identity": 5
+  },
+  "bytes": 2260784
  }
 ]

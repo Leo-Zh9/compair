@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { HomeScreen } from "@/components/HomeScreen";
+import { CompareApp } from "@/components/app/CompareApp";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -8,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function Home() {
-  return <HomeScreen />;
+  return <CompareApp home />;
 }

@@ -53,8 +53,8 @@ export function PartsPanel({ parts, hidden, selected, onSelect, onVisibility, fi
             <li key={p.id} className={`flex items-center gap-2 border-b border-line px-4 sm:px-6 ${active.has(p.id) ? "bg-hover" : "hover:bg-raised"}`}>
               <button className="min-w-0 flex-1 cursor-pointer py-2 text-left" aria-pressed={active.has(p.id)}
                 onClick={() => onSelect(p.id)} title={p.path}>
-                <span className={`block truncate text-sm ${off ? "text-faint" : ""}`}>{label}</span>
-                <span className="block truncate font-mono text-xs text-faint">
+                <span className={`block wrap-anywhere text-sm ${off ? "text-faint" : ""}`}>{label}</span>
+                <span className="block wrap-anywhere font-mono text-xs text-faint">
                   {p.head === undefined ? "Old · " : p.base === undefined ? "New · " : ""}{p.path || p.id + 1}
                 </span>
               </button>

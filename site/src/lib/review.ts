@@ -1,0 +1,114 @@
+import type { ChangeRow } from "./rows.ts";
+import type { Report, Scene, SampleInfo } from "../types.ts";
+
+export const isUncertain = (row: ChangeRow) => row.cat === "unresolved_identity" || row.cat === "geometry_inconclusive";
+
+// Display names only. Identity always comes from the report and occurrence index.
+const names: Record<string, string> = {
+  v6_hotend_fan_with_shroud: "Hotend fan and shroud",
+  m3_8mm_flathead_screw_92125A128_92125A128: "M3 flat head screws",
+  m3_heat_set_insert_94180A331_94180A331: "M3 heat-set inserts",
+  m3_40mm_socket_cap_screw_91292A024_91292A024: "M3 socket screws",
+  "6mm belt cover (1)": "Belt cover",
+  "6mm belt cover (1)(Mirror)": "Belt cover · mirrored",
+};
+export function displayName(part: string) {
+  const name = names[part] ?? part.replaceAll("_", " ").trim();
+  return name ? name[0].toUpperCase() + name.slice(1) : "Unnamed part";
+}
+
+const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : String(+n.toFixed(3)));
+export function delta(row: ChangeRow) {
+  const move = [
+    row.movedMm ? number(row.movedMm) + " mm" : "",
+    row.movedDeg ? number(row.movedDeg) + "°" : row.turned ? "turned" : "",
+  ].filter(Boolean);
+  switch (row.cat) {
+    case "position_modified":
+      return !row.movedMm && row.movedDeg
+        ? "Turned " + number(row.movedDeg) + "°"
+        : "Moved" + (move.length ? " " + move.join(" · ") : "");
+    case "geometry_modified":
+      return "Reshaped";
+    case "geometry_inconclusive":
+      return "Shape inconclusive";
+    case "unresolved_identity":
+      return "Match inconclusive";
+    case "hierarchy_changed":
+      return "Assembly changed";
+    case "metadata_changed":
+      return "Metadata";
+    case "quantity_changed":
+      return row.detail.replace("quantity", "Quantity");
+    default:
+      return row.cat === "added" ? "Added" : "Removed";
+  }
+}
+
+export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus?: string) {
+  const groups = new Map<string, ChangeRow[]>();
+  const definitions = new Map<string, string>();
+  for (const c of report.changes) {
+    if (c.level !== "definition" || (c.category !== "added" && c.category !== "removed")) continue;
+    const side = c.category === "added" ? "head" : "base";
+    if (c[side]) definitions.set(side + c[side], c.category);
+  }
+  for (const r of rows) {
+    const c = report.changes[r.i];
+    const side = c.occ.head.length ? "head" : "base";
+    const occ = scene[side][c.occ[side][0]];
+    // Only group repeated placements of the same part definition within one assembly.
+    const def = c.level === "definition" ? c[side] : occ?.def;
+    const related = def && definitions.get(side + def);
+    const key =
+      related &&
+      (r.cat === related || r.cat === "quantity_changed") &&
+      (c.level === "definition" || c.occ[side].length === 1)
+        ? "part:" + side + def
+        : !isUncertain(r) && occ?.def && c.occ[side].length === 1
+          ? JSON.stringify([side, occ.def, r.cat, r.assembly])
+          : "row" + r.i;
+    const group = groups.get(key) ?? [];
+    group.push(r);
+    groups.set(key, group);
+  }
+  const rank = (r: ChangeRow) =>
+    focus && (r.part === focus || r.name === focus)
+      ? -2
+      : focus === "6mm belt cover (1)" && r.part === focus + "(Mirror)"
+        ? -1
+        : r.cat === "geometry_modified"
+          ? 0
+          : r.cat === "position_modified"
+            ? 1
+            : isUncertain(r)
+              ? 3
+              : r.cat === "metadata_changed"
+                ? 4
+                : 2;
+  return [...groups.values()].sort((a, b) => rank(a[0]) - rank(b[0]));
+}
+
+export function revision(sample: SampleInfo) {
+  return sample.base.commit.slice(0, 12) + "-" + sample.head.commit.slice(0, 12);
+}
+
+export type Decision = "accepted" | "investigate";
+export type Decisions = Record<number, Decision>;
+export function savedDecisions(value: string | null, rows: ChangeRow[]): Decisions {
+  const result: Decisions = {};
+  try {
+    for (const [key, decision] of Object.entries(JSON.parse(value ?? "{}"))) {
+      const row = rows[Number(key)];
+      if (row && (decision === "investigate" || (decision === "accepted" && !isUncertain(row))))
+        result[row.i] = decision;
+    }
+  } catch {
+    /* invalid or unavailable storage */
+  }
+  return result;
+}
+
+export function githubLink(input: string) {
+  return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/[1-9]\d*(?:#[\w-]+)?$/.test(input) ? input : "";
+}

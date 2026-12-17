@@ -19,6 +19,7 @@ export interface MeshData {
 }
 
 export interface Occurrence {
+  def?: string;
   id: string;
   name: string;
   path: string;
@@ -110,6 +111,8 @@ export const COLOR: Partial<Record<Category, string>> = {
   removed: "#ff6b61",
   geometry_modified: "#f0883e",
   position_modified: "#58a6ff",
+  quantity_changed: "#e0e0e0",
+  metadata_changed: "#c0c0c0",
   hierarchy_changed: "#58a6ff",
   geometry_inconclusive: "#bc8cff",
   unresolved_identity: "#bc8cff",

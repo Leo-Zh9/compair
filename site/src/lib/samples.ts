@@ -5,9 +5,9 @@ import { DEFAULT_SAMPLE } from "./site.ts";
 // Written by scripts/build_index.py from scripts/samples.json and datasets/manifest.json.
 // Adding a sample: a line in samples.json, then scripts/build-samples.sh <name>.
 const allSamples = sampleIndex as unknown as SampleInfo[];
-// Keep the designed gantry available for the social film source, but show only
-// real public hardware revisions in the product sample switcher.
-export const SAMPLES = allSamples.filter((s) => s.source !== "demo");
+// Old sample URLs remain valid even when they leave the showcase.
+export const SAMPLES = ["jubilee-groovemount", "stealthburner-cw2", "voron-tap-r6-r8"]
+  .map(name => allSamples.find(sample => sample.name === name)!);
 
 export const sampleByName = (name: string | null | undefined) =>
   allSamples.find((s) => s.name === name) ?? allSamples.find((s) => s.name === DEFAULT_SAMPLE) ?? allSamples[0];
