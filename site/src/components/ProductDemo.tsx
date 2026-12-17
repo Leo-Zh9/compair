@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { loadSample } from "@/data";
 import { changeRows } from "@/lib/rows";
+import { sampleByName } from "@/lib/samples";
 import { indexParts, maskFor } from "@/lib/visibility";
 import { LABEL } from "@/types";
 import type { Category, Report, Scene, Side } from "@/types";
@@ -27,6 +28,7 @@ function partName(name: string) {
 }
 
 export function ProductDemo() {
+  const sample = sampleByName("doomcube-frame");
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState("");
   const [category, setCategory] = useState<Category>("added");
@@ -77,7 +79,7 @@ export function ProductDemo() {
     const i = result.report.changes.findIndex(change => change.occ[side].includes(occurrence));
     if (i >= 0) selectRow(i);
   };
-  const count = (id: Category) => result?.report.counts[id] ?? 0;
+  const count = (id: Category) => result?.report.counts[id] ?? sample.counts[id] ?? 0;
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden border border-line bg-black">
@@ -114,7 +116,7 @@ export function ProductDemo() {
           <span className="text-[10px] text-faint">change records</span>
         </div>
         <div className="min-h-24 px-3 pb-2.5 pt-1 sm:px-4">
-          {choices.length ? choices.map((i, index) => {
+          {!result ? <p className="py-3 text-xs text-muted">Loading this revision…</p> : choices.length ? choices.map((i, index) => {
             const change = result!.report.changes[i];
             const row = rows[i];
             const detail = row.movedMm !== undefined ? `${Math.round(row.movedMm)} mm${row.movedDeg ? ` · ${Math.round(row.movedDeg)}°` : ""}` : row.detail || LABEL[change.category];
