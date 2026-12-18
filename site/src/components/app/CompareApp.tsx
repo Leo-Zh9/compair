@@ -16,7 +16,7 @@ import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
-import { DEFAULT_SAMPLE } from "@/lib/site";
+import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
 import { COLOR, LABEL, PRIORITY } from "@/types";
 import type { Report, SampleInfo, Scene, Side } from "@/types";
 import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
@@ -644,7 +644,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
 
     if (format === "json") {
       content = JSON.stringify({ title, notes, report, review: decisions, source: githubLink(issue) }, null, 2);
-      filename = "datum-comparison.json";
+      filename = "datam-comparison.json";
       mime = "application/json";
     } else {
       const counts = Object.entries(report.counts)
@@ -677,9 +677,9 @@ ${githubLink(issue)}
 ${changes || "_None_"}
 
 ---
-Reviewed in Datum.
+Reviewed in ${SITE_NAME}.
 `;
-      filename = "datum-comparison.md";
+      filename = "datam-comparison.md";
       mime = "text/markdown";
     }
 

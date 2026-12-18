@@ -1,26 +1,26 @@
 import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
-import { SITE_URL } from "@/lib/site";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const description =
-  "Review CAD, mesh and robot changes before merge. Datum compares geometry, part placement and quantities, then reports the result on GitHub pull requests.";
-const title = "Datum — CAD Review";
-const image = `${SITE_URL}media/preview.png`;
+  "Compare CAD revisions in 3D and review changes to geometry, placement and quantities on GitHub pull requests.";
+const title = SITE_NAME;
+const image = `${SITE_URL}media/preview.png?v=2`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: title, template: "%s · Datum" },
+  title,
   description,
   alternates: { canonical: SITE_URL },
   openGraph: {
     type: "website",
     url: SITE_URL,
-    siteName: "Datum",
+    siteName: SITE_NAME,
     title,
     description,
-    images: [{ url: image, width: 1200, height: 630, alt: "The Clockwork2 assembly with its reshaped latch in orange." }],
+    images: [{ url: image, width: 1200, height: 630, alt: SITE_NAME }],
   },
   twitter: { card: "summary_large_image", title, description, images: [image] },
 };

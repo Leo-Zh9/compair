@@ -47,7 +47,7 @@ export function AboutPanel({
             {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}). {reg.agreeing_occurrences} of{" "}
             {reg.of_occurrences}{" "}
             {exact ? "matched parts with known frames" : "uniquely named parts with unchanged shape"} moved by exactly
-            that. Datum aligns the two exports before measuring individual moves.
+            that. The viewer aligns the two exports before measuring individual moves.
           </p>
         )}
         {report.reframed_placements > 0 && (
