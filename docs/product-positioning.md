@@ -25,37 +25,35 @@ Onshape is the natural choice when its own CAD and PDM workflow is the source of
 
 Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Document/compare.htm), [Onshape supported formats](https://cad.onshape.com/help/Content/translation.htm), [Onshape PDM](https://www.onshape.com/en/features/data-management), [Duro PLM](https://durolabs.co/product-lifecycle-management/), [OpenBOM product tour](https://www.openbom.com/product-tour).
 
-## Beyond STEP
+## Format coverage
 
-The larger market is the change-review workflow around engineering data, not a checklist of file extensions. Onshape already compares revisions inside its own CAD history. Duro and OpenBOM cover broader product-data, BOM, and lifecycle workflows. A generic format-count claim would not distinguish Datum from those products.
+The browser and Action support neutral CAD, manufacturing meshes, static scene formats, URDF, expanded Xacro and basic DXF. Exact STEP comparison remains available in the CLI and Action. The [format guide](formats.md) defines the boundaries.
 
-Onshape's supported-file matrix lists STEP alongside IGES, Parasolid, JT, STL, 3MF, and selected native CAD formats. The non-STEP opportunity falls into three different jobs:
+| Workflow | Current support | Next evidence to collect |
+| --- | --- | --- |
+| Hardware revisions | Shape, placement and quantity review when export structure allows it | Time spent finding the changed part and verifying repeated placements |
+| Printed parts | STL/OBJ/3MF comparison, mixed-format surfaces and exact CLI reprint checks | Whether release meshes match the intended CAD revision |
+| Robot descriptions | Declared mass, inertia, joint limits, geometry references and primitives | Which property edits cause review or simulation regressions |
+| Drawings | Basic DXF entity properties | Demand for specific drawing entities and stable entity identity |
+| Native CAD and PDM | Export-based workflow | Repeated export friction before building a vendor connector |
 
-| Path | What it could solve | Product cost to validate |
-|---|---|---|
-| Other neutral CAD formats, such as IGES, JT or Parasolid | More teams can supply export files without changing CAD tools. | Assembly structure, units, colours, topology and identifiers vary by format and exporter. |
-| Manufacturing meshes, including 3MF | Compare the released design with a print or manufactured revision. Datum already offers STL-to-STEP checks in the CLI and Action. | Mesh comparison has different semantics from the STEP assembly diff; avoid implying identical reports. |
-| Native CAD or PDM connectors | Reduce export steps and preserve revision identity and workflow context. | Vendor APIs, permissions, versioning, licensing and support vary. |
-
-Validate the native CAD system, PDM source of truth, export friction, review destination and recurring file types with hardware teams before choosing an adapter. An official export or platform connector may be a better first step than a native-file reader. Keep the review output consistent—geometry, placement, quantity and affected assemblies—where the source format makes those signals available.
-
-Prioritize one non-STEP workflow only after repeated team requests identify it. The product opportunity is a reliable change review that travels through the team's existing release process, with STEP as the first path into that market.
+Choose extensions around recurring review tasks. Preserve one comparison report and one review workflow as input coverage grows. The [GitHub review direction](github-review.md) ranks the next integrations.
 
 ## Adoption
 
-1. Try a precomputed public sample, then compare two STEP exports in the browser. No account is needed. Precomputed samples use the full geometry pipeline; local browser comparisons use an approximate mesh diff and can miss small edits or mirror changes.
+1. Try a precomputed public sample, then compare two supported revisions in the browser. No account is needed. Precomputed samples use the full geometry pipeline; local browser comparisons use an approximate mesh diff and can miss small edits or mirror changes.
 2. For a team already using GitHub, add one workflow file with full history and Git LFS enabled. Datum reads LFS objects from both revisions, runs on the GitHub Actions runner, posts a report on same-repository pull requests and attaches a structured JSON report to the run. CAD files are not uploaded to Datum. Start in report-only mode; an administrator can add a merge rule later.
-3. For other automation, use the CLI and JSON/CSV reports. Local CLI installation still requires Go, Python geometry dependencies and setup; the GitHub Action is the lowest-friction team path.
+3. For other automation, use the Node command for Markdown reports, the Action JSON artifact, or the Go CLI for exact STEP checks and JSON/CSV reports. Exact CLI installation requires Go and Python geometry dependencies.
 
-The GitHub Action installs its dependencies and builds the CLI on a runner. Measure repeated clean runs before advertising setup or execution times. A cold run still has dependency setup time; cache or prebuilt binaries can reduce it after usage data shows this matters.
+The GitHub Action installs the exact STEP dependencies and builds the CLI on a runner. Non-STEP files also use the Node comparison engine. Measure repeated clean runs before advertising setup or execution times. A cold run still has dependency setup time; cache or prebuilt binaries can reduce it after usage data shows this matters.
 
 The full workbench is a separate self-hosted stack with PostgreSQL, Kafka, storage and workers. Its deployment and operational requirements make it a later path. A production hosted team service, native CAD plugins and enterprise controls are outside the current release claim.
 
 The public sample view link preserves selection, visibility and view settings. It does not share private local files, annotations, approvals or the complete workbench review history. Browser Markdown and JSON downloads support local reviews; the Action JSON artifact supports PR-based teams.
 
-## Social film
+## Proposed social film
 
-Keep the film for X/Twitter. The landing page should show the interactive product directly. Use one engineering decision as the thread: can this revision be merged?
+This sequence is a brief for a future film. The existing film shows an earlier interface. Keep social films for X/Twitter. The landing page should show the interactive product directly. Use one engineering decision as the thread: can this revision be merged?
 
 - 0–4 seconds establishes a hardware revision awaiting review and the new frame crossbars.
 - 4–11 seconds compares old and new assembly views at the same scale and selects an added extrusion.
@@ -73,6 +71,6 @@ Use an original, sparse electronic track around 116 BPM, with a deep bass line, 
 
 ## Release state
 
-The current 38-second film is retained under `site/social/` for the owner's X/Twitter post and is excluded from the website build. A replacement should use the DoomCube revision and the shot plan above.
+The existing 38-second film remains under `site/social/` and is excluded from the website build. It shows an earlier interface. A replacement should follow one review decision using current captures and a clearly visible geometry change.
 
-The site is deployed at https://datum-diff.vercel.app/. Datum STEP Review v0.4.0 is published from commit bf5b9a0359d052165ad8b746124775d476532e16. Its installation and JSON report passed on a clean GitHub runner: https://github.com/Leo-Zh9/datum/actions/runs/49982393396. The Marketplace publishing checkbox still needs to be enabled from the GitHub release editor.
+The site is deployed at https://datum-diff.vercel.app/. The earlier v0.4.0 release covers STEP review, Git LFS and JSON artifacts. Main contains the multi-format implementation and the README pins a tested commit. A multi-format release and its Marketplace listing require separate publication. The v0.4.0 clean-run evidence remains at https://github.com/Leo-Zh9/datum/actions/runs/49982393396.

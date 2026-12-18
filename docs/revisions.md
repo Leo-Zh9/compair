@@ -1,5 +1,7 @@
 # Revisions: matching and change classification
 
+This guide describes definition and placement matching in the exact STEP engine. The browser and non-STEP Action comparisons pair mesh occurrences or structured properties. See the [architecture](architecture.md) for both paths.
+
 A revised CAD export can rename, renumber, re-origin and re-order everything, so nothing in the file is trusted as identity on its own. Code: `services/api/internal/match`, `internal/diff`.
 
 ## Two levels

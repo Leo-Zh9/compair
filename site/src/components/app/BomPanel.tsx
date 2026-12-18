@@ -1,6 +1,12 @@
 "use client";
 
-import { createColumnHelper, flexRender, getCoreRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
+import {
+  createColumnHelper,
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
 import type { SortingState } from "@tanstack/react-table";
 import { useId, useState } from "react";
 import type { BOMLine, Report } from "@/types";
@@ -81,7 +87,10 @@ function BomTable({ lines, first, caption }: { lines: BOMLine[]; first: string; 
               {row.getVisibleCells().map((cell) => {
                 const num = (cell.column.columnDef.meta as { num?: boolean } | undefined)?.num;
                 return (
-                  <td key={cell.id} className={`h-9 border-b border-line px-2 first:pl-0 last:pr-0 ${num ? "num text-xs" : ""}`}>
+                  <td
+                    key={cell.id}
+                    className={`h-9 border-b border-line px-2 first:pl-0 last:pr-0 ${num ? "num text-xs" : ""}`}
+                  >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 );
@@ -138,7 +147,11 @@ export function BomPanel({ report }: { report: Report }) {
             : "Per part name, with exporter counters removed; renamed parts that were paired are one line."}
         </p>
         {defLines.length ? (
-          <BomTable lines={defLines} first={exact ? "Definition" : "Name"} caption="Bill of materials difference per definition" />
+          <BomTable
+            lines={defLines}
+            first={exact ? "Definition" : "Name"}
+            caption="Bill of materials difference per definition"
+          />
         ) : (
           <p className="text-sm">No quantity changed.</p>
         )}
@@ -149,7 +162,7 @@ export function BomPanel({ report }: { report: Report }) {
         <p className="text-sm text-muted">
           {exact
             ? "Assemblies that contain a changed part or placement. This is structural: it says what to review, not that the assembly is wrong."
-            : "Top-level components that contain a change (the browser reader flattens deeper sub-assemblies)."}
+            : "Top-level components containing a change. Assembly detail depends on the source format."}
         </p>
         {impacted.length ? (
           <ul className="space-y-3 text-sm">

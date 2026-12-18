@@ -1,7 +1,6 @@
-# web
+# Self-hosted workbench
 
-Next.js workbench for datum: browse a revision's assembly structure in 3D, and review the
-changes between two revisions.
+This Next.js workbench imports STEP revisions, shows assembly structure and stores team review decisions. It runs with the Go API, geometry workers, PostgreSQL and artifact storage.\n\nThe [public reviewer](../../site/README.md) supports additional file formats and keeps files and decisions on the device. Direct multi-format uploads and GitHub bot commands are outside this workbench.
 
 ## Run
 
@@ -54,4 +53,4 @@ changes between two revisions.
   larger assemblies would need the tree loaded level by level.
 - Docker: `docker build -f apps/web/Dockerfile .` from the repository root. The image runs
   as a non-root user (uid 1001); a `file://` blob directory mounted into it must be writable
-  by that user. The Dockerfile has not been built yet.
+  by that user. The local Compose stack uses this image. See [development](../../docs/development.md) for startup and smoke checks.

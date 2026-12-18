@@ -5,8 +5,7 @@ import { short } from "@/lib/samples";
 import { LABEL, PRIORITY } from "@/types";
 import type { Report, SampleInfo } from "@/types";
 
-// Everything the result's first view leaves out: the story, the counts of every
-// record, the frame the exporter moved, the source and licence, and the limits.
+// Result details, source attribution, report notes and comparison limits.
 export function AboutPanel({
   report,
   sample,
@@ -35,15 +34,17 @@ export function AboutPanel({
       <section className="space-y-3">
         <h3 className="text-base font-medium">{title}</h3>
         {sample && <p className="text-muted">{sample.summary}</p>}
-        {all && <p className="font-mono text-xs text-muted">All records: {all}.</p>}
+        {all && <p className="font-mono text-xs text-muted">All changes · {all}.</p>}
         <p className="text-muted">
-          {exact ? "This sample uses exact geometry checks." : "Compared on this device. See the format limits below."}
+          {exact
+            ? "Computed with the exact STEP pipeline. Sample geometry is rendered as meshes."
+            : "Compared on this device. See the format limits below."}
         </p>
         {reg && (
           <p className="text-muted">
             The whole model sits {fmt(Math.hypot(...(reg.translation_mm as [number, number, number])), 0)} mm elsewhere
             in the new file ({reg.translation_mm.map((v) => fmt(v)).join(", ")} mm
-            {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}): {reg.agreeing_occurrences} of{" "}
+            {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}). {reg.agreeing_occurrences} of{" "}
             {reg.of_occurrences}{" "}
             {exact ? "matched parts with known frames" : "uniquely named parts with unchanged shape"} moved by exactly
             that. Datum aligns the two exports before measuring individual moves.

@@ -1,5 +1,4 @@
-// What datum cannot see, and what the in-browser mode cannot see on top of that.
-// Shown on the landing page and in the result's About tab.
+// Format and comparison limits shown in the file picker and Report tab.
 
 export function DatumLimits() {
   return (
@@ -9,8 +8,8 @@ export function DatumLimits() {
         external references between files.
       </li>
       <li>
-        STEP carries geometry, names, colours and the assembly structure. It does not carry feature history, parameters,
-        materials or stable part ids, so changes to those are invisible.
+        STEP review covers geometry, names, colours and assembly structure. Feature history, design parameters and
+        material properties are excluded. Exported part identifiers can change between revisions.
       </li>
       <li>
         Identical parts with no useful names are told apart only by where they sit. Two identical bearings that swap

@@ -1,4 +1,4 @@
-// Turns occt-import-js output into one part per solid with its component path.
+// Normalizes STEP, IGES and BREP meshes from occt-import-js into component paths.
 
 import type { Parsed, ParsedPart } from "./diff.ts";
 

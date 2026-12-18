@@ -1,5 +1,7 @@
 # Evidence
 
+These measurements cover the exact STEP engine and self-hosted workbench. The public reviewer and multi-format Action are documented in the [format guide](formats.md) and [browser evaluation](browser-evaluation.md). Historical benchmark counts below retain their recorded workloads and versions.
+
 Each entry: what it does, how, where the code is, what it was compared against, the measured result, the workload, how to reproduce it, and its limits. Numbers come from the files in `results/`; nothing here is estimated.
 
 ## 1. CAD revision comparison that survives real exports

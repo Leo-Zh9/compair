@@ -1,4 +1,4 @@
-// Shared shapes for precomputed samples and the in-browser approximate diff.
+// Shared report and scene types for samples, browser review and CI comparisons.
 
 export type Side = "base" | "head";
 

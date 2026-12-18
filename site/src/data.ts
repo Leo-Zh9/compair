@@ -1,4 +1,4 @@
-// Loading precomputed samples, and running the approximate diff on dropped files.
+// Load public samples or compare local files in a cancellable browser worker.
 
 import { defaults, type Settings } from "./formats/settings.ts";
 import { asset, VENDOR } from "./lib/paths.ts";

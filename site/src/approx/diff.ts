@@ -1,10 +1,7 @@
-// Approximate revision diff from triangle meshes, in the browser and GitHub Action.
-//
-// occt-import-js gives one mesh per solid with its placement already applied to the
-// vertices, plus the names of the solid and of the component it sits in. There are no
-// definitions, no placements and no exact geometry here, so everything below is judged
-// from mesh descriptors (volume, area, centroid, second moments) within tolerances.
-// The page says what this cannot see compared with `datum diff`.
+// Approximate revision comparison for normalized triangle meshes, shared by the
+// browser worker and GitHub Action. Part descriptors drive matching and pose
+// checks. The optional surface callback samples matched meshes in both directions.
+// Importers apply placement transforms and convert coordinates to millimeters.
 
 import type { BOMLine, Change, Category, Impact, MeshData, Occurrence, Report, Scene } from "../types.ts";
 

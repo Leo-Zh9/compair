@@ -1,6 +1,6 @@
-# Demo production
+# Social film production
 
-The current 38-second cut combines interface captures, shaded renders of the designed gantry meshes and an original instrumental score. It is a social asset, not the website demo. The DoomCube sample is a public revision under GPL-3.0. The next cut should lead with that visible hardware change and use the same shot scale for both revisions.
+The existing 38-second cut combines interface captures, shaded renders of the designed gantry meshes and an original instrumental score. It is kept for social posts and excluded from the website build. The DoomCube sample is a public revision under GPL-3.0. It shows an earlier interface. New films should capture the current reviewer and frame the same geometry at a consistent scale in both revisions.
 
 ## Render
 
@@ -35,4 +35,4 @@ The references informed framing and pacing. Their footage and sound are absent f
 
 ## UI regression checks
 
-After building the site, serve `site/out` on port 4173. Run `npm run test:ui` from this directory with its dependencies installed. Set `DATUM_UI_URL` for another server and `DATUM_UI_OUTPUT` for screenshots and results. The check covers seven viewport sizes, all landing tabs, category selection, overlay/split modes, legend separation, horizontal overflow and workflow copying. Chromium is expected at `/usr/bin/chromium`.
+After building the site, serve `site/out` on port 4173. Run `npm run test:ui` from this directory. The command forwards to `site/scripts/check-review.mjs` and uses the dependencies installed in `site/`. Set `DATUM_UI_URL` for another server and `CHROMIUM_EXECUTABLE_PATH` for an existing Chromium installation. The current checks cover file selection, review decisions, exports, comparison modes, cancellation and responsive bounds.

@@ -1,5 +1,7 @@
 # Evaluation
 
+This protocol and its recorded results cover the exact STEP engine and self-hosted workbench. The [browser evaluation](browser-evaluation.md) documents the shared browser and non-STEP Action engine.
+
 Each benchmark's definition is committed before its first comparison run. A later change to a definition gets its own commit and a note here saying what changed and why. Raw results live in `results/<benchmark>/` with the commit, hardware and dependency versions they came from.
 
 Controlled fixtures (generated, ground truth known) and real CAD revisions (from public repositories, no ground truth beyond what I label by hand) are always reported separately.

@@ -1,6 +1,6 @@
 # Website benchmark
 
-I inspected the current public homepages of [Linear](https://linear.app), [Resend](https://resend.com), [Cursor](https://cursor.com), and [Lovable](https://lovable.dev) as product-design references. These are pattern observations, not a popularity ranking.
+The homepages of [Linear](https://linear.app), [Resend](https://resend.com), [Cursor](https://cursor.com), and [Lovable](https://lovable.dev) were reviewed as product-design references during the original design study. These observations describe that review.
 
 ## Patterns worth using
 
@@ -15,17 +15,17 @@ I inspected the current public homepages of [Linear](https://linear.app), [Resen
 - **Respect access needs.** Use strong contrast, semantic headings, captions, and reduced-motion support.
 - **Keep the first screen fast.** Load the promise and first action before large media; defer nonessential animation and imagery.
 
-For Datum, make the first screen do one job: show the real product reviewing a clear hardware revision. Use a few tabs for the review, setup and format boundary. Keep the layout black and white, omit feature-card grids, and keep the workflow code concise. The homepage is a fixed viewport; the full comparison app remains available from one clear action.
+For Datum, make the first screen do one job: show the real product reviewing a clear hardware revision. Use the existing Changes, Parts, BOM and Report tabs for review. Keep GitHub setup and file selection in dialogs. Keep the layout black and white, omit feature-card grids, and keep the workflow code concise. The homepage and comparison route use the same reviewer within a fixed viewport.
 
-Keep the product boundary clear: STEP/STP assembly comparison; STL-to-STEP checks in CLI/Action; native CAD is not supported yet. The broader goal is multi-format CAD change review, with the next adapter chosen from team evidence. Do not imply that public GitHub examples are Datum customers or proof of widespread adoption.
+Keep the supported-file boundaries visible. The browser and Action accept CAD exports, meshes, robot descriptions and basic drawings. Exact CLI and workbench checks use STEP. Native CAD requires exports. The [format guide](formats.md) lists supported subsets. Public project examples provide workflow evidence. They do not establish customer adoption.
 
 Impeccable's `distill` and `critique` guidance shaped the current layout: remove repeated sections, keep one focal proof, use direct labels and limit page choices. No generic component grid or nested card system is needed here.
 
 ## Next improvements
 
-1. Watch whether visitors open the sample or expand the GitHub workflow; keep the first screen focused on the stronger path.
-2. Ask hardware teams already using STEP and GitHub to try the workflow. Use their setup questions and review tasks to choose the next change.
-3. Track sample opens, local comparisons and workflow copies before adding more page sections.
+1. Watch whether visitors compare their files or copy the GitHub workflow; keep the first screen focused on the stronger path.
+2. Ask hardware and robotics teams already reviewing engineering files in GitHub to try the workflow. Use their setup questions and review tasks to choose the next change.
+3. Use observed setup and review friction to prioritize changes. The current reviewer does not include visitor analytics.
 
 ## STEP scope
 

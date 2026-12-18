@@ -4,7 +4,7 @@ See what changed between two engineering revisions.
 
 Compare CAD exports, 3D meshes, robot descriptions and basic drawings. Inspect changed parts in the browser or get a report on a GitHub pull request.
 
-[Open Datum](https://datum-diff.vercel.app/) · [Compare files](https://datum-diff.vercel.app/compare/?files=1) · [Formats and limits](docs/formats.md)
+[Open Datum](https://datum-diff.vercel.app/) · [Compare files](https://datum-diff.vercel.app/compare/?files=1) · [Formats and limits](docs/formats.md) · [Documentation](docs/README.md)
 
 ![Datum comparing a Jubilee extruder revision](docs/screenshots/review.png)
 
@@ -93,6 +93,8 @@ npm run dev
 Open http://localhost:3000. To compare files from the terminal with the same engine, run `node scripts/review.mjs old.stl new.obj` from `site/`.
 
 The Go CLI and full workbench provide exact STEP comparison, interference analysis and checks against released STL files. See [development and CLI setup](docs/development.md).
+
+For proposed bot improvements and related integrations, see [GitHub review direction](docs/github-review.md).
 
 ## Evidence
 

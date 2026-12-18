@@ -1,5 +1,7 @@
 # Geometry
 
+This guide describes the exact STEP CLI and geometry workers. The browser and non-STEP Action comparisons use a separate mesh or property engine described in the [format guide](formats.md).
+
 Kernel: Open CASCADE 8.0 through OCP (`cadquery-ocp-novtk==8.0.1.1.0`). FreeCAD 26.3 generates the fixtures and runs the independent interference check.
 
 ## What a STEP file gives

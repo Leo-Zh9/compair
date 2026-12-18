@@ -1,9 +1,15 @@
-# Demo selection
+# Product samples
 
-The product page now demonstrates the public DoomCube frame revision. The selected change highlights an added 2020-280 extrusion; the sample also shows removed fasteners, moved fittings and quantity changes. The computed scene and report are the same data used by `/compare/`.
+The homepage and `/compare/` use one interactive reviewer. The sample switcher features three public hardware revisions.
 
-The product page is interactive and does not autoplay a film. The older social cut remains in `site/social/` for the owner's X/Twitter post; it is not part of the website.
+| Sample | Review focus |
+| --- | --- |
+| Jubilee groovemount | A fan assembly moved 26 mm and turned 180° |
+| Stealthburner Clockwork2 | Reshaped parts, including a latch |
+| Voron Tap R6 to R8 | Two added belt covers and matches that need review |
 
-The earlier Clockwork2, Jubilee and StealthChanger samples remain available for detailed reviews. Their small clearance and orientation changes are less suitable for an introductory film.
+Jubilee is the default sample. Reports are precomputed with the exact STEP pipeline. Local files use the comparison engine described in the [format guide](../../docs/formats.md). The file picker also offers a generated robot arm pair.
 
-Production sources, dependencies and timing are in `site/scripts/demo`. The score is original instrumental synthesis. The film contains no speech. English sound captions are optional, and the action labels are part of the video.
+Older DoomCube, StealthChanger and gantry links remain available. The source licenses are linked from each report.
+
+The website uses the live reviewer. Social films remain in `site/social/` and are excluded from the published build. The existing film shows an earlier interface. See the [production notes](../scripts/demo/README.md) before reusing it.

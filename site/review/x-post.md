@@ -1,17 +1,15 @@
-# X post drafts
+# Social post drafts
 
-Attach `site/social/review.mp4` (1920×1080, 60 fps, 38 s). The link preview uses `site/media/preview.png`.
+## Browser review
 
-Lengths count the link as 23 characters, as X does. No hashtag in either.
-
-## Variant A (244 characters)
-
-I built datum for CAD kept in git. It compares two STEP exports and shows which parts were added, removed, reshaped or moved. On the Voron Stealthburner it finds the latch change from issue #24 using only the two files.
+Datum compares two engineering revisions and shows what changed. Inspect CAD exports, meshes, robot descriptions and basic drawings on your device, or add a report to a GitHub pull request.
 
 https://datum-diff.vercel.app/
 
-## Variant B (267 characters)
+## GitHub review
 
-A text diff of a STEP file is unreadable. datum compares two exports of an assembly and shows what was added, removed, reshaped or moved, and how the BOM changed. Try real open-hardware revisions, or your own files. They stay in your browser.
+CAD files changed in a pull request? Datum reports the affected parts, placements and quantities. Review robot properties and mesh revisions with the same workflow.
 
 https://datum-diff.vercel.app/
+
+The existing `site/social/review.mp4` shows an earlier interface. Capture the current reviewer before attaching a film to a new post. Sample designs retain their source attribution and licenses.

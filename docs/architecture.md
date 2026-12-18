@@ -1,5 +1,23 @@
 # Architecture
 
+Datum has three entry points. The public reviewer and multi-format Action share one comparison engine. The exact STEP CLI and self-hosted workbench share the Go and Python pipeline.
+
+| Entry point | Runtime | Data and review state |
+| --- | --- | --- |
+| Public reviewer, `site/` | Static Next.js app and browser worker | Files and decisions stay on the device |
+| GitHub Action, `action.yml` | GitHub runner | Reads Git revisions, writes a job summary, one PR comment and a JSON artifact |
+| Exact CLI and workbench | Go, Python/Open CASCADE, optional service stack | CLI files and cache, or PostgreSQL and object storage for the workbench |
+
+## Public reviewer and Action
+
+`site/src/formats/compare.ts` dispatches models, robot descriptions and drawings. Model importers convert coordinates to millimeters and preserve available node transforms and component paths. The mesh comparator pairs parts, checks descriptors and samples matched surfaces in both directions. URDF and basic DXF use property comparisons. External resources stay unopened.
+
+`site/scripts/parse-worker.ts` runs local comparisons in a cancellable browser worker. `site/scripts/review.mjs` reads local files or Git blobs with the same engine, including Git LFS hydration on the runner. The Action routes STEP pairs to the exact CLI and other supported formats to this shared engine.
+
+The Action keeps one report comment on same-repository pull requests. Fork pull requests use the job summary and artifact. Optional failure categories control the check. There is no installed GitHub App or slash-command service. See the [format guide](formats.md) and [GitHub review direction](github-review.md).
+
+## Self-hosted STEP stack
+
 ```
 browser ── Next.js (apps/web) ──────────────┐
              projects, uploads, review,      │ SQL (Drizzle, SQL functions)
@@ -22,7 +40,7 @@ S3-compatible object storage ◄──────────────┘   
 | Python workers | STEP parsing, B-rep artifacts, tessellation, geometry properties, equivalence checks, interference checks | write domain tables (only artifacts, analysis results and job state) |
 | PostgreSQL | every authoritative fact: revisions, identities, matches, changes, decisions, jobs, results, outbox | |
 
-All boundaries are REST or the job table. I did not add gRPC: no internal call needed a typed streaming contract, and the job table already gives the workers their interface.
+The service uses REST and the job table. Workers claim jobs through PostgreSQL.
 
 ## Pipeline for one upload
 
@@ -85,7 +103,7 @@ Baseline mode computes every distinct unit once. Incremental mode reads the cach
 
 ## Events
 
-The outbox relay publishes in batches with `SKIP LOCKED` and marks rows published only after Kafka acknowledges them, so delivery is at least once. Records are keyed by revision id: one revision's events stay in order on one partition. Every event carries a stable UUID and a schema version. Consumers record each event id in `processed_events` in the same transaction as their own write and skip ids they have seen; offsets are committed after the handler succeeds. I make no exactly-once claim across PostgreSQL and Kafka.
+The outbox relay publishes in batches with `SKIP LOCKED` and marks rows published only after Kafka acknowledges them, so delivery is at least once. Records are keyed by revision id: one revision's events stay in order on one partition. Every event carries a stable UUID and a schema version. Consumers record each event id in `processed_events` in the same transaction as their own write and skip ids they have seen; offsets are committed after the handler succeeds. Delivery across PostgreSQL and Kafka is at least once.
 
 Consumers: `revision-activity` (durable activity feed) and one SSE fan-out group per API instance. The SSE endpoint sends a full snapshot from PostgreSQL on connect and after every event, so a reconnecting browser restores state without replaying deltas.
 
@@ -98,4 +116,4 @@ Prometheus metrics (`/metrics` on the Go service, `:9101` on each worker): CAD i
 - `docker compose up` runs PostgreSQL, Kafka (KRaft), SeaweedFS (S3 API), migrations, the Go service, two workers, the web app and Prometheus. `scripts/smoke.sh` pushes a controlled pair through it and checks the report against ground truth.
 - `Jenkinsfile`: build, migrations from zero, unit tests, fixture reproducibility, ground-truth and agreement checks (`scripts/ci-checks.sh`), images, and a stack smoke test on main.
 - `deploy/k8s`: kustomize manifests with separate API and worker deployments, probes, resource limits, ConfigMap and Secret, and a CPU-based autoscaler for workers. Run on a local k3d cluster: smoke test passed, workers autoscaled to 4 under load, and a force-killed worker's job was redone after its lease expired (`results/k8s/`).
-- `action.yml`: a GitHub Action that comments a revision report on pull requests touching STEP files.
+- `action.yml`: a GitHub Action that reports supported CAD, mesh, robot and drawing changes. STEP pairs use the exact pipeline.

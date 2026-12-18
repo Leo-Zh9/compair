@@ -1,4 +1,4 @@
-name: Datum STEP Review
+name: Datum CAD Review
 description: Review CAD assemblies, meshes, robot descriptions and drawings in pull requests.
 author: Leo Zhang
 branding:
@@ -92,7 +92,7 @@ runs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: datum-step-review-${{ github.job }}-${{ strategy.job-index }}
+        name: datum-cad-review-${{ github.job }}-${{ strategy.job-index }}
         path: ${{ runner.temp }}/datum-report.json
         if-no-files-found: warn
         retention-days: 14

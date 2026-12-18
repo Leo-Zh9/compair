@@ -39,7 +39,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await p.getByRole("link", { name: "Download YAML ↓" }).click();
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
-    assert.match(await p.locator("pre code").textContent(), /674348d29/);
+    assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/datum@[a-f0-9]{40}/);
     await btn("Close").click();
     console.log("setup copy and download available");
     await open();

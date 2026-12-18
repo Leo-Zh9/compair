@@ -1,19 +1,21 @@
-# Datum STEP Review v0.4.0
+# Next Marketplace release
 
-Review STEP revisions before merge.
+Review engineering revisions before merge.
 
-Built for hardware teams that keep STEP exports in GitHub. Datum reports geometry, placement and quantity changes in the job summary and same-repository pull requests. It reads Git LFS revisions and attaches a structured JSON report to the run. Start in report-only mode, then choose which changes should fail the check.
+The Action compares CAD exports, meshes, robot descriptions and basic DXF drawings. It reports shape, placement and quantity changes when the format preserves them, plus declared robot and drawing property changes.
 
-[Try a sample assembly](https://datum-diff.vercel.app/compare/?sample=doomcube-frame)
+## Available on main
 
-## Intended use
+- Exact STEP comparison and approximate comparison for other supported formats.
+- Git LFS revisions, renamed files, additions and deletions.
+- One updated comment on same-repository pull requests.
+- A job summary and downloadable JSON report retained for 14 days.
+- Report-only defaults with optional failure categories.
 
-Teams already versioning STEP exports in GitHub can add one workflow without changing CAD tools. Native CAD feature history, hosted private-file sharing and enterprise deployment are outside this release claim.
+The [format guide](../../docs/formats.md) describes supported subsets and limits. The [README workflow](../../README.md#github-action) pins the tested multi-format implementation.
 
-Local validation covers Git LFS pointer hydration, JSON report metadata, failure rules, report-only mode, no changes, renamed files, additions, deletions and invalid input. A fresh GitHub runner run is required for this release.
+## Published versions
 
-## Release status
+[v0.4.0](https://github.com/Leo-Zh9/datum/releases/tag/v0.4.0) is the earlier STEP-focused release. It added Git LFS support and JSON report artifacts. Its release notes describe that version.
 
-Release notes: Git LFS support and a downloadable JSON report.
-
-The Marketplace publishing setting remains to be enabled in the release editor. Use Code review as the primary category and Continuous integration as the optional second category. The action description meets GitHub's character limit.
+A release containing the multi-format implementation has not been published. Verify the Marketplace listing and release category in the next release editor before publishing. GitHub release publication alone does not confirm a Marketplace listing.

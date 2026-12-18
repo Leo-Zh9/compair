@@ -34,7 +34,7 @@ for offset in range(0, len(fields), 5):
 
 payload = {
     "schemaVersion": 1,
-    "tool": "Datum STEP Review",
+    "tool": "Datum CAD Review",
     "baseCommit": base,
     "headCommit": head,
     "files": records,
