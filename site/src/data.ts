@@ -44,16 +44,21 @@ export async function compareFiles(
   headFile: File,
   progress: (message: string) => void,
   settings: Settings = defaults,
+  signal?: AbortSignal,
 ) {
   progress("Reading revisions…");
   if (Math.max(baseFile.size, headFile.size) > 100 * 1024 * 1024) throw new Error("Choose files up to 100 MB each.");
   const read = async (file: File) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
   const [base, head] = await Promise.all([read(baseFile), read(headFile)]);
+  signal?.throwIfAborted();
   return new Promise<{ report: Report; scene: Scene; timing: { readMs: number; diffMs: number } }>(
     (resolve, reject) => {
       const worker = new Worker(VENDOR + "parse-worker.js");
       const timer = setTimeout(() => done("Comparison timed out. Try a smaller model."), 120000);
+      const cancel = () => done("Comparison cancelled.");
+      signal?.addEventListener("abort", cancel, { once: true });
       function done(error?: string) {
+        signal?.removeEventListener("abort", cancel);
         clearTimeout(timer);
         worker.terminate();
         if (error) reject(new Error(error));

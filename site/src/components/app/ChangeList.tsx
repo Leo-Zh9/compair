@@ -52,12 +52,17 @@ export function ChangeList({
     )
     .filter((group) => group.length);
   useEffect(() => {
-    if (scrollKey) active.current?.scrollIntoView({ block: "nearest" });
-  }, [scrollKey]);
+    const element = active.current;
+    if (!element) return;
+    const list = element.parentElement!;
+    const y = element.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (y < 0 || y + element.offsetHeight > list.clientHeight) list.scrollTop += y;
+  }, [scrollKey, selected, review]);
   useEffect(() => {
     if (scrollKey) setReview("");
   }, [scrollKey]);
   const records = filtered.reduce((n, g) => n + g.length, 0);
+  const checked = filtered.flat().filter((r) => !!decisions[r.i]).length;
   const metadata = report.counts.metadata_changed ?? 0;
   const available = PRIORITY.filter((c) => report.counts[c]);
   const reset = () => {
@@ -71,8 +76,8 @@ export function ChangeList({
     <>
       <div className="list-heading">
         <span>
-          {filtered.length} {filtered.length === 1 ? "group" : "groups"} · {records}{" "}
-          {records === 1 ? "record" : "records"}
+          {records} {records === 1 ? "change" : "changes"}
+          {checked > 0 ? " · " + checked + " reviewed" : ""}
         </span>
         <button
           aria-expanded={search}
@@ -131,12 +136,19 @@ export function ChangeList({
           const n = Math.max(c.occ.base.length, c.occ.head.length);
           const label = multi && !current && !def ? group.length + " " + LABEL[r.cat] : delta(r);
           return (
-            <li key={group[0].i} data-current={!!current} ref={current ? active : null}>
+            <li
+              key={group[0].i}
+              data-current={!!current}
+              style={current ? { borderLeftColor: COLOR[r.cat] } : undefined}
+              ref={current ? active : null}
+            >
               <button className="change" aria-pressed={!!current} onClick={() => onSelect(r.i)}>
                 <i style={{ background: COLOR[r.cat] }} />
                 <strong>
                   {displayName(r.part)}
-                  {decisions[r.i] && <small> · {decisions[r.i] === "accepted" ? "Accepted" : "Investigate"}</small>}
+                  {!current && decisions[r.i] && (
+                    <small> · {decisions[r.i] === "accepted" ? "Accepted" : "Investigate"}</small>
+                  )}
                 </strong>
                 <span style={{ color: current ? COLOR[r.cat] : undefined }}>{label}</span>
               </button>
@@ -156,11 +168,7 @@ export function ChangeList({
                     <p>Center carriage shown transparent</p>
                   )}
                   {focus === "Latch" && r.part === "Latch" && <p>STEP changed · released STL unchanged</p>}
-                  {c.category === "property_changed" && (
-                    <p className="wrap-anywhere">
-                      {c.field} · {r.detail}
-                    </p>
-                  )}
+                  {c.category === "property_changed" && <p className="wrap-anywhere">{r.detail}</p>}
                   {typeof c.evidence?.max_sample_mm === "number" && (
                     <p>Peak sampled difference · {fmt(c.evidence.max_sample_mm, 3)} mm</p>
                   )}
@@ -172,8 +180,25 @@ export function ChangeList({
                   )}
                   {isUncertain(r) && <p>{r.detail}</p>}
                   {!r.in3d && <p>No linked 3D geometry</p>}
-                  <details>
-                    <summary>Details &amp; review</summary>
+                  <label className="review-state">
+                    <span className="sr-only">Review on this device</span>
+                    <select
+                      value={decisions[r.i] ?? ""}
+                      onChange={(e) => decide(r.i, (e.target.value as Decision) || undefined)}
+                    >
+                      <option value="">Pending</option>
+                      <option disabled={isUncertain(r)} value="accepted">
+                        Accepted
+                      </option>
+                      <option value="investigate">Investigate</option>
+                    </select>
+                  </label>
+                  <details
+                    onToggle={(e) => {
+                      if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "nearest" });
+                    }}
+                  >
+                    <summary>Details</summary>
                     <div className="record">
                       {multi && !repeated && (
                         <div className="placements">
@@ -206,19 +231,6 @@ export function ChangeList({
                           <pre>{JSON.stringify(c.evidence, null, 2)}</pre>
                         </details>
                       )}
-                      <label>
-                        Review on this device
-                        <select
-                          value={decisions[r.i] ?? ""}
-                          onChange={(e) => decide(r.i, (e.target.value as Decision) || undefined)}
-                        >
-                          <option value="">Pending</option>
-                          <option disabled={isUncertain(r)} value="accepted">
-                            Accepted
-                          </option>
-                          <option value="investigate">Investigate</option>
-                        </select>
-                      </label>
                     </div>
                   </details>
                 </div>

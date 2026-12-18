@@ -1,0 +1,31 @@
+import { defaults, ext, extensions, kind, validate, type Settings } from "../formats/settings.ts";
+import type { Side } from "../types.ts";
+
+export type Files = Partial<Record<Side, File>>;
+
+export function pairError({ base, head }: Files, settings: Settings) {
+  for (const f of [base, head]) {
+    if (!f) continue;
+    if (!extensions.includes(ext(f.name))) return f.name + " is unsupported. Export a STEP file or mesh first.";
+    if (!f.size) return f.name + " is empty.";
+    if (f.size > 100 * 1024 * 1024) return "Choose files up to 100 MB each.";
+  }
+  if (!base || !head) return "";
+  const family = kind(base.name);
+  if (family !== kind(head.name)) return "Select two 3D models, two robot descriptions or two DXF drawings.";
+  try {
+    validate(family === "model" ? settings : { ...settings, tolerance: defaults.tolerance });
+  } catch {
+    return "Set a surface threshold between 0.001 and 100 mm.";
+  }
+  return "";
+}
+
+export function addFiles(current: Files, files: File[], side?: Side): Files {
+  if (files.length === 2) {
+    const [base, head] = [...files].sort((a, b) => a.lastModified - b.lastModified);
+    return { base, head };
+  }
+  if (files.length > 2 || (!side && !files.length)) return current;
+  return { ...current, [side ?? (current.base ? "head" : "base")]: files[0] };
+}

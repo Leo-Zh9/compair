@@ -1,0 +1,148 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
+const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  try {
+    const p = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+      acceptDownloads: true,
+    });
+    const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    p.setDefaultTimeout(18000);
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const compare = () => btn("Compare in this browser");
+    const picker = () => p.locator(".file-dialog");
+    const open = async () => {
+      await p.getByRole("button", { name: /Compare files/ }).click();
+      await picker().waitFor();
+    };
+    const change = () => p.locator(".change[aria-pressed=true]");
+    async function files(a, b) {
+      for (const [i, name] of [a, b].entries()) await p.locator("input[type=file]").nth(i).setInputFiles(name);
+    }
+    const base = fixture("arm-v1.urdf"),
+      head = fixture("arm-v2.urdf");
+    await p.goto(root);
+    await p.locator("canvas").first().waitFor();
+    await p.waitForTimeout(900);
+    await btn("GitHub setup").click();
+    const downloaded = p.waitForEvent("download");
+    await p.getByRole("link", { name: "Download YAML ↓" }).click();
+    assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
+    await p.getByText("View workflow", { exact: true }).click();
+    assert.match(await p.locator("pre code").textContent(), /674348d29/);
+    await btn("Close").click();
+    console.log("setup copy and download available");
+    await open();
+    await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);
+    assert.equal(await compare().isDisabled(), true);
+    await p.getByText(/Select two 3D/).waitFor();
+    await btn("Remove old revision").click();
+    assert.equal(await p.locator(".file-name").count(), 1);
+    await files(base, head);
+    await btn("Swap revisions").click();
+    assert.equal(await p.locator(".file-name").first().textContent(), "arm-v2.urdf");
+    await btn("Swap revisions").click();
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.locator(".change").filter({ hasText: "mass" }).click();
+    await p.getByText("0.6 → 0.82", { exact: true }).waitFor();
+    await p.locator(".review-state select").selectOption("investigate");
+    await p.getByRole("tab", { name: "Report", exact: true }).click();
+    const exported = p.waitForEvent("download");
+    await btn("Save JSON ↓").click();
+    const d = await exported,
+      stream = await d.createReadStream();
+    let raw = "";
+    for await (const chunk of stream) raw += chunk.toString();
+    const json = JSON.parse(raw);
+    assert.ok(Object.values(json.review).includes("investigate"));
+    console.log("pair validation, swap and review export passed");
+    await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    const previousTitle = await p.locator(".report-title h2").textContent();
+    await open();
+    await files(
+      ...["old.obj", "new.obj"].map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("# empty scene") })),
+    );
+    await compare().click();
+    await p.getByText(/Could not compare/).waitFor();
+    assert.equal(await p.locator("canvas").count(), 1);
+    assert.equal(await p.locator(".report-title h2").textContent(), previousTitle);
+    await btn("Close").click();
+    assert.equal(await p.locator(".review-state select").inputValue(), "investigate");
+    console.log("failed imports preserve the current review");
+    await open();
+    await files(base, head);
+    await p.route("**/parse-worker.js", (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "self.onmessage=()=>{}" }),
+    );
+    await compare().click();
+    await btn("Cancel comparison").waitFor();
+    await btn("Cancel comparison").click();
+    await picker().waitFor({ state: "hidden" });
+    assert.equal(await p.locator(".report-title h2").textContent(), previousTitle);
+    await p.unroute("**/parse-worker.js");
+    await open();
+    assert.equal(await compare().isEnabled(), true);
+    await btn("Close").click();
+    console.log("cancelled comparisons preserve the current review");
+    await btn("Jubilee").click();
+    await change().filter({ hasText: "Hotend fan" }).waitFor();
+    await p.locator(".revisions input").fill("50");
+    await p.waitForTimeout(180);
+    const divider = p.locator(".wipe-divider");
+    await divider.waitFor();
+    const point = await divider.boundingBox();
+    await p.mouse.move(point.x + point.width / 2, point.y + point.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(point.x + point.width / 2 + 100, point.y + point.height / 2, { steps: 5 });
+    await p.mouse.up();
+    const value = Number(await p.locator(".revisions input").inputValue());
+    assert.ok(value < 45 && value > 5);
+    await p.getByLabel("Comparison mode").selectOption("split");
+    await p.waitForFunction(() => document.querySelectorAll("canvas").length === 2);
+    await p.getByLabel("Comparison mode").selectOption("overlay");
+    await p.waitForFunction(() => document.querySelectorAll("canvas").length === 1);
+    console.log("divider and comparison modes passed");
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [834, 1112],
+      [844, 390],
+      [1280, 720],
+    ]) {
+      await p.setViewportSize({ width, height });
+      await p.waitForTimeout(200);
+      assert.equal(
+        await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+        "page overflow " + width,
+      );
+      for (const label of ["Changes", "Parts", "Report"]) {
+        await p.getByRole("tab", { name: label, exact: true }).click();
+        assert.ok((await p.locator("[role=tabpanel]").boundingBox()).height > 60);
+      }
+      await open();
+      const box = await picker().boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width);
+      await btn("Close").click();
+    }
+    console.log("five viewport sizes passed");
+    assert.deepEqual(errors, []);
+    console.log("no browser errors");
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

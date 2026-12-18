@@ -16,7 +16,7 @@ import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE } from "@/lib/site";
-import { LABEL, PRIORITY } from "@/types";
+import { COLOR, LABEL, PRIORITY } from "@/types";
 import type { Category, Report, SampleInfo, Scene, Side } from "@/types";
 import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
 import { PartsPanel } from "./PartsPanel";
@@ -24,7 +24,7 @@ import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
 import { ChangeList } from "./ChangeList";
 import { FilesDialog } from "./FilesDialog";
-import type { Files } from "./FilesDialog";
+import { addFiles, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
 
 // three.js and the 3D view load only here, after the page is up
@@ -137,7 +137,8 @@ export function CompareApp({ home = false }: { home?: boolean }) {
   const [status, setStatus] = useState("");
 
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
-  const [limitsOpen, setLimitsOpen] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
   const show = useCallback((r: Result, view?: URLSearchParams) => {
     setResult(r);
@@ -161,7 +162,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     cameras.current = {};
     setMode("wipe");
     const animate =
-      r.sample?.name === "jubilee-groovemount" &&
+      !!r.sample?.focus &&
       !view?.has("view") &&
       !view?.has("change") &&
       !view?.has("files") &&
@@ -310,27 +311,17 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     if (q.has("setup") && !q.has("files")) setup.current?.showModal();
   }, [openSample]);
 
-  const setFile = useCallback((side: Side, f: File | undefined) => {
-    if (!f) return;
-    setStatus("");
-    setFiles((cur) => ({ ...cur, [side]: f }));
+  const add = useCallback((incoming: File[], side?: Side) => {
+    setStatus(incoming.length > 2 ? "Choose just two revisions." : "");
+    setFiles((cur) => addFiles(cur, incoming, side));
   }, []);
-
-  // files dropped anywhere on the page open the dialog with them filled in
   useEffect(() => {
     const over = (e: DragEvent) => e.preventDefault();
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      const dropped = [...(e.dataTransfer?.files ?? [])];
-      if (!dropped.length) return;
-      if (dropped.length >= 2) {
-        // two at once: the older file is the old revision
-        const [a, b] = dropped.slice(0, 2).sort((x, y) => x.lastModified - y.lastModified);
-        setFiles({ base: a, head: b });
-      } else {
-        setFiles((cur) => (cur.base ? { ...cur, head: dropped[0] } : { ...cur, base: dropped[0] }));
-      }
-      setStatus("");
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (!files.length || busy || setup.current?.open) return;
+      add(files);
       setDialog(true);
     };
     window.addEventListener("dragover", over);
@@ -339,39 +330,33 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       window.removeEventListener("dragover", over);
       window.removeEventListener("drop", drop);
     };
-  }, []);
+  }, [add, busy]);
 
   const runCompare = async () => {
     const { base, head } = files;
     if (!base || !head) return;
+    const controller = new AbortController();
+    pending.current = controller;
     setBusy(true);
-    setDialog(false);
-    const token = ++loadToken.current;
-    setSampleName(null);
-    setUrl(null);
-    setMessage("Reading revisions…");
-    setResult(null);
+    setStatus("Reading revisions…");
     const title = `${base.name} → ${head.name}`;
     try {
       if (Math.max(base.size, head.size) > 100 * 1024 * 1024) throw new Error("Choose files up to 100 MB each.");
       const selectedSettings = kind(base.name) === "model" ? settings : { ...settings, tolerance: defaults.tolerance };
       validate(selectedSettings);
       const ids = crypto.subtle ? await Promise.all([fingerprint(base), fingerprint(head)]) : null;
+      if (controller.signal.aborted) return;
       const view = incoming.current;
       if (view?.has("pair") && (!ids || view.get("pair") !== ids.join("-"))) {
         throw new Error("This link requires the original file pair in the same order.");
       }
-      const out = await compareFiles(
-        base,
-        head,
-        (m) => {
-          setStatus(m);
-          setMessage(m);
-        },
-        selectedSettings,
-      );
-      if (token !== loadToken.current) return;
+      const out = await compareFiles(base, head, setStatus, selectedSettings, controller.signal);
+      if (controller.signal.aborted) return;
+      ++loadToken.current;
       setStatus("");
+      setDialog(false);
+      setSampleName(null);
+      setUrl(null);
       show(
         {
           key: ids
@@ -393,13 +378,12 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       );
       incoming.current = null;
     } catch (e) {
-      if (token !== loadToken.current) return;
-      const m = `Could not compare: ${(e as Error).message}`;
-      setStatus(m);
-      setMessage(m);
-      setDialog(true);
+      if (!controller.signal.aborted) setStatus("Could not compare. " + (e as Error).message);
     } finally {
-      setBusy(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -449,9 +433,12 @@ export function CompareApp({ home = false }: { home?: boolean }) {
   const selectRow = (i: number) => {
     if (row === i && pick === null) {
       setRow(null);
+      setDim(false);
+      fit();
       return;
     }
     setRow(i);
+    setLarge(false);
     const c = result?.report.changes[i];
     if (c && c.occ.head.length + c.occ.base.length > 0) setDim(true);
     if (c && mode === "wipe") {
@@ -648,6 +635,11 @@ Reviewed in Datum.
   ];
   const isHome = home && !!sample;
   const changeMode = (next: ViewMode) => {
+    if (next === "wipe" && row !== null) {
+      const change = result?.report.changes[row];
+      if (change && change.occ.base.length && !change.occ.head.length) setWipe(0);
+      if (change && change.occ.head.length && !change.occ.base.length) setWipe(100);
+    }
     const saved = cameras.current[mode === "split" ? "base" : mode];
     cameras.current = saved ? (next === "split" ? { base: saved, head: saved } : { [next]: saved }) : {};
     if (mode === "split" || next === "split") cameras.current = {};
@@ -677,22 +669,46 @@ Reviewed in Datum.
       {isHome && (
         <div className="intro">
           <h1>See what changed in your CAD.</h1>
-          <p>Compare CAD, meshes and robot models here or in a GitHub pull request.</p>
+          <p>Compare two revisions in your browser or review changes in a GitHub pull request.</p>
         </div>
       )}
       <main className="workspace">
         <section className="stage" aria-label="3D view">
-          <nav className="models" aria-label="Samples">
-            {SAMPLES.map((s) => (
-              <button
-                key={s.name}
-                aria-pressed={sampleName === s.name}
-                onClick={() => sampleName !== s.name && openSample(s.name)}
+          <div className="stage-head">
+            <nav className="models" aria-label="Samples">
+              {SAMPLES.map((s) => (
+                <button
+                  key={s.name}
+                  aria-pressed={sampleName === s.name}
+                  onClick={() => sampleName !== s.name && openSample(s.name)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </nav>
+            <div className="mode-select">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                width="17"
+                height="17"
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="1.5"
               >
-                {s.label}
-              </button>
-            ))}
-          </nav>
+                {mode === "overlay" ? <path d="M2 3h11v10H2zM7 13v4h11V7h-5" /> : <path d="M3 4h14v12H3zM10 2v16" />}
+              </svg>{" "}
+              <select
+                aria-label="Comparison mode"
+                value={mode}
+                onChange={(e) => changeMode(e.target.value as ViewMode)}
+              >
+                <option value="wipe">Swipe</option>
+                <option value="overlay">Overlay</option>
+                <option value="split">Side by side</option>
+              </select>
+            </div>
+          </div>
           <div className="viewport">
             {result && (
               <Viewer3D
@@ -704,15 +720,16 @@ Reviewed in Datum.
                 active={active}
                 framing={
                   sampleName === "jubilee-groovemount"
-                    ? 0.66
+                    ? 0.617
                     : sampleName === "stealthburner-cw2"
-                      ? 0.79
+                      ? 0.74
                       : sampleName === "voron-tap-r6-r8"
-                        ? 0.75
+                        ? 0.72
                         : 1
                 }
                 angle={angles[sampleName ?? ""] ?? [1, -1.4, 0.9]}
                 wipe={wipe}
+                onWipe={setWipe}
                 cameras={cameras.current}
                 selectionMargin={1.45}
                 selected={selected}
@@ -733,6 +750,7 @@ Reviewed in Datum.
             )}
             <Caption
               text={off ? "Hidden · " + caption : caption}
+              color={off ? undefined : active && COLOR[active]}
               describe={describe}
               sink={hoverSink}
               resetKey={result}
@@ -740,15 +758,6 @@ Reviewed in Datum.
           </div>
           <div className="tools">
             <div className="revisions">
-              <select
-                aria-label="Comparison mode"
-                value={mode}
-                onChange={(e) => changeMode(e.target.value as ViewMode)}
-              >
-                <option value="wipe">Swipe</option>
-                <option value="overlay">Overlay</option>
-                <option value="split">Side by side</option>
-              </select>
               {mode === "wipe" && (
                 <>
                   <button onClick={() => setWipe(0)} aria-pressed={wipe === 0}>
@@ -768,6 +777,7 @@ Reviewed in Datum.
                   </button>
                 </>
               )}
+              {mode === "overlay" && <span className="view-hint">Old revision shown faintly</span>}
               {mode === "split" && (
                 <button onClick={() => setLinked(!linked)} aria-pressed={linked}>
                   {linked ? "Linked" : "Unlinked"}
@@ -775,11 +785,30 @@ Reviewed in Datum.
               )}
             </div>
             <div className="actions">
-              <button onClick={fit}>Fit</button>
-              <button aria-pressed={dim} onClick={() => setDim(!dim)}>
+              <button title="Fit visible parts" onClick={fit}>
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M6 2H2v4m8-4h4v4M2 10v4h4m4 0h4v-4" />
+                </svg>
+                Fit
+              </button>
+              <button
+                title="Fade the other parts"
+                disabled={!targets.length || off}
+                aria-pressed={dim && !!targets.length && !off}
+                onClick={() => setDim(!dim)}
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <circle cx="6" cy="8" r="4.5" />
+                  <circle cx="10" cy="8" r="4.5" />
+                </svg>
                 X-ray
               </button>
               <button disabled={!targets.length} onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M1 8q7-10 14 0Q8 18 1 8Z" />
+                  <circle cx="8" cy="8" r="2" />
+                  {!off && <path d="M2 2l12 12" />}
+                </svg>
                 {off ? "Show" : "Hide"}
               </button>
               {hidden.size > 0 && views.length > 1 && (
@@ -796,6 +825,9 @@ Reviewed in Datum.
                 <button onClick={() => changeVisibility("show", [...hidden])}>Show all</button>
               ) : (
                 <button disabled={!targets.length} onClick={() => changeVisibility("isolate", targets)}>
+                  <svg aria-hidden="true" viewBox="0 0 16 16">
+                    <path d="M8 1 14 4.5v7L8 15l-6-3.5v-7L8 1Zm0 14V8l6-3.5M2 4.5 8 8" />
+                  </svg>
                   Isolate
                 </button>
               )}
@@ -803,15 +835,12 @@ Reviewed in Datum.
           </div>
         </section>
         <section id="result" tabIndex={-1} aria-label="Result">
-          <button className="drawer" aria-expanded={large} onClick={() => setLarge(!large)}>
-            {large ? "Show model ↓" : "Expand review ↑"}
-          </button>
           <div className="report-title">
             <div>
-              <h2>{sample?.title ?? "Local files"}</h2>
+              <h2 title={result?.title}>{sample?.title ?? result?.title ?? "Local files"}</h2>
               <p>
                 {sample
-                  ? short(sample.base.commit) + " → " + short(sample.head.commit)
+                  ? (sample.hook ?? short(sample.base.commit) + " → " + short(sample.head.commit))
                   : result?.notes.some((n) => n.startsWith("Schematic"))
                     ? "Schematic · external meshes excluded"
                     : result?.notes.some((n) => n.startsWith("Combined"))
@@ -826,6 +855,8 @@ Reviewed in Datum.
                     ? "Share this view"
                     : "Recipients need the same two files. Only view settings, file hashes and the linked issue are shared."
                 }
+                className="copy-view"
+                aria-label={copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy link"}
                 onClick={copyLink}
                 aria-live="polite"
               >
@@ -840,15 +871,35 @@ Reviewed in Datum.
                 >
                   <path d="m9 15 6-6M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3" />
                 </svg>
-                {copied === "ok"
-                  ? sample
-                    ? "Copied"
-                    : "Copied · files required"
-                  : copied === "fail"
-                    ? "Copy failed"
-                    : "Copy link"}
+                <span>
+                  {copied === "ok"
+                    ? sample
+                      ? "Copied"
+                      : "Copied · files required"
+                    : copied === "fail"
+                      ? "Copy failed"
+                      : "Copy link"}
+                </span>
               </button>
             )}
+            <button
+              className="drawer"
+              aria-expanded={large}
+              aria-label={large ? "Show model ↓" : "Expand review ↑"}
+              onClick={() => setLarge(!large)}
+            >
+              <svg
+                aria-hidden
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="1.6"
+              >
+                <path d={large ? "M3 8h5V3m9 9h-5v5M3 3l5 5m9 9-5-5" : "M8 3H3v5m9 9h5v-5M3 3l5 5m9 9-5-5"} />
+              </svg>
+            </button>
           </div>
           {notice && <p role="status">{notice}</p>}
           {previous.length > 0 && (
@@ -872,7 +923,7 @@ Reviewed in Datum.
               </button>
             ))}
           </div>
-          <div id={"panel-" + tab} role="tabpanel" aria-labelledby={"tab-" + tab} className="tab-panel">
+          <div key={tab} id={"panel-" + tab} role="tabpanel" aria-labelledby={"tab-" + tab} className="tab-panel">
             {!result ? null : tab === "changes" ? (
               <ChangeList
                 rows={rows}
@@ -900,6 +951,7 @@ Reviewed in Datum.
                 query={partQuery}
                 setQuery={setPartQuery}
                 onSelect={(id) => {
+                  setLarge(false);
                   setRow(null);
                   setPick(id === pick ? null : id);
                   if (id !== pick) setFrameKey((k) => k + 1);
@@ -934,13 +986,7 @@ Reviewed in Datum.
                     Flagged on the previous revision · {previous.join(", ")}. Verify each change before accepting.
                   </p>
                 )}
-                <AboutPanel
-                  report={result.report}
-                  sample={result.sample}
-                  title={result.title}
-                  notes={result.notes}
-                  openBrowserLimits={limitsOpen}
-                />
+                <AboutPanel report={result.report} sample={result.sample} title={result.title} notes={result.notes} />
               </div>
             )}
           </div>
@@ -957,41 +1003,42 @@ Reviewed in Datum.
         </section>
       </main>
 
-      <dialog ref={setup} className="setup" aria-label="GitHub setup">
-        <button className="close" onClick={() => setup.current?.close()}>
-          Close ×
-        </button>
-        <Integration />
+      <dialog
+        ref={setup}
+        className="setup"
+        aria-label="GitHub setup"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setup.current?.close();
+        }}
+      >
+        <div className="dialog-inner">
+          <button className="close" aria-label="Close" onClick={() => setup.current?.close()}>
+            ×
+          </button>
+          <Integration />
+        </div>
       </dialog>
       <FilesDialog
         open={dialog}
         onClose={() => {
+          pending.current?.abort();
+          pending.current = null;
+          setBusy(false);
           incoming.current = null;
-          setStatus("");
           setDialog(false);
-          if (!result && !busy) openSample(DEFAULT_SAMPLE);
+          setStatus("");
+          if (!result) openSample(DEFAULT_SAMPLE);
         }}
         files={files}
-        setFile={setFile}
+        add={add}
         settings={settings}
-        setSettings={setSettings}
+        setSettings={(s) => {
+          setSettings(s);
+          setStatus("");
+        }}
         onCompare={runCompare}
         busy={busy}
         status={status}
-        onShowLimits={() => {
-          setDialog(false);
-          if (!result && !busy) {
-            setDialog(true);
-            setStatus(
-              "Mesh checks can miss small edits, mirrored parts and ambiguous matches. GitHub uses exact geometry for STEP pairs.",
-            );
-            return;
-          }
-          setLimitsOpen(true);
-          setTab("about");
-          setLarge(true);
-          document.getElementById("result")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }}
       />
     </div>
   );
@@ -1001,10 +1048,12 @@ Reviewed in Datum.
 function Caption({
   text,
   describe,
+  color,
   sink,
   resetKey,
 }: {
   text: string;
+  color?: string;
   describe: (side: Side, index: number) => string;
   sink: React.RefObject<((h: { side: Side; index: number } | null) => void) | null>;
   resetKey: unknown;
@@ -1022,6 +1071,7 @@ function Caption({
   if (!text && !showHint) return null;
   return (
     <p className="model-caption">
+      {!showHint && color && <i style={{ backgroundColor: color }} />}
       <span className="text-fg" aria-live="polite">
         {showHint ? hint : text}
       </span>

@@ -12,16 +12,16 @@ export function AboutPanel({
   sample,
   title,
   notes,
-  openBrowserLimits = false,
 }: {
   report: Report;
   sample?: SampleInfo;
   title: string;
   notes: string[];
-  openBrowserLimits?: boolean;
 }) {
   const exact = report.mode === "exact";
-  const all = PRIORITY.filter((c) => report.counts[c]).map((c) => `${report.counts[c]} ${LABEL[c]}`).join(" · ");
+  const all = PRIORITY.filter((c) => report.counts[c])
+    .map((c) => `${report.counts[c]} ${LABEL[c]}`)
+    .join(" · ");
   const reg = report.registration;
   const spins = report.symmetric_spins;
   const a = (href: string, text: string) => (
@@ -31,35 +31,34 @@ export function AboutPanel({
   );
 
   return (
-    <div className="space-y-8 px-4 py-6 text-sm sm:px-6">
+    <div className="space-y-6 py-5 text-sm">
       <section className="space-y-3">
         <h3 className="text-base font-medium">{title}</h3>
         {sample && <p className="text-muted">{sample.summary}</p>}
         {all && <p className="font-mono text-xs text-muted">All records: {all}.</p>}
         <p className="text-muted">
-          {exact
-            ? "This sample uses exact geometry checks."
-            : "Compared on this device. See the format limits below."}
+          {exact ? "This sample uses exact geometry checks." : "Compared on this device. See the format limits below."}
         </p>
         {reg && (
           <p className="text-muted">
-            The whole model sits {fmt(Math.hypot(...(reg.translation_mm as [number, number, number])), 0)} mm elsewhere in
-            the new file ({reg.translation_mm.map((v) => fmt(v)).join(", ")} mm
-            {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}): {reg.agreeing_occurrences} of {reg.of_occurrences}{" "}
-            {exact ? "matched parts with known frames" : "uniquely named parts with unchanged shape"} moved by exactly that.
-            Datum aligns the two exports before measuring individual moves.
+            The whole model sits {fmt(Math.hypot(...(reg.translation_mm as [number, number, number])), 0)} mm elsewhere
+            in the new file ({reg.translation_mm.map((v) => fmt(v)).join(", ")} mm
+            {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}): {reg.agreeing_occurrences} of{" "}
+            {reg.of_occurrences}{" "}
+            {exact ? "matched parts with known frames" : "uniquely named parts with unchanged shape"} moved by exactly
+            that. Datum aligns the two exports before measuring individual moves.
           </p>
         )}
         {report.reframed_placements > 0 && (
           <p className="text-muted">
-            {report.reframed_placements} placements changed only because the exporter moved a part or sub-assembly frame.
-            Nothing moved in world space, so they are not listed.
+            {report.reframed_placements} placements changed only because the exporter moved a part or sub-assembly
+            frame. Nothing moved in world space, so they are not listed.
           </p>
         )}
         {spins > 0 && (
           <p className="text-muted">
-            {spins} part{spins > 1 ? "s" : ""} only turned about {spins > 1 ? "their" : "its"} own axis of symmetry, centre
-            fixed, and {spins > 1 ? "are" : "is"} not listed as moves.
+            {spins} part{spins > 1 ? "s" : ""} only turned about {spins > 1 ? "their" : "its"} own axis of symmetry,
+            centre fixed, and {spins > 1 ? "are" : "is"} not listed as moves.
           </p>
         )}
         {notes.map((n) => (
@@ -67,10 +66,10 @@ export function AboutPanel({
             {n}
           </p>
         ))}
-        {!exact && report.bom.length>0 && (
+        {!exact && report.bom.length > 0 && (
           <p className="text-muted">
-            Each solid is compared on its own, so a moved sub-assembly shows as each of its parts moving. Mirrored parts,
-            small reshapes and parts flipped in place can be missed.
+            Each solid is compared on its own, so a moved sub-assembly shows as each of its parts moving. Mirrored
+            parts, small reshapes and parts flipped in place can be missed.
           </p>
         )}
       </section>
@@ -96,20 +95,22 @@ export function AboutPanel({
             </dd>
           </dl>
           <p className="text-muted">
-            {sample.source === "demo" ? "Designed for demonstration. These are generated revisions of a gantry assembly, compared with the same pipeline as the public hardware samples." : "The meshes are derived from the STEP revisions above."}
+            {sample.source === "demo"
+              ? "Designed for demonstration. These are generated revisions of a gantry assembly, compared with the same pipeline as the public hardware samples."
+              : "The meshes are derived from the STEP revisions above."}
           </p>
         </section>
       )}
 
       <section className="divide-y divide-line border-y border-line">
-        <details className="disclosure" open={!exact || openBrowserLimits}>
-          <summary>What the in-browser mode cannot see</summary>
+        <details className="disclosure" open={!exact}>
+          <summary>Browser comparison limits</summary>
           <div className="pb-5">
             <BrowserLimits />
           </div>
         </details>
         <details className="disclosure">
-          <summary>Limits of datum</summary>
+          <summary>Exact STEP comparison limits</summary>
           <div className="pb-5">
             <DatumLimits />
           </div>

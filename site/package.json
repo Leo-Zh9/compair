@@ -9,7 +9,8 @@
     "build": "npm run vendor && next build",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/*.test.mjs",
-    "eval": "node scripts/eval-fixtures.ts"
+    "eval": "node scripts/eval-fixtures.ts",
+    "test:browser": "node scripts/check-review.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",
@@ -33,6 +34,7 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "esbuild": "0.28.2",
+    "playwright": "1.66.0",
     "postcss": "8.5.35",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3"

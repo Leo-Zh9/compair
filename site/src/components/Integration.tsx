@@ -52,36 +52,33 @@ export function Integration() {
   };
 
   return (
-    <section id="github-action" className="w-full">
-      <p className="text-xs font-medium tracking-[.18em] text-muted">GITHUB ACTION</p>
-      <div className="mt-4 grid gap-6 lg:grid-cols-[.8fr_1.2fr] lg:gap-10">
-        <div>
-          <h1 className="max-w-[13ch] text-4xl font-medium leading-[.98] tracking-[-.065em] sm:text-6xl">
-            Add one workflow. Review changes in the PR.
-          </h1>
-          <p className="mt-5 max-w-md text-sm leading-relaxed text-muted sm:text-base">
-            Save this workflow in your repository. Datum posts a change summary on same-repository pull requests.
-            The job summary links to the local viewer and back to your PR.
-          </p>
-          <p className="mt-5 font-mono text-[11px] text-faint">
-            Open both files locally to inspect the changes. Expand Xacro before review.
-          </p>
-        </div>
-        <div className="min-w-0 border-y border-line">
-          <div className="flex items-center justify-between gap-3 py-3">
-            <span className="wrap-anywhere font-mono text-xs text-muted">.github/workflows/cad-review.yml</span>
-            <button type="button" className="btn btn-secondary min-h-8 px-3 text-xs" onClick={copy}>
-              {copyStatus || "Copy"}
-            </button>
-            <span className="sr-only" role="status" aria-live="polite">
-              {copyStatus}
-            </span>
-          </div>
-          <pre className="max-h-[46svh] overflow-auto border-t border-line py-3 text-[11px] leading-5 text-white sm:text-xs sm:leading-6">
-            <code>{workflow}</code>
-          </pre>
-        </div>
+    <section id="github-action">
+      <h2>Review CAD in GitHub</h2>
+      <p>
+        Add this workflow to your default branch. Datum reports changes on pull requests and links back to the viewer.
+      </p>
+      <div className="workflow-path">.github/workflows/cad-review.yml</div>
+      <div className="workflow-actions">
+        <button type="button" className="btn btn-primary" onClick={copy} aria-live="polite">
+          {copyStatus || "Copy workflow"}
+        </button>
+        <a
+          className="btn btn-secondary"
+          download="cad-review.yml"
+          href={"data:text/yaml;charset=utf-8," + encodeURIComponent(workflow + "\n")}
+        >
+          Download YAML ↓
+        </a>
       </div>
+      <details>
+        <summary>View workflow</summary>
+        <pre tabIndex={0}>
+          <code>{workflow}</code>
+        </pre>
+      </details>
+      <p className="workflow-note">
+        The check runs on GitHub. Forks get a job summary. For 3D review, open both revisions on your device.
+      </p>
     </section>
   );
 }

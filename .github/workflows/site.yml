@@ -35,6 +35,7 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
+      - run: npm test
       # the sample data in site/public/samples is committed; this does not rerun the CAD pipeline.
       # Pages serves the site under /datum/, so every page and file URL gets that prefix.
       - run: npm run build

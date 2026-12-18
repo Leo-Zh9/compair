@@ -1,103 +1,48 @@
 # Datum
 
-Datum compares CAD exports, meshes, robot descriptions and basic DXF drawings. Inspect geometry changes, moved parts and robot properties in one view. [Supported formats and limits](docs/formats.md)
+See what changed between two engineering revisions.
 
-[Open the web app](https://datum-diff.vercel.app/) or run the workbench locally. The browser compares files on your device. The Go CLI and workbench use exact STEP checks.
+Compare CAD exports, 3D meshes, robot descriptions and basic drawings. Inspect changed parts in the browser or get a report on a GitHub pull request.
 
-## Reviewing an assembly
+[Open Datum](https://datum-diff.vercel.app/) · [Compare files](https://datum-diff.vercel.app/compare/?files=1) · [Formats and limits](docs/formats.md)
 
-- Select a change to see its placements in both revisions. Use **Hide** to remove the selection from view or **Isolate** to inspect it alone.
-- In the web app, open **Parts** to search by part or assembly. Choose **Unchanged** and **Hide matches** to focus on the changes.
-- Use **Undo** or **Show all** to restore parts. Visibility never changes the bill of materials, reports or review decisions.
-- **Copy view link** shares the sample, selection, hidden parts and layout. Local files stay in the browser.
+![Datum comparing a Jubilee extruder revision](docs/screenshots/review.png)
 
-![change review](docs/screenshots/review.png)
+## Review a change
 
-The website now opens on the real [DoomCube frame revision](https://datum-diff.vercel.app/compare/?sample=doomcube-frame), which adds bottom frame crossbars and changes the fasteners. The older designed gantry remains as source material for the social film; it is not shown in the product sample switcher.
+1. Choose the old and new files. Check the units for STL, OBJ or BREP.
+2. Select a change to focus the view. Swipe between revisions, hide parts or isolate the selection.
+3. Mark changes for investigation or acceptance. Export a Markdown or JSON report to share the review.
 
-## What it found in real revisions
+Files stay on your device. View links preserve the camera, selection and visibility. Teammates need the same two files. Decisions are saved in your browser and included in report exports.
 
-Six revision pairs from public repositories, pinned to their commits ([datasets/](datasets/README.md), reports in [results/real/](results/real/README.md)):
+Try the public Jubilee, Stealthburner and Voron Tap revisions, or choose the robot arm example in the file picker.
 
-| Pair | Upstream commit message | datum |
-|---|---|---|
-| Voron Stealthburner Clockwork2 | Addressed a number of RC1 issues | Latch geometry changed (2,920.3 → 2,951.1 mm³), the change a user found by diffing the STEP files in #24; `reprint` shows the released latch STL already had that shape, so the old STEP was behind the STL. The whole model sits 192 mm elsewhere in the new export, reported once instead of as 53 moves |
-| VzBoT top panel | fixed top cover top panel holes | 1 part changed, with the same volume and face count (the holes moved) |
-| VzBoT AWD mounts | corrected holes for nuts | two pulley mounts changed; 14 T-nut placements removed |
-| DoomCube frame | Added bottom extrusions | 2020-420 extrusions 9 → 11, two new 2020-280 extrusions, new screws |
-| Jubilee groovemount | flipping wedge plate orientation | wedge plate turned 180° in place, its screws and inserts moved with it |
-| Voron Tap r1 → r2 | reducing chamfer on Tap_center | centre body changed, optical switch and PCB models removed; 4 threaded inserts undecided |
+## Supported files
 
-Going further back through Voron-Tap and Stealthburner history with `analyze` and STL checks turned up a likely cause for an unanswered Voron-Tap issue (#86): the printable roof of the diagonal screw counterbores starts below the seated screw head, so each head overlaps Tap_Front by about 5.2 mm³ when it sits on the floor, in every revision since r1. I posted that on the issue with section images and steps to check it in FreeCAD ([comment](https://github.com/VoronDesign/Voron-Tap/issues/86#issuecomment-7757268517), [evidence](results/real/evidence/voron-tap-86/README.md)). Three smaller findings are written up in [results/real/findings-draft.md](results/real/findings-draft.md) and not posted yet.
+| Files | Review |
+| --- | --- |
+| STEP / STP | Shape, placement, assembly and quantity changes |
+| IGES / IGS, BREP | Parts and surfaces |
+| STL, OBJ, 3MF | Mesh changes, including comparisons across formats |
+| GLB, glTF, DAE | Static geometry and transforms |
+| URDF, expanded Xacro | Link and joint properties, mass, inertia, limits and geometry references |
+| Basic ASCII DXF | Lines, circles, arcs and straight lightweight polylines |
 
-Most of the hard cases came from these pairs rather than my generated fixtures: identical solids that booleans cannot overlap, part geometry re-origined inside its own frame, sub-assemblies re-framed, a whole model moved, screws renumbered between exports, and Fusion 360 giving every placed screw its own definition. [docs/revisions.md](docs/revisions.md) and [docs/geometry.md](docs/geometry.md) say how each is handled, and where it is still noisy.
+Browser comparisons use sampled geometry and can miss small edits. The GitHub Action uses exact geometry checks for STEP pairs and the browser engine for other formats. Results can be inconclusive.
 
-## Measured results
+Export native SolidWorks, Fusion and Onshape designs before review. External robot meshes require separate geometry comparisons. [Read the format guide](docs/formats.md) for units, supported subsets and file limits.
 
-All numbers come from the runs in [results/](results/README.md), with benchmark definitions frozen in [docs/evaluation.md](docs/evaluation.md) before the first comparison. Apple M5, macOS 26.6.
+## Use it with your team
 
-### Incremental analysis
+- Review an assembly change before approving a pull request.
+- Compare a revised printed part against its previous export.
+- Check changes to robot mass, joint limits or collision declarations.
+- Compare two design exports received from a supplier.
 
-Rack assemblies generated by FreeCAD, 3 trials, PostgreSQL cache. The incremental path reuses every result whose inputs did not change and gave the same answer as full recomputation in every trial:
+## GitHub Action
 
-| Workload (change) | Part occurrences | Pair checks, full → incremental | Wall time, full → incremental | Mismatches |
-|---|---:|---:|---:|---:|
-| rack L, 5% of plates reshaped | 1,249 | 3,080 → 156 | 10.5 s → 1.4 s | 0 |
-| rack M, 5% of plates reshaped | 289 | 642 → 32 | 2.0 s → 0.9 s | 0 |
-| rack M, 5% of fasteners moved | 289 | 646 → 37 | 2.5 s → 0.7 s | 0 |
-| rack M, one whole bay moved | 289 | 646 → 4 | 1.7 s → 0.4 s | 0 |
-| rack M, 5% of plates renamed | 289 | 642 → 0 | 1.8 s → 7 ms | 0 |
-
-Medians of 3 trials, analysis only (the STEP import is the same for both). The first incremental run on an empty cache costs the same as full recomputation, so the lookups add no measurable overhead. At small sizes the fixed cost dominates: a worker call with no work takes about 0.6 s here, and a run with misses makes up to two, which is why rack S only goes from 1.0 s to 0.8 s.
-
-### Interference
-
-Exhaustive pairs vs a sweep-and-prune broad phase: rack M needs 832 exact checks instead of 41,616 with zero missed intersections, and the narrow phase drops from 21.1 s to 1.9 s. On 13 designed cases with analytic answers, every state and volume is right. On the gantry, all 60 overlapping or touching pairs agree with FreeCAD's own check.
-
-### Component matching
-
-16 controlled revision pairs from FreeCAD with ground truth:
-
-| Matcher | Definitions correct | Instances correct | Incorrect | Change precision | Change recall |
-|---|---:|---:|---:|---:|---:|
-| STEP product ids only | 209 / 224 | 455 / 494 | 0 | 0.153 | 0.579 |
-| names and assembly path | 212 / 224 | 460 / 494 | 0 | 0.258 | 0.658 |
-| geometry only | 224 / 224 | 494 / 494 | 0 | 1.000 | 1.000 |
-| combined | 224 / 224 | 494 / 494 | 0 | 1.000 | 1.000 |
-
-The controlled set is too clean to separate the matchers that use geometry; the real pairs are where they differ. Two difficult pairs (anonymous identical parts swapped or replaced) are reported separately: 3 of 61 instance matches are wrong there, and those cases are geometrically indistinguishable.
-
-### Database
-
-Synthetic graphs with shared sub-assemblies, 531,433 occurrences at the largest size. A topological BOM roll-up returns the same rows as the recursive path-expanding query in 11.9 ms instead of 485 ms, and a two-revision BOM comparison takes 11.8 ms instead of 817 ms. On the smallest graph the roll-up is slower (2.3 ms vs 0.2 ms). An extra composite index helped only one query, so I left it out.
-
-### Frontend
-
-With 1,249 part occurrences, instanced meshes with shared geometry halve the JS heap at load (29.5 vs 57.8 MiB) and cut CPU time per frame from 2.07 ms to 0.22 ms; the virtualised tree keeps 63 rows in the DOM instead of 1,346. Frame rate could not separate them: both hit headless Chrome's 60 fps cap.
-
-## Quick start
-
-Needs Go 1.27, [uv](https://docs.astral.sh/uv/), Node 24 with pnpm 10 and PostgreSQL 16 binaries. FreeCAD is only needed to regenerate fixtures.
-
-```bash
-make setup                                   # Python worker, Go binaries, node packages
-services/api/bin/datum diff old.step new.step
-services/api/bin/datum git v1.0 HEAD CAD/frame.step          # a file between two commits
-services/api/bin/datum git a6b4cb6 6c07fca CAD/VORON_Tap_r1.step CAD/VORON_Tap_r2.step   # renamed file
-services/api/bin/datum analyze -exhaustive assembly.step       # interference check
-```
-
-For printed parts, `reprint` answers "what do I need to print again?". It ties each STL in the repo to a STEP part by shape (volume and surface area, so print orientation and file names don't matter) and flags STL files that disagree with the STEP:
-
-```bash
-services/api/bin/datum reprint -stl STLs/Clockwork2 e6cc7d7 5a2a1fd CAD/Clockwork2.stp
-```
-
-On Voron Stealthburner (RC1 → the fix commit), that run lists main_body and the PCB cable door to reprint, shows that the latch STL already had the new shape at RC1 (the old STEP was behind the STL), and that both guidler STLs still had the old shape after the STEP changed ([report](results/real/stealthburner-cw2-reprint.md)).
-
-`datum diff -format json|csv` writes machine-readable reports, and `-fail-on geometry_modified,removed` exits 1 when such a change is found.
-
-The GitHub Action compares modified and renamed files and lists additions and deletions. STEP pairs use the exact pipeline. Other formats use the same checks as the browser. This workflow pins the multi-format revision. Remove paths your team does not review.
+Save the workflow below as `.github/workflows/cad-review.yml` on your default branch. It checks changed files, adds a job summary and attaches a JSON report. Same-repository pull requests also get one updated comment. Fork pull requests use the job summary.
 
 ```yaml
 on:
@@ -131,37 +76,30 @@ jobs:
           fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
 ```
 
-The job summary includes the comparison, and a JSON report is attached to the run for 14 days. With the default token, Datum updates one comment on same-repository pull requests. The Action reads files on the runner. Git LFS files are read from both revisions. Comparison errors fail the check. Changes are report-only unless you set `fail-on` to a policy your team wants to enforce.
+The workflow pins the tested multi-format revision. Remove file patterns your team does not review. Set `unit` for unitless geometry and `surface-threshold` for sampled surface checks. Set `fail-on: geometry_modified,removed` to require review for those changes. Comparison errors fail the check.
 
-The full application, with uploads, the review workflow and the 3D workbench:
+The Action reads files on the runner. Enable Git LFS and fetch the full history. Open both original files in the browser to inspect the report in 3D.
 
-```bash
-make up       # PostgreSQL, Kafka, S3 storage, Go service, 2 workers, web app, Prometheus
-make smoke    # pushes a controlled pair through the stack and checks it against ground truth
+## Run locally
+
+The browser reviewer requires Node 24.
+
+```sh
+cd site
+npm ci
+npm run dev
 ```
 
-Then open http://localhost:13000. Benchmarks: `make bench-a` … `make bench-d`, after `make datasets` and `make workloads`.
+Open http://localhost:3000. To compare files from the terminal with the same engine, run `node scripts/review.mjs old.stl new.obj` from `site/`.
 
-## How it works
+The Go CLI and full workbench provide exact STEP comparison, interference analysis and checks against released STL files. See [development and CLI setup](docs/development.md).
 
-- Import (Python, Open CASCADE): an assembly-aware STEP reader separates reusable definitions from their placements. A bolt used eight times is one definition and eight placements. Per part: volume, area, inertia, topology, a shape distribution, a B-rep and a mesh.
-- Matching (Go): exact evidence first (geometry hash, a product id backed by a second signal, name with its parent assemblies), then scored candidates (names, geometry descriptors, children, parents, placement), then one-to-one assignment. A match with a close rival is left for a person to confirm instead of being picked automatically.
-- Classification: an exact geometry check (equivalent, different or inconclusive), positions compared in world space after correcting for re-origined parts and a moved model, BOM by definition and by identical geometry, and the assemblies that contain each change.
-- Incremental analysis: every result is keyed by everything it depends on. Part properties depend on the B-rep; an interference check depends on both B-reps and their relative placement, so moving a whole sub-assembly reuses every check inside it.
-- Service: PostgreSQL holds all state, including the job queue (leases, owner tokens, retries), a transactional outbox to Kafka with idempotent consumers, and live progress over SSE. The Next.js workbench has the assembly tree, a 3D viewport with instanced meshes, the change review with append-only decisions, and JSON/CSV export.
+## Evidence
 
-Details: [architecture](docs/architecture.md), [geometry](docs/geometry.md), [revisions](docs/revisions.md), [evaluation](docs/evaluation.md), [product positioning](docs/product-positioning.md), [website benchmark](docs/website-benchmark.md).
+The public samples use real revisions with source commits and licenses. Examples include a Stealthburner latch edit, moved holes in a VzBoT panel and a Jubilee wedge plate rotated in place.
 
-![workbench](docs/screenshots/workbench.png)
+[Real revision reports](results/real/README.md) · [Benchmark summary](docs/benchmarks.md) · [Evaluation protocol](docs/evaluation.md) · [Architecture](docs/architecture.md)
 
-## Limitations
+## License
 
-- The Go CLI and workbench require STEP. Export native SolidWorks, CATIA, Inventor, Fusion or Onshape designs before review.
-- Interference results are geometry only. Modelled threads and press fits overlap on purpose, and nothing here checks safety or manufacturability.
-- The surface check for re-exported parts is sampled (400 points per side) and has a fixed work budget per part pair (4,000 exact distance queries), so complex parts can come back inconclusive.
-- Colour changes are reported every time, and exporters change colours freely.
-- Kubernetes ran on a local single-node k3d cluster only ([results/k8s](results/k8s/run-20261216.md)); nothing is deployed anywhere. The Jenkinsfile has not run in Jenkins; its checks (`scripts/ci-checks.sh`) run locally, and the same comparison runs on GitHub Actions through the action.
-
-## Licence
-
-MIT for the code ([LICENSE](LICENSE)). Third-party design data keeps its own licence: the sample revision pairs under `site/public/samples/` and the images in `results/real/evidence/` are derived from GPL-3.0 and CC-BY-4.0 designs, attributed next to each one (`datasets/manifest.json`, `site/src/sample-index.json`). The demo site loads occt-import-js and Open CASCADE (LGPL-2.1) unmodified, as separate files.
+The code is [MIT licensed](LICENSE). Sample CAD data keeps its upstream GPL-3.0 or CC-BY-4.0 license, with source revisions and attribution beside each sample. The browser loads occt-import-js and Open CASCADE under LGPL-2.1 as separate, unmodified files.

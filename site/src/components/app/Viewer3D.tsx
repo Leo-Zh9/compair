@@ -44,6 +44,7 @@ export interface ViewerProps {
   framing: number;
   angle: [number, number, number];
   wipe: number;
+  onWipe: (value: number) => void;
   cameras: CameraStore;
   selected: Mask;
   hidden: Mask;
@@ -684,8 +685,10 @@ export default function Viewer3D(props: ViewerProps) {
     }
   }, [frameKey, shared, linked]);
 
+  const [dragging, setDragging] = useState(false);
   const [vertical, setVertical] = useState(false);
   const host = useRef<HTMLDivElement>(null);
+  useEffect(() => setDragging(false), [mode]);
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -699,11 +702,26 @@ export default function Viewer3D(props: ViewerProps) {
       {mode === "wipe" ? (
         <div className="relative grid h-full">
           <View id="wipe" objects={[model.base, model.head]} shared={shared} onPick={onPick} onHover={onHover} />
-          {props.wipe > 0 && props.wipe < 100 && (
+          {(dragging || (props.wipe > 0 && props.wipe < 100)) && (
             <div
-              className="pointer-events-none absolute inset-y-0 w-px bg-white/65"
+              aria-hidden="true"
+              className="wipe-divider"
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setDragging(true);
+              }}
+              onLostPointerCapture={() => setDragging(false)}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId) || !host.current) return;
+                const rect = host.current.getBoundingClientRect();
+                props.onWipe(Math.max(0, Math.min(100, Math.round(((rect.right - event.clientX) / rect.width) * 100))));
+              }}
               style={{ left: 100 - props.wipe + "%" }}
-            />
+            >
+              <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="black" strokeWidth="1.6">
+                <path d="M11 10l-4 4 4 4m6-8 4 4-4 4" />
+              </svg>
+            </div>
           )}
         </div>
       ) : mode === "overlay" ? (
