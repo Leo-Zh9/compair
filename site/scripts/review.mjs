@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
-import { propertyDisplay } from "../src/lib/format.ts";
+import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
 import { LABEL } from "../src/types.ts";
 
 const args = process.argv.slice(2);
@@ -43,20 +43,24 @@ try {
   for (const note of report.notes) out("> " + note);
   out("");
   if (!report.changes.length) out("No changes detected within the supported checks.");
-  if (report.changes.length) out("| Part | Change | Result |\n| --- | --- | --- |");
+  if (report.changes.length) out("| Part | Change | Before | After |\n| --- | --- | ---: | ---: |");
   for (const c of report.changes.slice(0, 30)) {
-    let label = LABEL[c.category], result = "—";
+    let label = LABEL[c.category], before = "—", after = "—";
     if (c.field || c.category === "quantity_changed") {
       const display = propertyDisplay(c.field ?? "quantity", c.before, c.after);
       label = quote(display.field);
-      result = quote(display.before) + " → " + quote(display.after);
+      before = quote(display.before);
+      after = quote(display.after);
     } else if (c.evidence?.max_sample_mm != null) {
-      label = "Peak surface difference";
-      result = Number(c.evidence.max_sample_mm.toPrecision(4)) + " mm (sampled)";
+      label = "Peak sampled difference · " + Number(c.evidence.max_sample_mm.toPrecision(4)) + " mm";
+      if (c.before?.area_mm2 !== undefined && c.after?.area_mm2 !== undefined && c.before.area_mm2 !== c.after.area_mm2) {
+        label = "Surface area (mm²)<br>" + label;
+        ({ before, after } = measurementPair([c.before.area_mm2], [c.after.area_mm2]));
+      }
     } else if (c.evidence?.centroid_moved_mm != null) {
-      result = Number(c.evidence.centroid_moved_mm.toPrecision(4)) + " mm" + (c.evidence.turned ? " · rotated" : "");
+      label = "Moved " + Number(c.evidence.centroid_moved_mm.toPrecision(4)) + " mm" + (c.evidence.turned ? " · rotated" : "");
     }
-    out("| " + quote(c.name) + " | " + label + " | " + result + " |");
+    out("| " + quote(c.name) + " | " + label + " | " + before + " | " + after + " |");
   }
   if (report.changes.length > 30) out("\nSee the JSON report for all " + report.changes.length + " changes.");
   if ((process.env.FAIL_ON ?? "").split(",").some((c) => report.counts[c.trim()] > 0)) process.exitCode = 1;
