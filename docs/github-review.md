@@ -1,6 +1,6 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7834389917) · [Copy the workflow](../README.md#github-action) · [Supported formats](formats.md)
+[See the live review](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#github-action) · [Supported formats](formats.md)
 
 The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/datum/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
 
@@ -33,7 +33,7 @@ The supplied workflow skips drafts, starts when a matching PR is ready for revie
 
 Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A comparison error fails the check, and a timeout can leave no report. Neither prevents merging when the workflow is optional.
 
-Same-repository PRs use one comment from `github-actions[bot]`. The Action checks the current PR head before posting. Forks and read-only workflows use the job summary and artifact. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
+On pull requests from the same repository, Datum updates its existing comment on each run. The Action checks the current PR head before posting. Forks and read-only workflows use the job summary and artifact. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
 
 ## Custom author
 
