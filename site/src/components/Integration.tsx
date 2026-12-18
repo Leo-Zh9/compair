@@ -31,7 +31,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@674348d29b9bb4593ff29aac1745db43d0c746ea
+      - uses: Leo-Zh9/datum@a4b28f7317d24beb375d97b3198aa1ef231a2def
       - name: Link the 3D viewer
         if: always()
         env:
