@@ -20,6 +20,7 @@ export interface ChangeRow {
   movedDeg?: number;
   turned?: boolean; // approximate mode knows only that it turned
   detail: string;
+  property?: ReturnType<typeof propertyDisplay>;
   in3d: boolean;
 }
 
@@ -90,6 +91,7 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       else if (parents.length > 1) assembly = commonPrefix(parents) || `${parents.length} assemblies`;
     }
     const row: ChangeRow = {
+      property: property ?? undefined,
       i,
       cat: c.category,
       rank: PRIORITY.indexOf(c.category),

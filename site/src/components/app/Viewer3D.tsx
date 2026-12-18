@@ -250,7 +250,8 @@ function restyle(model: Model, dim: boolean, selected: Mask, mode: ViewMode, cut
     else if ((focused || !any) && category === "geometry_modified" && it.mesh.geometry.hasAttribute("color"))
       mt = m.surface;
     else if (focused) mt = (category && m.byCat.get(category)) || m.selected;
-    else if (!any && category) mt = m.byCat.get(category) || m.neutral;
+    else if (!any && category && category !== "metadata_changed" && category !== "hierarchy_changed")
+      mt = m.byCat.get(category) || m.neutral;
     else if (dim || (cutaway && it.occ.name === "Tap_Center_6mm_rods")) mt = m.fade;
     const wipe = !it.overlay && mode === "wipe";
     it.mesh.material = wipe ? model.cut(mt, it.side) : mt;
@@ -575,7 +576,7 @@ function View({
         <PaneScene id={id} objects={objects} shared={shared} onPick={onPick} onHover={onHover} />
       </Canvas>
       {label && (
-        <span className="pointer-events-none absolute left-3 top-3 rounded-sm border border-line-strong bg-bg px-2 py-0.5 text-xs font-medium text-fg sm:left-4 sm:top-4">
+        <span className="revision-label">
           {label}
         </span>
       )}
@@ -737,7 +738,7 @@ export default function Viewer3D(props: ViewerProps) {
               shared={shared}
               onPick={onPick}
               onHover={onHover}
-              label="Old revision"
+              label="Before"
             />
           </div>
           <div className="relative grid bg-bg">
@@ -747,7 +748,7 @@ export default function Viewer3D(props: ViewerProps) {
               shared={shared}
               onPick={onPick}
               onHover={onHover}
-              label="New revision"
+              label="After"
             />
           </div>
         </div>

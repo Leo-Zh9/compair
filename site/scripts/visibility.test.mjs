@@ -49,7 +49,7 @@ for (const sample of JSON.parse(readFileSync(new URL("../src/sample-index.json",
   });
 }
 
-import { groupsFor, savedDecisions, githubLink } from "../src/lib/review.ts";
+import { groupsFor, savedDecisions, githubLink, sectionFor } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 function review(sample) {
@@ -87,4 +87,19 @@ test("discussion links are restricted to GitHub issues and pull requests", () =>
   assert.equal(githubLink(url), url);
   assert.equal(githubLink("javascript:alert(1)"), "");
   assert.equal(githubLink("https://github.com.example.org/owner/repo/issues/4"), "");
+});
+
+test("Tap distinguishes design changes, uncertain matches and file details", () => {
+  const { groups, rows } = review("voron-tap-r6-r8");
+  const counts = {};
+  for (const group of groups) {
+    const section = sectionFor(group[0]);
+    counts[section] = (counts[section] ?? 0) + 1;
+    if (group.some((r) => r.cat === "removed")) assert.equal(group[0].cat, "removed");
+  }
+  assert.equal(rows.length, 181);
+  assert.deepEqual(counts, {
+    "Shape & properties": 8, Placement: 14, "Parts & quantities": 44,
+    "Needs verification": 5, "File details": 15,
+  });
 });

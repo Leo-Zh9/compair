@@ -114,9 +114,9 @@ export const COLOR: Partial<Record<Category, string>> = {
   geometry_modified: "#f0883e",
   position_modified: "#58a6ff",
   quantity_changed: "#e0e0e0",
-  property_changed: "#e7b85b",
+  property_changed: "#f0883e",
   metadata_changed: "#c0c0c0",
-  hierarchy_changed: "#58a6ff",
+  hierarchy_changed: "#c0c0c0",
   geometry_inconclusive: "#bc8cff",
   unresolved_identity: "#bc8cff",
 };
@@ -155,7 +155,7 @@ export const LEGEND: { key: string; label: string; color: string; cats: Category
   { key: "added", label: "added", color: COLOR.added!, cats: ["added"] },
   { key: "removed", label: "removed", color: COLOR.removed!, cats: ["removed"] },
   { key: "reshaped", label: "reshaped", color: COLOR.geometry_modified!, cats: ["geometry_modified"] },
-  { key: "moved", label: "moved", color: COLOR.position_modified!, cats: ["position_modified", "hierarchy_changed"] },
+  { key: "moved", label: "moved", color: COLOR.position_modified!, cats: ["position_modified"] },
   { key: "property", label: "property", color: COLOR.property_changed!, cats: ["property_changed"] },
   { key: "inconclusive", label: "inconclusive", color: COLOR.unresolved_identity!, cats: ["geometry_inconclusive", "unresolved_identity"] },
 ];

@@ -37,7 +37,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@145059900de15e8d36fa6f70a2d7e34ca2d9d585
+      - uses: Leo-Zh9/datum@3f8d7257cc24ca647c391bfc56d7e74d85572d04
         with:
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer
@@ -80,7 +80,7 @@ export function Integration() {
           <option value="quiet">Off · report only</option>
           <option value="brief">Brief · counts</option>
           <option value="standard">Standard · highlights</option>
-          <option value="full">Full · expand changes</option>
+          <option value="full">Full · all files</option>
         </select>
       </label>
       <div className="workflow-path">.github/workflows/cad-review.yml</div>
