@@ -26,6 +26,9 @@ inputs:
   comment:
     description: Post or update one comment on the pull request ("true" or "false").
     default: "true"
+  comment-detail:
+    description: How much to show on the pull request (brief, standard or full). The job summary and JSON stay the same.
+    default: standard
   fail-on:
     description: Comma-separated change categories that fail the step, e.g. geometry_modified,removed. Leave empty to report changes without enforcing a policy.
     default: ""
@@ -48,15 +51,26 @@ runs:
     - uses: actions/setup-python@v6
       with:
         python-version: "3.12"
+    - id: plan
+      name: Identify comparison engines
+      shell: bash
+      env:
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
+        PATHS: ${{ inputs.paths }}
+      run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh" --plan
     - uses: actions/setup-go@v6
+      if: steps.plan.outputs.exact == 'true'
       with:
         go-version: "1.27.5"
         cache: false
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      if: steps.plan.outputs.reader == 'true'
       with:
         node-version: 24
         package-manager-cache: false
-    - name: Install datum
+    - name: Install STEP tools
+      if: steps.plan.outputs.exact == 'true'
       shell: bash
       run: |
         python -m venv "$RUNNER_TEMP/datum-venv"
@@ -72,21 +86,24 @@ runs:
         DATUM_GEOM: ${{ runner.temp }}/datum-venv/bin/datum-geom
         DATUM_CACHE: ${{ runner.temp }}/datum-cache
         DATUM: ${{ runner.temp }}/datum
-        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
-        HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
-        PATHS: ${{ inputs.paths }}
+        BASE: ${{ steps.plan.outputs.base }}
+        HEAD: ${{ steps.plan.outputs.head }}
+        DATUM_PLANNED: "true"
         FAIL_ON: ${{ inputs.fail-on }}
         STL_DIR: ${{ inputs.stl-dir }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
     - name: Comment on the pull request
-      if: inputs.comment == 'true' && github.event.pull_request.number && !github.event.pull_request.head.repo.fork
+      if: inputs.comment == 'true' && github.event.pull_request.number && github.event.pull_request.head.repo.full_name == github.repository
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         CHANGED_FILES: ${{ steps.report.outputs.changed-files }}
-        BODY_FILE: ${{ runner.temp }}/datum-report.md
+        REPORT_HEAD: ${{ steps.plan.outputs.head }}
+        COMMENT_DETAIL: ${{ inputs.comment-detail }}
+        REPORT_FAILED: ${{ steps.report.outputs.failed }}
+        STL_DIR: ${{ inputs.stl-dir }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/comment.sh"
     - name: Upload structured report
       if: always()

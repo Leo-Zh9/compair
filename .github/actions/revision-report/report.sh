@@ -11,16 +11,37 @@ resolve() {
     git rev-parse --verify 'FETCH_HEAD^{commit}'
   fi
 }
-BASE=$(resolve "$BASE")
-HEAD=$(resolve "$HEAD")
-read -r -a specs <<< "$PATHS"
+step_pair() {
+  [[ "$1" =~ \.[sS][tT][eE]?[pP]$ && "$2" =~ \.[sS][tT][eE]?[pP]$ ]]
+}
+files="$RUNNER_TEMP/datum-files"
+if [[ "${DATUM_PLANNED:-}" != true ]]; then
+  BASE=$(resolve "$BASE")
+  HEAD=$(resolve "$HEAD")
+  read -r -a specs <<< "$PATHS"
+  git diff --name-status -z -M "$BASE" "$HEAD" -- "${specs[@]}" > "$files"
+fi
+# Use the same immutable revisions and path list for setup and comparison.
+if [[ "${1:-}" == --plan ]]; then
+  exact=false
+  reader=false
+  while IFS= read -r -d '' status && IFS= read -r -d '' old; do
+    new=$old
+    case "$status" in
+      A|D) continue ;;
+      R*) IFS= read -r -d '' new ;;
+    esac
+    if step_pair "$old" "$new"; then exact=true; else reader=true; fi
+  done < "$files"
+  printf 'base=%s\nhead=%s\nexact=%s\nreader=%s\n' "$BASE" "$HEAD" "$exact" "$reader" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
 mkdir -p "$JSON_DIR"
 : > "$JSON_META"
 record_json() {
   printf '%s\0%s\0%s\0%s\0%s\0' "$1" "$2" "$3" "$4" "$5" >> "$JSON_META"
 }
 # A rename has two paths. NUL separators also preserve spaces, tabs and non-ASCII names.
-git diff --name-status -z -M "$BASE" "$HEAD" -- "${specs[@]}" > "$RUNNER_TEMP/datum-files"
 {
   echo "<!-- datum-revision-report -->"
   echo "## CAD review"
@@ -54,7 +75,7 @@ while IFS= read -r -d '' status && IFS= read -r -d '' old; do
   json_file="$JSON_DIR/$(printf '%06d' "$comparison").json"
   code=0
   exact=false
-  if [[ "$old" =~ \.[sS][tT][eE]?[pP]$ && "$new" =~ \.[sS][tT][eE]?[pP]$ ]]; then
+  if step_pair "$old" "$new"; then
     exact=true
     "$DATUM" git -json-output "$json_file" -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" >> "$OUT" || code=$?
   else
@@ -86,7 +107,7 @@ while IFS= read -r -d '' status && IFS= read -r -d '' old; do
     fi
   fi
   record_json "$status" "$old" "$new" "$json_file" "$result_state"
-done < "$RUNNER_TEMP/datum-files"
+done < "$files"
 if (( n == 0 )); then echo "No CAD files changed." >> "$OUT"; fi
 python3 "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
 cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
