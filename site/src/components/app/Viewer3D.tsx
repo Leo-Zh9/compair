@@ -27,7 +27,7 @@ import {
   Vector3,
 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import { COLOR, NEUTRAL, SELECTED } from "@/types";
+import { COLOR, NEUTRAL, PRIORITY, SELECTED } from "@/types";
 import type { Mask } from "@/lib/visibility";
 import type { Category, Occurrence, Scene, Side } from "@/types";
 
@@ -36,6 +36,7 @@ export type CameraStore = Partial<Record<string, number[]>>;
 
 export interface ViewerProps {
   scene: Scene;
+  stacks: Record<Side, Map<number, number[]>>;
   mode: ViewMode;
   linked: boolean;
   dim: boolean;
@@ -57,7 +58,11 @@ export interface ViewerProps {
 
 // ------------------------------------------------------------------ materials
 
-const mat = (color: string, opacity = 1) =>
+// Separate coincident faces by depth-buffer units, without moving the CAD geometry.
+// Selected surfaces come first, then change priority, context, and finally ghosts.
+const depthBias = (category: Category) => 4 + 4 * PRIORITY.indexOf(category);
+const contextBias = 4 + 4 * PRIORITY.length;
+const mat = (color: string, opacity = 1, bias = 0) =>
   new MeshPhongMaterial({
     color: new Color(color),
     shininess: 16,
@@ -67,28 +72,32 @@ const mat = (color: string, opacity = 1) =>
     transparent: opacity < 1,
     opacity,
     depthWrite: opacity >= 1,
-    // see-through surfaces sit exactly on solid ones (an unchanged part over its
-    // ghost); push them back so they do not fight for the same depth
-    polygonOffset: opacity < 1,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 4,
+    polygonOffset: opacity < 1 || bias > 0,
+    polygonOffsetFactor: opacity < 1 ? 1 : 0,
+    polygonOffsetUnits: opacity < 1 ? contextBias + 4 : bias,
   });
 
 let materials: ReturnType<typeof makeMaterials> | null = null;
 function makeMaterials() {
   const byCat = new Map<string, MeshPhongMaterial>();
+  const focused = new Map<string, MeshPhongMaterial>();
   const byCatFaded = new Map<string, MeshPhongMaterial>();
   for (const [cat, c] of Object.entries(COLOR)) {
-    byCat.set(cat, mat(c!));
+    byCat.set(cat, mat(c!, 1, depthBias(cat as Category)));
+    focused.set(cat, mat(c!));
     byCatFaded.set(cat, mat(c!, 0.27));
   }
   return {
-    surface: new MeshPhongMaterial({ vertexColors: true, shininess: 16, specular: 0x505050 }),
+    surface: new MeshPhongMaterial({
+      vertexColors: true, shininess: 16, specular: 0x505050,
+      polygonOffset: true, polygonOffsetUnits: depthBias("geometry_modified"),
+    }),
+    focusedSurface: new MeshPhongMaterial({ vertexColors: true, shininess: 16, specular: 0x505050 }),
     ghost: mat("#d4d4d4", 0.07),
     fade: mat(NEUTRAL, 0.095),
-    neutral: mat("#ababab"),
+    neutral: mat(NEUTRAL, 1, contextBias),
     selected: mat(SELECTED),
-    removedGhost: mat(COLOR.removed!, 0.55),
+    focused,
     byCat,
     byCatFaded,
   };
@@ -238,7 +247,7 @@ function applyVisibility(model: Model, hidden: Mask) {
 
 const contour = new LineBasicMaterial({ color: 0x101010, transparent: true, opacity: 0.27, depthWrite: false });
 const edgeMaterial = new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false });
-function restyle(model: Model, dim: boolean, selected: Mask, mode: ViewMode, cutaway: boolean, active?: Category) {
+function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks }: ViewerProps) {
   const m = M();
   const any = selected.base.size + selected.head.size > 0;
   for (const it of model.items) {
@@ -246,10 +255,13 @@ function restyle(model: Model, dim: boolean, selected: Mask, mode: ViewMode, cut
     const category = (focused && active) || it.occ.s;
     const old = it.overlay && it.side === "base" && category !== "removed";
     let mt = m.neutral;
-    if (old) mt = focused && category ? (m.byCatFaded.get(category) ?? m.ghost) : m.ghost;
+    const stack = stacks[it.side].get(it.index);
+    const primary = stack?.find(i => selected[it.side].has(i)) ?? stack?.find(i => !hidden[it.side].has(i));
+    if (primary !== undefined && primary !== it.index && !focused) mt = m.ghost;
+    else if (old) mt = focused && category ? (m.byCatFaded.get(category) ?? m.ghost) : m.ghost;
     else if ((focused || !any) && category === "geometry_modified" && it.mesh.geometry.hasAttribute("color"))
-      mt = m.surface;
-    else if (focused) mt = (category && m.byCat.get(category)) || m.selected;
+      mt = focused ? m.focusedSurface : m.surface;
+    else if (focused) mt = (category && m.focused.get(category)) || m.selected;
     else if (!any && category && category !== "metadata_changed" && category !== "hierarchy_changed")
       mt = m.byCat.get(category) || m.neutral;
     else if (dim || (cutaway && it.occ.name === "Tap_Center_6mm_rods")) mt = m.fade;
@@ -339,9 +351,6 @@ function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, a
     : cam.position.clone().sub(p.controls.target).normalize();
   const target = sphere.center.clone();
   const position = sphere.center.clone().addScaledVector(dir, d);
-  cam.near = Math.max(d / 1000, 0.01);
-  cam.far = d * 100;
-  cam.updateProjectionMatrix();
   if (!animate || reducedMotion()) {
     p.springPos = null;
     p.springTarget = null;
@@ -378,9 +387,6 @@ function syncFrom(shared: Shared, from: Pane) {
     p.springPos = null;
     p.springTarget = null;
     p.camera.position.copy(from.camera.position);
-    p.camera.near = from.camera.near;
-    p.camera.far = from.camera.far;
-    p.camera.updateProjectionMatrix();
     p.controls.target.copy(from.controls.target);
     p.controls.update();
     p.userMoved = from.userMoved;
@@ -429,10 +435,6 @@ function PaneScene({
     ) {
       p.camera.position.fromArray(saved);
       p.controls.target.fromArray(saved, 3);
-      const distance = p.camera.position.distanceTo(p.controls.target);
-      p.camera.near = Math.max(distance / 1000, 0.01);
-      p.camera.far = distance * 100;
-      p.camera.updateProjectionMatrix();
       p.userMoved = true;
       p.controls.update();
       invalidate();
@@ -453,6 +455,22 @@ function PaneScene({
       frameBox(p, shared.model.bounds, shared.framing, true, false);
   }, [size.width, size.height, shared]);
 
+  // Keep depth precision as the camera moves, including dolly, springs and shared links.
+  useFrame(() => {
+    const p = pane.current;
+    if (!p) return;
+    const cam = p.camera;
+    const distance = cam.position.distanceTo(p.controls.target);
+    const bounds = shared.model.bounds;
+    const near = Math.max(distance * 0.04, 0.00001);
+    const far = bounds.isEmpty() ? near * 100 :
+      Math.max(near * 100, cam.position.distanceTo(bounds.min) + cam.position.distanceTo(bounds.max));
+    if (cam.near === near && cam.far === far) return;
+    cam.near = near;
+    cam.far = far;
+    cam.updateProjectionMatrix();
+  });
+
   useFrame((_, delta) => {
     const p = pane.current;
     if (!p || (!p.springPos && !p.springTarget)) return;
@@ -472,7 +490,7 @@ function PaneScene({
     }
     p.controls.update();
     if (!settled) p.invalidate();
-  });
+  }, -0.5);
 
   const click = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 6) return; // a drag, not a click
@@ -559,7 +577,15 @@ function View({
                 const rank = (object: typeof a.object) => {
                   return object instanceof Mesh && !(object.material as MeshPhongMaterial).transparent ? 0 : 1;
                 };
-                return rank(a.object) - rank(b.object) || a.distance - b.distance;
+                const layer = rank(a.object) - rank(b.object);
+                if (layer) return layer;
+                // Use the same depth bias for picking as for drawing coincident faces.
+                const camera = state.getState().camera;
+                const depth = (hit: typeof a) => {
+                  const material = (hit.object as Mesh).material as MeshPhongMaterial;
+                  return hit.point.clone().project(camera).z * 0.5 + material.polygonOffsetUnits / 2 ** 24;
+                };
+                return depth(a) - depth(b) || a.distance - b.distance;
               }),
         })}
         frameloop="demand"
@@ -637,9 +663,9 @@ export default function Viewer3D(props: ViewerProps) {
     for (const p of shared.panes.values()) p.invalidate();
   }, [model, props.wipe, shared]);
   useEffect(() => {
-    restyle(model, dim, selSets, mode, props.cutaway, props.active);
+    restyle(model, props);
     for (const p of shared.panes.values()) p.invalidate();
-  }, [model, dim, selSets, shared, mode, props.cutaway, props.active]);
+  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks]);
 
   // a new model: frame every pane
   const firstModel = useRef(model);

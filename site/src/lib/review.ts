@@ -13,7 +13,7 @@ const names: Record<string, string> = {
   "6mm belt cover (1)(Mirror)": "Belt cover · mirrored",
 };
 export function displayName(part: string) {
-  const name = names[part] ?? part.replaceAll("_", " ").trim();
+  const name = names[part] ?? part.replace(/^(.+):(\d+) \(\1\)$/, "$1:$2").replaceAll("_", " ").trim();
   return name ? name[0].toUpperCase() + name.slice(1) : "Unnamed part";
 }
 

@@ -17,8 +17,9 @@ import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
-import { COLOR, LABEL, PRIORITY } from "@/types";
+import { COLOR, LABEL } from "@/types";
 import type { Report, SampleInfo, Scene, Side } from "@/types";
+import { partChanges } from "@/lib/partChanges";
 import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
 import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
@@ -349,7 +350,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
             `${preview.repo} · ${path.old} → ${path.next}`,
             ...(out.report.notes ?? []),
             ...(kind(head.name) === "model" ?
-              ["Orange faces contain samples that differ. On coarse meshes, a highlighted triangle can extend beyond the edit."] : []),
+              ["Highlighted faces contain samples that differ. On coarse meshes, a highlighted triangle can extend beyond the edit."] : []),
             ...(/\.ste?p$/i.test(head.name) ? ["See the GitHub report for exact STEP checks."] : []),
           ],
         }, view);
@@ -449,7 +450,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
 
   const rows = useMemo(() => (result ? changeRows(result.report, result.scene) : []), [result]);
 
-  const index = useMemo(() => result && indexParts(result.scene), [result]);
+  const index = useMemo(() => result && partChanges(result.scene, result.report), [result]);
   const parts = index?.parts ?? [];
   const targets = useMemo(() => {
     if (!index) return [];
@@ -474,21 +475,37 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     if (action !== "hide") fit();
   };
 
-  // the most important change touching a part, or null when the part is unchanged
   const changeAt = useCallback(
-    (side: Side, index: number): number | null => {
-      if (!result) return null;
-      if (row !== null && result.report.changes[row].occ[side].includes(index)) return row;
-      let best: number | null = null;
-      result.report.changes.forEach((c, i) => {
-        if (!c.occ[side].includes(index)) return;
-        if (best === null || PRIORITY.indexOf(c.category) < PRIORITY.indexOf(result.report.changes[best].category))
-          best = i;
-      });
-      return best;
+    (side: Side, occurrence: number) => {
+      if (!index) return null;
+      const id = index.lookup[side][occurrence];
+      if (row !== null && selected[side].has(occurrence)) return row;
+      return index.changes[id]?.[0] ?? null;
     },
-    [result, row],
+    [index, row, selected],
   );
+
+  const related = useMemo(() => {
+    if (!index || row === null || targets.length !== 1) return [];
+    const id = targets[0];
+    const seen = new Set([rows[row].cat]);
+    const links: { row: number; part: number; overlap?: string }[] = [];
+    for (const i of index.changes[id]) {
+      if (seen.has(rows[i].cat)) continue;
+      seen.add(rows[i].cat);
+      links.push({ row: i, part: id });
+    }
+    for (const side of ["base", "head"] as const) {
+      const occurrence = index.parts[id][side];
+      if (occurrence === undefined) continue;
+      for (const other of index.stacks[side].get(occurrence) ?? []) {
+        const part = index.lookup[side][other];
+        if (part === id || hidden.has(part) || links.some(link => link.part === part)) continue;
+        links.push({ row: index.changes[part][0], part, overlap: index.parts[part].name });
+      }
+    }
+    return links;
+  }, [index, row, targets, hidden, rows]);
 
   const clearSelection = useCallback(() => {
     if (pick === null && row === null) return;
@@ -548,7 +565,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       if (!result) return "";
       const i = changeAt(side, index);
       if (i !== null)
-        return `${LABEL[result.report.changes[i].category]}: ${rows[i]?.part ?? result.report.changes[i].name}`;
+        return `${LABEL[result.report.changes[i].category]}: ${displayName(rows[i]?.part ?? result.report.changes[i].name)}`;
       const o = result.scene[side][index];
       const path = o?.name || o?.path || "";
       return `${side === "base" ? "old" : "new"}: ${path.split(" / ").pop()} (unchanged)`;
@@ -796,9 +813,10 @@ Reviewed in ${SITE_NAME}.
             </div>
           </div>
           <div className="viewport">
-            {result && (
+            {index && (
               <Viewer3D
-                scene={result.scene}
+                scene={index.model}
+                stacks={index.stacks}
                 mode={mode}
                 linked={linked}
                 dim={dim}
@@ -1031,6 +1049,14 @@ Reviewed in ${SITE_NAME}.
                 selected={row}
                 focus={sample?.focus}
                 onSelect={selectRow}
+                related={related}
+                onRelated={(i, part) => {
+                  setRow(i);
+                  setPick(part);
+                  setQuery("");
+                  setScrollKey((k) => k + 1);
+                  hoverSink.current?.(null);
+                }}
                 scrollKey={scrollKey}
                 decisions={decisions}
                 decide={decide}

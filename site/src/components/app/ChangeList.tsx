@@ -13,6 +13,8 @@ export function ChangeList({
   focus,
   selected,
   onSelect,
+  related,
+  onRelated,
   scrollKey,
   decisions,
   decide,
@@ -26,6 +28,8 @@ export function ChangeList({
   focus?: string;
   selected: number | null;
   onSelect: (i: number) => void;
+  related: { row: number; part: number; overlap?: string }[];
+  onRelated: (i: number, part: number) => void;
   scrollKey: number;
   decisions: Decisions;
   decide: (i: number, d?: Decision) => void;
@@ -55,8 +59,14 @@ export function ChangeList({
     const element = active.current;
     if (!element) return;
     const list = element.parentElement!;
-    const y = element.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    if (y < 0 || y + element.offsetHeight > list.clientHeight) list.scrollTop += y;
+    const reveal = () => {
+      const y = element.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      if (y < 0 || y + element.offsetHeight > list.clientHeight) list.scrollTop += y;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [scrollKey, selected, review, category]);
   useEffect(() => {
     if (scrollKey) {
@@ -154,6 +164,14 @@ export function ChangeList({
             )}
             {isUncertain(r) && <p>{r.detail}</p>}
             {!r.in3d && <p>No linked 3D geometry</p>}
+            {related.map(({ row, part, overlap }) => (
+              <div className="related-change" key={part + "-" + row}>
+                {overlap ? "Overlaps" : "Also on this part"}
+                <button onClick={() => onRelated(row, part)} style={{ color: COLOR[rows[row].cat] }}>
+                  {overlap ? displayName(overlap) + " · " : ""}{delta(rows[row])}
+                </button>
+              </div>
+            ))}
             <label className="review-state">
               <span className="sr-only">Review on this device</span>
               <select

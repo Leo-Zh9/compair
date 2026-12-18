@@ -103,3 +103,57 @@ test("Tap distinguishes design changes, uncertain matches and file details", () 
     "Needs verification": 5, "File details": 15,
   });
 });
+
+import { partChanges } from "../src/lib/partChanges.ts";
+
+test("Tap links movement and shape while keeping the two overlapping screws distinct", () => {
+  const read = file => readFileSync(new URL("../public/samples/voron-tap-r6-r8/" + file, import.meta.url));
+  const scene = JSON.parse(read("scene.json"));
+  const report = JSON.parse(read("report.json"));
+  const bin = read("geometry.bin");
+  scene.meshes = scene.meshes.map(m => ({
+    positions: new Float32Array(bin.buffer, bin.byteOffset + m.po, 3 * m.v),
+    index: { length: m.i },
+  }));
+  const { lookup, changes, stacks, model } = partChanges(scene, report);
+  assert.deepEqual(changes[lookup.head[8]], [44, 79]);
+  assert.equal(lookup.base[9], lookup.head[8]);
+  assert.equal(model.head[8].s, "geometry_modified");
+  assert.deepEqual(stacks.head.get(7), [2, 7]);
+  assert.equal(stacks.head.size, 2);
+  assert.equal(stacks.base.size, 0);
+  assert.notEqual(lookup.head[2], lookup.head[7]);
+  assert.equal(model.head[2].s, "added");
+  assert.equal(model.head[7].s, "position_modified");
+
+  scene.head[7].m[3] += 1;
+  assert.equal(partChanges(scene, report).stacks.head.size, 0);
+});
+
+test("change priority ignores input order and inherited assembly records", () => {
+  const scene = {
+    head: [{ ...part("body"), s: "position_modified" }, part("bolt")],
+    base: [], pairs: [], meshes: [],
+  };
+  const report = { changes: ["metadata_changed", "position_modified", "geometry_modified", "quantity_changed"]
+    .map((category, i) => ({ category, occ: { head: i === 0 || i === 3 ? [0, 1] : [0], base: [] } })) };
+  const { changes, model } = partChanges(scene, report);
+  assert.deepEqual(changes, [[2, 1], []]);
+  assert.equal(model.head[0].s, "geometry_modified");
+  assert.equal(model.head[1].s, undefined);
+  assert.equal(scene.head[0].s, "position_modified");
+});
+
+test("crossing parts with the same center, dimensions and radii remain separate", () => {
+  const occurrence = flip => ({
+    ...part("bar"), m: [1,0,0,0, 0,flip,0,0, 0,0,flip,0],
+  });
+  const scene = {
+    head: [occurrence(1), occurrence(-1)], base: [], pairs: [],
+    meshes: [{ positions: new Float32Array([-3,-3,0, -3,-2,0, 3,3,0, 3,2,0]), index: [0,1,2,0,2,3] }],
+  };
+  const report = { changes: ["position_modified", "added"].map((category, i) => ({
+    category, occ: { head: [i], base: [] },
+  })) };
+  assert.equal(partChanges(scene, report).stacks.head.size, 0);
+});

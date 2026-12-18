@@ -109,19 +109,19 @@ export interface SampleInfo {
 // Change colours: the only colour on the site. Tuned for the near-black page; each is
 // at least 4.5:1 against it, so a swatch or a label in that colour stays readable.
 export const COLOR: Partial<Record<Category, string>> = {
-  added: "#3fb950",
-  removed: "#ff6b61",
-  geometry_modified: "#f0883e",
-  position_modified: "#58a6ff",
+  added: "#51c6a0",
+  removed: "#f47e78",
+  geometry_modified: "#eeb36c",
+  position_modified: "#74aff6",
   quantity_changed: "#e0e0e0",
-  property_changed: "#f0883e",
+  property_changed: "#eeb36c",
   metadata_changed: "#c0c0c0",
   hierarchy_changed: "#c0c0c0",
-  geometry_inconclusive: "#bc8cff",
-  unresolved_identity: "#bc8cff",
+  geometry_inconclusive: "#b59aeb",
+  unresolved_identity: "#b59aeb",
 };
 
-export const NEUTRAL = "#a3a3a3";
+export const NEUTRAL = "#a3a8af";
 export const SELECTED = "#ffffff";
 
 export const PRIORITY: Category[] = [

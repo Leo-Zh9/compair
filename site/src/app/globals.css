@@ -43,11 +43,6 @@
   --color-muted: #b8b8b8;
   --color-faint: #929292;
 
-  --color-added: #3fb950;
-  --color-removed: #ff6b61;
-  --color-reshaped: #f0883e;
-  --color-moved: #58a6ff;
-  --color-inconclusive: #bc8cff;
   --color-selected: #fff;
 
   --radius-sm: 4px;
@@ -609,6 +604,22 @@ dialog::backdrop {
   font-size: 13px;
   color: #bdbdbd;
   animation: fadeSlide 160ms ease-out;
+}
+.related-change {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+.related-change button {
+  min-height: 30px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.related-change button:hover {
+  text-decoration-thickness: 2px;
 }
 .evidence summary {
   display: inline-flex;
