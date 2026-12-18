@@ -34,7 +34,7 @@ export function AboutPanel({
       <section className="space-y-3">
         <h3 className="text-base font-medium">{title}</h3>
         {sample && <p className="text-muted">{sample.summary}</p>}
-        {all && <p className="font-mono text-xs text-muted">All changes · {all}.</p>}
+        {all && <p className="font-mono text-xs text-muted">{report.changes.length} records · {all}.</p>}
         <p className="text-muted">
           {exact
             ? "Computed with the exact STEP pipeline. Sample geometry is rendered as meshes."

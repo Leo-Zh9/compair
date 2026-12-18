@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -30,28 +31,32 @@ BOX = re.compile(r"((?:visual|collision)(?: \d+)?) geometry box size \(m\)")
 UNITS = re.compile(r"(.+) \((kg|rad|m|mm|m/s|rad/s|N|N·m|kg·m²|°)\)")
 
 
-def dimensions(before, after, scale=1):
-    if not all(side is None or (len(side) == 3 and all(NUMBER.fullmatch(str(n)) for n in side))
-               for side in (before, after)):
+def measurements(before, after, *, scale=1, separator="", minimum=2):
+    """Match decimal places across the whole row without rounding a change away."""
+    sides = [before or [], after or []]
+    if not all(NUMBER.fullmatch(str(x)) for side in sides for x in side):
         return None
+    values = [[Decimal(str(x)) * scale for x in side] for side in sides]
+    digits = max([minimum] + [min(3, -x.normalize().as_tuple().exponent) for side in values for x in side])
+    pairs = list(zip(*values))
+    while digits < 16 and any(a != b and round(a, digits) == round(b, digits) for a, b in pairs):
+        digits += 1
+    scientific = any(x and (abs(x) < Decimal("1e-12") or abs(x) >= Decimal("1e12"))
+                     for side in values for x in side) or digits == 16
 
-    def side(values):
-        if values is None:
-            return "—"
-        result = []
-        for i, n in enumerate(values):
-            value = format((Decimal(str(n)) * scale).normalize(), "f")
-            if len(value) > 24:
-                value = str(Decimal(str(n)) * scale)
-            changed = before is not None and after is not None and before[i] != after[i]
-            result.append(f"**{value}**" if changed else value)
-        return " x ".join(result)
+    def cell(side):
+        parts = []
+        for i, x in enumerate(side):
+            n = f"{x:.16e}" if scientific else f"{x:.{digits}f}"
+            changed = len(side) > 1 and i < len(pairs) and pairs[i][0] != pairs[i][1]
+            parts.append(f"**{n}**" if changed else n)
+        return separator.join(parts) or "—"
 
-    return f"{side(before)} → {side(after)} mm"
+    return tuple(cell(side) for side in values)
 
 
 def describe(change):
-    """Return the change and result cells. Keep measurements separate from coordinates."""
+    """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
     title = code(change.get("name") or "Part")
     field = change.get("field") or ""
@@ -59,51 +64,67 @@ def describe(change):
     evidence = change.get("evidence")
     evidence = evidence if isinstance(evidence, dict) else {}
     if category in UNCERTAIN:
-        return title, "**" + LABEL[category] + "**"
+        return f"{title} · **{LABEL[category]}**", "—", "—"
     if field or category in ("quantity_changed", "hierarchy_changed"):
-        if not field and category == "hierarchy_changed":
-            field = "parent"
-        box = BOX.fullmatch(field)
-        if box and all(v is None or isinstance(v, str) for v in (before, after)):
-            size = dimensions(before.split() if before else None, after.split() if after else None, 1000)
-            if size:
-                return f"{title} {box[1]} size", size
+        if not field:
+            field = "parent" if category == "hierarchy_changed" else "quantity"
         match = UNITS.fullmatch(field)
-        label, unit = (match[1], " " + match[2]) if match else (field, "")
+        label, unit = (match[1], match[2]) if match else (field, "")
+        box = BOX.fullmatch(field)
+        position = label.endswith("origin xyz")
+        if box or position:
+            sides = [str(v).split() if v is not None else None for v in (before, after)]
+            if all(side is None or len(side) == 3 for side in sides):
+                pair = measurements(*sides, scale=1000, separator=" x " if box else ", ", minimum=0)
+                if pair:
+                    name = box[1] + " size" if box else code(label.replace("xyz", "XYZ"))
+                    return f"{title} {name} (mm)", *pair
         label = {"limit upper": "upper limit", "limit lower": "lower limit",
-                 "mass": "mass", "": "quantity"}.get(label) or code(label)
-
-        def value(v):
-            if v is None:
-                return "—"
-            return str(v) if NUMBER.fullmatch(str(v)) else code(v)
-
-        return f"{title} {label}", f"{value(before)} → {value(after)}{unit}"
+                 "mass": "mass", "quantity": "quantity"}.get(label) or code(label)
+        if unit or category == "quantity_changed":
+            sides = [[v] if v is not None else None for v in (before, after)]
+            pair = measurements(*sides, minimum=2 if unit else 0)
+            if unit:
+                label += f" ({unit})"
+            if pair:
+                return f"{title} {label}", *pair
+        return f"{title} {label}", code(before) if before is not None else "—", code(after) if after is not None else "—"
     if category == "geometry_modified":
+        label = title + " shape changed"
         if evidence.get("max_sample_mm") is not None:
-            prefix = "" if change.get("name") == "Mesh" else title + " "
-            return prefix + "Peak surface difference", f"{evidence['max_sample_mm']:.4g} mm (sampled)"
+            prefix = "" if change.get("name") == "Mesh" else title + " · "
+            label = f"{prefix}Peak sampled difference · {evidence['max_sample_mm']:.4g} mm"
         if isinstance(before, dict) and isinstance(after, dict):
             a, b = before.get("dims_mm"), after.get("dims_mm")
-            if isinstance(a, list) and isinstance(b, list) and a != b:
-                size = dimensions(a, b)
+            if isinstance(a, list) and isinstance(b, list) and len(a) == len(b) == 3 and a != b:
+                size = measurements(a, b, separator=" x ", minimum=0)
                 if size:
-                    return f"{title} size", size
-            if before.get("faces") != after.get("faces") and "faces" in before and "faces" in after:
-                return f"{title} faces", f"{before['faces']} → {after['faces']}"
+                    return f"{title} size (mm)", *size
+            for key, metric in (("area_mm2", "Surface area (mm²)"), ("volume_mm3", "Volume (mm³)"), ("faces", "Faces")):
+                if key in before and key in after and before[key] != after[key]:
+                    pair = measurements([before[key]], [after[key]], minimum=0 if key == "faces" else 2)
+                    if pair:
+                        name = metric + "<br>" + label if "max_sample_mm" in evidence else f"{title} {metric}"
+                        return name, *pair
+        return label, "—", "—"
     if category == "position_modified":
         distance = evidence.get("translation_mm", evidence.get("centroid_moved_mm"))
         angle = evidence.get("rotation_deg")
         movement = []
         if distance:
-            movement.append(f"{distance:.4g} mm")
+            movement.append(f"moved {distance:.4g} mm")
         if angle:
-            movement.append(f"{angle:.4g}°")
+            movement.append(f"rotated {angle:.4g}°")
         elif evidence.get("turned"):
             movement.append("rotated")
         if movement:
-            return f"{title} placement", " · ".join(movement)
-    return title, LABEL.get(category, category.replace("_", " "))
+            label = title + " " + " · ".join(movement)
+            if all(isinstance(v, list) and len(v) == 3 for v in (before, after)):
+                pair = measurements(before, after, separator=", ")
+                if pair:
+                    return label + "<br>XYZ (mm)", *pair
+            return label, "—", "—"
+    return title + " · " + LABEL.get(category, category.replace("_", " ")), "—", "—"
 
 
 def changes(file):
@@ -131,7 +152,7 @@ def count(n, unit):
     return f"{n} {unit}" + ("" if n == 1 else "s")
 
 
-def preview_links(report, files, repo, public, pr, run, unit, tolerance, brief):
+def preview_link(report, files, repo, public, pr, run, unit, tolerance):
     # Only public GitHub.com revisions are eligible. Private paths never enter a viewer URL.
     if not public or not repo or not re.fullmatch(r"https://github.com/[\w.-]+/[\w.-]+", repo):
         return None
@@ -140,7 +161,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance, brief):
     args = dict(repo=repo.removeprefix("https://github.com/"), pr=pr, run=run,
                 base=report["baseCommit"], head=report["headCommit"], unit=unit, t=tolerance)
     prefix = "https://datum-diff.vercel.app/compare/?preview=1#" + urlencode(args)
-    pairs, names = [], []
+    pairs = []
     for f in files:
         if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")):
             continue
@@ -148,24 +169,18 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance, brief):
         if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff]", path) for path in paths):
             continue
         pair = "&" + urlencode({"old": paths[0], "new": paths[1]})
-        if len(prefix) + sum(map(len, pairs)) + len(pair) + len("&index=2") <= 1800:
+        if len(prefix) + sum(map(len, pairs)) + len(pair) <= 1800:
             pairs.append(pair)
-            names.append(f["headPath"])
         if len(pairs) == 3:
             break
     if not pairs:
         return None
     link = prefix + "".join(pairs)
-    if brief or len(pairs) == 1:
-        label = "Preview in Datum" if len(files) == len(pairs) else f"Preview {count(len(pairs), 'file')}"
-        return f"**[{label}]({link})**"
-    short = [name.rsplit("/", 1)[-1] for name in names]
-    links = [f"[{code(name if short.count(name) == 1 else names[i])}]({link}&index={i})"
-             for i, name in enumerate(short)]
-    return "**Preview in Datum** · " + " · ".join(links)
+    suffix = "" if len(files) == len(pairs) else f" · {len(pairs)} of {count(len(files), 'file')}"
+    return f"**[🔗 Preview in browser]({link})**{suffix}"
 
 
-TABLE = ["| File | Change | Result |", "| --- | --- | --- |"]
+TABLE = ["| File | Change | Before | After |", "| --- | --- | ---: | ---: |"]
 
 
 def priority(change):
@@ -179,59 +194,43 @@ def priority(change):
     return 3 if BOX.fullmatch(field) else 4
 
 
-def change_table(report, ordered, detail, repo, url):
+def change_table(report, ordered, detail, repo):
+    # Reserve space for the preview and report links. Share the row budget across files.
+    files = ordered if detail == "full" else ordered[:3]
+    names = [(f.get("headPath") or f["basePath"]).rsplit("/", 1)[-1] for f in files]
+    frequencies = Counter(names)
     lines = ["", *TABLE]
-    extra = []
-    names = [(f.get("headPath") or f["basePath"]).rsplit("/", 1)[-1] for f in ordered[:3]]
-    for file, name in zip(ordered, names):
-        compact = names.count(name) == 1 and not file["fileStatus"].startswith("R")
+    budget = 52000
+    remaining = 12
+    omitted = 0
+    for i, (file, name) in enumerate(zip(files, names)):
+        if budget < 0:
+            break
+        compact = frequencies[name] == 1 and not file["fileStatus"].startswith("R")
         title = source(file, report, repo, compact)
         items = sorted(changes(file), key=priority)
+        limit = len(items)
+        if detail == "standard":
+            reserved = sum(min(3, len(changes(f)) or 1) for f in files[i + 1:])
+            limit = min(limit, remaining - reserved)
         if not items:
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
                 file["state"], "No changes detected within supported checks")
-            lines.append(f"| {title} | {state} | — |")
-        for i, item in enumerate(items[:3]):
-            change, result = describe(item)
-            lines.append(f"| {title if i == 0 else ''} | {change} | {result} |")
-        if len(items) > 3:
-            extra.append((file, items[3:]))
-    if detail == "full":
-        extra.extend((f, changes(f)) for f in ordered[3:] if changes(f))
-    more = sum(len(items) for _, items in extra)
-    if more and (detail == "full" or more <= 9):
-        summary = len(lines) + 1
-        lines.extend(["", "<details><summary>" + count(more, "more change") + "</summary>", "", *TABLE])
-        # Reserve room for three preview URLs, the header and report links.
-        size = len("\n".join(lines).encode())
-        shown = 0
-        for file, items in extra:
-            path = file.get("headPath") or file["basePath"]
-            name = path.rsplit("/", 1)[-1]
-            for i, item in enumerate(items):
-                title = code(name if detail == "standard" and names.count(name) == 1 else path) if i == 0 else ""
-                change, result = describe(item)
-                row = f"| {title} | {change} | {result} |"
-                size += 1 + len(row.encode())
-                if size > 52000:
-                    break
+            row = f"| {title} | {state} | — | — |"
+            budget -= 1 + len(row.encode())
+            if budget >= 0:
                 lines.append(row)
-                shown += 1
-            if size > 52000:
+        for j, item in enumerate(items[:limit]):
+            label, before, after = describe(item)
+            row = f"| {title if j == 0 else ''} | {label} | {before} | {after} |"
+            budget -= 1 + len(row.encode())
+            if budget < 0:
                 break
-        lines.extend(["", "</details>"])
-        more -= shown
-        if more:
-            lines[summary] = f"<details><summary>{count(shown, 'more change')}</summary>"
-    remaining = []
-    if more:
-        remaining.append(count(more, "more change"))
-    omitted = sum(detail != "full" or not changes(file) for file in ordered[3:])
-    if omitted:
-        remaining.append(count(omitted, "more file"))
-    if remaining:
-        lines.extend(["", "[" + " · ".join(remaining) + f"]({url})"])
-    return lines
+            lines.append(row)
+        remaining -= min(len(items), limit) or 1
+        omitted += max(0, len(items) - limit)
+    other = len(ordered) - len(files)
+    return lines, budget < 0 or bool(omitted or other)
 
 
 def render(report, detail, url, failed=False, prints=False, repo=None, *, public=False,
@@ -269,10 +268,10 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         return 2 if changes(file) else 3
 
     ordered = sorted(files, key=rank)
-    preview = preview_links(report, ordered, repo, public, pr, run, unit, tolerance, detail == "brief")
+    preview = preview_link(report, ordered, repo, public, pr, run, unit, tolerance)
     links = []
     if not public:
-        links.append("[Compare local files](https://datum-diff.vercel.app/compare/?files=1)")
+        preview = "**[🔗 Compare local files](https://datum-diff.vercel.app/compare/?files=1)**"
     links.append(f"[Full report]({url})")
     if artifact and artifact.startswith(f"{url}/artifacts/") and artifact.rsplit("/", 1)[1].isdigit():
         links.append(f"[JSON]({artifact})")
@@ -284,7 +283,10 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if preview:
         lines.extend(["", preview])
     if detail != "brief" and ordered:
-        lines.extend(change_table(report, ordered, detail, repo, url))
+        table, truncated = change_table(report, ordered, detail, repo)
+        lines.extend(table)
+        if truncated:
+            lines.extend(["", "More changes in the full report."])
     lines.extend(["", " · ".join([*links, revision])])
     return "\n".join(lines)
 

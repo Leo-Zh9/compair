@@ -85,7 +85,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@145059900de15e8d36fa6f70a2d7e34ca2d9d585
+      - uses: Leo-Zh9/datum@3f8d7257cc24ca647c391bfc56d7e74d85572d04
         with:
           comment-detail: standard
 ```
@@ -94,7 +94,7 @@ jobs:
 
 Choose `brief`, `standard` or `full` for `comment-detail`. For a read-only review, set `comment: "false"` and remove `pull-requests: write`. The report includes the same evidence in every mode.
 
-**Preview in Datum** opens public revisions side by side. Switch files, inspect a change and copy the view to a teammate. Private repositories use GitHub reports and local file selection. [Set up a custom GitHub App author](docs/github-review.md#custom-author).
+**🔗 Preview in browser** opens public revisions side by side. Switch files, inspect a change and copy the view to a teammate. Private repositories use GitHub reports and local file selection. [Set up a custom GitHub App author](docs/github-review.md#custom-author).
 
 ## Run locally
 

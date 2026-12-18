@@ -162,12 +162,15 @@ test("one STL compared with grouped OBJ uses the combined surface", async () => 
   assert.match(report.notes[0], /Combined/);
 });
 
-test("box dimensions use millimetres and preserve axis order without changing pose vectors", () => {
+test("box dimensions use millimetres and preserve axis order and distinguish coordinates", () => {
   const a = "0.2 0.045 0.045", b = "0.28 0.045 4.5e-2";
   assert.deepEqual(propertyDisplay("visual geometry box size (m)", a, b), {
     field: "visual size (mm)", before: "200 x 45 x 45", after: "280 x 45 x 45",
   });
   assert.equal(propertyDisplay("collision 2 geometry box size (m)", undefined, b).after, "280 x 45 x 45");
-  assert.equal(propertyDisplay("visual origin xyz (m)", a, b).before, a);
+  assert.equal(propertyDisplay("visual origin xyz (m)", a, b).before, "200, 45, 45");
+  assert.equal(propertyDisplay("mass (kg)", "0.6", "0.82").before, "0.60");
+  assert.equal(propertyDisplay("limit upper (rad)", "1.57", "1.2").after, "1.20");
+  assert.equal(propertyDisplay("mass (kg)", "1.00001", "1.00002").after, "1.00002");
   assert.equal(propertyDisplay("axis xyz", a, b).after, b);
 });

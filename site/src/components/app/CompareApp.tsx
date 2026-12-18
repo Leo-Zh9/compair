@@ -18,7 +18,7 @@ import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE } from "@/lib/site";
 import { COLOR, LABEL, PRIORITY } from "@/types";
-import type { Category, Report, SampleInfo, Scene, Side } from "@/types";
+import type { Report, SampleInfo, Scene, Side } from "@/types";
 import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
 import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
@@ -129,7 +129,6 @@ export function CompareApp({ home = false }: { home?: boolean }) {
   const [scrollKey, setScrollKey] = useState(0);
 
   // table filters
-  const [cats, setCats] = useState<Category[]>([]);
   const [query, setQuery] = useState("");
 
   // your files
@@ -186,8 +185,6 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     setRow(null);
     setPick(null);
     setQuery("");
-    const available = PRIORITY.filter((c) => r.report.counts[c]);
-    setCats(available.filter((c) => c !== "metadata_changed" || available.length === 1));
     setMessage("");
     if (view && (view.has("view") || view.has("change"))) {
       const t = view.get("tab");
@@ -214,8 +211,6 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       if (view.has("change") && r.report.changes[change]) {
         setRow(change);
         setScrollKey((k) => k + 1);
-        const cat = r.report.changes[change].category;
-        setCats((cur) => (cur.includes(cat) ? cur : [...cur, cat]));
       }
       return;
     }
@@ -495,17 +490,33 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     [result, row],
   );
 
+  const clearSelection = useCallback(() => {
+    if (pick === null && row === null) return;
+    setFitKey((k) => k + 1);
+    setRow(null);
+    setPick(null);
+    setDim(false);
+    setIntroduce(false);
+    hoverSink.current?.(null);
+  }, [row, pick]);
+
+  useEffect(() => {
+    if (row === null && pick === null) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]") ||
+          (event.target instanceof HTMLElement && event.target.closest("input, select, textarea"))) return;
+      clearSelection();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [row, pick, clearSelection]);
+
   const selectRow = (i: number) => {
-    if (row === i && pick === null) {
-      setRow(null);
-      setDim(false);
-      fit();
-      return;
-    }
+    if (row === i) return clearSelection();
     setRow(i);
     setLarge(false);
     const c = result?.report.changes[i];
-    if (c && c.occ.head.length + c.occ.base.length > 0) setDim(true);
+    setDim(!!c && c.occ.head.length + c.occ.base.length > 0);
     if (c && mode === "wipe") {
       if (c.occ.base.length && !c.occ.head.length) setWipe(0);
       else if (c.occ.head.length && !c.occ.base.length) setWipe(100);
@@ -516,25 +527,19 @@ export function CompareApp({ home = false }: { home?: boolean }) {
 
   const onPick = useCallback(
     (side: Side, occurrence: number | null) => {
-      if (!result || occurrence === null) {
-        setRow(null);
-        setPick(null);
-        return;
-      }
+      if (!result || occurrence === null || selected[side].has(occurrence)) return clearSelection();
       const best = changeAt(side, occurrence);
       setPick(index?.lookup[side][occurrence] ?? null);
       setRow(best);
       setFrameKey((k) => k + 1);
       if (best !== null) {
-        const cat = result.report.changes[best].category;
-        setCats((cur) => (cur.includes(cat) ? cur : [...cur, cat]));
         const name = result.report.changes[best].name.toLowerCase();
         setQuery((q) => (name.includes(q.trim().toLowerCase()) ? q : ""));
         if (tab !== "parts") setTab("changes");
         setScrollKey((k) => k + 1);
       }
     },
-    [result, index, tab, changeAt],
+    [result, index, tab, changeAt, clearSelection, selected],
   );
 
   // a part as the caption names it: the change and the part's own name, as in the table
@@ -722,7 +727,7 @@ Reviewed in Datum.
   };
 
   return (
-    <div className={"studio" + (isHome ? " landing" : "") + (large ? " expanded" : "")}>
+    <div className={"studio" + (preview ? " pr-preview" : "") + (isHome ? " landing" : "") + (large ? " expanded" : "")}>
       <a href="#result" className="sr-only focus:not-sr-only">
         Skip to review
       </a>
@@ -730,7 +735,7 @@ Reviewed in Datum.
         <Brand />
         {preview ? (
           <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
-            PR #{preview.pr} ↗
+            <span>{preview.repo} / </span>PR #{preview.pr} ↗
           </a>
         ) : (
           <button onClick={() => setup.current?.showModal()}>GitHub setup</button>
@@ -742,7 +747,7 @@ Reviewed in Datum.
       {isHome && (
         <div className="intro">
           <h1>Review CAD changes.</h1>
-          <p>Compare revisions in your browser or on a GitHub pull request.</p>
+          <p>Compare two revisions in 3D, here or in a GitHub pull request.</p>
         </div>
       )}
       <main className="workspace">
@@ -754,7 +759,7 @@ Reviewed in Datum.
                 const duplicate = preview.files.some((p, j) => i !== j && p.next.split("/").at(-1) === name);
                 return (
                   <button key={i} title={next} aria-pressed={preview.index === i} onClick={() => switchPreview(i)}>
-                    {duplicate ? next : name}
+                    <span>{duplicate ? next : name}</span>
                   </button>
                 );
               }) : SAMPLES.map((s) => (
@@ -801,7 +806,7 @@ Reviewed in Datum.
                 active={active}
                 framing={
                   preview && mode === "split"
-                    ? 1.12
+                    ? 0.94
                     : sampleName === "jubilee-groovemount"
                     ? 0.617
                     : sampleName === "stealthburner-cw2"
@@ -814,7 +819,7 @@ Reviewed in Datum.
                 wipe={wipe}
                 onWipe={setWipe}
                 cameras={cameras.current}
-                selectionMargin={1.45}
+                selectionMargin={preview ? 1.15 : 1.45}
                 selected={selected}
                 hidden={hiddenMask}
                 frameKey={frameKey}
@@ -833,6 +838,11 @@ Reviewed in Datum.
             )}
             {parts.length > 0 && hidden.size === parts.length && (
               <p className="absolute inset-0 grid place-items-center pointer-events-none">All parts hidden</p>
+            )}
+            {(pick !== null || row !== null) && (
+              <button className="clear-selection" onClick={clearSelection} title="Clear selection (Esc)" aria-label="Clear selection">
+                <span aria-hidden>×</span> Clear
+              </button>
             )}
             <Caption
               text={off ? "Hidden · " + caption : caption}
@@ -926,7 +936,7 @@ Reviewed in Datum.
               <h2 title={result?.title}>{sample?.title ?? result?.title ?? (preview ? preview.files[preview.index].next.split("/").at(-1) : "Local files")}</h2>
               <p>
                 {preview
-                  ? `${short(preview.base)} → ${short(preview.head)} · Preview`
+                  ? `${short(preview.base)} → ${short(preview.head)}`
                   : sample
                   ? (sample.hook ?? short(sample.base.commit) + " → " + short(sample.head.commit))
                   : result?.notes.some((n) => n.startsWith("Schematic"))
@@ -1014,6 +1024,7 @@ Reviewed in Datum.
           <div key={tab} id={"panel-" + tab} role="tabpanel" aria-labelledby={"tab-" + tab} className="tab-panel">
             {!result ? null : tab === "changes" ? (
               <ChangeList
+                key={result.key}
                 rows={rows}
                 scene={result.scene}
                 report={result.report}
@@ -1023,8 +1034,7 @@ Reviewed in Datum.
                 scrollKey={scrollKey}
                 decisions={decisions}
                 decide={decide}
-                cats={cats}
-                setCats={setCats}
+                onClear={clearSelection}
                 query={query}
                 setQuery={setQuery}
               />
@@ -1040,9 +1050,11 @@ Reviewed in Datum.
                 setQuery={setPartQuery}
                 onSelect={(id) => {
                   setLarge(false);
+                  if (targets.includes(id)) return clearSelection();
                   setRow(null);
-                  setPick(id === pick ? null : id);
-                  if (id !== pick) setFrameKey((k) => k + 1);
+                  setPick(id);
+                  setDim(false);
+                  setFrameKey((k) => k + 1);
                 }}
               />
             ) : tab === "bom" ? (

@@ -6,7 +6,11 @@ The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR
 
 ## Preview a pull request
 
-Under **Preview in Datum**, choose a file to open its side-by-side comparison at the reviewed commits. The filenames in the table link to the source on GitHub. Select another file above the model to switch pairs. Click a change for evidence, then use **Copy link** to share that view. The PR number returns to the discussion. **Full GitHub report** opens the job summary, including the exact STEP results.
+Choose **🔗 Preview in browser** to compare revisions side by side. Switch files above the model. Filenames in the comment open the source on GitHub. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
+
+Select a row or part to inspect it. Select it again, choose **Clear**, click empty space or press **Esc** to return to the visible assembly. Hidden parts and review decisions stay in place.
+
+Large comparisons group shape and property edits, placements, and part counts. **Needs verification** separates uncertain matches from confirmed changes. **File details** contains metadata and assembly hierarchy edits. The report retains individual records for each placement and definition.
 
 The Action includes up to three successfully compared public GitHub.com pairs that fit in the link. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. The browser fetches only the selected pair from GitHub without credentials. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
 
@@ -20,10 +24,10 @@ In Datum, open **GitHub setup** and choose a comment style. Save the downloaded 
 | --- | --- | --- |
 | Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
 | Brief | `comment-detail: brief` | Counts, warnings, revision and report link |
-| Standard (default) | `comment-detail: standard` | Up to three highlights per file for three files. Expand up to nine additional changes inline. |
-| Full | `comment-detail: full` | Expand the remaining changes across all files, up to the comment size limit. |
+| Standard (default) | `comment-detail: standard` | One table with up to 12 rows across three files. |
+| Full | `comment-detail: full` | One table across all files, up to the comment size limit. |
 
-Dimensions use millimetres. In **200** x 45 x 45 → **280** x 45 x 45 mm, only the first dimension changed. Coordinates and joint axes keep their original notation.
+Before and after values use the same units and decimal places within each row. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 

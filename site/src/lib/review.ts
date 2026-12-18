@@ -71,10 +71,15 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
           ? JSON.stringify([side, occ.def, r.cat, r.assembly])
           : "row" + r.i;
     const group = groups.get(key) ?? [];
-    group.push(r);
+    // Use the definition and its change colour even if the count arrived first.
+    if (related && r.cat === related && c.level === "definition") group.unshift(r);
+    else group.push(r);
     groups.set(key, group);
   }
   const rank = (r: ChangeRow) =>
+    r.property?.field.includes("visual size") ? 0 :
+    r.property?.field.includes("origin XYZ") ? 4 :
+    r.property?.field.includes("collision size") ? 3 :
     focus && (r.part === focus || r.name === focus)
       ? -2
       : focus === "6mm belt cover (1)" && r.part === focus + "(Mirror)"
@@ -89,6 +94,18 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
                 ? 4
                 : 2;
   return [...groups.values()].sort((a, b) => rank(a[0]) - rank(b[0]));
+}
+
+// A part addition can also have placement and quantity records. Count the group once.
+export const sections = ["Needs verification", "Shape & properties", "Placement", "Parts & quantities", "File details"] as const;
+export type Section = typeof sections[number];
+
+export function sectionFor(r: ChangeRow): Section {
+  if (isUncertain(r)) return "Needs verification";
+  if (r.cat === "metadata_changed" || r.cat === "hierarchy_changed") return "File details";
+  if (r.cat === "position_modified") return "Placement";
+  if (r.cat === "geometry_modified" || r.cat === "property_changed") return "Shape & properties";
+  return "Parts & quantities";
 }
 
 export function revision(sample: SampleInfo) {
