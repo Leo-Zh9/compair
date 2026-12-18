@@ -6,7 +6,7 @@ import "./globals.css";
 
 const description =
   "Review CAD, mesh and robot changes before merge. Datum compares geometry, part placement and quantities, then reports the result on GitHub pull requests.";
-const title = "Datum — CAD change review";
+const title = "Datum — CAD Review";
 const image = `${SITE_URL}media/preview.png`;
 
 export const metadata: Metadata = {

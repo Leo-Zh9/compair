@@ -85,7 +85,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@4f79228a1e7786fec8eaf4d7220ed7a240f09256
+      - uses: Leo-Zh9/datum@145059900de15e8d36fa6f70a2d7e34ca2d9d585
         with:
           comment-detail: standard
 ```

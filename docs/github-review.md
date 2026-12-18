@@ -6,7 +6,7 @@ The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR
 
 ## Preview a pull request
 
-**Preview in Datum** opens a side-by-side comparison at the reviewed commits. Select another file above the model to switch pairs. Click a change for evidence, then use **Copy link** to share that view. The PR number returns to the discussion. **Full GitHub report** opens the job summary, including the exact STEP results.
+Under **Preview in Datum**, choose a file to open its side-by-side comparison at the reviewed commits. The filenames in the table link to the source on GitHub. Select another file above the model to switch pairs. Click a change for evidence, then use **Copy link** to share that view. The PR number returns to the discussion. **Full GitHub report** opens the job summary, including the exact STEP results.
 
 The Action includes up to three successfully compared public GitHub.com pairs that fit in the link. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. The browser fetches only the selected pair from GitHub without credentials. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
 
@@ -20,8 +20,10 @@ In Datum, open **GitHub setup** and choose a comment style. Save the downloaded 
 | --- | --- | --- |
 | Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
 | Brief | `comment-detail: brief` | Counts, warnings, revision and report link |
-| Standard (default) | `comment-detail: standard` | Up to three files with two highlights each |
-| Full | `comment-detail: full` | Standard plus an expandable list of change records up to the comment size limit |
+| Standard (default) | `comment-detail: standard` | Up to three highlights per file for three files. Expand up to nine additional changes inline. |
+| Full | `comment-detail: full` | Expand the remaining changes across all files, up to the comment size limit. |
+
+Dimensions use millimetres. In **200** x 45 x 45 → **280** x 45 x 45 mm, only the first dimension changed. Coordinates and joint axes keep their original notation.
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 
