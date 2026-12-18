@@ -23,6 +23,7 @@ With the site running, `npm run test:browser` checks the review workflow. Set `B
 
 ## Comparison paths
 
+- `src/lib/githubPreview.ts` validates public GitHub preview links and fetches the selected revision pair from raw.githubusercontent.com without credentials.
 - `src/data.ts` loads public samples or sends two local files to a cancellable worker.
 - `scripts/parse-worker.ts` runs the local comparison away from the interface.
 - `src/formats/` contains model readers, units, surface sampling, robot and drawing comparisons. The browser and `scripts/review.mjs` share this engine.

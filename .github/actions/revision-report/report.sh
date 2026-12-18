@@ -44,9 +44,9 @@ record_json() {
 # A rename has two paths. NUL separators also preserve spaces, tabs and non-ASCII names.
 {
   echo "<!-- datum-revision-report -->"
-  echo "## CAD review"
+  echo "## Datum · CAD review"
   echo
-  echo "Datum · \`${BASE:0:10}\` → \`${HEAD:0:10}\`"
+  echo "Compared \`${BASE:0:10}\` → \`${HEAD:0:10}\`"
   echo
 } > "$OUT"
 

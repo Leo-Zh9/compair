@@ -134,7 +134,12 @@ export function ChangeList({
             (item) => report.changes[item.i].level === "definition" && item.cat !== "quantity_changed",
           );
           const n = Math.max(c.occ.base.length, c.occ.head.length);
-          const label = multi && !current && !def ? group.length + " " + LABEL[r.cat] : delta(r);
+          const hint = r.cat === "property_changed" && r.detail.length <= 17
+            ? r.detail
+            : typeof c.evidence?.max_sample_mm === "number"
+              ? fmt(c.evidence.max_sample_mm, 3) + " mm peak"
+              : delta(r);
+          const label = multi && !current && !def ? group.length + " " + LABEL[r.cat] : hint;
           return (
             <li
               key={group[0].i}
@@ -168,7 +173,7 @@ export function ChangeList({
                     <p>Center carriage shown transparent</p>
                   )}
                   {focus === "Latch" && r.part === "Latch" && <p>STEP changed · released STL unchanged</p>}
-                  {c.category === "property_changed" && <p className="wrap-anywhere">{r.detail}</p>}
+                  {c.category === "property_changed" && label !== r.detail && <p className="wrap-anywhere">{r.detail}</p>}
                   {typeof c.evidence?.max_sample_mm === "number" && (
                     <p>Peak sampled difference · {fmt(c.evidence.max_sample_mm, 3)} mm</p>
                   )}

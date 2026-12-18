@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 
-const workflow = `name: CAD review
+function makeWorkflow(detail: string) {
+  return `name: CAD review
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "**/*.[sS][tT][eE][pP]"
       - "**/*.[sS][tT][pP]"
@@ -20,26 +22,35 @@ on:
       - "**/*.[uU][rR][dD][fF]"
       - "**/*.[xX][aA][cC][rR][oO]"
       - "**/*.[dD][xX][fF]"
+concurrency:
+  group: datum-cad-\${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 permissions:
-  contents: read
-  pull-requests: write
+  contents: read${detail === "quiet" ? "" : "\n  pull-requests: write"}
 jobs:
   cad-review:
+    if: github.event.pull_request.draft == false
+    timeout-minutes: 5
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@a4b28f7317d24beb375d97b3198aa1ef231a2def
+      - uses: Leo-Zh9/datum@4f79228a1e7786fec8eaf4d7220ed7a240f09256
+        with:
+          ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer
         if: always()
         env:
           PR: \${{ github.event.pull_request.html_url }}
         run: |
           echo "[Compare local files](https://datum-diff.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
+}
 
 export function Integration() {
+  const [detail, setDetail] = useState("standard");
+  const workflow = makeWorkflow(detail);
   const [copyStatus, setCopyStatus] = useState("");
 
   const copy = async () => {
@@ -55,8 +66,23 @@ export function Integration() {
     <section id="github-action">
       <h2>Review CAD in GitHub</h2>
       <p>
-        Add this workflow to your default branch. Datum reports changes on pull requests and links back to the viewer.
+        Save the workflow on your default branch. Keep the check optional so reviews can run alongside builds.
       </p>
+      <label className="workflow-detail">
+        PR comment
+        <select
+          value={detail}
+          onChange={(event) => {
+            setDetail(event.target.value);
+            setCopyStatus("");
+          }}
+        >
+          <option value="quiet">Off · report only</option>
+          <option value="brief">Brief · counts</option>
+          <option value="standard">Standard · highlights</option>
+          <option value="full">Full · expand changes</option>
+        </select>
+      </label>
       <div className="workflow-path">.github/workflows/cad-review.yml</div>
       <div className="workflow-actions">
         <button type="button" className="btn btn-primary" onClick={copy} aria-live="polite">
@@ -77,7 +103,8 @@ export function Integration() {
         </pre>
       </details>
       <p className="workflow-note">
-        The check runs on GitHub. Forks get a job summary. For 3D review, open both revisions on your device.
+        {detail === "quiet" ? "Read-only access. See results in GitHub Actions." : "One updated comment per PR. Forks get a job summary."}{" "}
+        Open both files locally for 3D review.
       </p>
     </section>
   );

@@ -40,8 +40,21 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
     assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/datum@[a-f0-9]{40}/);
+    const detail = p.getByLabel("PR comment", { exact: false });
+    assert.equal(await detail.inputValue(), "standard");
+    for (const mode of ["quiet", "brief", "full", "standard"]) {
+      await detail.selectOption(mode);
+      const yaml = await p.locator("pre code").textContent();
+      assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 5"));
+      assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
+      assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
+      assert.equal(
+        decodeURIComponent((await p.getByRole("link", { name: "Download YAML ↓" }).getAttribute("href")).split(",").slice(1).join(",")),
+        yaml + "\n",
+      );
+    }
     await btn("Close").click();
-    console.log("setup copy and download available");
+    console.log("All four workflow settings and downloads passed");
     await open();
     await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);
     assert.equal(await compare().isDisabled(), true);
