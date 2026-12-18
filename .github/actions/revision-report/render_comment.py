@@ -4,7 +4,7 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
@@ -46,16 +46,17 @@ def changes(file):
     return file.get("report", {}).get("changes") or []
 
 
-def source(file, report, repo):
+def source(file, report, repo, compact=False):
     """Link the matching revision even for deleted and renamed files."""
     def side(key):
         path = file[key + "Path"]
+        title = code(path.rsplit("/", 1)[-1] if compact else path)
         if not repo:
-            return code(path)
+            return title
         escaped = quote(os.fsencode(path))
         if len(escaped) > 1500:
             return code(path)
-        return f"[{code(path)}]({repo}/blob/{report[key + 'Commit']}/{escaped})"
+        return f"[{title}]({repo}/blob/{report[key + 'Commit']}/{escaped})"
 
     if file["fileStatus"].startswith("R"):
         return side("base") + " → " + side("head")
@@ -66,7 +67,35 @@ def count(n, unit):
     return f"{n} {unit}" + ("" if n == 1 else "s")
 
 
-def render(report, detail, url, failed=False, prints=False, repo=None):
+def preview_link(report, files, repo, public, pr, run, unit, tolerance):
+    # Only public GitHub.com revisions are eligible. Private paths never enter a viewer URL.
+    if not public or not repo or not re.fullmatch(r"https://github.com/[\w.-]+/[\w.-]+", repo):
+        return None
+    if not all(re.fullmatch(r"[0-9a-f]{40}", report[k]) for k in ("baseCommit", "headCommit")):
+        return None
+    args = dict(repo=repo.removeprefix("https://github.com/"), pr=pr, run=run,
+                base=report["baseCommit"], head=report["headCommit"], unit=unit, t=tolerance)
+    prefix = "https://datum-diff.vercel.app/compare/?preview=1#" + urlencode(args)
+    pairs = []
+    for f in files:
+        if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")):
+            continue
+        paths = (f["basePath"], f["headPath"])
+        if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff]", path) for path in paths):
+            continue
+        pair = "&" + urlencode({"old": paths[0], "new": paths[1]})
+        if len(prefix) + sum(map(len, pairs)) + len(pair) <= 1800:
+            pairs.append(pair)
+        if len(pairs) == 3:
+            break
+    if not pairs:
+        return None
+    label = "Preview in Datum" if len(pairs) == len(files) else f"Preview {count(len(pairs), 'file')}"
+    return f"**[{label}]({prefix}{''.join(pairs)})**"
+
+
+def render(report, detail, url, failed=False, prints=False, repo=None, *, public=False,
+           pr="", run="", unit="mm", tolerance="0.15", artifact=""):
     files = report["files"]
     total = sum(len(changes(f)) for f in files)
     errors = sum(f["state"] == "comparison_failed" for f in files)
@@ -91,11 +120,6 @@ def render(report, detail, url, failed=False, prints=False, repo=None):
         parts.append("**Check incomplete**")
     if prints:
         parts.append("See job summary for print checks")
-    lines = ["<!-- datum-revision-report -->", "**CAD review** · " + " · ".join(parts), "",
-             f"{code(report['headCommit'][:10])} · [Open report]({url})"]
-    if detail == "brief":
-        return "\n".join(lines)
-
     def priority(change):
         if change["category"] in UNCERTAIN:
             return 0
@@ -111,14 +135,33 @@ def render(report, detail, url, failed=False, prints=False, repo=None):
             return 1
         return 2 if changes(file) else 3
 
+    ordered = sorted(files, key=rank)
+    preview = preview_link(report, ordered, repo, public, pr, run, unit, tolerance)
+    links = [preview] if preview else []
+    if not public:
+        links.append("[Compare local files](https://datum-diff.vercel.app/compare/?files=1)")
+    links.append(f"[Full report]({url})")
+    if artifact and artifact.startswith(f"{url}/artifacts/") and artifact.rsplit("/", 1)[1].isdigit():
+        links.append(f"[JSON]({artifact})")
+    revision = code(report["headCommit"][:8])
+    if repo:
+        revision = f"[{revision}]({repo}/commit/{report['headCommit']})"
+    brand = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datum**'
+    lines = ["<!-- datum-revision-report -->", brand + " · CAD review · " + " · ".join(parts),
+             "", " · ".join([*links, revision])]
+    if detail == "brief":
+        return "\n".join(lines)
+
     rows = []
-    for file in sorted(files, key=rank)[:3]:
-        title = source(file, report, repo)
+    names = [(f.get("headPath") or f["basePath"]).rsplit("/", 1)[-1] for f in ordered[:3]]
+    for file, name in zip(ordered, names):
+        compact = names.count(name) == 1 and not file["fileStatus"].startswith("R")
+        title = source(file, report, repo, compact)
         items = sorted(changes(file), key=priority)
         if items:
             line = " · ".join(map(describe, items[:2]))
             if len(items) > 2:
-                line += f" · +{len(items) - 2} more"
+                line += f" · [{len(items) - 2} more]({url})"
         else:
             line = {"added": "added", "deleted": "deleted",
                     "comparison_failed": "**comparison failed**"}.get(
@@ -147,4 +190,7 @@ if __name__ == "__main__":
     data = json.loads((Path(os.environ["RUNNER_TEMP"]) / "datum-report.json").read_text())
     link = "{GITHUB_SERVER_URL}/{REPO}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
     print(render(data, os.environ["COMMENT_DETAIL"], link, os.environ["REPORT_FAILED"] == "true",
-                 bool(os.getenv("STL_DIR")), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ)))
+                 bool(os.getenv("STL_DIR")), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
+                 public=os.getenv("REPO_VISIBILITY") == "public", pr=os.environ["PR"], run=os.environ["GITHUB_RUN_ID"],
+                 unit=os.getenv("DATUM_UNIT", "mm"), tolerance=os.getenv("DATUM_THRESHOLD", "0.15"),
+                 artifact=os.getenv("ARTIFACT_URL", "")))

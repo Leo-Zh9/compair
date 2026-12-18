@@ -32,6 +32,9 @@ inputs:
   fail-on:
     description: Comma-separated change categories that fail the step, e.g. geometry_modified,removed. Leave empty to report changes without enforcing a policy.
     default: ""
+  app-slug:
+    description: Slug returned by actions/create-github-app-token when posting with a custom GitHub App.
+    default: ""
   github-token:
     description: Token used to comment.
     default: ${{ github.token }}
@@ -92,11 +95,25 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         STL_DIR: ${{ inputs.stl-dir }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
+    - name: Upload structured report
+      id: artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: datum-cad-review-${{ github.job }}-${{ strategy.job-index }}
+        path: ${{ runner.temp }}/datum-report.json
+        if-no-files-found: warn
+        retention-days: 14
     - name: Comment on the pull request
-      if: inputs.comment == 'true' && github.event.pull_request.number && github.event.pull_request.head.repo.full_name == github.repository
+      if: "!cancelled() && steps.report.outcome == 'success' && inputs.comment == 'true' && github.event.pull_request.number && github.event.pull_request.head.repo.full_name == github.repository"
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        APP_SLUG: ${{ inputs.app-slug }}
+        REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+        ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        DATUM_UNIT: ${{ inputs.unit }}
+        DATUM_THRESHOLD: ${{ inputs.surface-threshold }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         CHANGED_FILES: ${{ steps.report.outputs.changed-files }}
@@ -105,14 +122,6 @@ runs:
         REPORT_FAILED: ${{ steps.report.outputs.failed }}
         STL_DIR: ${{ inputs.stl-dir }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/comment.sh"
-    - name: Upload structured report
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: datum-cad-review-${{ github.job }}-${{ strategy.job-index }}
-        path: ${{ runner.temp }}/datum-report.json
-        if-no-files-found: warn
-        retention-days: 14
     - name: Check review policy
       if: steps.report.outputs.failed == 'true'
       shell: bash

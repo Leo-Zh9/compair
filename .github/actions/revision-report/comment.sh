@@ -14,7 +14,12 @@ comments="repos/$REPO/issues/$PR/comments"
 fallback() {
   echo "::warning::Could not post the CAD review. See the job summary."
 }
-if ! ids=$(gh api "$comments" --paginate --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\"))) | .id"); then
+slug=${APP_SLUG:-github-actions}
+if [[ ! "$slug" =~ ^[a-zA-Z0-9-]+$ ]]; then
+  echo "::warning::Invalid GitHub App slug. Skipping comment."
+  exit 0
+fi
+if ! ids=$(gh api "$comments" --paginate --jq ".[] | select(.user.login == \"${slug}[bot]\" and (.body | startswith(\"$mark\"))) | .id"); then
   fallback
   exit 0
 fi
