@@ -113,7 +113,14 @@ func detail(c diff.Change) string {
 		b, _ := c.Before.(map[string]any)
 		a, _ := c.After.(map[string]any)
 		if b != nil && a != nil {
-			return fmt.Sprintf("volume %.1f → %.1f mm³, faces %v → %v", b["volume_mm3"], a["volume_mm3"], b["faces"], a["faces"])
+			summary := fmt.Sprintf("volume %.1f → %.1f mm³, faces %v → %v", b["volume_mm3"], a["volume_mm3"], b["faces"], a["faces"])
+			oldSize, oldOK := b["dims_mm"].([3]float64)
+			newSize, newOK := a["dims_mm"].([3]float64)
+			if oldOK && newOK && oldSize != newSize {
+				return fmt.Sprintf("size %g x %g x %g → %g x %g x %g mm, %s",
+					oldSize[0], oldSize[1], oldSize[2], newSize[0], newSize[1], newSize[2], summary)
+			}
+			return summary
 		}
 	case diff.GeometryUnknown:
 		return "geometry differs in the file but the exact check could not decide"

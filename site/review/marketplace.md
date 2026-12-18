@@ -8,7 +8,7 @@ The Action compares CAD exports, meshes, robot descriptions and basic DXF drawin
 
 - Exact STEP comparison and approximate comparison for other supported formats.
 - Git LFS revisions, renamed files, additions and deletions.
-- [One updated comment](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7834389917) with brief, standard or full detail. Read-only mode skips comments.
+- [One updated comment](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) with brief, standard or full detail. Read-only mode skips comments.
 - A job summary and downloadable JSON report retained for 14 days.
 - Report-only defaults with optional failure categories.
 

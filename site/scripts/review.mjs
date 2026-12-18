@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { propertyDisplay } from "../src/lib/format.ts";
 import { LABEL } from "../src/types.ts";
 
 const args = process.argv.slice(2);
@@ -12,7 +13,8 @@ const quote = (value) =>
   String.fromCharCode(96) +
   String(value ?? "—")
     .replace(/[\x00-\x1f\x60\x7f]/g, " ")
-    .slice(0, 300) +
+    .slice(0, 300)
+    .replaceAll("|", "\\|") +
   String.fromCharCode(96);
 function read(name, rev) {
   let buf = rev
@@ -41,14 +43,20 @@ try {
   for (const note of report.notes) out("> " + note);
   out("");
   if (!report.changes.length) out("No changes detected within the supported checks.");
+  if (report.changes.length) out("| Part | Change | Result |\n| --- | --- | --- |");
   for (const c of report.changes.slice(0, 30)) {
-    const detail =
-      c.field || c.category === "quantity_changed"
-        ? " · " + quote(c.field ?? "quantity") + " " + quote(c.before) + " → " + quote(c.after)
-        : c.evidence?.max_sample_mm
-          ? " · " + c.evidence.max_sample_mm.toFixed(3) + " mm peak sampled difference"
-          : "";
-    out("- " + quote(c.name) + " · " + LABEL[c.category] + detail);
+    let label = LABEL[c.category], result = "—";
+    if (c.field || c.category === "quantity_changed") {
+      const display = propertyDisplay(c.field ?? "quantity", c.before, c.after);
+      label = quote(display.field);
+      result = quote(display.before) + " → " + quote(display.after);
+    } else if (c.evidence?.max_sample_mm != null) {
+      label = "Peak surface difference";
+      result = Number(c.evidence.max_sample_mm.toPrecision(4)) + " mm (sampled)";
+    } else if (c.evidence?.centroid_moved_mm != null) {
+      result = Number(c.evidence.centroid_moved_mm.toPrecision(4)) + " mm" + (c.evidence.turned ? " · rotated" : "");
+    }
+    out("| " + quote(c.name) + " | " + label + " | " + result + " |");
   }
   if (report.changes.length > 30) out("\nSee the JSON report for all " + report.changes.length + " changes.");
   if ((process.env.FAIL_ON ?? "").split(",").some((c) => report.counts[c.trim()] > 0)) process.exitCode = 1;

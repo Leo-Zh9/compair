@@ -1,11 +1,12 @@
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from render_comment import render
+from render_comment import describe, render
 
 
 def file(state="analyzed", category="position_modified"):
@@ -39,7 +40,15 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        self.assertEqual(body.count("&old="), 3)
+        links = re.findall(r"https://datum-diff[^)]+", body)
+        self.assertEqual(len(links), 3)
+        for i, link in enumerate(links):
+            self.assertTrue(link.endswith(f"&index={i}"))
+            self.assertEqual(link.count("&old="), 3)
+            self.assertLessEqual(len(link), 1800)
+        brief = render(data, "brief", "url", **args)
+        self.assertIn("Preview 3 files", brief)
+        self.assertNotIn("| File |", brief)
         for item in data["files"]:
             item["state"] = "comparison_failed"
         self.assertNotIn("preview=1", render(data, "standard", "url", **args))
@@ -48,8 +57,8 @@ class CommentTest(unittest.TestCase):
         data = report(file())
         before = json.dumps(data)
         self.assertNotIn("arm.step", render(data, "brief", "url"))
-        self.assertIn("moved 5 mm", render(data, "standard", "url"))
-        self.assertIn("<details>", render(data, "full", "url"))
+        self.assertIn("| `Joint` placement | 5 mm |", render(data, "standard", "url"))
+        self.assertNotIn("<details>", render(data, "full", "url"))
         self.assertEqual(json.dumps(data), before)
 
     def test_exceptions_in_all_modes(self):
@@ -72,7 +81,9 @@ class CommentTest(unittest.TestCase):
         body = render(report(item), "full", "url")
         self.assertNotIn("\n@review", body)
         self.assertLess(len(body.encode()), 65000)
-        self.assertTrue(body.endswith("</details>"))
+        self.assertIn("</details>", body)
+        self.assertIn("[Full report](url)", body)
+        self.assertIn("more changes](url)", body)
 
     def test_source_links(self):
         renamed = {"fileStatus": "R100", "basePath": "a (1).stp", "headPath": "new#1.step", "state": "analyzed"}
@@ -84,12 +95,48 @@ class CommentTest(unittest.TestCase):
     def test_robot_highlights(self):
         item = file()
         item["report"]["changes"] = [
-            dict(name="arm", category="property_changed", field=field, before="1.57", after="1.2")
-            for field in ("visual geometry", "collision geometry", "limit upper (rad)")
+            dict(name="arm", category="property_changed", field=field, before=a, after=b)
+            for field, a, b in [
+                ("mass (kg)", "0.6", "0.82"),
+                ("visual origin xyz (m)", "0.1 0 0", "0.14 0 0"),
+                ("collision geometry box size (m)", "0.2 0.045 0.045", "0.28 0.045 0.045"),
+                ("visual geometry box size (m)", "0.2 0.045 0.045", "0.28 0.045 0.045"),
+                ("limit upper (rad)", "1.57", "1.2"),
+            ]
         ]
         body = render(report(item), "standard", "url")
-        self.assertIn("upper limit `1.57` → `1.2` rad", body)
-        self.assertIn("[1 more]", body)
+        visible, hidden = body.split("<details>")
+        self.assertIn("| File | Change | Result |", visible)
+        self.assertIn("upper limit | 1.57 → 1.2 rad", visible)
+        self.assertIn("mass | 0.6 → 0.82 kg", visible)
+        self.assertIn("visual size | **200** x 45 x 45 → **280** x 45 x 45 mm", visible)
+        self.assertIn("2 more changes", hidden)
+        self.assertIn("collision size", hidden)
+        self.assertIn("`0.1 0 0` → `0.14 0 0` m", hidden)
+
+    def test_exact_and_sampled_results(self):
+        shape = dict(category="geometry_modified", name="Plate",
+                     before={"dims_mm": [1, 2, 3]}, after={"dims_mm": [1, 2, 3.125]})
+        self.assertEqual(describe(shape)[1], "1 x 2 x **3** → 1 x 2 x **3.125** mm")
+        sampled = dict(shape, name="Mesh", evidence={"max_sample_mm": 3.656412})
+        self.assertEqual(describe(sampled), ("Peak surface difference", "3.656 mm (sampled)"))
+        self.assertIn("inconclusive", describe(dict(sampled, category="geometry_inconclusive"))[1])
+        self.assertEqual(describe(dict(shape, category="position_modified",
+                                       evidence={"translation_mm": 2, "rotation_deg": 45}))[1], "2 mm · 45°")
+
+    def test_pipes_and_missing_fields(self):
+        item = dict(file(), headPath="angle|arm.urdf")
+        item["report"]["changes"] = [dict(name="A|B", category="property_changed",
+                                          field="mesh filename", after="a|b.stl")]
+        body = render(report(item), "standard", "url")
+        self.assertIn(r"| `angle\|arm.urdf` | `A\|B` `mesh filename` | — → `a\|b.stl` |", body)
+
+    def test_full_table_has_no_duplicates(self):
+        data = report(*[dict(file(), headPath=str(i) + ".step") for i in range(5)])
+        full = render(data, "full", "url")
+        self.assertEqual(full.count("placement | 5 mm"), 5)
+        self.assertIn("2 more changes", full)
+        self.assertEqual(render(data, "standard", "url").count("placement | 5 mm"), 3)
 
     def test_fallback_and_older_runs(self):
         with tempfile.TemporaryDirectory() as tmp:

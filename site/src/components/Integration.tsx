@@ -37,7 +37,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@4f79228a1e7786fec8eaf4d7220ed7a240f09256
+      - uses: Leo-Zh9/datum@145059900de15e8d36fa6f70a2d7e34ca2d9d585
         with:
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer
@@ -104,7 +104,7 @@ export function Integration() {
       </details>
       <p className="workflow-note">
         {detail === "quiet" ? "Read-only access. See results in GitHub Actions." : "One updated comment per PR. Forks get a job summary."}{" "}
-        Open both files locally for 3D review.
+        {detail !== "quiet" && "Public reviews include preview links. For private files, compare locally."}
       </p>
     </section>
   );

@@ -42,7 +42,7 @@ Export native SolidWorks, Fusion and Onshape designs before review. External rob
 
 ## GitHub Action
 
-[See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7834389917) · [Configure the review](docs/github-review.md)
+[See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) · [Configure the review](docs/github-review.md)
 
 Save this workflow as `.github/workflows/cad-review.yml` on your default branch. Datum updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
 
@@ -85,7 +85,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@4f79228a1e7786fec8eaf4d7220ed7a240f09256
+      - uses: Leo-Zh9/datum@145059900de15e8d36fa6f70a2d7e34ca2d9d585
         with:
           comment-detail: standard
 ```

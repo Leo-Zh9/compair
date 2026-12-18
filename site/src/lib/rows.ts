@@ -3,7 +3,7 @@
 
 import { LABEL, PRIORITY } from "../types.ts";
 import type { Category, Change, Report, Scene } from "../types.ts";
-import { colourHex, fmt } from "./format.ts";
+import { colourHex, fmt, propertyDisplay } from "./format.ts";
 
 export interface ChangeRow {
   i: number; // index into report.changes
@@ -54,8 +54,6 @@ function detail(c: Change): string {
       return "The exact check could not confirm a shape change.";
     case "quantity_changed":
       return `quantity ${c.before} → ${c.after}`;
-    case "property_changed":
-      return (c.before ?? "—")+" → "+(c.after ?? "—");
     case "metadata_changed":
       if (c.field === "color") return `colour ${colourHex(c.before)} → ${colourHex(c.after)}`;
       return `${c.field ?? "name"}: ${c.before ?? ""} → ${c.after ?? ""}`;
@@ -78,7 +76,8 @@ function detail(c: Change): string {
 
 export function changeRows(report: Report, scene: Scene): ChangeRow[] {
   return report.changes.map((c, i) => {
-    let part = c.category==="property_changed" ? c.name+" · "+c.field : c.name;
+    const property = c.category === "property_changed" ? propertyDisplay(c.field ?? "", c.before, c.after) : null;
+    let part = property ? c.name + " · " + property.field : c.name;
     let assembly = "";
     if (c.level === "instance" && c.name.includes(" / ")) {
       // an instance record is named by its path: the last segment is the placement
@@ -97,7 +96,7 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       name: c.name,
       part,
       assembly,
-      detail: detail(c),
+      detail: property ? property.before + " → " + property.after : detail(c),
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
     if (c.category === "geometry_modified") {

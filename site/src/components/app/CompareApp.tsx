@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaults, kind, validate, type Settings } from "@/formats/settings";
 import { fetchPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample } from "@/data";
-import { fmt } from "@/lib/format";
+import { fmt, propertyDisplay } from "@/lib/format";
 import { Integration } from "../Integration";
 import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
@@ -648,12 +648,12 @@ export function CompareApp({ home = false }: { home?: boolean }) {
         .join("\n");
       const changes = report.changes
         .map((c, i) => {
-          const evidence =
-            c.category === "property_changed"
-              ? " · " + c.field + " · " + (c.before ?? "—") + " → " + (c.after ?? "—")
-              : typeof c.evidence?.max_sample_mm === "number"
-                ? " · " + fmt(c.evidence.max_sample_mm, 3) + " mm peak sampled difference"
-                : "";
+          const property = c.category === "property_changed" ? propertyDisplay(c.field ?? "", c.before, c.after) : null;
+          const evidence = property
+            ? " · " + property.field + " · " + property.before + " → " + property.after
+            : typeof c.evidence?.max_sample_mm === "number"
+              ? " · " + fmt(c.evidence.max_sample_mm, 3) + " mm peak sampled difference"
+              : "";
           const who = c.name || c.head || c.base || "—";
           return `- **${c.category.replaceAll("_", " ")}** · ${who}${evidence}${decisions[i] ? " · " + decisions[i] : ""}`;
         })
@@ -741,8 +741,8 @@ Reviewed in Datum.
       </header>
       {isHome && (
         <div className="intro">
-          <h1>See what changed in your CAD.</h1>
-          <p>Compare two revisions in your browser or review changes in a GitHub pull request.</p>
+          <h1>Review CAD changes.</h1>
+          <p>Compare revisions in your browser or on a GitHub pull request.</p>
         </div>
       )}
       <main className="workspace">
