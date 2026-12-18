@@ -14,7 +14,7 @@ Datum has three entry points. The public reviewer and multi-format Action share 
 
 `site/scripts/parse-worker.ts` runs local comparisons in a cancellable browser worker. `site/scripts/review.mjs` reads local files or Git blobs with the same engine, including Git LFS hydration on the runner. The Action routes STEP pairs to the exact CLI and other supported formats to this shared engine.
 
-The Action keeps one report comment on same-repository pull requests. Fork pull requests use the job summary and artifact. Optional failure categories control the check. There is no installed GitHub App or slash-command service. See the [format guide](formats.md) and [GitHub review direction](github-review.md).
+The Action keeps one report comment on same-repository pull requests. Fork pull requests use the job summary and artifact. Optional failure categories control the check. There is no installed GitHub App or slash-command service. See the [format guide](formats.md) and [GitHub review guide](github-review.md).
 
 ## Self-hosted STEP stack
 

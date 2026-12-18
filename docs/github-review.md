@@ -1,43 +1,41 @@
-# GitHub review direction
+# CAD review on GitHub
 
-Datum helps engineers review changes to engineering files. The GitHub integration should put the evidence beside the code review and keep the browser focused on inspecting geometry.
+[See the live review](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7834389917) · [Copy the workflow](../README.md#github-action) · [Supported formats](formats.md)
 
-This document separates the existing Action from proposed work. It does not announce a GitHub App or new bot commands.
+The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/datum/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
 
-## What works today
+## Choose what appears on the pull request
 
-The composite Action reads the pull request's base and head revisions. It compares modified files and detected renames, lists additions and deletions, writes a job summary, and attaches a JSON report for 14 days. STEP pairs use the exact pipeline. Other supported formats use the shared Node comparison engine.
+In Datum, open **GitHub setup** and choose a comment style. Save the downloaded file as `.github/workflows/cad-review.yml` on your default branch. You can also edit the Action’s `with` section directly.
 
-On same-repository pull requests, the Action creates or updates one comment authored by `github-actions[bot]`. Fork pull requests get the summary and artifact. A configured `fail-on` category can fail the check. The default is report-only.
+| Style | Input | Pull request |
+| --- | --- | --- |
+| Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
+| Brief | `comment-detail: brief` | Counts, warnings, revision and report link |
+| Standard (default) | `comment-detail: standard` | Up to three files with two highlights each |
+| Full | `comment-detail: full` | Standard plus an expandable list of change records up to the comment size limit |
 
-The browser can return to a linked GitHub issue or pull request. View links preserve the selected change and camera, but recipients still need both original files. Browser decisions stay local and can be shared in exported reports.
+Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 
-## Recommended next step
+The Action compares the PR base and head commits, including detected renames. It lists added and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
 
-Improve the existing comment before introducing an installed GitHub App.
+## Keep builds independent
 
-1. Lead with the changes a reviewer must inspect. Group by changed file, show quantities and the largest relevant differences, then collapse detailed records.
-2. Compare the report with the preceding successful run on the same pull request. Identify findings as new, still present or absent from the latest result. Reuse the comment so each push does not create a new message.
-3. Link each file to its exact revisions and the workflow artifact. Carry the repository, revisions, file paths and selected finding into the viewer handoff. Explain when local files are needed.
-4. State the check outcome clearly. “Comparison completed” describes a completed check. Manufacturing approval remains a reviewer decision.
+The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. The five-minute job limit includes setup. Increase it for larger assemblies. Running the check still consumes runner time.
 
-Absence in a new report is not enough to carry an approval forward. Track the commit pair, file hashes, comparison settings and finding evidence. If a part match is ambiguous, require review. Old or cancelled runs must not overwrite the latest head's report.
+Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A comparison error fails the check, and a timeout can leave no report. Neither prevents merging when the workflow is optional.
 
-## Example comment
+Same-repository PRs use one comment from `github-actions[bot]`. The Action checks the current PR head before posting. Forks and read-only workflows use the job summary and artifact. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
 
-> **CAD review · 2 files changed**
->
-> `parts/bracket.step` — one reshaped part and two moved placements.
->
-> `robot/arm.urdf` — elbow limit reduced from 1.57 to 1.2 rad.
->
-> One new finding. One earlier finding is absent from this comparison.
->
-> View source revisions · Open job summary · Download report
+## Tune the comparison
 
-A screenshot can help when it shows the selected part clearly. Start with text evidence and links. Geometry previews need a deliberate decision about file size, licensing and who can access the artifact.
+- Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts space-separated Git pathspecs.
+- Set `unit` for unitless files and `surface-threshold` for sampled comparisons. The defaults are millimetres and 0.15 mm. Exact STEP checks ignore the sampled threshold.
+- Leave `fail-on` empty for advisory use. A value such as `geometry_modified,removed` fails the check for those change categories. A successful run confirms the comparison completed. Engineering approval remains with the reviewer.
 
-## Closely related expansions
+## Proposed extensions
+
+The current comment describes the entire pull request. A future comparison against the previous successful run could distinguish new findings from those already reviewed. That requires stable evidence across revisions, file hashes and matching settings. An absent finding alone cannot establish approval.
 
 | Priority | Expansion | Review task it helps | Existing foundation | Boundary |
 | --- | --- | --- | --- | --- |
@@ -59,12 +57,13 @@ A dedicated GitHub App may eventually simplify installation and permission manag
 
 ## Validation
 
-Try the proposed comment with hardware and robotics teams already reviewing versioned files. Measure time to locate the affected part, review completion time, false alarms, repeated findings and setup failures. Ask reviewers whether the report changed a merge or build decision.
+Test the comment with hardware and robotics teams already reviewing versioned files. Measure time to locate the affected part, review completion time, false alarms, repeated findings and setup failures. Ask reviewers whether the report changed a merge or build decision.
 
 Proceed when follow-up reports reduce repeated inspection and the links lead reviewers to useful evidence. Public repositories demonstrate workflows, but do not establish willingness to pay or private-team adoption.
 
 ## GitHub references
 
+- [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) covers path filters, skipped checks and concurrency.
 - [Issue comment API](https://docs.github.com/en/rest/issues/comments) supports updating the existing report comment.
 - [Check run API](https://docs.github.com/en/rest/checks/runs) describes richer checks and permissions. A composite Action can keep using its workflow status and summary first.
 - [Reusing workflows](https://docs.github.com/en/actions/sharing-automations/reusing-workflows) supports release and repository-specific recipes.

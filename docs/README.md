@@ -5,7 +5,7 @@
 - [Supported formats and limits](formats.md)
 - [Development, CLI and self-hosted setup](development.md)
 - [Public reviewer](../site/README.md)
-- [GitHub review direction](github-review.md) — current Action behavior and proposed extensions
+- [GitHub review guide](github-review.md) — current Action behavior and proposed extensions
 - [Product positioning](product-positioning.md)
 - [Public workflow evidence](workflow-evidence.md)
 

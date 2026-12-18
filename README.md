@@ -42,11 +42,18 @@ Export native SolidWorks, Fusion and Onshape designs before review. External rob
 
 ## GitHub Action
 
-Save the workflow below as `.github/workflows/cad-review.yml` on your default branch. It checks changed files, adds a job summary and attaches a JSON report. Same-repository pull requests also get one updated comment. Fork pull requests use the job summary.
+[See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7834389917) · [Configure the review](docs/github-review.md)
+
+Save this workflow as `.github/workflows/cad-review.yml` on your default branch. Datum updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
+
+<details>
+<summary>Show workflow</summary>
 
 ```yaml
+name: CAD review
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "**/*.[sS][tT][eE][pP]"
       - "**/*.[sS][tT][pP]"
@@ -62,23 +69,32 @@ on:
       - "**/*.[uU][rR][dD][fF]"
       - "**/*.[xX][aA][cC][rR][oO]"
       - "**/*.[dD][xX][fF]"
+concurrency:
+  group: datum-cad-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 permissions:
   contents: read
   pull-requests: write
 jobs:
-  cad-report:
+  cad-review:
+    if: github.event.pull_request.draft == false
+    timeout-minutes: 5
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-        with: { fetch-depth: 0, lfs: true }
-      - uses: Leo-Zh9/datum@a4b28f7317d24beb375d97b3198aa1ef231a2def
         with:
-          fail-on: ""            # e.g. "geometry_modified,removed" to fail the check
+          fetch-depth: 0
+          lfs: true
+      - uses: Leo-Zh9/datum@dd0f20c67bf625f81aa7123c9f2a21de3fb05371
+        with:
+          comment-detail: standard
 ```
 
-The workflow pins the tested multi-format revision. Remove file patterns your team does not review. Set `unit` for unitless geometry and `surface-threshold` for sampled surface checks. Set `fail-on: geometry_modified,removed` to require review for those changes. Comparison errors fail the check.
+</details>
 
-The Action reads files on the runner. Enable Git LFS and fetch the full history. Open both original files in the browser to inspect the report in 3D.
+Choose `brief`, `standard` or `full` for `comment-detail`. For a read-only review, set `comment: "false"` and remove `pull-requests: write`. The report includes the same evidence in every mode.
+
+The Action reads files on the runner. Enable Git LFS and fetch the full history. Open both original files in the browser to inspect the changes in 3D.
 
 ## Run locally
 
@@ -93,8 +109,6 @@ npm run dev
 Open http://localhost:3000. To compare files from the terminal with the same engine, run `node scripts/review.mjs old.stl new.obj` from `site/`.
 
 The Go CLI and full workbench provide exact STEP comparison, interference analysis and checks against released STL files. See [development and CLI setup](docs/development.md).
-
-For proposed bot improvements and related integrations, see [GitHub review direction](docs/github-review.md).
 
 ## Evidence
 

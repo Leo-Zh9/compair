@@ -37,7 +37,7 @@ The browser and Action support neutral CAD, manufacturing meshes, static scene f
 | Drawings | Basic DXF entity properties | Demand for specific drawing entities and stable entity identity |
 | Native CAD and PDM | Export-based workflow | Repeated export friction before building a vendor connector |
 
-Choose extensions around recurring review tasks. Preserve one comparison report and one review workflow as input coverage grows. The [GitHub review direction](github-review.md) ranks the next integrations.
+Choose extensions around recurring review tasks. Preserve one comparison report and one review workflow as input coverage grows. The [GitHub review guide](github-review.md) ranks the next integrations.
 
 ## Adoption
 
