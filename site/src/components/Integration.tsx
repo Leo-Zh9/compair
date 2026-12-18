@@ -37,7 +37,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@dd0f20c67bf625f81aa7123c9f2a21de3fb05371
+      - uses: Leo-Zh9/datum@4f79228a1e7786fec8eaf4d7220ed7a240f09256
         with:
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer

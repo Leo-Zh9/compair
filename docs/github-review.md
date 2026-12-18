@@ -4,6 +4,14 @@
 
 The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/datum/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
 
+## Preview a pull request
+
+**Preview in Datum** opens a side-by-side comparison at the reviewed commits. Select another file above the model to switch pairs. Click a change for evidence, then use **Copy link** to share that view. The PR number returns to the discussion. **Full GitHub report** opens the job summary, including the exact STEP results.
+
+The Action includes up to three successfully compared public GitHub.com pairs that fit in the link. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. The browser fetches only the selected pair from GitHub without credentials. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
+
+Private repositories use **Compare local files** instead. If GitHub returns a Git LFS pointer or the revisions are no longer public, download both files with your own access. File additions and deletions have one revision and appear in the report.
+
 ## Choose what appears on the pull request
 
 In Datum, open **GitHub setup** and choose a comment style. Save the downloaded file as `.github/workflows/cad-review.yml` on your default branch. You can also edit the Action’s `with` section directly.
@@ -26,6 +34,18 @@ The supplied workflow skips drafts, starts when a matching PR is ready for revie
 Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A comparison error fails the check, and a timeout can leave no report. Neither prevents merging when the workflow is optional.
 
 Same-repository PRs use one comment from `github-actions[bot]`. The Action checks the current PR head before posting. Forks and read-only workflows use the job summary and artifact. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
+
+## Custom author
+
+By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
+
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Datum%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fdatum-diff.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
+2. Upload a square logo in the app settings. Install the app on the target repository only.
+3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `DATUM_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `DATUM_APP_CLIENT_ID` after the key is in place. Never commit the key.
+4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [Datum’s workflow](../.github/workflows/cad-report.yml). This repository already has those steps. The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
+5. Run a same-repository pull request review. The app slug determines the author. Remove the Client ID variable to return to the default author.
+
+Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid running PR scripts with access to secrets. The default workflow uses the built-in token when the app is unconfigured.
 
 ## Tune the comparison
 

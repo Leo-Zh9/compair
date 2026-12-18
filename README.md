@@ -85,7 +85,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@dd0f20c67bf625f81aa7123c9f2a21de3fb05371
+      - uses: Leo-Zh9/datum@4f79228a1e7786fec8eaf4d7220ed7a240f09256
         with:
           comment-detail: standard
 ```
@@ -94,7 +94,7 @@ jobs:
 
 Choose `brief`, `standard` or `full` for `comment-detail`. For a read-only review, set `comment: "false"` and remove `pull-requests: write`. The report includes the same evidence in every mode.
 
-The Action reads files on the runner. Enable Git LFS and fetch the full history. Open both original files in the browser to inspect the changes in 3D.
+**Preview in Datum** opens public revisions side by side. Switch files, inspect a change and copy the view to a teammate. Private repositories use GitHub reports and local file selection. [Set up a custom GitHub App author](docs/github-review.md#custom-author).
 
 ## Run locally
 

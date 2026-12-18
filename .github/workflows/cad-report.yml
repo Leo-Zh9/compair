@@ -41,8 +41,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0, lfs: true }
-      - uses: Leo-Zh9/datum@dd0f20c67bf625f81aa7123c9f2a21de3fb05371
+      - name: Authenticate the review app
+        id: identity
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]' &&
+          vars.DATUM_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DATUM_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DATUM_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - uses: Leo-Zh9/datum@4f79228a1e7786fec8eaf4d7220ed7a240f09256
         with:
           base: ${{ inputs.base_ref || github.event.pull_request.base.sha }}
           head: ${{ inputs.head_ref || github.event.pull_request.head.sha }}
           comment-detail: standard
+          app-slug: ${{ steps.identity.outputs.app-slug }}
+          github-token: ${{ steps.identity.outputs.token || github.token }}

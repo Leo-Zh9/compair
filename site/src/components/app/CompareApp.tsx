@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaults, kind, validate, type Settings } from "@/formats/settings";
+import { fetchPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample } from "@/data";
 import { fmt } from "@/lib/format";
 import { Integration } from "../Integration";
@@ -71,6 +72,8 @@ const discussion: Record<string, string> = {
   "voron-tap-r6-r8": "https://github.com/VoronDesign/Voron-Tap/pull/62",
 };
 export function CompareApp({ home = false }: { home?: boolean }) {
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewError, setPreviewError] = useState(false);
   const incoming = useRef<URLSearchParams | null>(null);
   const setup = useRef<HTMLDialogElement>(null);
   const cameras = useRef<CameraStore>({});
@@ -285,6 +288,15 @@ export function CompareApp({ home = false }: { home?: boolean }) {
   // first load: the sample in the URL, or the default; ?files=1 opens the file dialog
   useEffect(() => {
     const q = new URLSearchParams(location.search);
+    if (q.has("preview")) {
+      setSampleName(null);
+      try {
+        setPreview(parsePreview(new URLSearchParams(location.hash.slice(1))));
+      } catch {
+        setMessage("Invalid preview link. Open the current review on GitHub or compare files locally.");
+      }
+      return;
+    }
     if (q.has("files") && location.hash.length > 1) {
       incoming.current = new URLSearchParams(location.hash.slice(1));
       if (incoming.current.has("units")) {
@@ -310,6 +322,57 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     if (q.has("files")) setDialog(true);
     if (q.has("setup") && !q.has("files")) setup.current?.showModal();
   }, [openSample]);
+
+  useEffect(() => {
+    if (!preview) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const token = ++loadToken.current;
+    const current = () => !signal.aborted && token === loadToken.current;
+    const progress = (text: string) => { if (current()) setMessage(text); };
+    const source = `https://github.com/${preview.repo}/pull/${preview.pr}`;
+    setResult(null);
+    setPreviewError(false);
+    setIssue(source);
+    setMessage("Loading revisions from GitHub…");
+    void (async () => {
+      try {
+        const [base, head] = await fetchPreview(preview, signal);
+        const out = await compareFiles(base, head, progress, preview.settings, signal);
+        if (!current()) return;
+        const view = new URLSearchParams(location.hash.slice(1));
+        view.set("source", source);
+        if (!view.has("view")) {
+          view.set("view", "split");
+          view.set("solid", "1");
+        }
+        const path = preview.files[preview.index];
+        show({
+          report: out.report, scene: out.scene, title: head.name,
+          key: "datum:github:" + JSON.stringify([preview.repo, preview.base, preview.head, path, preview.settings]),
+          notes: [
+            `${preview.repo} · ${path.old} → ${path.next}`,
+            ...(out.report.notes ?? []),
+            ...(kind(head.name) === "model" ?
+              ["Orange faces contain samples that differ. On coarse meshes, a highlighted triangle can extend beyond the edit."] : []),
+            ...(/\.ste?p$/i.test(head.name) ? ["See the GitHub report for exact STEP checks."] : []),
+          ],
+        }, view);
+      } catch (error) {
+        if (!current()) return;
+        setPreviewError(true);
+        setMessage(error instanceof TypeError ? "Unable to download these public revisions." : (error as Error).message);
+      }
+    })();
+    return () => controller.abort();
+  }, [preview, show]);
+
+  const switchPreview = (index: number) => {
+    if (!preview || index === preview.index) return;
+    const next = { ...preview, index };
+    history.replaceState(history.state, "", `?preview=1#${previewParams(next)}`);
+    setPreview(next);
+  };
 
   const add = useCallback((incoming: File[], side?: Side) => {
     setStatus(incoming.length > 2 ? "Choose just two revisions." : "");
@@ -356,6 +419,8 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       setStatus("");
       setDialog(false);
       setSampleName(null);
+      setPreview(null);
+      setPreviewError(false);
       setUrl(null);
       show(
         {
@@ -509,16 +574,18 @@ export function CompareApp({ home = false }: { home?: boolean }) {
 
   const copyLink = async () => {
     if (!result) return;
-    const params = new URLSearchParams({ view: mode, tab });
+    const params = preview ? previewParams(preview) : new URLSearchParams();
+    params.set("view", mode);
+    params.set("tab", tab);
     if (sampleName) {
       params.set("sample", sampleName);
       params.set("rev", revision(sampleByName(sampleName)));
     } else if (result.key.startsWith("datum:local:")) {
       params.set("pair", result.key.split(":").slice(2, 4).join("-"));
       params.set("units", result.key.split(":")[4]);
-    } else return;
+    } else if (!preview) return;
     if (mode === "wipe") params.set("pos", String(wipe));
-    if (githubLink(issue) && !sampleName) params.set("source", issue);
+    if (githubLink(issue) && !sampleName && !preview) params.set("source", issue);
     for (const id of mode === "split" ? ["base", "head"] : [mode]) {
       const a = cameras.current[id];
       if (a) params.set(id + "Cam", a.map((n) => +n.toFixed(5)).join(","));
@@ -536,9 +603,9 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     if (pick !== null) params.set("part", String(pick));
     if (!linked) params.set("unlinked", "1");
     if (!dim) params.set("solid", "1");
-    // Fragments stay on the recipient's device. Never include file contents, paths or decisions.
+    // Only public previews include repository paths. Local file contents and decisions stay private.
     const sourceFragment = sampleName && githubLink(issue) ? "#" + new URLSearchParams({ source: issue }) : "";
-    const url = `${location.origin}${BASE_PATH}/compare/?${sampleName ? "" : "files=1#"}${params}${sourceFragment}`;
+    const url = `${location.origin}${BASE_PATH}/compare/?${sampleName ? "" : preview ? "preview=1#" : "files=1#"}${params}${sourceFragment}`;
     let ok = false;
     try {
       await navigator.clipboard.writeText(url);
@@ -661,7 +728,13 @@ Reviewed in Datum.
       </a>
       <header className="mast">
         <Brand />
-        <button onClick={() => setup.current?.showModal()}>GitHub setup</button>
+        {preview ? (
+          <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
+            PR #{preview.pr} ↗
+          </a>
+        ) : (
+          <button onClick={() => setup.current?.showModal()}>GitHub setup</button>
+        )}
         <button className="btn btn-primary" onClick={() => setDialog(true)}>
           Compare files <span aria-hidden>↗</span>
         </button>
@@ -675,8 +748,16 @@ Reviewed in Datum.
       <main className="workspace">
         <section className="stage" aria-label="3D view">
           <div className="stage-head">
-            <nav className="models" aria-label="Samples">
-              {SAMPLES.map((s) => (
+            <nav className={preview ? "models preview-files" : "models"} aria-label={preview ? "Changed files" : "Samples"}>
+              {preview ? preview.files.map(({ next }, i) => {
+                const name = next.split("/").at(-1);
+                const duplicate = preview.files.some((p, j) => i !== j && p.next.split("/").at(-1) === name);
+                return (
+                  <button key={i} title={next} aria-pressed={preview.index === i} onClick={() => switchPreview(i)}>
+                    {duplicate ? next : name}
+                  </button>
+                );
+              }) : SAMPLES.map((s) => (
                 <button
                   key={s.name}
                   aria-pressed={sampleName === s.name}
@@ -719,7 +800,9 @@ Reviewed in Datum.
                 cutaway={sampleName === "voron-tap-r6-r8" && row !== null && rows[row].part.includes("belt cover")}
                 active={active}
                 framing={
-                  sampleName === "jubilee-groovemount"
+                  preview && mode === "split"
+                    ? 1.12
+                    : sampleName === "jubilee-groovemount"
                     ? 0.617
                     : sampleName === "stealthburner-cw2"
                       ? 0.74
@@ -741,9 +824,12 @@ Reviewed in Datum.
               />
             )}
             {message && (
-              <p className="absolute inset-0 grid place-items-center text-muted" role="status">
-                {message}
-              </p>
+              <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-muted" role="status">
+                <p>{message}</p>
+                {preview && previewError && (
+                  <button className="underline" onClick={() => setPreview({ ...preview })}>Retry preview</button>
+                )}
+              </div>
             )}
             {parts.length > 0 && hidden.size === parts.length && (
               <p className="absolute inset-0 grid place-items-center pointer-events-none">All parts hidden</p>
@@ -837,9 +923,11 @@ Reviewed in Datum.
         <section id="result" tabIndex={-1} aria-label="Result">
           <div className="report-title">
             <div>
-              <h2 title={result?.title}>{sample?.title ?? result?.title ?? "Local files"}</h2>
+              <h2 title={result?.title}>{sample?.title ?? result?.title ?? (preview ? preview.files[preview.index].next.split("/").at(-1) : "Local files")}</h2>
               <p>
-                {sample
+                {preview
+                  ? `${short(preview.base)} → ${short(preview.head)} · Preview`
+                  : sample
                   ? (sample.hook ?? short(sample.base.commit) + " → " + short(sample.head.commit))
                   : result?.notes.some((n) => n.startsWith("Schematic"))
                     ? "Schematic · external meshes excluded"
@@ -848,10 +936,10 @@ Reviewed in Datum.
                       : "Approximate · on this device"}
               </p>
             </div>
-            {result && (sample || revisionKey) && (
+            {result && (sample || preview || revisionKey) && (
               <button
                 title={
-                  sample
+                  sample || preview
                     ? "Share this view"
                     : "Recipients need the same two files. Only view settings, file hashes and the linked issue are shared."
                 }
@@ -873,7 +961,7 @@ Reviewed in Datum.
                 </svg>
                 <span>
                   {copied === "ok"
-                    ? sample
+                    ? sample || preview
                       ? "Copied"
                       : "Copied · files required"
                     : copied === "fail"
@@ -965,13 +1053,13 @@ Reviewed in Datum.
                   <button onClick={() => exportSummary("md")}>Save Markdown ↓</button>
                   <button onClick={() => exportSummary("json")}>Save JSON ↓</button>
                 </div>
-                {!sample && (
+                {!sample && !preview && (
                   <p className="mb-4 text-sm text-muted">
                     A view link includes file fingerprints and viewing settings. Teammates need both original files.
                     Share decisions with an export.
                   </p>
                 )}
-                <label className="source">
+                {!preview && <label className="source">
                   Link a GitHub issue or pull request
                   <input
                     type="url"
@@ -980,7 +1068,7 @@ Reviewed in Datum.
                     onChange={(e) => setIssue(e.target.value.trim())}
                   />
                   {issue && !githubLink(issue) && <span>Use a github.com issue or pull request URL.</span>}
-                </label>
+                </label>}
                 {previous.length > 0 && (
                   <p className="px-4 wrap-anywhere">
                     Flagged on the previous revision · {previous.join(", ")}. Verify each change before accepting.
@@ -990,7 +1078,11 @@ Reviewed in Datum.
               </div>
             )}
           </div>
-          {source && (
+          {preview ? (
+            <a className="source-link" href={`https://github.com/${preview.repo}/actions/runs/${preview.run}`} target="_blank" rel="noopener noreferrer">
+              Full GitHub report ↗
+            </a>
+          ) : source && (
             <a className="source-link" target="_blank" rel="noopener noreferrer" href={source}>
               {githubLink(issue)
                 ? issue.includes("/pull/")
@@ -1027,7 +1119,7 @@ Reviewed in Datum.
           incoming.current = null;
           setDialog(false);
           setStatus("");
-          if (!result) openSample(DEFAULT_SAMPLE);
+          if (!result && !preview) openSample(DEFAULT_SAMPLE);
         }}
         files={files}
         add={add}
