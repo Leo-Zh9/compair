@@ -50,6 +50,11 @@
   --radius-lg: 10px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto }
+  ::view-transition-group(root) { animation-duration: .2s }
+}
+
 @layer base {
   html {
     --drawing-grid: radial-gradient(#262626 .85px, transparent 1px) center / 23px 23px;

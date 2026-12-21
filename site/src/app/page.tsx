@@ -4,14 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { SetupDialog } from "@/components/Integration";
 import { asset } from "@/lib/paths";
-import { sampleByName } from "@/lib/samples";
+import { Revision } from "@/components/Revision";
 import { DEFAULT_SAMPLE } from "@/lib/site";
 import { previewParams } from "@/lib/githubPreview";
 import "./home.css";
 
-const sample = sampleByName(DEFAULT_SAMPLE);
 const viewer = asset("/compare/");
-const example = viewer + "?sample=" + sample.name;
+const example = viewer + "?sample=" + DEFAULT_SAMPLE;
 const preview = viewer + "?preview=1#" + previewParams({
   repo: "Leo-Zh9/datum", pr: "6", run: "50407352971",
   base: "eafaae95b8683f4c4f6de52fd16fd4733c3cc0c1",
@@ -40,7 +39,7 @@ const answers = [
   ["How accurate is the comparison?", "The browser samples surfaces and can miss small edits. Its default threshold is 0.15 mm. The GitHub Action runs exact geometry checks on STEP pairs and flags inconclusive matches. Verify critical tolerances in your CAD tool."],
   ["How do I share a review?", "Copy link saves the camera, selected change and visible parts. For local comparisons, teammates need the same files. Your review decisions stay in your browser. Export Markdown or JSON from Report to share them."],
   ["Does it work with private repositories?", "Yes. Run the GitHub Action in your repository and read the report there. For a private 3D review, open the two files locally. Automatic web previews require public files."],
-  ["What are the size limits?", "The browser accepts up to 100 MB per file. Mesh imports support up to 2,000 parts and three million triangles per revision."],
+  ["What are the size limits?", "Local comparisons support up to 5,000 parts and 4 million triangles per 3D revision. Files can be up to 100 MB each, or about 200 MB for binary STL. Large models need a desktop with enough free memory. For a faster review, export just the affected subassembly."],
 ];
 
 function Arrow({ diagonal = false }) {
@@ -49,42 +48,18 @@ function Arrow({ diagonal = false }) {
   </svg>;
 }
 
-function Revision() {
-  const [after, setAfter] = useState(true);
-  return (
-    <figure className="assembly">
-      <div className="drawing" data-after={after}>
-        <img src={asset("/media/jubilee-base.webp")} alt="" width="1440" height="1440" fetchPriority="low" />
-        <img src={asset("/media/jubilee-head.webp")} alt="" width="1440" height="1440" fetchPriority="high" />
-        <svg className="leader" viewBox="0 0 100 100" aria-hidden="true">
-          <path d={after ? "M68 45V30L78 20H98" : "M62 63V36L78 20H98"} />
-          <circle cx={after ? 68 : 62} cy={after ? 45 : 63} r="1.2" />
-        </svg>
-        <div className="callout" aria-live="polite">
-          Hotend fan
-          <span>{after ? "Moved 26 mm · 180°" : "Original position"}</span>
-        </div>
-      </div>
-      <figcaption className="revision-toggle" role="group" aria-label="Jubilee extruder revision">
-        <button aria-pressed={!after} onClick={() => setAfter(false)}>Before</button>
-        <button aria-pressed={after} onClick={() => setAfter(true)}>After</button>
-      </figcaption>
-    </figure>
-  );
-}
-
 function Questions() {
   const [query, setQuery] = useState("");
   const hits = answers.filter(pair => query.toLowerCase().trim().split(/\s+/).every(term => pair.join(" ").toLowerCase().includes(term)));
   return (
     <section className="spread" id="faq" aria-labelledby="help-title">
       <div>
-        <h2 id="help-title">Questions</h2>
+        <h2 id="help-title">FAQs</h2>
         <label className="find-answer">
           <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
             <circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 4 4" />
           </svg>
-          <input type="search" aria-label="Search questions and answers" placeholder="Search answers" value={query} onChange={e => setQuery(e.target.value)} />
+          <input type="search" aria-label="Search questions and answers" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} />
         </label>
       </div>
       <div className="answers">
@@ -109,13 +84,24 @@ export default function Home() {
     if (location.hash === "#formats" && formatsPanel.current) formatsPanel.current.open = true;
   }, []);
   return (
-    <div className="home">
+    <div className="home" onPointerMove={e => {
+      if (e.pointerType !== "mouse" || !(e.target instanceof Element)) return;
+      const el = e.target.closest<HTMLElement>(".pitch-links a, .spread .btn, .email");
+      if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const rect = el.getBoundingClientRect();
+      el.style.translate = ((e.clientX - rect.left) / rect.width - .5) * 10 + "px " +
+        ((e.clientY - rect.top) / rect.height - .5) * 6 + "px";
+    }} onPointerOut={e => {
+      if (!(e.target instanceof Element)) return;
+      const el = e.target.closest<HTMLElement>(".pitch-links a, .spread .btn, .email");
+      if (el && !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) el.style.translate = "";
+    }}>
       <header className="home-bar">
         <Brand />
         <nav aria-label="Main navigation">
           <a href="#formats" onClick={() => { if (formatsPanel.current) formatsPanel.current.open = true; }}>Formats</a>
           <a href="#github">GitHub</a>
-          <a href="#faq">FAQ</a>
+          <a href="#faq">FAQs</a>
           <a href="#contact">Contact</a>
         </nav>
       </header>
@@ -134,7 +120,11 @@ export default function Home() {
         <details className="formats" id="formats" ref={formatsPanel}>
           <summary>
             <span>Supported formats</span>
-            <span className="extensions" aria-hidden>{["STEP", "STL", "OBJ", "3MF", "GLB", "URDF", "DXF"].map(ext => <span key={ext}>{ext}</span>)}</span>
+            <span className="extensions" aria-hidden>
+              {[0, 1].map(i => <span key={i}>
+                {["STEP", "STL", "OBJ", "3MF", "IGES", "GLB", "URDF", "DXF", "BREP", "glTF", "DAE", "Xacro"].map(ext => <span key={ext}>{ext}</span>)}
+              </span>)}
+            </span>
             <span className="all-formats" />
           </summary>
           <dl>{formats.map(([name, desc]) => <div key={name}><dt>{name}</dt><dd>{desc}</dd></div>)}</dl>
@@ -169,16 +159,9 @@ export default function Home() {
         <Questions />
         <section className="spread" id="contact" aria-labelledby="contact-title">
           <h2 id="contact-title">Get in touch.</h2>
-          <div>
-            <p>Ask a question, request a file format or report a problem. GitHub issues are public, so leave out private designs and project details.</p>
-            <a className="btn btn-secondary btn-lg" href="https://github.com/Leo-Zh9/datum/issues/new">Contact via GitHub <Arrow diagonal /></a>
-          </div>
+          <a className="email" href="mailto:leo.zhang@outlook.com">leo.zhang@outlook.com <Arrow diagonal /></a>
         </section>
       </main>
-      <footer>
-        <Brand />
-        <small>Rendered from <a href={"https://github.com/" + sample.repo}>Machine Agency’s Jubilee</a> · <a href={sample.license_url}>CC BY 4.0</a> · Materials and highlights added</small>
-      </footer>
       <SetupDialog setup={setup} />
     </div>
   );

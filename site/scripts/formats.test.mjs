@@ -174,3 +174,36 @@ test("box dimensions use millimetres and preserve axis order and distinguish coo
   assert.equal(propertyDisplay("mass (kg)", "1.00001", "1.00002").after, "1.00002");
   assert.equal(propertyDisplay("axis xyz", a, b).after, b);
 });
+
+test("binary STL reads vertices directly, honors units and ignores attribute bytes", async () => {
+  const bytes = new Uint8Array(84 + 50);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, 1, true);
+  view.setFloat32(108, 1, true);
+  view.setFloat32(124, 1, true);
+  view.setUint16(132, 12, true);
+  const parsed = await model(file("part.STL", bytes), "m", noCad);
+  assert.deepEqual([...parsed.parts[0].positions], [0,0,0, 1000,0,0, 0,1000,0]);
+  assert.deepEqual([...parsed.parts[0].index], [0,1,2]);
+  await assert.rejects(model(file("part.stl", bytes.subarray(1)), "mm", noCad), /triangle count/);
+});
+
+test("5,000 identical names keep their placements with one moved instance", async () => {
+  const pins = (n, move) => file("pins.obj", Array.from({ length: n }, (_, i) => {
+    const x = 4 * i + (i === 7 ? move : 0);
+    return `o pin\nv ${x} 0 0\nv ${x+1} 0 0\nv ${x} 1 0\nf -3 -2 -1\n`;
+  }).join(""));
+  const { report, scene } = await compare(pins(5000, 0), pins(5000, 2), noCad);
+  assert.deepEqual(report.counts, { position_modified: 1 });
+  assert.equal(scene.pairs.length, 5000);
+  assert.deepEqual(report.changes[0].occ, { base: [7], head: [7] });
+  await assert.rejects(compare(pins(5001, 0), triangle(), noCad), /too large|5,000/);
+});
+
+test("repeated parts use the globally closest available match with stable ties", async () => {
+  const plates = xs => file("plates.obj", xs.map(x =>
+    `o plate\nv ${x} 0 0\nv ${x+1} 0 0\nv ${x} 1 0\nf -3 -2 -1\n`
+  ).join(""));
+  const { scene } = await compare(plates([0, 5, 40, 40]), plates([4, 40, 10, 40]), noCad);
+  assert.deepEqual(scene.pairs, [[2,1], [3,3], [1,0], [0,2]]);
+});

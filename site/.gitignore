@@ -7,3 +7,4 @@ next-env.d.ts
 public/vendor/
 public/media/*
 !public/media/jubilee-*.webp
+!public/media/jubilee-*.mesh

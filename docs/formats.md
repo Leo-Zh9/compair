@@ -14,7 +14,9 @@ Open [Compare files](https://datum-diff.vercel.app/compare/?files=1) and choose 
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. |
 | ASCII DXF | Layer, coordinates and sizes for lines, circles, arcs and straight lightweight polylines | Model space only. Stable handles work best. Blocks, annotations, dimensions and drawing tolerances are unsupported. |
 
-Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Files are limited to 100 MB each. Mesh imports allow up to 2,000 parts and three million triangles per revision.
+Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). A 3MF model must also fit within 100 MB after decompression.
+
+These are upper bounds. Browser memory, tessellation and model structure can limit a comparison first. For a large assembly, export the same affected subassembly from both revisions with the same origin and units. Keep full-resolution CAD for verification. The browser stops comparisons after two minutes.
 
 ## Read the evidence
 

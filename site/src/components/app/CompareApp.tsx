@@ -8,7 +8,7 @@ import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaults, kind, validate, type Settings } from "@/formats/settings";
 import { fetchPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
-import { compareFiles, loadSample } from "@/data";
+import { compareFiles, loadSample, readPair } from "@/data";
 import { fmt, propertyDisplay } from "@/lib/format";
 import { SetupDialog } from "../Integration";
 import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
@@ -65,8 +65,8 @@ function setUrl(sample: string | null) {
   history.replaceState(history.state, "", url);
 }
 
-async function fingerprint(file: File) {
-  const bytes = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+async function fingerprint(file: Uint8Array<ArrayBuffer>) {
+  const bytes = await crypto.subtle.digest("SHA-256", file);
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 const angles: Record<string, [number, number, number]> = {
@@ -340,7 +340,7 @@ export function CompareApp() {
     void (async () => {
       try {
         const [base, head] = await fetchPreview(preview, signal);
-        const out = await compareFiles(base, head, progress, preview.settings, signal);
+        const out = await compareFiles(await readPair(base, head, signal), progress, preview.settings, signal);
         if (!current()) return;
         const view = new URLSearchParams(location.hash.slice(1));
         view.set("source", source);
@@ -406,16 +406,16 @@ export function CompareApp() {
     setStatus("Reading revisions…");
     const title = `${base.name} → ${head.name}`;
     try {
-      if (Math.max(base.size, head.size) > 100 * 1024 * 1024) throw new Error("Choose files up to 100 MB each.");
       const selectedSettings = kind(base.name) === "model" ? settings : { ...settings, tolerance: defaults.tolerance };
       validate(selectedSettings);
-      const ids = crypto.subtle ? await Promise.all([fingerprint(base), fingerprint(head)]) : null;
+      const pair = await readPair(base, head, controller.signal);
+      const ids = crypto.subtle ? await Promise.all(pair.map(file => fingerprint(file.bytes))) : null;
       if (controller.signal.aborted) return;
       const view = incoming.current;
       if (view?.has("pair") && (!ids || view.get("pair") !== ids.join("-"))) {
         throw new Error("This link requires the original file pair in the same order.");
       }
-      const out = await compareFiles(base, head, setStatus, selectedSettings, controller.signal);
+      const out = await compareFiles(pair, setStatus, selectedSettings, controller.signal);
       if (controller.signal.aborted) return;
       ++loadToken.current;
       setStatus("");

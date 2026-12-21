@@ -30,7 +30,7 @@ test("pair validation accepts different model formats and rejects different fami
   assert.match(pairError({ base: file("part.stl"), head: file("bad.sldprt") }, defaults), /unsupported/);
   assert.match(pairError({ base: file("part.stl"), head: new File([], "empty.stl") }, defaults), /empty/);
   assert.match(
-    pairError({ base: file("part.stl"), head: { name: "huge.stl", size: 101 * 1024 * 1024 } }, defaults),
+    pairError({ base: file("part.stl"), head: { name: "huge.step", size: 101 * 1024 * 1024 } }, defaults),
     /100 MB/,
   );
 });
@@ -39,4 +39,11 @@ test("invalid surface settings block models without blocking robot review", () =
   const settings = { ...defaults, tolerance: NaN };
   assert.match(pairError({ base: file("a.stl"), head: file("b.obj") }, settings), /threshold/);
   assert.equal(pairError({ base: file("a.urdf"), head: file("b.urdf") }, settings), "");
+});
+
+test("the extended file budget is specific to STL and bounded by face count", () => {
+  const pair = size => pairError({ base: { name: "plate.STL", size } }, defaults);
+  assert.equal(pair(200000084), "");
+  assert.match(pair(200000085), /4 million/);
+  assert.match(pairError({ base: { name: "plate.obj", size: 104857601 } }, defaults), /100 MB/);
 });

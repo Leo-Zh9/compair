@@ -132,10 +132,13 @@ function buildModel(scene: Scene): Model {
   const geometries = scene.meshes.map((m) => {
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(m.positions, 3));
-    g.setIndex(new BufferAttribute(m.index, 1));
+    // STL already has one vertex per triangle corner. Reuse that buffer for
+    // face colors instead of expanding the entire revision a second time.
+    const sequential = m.positions.length === m.index.length * 3 && m.index.every((v, i) => v === i);
+    if (!sequential) g.setIndex(new BufferAttribute(m.index, 1));
     g.computeVertexNormals();
     if (m.changedFaces) {
-      const flat = g.toNonIndexed();
+      const flat = sequential ? g : g.toNonIndexed();
       const region = new Box3(),
         point = new Vector3();
       const colors = new Uint8Array(m.index.length * 3);

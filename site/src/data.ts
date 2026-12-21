@@ -1,5 +1,6 @@
 // Load public samples or compare local files in a cancellable browser worker.
 
+import { sizeError } from "./formats/limits.ts";
 import { defaults, type Settings } from "./formats/settings.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
 import type { MeshData, Report, Scene } from "./types.ts";
@@ -39,17 +40,21 @@ export async function loadSample(name: string): Promise<{ scene: Scene; report: 
   return { scene, report: { mode: "exact", ...reportJson } };
 }
 
+export async function readPair(base: File, head: File, signal: AbortSignal) {
+  const error = sizeError(base) || sizeError(head);
+  if (error) throw new Error(error);
+  const read = async (file: File) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+  const pair = await Promise.all([read(base), read(head)]);
+  signal.throwIfAborted();
+  return pair;
+}
+
 export async function compareFiles(
-  baseFile: File,
-  headFile: File,
+  [base, head]: Awaited<ReturnType<typeof readPair>>,
   progress: (message: string) => void,
   settings: Settings = defaults,
   signal?: AbortSignal,
 ) {
-  progress("Reading revisions…");
-  if (Math.max(baseFile.size, headFile.size) > 100 * 1024 * 1024) throw new Error("Choose files up to 100 MB each.");
-  const read = async (file: File) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
-  const [base, head] = await Promise.all([read(baseFile), read(headFile)]);
   signal?.throwIfAborted();
   return new Promise<{ report: Report; scene: Scene; timing: { readMs: number; diffMs: number } }>(
     (resolve, reject) => {

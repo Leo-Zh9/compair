@@ -189,13 +189,7 @@ function prepare(parsed: Parsed): Part[] {
 // uniquely named, same-shape parts agree on, when it is held by at least 3 parts
 // and twice the next group (the same rule `datum diff` uses for its registration).
 // Translation only: a rotated model is not recovered here.
-function registration(base: Part[], head: Part[], tol: Tolerances) {
-  const byKey = (ps: Part[]) => {
-    const m = new Map<string, Part[]>();
-    for (const p of ps) m.set(p.key, [...(m.get(p.key) ?? []), p]);
-    return m;
-  };
-  const bk = byKey(base), hk = byKey(head);
+function registration(bk: Map<string, Part[]>, hk: Map<string, Part[]>, tol: Tolerances) {
   const groups = new Map<string, { t: number[]; n: number }>();
   let total = 0;
   for (const [k, bs] of bk) {
@@ -216,18 +210,50 @@ function registration(base: Part[], head: Part[], tol: Tolerances) {
 }
 
 function greedyPairs(bs: Part[], hs: Part[], cost: (b: Part, h: Part) => number | null) {
-  const cand: [number, number, number][] = [];
-  bs.forEach((b, i) => hs.forEach((h, j) => {
-    const c = cost(b, h);
-    if (c !== null) cand.push([c, i, j]);
-  }));
-  cand.sort((x, y) => x[0] - y[0]);
-  const ub = new Set<number>(), uh = new Set<number>();
+  // Merge per-part rankings instead of allocating a tuple for every possible pair.
+  // All costs are nonnegative. Take exact matches first in stable input order.
   const out: [Part, Part][] = [];
-  for (const [, i, j] of cand) {
-    if (ub.has(i) || uh.has(j)) continue;
-    ub.add(i); uh.add(j);
-    out.push([bs[i], hs[j]]);
+  if (!bs.length || !hs.length) return out;
+  const used = new Uint8Array(hs.length);
+  const weights = new Float64Array(hs.length);
+  const columns = new Uint16Array(hs.length); // imports are capped at 5,000 parts
+  const rows: { part: Part; order: Uint16Array; next: number; best: number }[] = [];
+  for (const part of bs) {
+    let n = 0;
+    for (let j = 0; j < hs.length; j++) {
+      if (used[j]) continue;
+      const c = cost(part, hs[j]);
+      if (c === null) continue;
+      if (c === 0) {
+        used[j] = 1;
+        out.push([part, hs[j]]);
+        n = 0;
+        break;
+      }
+      weights[j] = c;
+      columns[n++] = j;
+    }
+    if (!n) continue;
+    const order = columns.slice(0, n).sort((a, b) => weights[a] - weights[b]);
+    rows.push({ part, order, next: 0, best: weights[order[0]] });
+  }
+  for (;;) {
+    let winner: typeof rows[number] | undefined;
+    for (const row of rows) {
+      const { order, part } = row;
+      if (row.next >= order.length) continue;
+      if (used[order[row.next]]) {
+        while (row.next < order.length && used[order[row.next]]) row.next++;
+        if (row.next === order.length) continue;
+        row.best = cost(part, hs[order[row.next]])!;
+      }
+      if (!winner || row.best < winner.best) winner = row;
+    }
+    if (!winner) break;
+    const j = winner.order[winner.next];
+    used[j] = 1;
+    out.push([winner.part, hs[j]]);
+    winner.next = winner.order.length;
   }
   return out;
 }
@@ -240,16 +266,24 @@ export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck,
 ): { report: Report; scene: Scene } {
   const base = prepare(baseIn), head = prepare(headIn);
-  const reg = registration(base, head, tol);
+  const groupByName = (parts: Part[]) => {
+    const groups = new Map<string, Part[]>();
+    for (const p of parts) {
+      const list = groups.get(p.key) ?? [];
+      list.push(p);
+      groups.set(p.key, list);
+    }
+    return groups;
+  };
+  const before = groupByName(base), after = groupByName(head);
+  const reg = registration(before, after, tol);
   const shift = reg?.t ?? [0, 0, 0];
 
   // 1. same normalised name: same shape first, then nearest position
   const pairs: [Part, Part][] = [];
-  const keys = new Set([...base.map((p) => p.key), ...head.map((p) => p.key)]);
-  for (const k of keys) {
-    if (!k) continue;
-    const bs = base.filter((p) => p.key === k), hs = head.filter((p) => p.key === k);
-    if (!bs.length || !hs.length) continue;
+  for (const [k, bs] of before) {
+    const hs = after.get(k);
+    if (!k || !hs) continue;
     const scale = Math.max(...bs.map((p) => p.d.size), ...hs.map((p) => p.d.size), 1);
     // When the count changed, "this one moved" and "one went, another came" both
     // fit; only parts that stayed roughly in place are paired then.
@@ -412,23 +446,20 @@ export function approximateDiff(
   const counts: Record<string, number> = {};
   for (const c of changes) counts[c.category] = (counts[c.category] ?? 0) + 1;
 
-  const sceneSide = (ps: Part[], sideKey: "base" | "head", offset: number): Occurrence[] =>
-    ps.map((p, i) => {
-      let s: Category | undefined;
-      let rank = 99;
-      for (const c of changes) {
-        if (!c.occ[sideKey].includes(i)) continue;
-        if (c.category === "added" && sideKey === "base") continue;
-        if (c.category === "removed" && sideKey === "head") continue;
-        if (c.category === "metadata_changed") continue;
-        const r = ["removed", "added", "geometry_modified", "position_modified", "hierarchy_changed"].indexOf(c.category);
-        if (r >= 0 && r < rank) {
-          rank = r;
-          s = c.category;
-        }
-      }
-      return { id: String(i), name: p.label, path: p.path.join(" / "), m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s };
-    });
+  const sceneSide = (ps: Part[], side: "base" | "head", offset: number): Occurrence[] => {
+    const priority: Category[] = ["removed", "added", "geometry_modified", "position_modified", "hierarchy_changed"];
+    const status: Category[] = [];
+    for (const c of changes) {
+      const rank = priority.indexOf(c.category);
+      if (rank < 0 || (side === "base" ? c.category === "added" : c.category === "removed")) continue;
+      for (const i of c.occ[side])
+        if (!status[i] || rank < priority.indexOf(status[i])) status[i] = c.category;
+    }
+    return ps.map((p, i) => ({
+      id: String(i), name: p.label, path: p.path.join(" / "),
+      m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s: status[i],
+    }));
+  };
 
   const meshes: MeshData[] = [...base, ...head].map((p) => ({ positions: p.positions, index: p.index, changedFaces: p.changedFaces }));
   const scene: Scene = {

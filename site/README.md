@@ -4,7 +4,9 @@ The [Datam homepage](https://datum-diff.vercel.app/) introduces the product with
 
 The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is the default. The file picker also includes an authored URDF arm pair. See the [format guide](../docs/formats.md) for supported inputs and limits.
 
-The two homepage renders use the same [Jubilee extruder](https://github.com/machineagency/jubilee) revisions as the sample, with custom materials and the hotend fan highlighted. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The two homepage renders and interactive meshes use the same [Jubilee extruder](https://github.com/machineagency/jubilee) revisions as the sample, with custom materials and the hotend fan highlighted. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The homepage loads simplified display meshes for rotation and zoom. Run `python3 scripts/build-hero.py` with NumPy and fast-simplification installed to rebuild them from the public sample. The reviewer uses the original sample meshes and report.
 
 ## Development
 

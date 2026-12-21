@@ -34,7 +34,21 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await p.goto(root);
     await p.getByRole("heading", { level: 1 }).waitFor();
     assert.equal(await p.title(), "Datam");
-    assert.equal(await p.locator("canvas").count(), 0);
+    assert.equal(await p.locator(".studio").count(), 0);
+    const model = p.locator(".drawing[data-ready] canvas");
+    await model.waitFor();
+    const marker = p.locator(".leader circle");
+    await model.focus();
+    await p.keyboard.press("ArrowRight");
+    await p.waitForFunction(() => +document.querySelector(".leader circle").getAttribute("cx") > 68);
+    const rotated = +(await marker.getAttribute("cx"));
+    await p.keyboard.press("=");
+    await p.waitForFunction(x => +document.querySelector(".leader circle").getAttribute("cx") > x, rotated);
+    await p.keyboard.press("Escape");
+    await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    assert.equal(await p.locator(".email").getAttribute("href"), "mailto:leo.zhang@outlook.com");
+    await p.getByRole("heading", { name: "FAQs" }).waitFor();
+    assert.equal(await p.getByRole("searchbox").getAttribute("placeholder"), "Search");
     await btn("Before").click();
     await p.getByText("Original position").waitFor();
     await btn("After").click();
@@ -45,6 +59,8 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await p.getByRole("searchbox").fill("private repositories");
     assert.equal(await p.locator(".answers details").count(), 1);
     await p.locator(".answers details p").waitFor();
+    await p.getByRole("searchbox").fill("0.15 mm");
+    await p.locator(".answers details[open] p").filter({ hasText: "threshold" }).waitFor();
     await p.getByRole("searchbox").fill("nomatch");
     await btn("Clear search").click();
     for (const width of [320, 390, 800, 1024, 1440]) {
