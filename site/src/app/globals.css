@@ -4,7 +4,7 @@
   The Tailwind config for the site (Tailwind 4 reads it from this @theme block).
   One theme: black canvas, white type and grayscale controls. Color is reserved for
   change states in the comparison view.
-  Controls use high-contrast grayscale; status colors stay inside the comparison view.
+  The homepage uses the same movement color for its example.
 */
 @theme {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -52,6 +52,7 @@
 
 @layer base {
   html {
+    --drawing-grid: radial-gradient(#262626 .85px, transparent 1px) center / 23px 23px;
     color-scheme: dark;
     background: var(--color-bg);
     color: var(--color-fg);
@@ -357,22 +358,6 @@ dialog::backdrop {
 .mast button:first-of-type:not(.btn) {
   color: #ccc;
 }
-.intro {
-  padding: clamp(18px, 3.4dvh, 40px) 0 clamp(14px, 3dvh, 36px);
-}
-.intro h1 {
-  font-size: clamp(36px, min(4.6vw, 7.2dvh), 76px);
-  font-weight: 500;
-  letter-spacing: -0.054em;
-  line-height: 1.06;
-  text-wrap: balance;
-}
-.intro p {
-  font-size: clamp(15px, 1.13vw, 18px);
-  color: var(--quiet);
-  margin-top: 9px;
-  letter-spacing: -0.015em;
-}
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(390px, 35%, 510px);
@@ -380,9 +365,6 @@ dialog::backdrop {
   min-height: 0;
   flex: 1;
   padding: 3dvh 0;
-}
-.landing .workspace {
-  padding-top: 0;
 }
 .stage,
 #result,
@@ -1169,9 +1151,6 @@ dialog[open] {
   .revisions {
     gap: 10px;
   }
-  .intro h1 {
-    font-size: clamp(31px, 4.3vw, 45px);
-  }
   .mode-select svg {
     display: none;
   }
@@ -1202,16 +1181,6 @@ dialog[open] {
     padding-inline: 10px;
     min-height: 36px;
     gap: 5px;
-  }
-  .intro {
-    padding: 16px 0 4px;
-  }
-  .intro h1 {
-    font-size: clamp(21px, 6.3vw, 38px);
-    letter-spacing: -0.052em;
-  }
-  .intro p {
-    display: none;
   }
   .workspace {
     display: grid;
@@ -1265,9 +1234,6 @@ dialog[open] {
   .report-title h2 {
     font-size: 16px;
   }
-  .landing .report-title p {
-    display: none;
-  }
   .report-title p {
     font-size: 11px;
     margin-top: 1px;
@@ -1304,8 +1270,7 @@ dialog[open] {
     margin: 0;
     font-size: 12px;
   }
-  .expanded .stage,
-  .expanded .intro {
+  .expanded .stage {
     display: none;
   }
   .expanded .workspace {
@@ -1313,9 +1278,6 @@ dialog[open] {
   }
   .expanded #result {
     width: 100%;
-  }
-  .expanded .landing .report-title p {
-    display: block;
   }
   .model-caption {
     font-size: 11px;
@@ -1383,9 +1345,6 @@ dialog[open] {
   }
 }
 @media (max-height: 730px) and (orientation: portrait) {
-  .intro {
-    display: none;
-  }
   .workspace {
     grid-template-rows: minmax(0, 1fr) 45dvh;
   }
@@ -1428,8 +1387,6 @@ dialog[open] {
   }
 }
 @media (max-height: 590px) and (orientation: landscape) {
-  .intro,
-  .landing .report-title p,
   .drawer,
   .mode-select svg,
   .actions svg,
@@ -1688,18 +1645,6 @@ dialog[open] {
   padding-block: 12px;
 }
 @media (min-width: 961px) and (min-height: 591px) {
-  .intro {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(390px, 35%, 510px);
-    gap: clamp(24px, 3vw, 56px);
-    align-items: center;
-  }
-  .intro p {
-    line-height: 1.45;
-    max-width: 36ch;
-    margin-top: 0;
-    text-wrap: balance;
-  }
   .pr-preview .workspace {
     padding-top: clamp(20px, 4vh, 44px);
   }
@@ -1736,4 +1681,75 @@ dialog[open] {
   .section-heading button {
     min-height: 36px;
   }
+}
+
+/* Review workspace */
+.studio .viewport, .studio .viewport .bg-bg {
+  background: var(--drawing-grid), #000;
+}
+.studio .mast > a:first-child { flex-shrink: 0 }
+.mast a.preview-pr {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 1;
+  color: #eee;
+}
+.preview-pr span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  min-width: 0;
+}
+.mast a.preview-pr:hover, .report-title p a:hover { text-decoration: underline }
+.report-title p a { text-decoration: underline; text-decoration-color: #484848 }
+.pr-preview .source-link { width: 100%; color: #ddd; font-size: 13px }
+.pr-preview .source-link:hover { color: white; text-decoration: underline }
+.revision-label {
+  font-size: 12px;
+  letter-spacing: .01em;
+  border: 1px solid #2a2a2a;
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: #080808;
+}
+.studio .changes li[data-current=true] { background: #101010 }
+.change.measured span { font-variant-numeric: tabular-nums }
+@media (min-width: 961px) and (min-height: 591px) {
+  .studio { width: min(92%, 1660px) }
+  .studio .mast > a:first-child { font-size: 24px }
+  .studio .workspace {
+    padding-block: clamp(16px, 3vh, 40px);
+    grid-template-columns: minmax(0,1fr) clamp(395px, 36%, 545px);
+    gap: clamp(20px, 2.5vw, 44px);
+  }
+  .studio #result { padding: 8px 0 0 }
+  .report-title h2 { font-size: clamp(22px, 1.95vw, 30px); letter-spacing: -.045em }
+  .report-title p { margin-top: 6px }
+  .report-title .copy-view {
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid #323232;
+  }
+  .report-title .copy-view:hover { background: #141414 }
+  .review-tabs { margin-top: 13px; gap: clamp(18px, 2vw, 36px) }
+  .stage-head { padding-bottom: 10px; gap: 8px }
+  .models { gap: 3px; height: 40px }
+  .models button { height: 36px; padding-inline: 13px; font-size: 13px; border-radius: 7px }
+  .models button[aria-pressed=true] { background: #1c1c1c }
+  .models button[aria-pressed=true]::after { display: none }
+  .mode-select { margin-right: 4px }
+  .tools { padding-top: 12px }
+  .change.measured { padding-block: 13px }
+  .measure-head { padding-block: 7px 12px }
+  .measure-head span, .pr-preview .report-title p { color: #aaa }
+  .stage { border-right: var(--rule); padding-right: clamp(20px, 2.5vw, 44px) }
+}
+@media (min-width: 961px) and (max-width: 1120px) {
+  .models button { padding-inline: 7px }
+  .mode-select svg { display: none }
+}
+@media (max-width: 680px) {
+  .mast a.preview-pr { font-size: 12px; gap: 0 }
+  .revision-label { padding: 2px 6px }
 }

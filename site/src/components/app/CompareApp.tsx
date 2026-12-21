@@ -10,7 +10,7 @@ import { defaults, kind, validate, type Settings } from "@/formats/settings";
 import { fetchPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample } from "@/data";
 import { fmt, propertyDisplay } from "@/lib/format";
-import { Integration } from "../Integration";
+import { SetupDialog } from "../Integration";
 import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
@@ -54,6 +54,12 @@ const fetchSample = (name: string) => {
   return p;
 };
 
+function revisionUrl(preview: Preview, side: Side) {
+  const pair = preview.files[preview.index];
+  const path = side === "base" ? pair.old : pair.next;
+  return `https://github.com/${preview.repo}/blob/${preview[side]}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 function setUrl(sample: string | null) {
   const url = sample ? `?sample=${encodeURIComponent(sample)}` : location.pathname;
   history.replaceState(history.state, "", url);
@@ -72,7 +78,7 @@ const discussion: Record<string, string> = {
   "stealthburner-cw2": "https://github.com/VoronDesign/Voron-Stealthburner/issues/24",
   "voron-tap-r6-r8": "https://github.com/VoronDesign/Voron-Tap/pull/62",
 };
-export function CompareApp({ home = false }: { home?: boolean }) {
+export function CompareApp() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const incoming = useRef<URLSearchParams | null>(null);
@@ -264,7 +270,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       const token = ++loadToken.current;
       setSampleName(s.name);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
-        setUrl(home && s.name === DEFAULT_SAMPLE ? null : s.name);
+        setUrl(s.name);
       setResult(null);
       setMessage("Loading the sample…");
       try {
@@ -278,7 +284,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
         if (token === loadToken.current) setMessage(`Could not load this sample: ${(e as Error).message}`);
       }
     },
-    [show, home],
+    [show],
   );
 
   // first load: the sample in the URL, or the default; ?files=1 opens the file dialog
@@ -722,7 +728,6 @@ Reviewed in ${SITE_NAME}.
     ...(result?.report.bom.length ? [{ id: "bom" as const, label: "BOM" }] : []),
     { id: "about", label: "Report" },
   ];
-  const isHome = home && !!sample;
   const changeMode = (next: ViewMode) => {
     if (next === "wipe" && row !== null) {
       const change = result?.report.changes[row];
@@ -744,7 +749,7 @@ Reviewed in ${SITE_NAME}.
   };
 
   return (
-    <div className={"studio" + (preview ? " pr-preview" : "") + (isHome ? " landing" : "") + (large ? " expanded" : "")}>
+    <div className={"studio" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")}>
       <a href="#result" className="sr-only focus:not-sr-only">
         Skip to review
       </a>
@@ -752,21 +757,15 @@ Reviewed in ${SITE_NAME}.
         <Brand />
         {preview ? (
           <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
-            <span>{preview.repo} / </span>PR #{preview.pr} ↗
+            <span>{preview.repo}</span> PR #{preview.pr} ↗
           </a>
         ) : (
           <button onClick={() => setup.current?.showModal()}>GitHub setup</button>
         )}
         <button className="btn btn-primary" onClick={() => setDialog(true)}>
-          Compare files <span aria-hidden>↗</span>
+          Compare files <span aria-hidden>→</span>
         </button>
       </header>
-      {isHome && (
-        <div className="intro">
-          <h1>Review CAD changes.</h1>
-          <p>Compare two revisions in 3D, here or in a GitHub pull request.</p>
-        </div>
-      )}
       <main className="workspace">
         <section className="stage" aria-label="3D view">
           <div className="stage-head">
@@ -954,7 +953,13 @@ Reviewed in ${SITE_NAME}.
               <h2 title={result?.title}>{sample?.title ?? result?.title ?? (preview ? preview.files[preview.index].next.split("/").at(-1) : "Local files")}</h2>
               <p>
                 {preview
-                  ? `${short(preview.base)} → ${short(preview.head)}`
+                  ? <>
+                      <a href={revisionUrl(preview, "base")} target="_blank" rel="noopener noreferrer"
+                        title={preview.files[preview.index].old} aria-label="Open original file on GitHub">{short(preview.base)}</a>
+                      {" → "}
+                      <a href={revisionUrl(preview, "head")} target="_blank" rel="noopener noreferrer"
+                        title={preview.files[preview.index].next} aria-label="Open revised file on GitHub">{short(preview.head)}</a>
+                    </>
                   : sample
                   ? (sample.hook ?? short(sample.base.commit) + " → " + short(sample.head.commit))
                   : result?.notes.some((n) => n.startsWith("Schematic"))
@@ -1133,21 +1138,7 @@ Reviewed in ${SITE_NAME}.
         </section>
       </main>
 
-      <dialog
-        ref={setup}
-        className="setup"
-        aria-label="GitHub setup"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setup.current?.close();
-        }}
-      >
-        <div className="dialog-inner">
-          <button className="close" aria-label="Close" onClick={() => setup.current?.close()}>
-            ×
-          </button>
-          <Integration />
-        </div>
-      </dialog>
+      <SetupDialog setup={setup} />
       <FilesDialog
         open={dialog}
         onClose={() => {

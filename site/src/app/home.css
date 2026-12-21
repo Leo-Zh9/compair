@@ -1,0 +1,227 @@
+.home {
+  --rule: 1px solid #292929;
+  --quiet: #aaa;
+  width: min(87%, 1360px);
+  margin-inline: auto;
+  font-size: 15px;
+  letter-spacing: -.012em;
+}
+.home button, .home select { cursor: pointer }
+.home :is(a, button, summary) { transition: color .18s, background .18s, border-color .18s }
+.home :is(section, details)[id] { scroll-margin-top: 18px }
+.home-bar, .home footer, .home-bar nav, .pitch-links, .pitch-links a, .pr-heading, .pr-example a, .find-answer {
+  display: flex;
+  align-items: center;
+}
+.home-bar, .home footer { justify-content: space-between; height: 84px }
+.home-bar { position: relative; z-index: 2; border-bottom: var(--rule) }
+.home-bar nav { gap: clamp(26px, 3vw, 50px); font-size: 14px; color: #bcbcbc }
+.home-bar nav a { padding-block: 12px }
+.home-bar nav a:hover, .home footer a:hover, .home .formats summary:hover { color: #fff }
+.home-bar nav a:last-child { border: 1px solid #393939; padding: 6px 17px; border-radius: 7px; color: white }
+.home-bar nav a:last-child:hover { background: #161616; border-color: #666 }
+.home-bar > a, .home footer > a { font-size: 24px }
+.pitch, .spread {
+  display: grid;
+  grid-template-columns: 46% minmax(0, 1fr);
+  align-items: center;
+}
+.pitch {
+  min-height: clamp(560px, 76svh, 860px);
+  padding-block: clamp(45px, 6vh, 90px);
+}
+.pitch-copy { position: relative; z-index: 1 }
+.pitch h1, .spread h2 {
+  font-weight: 500;
+  font-size: clamp(52px, 6.1vw, 96px);
+  letter-spacing: -.071em;
+  line-height: .995;
+}
+.pitch-copy p, .spread p {
+  color: var(--quiet);
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.55;
+  letter-spacing: -.02em;
+  max-width: 37ch;
+  text-wrap: pretty;
+  margin-top: clamp(20px, 2vw, 32px);
+}
+.pitch-links { margin-top: clamp(30px, 3vw, 46px); gap: 28px; font-weight: 500 }
+.pitch-links a, .home .btn-lg { gap: 12px }
+.home .btn-lg { border-radius: 8px; min-height: 48px; font-size: 15px }
+.pitch-links a:not(.btn), .pr-example a { padding-block: 12px; gap: 8px }
+.home a svg, .home .btn-lg svg { transition: transform .22s ease-out }
+.pitch-links a:hover svg, .pr-example a:hover svg, #contact a:hover svg { transform: translate(2px, -2px) }
+.pitch-links a.btn:hover svg, #github button:hover svg { transform: translateX(3px) }
+
+.assembly {
+  position: relative;
+  isolation: isolate;
+  margin-left: 1%;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  aspect-ratio: 1.22;
+}
+.assembly::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--drawing-grid);
+  z-index: -1;
+}
+.drawing {
+  position: absolute;
+  width: 108%;
+  aspect-ratio: 1;
+  top: 44%;
+  left: 48%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.drawing img, .leader {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.drawing img {
+  transition: opacity .3s;
+}
+.drawing[data-after=true] img:first-child, .drawing[data-after=false] img:nth-child(2) { opacity: 0 }
+.leader path, .leader circle { stroke: #ddd; stroke-width: 1; vector-effect: non-scaling-stroke; fill: none }
+.leader circle { stroke-width: 2; fill: #236bcc }
+.drawing .callout {
+  position: absolute;
+  left: 78%;
+  bottom: 81%;
+  font-size: clamp(12px, 1.05vw, 16px);
+  letter-spacing: -.01em;
+  font-weight: 500;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.drawing .callout span {
+  display: block;
+  font: 400 .83em/1.65 var(--font-geist-mono), monospace;
+  color: #8bbcff;
+}
+.revision-toggle {
+  position: absolute;
+  bottom: -3%;
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: #0c0c0c;
+  border: 1px solid #333;
+}
+.revision-toggle button {
+  width: 82px;
+  border-radius: 6px;
+  color: #b3b3b3;
+  font-size: 13px;
+  font-weight: 500;
+  height: 33px;
+}
+.revision-toggle button:hover { background: #1d1d1d }
+.revision-toggle button[aria-pressed=true] { color: black; background: #f8f8f8 }
+
+.formats, .spread, .home footer { border-top: var(--rule) }
+.formats summary, .answers summary, .extensions, .all-formats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.formats summary { min-height: 98px; color: #aaa; font-size: 14px }
+.extensions { width: 60%; font: 500 clamp(15px, 1.32vw, 20px) var(--font-geist-mono), monospace; color: #c9c9c9 }
+.all-formats { gap: 14px; color: #eee }
+.all-formats::before { content: "View all" }
+.formats[open] .all-formats::before { content: "Close" }
+.answers summary::after, .all-formats::after {
+  content: "+";
+  font: 300 23px/1 var(--font-geist-sans);
+  color: #bbb;
+}
+.answers [open] summary::after, .formats[open] .all-formats::after { content: "−" }
+.formats dl { display: grid; grid-template-columns: repeat(3,1fr); gap: 28px 6%; padding: 22px 0 54px }
+.formats dt { font-weight: 500; margin-bottom: 6px }
+.formats dd { color: var(--quiet) }
+
+.spread { padding-block: clamp(72px, 8.25vw, 137px); grid-template-columns: 46% minmax(0,1fr); align-items: start }
+.spread h2 { font-size: clamp(42px, 4.35vw, 68px); letter-spacing: -.06em; line-height: 1.05 }
+.spread p { font-size: clamp(16px, 1.23vw, 19px); margin-top: 18px; max-width: 38ch }
+.spread .btn { margin-top: 28px; border-color: #414141 }
+#github { align-items: center }
+.pr-example { border: var(--rule); background: #070707; padding: 0 6%; border-radius: 14px; min-width: 0 }
+.pr-heading { gap: 12px; padding: 25px 0; font-weight: 500; font-size: 17px }
+.pr-heading span:last-child { font-size: 13px; font-weight: 400; margin-left: auto; color: var(--quiet) }
+.pr-example table { width: 100%; font-size: 14px; font-variant-numeric: tabular-nums }
+.pr-example caption { text-align: left; font: 12px var(--font-geist-mono),monospace; color: var(--quiet); padding-bottom: 16px }
+.pr-example :is(th, td) { border-block: var(--rule); height: 52px; text-align: right; font-weight: 400; white-space: nowrap }
+.pr-example thead th { font-size: 13px; height: 40px }
+.pr-example th:first-child { text-align: left }
+.pr-example thead, .pr-example td:first-of-type { color: var(--quiet) }
+.pr-example a { width: fit-content; font-size: 14px; font-weight: 500; margin-block: 10px }
+.find-answer { gap: 10px; color: #bbb; margin-top: 28px; border-bottom: 1px solid #4a4a4a; max-width: 270px }
+.find-answer input { padding: 12px 0; width: 100%; color: white }
+.find-answer input::placeholder { color: #999 }
+.answers summary { min-height: 66px; padding: 17px 0; gap: 14px; font-size: clamp(16px, 1.28vw, 20px); letter-spacing: -.025em }
+.answers details { border-bottom: var(--rule) }
+.answers p { margin: 0; max-width: 60ch; padding-bottom: 24px; font-size: 16px; white-space: pre-line }
+.answers p :is(button, a) { text-decoration: underline; text-underline-offset: 4px; color: white }
+#contact p { max-width: 51ch; margin: 0 }
+.home footer { color: #999; gap: 20px; min-height: 100px }
+.home footer > a { color: white }
+.home footer small a { text-decoration: underline }
+
+@media (min-width: 800px) and (max-width: 1070px) {
+  .home { width: 91% }
+  .pitch h1 { font-size: 6.35vw }
+  .pitch-copy p { max-width: 34ch; font-size: 16px }
+  .pitch-links { gap: 16px; font-size: 14px }
+  .home .btn-lg { padding-inline: 14px; font-size: 14px }
+  .drawing .callout { left: 75% }
+  .extensions { width: 55% }
+  .spread p { max-width: 32ch }
+}
+@media (max-width: 799px) {
+  .home { width: min(90%, 610px) }
+  .home-bar { height: 66px }
+  .home-bar > a { font-size: 20px; gap: 6px }
+  .home-bar > a svg { width: 18px }
+  .home-bar nav { font-size: 13px; gap: clamp(12px, 3.6vw, 26px) }
+  .home-bar nav a:last-child { padding-inline: 0; border: 0; color: inherit }
+  .pitch, .spread { grid-template-columns: 1fr; gap: 36px; padding-block: 52px }
+  .pitch { padding-top: clamp(44px, 9vw, 75px); gap: 60px; padding-bottom: 60px }
+  .pitch h1 { font-size: clamp(41px, 12.25vw, 74px); letter-spacing: -.065em }
+  .pitch-copy p { font-size: 16px; line-height: 1.5; margin-top: 18px; max-width: 42ch }
+  .pitch-links { margin-top: 24px; gap: 20px; font-size: 14px }
+  .home .btn-lg { font-size: 14px; min-height: 44px; padding-inline: 16px }
+  .assembly { margin: 0 0 24px; aspect-ratio: 1.25 }
+  .drawing .callout { bottom: 83%; left: auto; right: 1%; font-size: 12px }
+  .revision-toggle { bottom: -12% }
+  .revision-toggle button { width: 74px; height: 32px }
+  .formats summary { min-height: 70px }
+  .extensions { display: none }
+  .formats dl { grid-template-columns: 1fr; gap: 20px; padding: 6px 0 36px }
+  .pr-example { padding: 0 5% }
+  .pr-example table { font-size: clamp(12px, 3.4vw, 14px) }
+  .pr-example :is(th,td) { height: 44px }
+  .find-answer { max-width: none; margin-top: 15px }
+  .find-answer input { font-size: 16px }
+  .spread p { max-width: none }
+  .home footer { flex-direction: column; align-items: start; height: auto; padding-block: 32px; gap: 12px }
+}
+@media (max-width: 370px) {
+  .home-bar nav { gap: 10px; font-size: 12px }
+  .home .btn-lg { padding-inline: 12px }
+  .pitch-links { gap: 13px; font-size: 13px }
+  .pitch-links svg { width: 14px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.home) { scroll-behavior: smooth }
+  .assembly { animation: raise-model .65s ease-out both }
+  @keyframes raise-model { from { opacity: 0; transform: translateY(12px) } }
+}

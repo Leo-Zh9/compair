@@ -32,8 +32,25 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     const base = fixture("arm-v1.urdf"),
       head = fixture("arm-v2.urdf");
     await p.goto(root);
-    await p.locator("canvas").first().waitFor();
-    await p.waitForTimeout(900);
+    await p.getByRole("heading", { level: 1 }).waitFor();
+    assert.equal(await p.title(), "Datam");
+    assert.equal(await p.locator("canvas").count(), 0);
+    await btn("Before").click();
+    await p.getByText("Original position").waitFor();
+    await btn("After").click();
+    await p.getByText("Moved 26 mm · 180°").waitFor();
+    assert.ok(await p.locator(".drawing img").evaluateAll(images => images.every(img => img.naturalWidth > 0)));
+    await p.getByRole("link", { name: "Formats", exact: true }).click();
+    await p.locator("#formats[open] dl").waitFor();
+    await p.getByRole("searchbox").fill("private repositories");
+    assert.equal(await p.locator(".answers details").count(), 1);
+    await p.locator(".answers details p").waitFor();
+    await p.getByRole("searchbox").fill("nomatch");
+    await btn("Clear search").click();
+    for (const width of [320, 390, 800, 1024, 1440]) {
+      await p.setViewportSize({ width, height: 900 });
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "home overflow " + width);
+    }
     await btn("GitHub setup").click();
     const downloaded = p.waitForEvent("download");
     await p.getByRole("link", { name: "Download YAML ↓" }).click();
@@ -54,8 +71,13 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       );
     }
     await btn("Close").click();
-    console.log("All four workflow settings and downloads passed");
-    await open();
+    console.log("Homepage, workflow settings and downloads passed");
+    await p.getByRole("link", { name: "Explore sample" }).click();
+    await p.locator("canvas").first().waitFor();
+    assert.ok(p.url().includes("compare/?sample=jubilee-groovemount"));
+    await p.getByRole("link", { name: "Datam home" }).click();
+    await p.getByRole("link", { name: "Compare files" }).click();
+    await picker().waitFor();
     await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);
     assert.equal(await compare().isDisabled(), true);
     await p.getByText(/Select two 3D/).waitFor();
