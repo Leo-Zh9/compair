@@ -35,6 +35,7 @@ export type ViewMode = "overlay" | "split" | "wipe";
 export type CameraStore = Partial<Record<string, number[]>>;
 
 export interface ViewerProps {
+  colors: typeof COLOR;
   scene: Scene;
   stacks: Record<Side, Map<number, number[]>>;
   mode: ViewMode;
@@ -77,7 +78,6 @@ const mat = (color: string, opacity = 1, bias = 0) =>
     polygonOffsetUnits: opacity < 1 ? contextBias + 4 : bias,
   });
 
-let materials: ReturnType<typeof makeMaterials> | null = null;
 function makeMaterials() {
   const byCat = new Map<string, MeshPhongMaterial>();
   const focused = new Map<string, MeshPhongMaterial>();
@@ -102,7 +102,7 @@ function makeMaterials() {
     byCatFaded,
   };
 }
-const M = () => (materials ??= makeMaterials());
+
 
 // ------------------------------------------------------------------ model
 
@@ -115,6 +115,8 @@ interface Item {
 }
 
 interface Model {
+  materials: ReturnType<typeof makeMaterials>;
+  recolor(colors: typeof COLOR): void;
   overlay: Group[];
   base: Group;
   head: Group;
@@ -129,6 +131,8 @@ interface Model {
 const noRaycast = () => {};
 
 function buildModel(scene: Scene): Model {
+  const materials = makeMaterials();
+  let palette = COLOR;
   const geometries = scene.meshes.map((m) => {
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(m.positions, 3));
@@ -203,7 +207,7 @@ function buildModel(scene: Scene): Model {
     }
     occ.forEach((o, index) => {
       if (o.g < 0 || !geometries[o.g]) return;
-      const mesh = new Mesh(geometries[o.g], M().neutral);
+      const mesh = new Mesh(geometries[o.g], materials.neutral);
       const m = o.m;
       mesh.matrixAutoUpdate = false;
       mesh.matrix.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], 0, 0, 0, 1);
@@ -221,6 +225,38 @@ function buildModel(scene: Scene): Model {
   const sh = build("head", scene.head, false);
   const bounds = new Box3().setFromObject(oh).union(new Box3().setFromObject(ob));
   return {
+    materials,
+    recolor(colors) {
+      if (colors === palette) return;
+      for (const map of [materials.byCat, materials.focused, materials.byCatFaded]) {
+        for (const [key, material] of map) {
+          material.color.set(colors[key as Category]!);
+          material.emissive.copy(material.color).multiplyScalar(0.065);
+          for (const side of ["base", "head"]) {
+            const clone = variants.get(material.uuid + side);
+            if (clone instanceof MeshPhongMaterial) {
+              clone.color.copy(material.color);
+              clone.emissive.copy(material.emissive);
+            }
+          }
+        }
+      }
+      // Surface differences use per-face colors. Leave the neutral faces intact.
+      if (palette.geometry_modified !== colors.geometry_modified) {
+        const hot = new Color(colors.geometry_modified!).multiplyScalar(255);
+        geometries.forEach((g, index) => {
+          const mask = scene.meshes[index].changedFaces;
+          if (!mask) return;
+          const attr = g.getAttribute("color");
+          for (let i = 0; i < mask.length; i++) {
+            if (!mask[i]) continue;
+            for (let k = 0; k < 3; k++) hot.toArray(attr.array, 9 * i + 3 * k);
+          }
+          attr.needsUpdate = true;
+        });
+      }
+      palette = colors;
+    },
     overlay: [ob, oh],
     base: sb,
     head: sh,
@@ -230,6 +266,10 @@ function buildModel(scene: Scene): Model {
     cut,
     edgeCache,
     dispose: () => {
+      for (const entry of Object.values(materials)) {
+        if (entry instanceof Map) entry.forEach(m => m.dispose());
+        else entry.dispose();
+      }
       geometries.forEach((g) => g.dispose());
       variants.forEach((m) => m.dispose());
       edgeCache.forEach((g) => g.dispose());
@@ -251,7 +291,7 @@ function applyVisibility(model: Model, hidden: Mask) {
 const contour = new LineBasicMaterial({ color: 0x101010, transparent: true, opacity: 0.27, depthWrite: false });
 const edgeMaterial = new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false });
 function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks }: ViewerProps) {
-  const m = M();
+  const m = model.materials;
   const any = selected.base.size + selected.head.size > 0;
   for (const it of model.items) {
     const focused = selected[it.side].has(it.index);
@@ -293,79 +333,71 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
 
 // ------------------------------------------------------------------ panes
 
-interface SpringState {
-  pos: Vector3;
-  vel: Vector3;
-  target: Vector3;
-  stiffness: number;
-  damping: number;
+interface CameraMove {
+  start: number;
+  from: Vector3;
+  to: Vector3;
+  fromTarget: Vector3;
+  toTarget: Vector3;
+}
+
+interface ZoomFrame {
+  radius: number;
+  margin: number;
+  resetDirection: boolean;
 }
 
 interface Pane {
+  zoomFrame?: ZoomFrame;
   direction: Vector3;
   id: string;
   camera: PerspectiveCamera;
   controls: OrbitControlsImpl;
   invalidate: () => void;
-  springPos: SpringState | null;
-  springTarget: SpringState | null;
+  move: CameraMove | null;
   userMoved: boolean;
 }
 
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function makeSpring(current: Vector3, target: Vector3): SpringState {
-  return {
-    pos: current.clone(),
-    vel: new Vector3(),
-    target: target.clone(),
-    stiffness: 140,
-    damping: 24, // roughly critically damped for a short, natural settle
-  };
-}
-
-function stepSpring(s: SpringState, dt: number): boolean {
-  // F = -k (x - target) - b v
-  const force = s.target.clone().sub(s.pos).multiplyScalar(s.stiffness);
-  force.addScaledVector(s.vel, -s.damping);
-  s.vel.addScaledVector(force, dt);
-  s.pos.addScaledVector(s.vel, dt);
-  const settled = s.vel.lengthSq() < 0.0001 && s.pos.distanceToSquared(s.target) < 0.0001;
-  if (settled) {
-    s.pos.copy(s.target);
-    s.vel.set(0, 0, 0);
-  }
-  return settled;
+// Derive the range from the framed geometry, including a selected surface patch.
+// During a fly-to, allow the camera to travel between the old and new ranges.
+function zoomRange(p: Pane, moving = false) {
+  if (!p.zoomFrame) return;
+  const { radius, margin, resetDirection } = p.zoomFrame;
+  const aspect = p.camera.aspect || 1;
+  const fit = resetDirection && margin < 1 ? Math.max(margin, 0.91 / Math.max(1, aspect)) : margin;
+  const halfAngle = Math.atan(Math.tan(p.camera.fov * Math.PI / 360) * Math.min(aspect, 1));
+  const distance = radius * fit / Math.sin(halfAngle);
+  p.controls.minDistance = moving ? 0 : Math.max(radius * 1.12, distance / 2.5);
+  p.controls.maxDistance = moving ? Infinity : distance * 1.8;
+  return distance;
 }
 
 function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, animate: boolean) {
   if (box.isEmpty()) return;
   const sphere = box.getBoundingSphere(new Sphere());
-  // Keep the full product inside the screen even in narrow or stacked panes.
-  const fit = resetDirection && margin < 1 ? Math.max(margin, 0.91 / Math.max(1, p.camera.aspect)) : margin;
-  const r = Math.max(sphere.radius, 1) * fit;
   const cam = p.camera;
-  const fov = (cam.fov * Math.PI) / 180;
-  const aspect = Math.min(cam.aspect || 1, 1);
-  const d = r / Math.sin(Math.atan(Math.tan(fov / 2) * aspect));
+  p.zoomFrame = { radius: Math.max(sphere.radius, 0.001), margin, resetDirection };
+  const d = zoomRange(p, animate && !reducedMotion())!;
   const dir = resetDirection
     ? p.direction.clone().normalize()
     : cam.position.clone().sub(p.controls.target).normalize();
   const target = sphere.center.clone();
   const position = sphere.center.clone().addScaledVector(dir, d);
   if (!animate || reducedMotion()) {
-    p.springPos = null;
-    p.springTarget = null;
+    p.move = null;
     p.controls.target.copy(target);
     cam.position.copy(position);
     p.controls.update();
     p.invalidate();
     return;
   }
-  // spring to the new view: interruptible and frame-rate independent
-  p.springPos = makeSpring(cam.position, position);
-  p.springTarget = makeSpring(p.controls.target, target);
+  p.move = {
+    start: performance.now(), from: cam.position.clone(), to: position,
+    fromTarget: p.controls.target.clone(), toTarget: target,
+  };
   p.invalidate();
 }
 
@@ -387,8 +419,10 @@ function syncFrom(shared: Shared, from: Pane) {
   shared.syncing = true;
   for (const p of shared.panes.values()) {
     if (p === from) continue;
-    p.springPos = null;
-    p.springTarget = null;
+    p.move = null;
+    p.zoomFrame = from.zoomFrame;
+    p.controls.minDistance = from.controls.minDistance;
+    p.controls.maxDistance = from.controls.maxDistance;
     p.camera.position.copy(from.camera.position);
     p.controls.target.copy(from.controls.target);
     p.controls.update();
@@ -423,8 +457,7 @@ function PaneScene({
       camera: camera as PerspectiveCamera,
       controls: controls.current,
       invalidate,
-      springPos: null,
-      springTarget: null,
+      move: null,
       userMoved: false,
     };
     pane.current = p;
@@ -432,17 +465,32 @@ function PaneScene({
     const saved = shared.cameras[id];
     if (
       saved &&
-      saved.length === 6 &&
+      (saved.length === 6 || saved.length === 7) &&
       saved.every((n) => Number.isFinite(n) && Math.abs(n) < 1e8) &&
       new Vector3(...saved.slice(0, 3)).distanceTo(new Vector3(...saved.slice(3))) > 0.001
     ) {
       p.camera.position.fromArray(saved);
       p.controls.target.fromArray(saved, 3);
+      const selection = shared.hasSelection() ? shared.selectionBox(id) : new Box3();
+      // Older links have only position and target. Use the assembly for those
+      // unless the camera is already zoomed in on a small selection.
+      const focus = !selection.isEmpty() && (saved.length === 7 ? saved[6] === 1 :
+        selection.containsPoint(p.controls.target) && p.camera.position.distanceTo(p.controls.target) <
+          shared.model.bounds.getBoundingSphere(new Sphere()).radius * 2);
+      const box = focus ? selection : shared.model.bounds;
+      if (!box.isEmpty()) {
+        p.zoomFrame = {
+          radius: Math.max(box.getBoundingSphere(new Sphere()).radius, 0.001),
+          margin: focus ? shared.selectionMargin : shared.framing,
+          resetDirection: !focus,
+        };
+        zoomRange(p);
+      }
       p.userMoved = true;
       p.controls.update();
       invalidate();
     } else {
-      // a new pane opens on the selection if there is one, else on the whole model
+      // Start with the entire assembly in view.
       frameBox(p, shared.model.bounds, shared.framing, true, false);
     }
     return () => {
@@ -454,11 +502,16 @@ function PaneScene({
   // a phone turning or a layout change: refit unless the view was moved by hand
   useEffect(() => {
     const p = pane.current;
-    if (p && !p.userMoved && !shared.model.bounds.isEmpty())
-      frameBox(p, shared.model.bounds, shared.framing, true, false);
-  }, [size.width, size.height, shared]);
+    if (!p || shared.model.bounds.isEmpty()) return;
+    if (!p.userMoved) frameBox(p, shared.model.bounds, shared.framing, true, false);
+    else if (!p.move) {
+      zoomRange(p);
+      p.controls.update();
+      invalidate();
+    }
+  }, [size.width, size.height, shared, invalidate]);
 
-  // Keep depth precision as the camera moves, including dolly, springs and shared links.
+  // Keep depth precision as the camera moves, including dolly, transitions and shared links.
   useFrame(() => {
     const p = pane.current;
     if (!p) return;
@@ -474,25 +527,21 @@ function PaneScene({
     cam.updateProjectionMatrix();
   });
 
-  useFrame((_, delta) => {
+  useFrame(() => {
     const p = pane.current;
-    if (!p || (!p.springPos && !p.springTarget)) return;
-    const dt = Math.min(delta, 0.05); // clamp large frames
-    let settled = true;
-    if (p.springPos) {
-      const done = stepSpring(p.springPos, dt);
-      p.camera.position.copy(p.springPos.pos);
-      if (done) p.springPos = null;
-      else settled = false;
-    }
-    if (p.springTarget) {
-      const done = stepSpring(p.springTarget, dt);
-      p.controls.target.copy(p.springTarget.pos);
-      if (done) p.springTarget = null;
-      else settled = false;
+    if (!p?.move) return;
+    const move = p.move;
+    const t = Math.min(1, (performance.now() - move.start) / 440);
+    const progress = t * t * (3 - 2 * t);
+    p.camera.position.lerpVectors(move.from, move.to, progress);
+    p.controls.target.lerpVectors(move.fromTarget, move.toTarget, progress);
+    if (t === 1) {
+      p.move = null;
+      zoomRange(p);
     }
     p.controls.update();
-    if (!settled) p.invalidate();
+    if (p.move) p.invalidate();
+    else syncFrom(shared, p);
   }, -0.5);
 
   const click = (e: ThreeEvent<MouseEvent>) => {
@@ -533,13 +582,13 @@ function PaneScene({
           const p = pane.current;
           if (!p) return;
           p.userMoved = true;
-          p.springPos = null;
-          p.springTarget = null;
+          zoomRange(p);
+          p.move = null;
         }}
         onChange={() => {
           const p = pane.current;
           if (p) {
-            shared.cameras[id] = [...p.camera.position.toArray(), ...p.controls.target.toArray()];
+            shared.cameras[id] = [...p.camera.position.toArray(), ...p.controls.target.toArray(), p.zoomFrame?.resetDirection === false ? 1 : 0];
             syncFrom(shared, p);
           }
         }}
@@ -666,9 +715,10 @@ export default function Viewer3D(props: ViewerProps) {
     for (const p of shared.panes.values()) p.invalidate();
   }, [model, props.wipe, shared]);
   useEffect(() => {
+    model.recolor(props.colors);
     restyle(model, props);
     for (const p of shared.panes.values()) p.invalidate();
-  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks]);
+  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks, props.colors]);
 
   // a new model: frame every pane
   const firstModel = useRef(model);

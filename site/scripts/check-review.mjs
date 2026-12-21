@@ -13,6 +13,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       viewport: { width: 1440, height: 900 },
       reducedMotion: "reduce",
       acceptDownloads: true,
+      permissions: ["clipboard-write", "clipboard-read"],
     });
     const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
     const errors = [];
@@ -164,6 +165,18 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     const related = p.locator(".related-change button");
     const swatch = () => p.locator(".model-caption i").evaluate(el => el.style.backgroundColor);
     const shapeColor = await swatch();
+    await btn("Change colors").click();
+    const reshaped = p.getByLabel("Reshaped", { exact: true });
+    await reshaped.fill("#151515");
+    assert.ok(await btn("Apply").isDisabled());
+    await reshaped.fill("#83caff");
+    await btn("Apply").click();
+    assert.equal(await swatch(), "rgb(131, 202, 255)");
+    assert.equal(await change().locator("i").evaluate(el => el.style.backgroundColor), await swatch());
+    await btn("Change colors").click();
+    await btn("Restore defaults").click();
+    await btn("Apply").click();
+    assert.equal(await swatch(), shapeColor);
     await p.locator(".review-state select").selectOption("investigate");
     await related.click();
     assert.match(await change().textContent(), /Moved|Turned/);
@@ -198,6 +211,26 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await p.getByLabel("Comparison mode").selectOption("overlay");
     await p.waitForFunction(() => document.querySelectorAll("canvas").length === 1);
     console.log("divider and comparison modes passed");
+    const cameraDistance = async (deltaY) => {
+      if (deltaY) await p.locator("canvas").evaluate((canvas, deltaY) => {
+        for (let i = 0; i < 40; i++) {
+          canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+        }
+      }, deltaY);
+      await p.locator(".copy-view").click();
+      const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
+      const cam = url.searchParams.get("overlayCam").split(",").map(Number);
+      return Math.hypot(...cam.slice(0, 3).map((v, i) => v - cam[i + 3]));
+    };
+    await btn("Fit").click();
+    const fitDistance = await cameraDistance(0);
+    const near = await cameraDistance(-100);
+    const far = await cameraDistance(100);
+    assert.ok(near >= fitDistance * .399 && near < fitDistance * .65);
+    assert.ok(Math.abs(far / fitDistance - 1.8) < .001);
+    await btn("Fit").click();
+    assert.ok(Math.abs(await cameraDistance(0) - fitDistance) < .001);
+    console.log("camera stays within the fit range");
     for (const [width, height] of [
       [320, 568],
       [390, 844],

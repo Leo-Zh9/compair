@@ -17,7 +17,8 @@ import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
-import { COLOR, LABEL } from "@/types";
+import { ReviewColors, useReviewColors } from "./ReviewColors";
+import { LABEL } from "@/types";
 import type { Report, SampleInfo, Scene, Side } from "@/types";
 import { partChanges } from "@/lib/partChanges";
 import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
@@ -79,6 +80,7 @@ const discussion: Record<string, string> = {
   "voron-tap-r6-r8": "https://github.com/VoronDesign/Voron-Tap/pull/62",
 };
 export function CompareApp() {
+  const palette = useReviewColors();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const incoming = useRef<URLSearchParams | null>(null);
@@ -757,11 +759,16 @@ Reviewed in ${SITE_NAME}.
         <Brand />
         {preview ? (
           <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+              <circle cx="4" cy="4" r="2"/><circle cx="4" cy="14" r="2"/><circle cx="14" cy="14" r="2"/>
+              <path d="M4 6v6m10 0V7q0-3-3-3H9m3-3L9 4l3 3"/>
+            </svg>
             <span>{preview.repo}</span> PR #{preview.pr} ↗
           </a>
         ) : (
           <button onClick={() => setup.current?.showModal()}>GitHub setup</button>
         )}
+        <ReviewColors {...palette} />
         <button className="btn btn-primary" onClick={() => setDialog(true)}>
           Compare files <span aria-hidden>→</span>
         </button>
@@ -814,6 +821,7 @@ Reviewed in ${SITE_NAME}.
           <div className="viewport">
             {index && (
               <Viewer3D
+                colors={palette.colors}
                 scene={index.model}
                 stacks={index.stacks}
                 mode={mode}
@@ -863,7 +871,7 @@ Reviewed in ${SITE_NAME}.
             )}
             <Caption
               text={off ? "Hidden · " + caption : caption}
-              color={off ? undefined : active && COLOR[active]}
+              color={off ? undefined : active && palette.colors[active]}
               describe={describe}
               sink={hoverSink}
               resetKey={result}
@@ -1047,6 +1055,7 @@ Reviewed in ${SITE_NAME}.
           <div key={tab} id={"panel-" + tab} role="tabpanel" aria-labelledby={"tab-" + tab} className="tab-panel">
             {!result ? null : tab === "changes" ? (
               <ChangeList
+                colors={palette.colors}
                 key={result.key}
                 rows={rows}
                 scene={result.scene}

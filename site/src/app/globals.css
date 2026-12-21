@@ -902,6 +902,7 @@ dialog::backdrop {
   flex: none;
 }
 dialog.setup,
+dialog.palette-dialog,
 dialog.file-dialog {
   background: #090909;
   color: #fff;
@@ -1690,7 +1691,7 @@ dialog[open] {
 
 /* Review workspace */
 .studio .viewport, .studio .viewport .bg-bg {
-  background: var(--drawing-grid), #000;
+  background: #000;
 }
 .studio .mast > a:first-child { flex-shrink: 0 }
 .mast a.preview-pr {
@@ -1721,7 +1722,17 @@ dialog[open] {
 .studio .changes li[data-current=true] { background: #101010 }
 .change.measured span { font-variant-numeric: tabular-nums }
 @media (min-width: 961px) and (min-height: 591px) {
-  .studio { width: min(92%, 1660px) }
+  .studio { width: min(90%, 1520px); --quiet: #aaa; letter-spacing: -.012em }
+  .studio .mast { height: clamp(64px, 9.5dvh, 84px); gap: clamp(22px, 2.6vw, 44px) }
+  .mast a.preview-pr { font-size: 14px; margin: 0 auto 0 0; gap: 10px }
+  .pr-preview .mast > a:first-child { margin: 0 }
+  .preview-pr svg { flex-shrink: 0 }
+  .pr-preview .measure-head { font-size: 13px }
+  .pr-preview .change.measured span { font-size: clamp(13px, 1vw, 14px) }
+  .pr-preview .change.measured span:not(:last-child) { color: var(--quiet) }
+  .pr-preview .source-link { font-size: 14px; font-weight: 500 }
+  .pr-preview .revision-label { background: #000a; border: 0; padding: 2px 4px; color: #bbb; font-size: 13px }
+  .pr-preview .stage-head { border-bottom: 0 }
   .studio .mast > a:first-child { font-size: 24px }
   .studio .workspace {
     padding-block: clamp(16px, 3vh, 40px);
@@ -1739,16 +1750,20 @@ dialog[open] {
   .report-title .copy-view:hover { background: #141414 }
   .review-tabs { margin-top: 13px; gap: clamp(18px, 2vw, 36px) }
   .stage-head { padding-bottom: 10px; gap: 8px }
-  .models { gap: 3px; height: 40px }
-  .models button { height: 36px; padding-inline: 13px; font-size: 13px; border-radius: 7px }
-  .models button[aria-pressed=true] { background: #1c1c1c }
+  .models {
+    height: 41px; gap: 2px; padding: 3px; background: #0c0c0c;
+    border-radius: 9px; border: 1px solid #333; min-width: 0;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .models button { height: 33px; padding-inline: 13px; font-size: 13px; border-radius: 6px; font-weight: 500 }
+  .studio .models button[aria-pressed=true] { background: #fafafa; color: #000 }
   .models button[aria-pressed=true]::after { display: none }
   .mode-select { margin-right: 4px }
   .tools { padding-top: 12px }
   .change.measured { padding-block: 13px }
   .measure-head { padding-block: 7px 12px }
   .measure-head span, .pr-preview .report-title p { color: #aaa }
-  .stage { border-right: var(--rule); padding-right: clamp(20px, 2.5vw, 44px) }
+  .stage { padding-right: clamp(4px, 1vw, 18px) }
 }
 @media (min-width: 961px) and (max-width: 1120px) {
   .models button { padding-inline: 7px }
@@ -1756,5 +1771,57 @@ dialog[open] {
 }
 @media (max-width: 680px) {
   .mast a.preview-pr { font-size: 12px; gap: 0 }
+  .preview-pr svg { display: none }
   .revision-label { padding: 2px 6px }
+}
+
+/* Per-reviewer color preferences */
+.palette-trigger, .palette-list label, .palette-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.palette-trigger { color: #bcbcbc }
+dialog.palette-dialog { width: min(420px, calc(100% - 28px)) }
+.palette-list { margin-top: 20px; border-top: var(--rule) }
+.palette-list label { border-bottom: var(--rule); min-height: 44px; cursor: pointer }
+.palette-list input {
+  width: 44px;
+  height: 34px;
+  padding: 4px 0 4px 8px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.palette-list input::-webkit-color-swatch-wrapper { padding: 0 }
+.palette-list input::-webkit-color-swatch { border: 0; border-radius: 5px }
+.palette-list input::-moz-color-swatch { border: 0; border-radius: 5px }
+.palette-list input[aria-invalid=true] { outline: 1px solid #aaa }
+.palette-actions { margin-top: 22px }
+.palette-actions button:first-child { color: #bcbcbc }
+@media (max-width: 760px) {
+  .palette-trigger span { display: none }
+  .palette-trigger { justify-content: center; width: 30px; flex-shrink: 0 }
+  .mast { gap: clamp(5px, 2vw, 14px) }
+}
+@media (max-width: 360px) {
+  .mast .btn span { display: none }
+  .mast button { white-space: nowrap }
+}
+@media (max-width: 960px) {
+  .pr-preview .revision-label { border: 0; color: #bbb; background: #000a }
+  .pr-preview .preview-files {
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: #0c0c0c;
+    border: 1px solid #333;
+    height: 34px;
+    margin-block: 6px;
+    scrollbar-width: none;
+  }
+  .pr-preview .preview-files button { padding-inline: 7px; border-radius: 5px }
+  .pr-preview .preview-files button[aria-pressed=true] { color: black; background: white }
+  .pr-preview .preview-files button[aria-pressed=true]::after { display: none }
 }
