@@ -15,6 +15,7 @@ import (
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
 	"github.com/Leo-Zh9/datum/services/api/internal/graph"
+	"github.com/Leo-Zh9/datum/services/api/internal/report"
 	"github.com/Leo-Zh9/datum/services/api/internal/stl"
 )
 
@@ -122,6 +123,13 @@ func reprintCmd(args []string) {
 		}
 	}
 	type line struct{ part, why, stls string }
+	files := func(paths []string) string {
+		quoted := make([]string, len(paths))
+		for i, p := range paths {
+			quoted[i] = report.Code(p)
+		}
+		return strings.Join(quoted, ", ")
+	}
 	var reprint, caughtUp, stale, noSTL, unknown []line
 	explained := map[string]bool{}
 	for _, c := range rep.Changes {
@@ -130,7 +138,7 @@ func reprintCmd(args []string) {
 			for _, p := range hits {
 				explained[p] = true
 			}
-			unknown = append(unknown, line{c.Name, "the shape check ran out of time", strings.Join(hits, ", ")})
+			unknown = append(unknown, line{report.Code(c.Name), "the shape check ran out of time", files(hits)})
 			continue
 		}
 		if c.Level != "definition" || c.Head == "" || (c.Category != diff.GeometryModified && c.Category != diff.Added) {
@@ -144,7 +152,7 @@ func reprintCmd(args []string) {
 		if c.Category == diff.GeometryModified {
 			why = "shape changed"
 		}
-		name := fmt.Sprintf("%s (×%d)", d.Name, q[c.Head])
+		name := fmt.Sprintf("%s (×%d)", report.Code(d.Name), q[c.Head])
 		now := matchAt(r2, d.Props)
 		// Keep only the closest STL (to either shape), and exact ties such as mirrored pairs.
 		if len(now) > 1 {
@@ -177,7 +185,7 @@ func reprintCmd(args []string) {
 				}
 			}
 			if len(changed) > 0 {
-				reprint = append(reprint, line{name, why, strings.Join(changed, ", ")})
+				reprint = append(reprint, line{name, why, files(changed)})
 			}
 			for _, p := range same {
 				f := byPath[p]
@@ -189,16 +197,16 @@ func reprintCmd(args []string) {
 				detail := fmt.Sprintf("STL volume %.1f mm³; part before %s, after %.1f", f.Shape.Volume, volOf(ab, c.Base), d.Props.Volume)
 				if eNew <= eOld {
 					// The STL already had the new shape at REV1: the old STEP was behind it.
-					caughtUp = append(caughtUp, line{name, detail, p})
+					caughtUp = append(caughtUp, line{name, detail, report.Code(p)})
 				} else {
-					stale = append(stale, line{name, detail, p})
+					stale = append(stale, line{name, detail, report.Code(p)})
 				}
 			}
 			continue
 		}
 		if c.Category == diff.GeometryModified {
 			if old := matchAt(r1, ab.Defs[c.Base].Props); len(old) > 0 {
-				stale = append(stale, line{name, "STEP changed, but this STL still has the old shape", strings.Join(old, ", ")})
+				stale = append(stale, line{name, "STEP changed, but this STL still has the old shape", files(old)})
 				continue
 			}
 		}
@@ -233,7 +241,7 @@ func reprintCmd(args []string) {
 	if len(unexplained) > 0 {
 		fmt.Printf("**STL files changed in git with no matching part change in the STEP** (re-exported only, or the STEP was not updated)\n\n")
 		for _, p := range unexplained {
-			fmt.Printf("- %s\n", p)
+			fmt.Printf("- %s\n", report.Code(p))
 		}
 		fmt.Println()
 	}

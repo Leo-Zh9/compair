@@ -8,6 +8,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
@@ -18,7 +19,7 @@ var order = []string{diff.Added, diff.Removed, diff.GeometryModified, diff.Geome
 	diff.QuantityChanged, diff.HierarchyChanged, diff.MetadataChanged, diff.UnresolvedIdentity}
 
 func Markdown(w io.Writer, title string, r *diff.Report) {
-	fmt.Fprintf(w, "## %s\n\n", title)
+	fmt.Fprintf(w, "## %s\n\n", title) // the caller escapes the file names in it
 	shift := ""
 	if g := r.Registration; g != nil {
 		at := g.TranslationMM
@@ -87,7 +88,7 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 			if c.Category == diff.PositionModified {
 				text += frame
 			}
-			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), esc(c.Name), esc(text))
+			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), Code(c.Name), text)
 		}
 	}
 	if colours > 0 {
@@ -104,7 +105,7 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 		fmt.Fprintln(w, "| Part | Before | After | Change |")
 		fmt.Fprintln(w, "|---|---:|---:|---:|")
 		for _, l := range bom {
-			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", esc(l.Name), l.BaseQty, l.HeadQty, l.Delta)
+			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", Code(l.Name), l.BaseQty, l.HeadQty, l.Delta)
 		}
 	}
 	if len(r.GeometryBOM) > 0 {
@@ -112,7 +113,7 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 		fmt.Fprintln(w, "| Part | Before | After | Change |")
 		fmt.Fprintln(w, "|---|---:|---:|---:|")
 		for _, l := range r.GeometryBOM {
-			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", esc(l.Name), l.BaseQty, l.HeadQty, l.Delta)
+			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", Code(l.Name), l.BaseQty, l.HeadQty, l.Delta)
 		}
 	}
 	if len(r.Impacted) > 0 {
@@ -120,7 +121,11 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 		seen := map[string]bool{}
 		shown, more := 0, 0
 		for _, im := range r.Impacted {
-			line := fmt.Sprintf("- %s: %s\n", esc(im.Name), esc(strings.Join(im.Because, "; ")))
+			because := make([]string, len(im.Because))
+			for i, b := range im.Because {
+				because[i] = Code(b)
+			}
+			line := fmt.Sprintf("- %s: %s\n", Code(im.Name), strings.Join(because, "; "))
 			if seen[line] {
 				continue
 			}
@@ -167,7 +172,7 @@ func detail(c diff.Change) string {
 		}
 		return "geometry differs in the file but the exact check could not decide"
 	case diff.MetadataChanged, diff.HierarchyChanged:
-		return fmt.Sprintf("%s: %v → %v", orDefault(c.Field, "parent"), c.Before, c.After)
+		return fmt.Sprintf("%s: %s → %s", orDefault(c.Field, "parent"), Code(fmtAny(c.Before)), Code(fmtAny(c.After)))
 	case diff.UnresolvedIdentity:
 		return "more than one plausible match; needs confirmation"
 	}
@@ -181,7 +186,24 @@ func orDefault(s, d string) string {
 	return s
 }
 
-func esc(s string) string { return strings.ReplaceAll(s, "|", "\\|") }
+// Code shows a name from a CAD file or a repository as literal text on one line. Whoever writes the file
+// chooses the name, so it must not become a link, an image, HTML or another table cell.
+func Code(name string) string {
+	clean := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '`' {
+			return ' '
+		}
+		return r
+	}, name))
+	if r := []rune(clean); len(r) > 300 {
+		clean = string(r[:299]) + "…"
+	}
+	if clean == "" {
+		return "—"
+	}
+	// GitHub splits table cells at a pipe even inside code.
+	return "`" + strings.ReplaceAll(clean, "|", "\\|") + "`"
+}
 
 func CSV(w io.Writer, r *diff.Report) error {
 	cw := csv.NewWriter(w)
@@ -223,7 +245,7 @@ func Interference(w io.Writer, a *graph.Assembly, out *analysis.Output) {
 		if p.Result.State != "interference" && p.Result.State != "inconclusive" {
 			continue
 		}
-		fmt.Fprintf(w, "| %s | %s | %s | %.3f |\n", p.Result.State, esc(OccName(a, p.A)), esc(OccName(a, p.B)), p.Result.CommonVolume)
+		fmt.Fprintf(w, "| %s | %s | %s | %.3f |\n", p.Result.State, Code(OccName(a, p.A)), Code(OccName(a, p.B)), p.Result.CommonVolume)
 	}
 	fmt.Fprintln(w, "\nOverlap is geometry, not a verdict: modelled threads and press fits overlap on purpose.")
 }

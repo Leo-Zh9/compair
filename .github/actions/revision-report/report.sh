@@ -147,6 +147,9 @@ size() {
   fi
   echo "$bytes"
 }
+# The tools can print a file name in an error, and a line that starts with :: is a command to GitHub.
+token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+echo "::stop-commands::$token" >&2
 # Small files come first, and a file gets half of the time that is left while others wait, so that a slow
 # one cannot use it up. One that is stopped is not tried again: it had at least as much as is left.
 order=$(for ((i = 0; i < ${#statuses[@]}; i++)); do
@@ -158,10 +161,14 @@ for i in $order; do
   waiting=$((waiting - 1))
   compare "$i"
 done
+printf '\n::%s::\n' "$token" >&2
 
+# Show a file name as literal text on one line, whatever it contains.
+name() {
+  printf '`%s`' "${1//[[:cntrl:]\`]/ }"
+}
 {
-  echo "<!-- datum-revision-report -->"
-  echo "## Datum · CAD review"
+  echo "## Detailed report"
   echo
   echo "Compared \`${BASE:0:10}\` → \`${HEAD:0:10}\`"
   echo
@@ -172,11 +179,11 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
   status=${statuses[$i]} old=${olds[$i]} new=${news[$i]}
   case "$status" in
     A)
-      printf -- '- Added `%s`\n' "${old//\`/}" >> "$OUT"
+      echo "- Added $(name "$old")" >> "$OUT"
       record_json "$status" "" "$old" "" "added"
       continue ;;
     D)
-      printf -- '- Deleted `%s`\n' "${old//\`/}" >> "$OUT"
+      echo "- Deleted $(name "$old")" >> "$OUT"
       record_json "$status" "$old" "" "" "deleted"
       continue ;;
   esac
@@ -195,9 +202,9 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
     result_state=comparison_failed
     if (( code == 124 )); then
       reason="ran out of time"
-      printf '**Not compared.** The time ran out before `%s` was finished.\n' "${new//\`/}" >> "$OUT"
+      echo "**Not compared.** The time ran out before $(name "$new") was finished." >> "$OUT"
     else
-      printf '**Comparison failed** for `%s`. See the job log.\n' "${new//\`/}" >> "$OUT"
+      echo "**Comparison failed** for $(name "$new"). See the job log." >> "$OUT"
     fi
     json_file=""
   fi
@@ -217,10 +224,25 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
   fi
   record_json "$status" "$old" "$new" "$json_file" "$result_state" "$reason"
 done
-if (( n == 0 )); then echo "No CAD files changed." >> "$OUT"; fi
 cat "$notes" >> "$OUT"
 python3 "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
-cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
+# The summary starts like the comment, which GitHub does not let a pull request from a fork post.
+table="$RUNNER_TEMP/datum-table.md"
+if ! REPORT_FAILED=$failed python3 "$SCRIPT_DIR/render_comment.py" --summary > "$table"; then
+  echo "::warning::Could not format the table of changes. The job summary has the detailed report only." >&2
+  : > "$table"
+fi
+{
+  cat "$table"
+  echo
+  # GitHub drops a summary of more than 1 MiB. The table is always below 60 kB.
+  if (( $(wc -c < "$OUT") > 900000 )); then
+    head -c 900000 "$OUT" | LC_ALL=C sed '$d' # the last line is cut
+    printf '\n**The rest of this report is too long to show here.** The JSON file under Artifacts on this page has everything.\n'
+  else
+    cat "$OUT"
+  fi
+} >> "$GITHUB_STEP_SUMMARY"
 echo "changed-files=$n" >> "$GITHUB_OUTPUT"
 echo "failed=$failed" >> "$GITHUB_OUTPUT"
 echo "json-report=$RUNNER_TEMP/datum-report.json" >> "$GITHUB_OUTPUT"

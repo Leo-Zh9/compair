@@ -1,9 +1,10 @@
-"""Render a bounded PR comment from the existing report, without running CAD again."""
+"""Render the pull request comment, or the same table for the job summary, without running CAD again."""
 
 import json
 import math
 import os
 import re
+import sys
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
@@ -204,6 +205,9 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     # Only public GitHub.com revisions are eligible. Private paths never enter a viewer URL.
     if not public or not repo or not re.fullmatch(r"https://github.com/[\w.-]+/[\w.-]+", repo):
         return None, {}
+    # The page opens only with the numbers of a pull request and a run.
+    if not all(re.fullmatch(r"[1-9][0-9]*", n) for n in (pr, run)):
+        return None, {}
     if not all(re.fullmatch(r"[0-9a-f]{40}", report[k]) for k in ("baseCommit", "headCommit")):
         return None, {}
     args = dict(repo=repo.removeprefix("https://github.com/"), pr=pr, run=run,
@@ -215,7 +219,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
         if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")):
             continue
         paths = (f["basePath"], f["headPath"])
-        if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff]", path) for path in paths):
+        if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff\ufffd]", path) for path in paths):
             continue
         pair = "&" + urlencode({"old": paths[0], "new": paths[1]})
         if len(prefix) + sum(map(len, pairs)) + len(pair) + len("&index=2") <= 1800:
@@ -305,6 +309,7 @@ def change_table(report, ordered, detail, repo, direct):
 
 def render(report, detail, url, failed=False, prints=False, repo=None, *, public=False,
            pr="", run="", unit="mm", tolerance="0.15", artifact=""):
+    """Return the comment. Without a url it is the top of the job summary, with the full report below it."""
     files = report["files"]
     total = sum(len(changes(f)) for f in files)
     errors = sum(f["state"] == "comparison_failed" for f in files)
@@ -336,7 +341,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if failed and not (errors or policies):
         parts.append("**Check incomplete**")
     if prints:
-        parts.append("See job summary for print checks")
+        parts.append("See job summary for print checks" if url else "See print checks below")
 
     def rank(file):
         if file["state"] in ("comparison_failed", "review_required"):
@@ -357,7 +362,8 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if repo:
         revision = f"[{revision}]({repo}/commit/{report['headCommit']})"
     brand = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
-    lines = ["<!-- datum-revision-report -->", brand + " · " + " · ".join(parts)]
+    lines = ["<!-- datum-revision-report -->"] if url else []
+    lines.append(brand + " · " + " · ".join(parts))
     if preview:
         lines.extend(["", preview])
     if detail != "brief" and ordered:
@@ -365,14 +371,27 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         lines.extend(table)
         more = [count(n, unit) for n, unit in ((hidden, "more change"), (other, "more file")) if n]
         if more:
-            lines.extend(["", " and ".join(more) + " in the full report."])
-    lines.extend(["", " · ".join([*links, revision])])
+            lines.extend(["", " and ".join(more) + (" in the full report." if url else " in the detailed report below.")])
+    if url:
+        lines.extend(["", " · ".join([*links, revision])])
     return "\n".join(lines)
 
 
+def summary_settings():
+    """What action.yml gives only to the comment step. A run without a pull request has no number."""
+    path = os.getenv("GITHUB_EVENT_PATH")
+    event = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
+    return {"COMMENT_DETAIL": "standard", "REPO": os.environ["GITHUB_REPOSITORY"],
+            "PR": str(event.get("pull_request", {}).get("number", "")),
+            "REPO_VISIBILITY": event.get("repository", {}).get("visibility", "")}
+
+
 if __name__ == "__main__":
+    summary = "--summary" in sys.argv
+    if summary:
+        os.environ.update(summary_settings())
     data = json.loads((Path(os.environ["RUNNER_TEMP"]) / "datum-report.json").read_text())
-    link = "{GITHUB_SERVER_URL}/{REPO}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
+    link = None if summary else "{GITHUB_SERVER_URL}/{REPO}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
     print(render(data, os.environ["COMMENT_DETAIL"], link, os.environ["REPORT_FAILED"] == "true",
                  bool(os.getenv("STL_DIR")), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
                  public=os.getenv("REPO_VISIBILITY") == "public", pr=os.environ["PR"], run=os.environ["GITHUB_RUN_ID"],
