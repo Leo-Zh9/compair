@@ -32,8 +32,13 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
   switch (type) {
     case "3mf":
       return threeMF(bytes);
-    case "obj":
-      return fromScene(new OBJLoader(manager).parse(decoder.decode(bytes)), scale);
+    case "obj": {
+      const text = decoder.decode(bytes);
+      if (/^[ \t]*surf\s/m.test(text)) throw new Error("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
+      // One line or point record makes the loader drop every face of its object. A backslash continues a record.
+      const faces = text.replace(/^[ \t]*[lp][^\\\n]*(?:\\\r?\n?[^\\\n]*)*/gm, "");
+      return fromScene(new OBJLoader(manager).parse(faces), scale);
+    }
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
       const count = bytes.length >= 84 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(80, true) : 0;
@@ -60,6 +65,11 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const text = decoder.decode(bytes);
       if (/<!DOCTYPE|<(?:\w+:)?(?:image|controller)\b/i.test(text))
         throw new Error("Export a static DAE without textures or controllers.");
+      // The loader skips strips and fans, and reads only one polygon of each polygons element.
+      const partial =
+        /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1] ??
+        (text.match(/<polygons\b[^]*?<\/polygons>/g)?.some((e) => e.match(/<ph?\b/g)?.[1]) && "polygons");
+      if (partial) throw new Error(`Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`);
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
       return fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000);
     }

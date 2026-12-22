@@ -409,3 +409,30 @@ test("a part that turned in place is not called moved", () => {
   assert.equal(row(0.247152, 70.864), "Moved 0.247 mm · 70.864°");
   assert.equal(row(0.0004, 0), "Moved 0.00040 mm");
 });
+
+test("loose lines and points do not hide the faces of an OBJ part", async () => {
+  const text = (list, name) => new TextDecoder().decode(blocks(list).bytes).replace("o part", "o " + name);
+  const obj = (height, loose = "", rest = "") => file("parts.obj", text([[[0, 0, 0], [40, 24, height]]], "bracket") + loose + rest +
+    text([[[90, 0, 0], [5, 5, 5]]], "bolt").replace(/^f .*$/gm, (line) => line.replace(/\d+/g, (v) => Number(v) + 8)));
+  const run = async (a, b) => (await compare(a, b, noCad)).report.changes.map((c) => [c.name, c.category]);
+  for (const loose of ["l 1 7\n", "  l 1/1 2/2 \\\n 7/3\n", "l 1 2 \\\r\n3 4 \\\r\n7\r\n", "p 1 2\n", "l 1 7\r\np 3\r\n"]) {
+    assert.deepEqual(await run(obj(8, loose), obj(16, loose)), [["bracket", "geometry_modified"]]);
+    assert.deepEqual(await run(obj(8, loose), obj(8)), []);
+  }
+  const { parts } = await model(obj(8, "", "o axis\nl 1 7\no centre\np 1\n"), "mm", noCad);
+  assert.deepEqual(parts.map((p) => p.name), ["bracket", "bolt"]);
+  await assert.rejects(model(obj(8, "surf 0 1 0 1 1 2 3 4\n"), "mm", noCad), /free-form/);
+});
+
+test("a DAE with surfaces the loader skips is refused by name", async () => {
+  const input = '<input semantic="VERTEX" source="#v" offset="0"/>';
+  const dae = (...elements) => file("box.dae", '<COLLADA version="1.4.1"><asset><unit meter="0.001"/><up_axis>Y_UP</up_axis></asset><library_geometries><geometry id="g"><mesh><source id="p"><float_array id="a" count="12">0 0 0 4 0 0 4 3 0 0 3 0</float_array><technique_common><accessor source="#a" count="4" stride="3"/></technique_common></source><vertices id="v"><input semantic="POSITION" source="#p"/></vertices>' +
+    elements.map(([name, body]) => `<${name} count="1">${input}${body}</${name}>`).join("") +
+    '</mesh></geometry></library_geometries><library_visual_scenes><visual_scene id="s"><node id="n"><instance_geometry url="#g"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>');
+  const one = "<p>0 1 2</p>", two = "<p>0 2 3</p>";
+  for (const [name, body] of [["tristrips", one], ["trifans", one], ["polygons", one + two], ["polygons", one + `<ph>${two}</ph>`]])
+    await assert.rejects(model(dae([name, body]), "mm", noCad), new RegExp(`triangles.*"${name}"`));
+  // One polygon in each element is read in full.
+  const { parts } = await model(dae(["polygons", one], ["polygons", two]), "mm", noCad);
+  assert.deepEqual([...parts[0].positions], [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 0, 0, 4, 3, 0, 0, 3, 0]);
+});
