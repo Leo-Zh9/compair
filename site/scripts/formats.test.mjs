@@ -875,3 +875,44 @@ test("URDF defaults and the order of shapes are not changes", async () => {
   const many = Array.from({ length: 5000 }, (_, i) => shape('<mesh filename="a.stl"/>', i + 1));
   assert.deepEqual(await run(hand(...many), hand(...many.toReversed())), []);
 });
+
+test("a difference below the threshold is not reported as no change", async () => {
+  // A 300 mm plate with a 6 mm block, in the unit that scale gives. ASCII STL, one facet per triangle.
+  const plate = (scale, x = 40, height = 6, note = "plate") => {
+    const list = [[[0, 0, 0], [300, 300, 10]], [[x, 40, 10], [6, 6, height]]];
+    const quads = [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+    const facets = list.flatMap(([at, size]) => quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]).map((t) =>
+      "facet normal 0 0 0\nouter loop\n" + t.map((i) => "vertex " + corners[i].map((v, k) => (at[k] + v * size[k]) * scale).join(" ") + "\n").join("") + "endloop\nendfacet\n"));
+    return file("plate.stl", `solid ${note}\n${facets.join("")}endsolid ${note}\n`);
+  };
+  const run = async (a, b, settings = {}) => (await compare(a, b, noCad, { ...defaults, ...settings })).report;
+  const peak = (report) => report.changes.map((c) => +c.evidence.max_sample_mm.toFixed(2));
+  const hidden = async (...args) => {
+    const { changes, below_threshold: text, notes } = await run(...args);
+    assert.equal(changes.length, 0);
+    assert.equal(notes.includes(text), Boolean(text));
+    return text;
+  };
+  for (const [edited, gap] of [[plate(0.001, 100), 0.006], [plate(0.001, 40, 9), 0.003]]) {
+    assert.equal(await hidden(plate(0.001), edited), `The surfaces differ by up to ${gap} mm, too little to be listed as a change at the threshold of 0.15 mm. ` +
+      "The model is 0.42 mm across, read as mm. If that is not its size, change the unit setting.");
+    assert.deepEqual(peak(await run(plate(0.001), edited, { base: "m", head: "m" })), [gap * 1000]);
+  }
+  // The size of the model does not matter. A found change needs no such text.
+  assert.match(await hidden(plate(0.005), plate(0.005, 100)), /up to 0\.03 mm.* 2\.1 mm across/);
+  const { changes, below_threshold } = await run(plate(1), plate(1, 100));
+  assert.deepEqual([changes[0].category, below_threshold], ["geometry_modified", undefined]);
+  // The same surfaces are unchanged, also with a new header, other triangles or rounded numbers.
+  assert.equal(await hidden(plate(0.001), plate(0.001, 40, 6, "exported again")), undefined);
+  assert.equal(await hidden(plate(0.001), file("plate.obj", new TextDecoder().decode(blocks([[[0, 0, 0], [0.3, 0.3, 0.01]], [[0.04, 0.04, 0.01], [0.006, 0.006, 0.006]]]).bytes))), undefined);
+  assert.equal(await hidden(plate(1), plate(1.000001)), undefined);
+  const chip = (d) => blocks([[[0, 0, 0], [2 + d, 1.2, 0.6]]]);
+  assert.equal(await hidden(chip(0), chip(0.00005)), undefined);
+  assert.match(await hidden(chip(0), chip(0.001)), /up to 0\.001 mm/);
+  // The triangles of an exact model are ours. The same model exported again gives other ones.
+  const path = "../fixtures/controlled/c03_reexport_nurbs/";
+  let cad;
+  const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
+  assert.deepEqual([report.changes.length, report.below_threshold], [0, undefined]);
+});
