@@ -1,0 +1,75 @@
+{
+  "c01_reexport_same": {
+    "most": 0
+  },
+  "c02_reexport_ap242": {
+    "most": 0
+  },
+  "c03_reexport_nurbs": {
+    "most": 0
+  },
+  "c04_resize_rail": {
+    "most": 2,
+    "says": {
+      "gives the rail's length, 360 to 380 mm": "(?=[^\\n]*(?<![\\w.])360(\\.0+)?(?![\\d.]*\\d))(?=[^\\n]*(?<![\\w.])380(\\.0+)?(?![\\d.]*\\d))[^\\n]+"
+    }
+  },
+  "c05_add_hole": {
+    "most": 2,
+    "says": {
+      "names a new 8 mm hole": "(?=[^\\n]*\\bhole)(?=[^\\n]*(new|added))(?=[^\\n]*(?<![\\w.])8(\\.0+)?(?![\\d.]*\\d))[^\\n]+"
+    }
+  },
+  "c06_remove_bearing": {
+    "most": 3,
+    "says": {
+      "names the removed bearing": "(?=[^\\n]*bearing)(?=[^\\n]*removed)[^\\n]+"
+    }
+  },
+  "c07_add_screw": {
+    "most": 2,
+    "says": {
+      "names the added screw": "(?=[^\\n]*screw)(?=[^\\n]*added)[^\\n]+"
+    }
+  },
+  "c08_move_carriage": {
+    "most": 15,
+    "says": {
+      "gives the 40 mm move": "(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])40(\\.0+)? ?mm\\b(?! hole))[^\\n]+",
+      "gives no other distance for the 40 mm move": "^(?![\\s\\S]*moved (?!40(\\.0+)? mm)[\\d.]+ mm)[\\s\\S]*(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])40(\\.0+)? ?mm\\b(?! hole))[^\\n]+"
+    }
+  },
+  "c09_rotate_motor": {
+    "most": 12,
+    "says": {
+      "gives the 90 degree turn": "(?=[^\\n]*(rotat|turn))(?=[^\\n]*(?<![\\w.])90(\\.0+)?\\s*(°|deg))[^\\n]+"
+    }
+  },
+  "c10_rename_part": {
+    "most": 12
+  },
+  "c11_reparent": {
+    "most": 2
+  },
+  "c13_combined": {
+    "most": 9
+  },
+  "c14_interference": {
+    "most": 1,
+    "says": {
+      "gives the 5 mm move": "(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])5(\\.0+)? ?mm\\b(?! hole))[^\\n]+"
+    }
+  },
+  "c15_mirror_bracket": {
+    "most": 2,
+    "says": {
+      "says the bracket is mirrored": "mirror"
+    }
+  },
+  "c16_hole_shift": {
+    "most": 2,
+    "says": {
+      "says a hole moved 2 mm": "(?=[^\\n]*\\bhole)(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])2(\\.0+)? ?mm\\b(?! hole))[^\\n]+"
+    }
+  }
+}

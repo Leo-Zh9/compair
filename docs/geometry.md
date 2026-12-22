@@ -44,6 +44,24 @@ Result is `equivalent`, `different` or `inconclusive`, with the evidence.
 
 The transform that aligned the parts is kept in the evidence; position comparison uses it.
 
+## Naming changed holes
+
+When two parts are different, `holes.py` looks for the holes that explain it and records them in the evidence as added, removed, moved or resized. A hole is a full turn of concave cylindrical faces around an empty axis; coaxial faces of equal radius are one hole. Positions are compared in the part's own frame, after removing any plain translation between the two outlines.
+
+A name needs all of these. Otherwise the evidence has no `holes` entry and the report keeps the measurements:
+
+- At most 16 holes gained or lost, where a moved or resized hole counts as both.
+- One reading: at most one move, not mixed with other edits. No changed hole shares its axis with another radius (counterbores), and no two holes trade sizes.
+- Equal outline boxes, and equal ends along the axis for a hole that moved or changed size.
+- In each hole's place, the two parts differ by exactly the volume of that hole and its drill point: to 0.01% between flat faces, 2% where the hole meets a curved face. A moved hole leaves the part's volume unchanged.
+- With the changed holes cut out of both parts, every remaining face has a partner with the same centre and area.
+- Nothing but a round bottom lies inside a changed hole (another wall beyond a gap does not count), nothing stands in its place in the part that lacks it, and a hole that moved or changed size keeps the same kind of bottom.
+- A moved hole is not also what mirroring the part, or shifting a row of equal holes by its own spacing, would give.
+
+A resized blind hole is named by its diameter, even when the angle of its drill point changed too.
+
+Not named: parts with more than 1,000 faces, holes at the top of a dome, holes stored as free-form surfaces, holes that change depth, several moves at once, parts whose frame was also rotated, and most resized holes in curved walls.
+
 ## Tolerance policy
 
 | Name | Value | Used for |
@@ -54,6 +72,8 @@ The transform that aligned the parts is kept in the evidence; position compariso
 | `gprop_eps` | 1e-6 | adaptive integration accuracy |
 | surface samples | 400 per side | sampled surface deviation |
 | equivalence budget | 4,000 distance queries per part pair (300 s wall-clock safety net) | longer checks become inconclusive |
+| `hole_tol` | 1e-3 mm | same axis, end, radius or face centre when naming holes |
+| hole face area, volume | 1e-6 relative, 0.01% of each hole (2% at curved faces) | nothing but the named holes changed |
 | placement equality | 1e-3 mm, 1e-6 rad | same placement in a parent frame |
 | world-space equality | 1e-3 mm, 1e-5 rad | moves after alignment and registration |
 

@@ -7,6 +7,8 @@ import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
+import { delta } from "../src/lib/review.ts";
+import { changeRows } from "../src/lib/rows.ts";
 
 const file = (name, text) => ({
   name,
@@ -206,4 +208,197 @@ test("repeated parts use the globally closest available match with stable ties",
   ).join(""));
   const { scene } = await compare(plates([0, 5, 40, 40]), plates([4, 40, 10, 40]), noCad);
   assert.deepEqual(scene.pairs, [[2,1], [3,3], [1,0], [0,2]]);
+});
+
+test("repeated parts follow the assembly they moved with", async () => {
+  const path = "../fixtures/controlled/c08_move_carriage/";
+  let cad;
+  const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
+  const moves = report.changes.map((c) => Math.round(c.evidence.centroid_moved_mm * 100) / 100);
+  assert.deepEqual([...new Set(moves)], [40]);
+  assert.equal(moves.length, 15);
+});
+
+// One named tetrahedron per entry, at the given x.
+const tetras = (list) =>
+  file("parts.obj", list.map(([name, x, s = 1], i) =>
+    `o ${name}\nv ${x} 0 0\nv ${x + s} 0 0\nv ${x} ${2 * s} 0\nv ${x} 0 ${3 * s}\n` +
+    [[1, 3, 2], [1, 2, 4], [2, 3, 4], [1, 4, 3]].map((f) => "f " + f.map((v) => v + 4 * i).join(" ")).join("\n")).join("\n") + "\n");
+const moved = ({ report }) => report.changes.filter((c) => c.category === "position_modified")
+  .map((c) => [c.name, Math.round(c.after[0] - c.before[0])]).sort();
+
+test("repeated parts keep their own distances when no other part moved the same way", async () => {
+  const base = tetras([["pin", 0], ["pin", 50], ["plate", 200, 5]]);
+  assert.deepEqual(moved(await compare(base, tetras([["pin", 3], ["pin", 57], ["plate", 200, 5]]), noCad)), [["pin", 3], ["pin", 7]]);
+  // The plate moves 40 mm. Neither pin has a copy 40 mm away, so they are not made to follow it.
+  assert.deepEqual(moved(await compare(base, tetras([["pin", 3], ["pin", 57], ["plate", 240, 5]]), noCad)),
+    [["pin", 3], ["pin", 7], ["plate", 40]]);
+});
+
+test("copies that stayed put are not dragged along", async () => {
+  const base = tetras([["pin", 0], ["pin", 40], ["pin", 80], ["plate", 200, 5]]);
+  const head = tetras([["pin", 0], ["pin", 40], ["pin", 120], ["plate", 240, 5]]);
+  assert.deepEqual(moved(await compare(base, head, noCad)), [["pin", 40], ["plate", 40]]);
+});
+
+test("evenly spaced copies are not matched to another part's distance by chance", async () => {
+  const row = (d) => [0, 20, 40, 60].map((x) => ["pin", x + d]);
+  // The lid moves -15 mm, which also fits three of the four pins that moved 5 mm.
+  assert.deepEqual(moved(await compare(tetras([["lid", 200, 5], ...row(0)]), tetras([["lid", 185, 5], ...row(5)]), noCad)),
+    [["lid", -15], ["pin", 5], ["pin", 5], ["pin", 5], ["pin", 5]]);
+  assert.deepEqual(moved(await compare(tetras([["plate", 200, 5], ["pin", 0], ["pin", 37]]),
+    tetras([["plate", 240, 5], ["pin", 3], ["pin", 40]]), noCad)), [["pin", 3], ["pin", 3], ["plate", 40]]);
+});
+
+test("copies that moved together keep one distance", async () => {
+  assert.deepEqual(moved(await compare(tetras([["pin", 0], ["pin", 20], ["pin", 50]]), tetras([["pin", 45], ["pin", 65], ["pin", 95]]), noCad)),
+    [["pin", 45], ["pin", 45], ["pin", 45]]);
+  // The lid's 25 mm and the cover's -15 mm would also explain both pins between them.
+  assert.deepEqual(moved(await compare(tetras([["lid", 300, 5], ["cover", 600, 6], ["pin", 0], ["pin", 20]]),
+    tetras([["lid", 325, 5], ["cover", 585, 6], ["pin", 5], ["pin", 25]]), noCad)),
+    [["cover", -15], ["lid", 25], ["pin", 5], ["pin", 5]]);
+});
+
+test("two groups of the same part each follow their own assembly", async () => {
+  const at = (a, b) => tetras([["left", 200 + a, 5], ["right", 900 + b, 6], ["pin", a], ["pin", 30 + a], ["pin", 500 + b], ["pin", 533 + b]]);
+  assert.deepEqual(moved(await compare(at(0, 0), at(40, 15), noCad)),
+    [["left", 40], ["pin", 15], ["pin", 15], ["pin", 40], ["pin", 40], ["right", 15]]);
+});
+
+test("a mirror image is a shape change, a turn is not", async () => {
+  let cad;
+  const pair = async (name) => {
+    const path = `../fixtures/controlled/${name}/`;
+    const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
+    return report.changes.map((c) => [c.name, c.category, Boolean(c.evidence.mirrored)]);
+  };
+  assert.deepEqual(await pair("c15_mirror_bracket"), [["motor_mount", "geometry_modified", true], ["motor_mount", "geometry_modified", true]]);
+  assert.ok((await pair("c09_rotate_motor")).every(([, category, mirrored]) => category === "position_modified" && !mirrored));
+});
+
+// Blocks joined into one part. Each is [corner, size]; place maps a point to its final position.
+const blocks = (list, place = (p) => p, flip = false) => {
+  const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  const quads = [[4, 3, 2, 1], [5, 6, 7, 8], [1, 2, 6, 5], [2, 3, 7, 6], [3, 4, 8, 7], [4, 1, 5, 8]];
+  return file("part.obj", "o part\n" + list.map(([at, size], n) =>
+    corners.map((c) => "v " + place(c.map((v, i) => at[i] + v * size[i])).join(" ")).join("\n") + "\n" +
+    quads.map((q) => "f " + (flip ? q.toReversed() : q).map((v) => v + 8 * n).join(" ")).join("\n")).join("\n") + "\n");
+};
+const turn = ([x, y, z]) => [0.8 * x - 0.6 * y + 30, 0.6 * x + 0.8 * y, z];
+const mirror = ([x, y, z]) => [-x, y, z];
+const only = ({ report }) => report.changes.map((c) => [c.category, Boolean(c.evidence.mirrored)]);
+
+test("mirroring is told apart from turning, symmetry and other edits", async () => {
+  const bracket = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]], [[30, 2, 4], [4, 5, 3]]];
+  const plain = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]]]; // symmetric about y = 12
+  const run = async (a, b) => only(await compare(a, b, noCad));
+  assert.deepEqual(await run(blocks(bracket), blocks(bracket, mirror, true)), [["geometry_modified", true]]);
+  assert.deepEqual(await run(blocks(bracket), blocks(bracket, (p) => turn(mirror(p)), true)), [["geometry_modified", true]]);
+  assert.deepEqual(await run(blocks(bracket), blocks(bracket, turn)), [["position_modified", false]]);
+  assert.deepEqual(await run(blocks(plain), blocks(plain, (p) => turn(mirror(p)), true)), [["position_modified", false]]);
+  // The stop moves almost to where a mirrored plate would have it.
+  const stop = (y) => [[[0, 0, 0], [250, 200, 6]], [[0, 0, 6], [6, 200, 30]], [[140, y, 6], [20, 20, 20]]];
+  assert.deepEqual(await run(blocks(stop(20)), blocks(stop(146))), [["geometry_modified", false]]);
+  assert.deepEqual(await run(blocks(stop(20)), blocks(stop(160))), [["geometry_modified", true]]);
+  const edited = [...bracket.slice(0, 2), [[30, 9, 4], [4, 5, 3]]];
+  assert.deepEqual(await run(blocks(bracket), blocks(edited)), [["geometry_modified", false]]);
+});
+
+test("left- and right-hand parts are paired by hand", async () => {
+  const bracket = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]], [[30, 2, 4], [4, 5, 3]]];
+  // Each part is [name, x, y, hand, extra blocks].
+  const parts = (...list) => {
+    let offset = 0;
+    return file("parts.obj", list.map(([name, x, y, right = false, extra = []]) => {
+      const shape = [...bracket, ...extra], place = ([u, v, w]) => [x + (right ? -u : u), y + v, w];
+      const text = new TextDecoder().decode(blocks(shape, place, right).bytes).replace("o part", "o " + name)
+        .replace(/^f .*$/gm, (line) => line.replace(/\d+/g, (v) => Number(v) + offset));
+      offset += 8 * shape.length;
+      return text;
+    }).join(""));
+  };
+  const run = async (base, head) => {
+    const { report } = await compare(parts(...base), parts(...head), noCad);
+    return report.changes.filter((c) => !["metadata_changed", "quantity_changed"].includes(c.category))
+      .map((c) => c.evidence?.mirrored ? "mirrored" : c.evidence?.centroid_moved_mm ? Math.round(c.evidence.centroid_moved_mm) : c.category).sort();
+  };
+  const L = (name, x, y = 0, extra) => [name, x, y, false, extra], R = (name, x, y = 0, extra) => [name, x, y, true, extra];
+  assert.deepEqual(await run([L("b", 0), R("b", 100)], [L("b", 60), R("b", 155)]), [55, 60]);
+  assert.deepEqual(await run([L("left", 0), R("right", 100)], [L("lh", 95), R("rh", 140)]), [40, 95]);
+  assert.deepEqual(await run([L("b", 0), R("b", 100)], [L("b", 60), R("b", 155, 0, [[[20, 10, 4], [6, 6, 8]]])]), [60, "geometry_modified"]);
+  assert.deepEqual(await run([L("b", 0), R("b", 40, 26)], [L("b", 5, 14)]), [15, "removed"]);
+  assert.deepEqual(await run([L("b", 0)], [L("b", 0, -20), R("b", 40, 4)]), [20, "added"]);
+  assert.deepEqual(await run([L("b", 0)], [R("b", 50)]), ["mirrored"]);
+  // One right part became a left one while the group moved. Two pairs cannot both claim it.
+  assert.ok(!(await run([L("left", 0), R("right", 100), R("right", 200)], [L("left", 60), R("right", 160), L("left", 260)]))
+    .some((c, i, all) => c === "mirrored" && all.indexOf(c) !== i));
+  assert.deepEqual(await run([L("b", 0), L("b", 100), R("b", 200)], [L("b", 0), R("b", 150), R("b", 200)]), ["mirrored"]);
+});
+
+test("small differences between exports do not make moved parts look mirrored", async () => {
+  // A left and a right part that both move. Each export of each part is a little larger or smaller,
+  // to either side of the shape tolerance and of the point where a part's axes become uncertain.
+  const long = (d) => [[[0, 0, 0], [40 + d, 24, 4]], [[0, 0, 4], [6, 24, 20]], [[30, 2, 4], [4, 5, 3]]];
+  const square = (d) => [[[0, 0, 0], [30, 29.34 + d, 14]], [[4, 3, 14], [5, 4, 3]], [[20, 2, 14], [3, 3, 6]], [[22, 8, 14], [4, 3, 2]]];
+  const pair = (shape, names, xs, sizes) => file("pair.obj", names.map((name, n) => {
+    const list = shape(sizes[n]);
+    return new TextDecoder().decode(blocks(list, ([x, y, z]) => [xs[n] + (n ? -x : x), y, z], n === 1).bytes)
+      .replace("o part", "o " + name).replace(/^f .*$/gm, (line) => line.replace(/\d+/g, (v) => Number(v) + 8 * list.length * n));
+  }).join(""));
+  const sizes = [-0.06, -0.04, -0.03, 0, 0.03, 0.04];
+  for (const shape of [long, square]) for (const names of [["b", "b"], ["c", "d"]])
+    for (const one of sizes) for (const two of sizes) for (const three of sizes) for (const four of sizes) {
+      const { report } = await compare(pair(shape, ["b", "b"], [0, 100], [one, two]), pair(shape, names, [70, 5], [three, four]), noCad);
+      assert.ok(report.changes.every((c) => !c.evidence?.mirrored), `${shape.name} ${names} ${[one, two, three, four]}`);
+    }
+});
+
+test("a coarse round part that turned is not called mirrored", async () => {
+  // 30 facets whose seam is off the plate's symmetry plane, so only the mirrored mesh fits exactly.
+  const flange = (place, flip) => {
+    const ring = Array.from({ length: 30 }, (_, i) => 0.05 + (i * Math.PI) / 15).map((a) => [50 * Math.cos(a), 50 * Math.sin(a)]);
+    const v = [...ring.map(([x, y]) => [x, y, 0]), ...ring.map(([x, y]) => [x, y, 12]), [0, 0, 0], [0, 0, 12]];
+    const f = ring.flatMap((_, i) => {
+      const j = (i + 1) % 30;
+      return [[i, j, 30 + j], [i, 30 + j, 30 + i], [60, j, i], [61, 30 + i, 30 + j]];
+    });
+    const plate = [[-5, -40, 12], [5, -40, 12], [5, 40, 12], [-5, 40, 12], [-5, -40, 40], [5, -40, 40], [5, 40, 40], [-5, 40, 40]];
+    const sides = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+    const all = [...f, ...sides.map((t) => t.map((i) => i + 62))];
+    return file("flange.obj", "o f\n" + [...v, ...plate].map((p) => "v " + place(p).join(" ")).join("\n") + "\n" +
+      all.map((t) => "f " + (flip ? t.toReversed() : t).map((i) => i + 1).join(" ")).join("\n") + "\n");
+  };
+  const { report } = await compare(flange((p) => p, false), flange((p) => turn(mirror(p)), true), noCad);
+  assert.ok(report.changes.every((c) => !c.evidence?.mirrored));
+});
+
+test("the viewer names a mirrored part", async () => {
+  const bracket = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]], [[30, 2, 4], [4, 5, 3]]];
+  const { report, scene } = await compare(blocks(bracket), blocks(bracket, mirror, true), noCad);
+  assert.equal(delta(changeRows(report, scene)[0]), "Mirrored");
+});
+
+test("an edit is not mistaken for a move", async () => {
+  // Moving or resizing the boss shifts the plate's centre and tilts its principal axes.
+  const plate = (x, y, size = 12) => [[[0, 0, 0], [120, 80, 6]], [[0, 0, 6], [6, 80, 30]], [[x, y, 6], [size, size, 12]]];
+  const shift = ([x, y, z]) => [x + 25, y, z];
+  const run = async (head, place) => {
+    const { report } = await compare(blocks(plate(60, 20)), blocks(head, place), noCad);
+    return report.changes.map(({ category, evidence: e }) =>
+      category === "geometry_modified" ? `edited ${e.max_sample_mm.toFixed(1)}` : `moved ${e.centroid_moved_mm.toFixed(0)}${e.turned ? " turned" : ""}`);
+  };
+  assert.deepEqual(await run(plate(60, 30)), ["edited 10.0"]);
+  assert.deepEqual(await run(plate(60, 30), shift), ["edited 9.7", "moved 25"]);
+  assert.deepEqual(await run(plate(60, 30), turn), ["edited 9.7", "moved 21 turned"]);
+  assert.deepEqual(await run(plate(60, 20, 12.3), shift), ["edited 0.4", "moved 25"]);
+  assert.deepEqual(await run(plate(60, 20)), []);
+  assert.deepEqual(await run(plate(60, 20), shift), ["moved 25"]);
+  assert.deepEqual(await run(plate(60, 20), turn), ["moved 21 turned"]);
+});
+
+test("a part without axes of its own is not called edited when it turned and moved", async () => {
+  const square = [[[-10, -10, 0], [20, 20, 5]], [[-3, -3, 5], [6, 6, 30]]];
+  const spin = ([x, y, z]) => [0.8 * x - 0.6 * y + 30, 0.6 * x + 0.8 * y, z];
+  const { report } = await compare(blocks(square), blocks(square, spin), noCad);
+  assert.deepEqual(report.changes.map((c) => c.category), ["position_modified"]);
 });

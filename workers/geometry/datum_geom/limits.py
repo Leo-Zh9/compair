@@ -28,12 +28,23 @@ SURFACE_SAMPLES = 400
 EQUIVALENCE_MAX_QUERIES = 4000
 EQUIVALENCE_BUDGET_S = float(os.environ.get("DATUM_EQUIVALENCE_BUDGET_S", 300))
 D2_QUANTILES = 32
+# Naming changed holes. Axes, ends, radii and face centres closer than this (mm) are the same.
+HOLE_TOL = 1e-3
+# Remaining faces must agree in area to this fraction.
+HOLE_AREA_REL_TOL = 1e-6
+# In a hole's place the parts may differ by the hole's volume, to this fraction of it:
+# between flat faces, and where the hole meets a curved one.
+HOLE_FLAT_VOLUME_TOL = 1e-4
+HOLE_VOLUME_TOL = 0.02
+# Each changed hole costs a few booleans. Larger edits and parts keep the plain measurements.
+HOLE_MAX_CHANGES = 16
+HOLE_MAX_FACES = 1000
 
 # Bumped whenever an algorithm's output can change; part of every cache key.
 ALGO_VERSIONS = {
     "extract": "2",
     "part_props": "2",
     "mesh": "1",
-    "equivalence": "5",
+    "equivalence": "6",
     "interference": "2",
 }

@@ -50,15 +50,16 @@ func (a Mat) RigidInverse() Mat {
 
 // RotationAngle returns the angle in radians between the rotation parts of a and b.
 func RotationAngle(a, b Mat) float64 {
-	// trace(Ra^T Rb) = 1 + 2 cos(theta)
-	var tr float64
+	// trace(Ra^T Rb) = 1 + 2 cos(theta) and |Ra - Rb|^2 = 8 sin^2(theta/2). An arc cosine
+	// alone would turn rounding in the trace into an angle.
+	var tr, d2 float64
 	for i := 0; i < 3; i++ {
 		for k := 0; k < 3; k++ {
 			tr += a[k*4+i] * b[k*4+i]
+			d2 += (a[k*4+i] - b[k*4+i]) * (a[k*4+i] - b[k*4+i])
 		}
 	}
-	c := (tr - 1) / 2
-	return math.Acos(math.Max(-1, math.Min(1, c)))
+	return 2 * math.Atan2(math.Sqrt(d2/8), math.Sqrt(math.Max(0, 1+tr))/2)
 }
 
 func TranslationDistance(a, b Mat) float64 {

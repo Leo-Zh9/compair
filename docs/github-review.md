@@ -31,7 +31,7 @@ Before and after values use the same units and decimal places within each row. B
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 
-The Action compares the PR base and head commits, including detected renames. It lists added and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
+The Action compares the PR head with the commit where its branch left the target branch, including detected renames. This needs `fetch-depth: 0`. Set `base` to compare with another commit instead. It lists added and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
 
 ## Keep builds independent
 
@@ -55,7 +55,8 @@ Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid runnin
 
 ## Tune the comparison
 
-- Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts space-separated Git pathspecs.
+- Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts Git pathspecs, one per line or separated by spaces. A line with spaces is read both as one path and as several, so `CAD files/` also selects a folder named `CAD`. Write `?` for a space in an exclusion, as in `:!old?parts/*`. Files in other formats are skipped, and the job summary says how many. A value that matches no file gives a warning.
+- Git cannot see inside files stored with Git LFS. A file that was renamed and edited is compared when its name stayed the same or its size did, and no other file fits. Otherwise the job summary says why it is listed as deleted and added. STL files are only matched by name.
 - Set `unit` for unitless files and `surface-threshold` for sampled comparisons. The defaults are millimetres and 0.15 mm. Exact STEP checks ignore the sampled threshold.
 - Leave `fail-on` empty for advisory use. A value such as `geometry_modified,removed` fails the check for those change categories. A successful run confirms the comparison completed. Engineering approval remains with the reviewer.
 

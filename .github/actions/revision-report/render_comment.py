@@ -1,6 +1,7 @@
 """Render a bounded PR comment from the existing report, without running CAD again."""
 
 import json
+import math
 import os
 import re
 from collections import Counter
@@ -55,6 +56,49 @@ def measurements(before, after, *, scale=1, separator="", minimum=2):
     return tuple(cell(side) for side in values)
 
 
+def mm(value):
+    return f"{value:.3f}".rstrip("0").rstrip(".")
+
+
+def hole_changes(title, holes):
+    """The row for holes the exact check named. Several kinds of change share one row."""
+    groups = Counter((h["change"], mm(h["diameter_mm"]), mm(h.get("before_mm", 0)), mm(h.get("distance_mm", 0)))
+                     for h in holes)
+    lines = []
+    for (kind, size, before, distance), n in groups.items():
+        some, noun = (f"{n} ", "holes") if n > 1 else ("", "hole")
+        if kind == "resized" and len(groups) == 1:
+            return f"{title} " + (f"diameter of {n} holes (mm)" if n > 1 else "hole diameter (mm)"), before, size
+        lines.append({"added": f"{some}new {size} mm {noun}",
+                      "removed": f"removed {some}{size} mm {noun}",
+                      "moved": f"{size} mm {noun} moved {distance} mm",
+                      "resized": f"{some}{noun} resized from {before} to {size} mm"}[kind])
+    return f"{title} " + "<br>".join(lines), "—", "—"
+
+
+def moves(distance, angle):
+    """Words for a movement. Kernel noise next to a real turn is not a distance."""
+    small = bool(angle) and (distance or 0) < 0.0005
+    return ([f"moved {distance:.4g} mm"] if distance and not small else []) + ([f"rotated {angle:.4g}°"] if angle else [])
+
+
+def model_shift(file):
+    """What to say about a move that the model's parts share, and whether all of them do."""
+    shift = file.get("report", {}).get("registration")
+    words = shift and " · ".join(moves(math.hypot(*shift["translation_mm"]), shift.get("rotation_deg")))
+    if not words:
+        return None, False
+    together, total = shift.get("agreeing_occurrences", 0), shift.get("of_occurrences", 0)
+    if together == total:
+        return f"Whole model {words}", True
+    return f"Model {words} ({together} of {total} parts agree)", False
+
+
+def spins(file):
+    """Parts that turned about their axis of mass symmetry. Whether that changes the part was not checked."""
+    return file.get("report", {}).get("symmetric_spins") or 0
+
+
 def describe(change):
     """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
@@ -90,6 +134,8 @@ def describe(change):
                 return f"{title} {label}", *pair
         return f"{title} {label}", code(before) if before is not None else "—", code(after) if after is not None else "—"
     if category == "geometry_modified":
+        if evidence.get("holes"):
+            return hole_changes(title, evidence["holes"])
         label = title + " shape changed"
         if evidence.get("max_sample_mm") is not None:
             prefix = "" if change.get("name") == "Mesh" else title + " · "
@@ -108,18 +154,19 @@ def describe(change):
                         return name, *pair
         return label, "—", "—"
     if category == "position_modified":
-        distance = evidence.get("translation_mm", evidence.get("centroid_moved_mm"))
-        angle = evidence.get("rotation_deg")
-        movement = []
-        if distance:
-            movement.append(f"moved {distance:.4g} mm")
-        if angle:
-            movement.append(f"rotated {angle:.4g}°")
-        elif evidence.get("turned"):
+        # The world values leave out a shift of the whole model.
+        distance = evidence.get("world_translation_mm", evidence.get("translation_mm", evidence.get("centroid_moved_mm")))
+        angle = evidence.get("world_rotation_deg", evidence.get("rotation_deg"))
+        movement = moves(distance, angle)
+        if movement and evidence.get("stayed_in_place"):
+            return f"{title} stayed behind when the model moved ({', '.join(movement).replace('moved ', '')})", "—", "—"
+        if not angle and evidence.get("turned"):
             movement.append("rotated")
         if movement:
             label = title + " " + " · ".join(movement)
-            if all(isinstance(v, list) and len(v) == 3 for v in (before, after)):
+            # Positions in a shifted or turned frame are further apart than the part moved.
+            if (all(isinstance(v, list) and len(v) == 3 for v in (before, after))
+                    and abs(math.dist(before, after) - (distance or 0)) < 0.001):
                 pair = measurements(before, after, separator=", ")
                 if pair:
                     return label + "<br>XYZ (mm)", *pair
@@ -187,15 +234,21 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
 TABLE = ["| File | Change | Before | After |", "| --- | --- | ---: | ---: |"]
 
 
+ORDER = ["geometry_modified", "added", "removed", "position_modified", "quantity_changed", "hierarchy_changed"]
+
+
 def priority(change):
-    field = change.get("field") or ""
-    if change["category"] in UNCERTAIN:
+    """What a reviewer most needs comes first. Names and colours come last."""
+    category, field = change["category"], change.get("field") or ""
+    if category in UNCERTAIN:
         return 0
     if BOX.fullmatch(field) and field.startswith("visual"):
         return 1
-    if field.startswith(("limit ", "mass ")) or change["category"] in ("geometry_modified", "position_modified"):
+    if field.startswith(("limit ", "mass ")):
         return 2
-    return 3 if BOX.fullmatch(field) else 4
+    if category in ORDER:
+        return 2 + ORDER.index(category)
+    return 3 if BOX.fullmatch(field) else 10 + (category == "metadata_changed")
 
 
 def change_table(report, ordered, detail, repo, direct):
@@ -206,7 +259,7 @@ def change_table(report, ordered, detail, repo, direct):
     lines = ["", *TABLE]
     budget = 52000
     remaining = 12
-    omitted = 0
+    shown = listed = 0
     for i, (file, name) in enumerate(zip(files, names)):
         if budget < 0:
             break
@@ -221,24 +274,30 @@ def change_table(report, ordered, detail, repo, direct):
         if detail == "standard":
             reserved = sum(min(3, len(changes(f)) or 1) for f in files[i + 1:])
             limit = min(limit, remaining - reserved)
-        if not items:
+        shift, whole = model_shift(file)
+        if shift and any(c["category"] == "position_modified" for c in items):
+            shift += "<br>Moves below are relative to it"
+        rows = [(shift, "—", "—")] if shift else []
+        turned = spins(file)
+        if turned:
+            rows.append((f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}", "—", "—"))
+        extra = len(rows)
+        if not items and not turned and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
-                file["state"], "No changes detected within supported checks")
-            row = f"| {title} | {state} | — | — |"
-            budget -= 1 + len(row.encode())
-            if budget >= 0:
-                lines.append(row)
-        for j, item in enumerate(items[:limit]):
-            label, before, after = describe(item)
-            row = f"| {title if j == 0 else ''} | {label} | {before} | {after} |"
+                file["state"], "No other changes detected" if extra else "No changes detected within supported checks")
+            rows.append((state, "—", "—"))
+            extra += 1
+        for j, cells in enumerate([*rows, *map(describe, items[:limit])]):
+            row = f"| {title if j == 0 else ''} | " + " | ".join(cells) + " |"
             budget -= 1 + len(row.encode())
             if budget < 0:
                 break
             lines.append(row)
+            listed += j == 0
+            shown += j >= extra
         remaining -= min(len(items), limit) or 1
-        omitted += max(0, len(items) - limit)
-    other = len(ordered) - len(files)
-    return lines, budget < 0 or bool(omitted or other)
+    hidden = sum(len(changes(f)) for f in ordered) - shown
+    return lines, hidden, len(ordered) - listed
 
 
 def render(report, detail, url, failed=False, prints=False, repo=None, *, public=False,
@@ -254,7 +313,15 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if total:
         parts.append(count(total, "change"))
     elif not (errors or unpaired):
-        parts.append("no changes detected within supported checks" if files else "no CAD files changed")
+        shifts = [whole for shift, whole in map(model_shift, files) if shift]
+        turned = sum(map(spins, files))
+        if shifts:
+            who = count(len(shifts), "model") if len(files) > 1 else "model"
+            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not turned else " moved"))
+        elif not turned:
+            parts.append("no changes detected within supported checks" if files else "no CAD files changed")
+        if turned:
+            parts.append(f"{count(turned, 'part')} turned")
     if unpaired:
         parts.append(f"{unpaired} added or deleted without comparison")
     if errors:
@@ -291,10 +358,11 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if preview:
         lines.extend(["", preview])
     if detail != "brief" and ordered:
-        table, truncated = change_table(report, ordered, detail, repo, direct)
+        table, hidden, other = change_table(report, ordered, detail, repo, direct)
         lines.extend(table)
-        if truncated:
-            lines.extend(["", "More changes in the full report."])
+        more = [count(n, unit) for n, unit in ((hidden, "more change"), (other, "more file")) if n]
+        if more:
+            lines.extend(["", " and ".join(more) + " in the full report."])
     lines.extend(["", " · ".join([*links, revision])])
     return "\n".join(lines)
 

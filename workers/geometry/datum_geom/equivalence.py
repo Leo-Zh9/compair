@@ -21,6 +21,7 @@ from OCP.GProp import GProp_GProps
 from OCP.TopoDS import TopoDS_Shape
 
 from . import limits
+from .holes import changed_holes
 
 EQUIVALENT, DIFFERENT, INCONCLUSIVE = "equivalent", "different", "inconclusive"
 
@@ -208,6 +209,17 @@ def _alignments(pa: dict, pb: dict, a: TopoDS_Shape | None = None,
     return cands, complete
 
 
+def _different(a: TopoDS_Shape, pa: dict, b: TopoDS_Shape, pb: dict, ev: dict) -> dict:
+    try:
+        holes = changed_holes(a, b, pa["volume"] - pb["volume"])
+    except Exception as e:  # kernel exceptions; the parts still differ, only the name is lost
+        ev["holes_error"] = type(e).__name__
+        holes = None
+    if holes:
+        ev["holes"] = holes
+    return {"state": DIFFERENT, "evidence": ev}
+
+
 def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b_brep: str) -> dict:
     ev: dict = {"tolerances": {"lin_tol_mm": limits.LIN_TOL, "prop_rel_tol": limits.PROP_REL_TOL},
                 "algo": limits.ALGO_VERSIONS["equivalence"]}
@@ -229,7 +241,7 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
     if failed:
         ev["method"] = "mass_property_screen"
         ev["failed"] = failed
-        return {"state": DIFFERENT, "evidence": ev}
+        return _different(a, pa, b, pb, ev)
 
     if pa["solids"] == 0 or pb["solids"] == 0 or pa["volume"] <= 0 or pb["volume"] <= 0:
         ev["method"] = "no_solid"
@@ -296,4 +308,4 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
     if errors or not complete:
         ev["reason"] = "boolean errors" if errors else "principal moments nearly equal; alignment not unique"
         return {"state": INCONCLUSIVE, "evidence": ev}
-    return {"state": DIFFERENT, "evidence": ev}
+    return _different(a, pa, b, pb, ev)

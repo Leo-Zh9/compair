@@ -51,6 +51,8 @@ try {
       label = quote(display.field);
       before = quote(display.before);
       after = quote(display.after);
+    } else if (c.evidence?.mirrored) {
+      label = "Replaced by its mirror image";
     } else if (c.evidence?.max_sample_mm != null) {
       label = "Peak sampled difference · " + Number(c.evidence.max_sample_mm.toPrecision(4)) + " mm";
       if (c.before?.area_mm2 !== undefined && c.after?.area_mm2 !== undefined && c.before.area_mm2 !== c.after.area_mm2) {
