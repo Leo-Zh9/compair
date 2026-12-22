@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { code, markdown } from "../src/lib/markdown.ts";
+import { delta, facts } from "../src/lib/review.ts";
+import { changeRows } from "../src/lib/rows.ts";
+
+const occ = { base: [0], head: [0] };
+const review = (changes, { title = "a.step → b.step", notes = [], decisions = {}, scene = { base: [], head: [] } } = {}) => {
+  const counts = {};
+  for (const c of changes) counts[c.category] = (counts[c.category] ?? 0) + 1;
+  const report = { mode: "approximate", counts, changes };
+  return markdown({ report, title, notes }, changeRows(report, scene), decisions, "", "2026-01-02 03:04");
+};
+const lines = (text) => text.split("## Changes\n")[1].split("\n\n")[0].split("\n");
+
+test("the Markdown export gives distances, angles, counts and values", () => {
+  const text = review([
+    { category: "position_modified", name: "Bracket", occ, evidence: { world_translation_mm: 12.5, world_rotation_deg: 90 } },
+    { category: "position_modified", name: "Arm", occ, evidence: { centroid_moved_mm: 3, turned: true } },
+    { category: "geometry_modified", name: "Plate", occ, evidence: { max_sample_mm: 2 },
+      before: { volume_mm3: 1000, area_mm2: 500 }, after: { volume_mm3: 900, area_mm2: 510 } },
+    { category: "quantity_changed", name: "Bolt", occ: { base: [], head: [] }, before: 4, after: 6 },
+    { category: "metadata_changed", name: "Cover", occ, field: "name", before: "Lid", after: "Cover" },
+    { category: "property_changed", name: "forearm", occ, field: "mass (kg)", before: "0.6", after: "0.82" },
+  ], { decisions: { 1: "accepted" } });
+  assert.deepEqual(lines(text), [
+    "- **Moved 12.5 mm · 90°** · `Bracket`",
+    "- **Moved 3 mm · turned** · `Arm` · accepted",
+    "- **Reshaped** · `Plate` · Peak sampled difference · 2.000 mm; 1,000.0 → 900.0 mm³; area 500.0 → 510.0 mm²",
+    "- **Quantity 4 → 6** · `Bolt`",
+    "- **Metadata** · `Cover` · name: Lid → Cover",
+    "- **Changed** · `forearm · mass (kg)` · 0.60 → 0.82",
+  ]);
+  assert.match(text, /## Counts\n- 1 reshaped\n- 2 moved\n/);
+});
+
+test("every line of the export says what the list says", () => {
+  for (const name of ["voron-tap-r6-r8", "jubilee-groovemount"]) {
+    const read = (file) => JSON.parse(readFileSync(new URL(`../public/samples/${name}/${file}.json`, import.meta.url)));
+    const report = read("report"), scene = read("scene");
+    const rows = changeRows(report, scene);
+    const out = lines(review(report.changes, { scene }));
+    assert.equal(out.length, rows.length);
+    rows.forEach((r, i) => {
+      for (const said of [delta(r), r.name, ...facts(r).map((f) => f.text)]) assert.ok(out[i].includes(said.trim()), said);
+    });
+  }
+});
+
+test("text from a file cannot break the Markdown", () => {
+  assert.equal(code("a\n# b\u2028\u202ec"), "`a # b c`");
+  assert.equal(code("a`b``c"), "``` a`b``c ```");
+  assert.equal(code("می\u200cخواهم 👩\u200d🔧"), "`می\u200cخواهم 👩\u200d🔧`");
+  for (const blank of ["", " \n", "\u200b", "\u200d"]) assert.equal(code(blank), "`Unnamed part`");
+  const bad = "x\n\n# y <img src=z> @team [a](b) **c**";
+  const flat = "`x # y <img src=z> @team [a](b) **c**`";
+  const text = review(
+    [
+      { category: "position_modified", name: bad, occ, evidence: { centroid_moved_mm: 1 } },
+      { category: "metadata_changed", name: "", occ, field: "name", before: "A", after: bad },
+    ],
+    { title: bad, notes: [bad, "Units for unitless geometry · old mm · new mm."] },
+  );
+  assert.deepEqual(lines(text), [
+    "- **Moved 1 mm** · " + flat,
+    "- **Metadata** · `Unnamed part` · `name: A → " + flat.slice(1),
+  ]);
+  assert.ok(text.startsWith(`# ${flat}\n\n> ${flat}\n> Units for unitless geometry · old mm · new mm.\n`));
+});

@@ -10,23 +10,37 @@ const scales = new Map(
   Object.entries({ micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 }),
 );
 
+function damaged(): never {
+  throw new Error("Could not read 3MF geometry.");
+}
+
+function unzip(bytes: Uint8Array) {
+  let found = 0, large = false;
+  let files: Record<string, Uint8Array> = {};
+  try {
+    files = unzipSync(bytes, {
+      filter(file) {
+        if (!/^3d\/.*\.model$/i.test(file.name)) return false;
+        large ||= file.originalSize > 100 * 1024 * 1024;
+        return ++found === 1 && !large;
+      },
+    });
+  } catch {
+    damaged(); // the messages of the zip and XML readers do not name the file
+  }
+  if (found > 1 || large) throw new Error("Use one self-contained 3MF model under 100 MB uncompressed.");
+  return Object.values(files)[0];
+}
+
 export function threeMF(bytes: Uint8Array) {
-  let found = 0;
-  const files = unzipSync(bytes, {
-    filter(file) {
-      if (!/^3d\/.*\.model$/i.test(file.name)) return false;
-      if (++found > 1 || file.originalSize > 100 * 1024 * 1024)
-        throw new Error("Use one self-contained 3MF model under 100 MB uncompressed.");
-      return true;
-    },
-  });
-  const model = Object.values(files)[0];
+  const model = unzip(bytes);
   if (!model) throw new Error("Missing 3MF model.");
   const objects = new Map<string, Object3MF>(),
     build: Ref[] = [];
   let current: Object3MF | undefined,
     scale = 0;
   const parser = new SaxesParser();
+  parser.on("error", damaged);
   parser.on("doctype", () => {
     throw new Error("Unsupported XML declaration.");
   });
