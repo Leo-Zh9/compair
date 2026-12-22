@@ -12,6 +12,7 @@ export interface ParsedPart {
   positions: Float32Array; // world space, mm
   index: Uint32Array;
   changedFaces?: Uint8Array;
+  changedCuts?: Float32Array;
 }
 
 export interface Parsed {
@@ -580,7 +581,7 @@ export function approximateDiff(
       const measure = (from: Part, offset: number[]) => {
         const one = { ...from }, two = { ...h };
         const found = surface(one, two, offset, false, false);
-        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, faces: [one.changedFaces, two.changedFaces] };
+        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, marks: [one, two].map(({ changedFaces, changedCuts }) => ({ changedFaces, changedCuts })) };
       };
       const way = fb && fh && orient(fb, fh);
       const otherHand = opposite(b, h);
@@ -613,7 +614,8 @@ export function approximateDiff(
           if (inPlace && 0.75 * inPlace.gap <= best.gap) best = inPlace; // about as good is no reason to call it moved
           else also = best;
           sampled = best.found;
-          [b.changedFaces, h.changedFaces] = best.faces;
+          Object.assign(b, best.marks[0]);
+          Object.assign(h, best.marks[1]);
         }
       }
     }
@@ -742,7 +744,9 @@ export function approximateDiff(
     }));
   };
 
-  const meshes: MeshData[] = [...base, ...head].map((p) => ({ positions: p.positions, index: p.index, changedFaces: p.changedFaces }));
+  const meshes: MeshData[] = [...base, ...head].map((p) => ({
+    positions: p.positions, index: p.index, changedFaces: p.changedFaces, changedCuts: p.changedCuts,
+  }));
   const scene: Scene = {
     pairs: pairs.map(([b, h]) => [bi.get(b)!, hi.get(h)!]),
     registration: reg ? [1, 0, 0, reg.t[0], 0, 1, 0, reg.t[1], 0, 0, 1, reg.t[2]] : null,

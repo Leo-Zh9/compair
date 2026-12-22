@@ -1,0 +1,176 @@
+import { Box3, Line3, Triangle, Vector3 } from "three";
+import type { MeshBVH } from "three-mesh-bvh";
+import type { ParsedPart } from "../approx/diff.ts";
+
+// A flat face is often two large triangles, so marking whole triangles marks far more than a small
+// change. The outline of the change is already there in the other revision: the edge of a new hole
+// lies on the old face. Triangles are cut along such edges, and each piece is marked by itself.
+// Without such edges, as on most curved faces, whole triangles stay marked.
+
+// Rows of a changedCuts array: triangle, 1 if changed, then two weights for each of three corners.
+export const CUT = 8;
+
+interface Point {
+  at: Vector3;
+  id: number;
+}
+
+const EDGES = 6000; // more than this is a mesh too fine to need cutting
+
+// The marks of one revision: changed triangles, triangles that differ by less, and changed corners.
+interface Marks {
+  faces: Uint8Array;
+  loose: Uint8Array;
+  hot: Uint8Array;
+}
+
+// Edges of the changed triangles, moved by `shift` to where the other revision is. An edge in the
+// middle of the change, with both ends away from the other revision, cannot be on its outline. Where
+// two surfaces part slowly, the outline is on a triangle that does not differ enough to be marked.
+export function outline({ positions, index }: ParsedPart, shift: Vector3, { faces, loose, hot }: Marks) {
+  const edges: Line3[] = [];
+  const corner = (i: number) => new Vector3().fromArray(positions, 3 * index[i]).add(shift);
+  for (const marks of [faces, loose]) {
+    for (let i = 0; i < index.length; i++) {
+      const face = Math.floor(i / 3), j = i % 3 === 2 ? i - 2 : i + 1;
+      if (!marks[face] || (marks === loose && faces[face]) || (hot[index[i]] && hot[index[j]])) continue;
+      if (edges.length === EDGES) return marks === loose ? edges : [];
+      edges.push(new Line3(corner(i), corner(j)));
+    }
+  }
+  return edges;
+}
+
+// Cuts the triangles of a part along `edges` and corrects `faces`, its marks. `tree` holds the same part.
+export function cut(
+  { positions, index }: ParsedPart, faces: Uint8Array, edges: Line3[], tree: MeshBVH,
+  distance: (v: Vector3) => number, tolerance: number, allowance: { pieces: number },
+) {
+  if (!edges.length) return;
+  const points = new Map<string, Point>();
+  const point = (at: Vector3) => {
+    const key = at.x + "," + at.y + "," + at.z;
+    let p = points.get(key);
+    if (!p) points.set(key, (p = { at, id: points.size }));
+    return p;
+  };
+  const corners = (face: number) => [0, 1, 2].map((k) => point(new Vector3().fromArray(positions, 3 * index[3 * face + k])));
+  // Pieces share the points that divide their sides, so that no gaps show between them.
+  const split = new Map<string, Point>();
+  const key = (p: Point, q: Point) => (p.id < q.id ? p.id + "," + q.id : q.id + "," + p.id);
+  const side = (p: Point, q: Point): Point[] => {
+    const middle = split.get(key(p, q));
+    return middle ? [...side(p, middle), ...side(middle, q)] : [p];
+  };
+  const divided = (ring: Point[]) => ring.flatMap((p, i) => side(p, ring[(i + 1) % ring.length]));
+  const centre = (ring: Point[]) => ring.reduce((sum, p) => sum.addScaledVector(p.at, 1 / ring.length), new Vector3());
+
+  // The triangles that each edge lies on, and all those near one.
+  const touched = new Set<number>();
+  const crossed = new Map<number, Line3[]>(), box = new Box3(), v = new Vector3();
+  for (const edge of edges) {
+    box.setFromPoints([edge.start, edge.end]).expandByScalar(tolerance);
+    tree.shapecast({
+      intersectsBounds: (b) => box.intersectsBox(b),
+      intersectsTriangle: (triangle, face) => {
+        touched.add(face);
+        const height = triangle.getNormal(v).dot(triangle.a);
+        if ([edge.start, edge.end].some((p) => Math.abs(v.dot(p) - height) > tolerance)) return;
+        const lines = crossed.get(face);
+        if (lines) lines.push(edge);
+        else crossed.set(face, [edge]);
+      },
+    });
+  }
+
+  const near = tolerance / 50; // points this close to a cut are on it
+  const pieces = new Map<number, { hot: boolean; ring: Point[] }[]>();
+  const across = new Vector3(), normal = new Vector3();
+  for (const [face, lines] of crossed) {
+    const whole = corners(face);
+    Triangle.getNormal(whole[0].at, whole[1].at, whole[2].at, normal);
+    // Does the edge itself run through this piece, and not only the line it is on?
+    const through = (ring: Point[], { start, end }: Line3) => {
+      let from = 0, to = 1;
+      ring.forEach(({ at }, i) => {
+        v.subVectors(ring[(i + 1) % ring.length].at, at).cross(normal).normalize();
+        const a = v.dot(at) - v.dot(start) - near, b = v.dot(at) - v.dot(end) - near;
+        if (a < 0 && b < 0) to = -1;
+        else if (a < 0) from = Math.max(from, a / (a - b));
+        else if (b < 0) to = Math.min(to, a / (a - b));
+      });
+      return from < to;
+    };
+    let rings = [whole];
+    for (const line of lines) {
+      across.subVectors(line.end, line.start).cross(normal).normalize();
+      rings = rings.flatMap((ring) => {
+        if (allowance.pieces <= 0 || !through(ring, line)) return [ring];
+        const full = divided(ring);
+        const off = full.map((p) => across.dot(p.at) - across.dot(line.start)).map((d) => (Math.abs(d) <= near ? 0 : d));
+        if (Math.max(...off) <= 0 || Math.min(...off) >= 0) return [ring];
+        const halves: Point[][] = [[], []];
+        full.forEach((p, i) => {
+          const j = (i + 1) % full.length, q = full[j];
+          if (off[i] >= 0) halves[0].push(p);
+          if (off[i] <= 0) halves[1].push(p);
+          if (off[i] * off[j] >= 0) return;
+          const middle = point(p.at.clone().lerp(q.at, off[i] / (off[i] - off[j])));
+          split.set(key(p, q), middle);
+          for (const half of halves) half.push(middle);
+        });
+        allowance.pieces--;
+        return halves;
+      });
+    }
+    if (allowance.pieces <= 0) break; // the rest stay whole
+    if (rings.length === 1) continue;
+    // One changed sample marks a piece: better too much than too little.
+    pieces.set(face, rings.map((ring) => {
+      const middle = centre(ring);
+      return { ring, hot: [middle, ...ring.map((p) => p.at.clone().lerp(middle, 0.05))].some((at) => distance(at) > tolerance) };
+    }));
+  }
+
+  // Two faces can also cross where neither revision has an edge. Then one changed sample marks all of
+  // a triangle, unless it is tiny.
+  for (const face of touched) {
+    if (faces[face] || pieces.has(face)) continue;
+    const ring = corners(face).map((p) => p.at), middle = centre(corners(face));
+    if (ring.every((p) => p.distanceTo(middle) < 4 * tolerance)) continue;
+    const between = ring.map((p, i) => p.clone().lerp(ring[(i + 1) % 3], 0.5));
+    if ([...between, ...ring.map((p) => p.clone().lerp(middle, 0.4))].some((at) => distance(at) > tolerance)) faces[face] = 1;
+  }
+
+  // A triangle that is changed throughout, or not at all, stays whole. Its sides only take on the
+  // points of a neighbour that was cut.
+  const used = new Set<Point>(), places = new Set<number>();
+  for (const [face, list] of pieces) {
+    const any = list.some((p) => p.hot);
+    faces[face] = Number(any);
+    if (list.every((p) => p.hot === any)) pieces.delete(face);
+    else for (const { ring } of list) for (const p of divided(ring)) used.add(p);
+  }
+  if (!used.size) return;
+  for (const p of used) places.add(p.at.x);
+  const rows: number[] = [], weights = new Vector3();
+  for (let face = 0; face < faces.length; face++) {
+    const list = pieces.get(face);
+    if (!list && [0, 1, 2].filter((k) => places.has(positions[3 * index[3 * face + k]])).length < 2) continue;
+    const whole = corners(face);
+    for (const { hot, ring } of list ?? [{ hot: !!faces[face], ring: whole }]) {
+      const full = divided(ring).filter((p) => used.has(p) || whole.includes(p));
+      if (!list && full.length === 3) continue;
+      const middle = centre(full);
+      const fan = full.length === 3 ? [full.map((p) => p.at)] : full.map((p, i) => [middle, p.at, full[(i + 1) % full.length].at]);
+      for (const triangle of fan) {
+        rows.push(face, Number(hot));
+        for (const p of triangle) {
+          Triangle.getBarycoord(p, whole[0].at, whole[1].at, whole[2].at, weights);
+          rows.push(weights.x, weights.y);
+        }
+      }
+    }
+  }
+  return new Float32Array(rows);
+}

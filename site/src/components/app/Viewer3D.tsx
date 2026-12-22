@@ -30,6 +30,7 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { COLOR, NEUTRAL, PRIORITY, SELECTED } from "@/types";
 import { arc, clearView } from "@/lib/clearView";
 import type { Body, Subject } from "@/lib/clearView";
+import { markedGeometry } from "@/lib/marks";
 import type { Mask } from "@/lib/visibility";
 import type { Category, Occurrence, Scene, Side } from "@/types";
 
@@ -144,19 +145,21 @@ function buildModel(scene: Scene): Model {
     if (!sequential) g.setIndex(new BufferAttribute(m.index, 1));
     g.computeVertexNormals();
     if (m.changedFaces) {
-      const flat = sequential ? g : g.toNonIndexed();
+      const { geometry: flat, hot: mask } = markedGeometry(g, m);
       const region = new Box3(),
         point = new Vector3();
-      const colors = new Uint8Array(m.index.length * 3);
+      const colors = new Uint8Array(mask.length * 9);
       const hot = new Color(COLOR.geometry_modified!).multiplyScalar(255);
       const cold = new Color(NEUTRAL).multiplyScalar(255);
-      for (let i = 0; i < m.index.length; i++) (m.changedFaces[Math.floor(i / 3)] ? hot : cold).toArray(colors, 3 * i);
-      for (let i = 0; i < m.changedFaces.length; i++) {
-        if (!m.changedFaces[i]) continue;
-        for (let k = 0; k < 3; k++) region.expandByPoint(point.fromArray(m.positions, 3 * m.index[3 * i + k]));
+      const corners = flat.getAttribute("position").array;
+      for (let i = 0; i < mask.length * 3; i++) {
+        const changed = mask[Math.floor(i / 3)];
+        (changed ? hot : cold).toArray(colors, 3 * i);
+        if (changed) region.expandByPoint(point.fromArray(corners, 3 * i));
       }
       if (!region.isEmpty()) flat.userData.region = region;
-      flat.userData.hot = m.changedFaces;
+      flat.userData.hot = mask;
+      if (m.changedCuts) flat.userData.outline = g.index ? g.toNonIndexed() : g; // edges come from the mesh as it was read
       flat.setAttribute("color", new BufferAttribute(colors, 3, true));
       flat.computeBoundingSphere();
       return flat;
@@ -247,8 +250,8 @@ function buildModel(scene: Scene): Model {
       // Surface differences use per-face colors. Leave the neutral faces intact.
       if (palette.geometry_modified !== colors.geometry_modified) {
         const hot = new Color(colors.geometry_modified!).multiplyScalar(255);
-        geometries.forEach((g, index) => {
-          const mask = scene.meshes[index].changedFaces;
+        geometries.forEach((g) => {
+          const mask = g.userData.hot as Uint8Array | undefined;
           if (!mask) return;
           const attr = g.getAttribute("color");
           for (let i = 0; i < mask.length; i++) {
@@ -316,10 +319,11 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
     it.mesh.renderOrder = mt.transparent ? 1 : 0;
     const outlined = !mt.transparent && it.overlay === (mode === "overlay") && (focused || model.items.length < 550);
     const line = focused ? edgeMaterial : contour;
-    if (outlined && !it.mesh.children.length && it.mesh.geometry.attributes.position.count < 150000) {
+    const source: BufferGeometry = it.mesh.geometry.userData.outline ?? it.mesh.geometry;
+    if (outlined && !it.mesh.children.length && source.attributes.position.count < 150000) {
       let geometry = model.edgeCache.get(it.mesh.geometry);
       if (!geometry) {
-        geometry = new EdgesGeometry(it.mesh.geometry, 42);
+        geometry = new EdgesGeometry(source, 42);
         model.edgeCache.set(it.mesh.geometry, geometry);
       }
       const edge = new LineSegments(geometry, line);

@@ -16,7 +16,8 @@ export type Category =
 
 export interface MeshData {
   positions: Float32Array;
-  changedFaces?: Uint8Array;
+  changedFaces?: Uint8Array; // 1 for each triangle with a change on it
+  changedCuts?: Float32Array; // the pieces of triangles that changed only in part, see formats/cuts.ts
   index: Uint16Array | Uint32Array;
 }
 
