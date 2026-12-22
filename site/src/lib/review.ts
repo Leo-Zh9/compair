@@ -19,13 +19,15 @@ export function displayName(part: string) {
 
 const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : String(+n.toFixed(3)));
 export function delta(row: ChangeRow) {
+  // Kernel noise next to a real turn is not a distance.
+  const movedMm = row.movedDeg && (row.movedMm ?? 0) < 0.0005 ? 0 : row.movedMm;
   const move = [
-    row.movedMm ? number(row.movedMm) + " mm" : "",
+    movedMm ? number(movedMm) + " mm" : "",
     row.movedDeg ? number(row.movedDeg) + "°" : row.turned ? "turned" : "",
   ].filter(Boolean);
   switch (row.cat) {
     case "position_modified":
-      return !row.movedMm && row.movedDeg
+      return !movedMm && row.movedDeg
         ? "Turned " + number(row.movedDeg) + "°"
         : "Moved" + (move.length ? " " + move.join(" · ") : "");
     case "geometry_modified":

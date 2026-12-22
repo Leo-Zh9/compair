@@ -381,7 +381,8 @@ type Registration struct {
 type edgeStats struct {
 	total, moved int
 	stayed       int     // parts with a known frame that did not move or turn
-	dt, dr       float64 // world delta of the first moved part below
+	at           string  // the occurrence of this placement that is measured
+	dt, dr       float64 // how far the centre of the parts below it moved, and how far they turned
 	inPlace      bool    // the moved parts below are where they were: the model moved away
 	cause        bool    // this placement is reported as moved
 }
@@ -442,7 +443,7 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		path      []string
 		base, eff graph.Mat
 		anchor    bool // geometry identical or proven equivalent: its frame is known
-		def       string
+		def, was  string // head and base definition
 	}
 	modified := map[string]bool{}
 	for bk, hk := range m.DefMap {
@@ -476,7 +477,7 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		if a, ok := align[o.Def]; ok {
 			eff = eff.Mul(a)
 		}
-		pairs = append(pairs, pair{o.Path, bocc.World, eff, !modified[o.Def], o.Def})
+		pairs = append(pairs, pair{o.Path, bocc.World, eff, !modified[o.Def], o.Def, bocc.Def})
 	}
 	// Registration: the world transform G, with eff = G * base, that most parts share.
 	shift := func(i int) graph.Mat { return pairs[i].eff.Mul(pairs[i].base.RigidInverse()) }
@@ -561,11 +562,12 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		}
 	}
 	type move struct {
-		path    []string
-		dt, dr  float64
+		pair
+		dt, dr  float64 // dt is measured at the origin of the part
 		inPlace bool
 	}
 	var moves []move
+	centres := map[string]*centre{} // occurrence of a placement -> centre of the parts below it
 	for _, p := range pairs {
 		want := reg.Mul(p.base)
 		dt := graph.TranslationDistance(want, p.eff)
@@ -582,16 +584,22 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 			dr = 0
 		}
 		stayed := !moved && p.anchor
-		if moved && p.anchor && spinOnly(h.Defs[p.def].Props, want, p.eff) {
+		// p.eff places the old shape, so the axis and the centre are those of the old part.
+		if moved && p.anchor && spinOnly(b.Defs[b.Edges[hb[p.path[len(p.path)-1]]].Child].Props, want, p.eff) {
 			moved = false
 			ws.spins++
 		}
 		if moved {
-			moves = append(moves, move{p.path, dt, dr, inPlace})
+			moves = append(moves, move{p, dt, dr, inPlace})
 		} else if p.anchor && ws.reg != nil {
 			ws.reg.Agreeing++
 		}
-		for _, k := range p.path {
+		for i, k := range p.path {
+			at := strings.Join(p.path[:i+1], "/")
+			if centres[at] == nil {
+				centres[at] = &centre{}
+			}
+			centres[at].add(b.Defs[p.was].Props, h.Defs[p.def].Props, want, p.eff, p.anchor)
 			st := ws.under[k]
 			if st == nil {
 				st = &edgeStats{}
@@ -603,7 +611,7 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 			}
 			if moved {
 				if st.moved == 0 {
-					st.dt, st.dr, st.inPlace = dt, dr, true
+					st.at, st.inPlace = at, true
 				}
 				st.inPlace = st.inPlace && inPlace
 				st.moved++
@@ -629,18 +637,124 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		}
 	}
 	for _, mv := range behind {
-		k := mv.path[len(mv.path)-1]
-		for i := len(mv.path) - 1; i > 0 && !changed(mv.path[i]); i-- {
+		top := len(mv.path) - 1
+		for i := top; i > 0 && !changed(mv.path[i]); i-- {
 			// A definition placed twice shares its inner placements, so look past them.
 			if ws.under[mv.path[i-1]].stayed == 0 {
-				k = mv.path[i-1]
+				top = i - 1
 			}
 		}
-		if st := ws.under[k]; !st.cause {
-			st.cause, st.dt, st.dr, st.inPlace = true, mv.dt, mv.dr, mv.inPlace
+		if st := ws.under[mv.path[top]]; !st.cause {
+			st.cause, st.at, st.inPlace = true, strings.Join(mv.path[:top+1], "/"), mv.inPlace
+		}
+	}
+	// Measure each reported placement at the centre of its parts. The origin can be far from
+	// them, and a turn swings it a long way.
+	for k, st := range ws.under {
+		if !st.cause {
+			continue
+		}
+		c := centres[st.at]
+		st.dt, st.dr = graph.TranslationDistance(c.point(c.was), c.point(c.is)), 0
+		if !modified[h.Edges[k].Child] { // the axes of an edited part are not known
+			was, is := reg, graph.Identity
+			for _, e := range strings.Split(st.at, "/") {
+				was, is = was.Mul(b.Edges[hb[e]].Transform), is.Mul(h.Edges[e].Transform)
+			}
+			st.dr = c.turn(is.Mul(was.RigidInverse()))
+		}
+	}
+	// A sub-assembly moved like the parts in it that have no move of their own.
+	for _, mv := range moves {
+		for i := len(mv.path) - 1; mv.anchor && i >= 0; i-- {
+			st := ws.under[mv.path[i]]
+			if st.cause && st.at == strings.Join(mv.path[:i+1], "/") {
+				was := centres[st.at].point(centres[st.at].was)
+				movement := mv.eff.Mul(reg.Mul(mv.base).RigidInverse())
+				st.dt, st.dr = graph.TranslationDistance(was, movement.Mul(was)), mv.dr
+			}
+			if st.cause {
+				break // for the placements above, this part has a move of its own
+			}
 		}
 	}
 	return ws
+}
+
+// centre is the centre of mass of several parts, before and after, and how they turned.
+// Parts without volume count only when no part has any.
+type centre struct {
+	was, is [3]float64 // sums
+	weight  float64
+	turns   []turning // one for each different rotation
+}
+
+type turning struct {
+	by     graph.Mat
+	weight float64
+}
+
+func (c *centre) add(pb, ph *extraction.Props, want, eff graph.Mat, anchor bool) {
+	w, was, is := 1e-9, graph.Identity, graph.Identity // the origin, when nothing better is known
+	if pb != nil && ph != nil {
+		was, is = centreOf(pb), centreOf(ph)
+		if pb.Solids > 0 {
+			w += math.Abs(pb.Volume)
+		}
+	}
+	if anchor {
+		is = was // eff is the placement of the old shape
+	}
+	by := eff.Mul(want.RigidInverse())
+	if i := slices.IndexFunc(c.turns, func(t turning) bool { return graph.RotationAngle(t.by, by) <= scatterRad }); i >= 0 {
+		c.turns[i].weight += w
+	} else {
+		c.turns = append(c.turns, turning{by, w})
+	}
+	a, z := want.Mul(was).Translation(), eff.Mul(is).Translation()
+	for i := range a {
+		c.was[i] += w * a[i]
+		c.is[i] += w * z[i]
+	}
+	c.weight += w
+}
+
+// turn says how far the parts turned together. If they turned differently, the placement says it,
+// unless it turned and no part went with it. Then only its axes changed, and what most of the
+// volume did counts, or the smaller turn if there is no most.
+func (c *centre) turn(placement graph.Mat) float64 {
+	angle := func(m graph.Mat) float64 { return graph.RotationAngle(m, graph.Identity) }
+	went := func(t turning) bool { return graph.RotationAngle(t.by, placement) <= scatterRad }
+	best := c.turns[0]
+	if len(c.turns) > 1 && (angle(placement) <= scatterRad || slices.ContainsFunc(c.turns, went)) {
+		return angle(placement)
+	}
+	for _, t := range c.turns[1:] {
+		if more := t.weight / best.weight; more > 1+1e-6 || more > 1-1e-6 && angle(t.by) < angle(best.by) {
+			best = t
+		}
+	}
+	return angle(best.by)
+}
+
+func (c *centre) point(sum [3]float64) graph.Mat {
+	return translation([3]float64{sum[0] / c.weight, sum[1] / c.weight, sum[2] / c.weight})
+}
+
+// centreOf gives the centre of a part in its own frame.
+// The centroid of an open surface comes from a volume integral that depends on the origin, so
+// the middle of its box is used instead.
+func centreOf(p *extraction.Props) graph.Mat {
+	if p.Solids == 0 {
+		return translation([3]float64{(p.BBox[0] + p.BBox[3]) / 2, (p.BBox[1] + p.BBox[4]) / 2, (p.BBox[2] + p.BBox[5]) / 2})
+	}
+	return translation(p.Centroid)
+}
+
+func translation(v [3]float64) graph.Mat {
+	m := graph.Identity
+	m[3], m[7], m[11] = v[0], v[1], v[2]
+	return m
 }
 
 func apart(a, b graph.Mat, mm, rad float64) bool {
@@ -670,7 +784,9 @@ func coarse(m graph.Mat) (out [12]float64) {
 // spinOnly: the part's world centroid did not move and it only turned about its
 // principal axis of mass symmetry (the axis whose moment differs from the other
 // two, which are equal). For a body of revolution that is no change at all; for a
-// hex head or a keyed shaft it might be one. Shape symmetry is not checked.
+// hex head or a keyed shaft it might be one. Shape symmetry is not checked. A part
+// turned end for end counts only if its centre of mass is in the middle of its box,
+// as in a dowel pin. A bolt would have its head on the other side.
 func spinOnly(p *extraction.Props, a, b graph.Mat) bool {
 	if p == nil {
 		return false
@@ -706,8 +822,13 @@ func spinOnly(p *extraction.Props, a, b graph.Mat) bool {
 		return false
 	}
 	xa, xb := apply(a, ax, 0), apply(b, ax, 0)
-	dot := math.Abs(xa[0]*xb[0] + xa[1]*xb[1] + xa[2]*xb[2])
-	return dot >= 1-1e-9
+	dot := xa[0]*xb[0] + xa[1]*xb[1] + xa[2]*xb[2]
+	for i := range c {
+		if dot < 0 && math.Abs(c[i]-(p.BBox[i]+p.BBox[i+3])/2) > 1e-4 {
+			return false
+		}
+	}
+	return math.Abs(dot) >= 1-1e-9
 }
 
 func diag(p *extraction.Props) float64 {

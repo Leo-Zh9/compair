@@ -38,7 +38,7 @@ Exporter counters (`M3x25 SHCS:2`, `Bolt (3)`) are treated as no information: on
 | added / removed | definition, instance | no counterpart |
 | geometry_modified | definition | the equivalence check says different |
 | geometry_inconclusive | definition | kernel data differs and the check could not decide |
-| position_modified | instance | the parts below this placement moved in world space |
+| position_modified | instance | the parts below this placement moved or turned in world space |
 | quantity_changed | definition | total occurrence count differs (BOM) |
 | metadata_changed | definition, instance | name, colour or instance name changed |
 | hierarchy_changed | instance | moved to another parent assembly |
@@ -55,6 +55,8 @@ Comparing placement matrices edge by edge flagged 53 moves on a real pair where 
 3. **The whole model moved.** Among parts whose frame is known (identical or proven equivalent geometry), the most common world transform G is taken as a coordinate change when it is held by at least 3 parts and at least twice the next group, and by more than twice as many kinds of part as stayed where they were. Screws that move with the holes in an edited cover are therefore a change, not a shift. G is reported once, and moves are judged relative to it. Relative position is what matters, so this is a choice of reference frame, not a guess. A part or sub-assembly that the model left behind is reported as moved although its own placement is the same before and after. The highest placement with nothing below it that stayed gets the one change. `stayed_in_place` in its evidence says that it is where it was.
 
 In a file with rounded positions the parts scatter around G. Up to 0.05 mm of scatter is allowed when looking for G, which is taken from the part in the middle. The parts must have moved more than twice as far as they scatter. Whether a part moved relative to G is still judged at 0.001 mm, so a rounded file can list small moves that come from rounding.
+
+The reported distance, `world_translation_mm`, is how far the centre of mass of the part moved. The origin of the part's coordinate system can be far from the part, and a turn then swings it a long way: a spring that turned 71° in place would read 96 mm. A sub-assembly is measured at the common centre of mass of its parts, with the movement of a part in it that has no move of its own. If every part has one or was edited, the common centre is compared before and after. The angle is then that of the rotation that all parts share, edited ones too. If they turned differently, it is that of the placement, unless the placement turned and no part went with it. Then only its axes are new, and the rotation of most of the volume counts, or the smaller turn if there is no most. An edited part is measured from its old centre to its new one, so the edit is included. A part without a solid uses the middle of its bounding box. `translation_mm` and the positions before and after are still those of the origin, inside the parent, so they can differ from the distance.
 
 Parts whose geometry changed have no exact frame correspondence. They count as moved only if their world centroid shifted by more than 2% of their size, which is a heuristic and is labelled as one in the code. Parts that only turned about their axis of mass symmetry, centre fixed, are counted as spins and not listed.
 

@@ -38,9 +38,19 @@ Result is `equivalent`, `different` or `inconclusive`, with the evidence.
 1. Identical kernel data → equivalent.
 2. Mass-property screen: if volume, area or any principal moment differs by more than 1e-3 relative → different. Equal mass properties are never treated as proof.
 3. Alignment candidates: identity; the principal-axis frame with 4 proper sign flips; when two principal moments are nearly equal (square or round parts), oriented-bounding-box frames with every ordering of the tied axes.
-4. For each candidate, a boolean common: symmetric difference `V_a + V_b − 2·V_common`. Equivalent when it is below a skin tolerance (`lin_tol × mean area`) and face and edge counts agree. If counts differ, inconclusive.
-5. Booleans cannot resolve exactly coincident faces from two separate topologies: on real parts they reported no overlap at all (`A − B` returned A's full volume). When mass properties agree to 1e-6 and the topology counts match, the check measures the surfaces instead: points on the faces (triangulation nodes, which lie on the surface), one closest-point rigid refinement (Kabsch), then the largest exact point-to-shape distance in both directions. Equivalent if it is at most `lin_tol`. This is sampled: at most 400 points per side, at least one per face while the part has fewer than 400 faces, every k-th face beyond that. A difference that avoids every sample point and keeps mass properties within 1e-6 would be missed. Each part pair gets a fixed budget of 4,000 exact distance queries; past that the result is inconclusive. The budget was 20 s of wall time at first, which made results depend on machine load (one CW2 run counted 22 of 51 parts agreeing on the model shift, another 31 of 52); counting queries makes it repeatable. The first version had no cap and spent over an hour on one part of the VzBoT AWD mounts.
-6. Otherwise: different, if the candidate list was complete and no kernel call failed; inconclusive if it was not.
+4. Surface comparison, for each candidate, when face and edge counts agree: up to about 24 points inside every face of each part, measured to the other part. The alignment is refined on the face centres unless it is already exact, and the best one is kept, because booleans on faces that miss each other by a millionth of a millimetre can run for minutes. A point more than `face_tol` away means the parts differ at this alignment, and the boolean is skipped.
+5. Boolean common for the alignments that are left: symmetric difference `V_a + V_b − 2·V_common`. Equivalent when it is below a skin tolerance (`lin_tol × mean area`) and step 4 passed. Inconclusive when step 4 could not run, for example because the counts differ.
+6. Booleans on coincident or nearly coincident faces can fail without an error: no overlap at all, or an overlap larger than the part. If step 4 passed and the boolean finds a difference or an impossible overlap, a finer surface comparison decides: up to 400 triangulation nodes per side, one closest-point rigid refinement (Kabsch), then the largest exact point-to-shape distance in both directions. Equivalent if it is at most `lin_tol`. An impossible overlap that this does not settle makes the result inconclusive.
+7. Otherwise: different, if the candidate list was complete and no kernel call failed; inconclusive if it was not.
+
+What it can miss or get wrong:
+
+- Differences of about `face_tol` or less, such as a hole moved by 0.001 mm.
+- A local change inside one face, such as a small dent in a free-form surface, when it falls between the sampled points and either changes less volume than the skin tolerance or makes the boolean fail.
+- Square and round parts: the candidate list is not complete, so a real difference is often reported as inconclusive.
+- Free-form copies of some curved holes: the kernel can misjudge their volume or moments by more than 1e-3, and step 2 then says different.
+
+Each part pair gets 4,000 exact distance queries to a whole part; past that the result is inconclusive. Queries are counted instead of seconds so the result does not depend on machine load. Checking a point against the one face expected to hold it is not counted.
 
 The transform that aligned the parts is kept in the evidence; position comparison uses it.
 
@@ -70,7 +80,8 @@ Not named: parts with more than 1,000 faces, holes at the top of a dome, holes s
 | `prop_rel_tol` | 1e-3 | mass-property screen for "different" |
 | `vol_abs_tol` | 1e-3 mm³ | a boolean common below this is contact, not interference |
 | `gprop_eps` | 1e-6 | adaptive integration accuracy |
-| surface samples | 400 per side | sampled surface deviation |
+| `face_tol` | 1e-3 mm | a point of one part that lies on the other |
+| surface samples | 400 per side | finer surface comparison |
 | equivalence budget | 4,000 distance queries per part pair (300 s wall-clock safety net) | longer checks become inconclusive |
 | `hole_tol` | 1e-3 mm | same axis, end, radius or face centre when naming holes |
 | hole face area, volume | 1e-6 relative, 0.01% of each hole (2% at curved faces) | nothing but the named holes changed |
@@ -92,7 +103,7 @@ Checks against independent answers (Benchmark C):
 ## Limitations seen so far
 
 - The first version rounded volumes to 6 significant figures in the worker's output, which failed the 1e-6 comparison it was checked against. Fixed; results now carry full precision.
-- Coincident-face booleans fail silently (see step 5). The same weakness could under-report the overlap of two parts that also share a coincident face.
+- Coincident-face booleans fail silently (see step 6). The same weakness could under-report the overlap of two parts that also share a coincident face.
 - A part turned about its axis of mass symmetry is reported as a spin, not a move. Whether its shape is symmetric about that axis (a hex head is not) is not checked.
 - Meshes are display artifacts (0.1 mm linear, 0.5 rad angular deflection). No analysis uses them except the D2 descriptor for match scoring.
 - Parsing limits: 200 MB per file, 20,000 definitions, 200,000 placements, 600 s CPU per parse, 4 GB address space on Linux (macOS does not enforce `RLIMIT_AS`).

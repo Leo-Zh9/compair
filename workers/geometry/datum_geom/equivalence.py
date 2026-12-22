@@ -2,7 +2,9 @@
 
 Result is one of "equivalent", "different", "inconclusive", with the evidence used.
 Equal volume, area or bounding box never proves equivalence on its own: the final
-"equivalent" always comes from identical kernel data or a boolean symmetric difference.
+"equivalent" always comes from identical kernel data, or from sampled points of
+every face lying on the other part plus a boolean symmetric difference or a finer
+surface comparison.
 """
 
 from __future__ import annotations
@@ -11,14 +13,18 @@ import itertools
 import time
 
 import numpy as np
+from OCP.BRep import BRep_Builder
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.Bnd import Bnd_OBB
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepGProp import BRepGProp
-from OCP.gp import gp_Trsf
+from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Trsf
 from OCP.GProp import GProp_GProps
-from OCP.TopoDS import TopoDS_Shape
+from OCP.TopAbs import TopAbs_FACE, TopAbs_IN
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape
 
 from . import limits
 from .holes import changed_holes
@@ -92,10 +98,7 @@ def _surface_points(shape: TopoDS_Shape, cap: int) -> list:
     count allows; on parts with more faces than `cap`, every k-th face."""
     from OCP.BRep import BRep_Tool
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
-    from OCP.TopAbs import TopAbs_FACE
-    from OCP.TopExp import TopExp_Explorer
     from OCP.TopLoc import TopLoc_Location
-    from OCP.TopoDS import TopoDS
 
     BRepMesh_IncrementalMesh(shape, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
     faces = []
@@ -164,6 +167,113 @@ def _kabsch(pairs) -> np.ndarray:
     m[:3, :3] = R
     m[:3, 3] = cq - R @ cp
     return m
+
+
+class _Faces:
+    """The faces of a shape, their centres, and all of them as one shape without an inside."""
+
+    def __init__(self, shape: TopoDS_Shape):
+        self.faces, centres = [], []
+        self.skin, builder = TopoDS_Compound(), BRep_Builder()
+        builder.MakeCompound(self.skin)
+        exp = TopExp_Explorer(shape, TopAbs_FACE)
+        while exp.More():
+            face, p = TopoDS.Face(exp.Current()), GProp_GProps()
+            BRepGProp.SurfaceProperties_s(face, p, limits.GPROP_EPS, False)
+            c = p.CentreOfMass()
+            self.faces.append(face)
+            centres.append([c.X(), c.Y(), c.Z()])
+            builder.Add(self.skin, face)
+            exp.Next()
+        self.centres = np.array(centres)
+        self._points: dict[int, np.ndarray] = {}
+
+    def points(self, i: int) -> np.ndarray:
+        if i not in self._points:
+            self._points[i] = _inner_points(self.faces[i])
+        return self._points[i]
+
+
+def _inner_points(face) -> np.ndarray:
+    """Points exactly on the face, inside its outline and never all on one line.
+    Triangulation nodes will not do: those of a hole wall all sit on the rims, which
+    also lie on the flat faces of a part whose hole is somewhere else."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.IntTools import IntTools_FClass2d
+    from OCP.TopLoc import TopLoc_Location
+
+    BRepMesh_IncrementalMesh(face, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
+    tri = BRep_Tool.Triangulation_s(face, TopLoc_Location())
+    if tri is None or not tri.HasUVNodes():
+        return np.zeros((0, 3))
+    surface, outline = BRepAdaptor_Surface(face), IntTools_FClass2d(face, limits.LIN_TOL)
+    n, out = tri.NbTriangles(), []
+    for i in range(1, n + 1, max(1, n // limits.FACE_TRIANGLES)):
+        t = tri.Triangle(i)
+        corners = np.array([[q.X(), q.Y()] for q in (tri.UVNode(t.Value(k)) for k in (1, 2, 3))])
+        for u, v in 0.1 * corners.sum(axis=0) + 0.7 * corners:
+            if outline.Perform(gp_Pnt2d(u, v)) == TopAbs_IN:  # triangles reach into round holes a little
+                p = surface.Value(u, v)
+                out.append([p.X(), p.Y(), p.Z()])
+    return np.array(out).reshape(-1, 3)
+
+
+def _apply(m: np.ndarray, points: np.ndarray) -> np.ndarray:
+    return points @ m[:3, :3].T + m[:3, 3]
+
+
+def _nearest(a: _Faces, b: _Faces, m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For each face of a, the face of b, moved by m, with the closest centre, and how close."""
+    centres = _apply(m, b.centres)
+    d = [np.linalg.norm(centres - c, axis=1) for c in a.centres]
+    index = np.array([np.argmin(row) for row in d])
+    return index, np.array([row[i] for row, i in zip(d, index)])
+
+
+def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget) -> float | None:
+    """Largest distance from the sampled points of a's faces, moved by m, to the surface
+    of b. Stops at the first one above FACE_TOL. None when it could not be measured."""
+    index, gap = _nearest(a, b, np.linalg.inv(m))
+    worst = 0.0
+    for i in np.argsort(-gap):  # a face that moved shows up first
+        if not len(a.points(i)) and gap[i] > limits.FACE_TOL:
+            return None
+        for p in _apply(m, a.points(i)):
+            p = [gp_Pnt(*map(float, p))]
+            # The face with the closest centre is nearly always the right one, and quick to measure.
+            pairs, off = _closest(p, b.faces[index[i]])
+            if pairs is None or off > limits.FACE_TOL:
+                pairs, off = _closest(p, b.skin, budget=budget)
+            if pairs is None or time.monotonic() > budget.deadline:
+                return None
+            worst = max(worst, off)
+            if worst > limits.FACE_TOL:
+                return worst
+    return worst
+
+
+def _same_surface(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget) -> tuple[bool | None, np.ndarray]:
+    """Whether b, moved by m, has the same surface as a, and the alignment that shows it
+    best: m, or m refined on the face centres. The second refinement leaves out the worse
+    half of the centres, since the kernel misplaces those of some free-form faces."""
+    result, least, best, fit = False, limits.FACE_TOL, m, m
+    for closest in (1.0, 0.5, None):
+        off = _farthest(b, a, fit, budget)
+        if off is not None and off <= least:
+            back = _farthest(a, b, np.linalg.inv(fit), budget)
+            off = None if back is None else max(off, back)
+        if off is None:
+            result = result or None
+        elif off <= least:
+            result, least, best = True, off, fit
+            if off <= limits.FACE_EXACT:
+                break
+        if closest:
+            index, gap = _nearest(a, b, fit)
+            use = gap <= np.quantile(gap, closest)
+            fit = _kabsch(list(zip(b.centres[index[use]], a.centres[use])))
+    return result, best
 
 
 def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, budget: Budget):
@@ -252,29 +362,40 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
     budget = Budget()
     va, vb = pa["volume"], pb["volume"]
     skin = limits.LIN_TOL * 0.5 * (pa["area"] + pb["area"])
-    tried = []
+    same_topo = pa["faces"] == pb["faces"] and pa["edges"] == pb["edges"]
+    faces, tried = None, []
     for name, m in cands:
         if budget.spent():
             tried.append({"alignment": name, "error": "work budget exceeded"})
             break
+        entry = {"alignment": name}
+        tried.append(entry)
+        same_surface = None
         try:
-            moved = b if name == "identity" else _moved(b, m)
+            if same_topo:
+                faces = faces or (_Faces(a), _Faces(b))
+                same_surface, m = _same_surface(*faces, m, budget)
+                entry["same_surface"] = same_surface
+                if same_surface is False:
+                    continue
+            moved = b if np.array_equal(m, np.eye(4)) else _moved(b, m)
             op = BRepAlgoAPI_Common(a, moved)
             if not op.IsDone():
-                tried.append({"alignment": name, "error": "boolean failed"})
+                entry["error"] = "boolean failed"
                 continue
             common = _volume(op.Shape())
         except Exception as e:  # kernel exceptions surface as RuntimeError
-            tried.append({"alignment": name, "error": type(e).__name__})
+            entry["error"] = type(e).__name__
             continue
+        # Nearly coincident faces can also make the kernel return an overlap larger
+        # than the part itself. That is a failed boolean, not a difference of zero.
+        impossible = common > min(va, vb) + skin
         symdiff = max(0.0, va + vb - 2 * common)
-        entry = {"alignment": name, "symdiff_mm3": symdiff}
-        tried.append(entry)
-        same_topo = pa["faces"] == pb["faces"] and pa["edges"] == pb["edges"]
-        if symdiff > skin and same_topo and max(screens.values()) <= 1e-6:
+        entry["symdiff_mm3"] = None if impossible else symdiff
+        if (impossible or symdiff > skin) and same_surface:
             # Booleans cannot resolve exactly coincident faces from two separate
-            # topologies (they report no overlap). Mass properties already agree
-            # to 1e-6, so check the surfaces directly.
+            # topologies (they report no overlap). The faces already agree, so
+            # check the surfaces directly.
             dev, refined = surface_deviation(a, b, m, budget)
             entry["surface_deviation_mm"] = dev if np.isfinite(dev) else None
             if budget.spent():
@@ -287,6 +408,9 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
                 ev["candidates"] = tried
                 ev["note"] = "boolean overlap failed on coincident faces; surfaces agree at every sampled point"
                 return {"state": EQUIVALENT, "evidence": ev}
+        if impossible:
+            entry["error"] = "overlap larger than the part"
+            continue
         if symdiff <= skin:
             ev["method"] = "boolean_symmetric_difference"
             ev["alignment"] = name
@@ -294,14 +418,12 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
             ev["symdiff_mm3"] = symdiff
             ev["skin_tolerance_mm3"] = skin
             ev["candidates"] = tried
-            if not same_topo:
-                ev["reason"] = "shapes coincide within tolerance but face or edge counts differ"
+            if not same_surface:
+                ev["reason"] = "shapes coincide within tolerance but their faces could not be matched"
                 return {"state": INCONCLUSIVE, "evidence": ev}
             return {"state": EQUIVALENT, "evidence": ev}
-        if name == "identity" and symdiff > skin:
-            continue
 
-    ev["method"] = "boolean_symmetric_difference"
+    ev["method"] = "boolean_symmetric_difference" if any("symdiff_mm3" in t for t in tried) else "face_comparison"
     ev["skin_tolerance_mm3"] = skin
     ev["candidates"] = tried
     errors = [t for t in tried if "error" in t]
