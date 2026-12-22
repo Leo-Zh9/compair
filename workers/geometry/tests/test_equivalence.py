@@ -2,6 +2,9 @@
 
 import math
 import random
+import re
+import tempfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,6 +19,8 @@ from OCP.BRepBuilderAPI import (
 from OCP.BRepFeat import BRepFeat_SplitShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.gp import gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Vec
+from OCP.Interface import Interface_Static
+from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader, STEPControl_Writer
 from OCP.TopoDS import TopoDS_Compound
 from test_holes import UP, box, cut, drill, rod
 
@@ -223,3 +228,88 @@ def test_faces_without_points_are_no_proof(monkeypatch):
     # Nodes on the rims all lie on the other plate, so the finer comparison must not run.
     a, b = (drill(box(300, 200, 10), (x, 60, 8)) for x in (60, 235))
     assert states(a, b) == {"different"}
+
+
+def alignment(a, b):
+    result = compare(a, part_properties(a), "a", b, part_properties(b), "b")
+    assert result["state"] == "equivalent"
+    return np.array(result["evidence"]["transform"]).reshape(4, 4)
+
+
+def rounded(shape, digits, unit="MM"):
+    """The shape after a STEP export with this many decimals."""
+    Interface_Static.SetCVal_s("write.step.unit", unit)
+    try:
+        writer = STEPControl_Writer()
+        writer.Transfer(shape, STEPControl_AsIs)
+    finally:
+        Interface_Static.SetCVal_s("write.step.unit", "MM")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "part.step")
+        writer.Write(str(path))
+
+        def cut_off(m):
+            places = digits if m[1].startswith("CARTESIAN") else max(digits, 6)
+            return m[1] + ",".join(f"{float(x):.{places}f}" for x in m[2].split(",")) + ")"
+
+        path.write_text(re.sub(r"((?:CARTESIAN_POINT|DIRECTION)\('[^']*',\()([^)]*)\)", cut_off, path.read_text()))
+        reader = STEPControl_Reader()
+        reader.ReadFile(str(path))
+        reader.TransferRoots()
+        return reader.OneShape()
+
+
+def moved(shape, x, y=0.0, z=0.0):
+    m = np.eye(4)
+    m[:3, 3] = x, y, z
+    return _moved(shape, m)
+
+
+def off_grid(shape):
+    return moved(turned(shape, 17.3, (0, 0, 0), "x"), 1.23456789, -7.654321, 3.3333333)
+
+
+FOUR_HOLES = drill(box(108.7, 54.3, 8.1), (10.7, 10.7, 6), (98, 10.7, 6), (10.7, 43.6, 6), (98, 43.6, 6))
+SYMMETRIC = {
+    "plate": box(100, 60, 6),
+    "plate with four holes": FOUR_HOLES,
+    "cube": box(20, 20, 20),
+    "shaft": BRepAlgoAPI_Fuse(rod(13.49375, 31.75, (10.123456, 5, 0)), rod(8.73125, 12.30313, (10.123456, 5, 31.75))).Shape(),
+}
+
+
+@pytest.mark.parametrize("name", SYMMETRIC)
+@pytest.mark.parametrize("digits, unit", [(4, "MM"), (6, "MM"), (5, "INCH")])
+def test_a_part_written_again_did_not_move(name, digits, unit):
+    # A boolean can fail on faces that are a little apart, and then only a turned copy passes it.
+    for shape in (SYMMETRIC[name], off_grid(SYMMETRIC[name])):
+        assert np.array_equal(alignment(shape, rounded(shape, digits, unit)), np.eye(4))
+
+
+def test_rounding_does_not_turn_a_tiny_part():
+    plate = drill(box(2, 1.2, 0.12), (0.4, 0.4, 0.16))
+    assert np.array_equal(alignment(off_grid(plate), rounded(off_grid(plate), 5, "INCH")), np.eye(4))
+
+
+@pytest.mark.parametrize("name", SYMMETRIC)
+@pytest.mark.parametrize("by", [(30, 0, 0), (-250.37, 81.2, 13.3), (0.0008, 0.0008, 0), (0.002, 0, 0)])
+def test_a_part_that_moved_did_not_turn(name, by):
+    for shape in (SYMMETRIC[name], off_grid(SYMMETRIC[name])):
+        m = alignment(moved(shape, *by), shape)
+        assert np.array_equal(m[:3, :3], np.eye(3))
+        assert m[:3, 3] == pytest.approx(np.array(by), abs=1e-6)
+
+
+def test_the_smallest_turn_that_fits():
+    for shape, axis in ((box(20, 20, 20), "x"), (box(60, 60, 6), "z")):
+        for angle, least in ((20, 20), (70, 20), (90, 0), (180, 0), (200, 20)):
+            m = alignment(shape, moved(turned(shape, angle, (0, 0, 0), axis), 40, 3))
+            assert math.degrees(equivalence._angle(m)) == pytest.approx(least, abs=1e-4)
+
+
+def test_an_alignment_that_cannot_be_improved_is_kept(monkeypatch):
+    def fail(*args):
+        raise RuntimeError("kernel")
+    monkeypatch.setattr(equivalence, "_least_movement", fail)
+    shape = drill(box(100, 60, 6), (20, 20, 8))
+    assert alignment(moved(shape, 30), shape)[:3, 3] == pytest.approx([30, 0, 0], abs=1e-6)

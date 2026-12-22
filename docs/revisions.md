@@ -60,6 +60,8 @@ The reported distance, `world_translation_mm`, is how far the centre of mass of 
 
 Parts whose geometry changed have no exact frame correspondence. They count as moved only if their world centroid shifted by more than 2% of their size, which is a heuristic and is labelled as one in the code. Parts that only turned about their axis of mass symmetry, centre fixed, are counted as spins and not listed.
 
+The angle of such a part leaves out any turn about that axis, also when it moved: a bolt that sits 30 mm further along reads 0°, one that also leans 20° reads 20°, and one that points the other way reads 180°. Both ends count as the same when the centre of mass is in the middle of the part, as in a dowel pin. Only the moments of inertia are looked at, so a bolt with a hex head and a flange with a ring of holes are round here too. A sub-assembly keeps the angle of its own placement when its round parts went along.
+
 ## What the controlled benchmark shows and does not
 
 On the 16 standard controlled pairs the combined matcher gets every definition and instance right and every expected change, and so do the geometry-only matcher and, mostly, the name-based one. That set is too clean to separate them. The two difficult pairs, which need anonymous identical parts told apart, are where errors show:
