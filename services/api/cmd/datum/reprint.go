@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
@@ -34,9 +36,10 @@ type stlFile struct {
 func reprintCmd(args []string) {
 	fs := flag.NewFlagSet("reprint", flag.ExitOnError)
 	dir := fs.String("stl", "", "directory of STL files in the repository")
+	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
 	fs.Parse(args)
 	if fs.NArg() < 3 || fs.NArg() > 4 || *dir == "" {
-		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR REV1 REV2 PATH [PATH_AT_REV2]")
+		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]")
 		os.Exit(2)
 	}
 	die := func(err error) {
@@ -56,7 +59,13 @@ func reprintCmd(args []string) {
 	base, head := filepath.Join(tmp, "base.step"), filepath.Join(tmp, "head.step")
 	die(gitShow(r1, p1, base))
 	die(gitShow(r2, p2, head))
-	rep, ab, ah, err := runGraphs(base, head, "combined")
+	var done *diff.Report
+	if *from != "" {
+		b, err := os.ReadFile(*from)
+		die(err)
+		die(json.Unmarshal(b, &done))
+	}
+	rep, ab, ah, err := runGraphs(base, head, "combined", time.Time{}, done)
 	die(err)
 
 	stls := map[string]*stlFile{}
@@ -113,9 +122,17 @@ func reprintCmd(args []string) {
 		}
 	}
 	type line struct{ part, why, stls string }
-	var reprint, caughtUp, stale, noSTL []line
+	var reprint, caughtUp, stale, noSTL, unknown []line
 	explained := map[string]bool{}
 	for _, c := range rep.Changes {
+		if c.TimedOut() {
+			hits := matchAt(r2, ah.Defs[c.Head].Props)
+			for _, p := range hits {
+				explained[p] = true
+			}
+			unknown = append(unknown, line{c.Name, "the shape check ran out of time", strings.Join(hits, ", ")})
+			continue
+		}
 		if c.Level != "definition" || c.Head == "" || (c.Category != diff.GeometryModified && c.Category != diff.Added) {
 			continue
 		}
@@ -212,6 +229,7 @@ func reprintCmd(args []string) {
 	table("No reprint: the STEP caught up with an STL that did not change (the old STEP disagreed with the STL)", caughtUp, "STL, unchanged")
 	table("STL looks out of date: the part changed in the STEP, the STL still has the old shape", stale, "STL")
 	table("Changed parts with no matching STL (not printed, or the STL is missing)", noSTL, "STL")
+	table("Not known (the part may or may not have changed)", unknown, "STL")
 	if len(unexplained) > 0 {
 		fmt.Printf("**STL files changed in git with no matching part change in the STEP** (re-exported only, or the STEP was not updated)\n\n")
 		for _, p := range unexplained {
@@ -219,7 +237,7 @@ func reprintCmd(args []string) {
 		}
 		fmt.Println()
 	}
-	if len(reprint)+len(caughtUp)+len(stale)+len(noSTL)+len(unexplained) == 0 {
+	if len(reprint)+len(caughtUp)+len(stale)+len(noSTL)+len(unknown)+len(unexplained) == 0 {
 		fmt.Println("Nothing to reprint: no printed part changed shape.")
 	}
 }

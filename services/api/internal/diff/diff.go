@@ -38,6 +38,9 @@ type GeomResult struct {
 	Evidence map[string]any `json:"evidence"`
 }
 
+// TimedOut is set in the evidence of an inconclusive result when the check did not finish.
+const TimedOut = "timed_out"
+
 type Change struct {
 	Category string         `json:"category"`
 	Level    string         `json:"level"` // definition | instance
@@ -48,6 +51,12 @@ type Change struct {
 	Before   any            `json:"before,omitempty"`
 	After    any            `json:"after,omitempty"`
 	Evidence any            `json:"evidence,omitempty"`
+}
+
+// TimedOut says whether the shape check of this part did not finish.
+func (c Change) TimedOut() bool {
+	e, _ := c.Evidence.(map[string]any)
+	return e[TimedOut] == true
 }
 
 type BOMLine struct {

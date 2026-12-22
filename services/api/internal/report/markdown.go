@@ -162,6 +162,9 @@ func detail(c diff.Change) string {
 			return summary
 		}
 	case diff.GeometryUnknown:
+		if c.TimedOut() {
+			return "the shape check ran out of time, so this part may or may not have changed"
+		}
 		return "geometry differs in the file but the exact check could not decide"
 	case diff.MetadataChanged, diff.HierarchyChanged:
 		return fmt.Sprintf("%s: %v → %v", orDefault(c.Field, "parent"), c.Before, c.After)

@@ -21,6 +21,17 @@ func TestDimensionChanges(t *testing.T) {
 	}
 }
 
+func TestUnfinishedShapeCheckSaysSo(t *testing.T) {
+	c := diff.Change{Category: diff.GeometryUnknown, Evidence: map[string]any{diff.TimedOut: true}}
+	if got := detail(c); !strings.Contains(got, "ran out of time") {
+		t.Error(got)
+	}
+	c.Evidence = map[string]any{"reason": "boolean errors"}
+	if got := detail(c); strings.Contains(got, "time") {
+		t.Error(got)
+	}
+}
+
 func TestShiftWithoutOtherChanges(t *testing.T) {
 	render := func(r *diff.Report) string {
 		var out strings.Builder

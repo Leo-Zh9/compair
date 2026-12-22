@@ -11,12 +11,12 @@ base, head, metadata, report_dir, output = sys.argv[1:]
 fields = Path(metadata).read_bytes().split(b"\0")
 if fields and fields[-1] == b"":
     fields.pop()
-if len(fields) % 5:
+if len(fields) % 6:
     raise SystemExit("invalid Datum report metadata")
 
 records = []
-for offset in range(0, len(fields), 5):
-    status, base_path, head_path, json_name, state = fields[offset : offset + 5]
+for offset in range(0, len(fields), 6):
+    status, base_path, head_path, json_name, state, reason = fields[offset : offset + 6]
     status = os.fsdecode(status)
     base_path = os.fsdecode(base_path) or None
     head_path = os.fsdecode(head_path) or None
@@ -27,6 +27,8 @@ for offset in range(0, len(fields), 5):
         "headPath": head_path,
         "state": os.fsdecode(state),
     }
+    if reason:
+        record["reason"] = os.fsdecode(reason)
     if json_name:
         with (Path(report_dir) / json_name).open(encoding="utf-8") as report_file:
             record["report"] = json.load(report_file)

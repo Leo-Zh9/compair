@@ -35,11 +35,19 @@ The Action compares the PR head with the commit where its branch left the target
 
 ## Keep builds independent
 
-The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. The five-minute job limit includes setup. Increase it for larger assemblies. Running the check still consumes runner time.
+The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. The five-minute job limit includes setup. Datum stops comparing after 220 seconds, counted from its first step, so that the comment appears before that limit. To allow more time for larger assemblies, raise `timeout-minutes` and set the environment variable `DATUM_TIME_LIMIT` on the job, to a whole number of seconds at least 80 below the job limit. Running the check still consumes runner time.
 
-Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A comparison error fails the check, and a timeout can leave no report. Neither prevents merging when the workflow is optional.
+Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A comparison error or a file that ran out of time fails the check, and a job stopped by GitHub can leave no report. Neither prevents merging when the workflow is optional.
 
 On pull requests from the same repository, Datam updates its existing comment on each run. The Action checks the current PR head before posting. Forks and read-only workflows use the job summary and artifact. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
+
+### When something takes too long
+
+- **One part.** It is reported as inconclusive, and the report says that its shape check ran out of time. The other parts get their normal result. The list of parts to reprint names it as not known. An inconclusive part does not fail the check unless `fail-on` contains `geometry_inconclusive`.
+- **One file.** It is reported as not compared because it ran out of time, and the check fails. Small files are compared first, and while others wait a file may use half of the time that is left.
+- **Many files.** They are compared one after another, a few seconds each. Those that do not fit in the time are reported as not compared.
+
+A part that finishes in time gets the same result on a slow runner as on a fast one. Which parts finish can differ between runs.
 
 ## Custom author
 

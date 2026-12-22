@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import sys
@@ -9,7 +10,7 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from datum_geom import interference
+from datum_geom import cli, interference
 from datum_geom.equivalence import _moved, compare
 from datum_geom.props import part_properties
 from datum_geom.step_import import ImportError_, read_step
@@ -48,6 +49,23 @@ def test_equivalence_three_states():
     assert compare(plate, p, "a", holed, props(holed), "b")["state"] == "different"
     same_volume = BRepPrimAPI_MakeBox(20, 80, 5).Shape()
     assert compare(plate, p, "a", same_volume, props(same_volume), "b")["state"] == "different"
+
+
+def test_each_pair_is_printed_when_it_is_done(monkeypatch, capsys):
+    printed = []
+
+    def slow_compare(*args):
+        printed.append(capsys.readouterr().out)
+        return {"state": "different", "evidence": {"volume": float("inf")}}
+
+    monkeypatch.setattr("datum_geom.equivalence.compare", slow_compare)
+    monkeypatch.setattr(cli.ShapeCache, "shape", lambda self, h: h)
+    monkeypatch.setattr(cli.ShapeCache, "prop", lambda self, h: h)
+    cli.cmd_equivalence({"geom_dirs": [], "pairs": [{"base": "a", "head": "b"}, {"base": "c", "head": "d"}]})
+    lines = [json.loads(line) for line in [*printed, capsys.readouterr().out] if line]
+    assert [(line["base"], line["head"]) for line in lines] == [("a", "b"), ("c", "d")]
+    assert printed[0] == "" and printed[1].endswith("\n")
+    assert lines[0]["evidence"] == {"volume": None}
 
 
 def test_interference_states():

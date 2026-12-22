@@ -90,6 +90,8 @@ Not named: parts with more than 1,000 faces, holes at the top of a dome, holes s
 
 Every algorithm has a version in `workers/geometry/datum_geom/limits.py`; versions and tolerances are part of every cache key.
 
+With a time limit (`-time-limit`, always set in the GitHub Action) a pair check that hangs is stopped from outside, because a kernel call cannot be interrupted. While others wait, a pair gets a quarter of the time left. Stopped pairs share what is left at the end, if that is more than they had. Pairs that still do not finish are inconclusive with `timed_out` in the evidence. This result is never cached.
+
 ## Interference
 
 - Broad phase: each part occurrence gets a conservative world AABB (its local box's 8 corners transformed); sweep-and-prune on x, then y and z overlap, with `lin_tol` margin.

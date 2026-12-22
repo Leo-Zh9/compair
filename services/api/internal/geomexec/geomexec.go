@@ -7,14 +7,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
@@ -22,11 +27,22 @@ import (
 )
 
 type Runner struct {
-	Bin      string // datum-geom executable
-	CacheDir string // extraction cache, keyed by file sha256 and worker algorithm versions
-	Calls    int    // subprocess launches, for benchmarks
-	MaxRSS   int64  // peak resident memory of any worker process, bytes
+	Bin      string    // datum-geom executable
+	CacheDir string    // extraction cache, keyed by file sha256 and worker algorithm versions
+	Deadline time.Time // when to stop the worker; zero means never
+	Calls    int       // subprocess launches, for benchmarks
+	MaxRSS   int64     // peak resident memory of any worker process, bytes
 	version  string
+}
+
+// ErrTime means the worker was stopped because it ran out of time.
+var ErrTime = errors.New("ran out of time")
+
+func (r *Runner) left() time.Duration {
+	if r.Deadline.IsZero() {
+		return math.MaxInt64
+	}
+	return time.Until(r.Deadline)
 }
 
 // Version is a short hash of the worker's algorithm versions and tolerances. It is
@@ -108,6 +124,9 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 	out, err := r.run(nil, "extract", step, tmp)
 	if err != nil {
 		os.RemoveAll(tmp)
+		if errors.Is(err, ErrTime) {
+			return nil, "", fmt.Errorf("reading %s: %w", filepath.Base(step), err)
+		}
 		return nil, "", fmt.Errorf("extract %s: %w: %s", filepath.Base(step), err, lastLine(out))
 	}
 	os.RemoveAll(dir)
@@ -119,14 +138,55 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 }
 
 func (r *Runner) run(stdin []byte, args ...string) ([]byte, error) {
+	return r.runLines(stdin, r.left, func([]byte) bool { return false }, args...)
+}
+
+// lineWriter keeps what the worker prints and hands on every finished line.
+type lineWriter struct {
+	out   []byte
+	sent  int
+	lines chan []byte
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	w.out = append(w.out, p...)
+	for {
+		n := bytes.IndexByte(w.out[w.sent:], '\n') + 1
+		if n == 0 {
+			return len(p), nil
+		}
+		w.lines <- w.out[w.sent : w.sent+n]
+		w.sent += n
+	}
+}
+
+// runLines runs the worker for as long as patience says. read gets every line it prints and
+// says whether that was progress, which starts the wait anew. A kernel call that hangs also
+// blocks Python's own timers and signal handlers, so the limit is enforced from here. The
+// worker gets its own process group: whatever it started ends with it.
+func (r *Runner) runLines(stdin []byte, patience func() time.Duration, read func(line []byte) bool, args ...string) ([]byte, error) {
 	r.Calls++
 	cmd := exec.Command(r.Bin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	stdout := &lineWriter{lines: make(chan []byte)}
+	cmd.Stdout, cmd.Stderr = stdout, &stderr
+	// Signals sent to this process or its group do not reach the worker's group.
+	stop := make(chan os.Signal, 1)
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(s) { // nohup
+			signal.Notify(stop, s)
+		}
+	}
+	defer signal.Stop(stop)
+	err := cmd.Start()
+	if err == nil {
+		err = wait(cmd, stdout.lines, patience, read, stop)
+	}
+	out := stdout.out
 	if cmd.ProcessState != nil {
 		if ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
 			rss := int64(ru.Maxrss)
@@ -145,6 +205,36 @@ func (r *Runner) run(stdin []byte, args ...string) ([]byte, error) {
 		return append(out, stderr.Bytes()...), err
 	}
 	return out, nil
+}
+
+func wait(cmd *exec.Cmd, lines <-chan []byte, patience func() time.Duration, read func([]byte) bool, stop <-chan os.Signal) error {
+	end := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	timedOut := false
+	timer := time.NewTimer(patience())
+	defer timer.Stop()
+	for {
+		select {
+		case line := <-lines:
+			if read(line) {
+				timer.Reset(patience())
+			}
+		case <-timer.C:
+			timedOut = true
+			end()
+		case s := <-stop:
+			end()
+			signal.Reset(s)
+			syscall.Kill(os.Getpid(), s.(syscall.Signal))
+			select {} // the signal ends this process
+		case err := <-done:
+			if timedOut {
+				return ErrTime
+			}
+			return err
+		}
+	}
 }
 
 func lastLine(b []byte) string {
@@ -171,32 +261,73 @@ type Equivalence struct {
 	GeomDirs []string
 }
 
+// Compare checks one pair after another in one worker. With a deadline, a pair gets a
+// quarter of the time that is left while others wait, so that a few that hang cannot use it
+// up. The stopped ones share what is left at the end, if that is more than they had.
+// Otherwise they are inconclusive. The limits never change the result of a pair that finishes.
 func (q Equivalence) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.GeomResult, error) {
 	type p struct {
 		Base string `json:"base"`
 		Head string `json:"head"`
 	}
-	req := struct {
-		GeomDirs []string `json:"geom_dirs"`
-		Pairs    []p      `json:"pairs"`
-	}{GeomDirs: q.GeomDirs}
-	for _, x := range pairs {
-		req.Pairs = append(req.Pairs, p{x.Base, x.Head})
-	}
-	var resp struct {
-		Results []struct {
-			Base     string         `json:"base"`
-			Head     string         `json:"head"`
-			State    string         `json:"state"`
-			Evidence map[string]any `json:"evidence"`
-		} `json:"results"`
-	}
-	if err := q.R.Batch("equivalence", req, &resp); err != nil {
-		return nil, err
-	}
 	out := map[diff.GeomPair]diff.GeomResult{}
-	for _, x := range resp.Results {
-		out[diff.GeomPair{Base: x.Base, Head: x.Head}] = diff.GeomResult{State: x.State, Evidence: x.Evidence}
+	had := map[diff.GeomPair]time.Duration{}
+	queue := slices.Clone(pairs)
+	var share time.Duration
+	next := func() time.Duration {
+		parts := max(len(queue), 1)
+		if parts > 1 && had[queue[0]] == 0 {
+			parts = 4
+		}
+		share = q.R.left() / time.Duration(parts)
+		return share
+	}
+	read := func(line []byte) bool {
+		var x struct {
+			p
+			diff.GeomResult
+		}
+		// The kernel can print messages of its own between the results.
+		if len(queue) == 0 || json.Unmarshal(line, &x) != nil || queue[0] != (diff.GeomPair{Base: x.Base, Head: x.Head}) {
+			return false
+		}
+		out[queue[0]], queue = x.GeomResult, queue[1:]
+		return true
+	}
+	for len(queue) > 0 {
+		if next() <= had[queue[0]] {
+			out[queue[0]] = diff.GeomResult{State: "inconclusive", Evidence: map[string]any{diff.TimedOut: true}}
+			queue = queue[1:]
+			continue
+		}
+		req := struct {
+			GeomDirs []string `json:"geom_dirs"`
+			Pairs    []p      `json:"pairs"`
+		}{GeomDirs: q.GeomDirs}
+		for i, x := range queue {
+			if i > 0 && had[x] > 0 {
+				break // whether to try this one again depends on what the others leave
+			}
+			req.Pairs = append(req.Pairs, p{x.Base, x.Head})
+		}
+		later := len(queue) - len(req.Pairs)
+		b, err := json.Marshal(req)
+		if err != nil {
+			return nil, err
+		}
+		output, err := q.R.runLines(b, next, read, "equivalence", "-")
+		switch {
+		case err != nil && !errors.Is(err, ErrTime):
+			return nil, fmt.Errorf("equivalence: %w: %s", err, lastLine(output))
+		case len(queue) == later:
+		case err == nil:
+			return nil, fmt.Errorf("equivalence: the worker returned no result for %d of %d part pairs", len(queue)-later, len(pairs))
+		case had[queue[0]] > 0: // stopped twice
+			had[queue[0]] = math.MaxInt64
+		default:
+			had[queue[0]] = share
+			queue = append(queue[1:], queue[0])
+		}
 	}
 	return out, nil
 }
