@@ -41,17 +41,33 @@ function pose(tag: Tag) {
   return new Matrix4().makeRotationFromEuler(new Euler(roll, pitch, yaw, "ZYX")).setPosition(x, y, z);
 }
 
+// What the URDF specification says about a value that is not written.
+const defaults: Record<string, Record<string, string>> = {
+  origin: { xyz: "0 0 0", rpy: "0 0 0" },
+  mesh: { scale: "1 1 1" },
+  axis: { xyz: "1 0 0" },
+  limit: { lower: "0", upper: "0" },
+  dynamics: { damping: "0", friction: "0" },
+  mimic: { multiplier: "1", offset: "0" },
+  safety_controller: { soft_lower_limit: "0", soft_upper_limit: "0", k_position: "0" },
+};
+// The elements that a tag has even when they are not written.
+function implied({ name, a }: Tag) {
+  if (["inertial", "visual", "collision"].includes(name)) return ["origin"];
+  if (name !== "joint") return [];
+  return ["origin", "dynamics", ...(["fixed", "floating"].includes(a.type) ? [] : ["axis"])];
+}
+
 function properties(tag: Tag, out: Map<string, string>, prefix = "") {
   const count = new Map<string, number>();
-  for (const t of tag.children) {
+  const missing = implied(tag).filter((name) => !child(tag, name)).map((name) => ({ name, a: {}, children: [] }));
+  for (const t of [...tag.children, ...missing]) {
     if (
       ![
         "inertial",
         "inertia",
         "mass",
         "origin",
-        "visual",
-        "collision",
         "geometry",
         "mesh",
         "sphere",
@@ -71,7 +87,8 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
     const index = (count.get(t.name) ?? 0) + 1;
     count.set(t.name, index);
     const label = prefix + t.name + (index > 1 ? " " + index : "");
-    for (const [k, v] of Object.entries(t.a)) {
+    const unlimited = t.name === "limit" && !["revolute", "prismatic"].includes(tag.a.type);
+    for (const [k, v] of Object.entries({ ...(unlimited ? {} : defaults[t.name]), ...t.a })) {
       if (k === "name") continue;
       const jointUnit = tag.a.type === "prismatic" ? "m" : "rad";
       const unit =
@@ -103,6 +120,49 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
   }
 }
 
+type Shape = { kind: string; name?: string; fields: Map<string, string> };
+type Item = RecordItem & { shapes?: Shape[] };
+
+// Pair the visual and collision elements of each link: equal ones first, then by name, by geometry
+// and by order. Add their fields under the number of the old file. New ones get the numbers after that.
+export function matchShapes(a: Document, b: Document) {
+  for (const [id, after] of b.items) {
+    const before = a.items.get(id);
+    if (!before) continue;
+    for (const kind of ["visual", "collision"]) {
+      const [old, next] = [before, after].map((item: Item) => item.shapes?.filter((s) => s.kind === kind) ?? []);
+      const match = new Map<Shape, number>();
+      const text = (s: Shape, only = "") => JSON.stringify([...s.fields].filter(([k]) => k.startsWith(only)).sort());
+      const named = (s: Shape) => s.name ?? "";
+      for (const key of [(s: Shape) => named(s) + text(s), (s: Shape) => text(s), named, (s: Shape) => text(s, "geometry "), () => "any"]) {
+        const free = new Map<string, Shape[]>();
+        for (const s of next) {
+          const k = key(s);
+          if (match.has(s) || !k) continue;
+          if (!free.get(k)?.push(s)) free.set(k, [s]);
+        }
+        old.forEach((s, i) => {
+          const same = match.has(s) ? undefined : free.get(key(s))?.shift();
+          if (same) match.set(s, i).set(same, i);
+        });
+      }
+      let count = old.length;
+      const write = (item: RecordItem, s: Shape, i: number) => {
+        for (const [k, v] of s.fields) item.fields.set(kind + (i ? " " + (i + 1) : "") + " " + k, v);
+      };
+      old.forEach((s, i) => write(before, s, i));
+      next.forEach((s) => write(after, s, match.get(s) ?? count++));
+    }
+    // An element that only one side has is listed without the values that are defaults.
+    for (const [one, other] of [[before.fields, after.fields], [after.fields, before.fields]])
+      for (const [key, value] of one) {
+        const [, tag, name] = /(\w+) (\w+)(?: \(.*\))?$/.exec(key) ?? [];
+        if (!other.has(key) && defaults[tag]?.[name] === value) one.delete(key);
+      }
+  }
+  return b;
+}
+
 export function robot(text: string): Document {
   const root = parse(text);
   const items = new Map<string, RecordItem>(),
@@ -125,7 +185,13 @@ export function robot(text: string): Document {
       parents.set(target, { parent, joint: t });
     } else links.set(name, t);
     properties(t, fields);
-    items.set(id, { name, level: t.name, fields, parts: [] });
+    const shapes = t.children.filter((s) => s.name === "visual" || s.name === "collision").map((s) => {
+      const shape: Shape = { kind: s.name, name: s.a.name, fields: new Map() };
+      properties(s, shape.fields);
+      return shape;
+    });
+    const item: Item = { name, level: t.name, fields, parts: [], shapes };
+    items.set(id, item);
   }
   if (!links.size || parents.size !== links.size - 1 || [...parents.keys()].some((k) => !links.has(k)))
     throw new Error("Expected a connected URDF link tree.");
