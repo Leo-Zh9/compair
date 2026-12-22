@@ -38,7 +38,7 @@ Exporter counters (`M3x25 SHCS:2`, `Bolt (3)`) are treated as no information: on
 | added / removed | definition, instance | no counterpart |
 | geometry_modified | definition | the equivalence check says different |
 | geometry_inconclusive | definition | kernel data differs and the check could not decide |
-| position_modified | instance | the parts below this placement moved or turned in world space |
+| position_modified | instance, definition | the parts below this placement moved or turned in world space; for a file that is one part, the part itself |
 | quantity_changed | definition | total occurrence count differs (BOM) |
 | metadata_changed | definition, instance | name, colour or instance name changed |
 | hierarchy_changed | instance | moved to another parent assembly |
@@ -61,6 +61,10 @@ The reported distance, `world_translation_mm`, is how far the centre of mass of 
 Parts whose geometry changed have no exact frame correspondence. They count as moved only if their world centroid shifted by more than 2% of their size, which is a heuristic and is labelled as one in the code. Parts that only turned about their axis of mass symmetry, centre fixed, are counted as spins and not listed.
 
 The angle of such a part leaves out any turn about that axis, also when it moved: a bolt that sits 30 mm further along reads 0°, one that also leans 20° reads 20°, and one that points the other way reads 180°. Both ends count as the same when the centre of mass is in the middle of the part, as in a dowel pin. Only the moments of inertia are looked at, so a bolt with a hex head and a flange with a ring of holes are round here too. A sub-assembly keeps the angle of its own placement when its round parts went along.
+
+A file that is one part has no placement. The part then counts as placed at the origin of the file, so its move or turn is found from the alignment M. The record has level `definition` and no positions before and after. One part never counts as a shift of the whole model, also in an assembly with only that part.
+
+When the only part of a file is the same shape after a turn, two edits fit: the part was turned, or a feature moved. A plate with one hole looks the same when it is turned over and when the hole moves to the mirrored place. The change is then listed as a turn with `same_shape_after_turn` in its evidence, and the report says that it can also be a feature that moved.
 
 ## What the controlled benchmark shows and does not
 

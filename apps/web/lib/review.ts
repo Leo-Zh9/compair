@@ -50,11 +50,14 @@ export function changeDetail(c: ChangeRow): string {
     case "quantity_changed":
       return `qty ${num(b ?? 0)} → ${num(a ?? 0)}`;
     case "position_modified": {
-      const ev = c.evidence as { translation_mm?: number; rotation_deg?: number } | null;
+      const ev = c.evidence as (Record<string, number | undefined> & { same_shape_after_turn?: boolean }) | null;
+      // The only part of a file has no placement of its own.
+      const mm = ev?.translation_mm ?? ev?.world_translation_mm, deg = ev?.rotation_deg ?? ev?.world_rotation_deg;
       const parts = [];
       if (Array.isArray(b) && Array.isArray(a)) parts.push(`[${b.map(num).join(", ")}] → [${a.map(num).join(", ")}] mm`);
-      if (ev?.translation_mm) parts.push(`moved ${num(ev.translation_mm)} mm`);
-      if (ev?.rotation_deg) parts.push(`rotated ${num(ev.rotation_deg)}°`);
+      if (mm) parts.push(`moved ${num(mm)} mm${ev?.same_shape_after_turn ? " at its centre" : ""}`);
+      if (deg) parts.push(`rotated ${num(deg)}°`);
+      if (ev?.same_shape_after_turn) parts.push("the shape is the same after this turn, so a hole or other feature may have moved instead");
       return parts.join(", ");
     }
     case "geometry_modified":

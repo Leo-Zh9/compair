@@ -126,46 +126,48 @@ func moves(t *testing.T, base, head []placement, shape ...func(*extraction.Defin
 	return movesWith(t, allDifferent{}, base, head, shape...)
 }
 
+func assemblyOf(t *testing.T, ps []placement, shape ...func(*extraction.Definition)) *graph.Assembly {
+	t.Helper()
+	e := &extraction.Extraction{Roots: []string{"root"}, Definitions: []extraction.Definition{{Key: "root", Name: "root", Kind: "assembly"}}}
+	parents := map[string]bool{}
+	for _, p := range ps {
+		parents[p.parent] = true
+	}
+	for _, p := range ps {
+		edited := strings.HasSuffix(p.name, "!")
+		p.name = strings.TrimSuffix(p.name, "!")
+		name, _, again := strings.Cut(p.name, "#")
+		e.Instances = append(e.Instances, extraction.Instance{Key: "e:" + p.name, Parent: p.parent, Child: name, Name: p.name, Transform: p.at})
+		if again {
+			continue
+		}
+		d := extraction.Definition{Key: name, Name: name, Kind: "assembly"}
+		if !parents[name] {
+			d.Kind, d.Geometry = "part", "geometry of "+name
+			d.Props = &extraction.Props{PrincipalMoments: [3]float64{1, 2, 3}, Dims: [3]float64{10, 10, 10}}
+			if edited {
+				d.Geometry = "new geometry of " + name
+			}
+			if strings.HasPrefix(p.name, "pin") { // round about its own Z axis
+				d.Props.PrincipalMoments = [3]float64{2, 2, 1}
+				d.Props.PrincipalAxes = [][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+			}
+			for _, change := range shape {
+				change(&d)
+			}
+		}
+		e.Definitions = append(e.Definitions, d)
+	}
+	a, err := graph.New(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
 func movesWith(t *testing.T, eq Equivalence, base, head []placement, shape ...func(*extraction.Definition)) (*Report, []string) {
 	t.Helper()
-	revision := func(ps []placement) *graph.Assembly {
-		e := &extraction.Extraction{Roots: []string{"root"}, Definitions: []extraction.Definition{{Key: "root", Name: "root", Kind: "assembly"}}}
-		parents := map[string]bool{}
-		for _, p := range ps {
-			parents[p.parent] = true
-		}
-		for _, p := range ps {
-			edited := strings.HasSuffix(p.name, "!")
-			p.name = strings.TrimSuffix(p.name, "!")
-			name, _, again := strings.Cut(p.name, "#")
-			e.Instances = append(e.Instances, extraction.Instance{Key: "e:" + p.name, Parent: p.parent, Child: name, Name: p.name, Transform: p.at})
-			if again {
-				continue
-			}
-			d := extraction.Definition{Key: name, Name: name, Kind: "assembly"}
-			if !parents[name] {
-				d.Kind, d.Geometry = "part", "geometry of "+name
-				d.Props = &extraction.Props{PrincipalMoments: [3]float64{1, 2, 3}, Dims: [3]float64{10, 10, 10}}
-				if edited {
-					d.Geometry = "new geometry of " + name
-				}
-				if strings.HasPrefix(p.name, "pin") { // round about its own Z axis
-					d.Props.PrincipalMoments = [3]float64{2, 2, 1}
-					d.Props.PrincipalAxes = [][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
-				}
-				for _, change := range shape {
-					change(&d)
-				}
-			}
-			e.Definitions = append(e.Definitions, d)
-		}
-		a, err := graph.New(e)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a
-	}
-	b, h := revision(base), revision(head)
+	b, h := assemblyOf(t, base, shape...), assemblyOf(t, head, shape...)
 	r, err := Compute(b, h, match.Match(b, h, match.Combined), eq)
 	if err != nil {
 		t.Fatal(err)
@@ -770,5 +772,108 @@ func TestTheTurnOfARoundPartIsThatOfItsAxis(t *testing.T) {
 	want = []string{"gripper 30.000 mm 28.648°", "pin 2 30.000 mm 28.648°", "pin 30.000 mm 0.000°"}
 	if _, got := moves(t, cross(graph.Identity, graph.Identity), cross(about(graph.Identity), turned(0.5))); !slices.Equal(got, want) {
 		t.Errorf("crossed pins: got %q, want %q", got, want)
+	}
+}
+
+// A file can hold one part and nothing else, or an assembly with only that part. Both tell the same.
+func TestTheOnlyPartOfAFile(t *testing.T) {
+	flip := graph.Mat{-1, 0, 0, 100, 0, 1, 0, 0, 0, 0, -1, 6, 0, 0, 0, 1} // turned over in place
+	plate := extraction.Props{Solids: 1, Volume: 35698, PrincipalMoments: [3]float64{1, 2, 3}, Dims: [3]float64{100, 60, 6},
+		PrincipalAxes: [][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, Centroid: [3]float64{50.25, 30, 3}, BBox: [6]float64{0, 0, 0, 100, 60, 6}}
+	bolt := plate
+	bolt.PrincipalMoments, bolt.Centroid = [3]float64{2, 2, 1}, [3]float64{0, 0, 14}
+	revision := func(assembly bool, geometry string, p extraction.Props) *graph.Assembly {
+		e := &extraction.Extraction{Roots: []string{"part"}, Definitions: []extraction.Definition{{Key: "part", Name: "plate", Kind: "part", Geometry: geometry, Props: &p}}}
+		if assembly {
+			e.Roots, e.Definitions = []string{"root"}, append(e.Definitions, extraction.Definition{Key: "root", Name: "root", Kind: "assembly"})
+			e.Instances = []extraction.Instance{{Key: "e", Parent: "root", Child: "part", Name: "plate", Transform: graph.Identity}}
+		}
+		a, err := graph.New(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	for _, c := range []struct {
+		name   string
+		part   extraction.Props
+		motion graph.Mat
+		mm     float64 // -1: nothing is listed
+		deg    float64
+		turned bool // the report says that the shape is the same after a turn
+		spins  int
+	}{
+		{"written again", plate, graph.Identity, -1, 0, false, 0},
+		{"written again with rounding", plate, at(1e-6, -1e-6, 0), -1, 0, false, 0},
+		{"turned over", plate, flip, 0.5, 180, true, 0},
+		{"moved", plate, at(30, 0, 0), 30, 0, false, 0},
+		{"a bolt that turned about its axis", bolt, turned(0.7), -1, 0, false, 1},
+		{"a bolt that moved and turned about its axis", bolt, at(30, 0, 0).Mul(turned(math.Pi / 2)), 30, 0, false, 0},
+	} {
+		for _, assembly := range []bool{false, true} {
+			after := c.part
+			after.Centroid = c.motion.Mul(translation(c.part.Centroid)).Translation()
+			b, h := revision(assembly, "old", c.part), revision(assembly, "new", after)
+			r, err := Compute(b, h, match.Match(b, h, match.Combined), sameShape(c.motion.RigidInverse()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.SymmetricSpins != c.spins || r.Registration != nil || len(r.Changes) != r.Counts[PositionModified] || (len(r.Changes) == 1) != (c.mm >= 0) {
+				t.Errorf("%s, assembly %t: %d spins, shift %+v, changes %+v", c.name, assembly, r.SymmetricSpins, r.Registration, r.Changes)
+				continue
+			}
+			if len(r.Changes) == 0 {
+				continue
+			}
+			change := r.Changes[0]
+			ev := change.Evidence.(map[string]any)
+			if ev["world_translation_mm"] != c.mm || ev["world_rotation_deg"] != c.deg || (ev["same_shape_after_turn"] == true) != c.turned {
+				t.Errorf("%s, assembly %t: %v", c.name, assembly, ev)
+			}
+			if !assembly && (change.Level != "definition" || change.Base != "part" || change.Head != "part" || change.Name != "plate") {
+				t.Errorf("%s: %+v", c.name, change)
+			}
+		}
+	}
+
+	edited := plate
+	edited.Centroid[0] = 80
+	b, h := revision(false, "old", plate), revision(false, "new", edited)
+	r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+	if err != nil || len(r.Changes) != 1 || r.Counts[GeometryModified] != 1 {
+		t.Errorf("an edit is not a move: %+v, %v", r, err)
+	}
+
+	// The report only says that a feature may have moved when that can be: not among other
+	// parts, not for a turn of the placement, and not when the part did not turn after all.
+	one := func(name string, m graph.Mat) []placement { return []placement{{"root", name, m}} }
+	two := func(name string) []placement {
+		return append(one(name, graph.Identity), placement{"root", "part#2", at(0, 200, 0)})
+	}
+	still, back := graph.Identity, flip.RigidInverse()
+	for _, c := range []struct {
+		name       string
+		base, head []placement
+		align      graph.Mat
+		says       bool
+	}{
+		{"a turned shape", one("part", still), one("part!", still), back, true},
+		{"one of two parts", two("part"), two("part!"), back, false},
+		{"a part that was added", one("part", still), two("part!"), back, false},
+		{"a part that was removed", two("part"), one("part!", still), back, false},
+		{"a turned placement of a shape that sits elsewhere", one("part", still), one("part!", flip), at(5, 0, 0), false},
+		{"a turned shape in a placement that turned back", one("part", still), one("part!", at(30, 0, 0).Mul(back)), back, false},
+	} {
+		b, h := assemblyOf(t, c.base), assemblyOf(t, c.head)
+		r, err := Compute(b, h, match.Match(b, h, match.Combined), sameShape(c.align))
+		if err != nil || r.Counts[PositionModified] == 0 {
+			t.Errorf("%s: %+v, %v", c.name, r, err)
+			continue
+		}
+		for _, change := range r.Changes {
+			if ev, ok := change.Evidence.(map[string]any); ok && change.Category == PositionModified && (ev["same_shape_after_turn"] == true) != c.says {
+				t.Errorf("%s: %v", c.name, ev)
+			}
+		}
 	}
 }

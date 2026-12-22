@@ -165,7 +165,13 @@ def describe(change):
         if not angle and evidence.get("turned"):
             movement.append("rotated")
         if movement:
+            again = evidence.get("same_shape_after_turn")
+            if again and movement[0].startswith("moved"):  # a hole that seems to have moved went much further
+                movement[0] += " at its centre"
             label = title + " " + " · ".join(movement)
+            if again:
+                label += ("<br>The shape is the same after this turn. It can also mean that a hole or other feature moved, "
+                          "for example to the mirrored place")
             # Positions in a shifted or turned frame are further apart than the part moved.
             if (all(isinstance(v, list) and len(v) == 3 for v in (before, after))
                     and abs(math.dist(before, after) - (distance or 0)) < 0.001):

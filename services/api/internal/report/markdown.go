@@ -87,6 +87,9 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 			text := detail(c)
 			if c.Category == diff.PositionModified {
 				text += frame
+				if m, ok := c.Evidence.(map[string]any); ok && m["same_shape_after_turn"] == true {
+					text += ". The shape is the same after this turn. It can also mean that a hole or other feature moved, for example to the mirrored place"
+				}
 			}
 			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), Code(c.Name), text)
 		}
@@ -147,7 +150,11 @@ func detail(c diff.Change) string {
 	switch c.Category {
 	case diff.PositionModified:
 		if m, ok := c.Evidence.(map[string]any); ok {
-			text := fmt.Sprintf("moved %.3f mm, turned %.3f°", m["world_translation_mm"], m["world_rotation_deg"])
+			where := ""
+			if m["same_shape_after_turn"] == true { // a hole that seems to have moved went much further
+				where = " at its centre"
+			}
+			text := fmt.Sprintf("moved %.3f mm%s, turned %.3f°", m["world_translation_mm"], where, m["world_rotation_deg"])
 			if text == "moved 0.000 mm, turned 0.000°" {
 				return "moved less than 0.001 mm, turned less than 0.001°"
 			}
@@ -211,7 +218,11 @@ func CSV(w io.Writer, r *diff.Report) error {
 	cs := append([]diff.Change(nil), r.Changes...)
 	sort.SliceStable(cs, func(i, j int) bool { return cs[i].Category < cs[j].Category })
 	for _, c := range cs {
-		cw.Write([]string{c.Category, c.Level, c.Name, c.Field, fmtAny(c.Before), fmtAny(c.After)})
+		after := fmtAny(c.After)
+		if c.Category == diff.PositionModified && c.After == nil { // the only part of a file has no placement
+			after = detail(c)
+		}
+		cw.Write([]string{c.Category, c.Level, c.Name, c.Field, fmtAny(c.Before), after})
 	}
 	cw.Flush()
 	return cw.Error()
