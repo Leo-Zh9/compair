@@ -451,6 +451,40 @@ interface Shared {
   selectionBox: (paneId: string, patches?: boolean) => Box3;
   subjects: (paneId: string, patches: boolean) => Subject[];
   hasSelection: () => boolean;
+  fit: (p: Pane) => void;
+  cancelSearch: () => void; // for a view of the selection, if it has not started yet
+}
+
+// The reader takes over the camera, with the pointer or the keyboard.
+function takeOver(p: Pane, shared: Shared) {
+  shared.cancelSearch();
+  p.userMoved = true;
+  zoomRange(p, shared.model.bounds);
+  p.move = null;
+}
+
+// The same keys as on the home page. They turn and zoom the way a drag and the wheel do.
+function pressKey(p: Pane, shared: Shared, key: string) {
+  const { controls } = p;
+  const turn = Math.PI / 12;
+  const act = {
+    ArrowLeft: () => controls.setAzimuthalAngle(controls.getAzimuthalAngle() + turn),
+    ArrowRight: () => controls.setAzimuthalAngle(controls.getAzimuthalAngle() - turn),
+    ArrowUp: () => controls.setPolarAngle(Math.min(Math.PI, controls.getPolarAngle() + turn)),
+    ArrowDown: () => controls.setPolarAngle(Math.max(0, controls.getPolarAngle() - turn)),
+    "+": () => controls.dollyIn(0.9),
+    "=": () => controls.dollyIn(0.9),
+    "-": () => controls.dollyOut(0.9),
+    Home: () => shared.fit(p),
+    Escape: shared.hasSelection() ? undefined : () => shared.fit(p), // with a selection, it clears that
+  }[key];
+  if (!act) return false;
+  takeOver(p, shared);
+  controls.enableDamping = !reducedMotion();
+  act();
+  controls.enableDamping = true;
+  p.invalidate();
+  return true;
 }
 
 function syncFrom(shared: Shared, from: Pane) {
@@ -615,10 +649,7 @@ function PaneScene({
         dampingFactor={0.08}
         onStart={() => {
           const p = pane.current;
-          if (!p) return;
-          p.userMoved = true;
-          zoomRange(p, shared.model.bounds);
-          p.move = null;
+          if (p) takeOver(p, shared);
         }}
         onChange={() => {
           const p = pane.current;
@@ -648,7 +679,16 @@ function View({
   label?: string;
 }) {
   return (
-    <div className="relative min-h-0 min-w-0">
+    <div
+      className="relative min-h-0 min-w-0 focus-visible:-outline-offset-2"
+      tabIndex={0}
+      role="application"
+      aria-label={(label ? label + ", " : "") + "3D model, arrow keys turn, plus and minus zoom"}
+      onKeyDown={(e) => {
+        const p = shared.panes.get(id);
+        if (p && !e.ctrlKey && !e.metaKey && !e.altKey && pressKey(p, shared, e.key)) e.preventDefault();
+      }}
+    >
       <Canvas
         events={(state) => ({
           ...events(state),
@@ -721,6 +761,8 @@ export default function Viewer3D(props: ViewerProps) {
       selectionBox: () => new Box3(),
       subjects: () => [],
       hasSelection: () => false,
+      fit: () => {},
+      cancelSearch: () => {},
     };
   }
   const shared = sharedRef.current;
@@ -731,6 +773,10 @@ export default function Viewer3D(props: ViewerProps) {
   shared.cameras = props.cameras;
   shared.model = model;
   shared.hasSelection = () => selSets.base.size + selSets.head.size > 0;
+  shared.fit = (p: Pane) => {
+    p.userMoved = false;
+    frameBox(p, model.bounds, model.bounds, hidden.base.size || hidden.head.size ? 0.89 : shared.framing, true, true);
+  };
   // linked panes share one camera view, so they frame the selection on both sides
   const sidesOf = (paneId: string): Side[] =>
     paneId === "overlay" || paneId === "wipe" || linked ? ["base", "head"] : [paneId as Side];
@@ -806,8 +852,7 @@ export default function Viewer3D(props: ViewerProps) {
     if (lastFit.current === fitKey) return;
     lastFit.current = fitKey;
     for (const p of shared.panes.values()) {
-      p.userMoved = false;
-      frameBox(p, model.bounds, model.bounds, hidden.base.size || hidden.head.size ? 0.89 : shared.framing, true, true);
+      shared.fit(p);
       if (linked) break; // the others follow
     }
   }, [fitKey, model, linked, shared]);
@@ -828,10 +873,10 @@ export default function Viewer3D(props: ViewerProps) {
         }
       });
     });
-    return () => {
+    return (shared.cancelSearch = () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-    };
+    });
   }, [frameKey, fitKey, shared, linked]); // another selection or Fit cancels it
 
   const [dragging, setDragging] = useState(false);
