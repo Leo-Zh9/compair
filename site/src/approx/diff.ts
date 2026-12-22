@@ -232,6 +232,39 @@ function greedyPairs(bs: Part[], hs: Part[], cost: (b: Part, h: Part) => number 
   return out;
 }
 
+// Same-shape copies that sit `offset` apart, within tolerance. Heads are sorted along a skew
+// direction, so each lookup reads the few parts near one plane, not every copy.
+const along = (c: number[]) => c[0] + Math.SQRT2 * c[1] + Math.sqrt(3) * c[2];
+
+function pairsAt(offset: number[], bs: Part[], hs: Part[], tol: Tolerances) {
+  const heads = hs.map((h) => ({ h, at: along(h.d.c) })).sort((x, y) => x.at - y.at);
+  const size = Math.max(0, ...hs.map((h) => h.d.size), ...bs.map((b) => b.d.size));
+  const reach = Math.sqrt(6) * Math.max(tol.posMM, tol.posRel * size) + 1e-9;
+  const used = new Set<Part>();
+  const out: [Part, Part][] = [];
+  for (const b of bs) {
+    const at = along(b.d.c) + along(offset);
+    let lo = 0, hi = heads.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (heads[mid].at < at - reach) lo = mid + 1;
+      else hi = mid;
+    }
+    let best: Part | undefined, least = Infinity;
+    for (; lo < heads.length && heads[lo].at <= at + reach; lo++) {
+      const { h } = heads[lo];
+      if (used.has(h)) continue;
+      const pose = poseChange(b.d, h.d, offset, tol);
+      if (pose.isMoved || pose.isTurned || pose.moved >= least || !sameShape(b.d, h.d, tol)) continue;
+      best = h; least = pose.moved;
+    }
+    if (!best) continue;
+    used.add(best);
+    out.push([b, best]);
+  }
+  return out;
+}
+
 type SurfaceCheck = (
   a: ParsedPart, b: ParsedPart, shift: number[], moved: boolean, turned: boolean,
 ) => Record<string, number> | undefined;
@@ -243,26 +276,59 @@ export function approximateDiff(
   const reg = registration(base, head, tol);
   const shift = reg?.t ?? [0, 0, 0];
 
-  // 1. same normalised name: same shape first, then nearest position
+  // 1. same normalised name: copies that stayed put, then copies that moved with
+  // something else, then same shape first and nearest position
   const pairs: [Part, Part][] = [];
-  const keys = new Set([...base.map((p) => p.key), ...head.map((p) => p.key)]);
-  for (const k of keys) {
+  const paired = new Set<Part>();
+  const take = (found: [Part, Part][]) => {
+    pairs.push(...found);
+    for (const p of found.flat()) paired.add(p);
+  };
+  const free = (ps: Part[]) => ps.filter((p) => !paired.has(p));
+  const groups: { bs: Part[]; hs: Part[]; sameCount: boolean }[] = [];
+  for (const k of new Set([...base.map((p) => p.key), ...head.map((p) => p.key)])) {
     if (!k) continue;
     const bs = base.filter((p) => p.key === k), hs = head.filter((p) => p.key === k);
     if (!bs.length || !hs.length) continue;
+    take(pairsAt(shift, bs, hs, tol));
+    groups.push({ bs, hs, sameCount: bs.length === hs.length });
+  }
+  // Identical copies cannot say which one went where, and the nearest one is often
+  // wrong. A part with a single moved copy can, so its offset is tried on the others.
+  const offsets = new Map<string, number[]>();
+  for (const { bs, hs, sameCount } of groups) {
+    const b = free(bs), h = free(hs);
+    if (!sameCount || b.length !== 1) continue;
+    const offset = [0, 1, 2].map((i) => h[0].d.c[i] - b[0].d.c[i]);
+    if (pairsAt(offset, b, h, tol).length) offsets.set(offset.map((v) => v.toFixed(2)).join(), offset);
+  }
+  // Evenly spaced copies can fit an offset by chance, so offsets only count when they
+  // explain every copy that moved.
+  const followed = (bs: Part[], hs: Part[]) => {
+    const found = new Map<Part, Part>(), used = new Set<Part>();
+    // The group's own average shift comes first: it fits every copy when they moved together.
+    const mean = (ps: Part[], i: number) => ps.reduce((sum, p) => sum + p.d.c[i], 0) / (ps.length || 1);
+    const together = [0, 1, 2].map((i) => mean(hs, i) - mean(bs, i));
+    const fits = [together, ...offsets.values()].map((o) => pairsAt(o, bs, hs, tol)).sort((x, y) => y.length - x.length);
+    for (const [b, h] of fits.flat()) {
+      if (found.has(b) || used.has(h)) continue;
+      found.set(b, h); used.add(h);
+    }
+    return found.size === bs.length ? [...found] : [];
+  };
+  for (const { bs, hs, sameCount } of groups) {
+    if (sameCount) take(followed(free(bs), free(hs)));
     const scale = Math.max(...bs.map((p) => p.d.size), ...hs.map((p) => p.d.size), 1);
-    // When the count changed, "this one moved" and "one went, another came" both
-    // fit; only parts that stayed roughly in place are paired then.
-    const sameCount = bs.length === hs.length;
-    pairs.push(...greedyPairs(bs, hs, (b, h) => {
+    take(greedyPairs(free(bs), free(hs), (b, h) => {
       const d = dist(b.d.c, h.d.c, shift);
+      // When the count changed, "this one moved" and "one went, another came" both
+      // fit; only parts that stayed roughly in place are paired then.
       if (!sameCount && d > 0.5 * Math.max(b.d.size, h.d.size)) return null;
       return d / scale + (sameShape(b.d, h.d, tol) ? 0 : 1e6);
     }));
   }
   // 2. leftovers with the same shape under another name: renamed (or anonymous)
-  const paired = new Set<Part>(pairs.flat());
-  const left = () => [base.filter((p) => !paired.has(p)), head.filter((p) => !paired.has(p))];
+  const left = () => [free(base), free(head)];
   let [lb, lh] = left();
   const renamed = greedyPairs(lb, lh, (b, h) => (b.key !== h.key && sameShape(b.d, h.d, tol) ? dist(b.d.c, h.d.c, shift) : null));
   pairs.push(...renamed);
