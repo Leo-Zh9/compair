@@ -54,3 +54,29 @@ func TestShiftWithoutOtherChanges(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestSpinsAreNotCalledUnchanged(t *testing.T) {
+	for _, shift := range []*diff.Registration{nil, {TranslationMM: [3]float64{100, 0, 0}, Agreeing: 6, Of: 6}} {
+		var out strings.Builder
+		Markdown(&out, "base → head", &diff.Report{Registration: shift, SymmetricSpins: 1})
+		if got := out.String(); !strings.Contains(got, "1 part occurrence only turned about its own axis") || strings.Contains(got, "no other changes") ||
+			strings.Contains(got, "No changes") || strings.Contains(got, "whole model") != (shift != nil) {
+			t.Error(got)
+		}
+	}
+}
+
+func TestMovesSayWhatTheyAreMeasuredAgainst(t *testing.T) {
+	r := &diff.Report{Changes: []diff.Change{{Category: diff.PositionModified, Name: "bracket",
+		Evidence: map[string]any{"world_translation_mm": 100.0, "world_rotation_deg": 0.0}}}}
+	for want, shift := range map[string]*diff.Registration{
+		"moved 100.000 mm, turned 0.000° (in world space)":                    nil,
+		"moved 100.000 mm, turned 0.000° (relative to the rest of the model)": {TranslationMM: [3]float64{100, 0, 0}},
+	} {
+		r.Registration = shift
+		var out strings.Builder
+		if Markdown(&out, "base → head", r); !strings.Contains(out.String(), want) {
+			t.Errorf("%q is missing from: %s", want, out.String())
+		}
+	}
+}

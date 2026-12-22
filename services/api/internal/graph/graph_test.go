@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"math"
 	"testing"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
@@ -69,5 +70,23 @@ func TestContentHashIgnoresNamesButNotPlacement(t *testing.T) {
 	c, _ := New(e)
 	if c.ContentHashes()["frame"] == h0 || c.ContentHashes()["plate"] != a.ContentHashes()["plate"] {
 		t.Fatal("moved bolt must change the frame hash and leave the plate hash alone")
+	}
+}
+
+func TestRotationAngleOfSmallAndLargeTurns(t *testing.T) {
+	turn := func(a float64) Mat {
+		m := Identity
+		m[0], m[1], m[4], m[5] = math.Cos(a), -math.Sin(a), math.Sin(a), math.Cos(a)
+		return m
+	}
+	for _, want := range []float64{0, 1e-9, 1e-6, 0.5, 3, math.Pi} {
+		if got := RotationAngle(Identity, turn(want)); math.Abs(got-want) > 1e-12 {
+			t.Errorf("got %g, want %g", got, want)
+		}
+	}
+	rounded := Identity
+	rounded[0], rounded[5], rounded[10] = 1-5e-11, 1-5e-11, 1-5e-11
+	if got := RotationAngle(Identity, rounded); got > 1e-9 {
+		t.Errorf("rounding looks like a turn of %g", got)
 	}
 }

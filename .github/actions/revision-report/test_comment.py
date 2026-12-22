@@ -96,7 +96,13 @@ class CommentTest(unittest.TestCase):
                          "`Washer` rotated 90°")
 
     def test_model_shift(self):
-        still, moved = file(), file()
+        still, moved, behind = file(), file(), file()
+        behind["report"] = {"registration": {"translation_mm": [100, 0, 0], "rotation_deg": 0}, "changes": [dict(
+            category="position_modified", name="rail", before=[5, 0, 0], after=[5, 0, 0],
+            evidence=dict(translation_mm=0, rotation_deg=0, world_translation_mm=100, world_rotation_deg=0, stayed_in_place=True))]}
+        self.assertIn("| `rail` stayed behind when the model moved (100 mm) | — | — |", render(report(behind), "standard", "url"))
+        del behind["report"]["changes"][0]["evidence"]["stayed_in_place"]
+        self.assertIn("`rail` moved 100 mm", render(report(behind), "standard", "url"))
         still["report"] = {"changes": [], "registration": {"translation_mm": [60, 80, 0], "rotation_deg": 0}}
         moved["report"]["registration"] = {"translation_mm": [0, 0, 0], "rotation_deg": 90}
         split = json.loads(json.dumps(still))
@@ -119,6 +125,19 @@ class CommentTest(unittest.TestCase):
         shown = body.count("| Added |")
         self.assertLess(shown, 600)
         self.assertIn(f"\n{600 - shown} more files in the full report.\n", body)
+
+    def test_parts_that_turned_about_their_own_axis(self):
+        for registration in (None, {"translation_mm": [100, 0, 0], "rotation_deg": 0, "agreeing_occurrences": 6, "of_occurrences": 6}):
+            item = file()
+            item["report"] = {"changes": [], "symmetric_spins": 1, **({"registration": registration} if registration else {})}
+            body = render(report(item), "standard", "url")
+            self.assertIn("| 1 part only turned about its own axis | — | — |", body)
+            self.assertIn("1 part turned", body.splitlines()[1])
+            self.assertEqual("Whole model moved 100 mm" in body, bool(registration))
+            self.assertNotIn("no changes", body.lower())
+            self.assertNotIn("no other changes", body.lower())
+        item["report"].update(symmetric_spins=2, changes=file()["report"]["changes"])
+        self.assertIn("| 2 parts only turned about their own axes | — | — |", render(report(item), "standard", "url"))
 
     def test_names_and_colours_come_last(self):
         item = file()

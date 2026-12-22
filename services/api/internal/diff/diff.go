@@ -4,6 +4,7 @@ package diff
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -200,22 +201,18 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 			if st == nil {
 				st = &edgeStats{}
 			}
-			child := h.Defs[eh.Child]
-			var cause bool
-			if child.Kind == "part" {
-				cause = st.moved > 0 && (edgeChanged || world.reoriginated[eh.Child])
-			} else {
-				cause = st.total > 0 && st.moved == st.total && edgeChanged
-			}
-			if cause {
+			if st.cause {
 				before, after := withoutNoise(eb.Transform.Translation(), eh.Transform.Translation())
+				evidence := map[string]any{
+					"world_translation_mm": round6(st.dt),
+					"world_rotation_deg":   round6(turn(st.dr)),
+					"translation_mm":       round6(graph.TranslationDistance(eb.Transform, eh.Transform)),
+					"rotation_deg":         round6(graph.RotationAngle(eb.Transform, eh.Transform) * 180 / math.Pi)}
+				if st.inPlace { // only the rest of the model moved
+					evidence["stayed_in_place"] = true
+				}
 				add(Change{Category: PositionModified, Level: "instance", Base: em.Base, Head: em.Head,
-					Name: edgeName(h, eh), Before: before, After: after,
-					Evidence: map[string]any{
-						"world_translation_mm": round6(st.dt),
-						"world_rotation_deg":   round6(st.dr * 180 / math.Pi),
-						"translation_mm":       round6(graph.TranslationDistance(eb.Transform, eh.Transform)),
-						"rotation_deg":         round6(graph.RotationAngle(eb.Transform, eh.Transform) * 180 / math.Pi)}})
+					Name: edgeName(h, eh), Before: before, After: after, Evidence: evidence})
 				changedHead[eh.Parent] = append(changedHead[eh.Parent], "instance moved")
 			} else if edgeChanged && st.moved == 0 {
 				r.Reframed++
@@ -361,6 +358,16 @@ func impacted(h *graph.Assembly, changed map[string][]string) []Impact {
 const (
 	worldTranslationMM = 1e-3
 	worldRotationRad   = 1e-5
+	// A part whose own placement did not change inherits the error of every placement
+	// above it, and a small turn grows with distance.
+	leftBehindMM  = 0.01
+	leftBehindRad = 1e-4
+	// Parts of a file with rounded positions scatter around the movement they share. This
+	// only finds that movement. Whether a part moved is judged by the limits above.
+	scatterMM  = 0.05
+	scatterRad = 1e-4
+	// Limits the search for the shift in a large model.
+	maxTries = 64
 )
 
 type Registration struct {
@@ -373,7 +380,10 @@ type Registration struct {
 
 type edgeStats struct {
 	total, moved int
+	stayed       int     // parts with a known frame that did not move or turn
 	dt, dr       float64 // world delta of the first moved part below
+	inPlace      bool    // the moved parts below are where they were: the model moved away
+	cause        bool    // this placement is reported as moved
 }
 
 type worldState struct {
@@ -468,52 +478,118 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		}
 		pairs = append(pairs, pair{o.Path, bocc.World, eff, !modified[o.Def], o.Def})
 	}
-	// Registration: the most common world transform G with eff = G * base.
-	counts := map[string]int{}
-	rep := map[string]graph.Mat{}
-	anchors := 0
-	for _, p := range pairs {
-		if !p.anchor {
-			continue
+	// Registration: the world transform G, with eff = G * base, that most parts share.
+	shift := func(i int) graph.Mat { return pairs[i].eff.Mul(pairs[i].base.RigidInverse()) }
+	var anchors []int
+	groups := map[[12]float64]int{}
+	key := make([][12]float64, len(pairs))
+	for i, p := range pairs {
+		if p.anchor {
+			anchors = append(anchors, i)
+			key[i] = coarse(shift(i))
+			groups[key[i]]++
 		}
-		anchors++
-		g := p.eff.Mul(p.base.RigidInverse())
-		k := coarse(g)
-		counts[k]++
-		rep[k] = g
+	}
+	// Rounding can split parts that moved together, so these groups only say whom to try first.
+	sort.SliceStable(anchors, func(i, j int) bool { return groups[key[anchors[i]]] > groups[key[anchors[j]]] })
+	split := func(parts []int, g graph.Mat, mm, rad float64) (with, without []int) {
+		for _, i := range parts {
+			if apart(g.Mul(pairs[i].base), pairs[i].eff, mm, rad) {
+				without = append(without, i)
+			} else {
+				with = append(with, i)
+			}
+		}
+		return with, without
+	}
+	// largest finds the biggest group of parts that share a movement, give or take rounding,
+	// and the part in the middle of it. An outlier would make the others look moved.
+	largest := func(parts []int) (g graph.Mat, group, rest []int, spread float64) {
+		left := parts
+		for try := 0; try < maxTries && len(left) > len(group); try++ {
+			var near []int
+			if near, left = split(left, shift(left[0]), scatterMM, scatterRad); len(near) > len(group) {
+				group = near
+			}
+		}
+		least := math.Inf(1)
+		for _, i := range group[:min(len(group), maxTries)] {
+			t, sum, most := shift(i), 0.0, 0.0
+			for _, j := range group {
+				d := graph.TranslationDistance(t.Mul(pairs[j].base), pairs[j].eff)
+				sum, most = sum+d, max(most, d)
+			}
+			if sum < least {
+				g, least, spread = t, sum, most
+			}
+		}
+		_, rest = split(parts, g, scatterMM, scatterRad)
+		return g, group, rest, spread
 	}
 	reg := graph.Identity
-	best, bestN, second := "", 0, 0
-	for k, n := range counts {
-		if n > bestN || (n == bestN && k < best) {
-			best, bestN, second = k, n, bestN
-		} else if n > second {
-			second = n
-		}
+	g, with, rest, spread := largest(anchors)
+	_, second, _, _ := largest(rest)
+	// The parts must have moved further than they are apart. Otherwise some were nudged,
+	// or only one of the files has rounded positions.
+	mm, rad := worldTranslationMM, worldRotationRad
+	if spread > worldTranslationMM {
+		mm, rad = 2*spread, scatterRad
 	}
 	// A clear plurality, not only a majority: parts that spin about their own axis
 	// or were renumbered scatter into small groups of their own.
-	if bestN >= 3 && bestN >= 2*second && (graph.TranslationDistance(rep[best], graph.Identity) > worldTranslationMM ||
-		graph.RotationAngle(rep[best], graph.Identity) > worldRotationRad) {
-		reg = rep[best]
-		ws.reg = &Registration{TranslationMM: reg.Translation(), RotationDeg: graph.RotationAngle(reg, graph.Identity) * 180 / math.Pi,
-			Agreeing: bestN, NextLargest: second, Of: anchors}
+	if len(with) >= 3 && len(with) >= 2*len(second) && apart(g, graph.Identity, mm, rad) {
+		// Screws can move on their own or with the holes of an edited cover. However many
+		// there are, that is a change in the model and not a shift of all of it, so the
+		// kinds of part that went along must outnumber those that stayed where they were.
+		moved, stayed := map[string]bool{}, map[string]bool{}
+		for _, i := range with {
+			moved[pairs[i].def] = true
+		}
+		for _, p := range pairs {
+			still := !apart(p.base, p.eff, worldTranslationMM, worldRotationRad)
+			if !p.anchor {
+				still = 2*centroidShift(b, h, m, p.def, p.base, p.base, p.eff) < centroidShift(b, h, m, p.def, p.base, g.Mul(p.base), p.eff)
+			}
+			if still && !moved[p.def] {
+				stayed[p.def] = true
+			}
+		}
+		if len(moved) > 2*len(stayed) {
+			reg = g
+			ws.reg = &Registration{TranslationMM: reg.Translation(), RotationDeg: turn(graph.RotationAngle(reg, graph.Identity)),
+				NextLargest: len(second), Of: len(anchors)}
+		}
 	}
+	type move struct {
+		path    []string
+		dt, dr  float64
+		inPlace bool
+	}
+	var moves []move
 	for _, p := range pairs {
 		want := reg.Mul(p.base)
 		dt := graph.TranslationDistance(want, p.eff)
 		dr := graph.RotationAngle(want, p.eff)
-		moved := dt > worldTranslationMM || dr > worldRotationRad
+		moved := apart(want, p.eff, worldTranslationMM, worldRotationRad)
+		inPlace := !apart(p.base, p.eff, worldTranslationMM, worldRotationRad)
 		if moved && !p.anchor {
 			// Changed geometry has no exact frame correspondence. Judge it by where
 			// its mass sits: moved if the world centroid shifted by more than 2% of
 			// the part's size. A heuristic, stated as such in the evidence.
-			moved = centroidShift(b, h, m, p.def, p.base, want, p.eff) > 0.02*diag(h.Defs[p.def].Props)
+			small := 0.02 * diag(h.Defs[p.def].Props)
+			moved = centroidShift(b, h, m, p.def, p.base, want, p.eff) > small
+			inPlace = centroidShift(b, h, m, p.def, p.base, p.base, p.eff) <= small
 			dr = 0
 		}
+		stayed := !moved && p.anchor
 		if moved && p.anchor && spinOnly(h.Defs[p.def].Props, want, p.eff) {
 			moved = false
 			ws.spins++
+		}
+		if moved {
+			moves = append(moves, move{p.path, dt, dr, inPlace})
+		} else if p.anchor && ws.reg != nil {
+			ws.reg.Agreeing++
 		}
 		for _, k := range p.path {
 			st := ws.under[k]
@@ -522,28 +598,73 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 				ws.under[k] = st
 			}
 			st.total++
+			if stayed {
+				st.stayed++
+			}
 			if moved {
 				if st.moved == 0 {
-					st.dt, st.dr = dt, dr
+					st.dt, st.dr, st.inPlace = dt, dr, true
 				}
+				st.inPlace = st.inPlace && inPlace
 				st.moved++
 			}
+		}
+	}
+	changed := func(k string) bool { return !samePlacement(b.Edges[hb[k]].Transform, h.Edges[k].Transform) }
+	for k, st := range ws.under {
+		if child := h.Edges[k].Child; h.Defs[child].Kind == "part" {
+			st.cause = st.moved > 0 && (changed(k) || ws.reoriginated[child])
+		} else {
+			st.cause = st.moved == st.total && changed(k)
+		}
+	}
+	// The other moved parts kept their own placement: the model moved and left them
+	// behind, or a sub-assembly around them moved and not all of it came along. Report
+	// the highest placement that has nothing below it that stayed.
+	var behind []move
+	for _, mv := range moves {
+		noise := mv.dt <= leftBehindMM && mv.dr <= leftBehindRad
+		if !noise && !slices.ContainsFunc(mv.path, func(k string) bool { return ws.under[k].cause }) {
+			behind = append(behind, mv)
+		}
+	}
+	for _, mv := range behind {
+		k := mv.path[len(mv.path)-1]
+		for i := len(mv.path) - 1; i > 0 && !changed(mv.path[i]); i-- {
+			// A definition placed twice shares its inner placements, so look past them.
+			if ws.under[mv.path[i-1]].stayed == 0 {
+				k = mv.path[i-1]
+			}
+		}
+		if st := ws.under[k]; !st.cause {
+			st.cause, st.dt, st.dr, st.inPlace = true, mv.dt, mv.dr, mv.inPlace
 		}
 	}
 	return ws
 }
 
-// coarse buckets a transform at 0.01 mm and 1e-4 so near-equal transforms group.
-func coarse(m graph.Mat) string {
-	var sb strings.Builder
-	for i, v := range m[:12] {
-		if i%4 == 3 {
-			fmt.Fprintf(&sb, "%.2f,", v)
-		} else {
-			fmt.Fprintf(&sb, "%.4f,", v)
-		}
+func apart(a, b graph.Mat, mm, rad float64) bool {
+	return graph.TranslationDistance(a, b) > mm || graph.RotationAngle(a, b) > rad
+}
+
+// turn gives a world rotation in degrees. Below the tolerance it is noise, not a turn.
+func turn(rad float64) float64 {
+	if rad <= worldRotationRad {
+		return 0
 	}
-	return strings.ReplaceAll(sb.String(), "-0.00", "0.00")
+	return rad * 180 / math.Pi
+}
+
+// coarse rounds a transform to steps of 0.01 mm and 1e-4 so near-equal transforms group.
+func coarse(m graph.Mat) (out [12]float64) {
+	for i := range out {
+		perUnit := 1e4
+		if i%4 == 3 {
+			perUnit = 100
+		}
+		out[i] = math.Round(m[i] * perUnit)
+	}
+	return out
 }
 
 // spinOnly: the part's world centroid did not move and it only turned about its
