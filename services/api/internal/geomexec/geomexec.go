@@ -44,17 +44,32 @@ func (r *Runner) Version() (string, error) {
 	return r.version, nil
 }
 
-func New() *Runner {
-	bin := os.Getenv("DATUM_GEOM")
-	if bin == "" {
-		bin = "datum-geom"
+// findTool returns the geometry tool to run: DATUM_GEOM when it is set, then the one
+// "make setup" installed in the checkout that exe was built in, then the one on PATH.
+// It never looks in the current directory, which may belong to an untrusted repository.
+func findTool(exe string) string {
+	if bin := os.Getenv("DATUM_GEOM"); bin != "" {
+		return bin
 	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		if root, ok := strings.CutSuffix(filepath.Dir(real), filepath.FromSlash("/services/api/bin")); ok {
+			bin := filepath.Join(root, "workers/geometry/.venv/bin/datum-geom")
+			if _, err := os.Stat(bin); err == nil {
+				return bin
+			}
+		}
+	}
+	return "datum-geom"
+}
+
+func New() *Runner {
+	exe, _ := os.Executable() // empty on failure, which leaves DATUM_GEOM and PATH
 	cache := os.Getenv("DATUM_CACHE")
 	if cache == "" {
 		d, _ := os.UserCacheDir()
 		cache = filepath.Join(d, "datum")
 	}
-	return &Runner{Bin: bin, CacheDir: cache}
+	return &Runner{Bin: findTool(exe), CacheDir: cache}
 }
 
 func FileSHA256(path string) (string, error) {
@@ -124,6 +139,9 @@ func (r *Runner) run(stdin []byte, args ...string) ([]byte, error) {
 		}
 	}
 	if err != nil {
+		if cmd.ProcessState == nil { // it never started
+			err = fmt.Errorf("run \"make setup\" in the Datum checkout, or set DATUM_GEOM to the datum-geom executable: %w", err)
+		}
 		return append(out, stderr.Bytes()...), err
 	}
 	return out, nil
