@@ -82,7 +82,60 @@ class CommentTest(unittest.TestCase):
         self.assertLess(len(body.encode()), 65000)
         self.assertNotIn("<details>", body)
         self.assertIn("[Full report](url)", body)
-        self.assertIn("More changes in the full report.", body)
+        shown = body.count("moved 5 mm")
+        self.assertIn(f"\n{2000 - shown} more changes in the full report.\n", body)
+
+    def test_moves_leave_out_a_shift_of_the_whole_model(self):
+        def move(after, **evidence):
+            return describe(dict(category="position_modified", name="Washer", before=[100, 0, 0], after=after, evidence=evidence))
+        shifted = dict(translation_mm=192.2, rotation_deg=1, world_translation_mm=0.067, world_rotation_deg=0)
+        self.assertEqual(move([-92.2, 0, 0], **shifted), ("`Washer` moved 0.067 mm", "—", "—"))
+        self.assertEqual(move([103, 4, 0], translation_mm=5, world_translation_mm=5, world_rotation_deg=0)[1:],
+                         ("**100.00**, **0.00**, 0.00", "**103.00**, **4.00**, 0.00"))
+        self.assertEqual(move([100, 0, 0], world_translation_mm=3e-6, world_rotation_deg=90)[0].split("<br>")[0],
+                         "`Washer` rotated 90°")
+
+    def test_model_shift(self):
+        still, moved = file(), file()
+        still["report"] = {"changes": [], "registration": {"translation_mm": [60, 80, 0], "rotation_deg": 0}}
+        moved["report"]["registration"] = {"translation_mm": [0, 0, 0], "rotation_deg": 90}
+        split = json.loads(json.dumps(still))
+        split["report"]["registration"].update(agreeing_occurrences=12, of_occurrences=14)
+        body = render(report(split), "standard", "url")
+        self.assertIn("1 file · model moved\n", body)
+        self.assertIn("| Model moved 100 mm (12 of 14 parts agree) | — | — |", body)
+        self.assertNotIn("other changes", body)
+        body = render(report(still), "standard", "url")
+        self.assertIn("1 file · model moved as a whole, no other changes detected", body)
+        self.assertIn("| Whole model moved 100 mm | — | — |\n|  | No other changes detected | — | — |", body)
+        body = render(report(moved), "standard", "url")
+        self.assertIn("1 file · 1 change\n", body)
+        self.assertIn("| Whole model rotated 90°<br>Moves below are relative to it | — | — |\n|  | `Joint` moved 5 mm", body)
+        self.assertNotIn("Whole model", render(report(file()), "standard", "url"))
+
+    def test_files_beyond_the_size_limit_are_counted(self):
+        added = [{"fileStatus": "A", "headPath": f"parts/{'x' * 80}{i}.stl", "state": "added"} for i in range(600)]
+        body = render(report(*added), "full", "url", repo="https://github.com/owner/repo")
+        shown = body.count("| Added |")
+        self.assertLess(shown, 600)
+        self.assertIn(f"\n{600 - shown} more files in the full report.\n", body)
+
+    def test_names_and_colours_come_last(self):
+        item = file()
+        item["report"]["changes"] = [dict(category="metadata_changed", name=f"M{i}", field="name", before="a", after="b") for i in range(14)]
+        item["report"]["changes"] += [dict(category="quantity_changed", name="bearing", before=8, after=6),
+                                      dict(category="removed", name="rail_bearing")]
+        body = render(report(item), "standard", "url")
+        rows = [line for line in body.splitlines() if line.startswith("|")][2:]
+        self.assertIn("`rail_bearing` · removed", rows[0])
+        self.assertIn("`bearing` quantity | 8 | 6 |", rows[1])
+        self.assertIn("\n4 more changes in the full report.\n", body)
+        others = [{"fileStatus": "A", "headPath": f"{i}.step", "state": "added"} for i in range(4)]
+        self.assertIn("\n6 more changes and 2 more files in the full report.\n", render(report(item, *others), "standard", "url"))
+        item["report"]["changes"] += [dict(category=c, name=c) for c in ("position_modified", "added", "geometry_modified")]
+        body = render(report(item), "standard", "url")
+        self.assertLess(body.index("shape changed"), body.index("· added"))
+        self.assertLess(body.index("· removed"), body.index("placement changed"))
 
     def test_source_links(self):
         renamed = {"fileStatus": "R100", "basePath": "a (1).stp", "headPath": "new#1.step", "state": "analyzed"}
