@@ -52,18 +52,19 @@ function sample(src: ParsedPart, target: ParsedPart, shift: Vector3, tolerance: 
 
 export function surfaces(tolerance: number, count: number) {
   const budget = Math.max(512, Math.min(100000, Math.floor(500000 / count)));
+  const v = new Vector3(), t = new Vector3();
   return (a: ParsedPart, b: ParsedPart, offset: number[], moved: boolean, turned: boolean) => {
     const shift = new Vector3().fromArray(offset);
     const from = bounds(a).translate(shift),
       to = bounds(b);
     // Do not paint rigid translations or rotations as shape changes.
     if (turned || (moved && Math.max(from.min.distanceTo(to.min), from.max.distanceTo(to.max)) > tolerance)) return;
+    // The same mesh with every vertex within the threshold needs no sampling.
     if (
-      !shift.lengthSq() &&
       a.positions.length === b.positions.length &&
       a.index.length === b.index.length &&
-      a.positions.every((v, i) => v === b.positions[i]) &&
-      a.index.every((v, i) => v === b.index[i])
+      a.index.every((n, i) => n === b.index[i]) &&
+      a.positions.every((_, i) => i % 3 !== 0 || v.fromArray(a.positions, i).add(shift).distanceTo(t.fromArray(b.positions, i)) <= tolerance)
     )
       return;
     const left = sample(a, b, shift, tolerance, budget),

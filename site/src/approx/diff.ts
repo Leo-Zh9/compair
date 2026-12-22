@@ -184,37 +184,54 @@ function frameOf({ d, positions, index }: Part): Frame | null {
   return { axes, third: third.map((m) => m / (d.area * radius ** 3)) };
 }
 
-// A part is mirrored only when no turn brings it closer than this to the old one, in mm.
-const MIRROR_GAP = 0.5;
+// Sampled gap in mm that facets alone can leave between a coarse round part and the same part
+// turned. A shape counts as different from every turned copy only beyond it.
+const FACET_GAP = 0.5;
 
 type Signs = number[]; // which principal axes to flip
 
-// The best way to turn a onto b and the best way to mirror it, judged by the third moments:
-// turning and mirroring leave volume, area and inertia alone, but a mirror image changes the
-// sign of some of these. `opposite` means that only the mirror image agrees.
-function orient(a: Frame, b: Frame): { turn: Signs; mirror: Signs; opposite: boolean } {
-  const best = [{ off: Infinity, s: [1, 1, 1] }, { off: Infinity, s: [1, 1, 1] }]; // turn, mirror
-  for (let flip = 0; flip < 8; flip++) {
+// The ways to turn a onto b that its third moments allow, best first, and the best way to
+// mirror it. Turning and mirroring leave volume, area and inertia alone, but a mirror image
+// changes the sign of some third moments. `opposite` means that only the mirror image agrees.
+function orient(a: Frame, b: Frame): { turns: Signs[]; mirror: Signs; opposite: boolean } {
+  const ways = Array.from({ length: 8 }, (_, flip) => {
     const s = [0, 1, 2].map((i) => (flip & (1 << i) ? -1 : 1));
     const off = Math.sqrt(CUBIC.reduce((sum, [i, j, k, n], m) => sum + n * (a.third[m] - s[i] * s[j] * s[k] * b.third[m]) ** 2, 0));
-    const kind = best[s[0] * s[1] * s[2] > 0 ? 0 : 1];
-    if (off < kind.off) Object.assign(kind, { off, s });
-  }
-  const [turn, mirror] = best;
-  // A symmetric part agrees both ways. Meshing it again changes its moments by up to 2e-4.
-  return { turn: turn.s, mirror: mirror.s, opposite: turn.off > 1e-3 && turn.off > 3 * mirror.off };
+    return { off, s };
+  }).sort((x, y) => x.off - y.off);
+  const turns = ways.filter(({ s }) => s[0] * s[1] * s[2] > 0), mirror = ways.find(({ s }) => s[0] * s[1] * s[2] < 0)!;
+  return {
+    // Meshing a part again changes its moments by up to 2e-4.
+    turns: turns.filter(({ off }) => off <= 3 * turns[0].off + 1e-3).map(({ s }) => s),
+    mirror: mirror.s,
+    opposite: turns[0].off > 1e-3 && turns[0].off > 3 * mirror.off, // a symmetric part agrees both ways
+  };
 }
 
-// The largest sampled gap in mm between b and a placed on it with the given flips.
-function gapTo(a: Part, b: Part, fa: Frame, fb: Frame, s: Signs, surface: SurfaceCheck): number {
+// How far apart the corners of two bounding boxes are, with a moved by offset.
+function boxGap(a: Part, b: Part, offset: number[]): number {
+  const corners = (p: Part) => {
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < p.positions.length; i++) {
+      const v = p.positions[i], k = i % 3;
+      if (v < low[k]) low[k] = v;
+      if (v > high[k]) high[k] = v;
+    }
+    return [...low, ...high];
+  };
+  const from = corners(a), to = corners(b);
+  return Math.max(...from.map((v, i) => Math.abs(v + offset[i % 3] - to[i])));
+}
+
+// A copy of a, placed on b with the given flips of their principal axes.
+function placeOn(a: Part, b: Part, fa: Frame, fb: Frame, s: Signs): Part {
   const m = [0, 1, 2].map((r) => [0, 1, 2].map((c) => [0, 1, 2].reduce((sum, i) => sum + fb.axes[i][r] * s[i] * fa.axes[i][c], 0)));
   const positions = new Float32Array(a.positions.length);
   for (let i = 0; i < positions.length; i += 3) {
     const x = a.positions[i] - a.d.c[0], y = a.positions[i + 1] - a.d.c[1], z = a.positions[i + 2] - a.d.c[2];
     for (let r = 0; r < 3; r++) positions[i + r] = b.d.c[r] + m[r][0] * x + m[r][1] * y + m[r][2] * z;
   }
-  const found = surface({ ...a, positions }, { ...b }, [0, 0, 0], false, false); // copies: the check marks faces
-  return found?.max_sample_mm ?? 0;
+  return { ...a, positions };
 }
 
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b), 1e-12);
@@ -494,14 +511,51 @@ export function approximateDiff(
     const occ = { base: [bi.get(b)!], head: [hi.get(h)!] };
     const same = sameShape(b.d, h.d, tol);
     const pc = poseChange(b.d, h.d, shift, tol);
-    const sampled = surface?.(b, h, shift, same && pc.isMoved, same && pc.isTurned);
-    // Both ways of placing the old part are measured. The facets of a coarse mesh can leave a
-    // small gap on a part that only turned, so the gap has to be clearly larger.
+    let sampled = surface?.(b, h, shift, same && pc.isMoved, same && pc.isTurned);
     let reflected = false;
-    if (surface && same && (sampled || pc.isMoved || pc.isTurned) && !unclear.has(b.key) && !unclear.has(h.key)
-      && opposite(b, h) && handReplaced(b)) {
-      const fb = frame(b)!, fh = frame(h)!, way = orient(fb, fh);
-      reflected = gapTo(b, h, fb, fh, way.mirror, surface) === 0 && gapTo(b, h, fb, fh, way.turn, surface) > MIRROR_GAP;
+    let also: { turned: boolean } | undefined; // the move of a part that was edited too
+    if (surface && same && (sampled || pc.isMoved || pc.isTurned)) {
+      const fb = frame(b), fh = frame(h);
+      // The check marks the faces that differ, so it gets copies until one result is chosen.
+      const measure = (from: Part, offset: number[]) => {
+        const one = { ...from }, two = { ...h };
+        const found = surface(one, two, offset, false, false);
+        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, faces: [one.changedFaces, two.changedFaces] };
+      };
+      const way = fb && fh && orient(fb, fh);
+      const otherHand = opposite(b, h);
+      if (way && otherHand && handReplaced(b)) {
+        reflected = measure(placeOn(b, h, fb, fh, way.mirror), [0, 0, 0]).gap === 0
+          && measure(placeOn(b, h, fb, fh, way.turns[0]), [0, 0, 0]).gap > FACET_GAP;
+      }
+      // Two parts of opposite hands may only have been paired crosswise. That is no edit. Neither
+      // can it be told from a turn when a part has no axes of its own, such as a bolt.
+      if (way && !sampled && !reflected && (!otherHand || handReplaced(b))) {
+        // An edit can shift the centre or the axes of a part that stayed where it was. The part
+        // only moved if the old shape fits the new one after a shift or a turn.
+        const shifted = () => ({ from: b, offset: [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), limit: 0 });
+        const turned = way.turns.map((s) => () =>
+          ({ from: placeOn(b, h, fb, fh, s), offset: [0, 0, 0], limit: pc.isTurned ? FACET_GAP : 0 }));
+        let best: ReturnType<typeof measure> | undefined, moved = false;
+        for (const place of pc.isTurned ? [...turned, shifted] : [shifted, ...turned]) {
+          const { from, offset, limit } = place();
+          // A shift is simpler than a turn, so it wins when it is about as good. Two surfaces are at
+          // least as far apart as their bounding boxes, which rules out most places without sampling.
+          const better = (gap: number) => !best || (from === b && best.turned ? 0.75 * gap <= best.gap : gap < 0.75 * best.gap);
+          if (!better(boxGap(from, h, offset))) continue;
+          const now = measure(from, offset);
+          moved = now.gap <= limit;
+          if (moved) break;
+          if (better(now.gap)) best = now;
+        }
+        if (!moved && best) {
+          const inPlace = 0.75 * boxGap(b, h, shift) <= best.gap ? measure(b, shift) : null;
+          if (inPlace && 0.75 * inPlace.gap <= best.gap) best = inPlace; // about as good is no reason to call it moved
+          else also = best;
+          sampled = best.found;
+          [b.changedFaces, h.changedFaces] = best.faces;
+        }
+      }
     }
     if (!same || sampled || reflected) {
       add({
@@ -510,12 +564,13 @@ export function approximateDiff(
         before: { volume_mm3: b.d.vol, area_mm2: b.d.area },
         after: { volume_mm3: h.d.vol, area_mm2: h.d.area },
       });
-    } else {
+    }
+    if (same && !reflected && (!sampled || also)) {
       if (pc.isMoved || pc.isTurned) {
         add({
           category: "position_modified", name: h.label, occ,
           before: b.d.c, after: h.d.c,
-          evidence: { centroid_moved_mm: pc.moved, turned: pc.isTurned },
+          evidence: { centroid_moved_mm: pc.moved, turned: also ? also.turned : pc.isTurned },
         });
       }
     }
