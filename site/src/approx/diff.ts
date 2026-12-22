@@ -41,7 +41,8 @@ interface Desc {
 }
 
 interface Part extends ParsedPart {
-  key: string; // normalised name used for matching
+  key: string; // normalised name
+  group: string; // the key, or one group for all parts that nobody named
   label: string; // name shown to people
   d: Desc;
 }
@@ -268,12 +269,16 @@ const dist = (a: number[], b: number[], s: number[]) =>
 // Body names some exporters give every solid (Fusion 360: "SOLID"); the component
 // name says more. "Part001"-style names are kept: they still tell a person which part.
 const GENERIC = /^(solid|body|shape|brep)?\s*\d*$/i;
+// Names that a program made up. Their number says little: one more part shifts all that follow.
+const MADE_UP = /^(unnamed|((solid|body|shape|brep|object|mesh|part__feature|open cascade step translator [\d.]+)[\s_]*)?[\d.]*)$/;
+const NAMELESS = "#";
 
 function prepare(parsed: Parsed): Part[] {
   return parsed.parts.map((p) => {
     const own = GENERIC.test(p.name.trim()) ? "" : p.name;
     const raw = own || p.node || p.name || "unnamed";
-    return { ...p, key: normaliseName(raw), label: raw, d: describe(p.positions, p.index) };
+    const key = normaliseName(raw);
+    return { ...p, key, group: MADE_UP.test(key) ? NAMELESS : key, label: raw, d: describe(p.positions, p.index) };
   });
 }
 
@@ -391,17 +396,17 @@ export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck,
 ): { report: Report; scene: Scene } {
   const base = prepare(baseIn), head = prepare(headIn);
-  const groupByName = (parts: Part[]) => {
+  const groupBy = (field: "key" | "group", parts: Part[]) => {
     const groups = new Map<string, Part[]>();
     for (const p of parts) {
-      const list = groups.get(p.key) ?? [];
+      const list = groups.get(p[field]) ?? [];
       list.push(p);
-      groups.set(p.key, list);
+      groups.set(p[field], list);
     }
     return groups;
   };
-  const before = groupByName(base), after = groupByName(head);
-  const reg = registration(before, after, tol);
+  const before = groupBy("group", base), after = groupBy("group", head);
+  const reg = registration(groupBy("key", base), groupBy("key", head), tol);
   const shift = reg?.t ?? [0, 0, 0];
 
   // 1. same normalised name: copies that stayed put, then copies that moved with
@@ -439,13 +444,22 @@ export function approximateDiff(
     return sameShape(b.d, h.d, tol) && orient(f, g).opposite;
   };
   const alike = (b: Part, h: Part) => sameShape(b.d, h.d, tol) && !opposite(b, h);
-  const groups: { bs: Part[]; hs: Part[]; sameCount: boolean }[] = [];
+  const named: [Part[], Part[]][] = [];
   for (const [k, bs] of before) {
     const hs = after.get(k);
     if (!k || !hs) continue;
     take(pairsAt(shift, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)));
-    groups.push({ bs, hs, sameCount: bs.length === hs.length });
+    named.push([bs, hs]);
   }
+  // The same shape in the same place under another name was renamed, if no part of the other
+  // revision has its name, or if two different parts swapped theirs. Otherwise the name counts.
+  const inPlace = pairsAt(shift, free(base), free(head), tol, alike);
+  const swaps = new Map(inPlace.map((pair) => [JSON.stringify(pair.map((p) => p.group)), pair[0]]));
+  take(inPlace.filter(([b, h]) => {
+    const other = swaps.get(JSON.stringify([h.group, b.group]));
+    return (other && !alike(b, other)) || [b, h].every((p, i) => p.group === NAMELESS || !(i ? before : after).has(p.group));
+  }));
+  const groups = named.map(([bs, hs]) => ({ bs: free(bs), hs: free(hs) })).map((g) => ({ ...g, sameCount: g.bs.length === g.hs.length }));
   // Identical copies cannot say which one went where, and the nearest one is often
   // wrong. A part with a single moved copy can, so its offset is tried on the others.
   const offsets = new Map<string, number[]>();
@@ -469,6 +483,12 @@ export function approximateDiff(
     }
     return found.size === bs.length ? [...found] : [];
   };
+  // Different shapes that may still be one part: about the same size and place.
+  const similar = (b: Part, h: Part) => rel(b.d.size, h.d.size) <= 0.25 && rel(b.d.area, h.d.area) <= 0.5;
+  const near = (b: Part, h: Part) => {
+    const d = dist(b.d.c, h.d.c, shift);
+    return d <= 0.25 * Math.max(b.d.size, h.d.size) && similar(b, h) ? d : null;
+  };
   for (const { bs, hs, sameCount } of groups) {
     if (sameCount) take(followed(free(bs), free(hs)));
     const scale = Math.max(...bs.map((p) => p.d.size), ...hs.map((p) => p.d.size), 1);
@@ -477,14 +497,21 @@ export function approximateDiff(
       // When the count changed, "this one moved" and "one went, another came" both
       // fit; only parts that stayed roughly in place are paired then.
       if (!sameCount && (d > 0.5 * Math.max(b.d.size, h.d.size) || opposite(b, h))) return null;
-      return d / scale + (alike(b, h) ? 0 : opposite(b, h) ? 2e6 : 1e6);
+      if (alike(b, h)) return d / scale;
+      const guess = b.group === NAMELESS && near(b, h) === null; // the number is all that is left
+      if (guess && b.key !== h.key) return null;
+      return d / scale + (opposite(b, h) ? 2e6 : 1e6) + (guess ? 2e6 : 0);
     }));
   }
   // 2. leftovers with the same shape under another name: renamed (or anonymous)
+  const copies = new Map<string, number>();
+  for (const p of base) copies.set(p.key, (copies.get(p.key) ?? 0) + 1);
+  for (const p of head) copies.set(p.key, (copies.get(p.key) ?? 0) - 1);
+  const elsewhere = (b: Part, h: Part) => b.group !== h.group || (b.group === NAMELESS && (b.key !== h.key || !copies.get(b.key)));
   const left = () => [free(base), free(head)];
   let [lb, lh] = left();
   const renamed = greedyPairs(lb, lh, (b, h) =>
-    b.key !== h.key && sameShape(b.d, h.d, tol) ? dist(b.d.c, h.d.c, shift) + (opposite(b, h) ? 1e9 : 0) : null);
+    elsewhere(b, h) && sameShape(b.d, h.d, tol) ? dist(b.d.c, h.d.c, shift) + (opposite(b, h) ? 1e9 : 0) : null);
   pairs.push(...renamed);
   for (const p of renamed.flat()) paired.add(p);
 
@@ -504,14 +531,12 @@ export function approximateDiff(
     paired.add(base[0]); paired.add(head[0]);
   }
 
-  // 3. leftovers renamed and reshaped: same parent, overlapping in place, similar size
+  // 3. leftovers renamed and reshaped: same parent, overlapping in place, similar size. Parts that
+  // nobody named may also have moved, if their number is the same.
   [lb, lh] = left();
   const reshaped = greedyPairs(lb, lh, (b, h) => {
-    if (b.key === h.key || (parentMap.get(parentOf(b)) ?? parentOf(b)) !== parentOf(h)) return null;
-    const size = Math.max(b.d.size, h.d.size);
-    const d = dist(b.d.c, h.d.c, shift);
-    if (d > 0.25 * size || rel(b.d.size, h.d.size) > 0.25 || rel(b.d.area, h.d.area) > 0.5) return null;
-    return d;
+    if ((b.group === h.group && b.group !== NAMELESS) || (parentMap.get(parentOf(b)) ?? parentOf(b)) !== parentOf(h)) return null;
+    return near(b, h) ?? (b.key === h.key && similar(b, h) ? 1e6 + dist(b.d.c, h.d.c, shift) : null);
   });
   pairs.push(...reshaped);
   for (const p of reshaped.flat()) paired.add(p);
@@ -613,7 +638,7 @@ export function approximateDiff(
     if (want !== undefined && want !== parentOf(h)) {
       add({ category: "hierarchy_changed", name: h.label, occ, before: parentOf(b), after: parentOf(h) });
     }
-    if (b.label !== h.label && b.key !== h.key) {
+    if (b.label !== h.label && b.group !== h.group) {
       add({ category: "metadata_changed", name: h.label, field: "name", before: b.label, after: h.label, occ });
     }
   }
@@ -635,9 +660,10 @@ export function approximateDiff(
     const ra = find(a), rb = find(b);
     if (ra !== rb) group.set(ra, rb);
   };
-  for (const b of base) link(nameKey(b, "base"), `name:${b.key || b.label}`);
-  for (const h of head) link(nameKey(h, "head"), `name:${h.key || h.label}`);
-  for (const [b, h] of pairs) if (b.key !== h.key) link(nameKey(b, "base"), nameKey(h, "head"));
+  for (const [ps, side] of [[base, "base"], [head, "head"]] as const) {
+    for (const p of ps) if (p.group !== NAMELESS || !paired.has(p)) link(nameKey(p, side), `name:${p.key || p.label}`);
+  }
+  for (const [b, h] of pairs) if (b.key !== h.key || b.group === NAMELESS) link(nameKey(b, "base"), nameKey(h, "head"));
   const bom = new Map<string, BOMLine & { names: Map<string, number> }>();
   for (const [ps, side] of [[base, "base"], [head, "head"]] as const) {
     for (const p of ps) {

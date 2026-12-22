@@ -516,6 +516,44 @@ test("copies that moved together keep one distance", async () => {
     [["cover", -15], ["lid", 25], ["pin", 5], ["pin", 5]]);
 });
 
+// What the review lists, apart from quantities.
+const listed = ({ report }) => report.changes.filter((c) => c.category !== "quantity_changed").map((c) => `${c.name} ${c.category}`);
+
+test("one more part does not change the parts that the exporter numbered after it", async () => {
+  const shapes = [[0, 5], [40, 4], [80, 3], [120, 2], [160, 2]];
+  const numbered = (list, word = "Body", first = 1) => tetras(list.map(([x, s], i) => [word + (i + first), x, s]));
+  const clip = [200, 1];
+  const run = async (head) => listed(await compare(numbered(shapes), numbered(head), noCad));
+  assert.deepEqual(await run([clip, ...shapes]), ["Body1 added"]);
+  assert.deepEqual(await run(shapes.slice(1)), ["Body1 removed"]);
+  assert.deepEqual(await run([clip, ...shapes.slice(0, 4), [167, 2]]), ["Body6 position_modified", "Body1 added"]);
+  assert.deepEqual(await run([clip, [0, 5.5], ...shapes.slice(1)]), ["Body2 geometry_modified", "Body1 added"]);
+  for (const word of ["Part__Feature00", "Solid", "", "Open CASCADE STEP translator 8.0 "])
+    assert.deepEqual(listed(await compare(numbered(shapes, word), numbered([clip, ...shapes], word), noCad)), [word + "1 added"]);
+
+  const unnamed = (list, first) => file("parts.3mf", zipSync({ "3D/3dmodel.model": strToU8(
+    `<model unit="millimeter"><resources>${list.map(([x, s], i) =>
+      `<object id="${first + i}"><mesh><vertices>${[[0, 0, 0], [s, 0, 0], [0, 2 * s, 0], [0, 0, 3 * s]].map((v) => `<vertex x="${v[0] + x}" y="${v[1]}" z="${v[2]}"/>`).join("")
+      }</vertices><triangles>${[[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]].map((t) => `<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("")
+      }</triangles></mesh></object>`).join("")}</resources><build>${list.map((_, i) => `<item objectid="${first + i}"/>`).join("")}</build></model>`) }));
+  assert.deepEqual(listed(await compare(unnamed(shapes, 1), unnamed([clip, ...shapes], 1), noCad)), ["Object 1 added"]);
+  assert.deepEqual((await compare(unnamed(shapes, 1), unnamed(shapes, 9), noCad)).report.counts, {});
+});
+
+test("names that changed in place are renames", async () => {
+  const run = async (a, b) => listed(await compare(tetras(a), tetras(b), noCad));
+  assert.deepEqual(await run([["lid", 0, 5], ["base", 40, 3]], [["base", 0, 5], ["lid", 40, 3]]), ["base metadata_changed", "lid metadata_changed"]);
+  assert.deepEqual(await run([["Body1", 0, 5], ["base", 40, 3]], [["lid", 0, 5], ["base", 40, 3]]), ["lid metadata_changed"]);
+  // A name that both files have counts for more than the shape.
+  assert.deepEqual(await run([["bracket", 0, 5], ["base", 40, 3]], [["bracket", 0, 5.5], ["bracket_old", 0, 5], ["base", 40, 3]]),
+    ["bracket geometry_modified", "bracket_old added"]);
+  assert.deepEqual(await run([["left", 0], ["right", 100]], [["right", 0]]), ["right position_modified", "left removed"]);
+  assert.deepEqual(await run([["left", 0], ["right", 100]], [["right", 0], ["left", 100]]), ["left position_modified", "right position_modified"]);
+  // So the posts moved one place along, although two of them stand where another stood.
+  assert.deepEqual(await run([["left", 0], ["middle", 20], ["right", 40]], [["left", 23], ["middle", 40], ["right", 60]]),
+    ["left position_modified", "middle position_modified", "right position_modified"]);
+});
+
 test("two groups of the same part each follow their own assembly", async () => {
   const at = (a, b) => tetras([["left", 200 + a, 5], ["right", 900 + b, 6], ["pin", a], ["pin", 30 + a], ["pin", 500 + b], ["pin", 533 + b]]);
   assert.deepEqual(moved(await compare(at(0, 0), at(40, 15), noCad)),
