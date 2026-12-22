@@ -5,9 +5,18 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
+
+
+def running(pid):
+    """Whether the process still runs. One that ended but was not collected yet does not."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return state != "" and state[0] != "Z"
 
 
 class PlanTest(unittest.TestCase):
@@ -201,7 +210,7 @@ class SelectionTest(unittest.TestCase):
         self.commit({"CAD/a.step": "1", "CAD/README.md": "1", "CAD/old.txt": "1", "CAD/export.step": body, "CAD/draft.txt": body + "x"})
         self.commit({"CAD/a.step": "2", "CAD/README.md": "2", "CAD/new notes.txt": "2", "CAD/export.txt": body, "CAD/draft.step": body + "x"})
         engine = self.tmp / "datum"
-        engine.write_text('#!/bin/sh\necho "compared $8"\necho "{}" > "$3"\n')
+        engine.write_text('#!/bin/sh\necho "compared ${10}"\necho "{}" > "$5"\n')
         engine.chmod(0o700)
         self.run_script("CAD/", DATUM=str(engine))
         report = (self.tmp / "summary").read_text()
@@ -212,6 +221,169 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn("README", report)
         self.assertNotIn("failed", report)
         self.assertIn("changed-files=3\nfailed=false\n", self.output.read_text())
+
+    def fake(self, name, script):
+        """An executable that replaces a tool. It can use $log and the function hang."""
+        path = self.tmp / "bin" / name
+        path.parent.mkdir(exist_ok=True)
+        log = self.tmp / "log"
+        log.touch()
+        path.write_text(f"""#!/bin/bash
+log="{log}"
+echo "{name} $*" >> "$log"
+hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
+{script}
+""")
+        path.chmod(0o700)
+        return str(path)
+
+    def log(self, start):
+        return [line for line in (self.tmp / "log").read_text().splitlines() if line.startswith(start)]
+
+    def compare(self, names, engine, limit=12, paths="*", **env):
+        """Compare files that all changed, and return the seconds it took, the summary and the state of each file."""
+        for text in "12":
+            self.commit({name: (names[name] if isinstance(names, dict) else "%s") % text for name in names})
+        (self.tmp / "log").unlink(missing_ok=True)
+        (self.tmp / "summary").unlink(missing_ok=True)
+        shutil.rmtree(self.tmp / "datum-json", ignore_errors=True)
+        start = time.monotonic()
+        self.run_script(paths, DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT=str(limit), **env)
+        seconds = time.monotonic() - start
+        for line in self.log("pid "):
+            self.assertFalse(running(int(line.split()[1])))
+        files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+        self.assertEqual([f["headPath"] for f in files], sorted(names))
+        return seconds, (self.tmp / "summary").read_text(), [f.get("reason") or f["state"] for f in files]
+
+    LATE = "ran out of time"
+    DONE = 'echo "$1 finished ${!#}"; if [[ $1 == git ]]; then echo "{}" > "$5"; fi'
+
+    def test_one_file_hangs(self):
+        engine = 'if [[ "$1 $*" == "git "*b.step ]]; then hang; fi; ' + self.DONE
+        seconds, text, states = self.compare(["a.step", "b.step", "c.step"], engine, STL_DIR="prints")
+        self.assertLess(seconds, 14)
+        self.assertEqual(states, ["analyzed", self.LATE, "analyzed"])
+        self.assertIn("**Not compared.** The time ran out before `b.step` was finished.", text)
+        self.assertEqual(text.count("**Reprint check not finished.**"), 1)
+        self.assertEqual(re.findall("(?:git|reprint) finished .*", text),
+                         [f"{command} finished {name}" for name in ("a.step", "c.step") for command in ("git", "reprint")])
+        self.assertIn("failed=true", self.output.read_text())
+
+    def test_large_files_come_last(self):
+        # Only the last file may use more than half of the time.
+        engine = 'if [[ "$*" == *a.step ]]; then sleep 7; fi; ' + self.DONE
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:%s" + "0" * 63 + "\nsize 90000\n"
+        for large in ("%s" + "x" * 9000, pointer):
+            with self.subTest(large[:20]):
+                _, text, states = self.compare({"a.step": large, "b.step": "%s" + "x" * 2000}, engine)
+                self.assertEqual(states, ["analyzed", "analyzed"])
+                self.assertLess(text.index("finished a.step"), text.index("finished b.step"))
+
+    def test_several_medium_files(self):
+        _, _, states = self.compare(["a.step", "b.step", "c.step"], "if [[ $1 == git ]]; then sleep 3; fi; " + self.DONE, limit=14)
+        self.assertEqual(states, ["analyzed"] * 3)
+
+    def test_submodule_with_the_name_of_a_model(self):
+        for commit in "12":
+            self.git("update-index", "--add", "--cacheinfo", f"160000,{commit * 40},a.step")
+            self.git("commit", "-qm", "Next")
+        self.run_script("*.step", DATUM=self.fake("datum", "exit 2"))
+        self.assertIn("**Comparison failed** for `a.step`", (self.tmp / "summary").read_text())
+
+    def test_single_file_gets_all_the_time(self):
+        engine = 'if [[ $1 == git ]]; then sleep 5; fi; ' + self.DONE
+        _, text, states = self.compare(["a.step"], engine, limit=9, STL_DIR="prints")
+        self.assertEqual(states, ["analyzed"])
+        self.assertIn("reprint finished a.step", text)
+        # The print check gets what is left of it.
+        engine = 'if [[ $1 == git ]]; then sleep 4; else hang; fi; ' + self.DONE
+        seconds, text, states = self.compare(["a.step"], engine, limit=7, STL_DIR="prints")
+        self.assertEqual(states, ["analyzed"])
+        self.assertIn("**Reprint check not finished.**", text)
+        self.assertLess(seconds, 9)
+
+    def test_unfinished_part_does_not_fail_the_check(self):
+        engine = """echo "$1 finished ${!#}"
+if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}' > "$5"; else grep timed_out "$3"; fi"""
+        _, text, states = self.compare(["a.step"], engine, STL_DIR="prints")
+        self.assertEqual(states, ["analyzed"])
+        self.assertRegex(text, 'reprint finished a.step\n.*timed_out')
+        self.assertIn("failed=false", self.output.read_text())
+
+    def test_tool_always_has_a_limit(self):
+        self.compare(["a.step"], self.DONE, limit=1)
+        for line in self.log("datum "):
+            self.assertRegex(line, r"-time-limit [1-9]\d*ms ")
+
+    def test_limit_that_is_not_a_number(self):
+        for text in "12":
+            self.commit({"a.step": text})
+        for limit in ("90s", "2.5", "090", "0", "-5", "abc", " 60", "9999999"):
+            for planned in ("false", "true"):
+                with self.subTest(limit=limit, planned=planned):
+                    with self.assertRaises(subprocess.CalledProcessError) as stopped:
+                        self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_TIME_LIMIT=limit, DATUM_PLANNED=planned)
+                    self.assertIn("::error::DATUM_TIME_LIMIT must be a whole number of seconds", stopped.exception.stderr)
+                    self.assertEqual((self.output.read_text(), (self.tmp / "summary").exists()), ("", False))
+
+    def test_setup_takes_from_the_same_time(self):
+        for text in "12":
+            self.commit({"a.step": text})
+        engine = self.fake("datum", self.DONE)
+        for seconds, state in ((0, "analyzed"), (230, "comparison_failed")):
+            self.run_script("*.step", "--plan")
+            clock = self.tmp / "datum-started"
+            clock.write_text(str(int(clock.read_text()) - seconds))
+            self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true")
+            file = json.loads((self.tmp / "datum-report.json").read_text())["files"][0]
+            self.assertEqual((file["state"], file.get("reason")), (state, self.LATE if seconds else None))
+        self.assertEqual(len(self.log("datum")), 1)
+
+    def test_reader_installation(self):
+        path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
+        # The installation and the comparison together stay within the limit.
+        for npm, node, names, installed, want in (
+            ("", 'echo "{}" > "${!#}"', ["a.stl", "b.stl"], 1, "analyzed"),
+            ("exit 1", "", ["a.stl", "b.stl"], 2, "comparison_failed"),
+            ("sleep 3", "hang", ["a.stl"], 1, self.LATE),
+        ):
+            with self.subTest(npm=npm):
+                self.fake("npm", npm)
+                self.fake("node", node)
+                seconds, _, states = self.compare(names, "", limit=8, GITHUB_ACTION_PATH="x", PATH=path)
+                self.assertEqual((states, len(self.log("npm "))), ([want] * len(names), installed))
+                self.assertLess(seconds, 10)
+
+    def test_interrupt_ends_the_comparison(self):
+        for text in "12":
+            self.commit({"a.step": text})
+        for sent in (signal.SIGINT, signal.SIGTERM):
+            engine = self.fake("datum", "hang")
+            (self.tmp / "log").write_text("")
+            env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_EVENT_PATH="", BASE="HEAD~", HEAD="HEAD", PATHS="*.step",
+                       FAIL_ON="", DATUM=engine)
+            script = Path(__file__).resolve().with_name("report.sh")
+            run = subprocess.Popen(["bash", script], cwd=self.root, env=env)
+            for _ in range(200):
+                if self.log("pid "):
+                    break
+                time.sleep(0.05)
+            run.send_signal(sent)
+            self.assertNotEqual(run.wait(5), 0)
+            time.sleep(0.5)
+            self.assertFalse(running(int(self.log("pid ")[0].split()[1])))
+
+    def test_without_the_timeout_command(self):
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        for folder in reversed(os.environ["PATH"].split(os.pathsep)):
+            for tool in Path(folder).glob("*"):
+                link = tools / tool.name
+                link.unlink(missing_ok=True)
+                if tool.name != "timeout":
+                    link.symlink_to(tool)
+        self.assertEqual(self.compare(["a.step"], self.DONE, PATH=str(tools))[2], ["analyzed"])
 
     def test_renamed_and_edited_lfs_files(self):
         def pointer(content, size):

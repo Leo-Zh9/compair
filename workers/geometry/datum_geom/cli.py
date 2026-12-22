@@ -5,7 +5,9 @@ datum-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
 datum-geom interfere REQUEST.json          narrow-phase checks for placed pairs
 datum-geom worker                          claim jobs from PostgreSQL
 
-Batch commands read a JSON request and print a JSON response on stdout.
+Batch commands read a JSON request and print a JSON response on stdout. equivalence
+prints one line per pair as soon as it is done, so that the caller can tell which pair
+takes too long and still has the results before it.
 """
 
 from __future__ import annotations
@@ -60,11 +62,10 @@ class ShapeCache:
         return self.props[h]
 
 
-def cmd_equivalence(req: dict) -> dict:
+def cmd_equivalence(req: dict) -> None:
     from .equivalence import compare
 
     cache = ShapeCache(req["geom_dirs"])
-    out = []
     for p in req["pairs"]:
         a, b = p["base"], p["head"]
         t0 = time.perf_counter()
@@ -73,8 +74,7 @@ def cmd_equivalence(req: dict) -> dict:
         except FileNotFoundError as e:
             r = {"state": "inconclusive", "evidence": {"reason": str(e)}}
         r["ms"] = round((time.perf_counter() - t0) * 1000, 3)
-        out.append({"base": a, "head": b, **r})
-    return {"results": out}
+        print(json.dumps(_finite({"base": a, "head": b, **r}), allow_nan=False), flush=True)
 
 
 def cmd_parts(req: dict) -> dict:
@@ -154,7 +154,10 @@ def main(argv=None):
         run()
         return
     req = json.load(sys.stdin if args.request == "-" else open(args.request))
-    res = {"equivalence": cmd_equivalence, "interfere": cmd_interfere, "parts": cmd_parts}[args.cmd](req)
+    if args.cmd == "equivalence":
+        cmd_equivalence(req)
+        return
+    res = {"interfere": cmd_interfere, "parts": cmd_parts}[args.cmd](req)
     json.dump(_finite(res), sys.stdout, allow_nan=False)
 
 

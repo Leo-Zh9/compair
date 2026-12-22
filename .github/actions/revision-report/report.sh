@@ -6,6 +6,14 @@ JSON_META="$RUNNER_TEMP/datum-json-meta"
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 # The formats Datum reads. Keep the default of the paths input in action.yml the same.
 FORMATS="step stp iges igs brep stl obj 3mf gltf glb dae urdf xacro dxf"
+# Seconds for the whole review. The clock starts in the --plan step: when the installation is slow,
+# the comparisons get less time and the comment still appears before the job limit of the workflow.
+TIME_LIMIT=${DATUM_TIME_LIMIT:-220}
+if [[ ! "$TIME_LIMIT" =~ ^[1-9][0-9]{0,5}$ ]]; then
+  echo "::error::DATUM_TIME_LIMIT must be a whole number of seconds from 1 to 999999, without a unit. It is '$TIME_LIMIT'." >&2
+  exit 1
+fi
+if [[ "${DATUM_PLANNED:-}" == true ]]; then started=$(< "$RUNNER_TEMP/datum-started"); else started=$(date +%s); fi
 : "${BASE:?Set base when running outside a pull request}" "${HEAD:?Missing head commit}"
 # Resolve refs before passing them to the CLI. A missing revision must fail the job.
 resolve() {
@@ -59,27 +67,98 @@ print(event.get("pull_request", {}).get("base", {}).get("sha", ""))' "$GITHUB_EV
     printf '\n%s\n' "$message" >> "$notes"
   fi
 fi
+statuses=() olds=() news=()
+exact=false
+reader=false
+waiting=0
+# A rename has two paths. NUL separators also preserve spaces, tabs and non-ASCII names.
+while IFS= read -r -d '' status && IFS= read -r -d '' old; do
+  new=$old
+  if [[ "$status" == R* ]]; then IFS= read -r -d '' new; fi
+  statuses+=("$status") olds+=("$old") news+=("$new")
+  if [[ "$status" == [AD] ]]; then continue; fi
+  waiting=$((waiting + 1))
+  if step_pair "$old" "$new"; then exact=true; else reader=true; fi
+done < "$files"
 # Use the same immutable revisions and path list for setup and comparison.
 if [[ "${1:-}" == --plan ]]; then
-  exact=false
-  reader=false
-  while IFS= read -r -d '' status && IFS= read -r -d '' old; do
-    new=$old
-    case "$status" in
-      A|D) continue ;;
-      R*) IFS= read -r -d '' new ;;
-    esac
-    if step_pair "$old" "$new"; then exact=true; else reader=true; fi
-  done < "$files"
+  echo "$started" > "$RUNNER_TEMP/datum-started"
   printf 'base=%s\nhead=%s\nexact=%s\nreader=%s\n' "$BASE" "$HEAD" "$exact" "$reader" >> "$GITHUB_OUTPUT"
   exit 0
 fi
 mkdir -p "$JSON_DIR"
 : > "$JSON_META"
 record_json() {
-  printf '%s\0%s\0%s\0%s\0%s\0' "$1" "$2" "$3" "$4" "$5" >> "$JSON_META"
+  printf '%s\0%s\0%s\0%s\0%s\0%s\0' "$1" "$2" "$3" "$4" "$5" "${6:-}" >> "$JSON_META"
 }
-# A rename has two paths. NUL separators also preserve spaces, tabs and non-ASCII names.
+
+# Set limit to the seconds that are left, but at most $1.
+set_limit() {
+  limit=$(( started + TIME_LIMIT - $(date +%s) ))
+  if (( limit > ${1:-limit} )); then limit=$1; fi
+}
+child=""
+trap 'if [[ -n "$child" ]]; then kill "$child"; fi; exit 130' INT TERM HUP
+# Run a command and what it starts for at most $limit seconds. 124 means that the time ran out.
+# It runs in the background because bash handles a signal only after a command in the foreground.
+within_limit() {
+  if (( limit < 1 )); then return 124; fi
+  if command -v timeout > /dev/null; then timeout "$limit" "$@" & else "$@" & fi # macOS may not have it
+  child=$!
+  wait "$child"
+}
+SITE="$(cd "$SCRIPT_DIR/../../../site" && pwd)"
+reader_ready=false
+codes=() reprints=()
+# Compare file number $1 within the limit.
+compare() {
+  local old=${olds[$1]} new=${news[$1]} result="$JSON_DIR/$1" code=0
+  : > "$result.md"
+  if step_pair "$old" "$new"; then
+    # The tool stops a little earlier by itself, to report the parts that are done.
+    within_limit "$DATUM" git -time-limit "$((limit * 900))ms" -json-output "$result.json" -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" > "$result.md" || code=$?
+    reprints[$1]=$code
+    if (( code < 2 )) && [[ -n "${STL_DIR:-}" ]]; then
+      reprints[$1]=0
+      set_limit "$limit"
+      within_limit "$DATUM" reprint -report "$result.json" -stl "$STL_DIR" "$BASE" "$HEAD" "$old" "$new" > "$result.reprint" || reprints[$1]=$?
+    fi
+  else
+    # Install from the Action's lockfile, outside the pull request's working tree.
+    if [[ "$reader_ready" == false && -n "${GITHUB_ACTION_PATH:-}" ]]; then
+      within_limit bash -c 'cd "$1" && npm ci --ignore-scripts --omit=dev --no-audit --no-fund' - "$SITE" || code=$?
+      if (( code == 1 )); then code=2; fi # 1 stands for a policy match
+      set_limit "$limit"
+    fi
+    if (( code == 0 )); then
+      reader_ready=true
+      within_limit node "$SITE/scripts/review.mjs" --git "$old" "$new" "$BASE" "$HEAD" "$result.json" > "$result.md" || code=$?
+    fi
+  fi
+  codes[$1]=$code
+}
+# The size in bytes of a file in the head revision. Git LFS keeps a pointer that names the size.
+size() {
+  local bytes pointer
+  bytes=$(git cat-file -s "$HEAD:$1" || echo 0) # not a file, which the comparison reports
+  if (( bytes < 1024 )); then
+    pointer=$(git cat-file blob "$HEAD:$1" | tr '\0' ' ')
+    if [[ "$pointer" =~ ^version\ https://git-lfs\..*size\ ([0-9]+)$ ]]; then bytes=${BASH_REMATCH[1]}; fi
+  fi
+  echo "$bytes"
+}
+# Small files come first, and a file gets half of the time that is left while others wait, so that a slow
+# one cannot use it up. One that is stopped is not tried again: it had at least as much as is left.
+order=$(for ((i = 0; i < ${#statuses[@]}; i++)); do
+  if [[ "${statuses[$i]}" != [AD] ]]; then echo "$(size "${news[$i]}") $i"; fi
+done | sort -k1,1n -k2,2n | cut -d' ' -f2)
+for i in $order; do
+  set_limit
+  if (( waiting > 1 )); then limit=$((limit / 2)); fi
+  waiting=$((waiting - 1))
+  compare "$i"
+done
+
 {
   echo "<!-- datum-revision-report -->"
   echo "## Datum · CAD review"
@@ -87,15 +166,10 @@ record_json() {
   echo "Compared \`${BASE:0:10}\` → \`${HEAD:0:10}\`"
   echo
 } > "$OUT"
-
-SITE="$(cd "$SCRIPT_DIR/../../../site" && pwd)"
-reader_ready=false
-n=0
-comparison=0
+n=${#statuses[@]}
 failed=false
-while IFS= read -r -d '' status && IFS= read -r -d '' old; do
-  n=$((n + 1))
-  new=$old
+for ((i = 0; i < ${#statuses[@]}; i++)); do
+  status=${statuses[$i]} old=${olds[$i]} new=${news[$i]}
   case "$status" in
     A)
       printf -- '- Added `%s`\n' "${old//\`/}" >> "$OUT"
@@ -105,27 +179,13 @@ while IFS= read -r -d '' status && IFS= read -r -d '' old; do
       printf -- '- Deleted `%s`\n' "${old//\`/}" >> "$OUT"
       record_json "$status" "$old" "" "" "deleted"
       continue ;;
-    R*) IFS= read -r -d '' new ;;
   esac
   echo >> "$OUT"
-  comparison=$((comparison + 1))
-  json_file="$JSON_DIR/$(printf '%06d' "$comparison").json"
-  code=0
-  exact=false
-  if step_pair "$old" "$new"; then
-    exact=true
-    "$DATUM" git -json-output "$json_file" -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" >> "$OUT" || code=$?
-  else
-    if [[ "$reader_ready" == false ]]; then
-      # Install from the Action's lockfile, outside the pull request's working tree.
-      if [[ -n "${GITHUB_ACTION_PATH:-}" ]]; then
-        (cd "$SITE" && npm ci --ignore-scripts --omit=dev --no-audit --no-fund)
-      fi
-      reader_ready=true
-    fi
-    timeout 120s node "$SITE/scripts/review.mjs" --git "$old" "$new" "$BASE" "$HEAD" "$json_file" >> "$OUT" || code=$?
-  fi
+  code=${codes[$i]}
+  json_file="$JSON_DIR/$i.json"
   result_state=analyzed
+  reason=""
+  if (( code != 124 )); then cat "$JSON_DIR/$i.md" >> "$OUT"; fi
   if (( code == 1 )); then
     failed=true
     result_state=review_required
@@ -133,18 +193,30 @@ while IFS= read -r -d '' status && IFS= read -r -d '' old; do
   elif (( code != 0 )); then
     failed=true
     result_state=comparison_failed
-    printf '**Comparison failed** for `%s`. See the job log.\n' "${new//\`/}" >> "$OUT"
+    if (( code == 124 )); then
+      reason="ran out of time"
+      printf '**Not compared.** The time ran out before `%s` was finished.\n' "${new//\`/}" >> "$OUT"
+    else
+      printf '**Comparison failed** for `%s`. See the job log.\n' "${new//\`/}" >> "$OUT"
+    fi
     json_file=""
   fi
-  if [[ "$exact" == true && -n "${STL_DIR:-}" ]]; then
+  if [[ -n "${STL_DIR:-}" ]] && step_pair "$old" "$new"; then
     echo >> "$OUT"
-    if ! "$DATUM" reprint -stl "$STL_DIR" "$BASE" "$HEAD" "$old" "$new" >> "$OUT"; then
-      echo "**Reprint check failed.** See the job log." >> "$OUT"
+    code=${reprints[$i]}
+    if (( code == 0 )); then
+      cat "$JSON_DIR/$i.reprint" >> "$OUT"
+    else
       failed=true
+      if (( code == 124 )); then
+        echo "**Reprint check not finished.** It ran out of time." >> "$OUT"
+      else
+        echo "**Reprint check failed.** See the job log." >> "$OUT"
+      fi
     fi
   fi
-  record_json "$status" "$old" "$new" "$json_file" "$result_state"
-done < "$files"
+  record_json "$status" "$old" "$new" "$json_file" "$result_state" "$reason"
+done
 if (( n == 0 )); then echo "No CAD files changed." >> "$OUT"; fi
 cat "$notes" >> "$OUT"
 python3 "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"

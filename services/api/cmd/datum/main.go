@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
@@ -42,8 +44,8 @@ func main() {
 	if len(os.Args) < 2 || os.Args[1] != "diff" {
 		fmt.Fprintln(os.Stderr, `usage:
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
-  datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]
-  datum reprint -stl DIR REV1 REV2 PATH [PATH_AT_REV2]
+  datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
+  datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)
@@ -58,10 +60,9 @@ func main() {
 		fs.Usage()
 		os.Exit(2)
 	}
-	r, err := run(fs.Arg(0), fs.Arg(1), *matcher)
+	r, err := run(fs.Arg(0), fs.Arg(1), *matcher, time.Time{})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "datum:", err)
-		os.Exit(2)
+		fail(err)
 	}
 	switch *format {
 	case "json":
@@ -88,17 +89,36 @@ func checkChanges(r *diff.Report, categories string) {
 	}
 }
 
-func run(base, head, matcher string) (*diff.Report, error) {
-	r, _, _, err := runGraphs(base, head, matcher)
+// deadline is when work that starts now has to stop. Zero means no limit.
+func deadline(limit time.Duration) time.Time {
+	if limit == 0 {
+		return time.Time{}
+	}
+	return time.Now().Add(limit)
+}
+
+// fail reports err and exits: 124, as timeout(1) does, when the time ran out, and 2 otherwise.
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "datum:", err)
+	if errors.Is(err, geomexec.ErrTime) {
+		os.Exit(124)
+	}
+	os.Exit(2)
+}
+
+func run(base, head, matcher string, until time.Time) (*diff.Report, error) {
+	r, _, _, err := runGraphs(base, head, matcher, until, nil)
 	return r, err
 }
 
-func runGraphs(base, head, matcher string) (*diff.Report, *graph.Assembly, *graph.Assembly, error) {
+// runGraphs reads both files and compares them, unless done is the report of that comparison.
+func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (*diff.Report, *graph.Assembly, *graph.Assembly, error) {
 	opts, err := match.Preset(matcher)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	g := geomexec.New()
+	g.Deadline = until
 	eb, db, err := g.Extract(base)
 	if err != nil {
 		return nil, nil, nil, err
@@ -114,6 +134,9 @@ func runGraphs(base, head, matcher string) (*diff.Report, *graph.Assembly, *grap
 	ah, err := graph.New(eh)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%s: %w", head, err)
+	}
+	if done != nil {
+		return done, ab, ah, nil
 	}
 	m := match.Match(ab, ah, opts)
 	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
@@ -213,9 +236,11 @@ func gitCmd(args []string) {
 	failOn := fs.String("fail-on", "", "exit 1 for these comma-separated change categories")
 	format := fs.String("format", "md", "md | json | csv")
 	jsonOutput := fs.String("json-output", "", "also write the JSON report to this file")
+	limit := fs.Duration("time-limit", 0, "stop checking shapes after this long, for example 90s; 0 means no limit")
 	fs.Parse(args)
+	until := deadline(*limit)
 	if fs.NArg() < 3 || fs.NArg() > 4 {
-		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] REV1 REV2 PATH [PATH_AT_REV2]")
+		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]")
 		os.Exit(2)
 	}
 	r1, r2, p1 := fs.Arg(0), fs.Arg(1), fs.Arg(2)
@@ -256,10 +281,9 @@ func gitCmd(args []string) {
 		fmt.Fprintln(os.Stderr, "datum:", err)
 		os.Exit(2)
 	}
-	r, err := run(base, head, "combined")
+	r, err := run(base, head, "combined", until)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "datum:", err)
-		os.Exit(2)
+		fail(err)
 	}
 	if *jsonOutput != "" {
 		f, err := os.Create(*jsonOutput)

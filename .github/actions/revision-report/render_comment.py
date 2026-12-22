@@ -108,7 +108,8 @@ def describe(change):
     evidence = change.get("evidence")
     evidence = evidence if isinstance(evidence, dict) else {}
     if category in UNCERTAIN:
-        return f"{title} · **{LABEL[category]}**", "—", "—"
+        why = ", the shape check ran out of time" if evidence.get("timed_out") else ""
+        return f"{title} · **{LABEL[category]}**{why}", "—", "—"
     if field or category in ("quantity_changed", "hierarchy_changed"):
         if not field:
             field = "parent" if category == "hierarchy_changed" else "quantity"
@@ -285,6 +286,8 @@ def change_table(report, ordered, detail, repo, direct):
         if not items and not turned and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
                 file["state"], "No other changes detected" if extra else "No changes detected within supported checks")
+            if file.get("reason"):
+                state = f"**Not compared**, {file['reason']}"
             rows.append((state, "—", "—"))
             extra += 1
         for j, cells in enumerate([*rows, *map(describe, items[:limit])]):

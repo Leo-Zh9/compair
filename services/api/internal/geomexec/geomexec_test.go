@@ -1,10 +1,17 @@
 package geomexec
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/Leo-Zh9/datum/services/api/internal/diff"
 )
 
 // write creates an executable file and its folders.
@@ -69,5 +76,210 @@ func TestMissingToolSaysHowToFixIt(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// fakeWorker stands in for datum-geom. Pairs whose base starts with "hang" never finish and
+// start a child process of their own, "slow" ones take 1.5 seconds. "extract" hangs, or
+// ends and leaves its child running.
+func fakeWorker(t *testing.T) (bin, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	bin, log = filepath.Join(dir, "datum-geom"), filepath.Join(dir, "log")
+	script := `#!/bin/sh
+hang() { sleep 300 & echo "pid $!" >> "` + log + `"; wait; }
+case $1 in
+version) echo '{}'; exit ;;
+extract) if grep -q child "$2"; then sleep 300 & echo "pid $!" >> "` + log + `"; exit 0; fi; hang ;;
+esac
+{ cat; echo; } | tr '{' '\n' | sed -n 's/.*"base":"\([^"]*\)","head":"\([^"]*\)".*/\1 \2/p' | while read -r base head; do
+  echo "start $base" >> "` + log + `"
+  case $base in
+  hang*) hang ;;
+  slow*) sleep 1.5 ;;
+  lost*) continue ;;
+  other*) base=else ;;
+  twice*) echo "{\"base\":\"$base\",\"head\":\"$head\",\"state\":\"different\",\"evidence\":{\"for\":\"$base\"}}" ;;
+  crash*) echo "kernel crash" >&2; exit 3 ;;
+  esac
+  echo "a message from the kernel"
+  echo "{\"base\":\"$base\",\"head\":\"$head\",\"state\":\"different\",\"evidence\":{\"for\":\"$base\"}}"
+  case $base in last*) hang ;; esac
+done
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, log
+}
+
+func geomPairs(names ...string) (pairs []diff.GeomPair) {
+	for _, n := range names {
+		pairs = append(pairs, diff.GeomPair{Base: n, Head: n + "2"})
+	}
+	return pairs
+}
+
+// noneLeft fails unless every process that the fake worker started has ended.
+func noneLeft(t *testing.T, log string) {
+	t.Helper()
+	b, _ := os.ReadFile(log)
+	found := false
+	for line := range strings.Lines(string(b)) {
+		pid, ok := strings.CutPrefix(strings.TrimSpace(line), "pid ")
+		if !ok {
+			continue
+		}
+		found = true
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			out, _ := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+			if s := strings.TrimSpace(string(out)); s == "" || s[0] == 'Z' {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("process %s is still running", pid)
+			}
+		}
+	}
+	if !found {
+		t.Error("the fake worker never hung")
+	}
+}
+
+func TestSlowPairsDoNotHoldUpTheOthers(t *testing.T) {
+	bin, log := fakeWorker(t)
+	pairs := geomPairs("a", "hang1", "hang2", "hang3", "hang4", "b", "c")
+	start := time.Now()
+	got, err := Equivalence{R: &Runner{Bin: bin, Deadline: start.Add(8 * time.Second)}}.Compare(pairs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 9*time.Second {
+		t.Errorf("took %s", took)
+	}
+	for _, p := range pairs {
+		want := diff.GeomResult{State: "different", Evidence: map[string]any{"for": p.Base}}
+		if strings.HasPrefix(p.Base, "hang") {
+			want = diff.GeomResult{State: "inconclusive", Evidence: map[string]any{diff.TimedOut: true}}
+		}
+		if !reflect.DeepEqual(got[p], want) {
+			t.Errorf("%s: got %v", p.Base, got[p])
+		}
+	}
+	b, _ := os.ReadFile(log)
+	for _, name := range []string{"a", "b", "c"} {
+		if n := strings.Count(string(b), "start "+name+"\n"); n != 1 {
+			t.Errorf("%s was checked %d times", name, n)
+		}
+	}
+	noneLeft(t, log)
+}
+
+func TestStoppedPairIsTriedAgainWithMoreTime(t *testing.T) {
+	bin, log := fakeWorker(t)
+	pairs := geomPairs("slow", "a", "b", "c", "d", "e")
+	got, err := Equivalence{R: &Runner{Bin: bin, Deadline: time.Now().Add(3900 * time.Millisecond)}}.Compare(pairs)
+	if err != nil || got[pairs[0]].State != "different" {
+		t.Errorf("got %v, %v", got[pairs[0]], err)
+	}
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "start slow\n") != 2 {
+		t.Errorf("want two attempts, got:\n%s", b)
+	}
+}
+
+func TestStoppedPairIsNotTriedAgainWithLessTime(t *testing.T) {
+	bin, log := fakeWorker(t)
+	// Each gets a quarter of the time that is left. Only the last two can get more later.
+	pairs := geomPairs("hang1", "hang2", "hang3", "a")
+	got, err := Equivalence{R: &Runner{Bin: bin, Deadline: time.Now().Add(8 * time.Second)}}.Compare(pairs)
+	if err != nil || got[pairs[0]].State != "inconclusive" || got[pairs[3]].State != "different" {
+		t.Errorf("got %v, %v", got, err)
+	}
+	b, _ := os.ReadFile(log)
+	for i, want := range []int{1, 2, 2} {
+		if n := strings.Count(string(b), "start "+pairs[i].Base+"\n"); n != want {
+			t.Errorf("%s was tried %d times, not %d", pairs[i].Base, n, want)
+		}
+	}
+}
+
+func TestWorkerThatHangsAfterItsLastResult(t *testing.T) {
+	bin, log := fakeWorker(t)
+	pairs := geomPairs("a", "last")
+	got, err := Equivalence{R: &Runner{Bin: bin, Deadline: time.Now().Add(time.Second)}}.Compare(pairs)
+	if err != nil || got[pairs[1]].State != "different" {
+		t.Errorf("got %v, %v", got, err)
+	}
+	noneLeft(t, log)
+}
+
+func TestCompareWithoutLimit(t *testing.T) {
+	bin, _ := fakeWorker(t)
+	r := &Runner{Bin: bin}
+	got, err := Equivalence{R: r}.Compare(geomPairs("a", "slow", "twice"))
+	if err != nil || len(got) != 3 || r.Calls != 1 {
+		t.Errorf("got %v, %v in %d calls", got, err, r.Calls)
+	}
+	// A result that never came is an error, not an unchanged part.
+	for _, name := range []string{"lost", "crash", "other"} {
+		if got, err := (Equivalence{R: r}).Compare(geomPairs("a", name)); err == nil {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestExtractStopsAtTheDeadline(t *testing.T) {
+	bin, log := fakeWorker(t)
+	step, cache := filepath.Join(t.TempDir(), "part.step"), t.TempDir()
+	for _, text := range []string{"hang", "child"} {
+		if err := os.WriteFile(step, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := &Runner{Bin: bin, CacheDir: cache, Deadline: time.Now().Add(time.Second)}
+		if _, _, err := r.Extract(step); !errors.Is(err, ErrTime) {
+			t.Errorf("%s: got %v", text, err)
+		}
+		noneLeft(t, log)
+	}
+	if left, _ := filepath.Glob(filepath.Join(cache, "extract", "*", "*")); len(left) > 0 {
+		t.Errorf("an unfinished extraction was kept: %v", left)
+	}
+}
+
+func TestInterruptEndsTheWorker(t *testing.T) {
+	if bin := os.Getenv("TEST_FAKE_WORKER"); bin != "" { // the process that gets interrupted
+		Equivalence{R: &Runner{Bin: bin}}.Compare(geomPairs("hang"))
+		return
+	}
+	for _, c := range []struct {
+		setup string
+		sigs  []syscall.Signal // the last one ends the command
+	}{
+		{"", []syscall.Signal{syscall.SIGTERM}},
+		{"", []syscall.Signal{syscall.SIGINT}},
+		{"", []syscall.Signal{syscall.SIGHUP}},
+		{"trap '' HUP;", []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM}}, // as nohup does
+	} {
+		bin, log := fakeWorker(t)
+		cmd := exec.Command("sh", "-c", c.setup+` exec "$0" -test.run=^TestInterruptEndsTheWorker$`, os.Args[0])
+		cmd.Env = append(os.Environ(), "TEST_FAKE_WORKER="+bin)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if b, _ := os.ReadFile(log); strings.Contains(string(b), "pid ") {
+				break
+			}
+		}
+		var sig syscall.Signal
+		for _, sig = range c.sigs {
+			cmd.Process.Signal(sig)
+			time.Sleep(200 * time.Millisecond)
+		}
+		cmd.Wait()
+		if ws := cmd.ProcessState.Sys().(syscall.WaitStatus); ws.Signal() != sig {
+			t.Errorf("%v: the command ended with %v", sig, cmd.ProcessState)
+		}
+		noneLeft(t, log)
 	}
 }

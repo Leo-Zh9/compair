@@ -35,6 +35,16 @@ class CommentTest(unittest.TestCase):
             self.assertNotIn("preview=1", private)
             self.assertIn("Compare local files", private)
 
+    def test_time_limits(self):
+        part = file(category="geometry_inconclusive")
+        part["report"]["changes"][0]["evidence"] = {"timed_out": True}
+        late = {"fileStatus": "M", "headPath": "frame.step", "state": "comparison_failed", "reason": "ran out of time"}
+        body = render(report(part, late), "standard", "url")
+        self.assertIn("`Joint` · **inconclusive geometry**, the shape check ran out of time", body)
+        self.assertIn("| `frame.step` | **Not compared**, ran out of time |", body)
+        self.assertNotIn("Comparison failed", body)
+        self.assertNotIn("time", render(report(file(category="geometry_inconclusive")), "standard", "url"))
+
     def test_bounded_preview(self):
         data = report(*[dict(file(), basePath="x.stp", headPath=str(i) + ".stp") for i in range(6)])
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
