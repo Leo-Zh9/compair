@@ -15,6 +15,7 @@ import {
   EdgesGeometry,
   LineSegments,
   LineBasicMaterial,
+  MathUtils,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -24,10 +25,13 @@ import {
   MeshPhongMaterial,
   PerspectiveCamera,
   Sphere,
+  Spherical,
   Vector3,
 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { COLOR, NEUTRAL, PRIORITY, SELECTED } from "@/types";
+import { clearView } from "@/lib/clearView";
+import type { Body, Subject } from "@/lib/clearView";
 import type { Mask } from "@/lib/visibility";
 import type { Category, Occurrence, Scene, Side } from "@/types";
 
@@ -154,6 +158,7 @@ function buildModel(scene: Scene): Model {
         for (let k = 0; k < 3; k++) region.expandByPoint(point.fromArray(m.positions, 3 * m.index[3 * i + k]));
       }
       if (!region.isEmpty()) flat.userData.region = region;
+      flat.userData.hot = m.changedFaces;
       flat.setAttribute("color", new BufferAttribute(colors, 3, true));
       flat.computeBoundingSphere();
       return flat;
@@ -335,8 +340,8 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
 
 interface CameraMove {
   start: number;
-  from: Vector3;
-  to: Vector3;
+  from: Spherical;
+  to: Spherical;
   fromTarget: Vector3;
   toTarget: Vector3;
 }
@@ -361,44 +366,77 @@ interface Pane {
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Derive the range from the framed geometry, including a selected surface patch.
-// During a fly-to, allow the camera to travel between the old and new ranges.
-function zoomRange(p: Pane, moving = false) {
-  if (!p.zoomFrame) return;
-  const { radius, margin, resetDirection } = p.zoomFrame;
-  const aspect = p.camera.aspect || 1;
-  const fit = resetDirection && margin < 1 ? Math.max(margin, 0.91 / Math.max(1, aspect)) : margin;
-  const halfAngle = Math.atan(Math.tan(p.camera.fov * Math.PI / 360) * Math.min(aspect, 1));
-  const distance = radius * fit / Math.sin(halfAngle);
-  p.controls.minDistance = moving ? 0 : Math.max(radius * 1.12, distance / 2.5);
-  p.controls.maxDistance = moving ? Infinity : distance * 1.8;
-  return distance;
+// The distance from which a sphere fills the pane.
+function fill(camera: PerspectiveCamera, radius: number) {
+  return radius / Math.sin(Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(camera.aspect || 1, 1)));
 }
 
-function frameBox(p: Pane, box: Box3, margin: number, resetDirection: boolean, animate: boolean) {
+function frameDistance(p: Pane, { radius, margin, resetDirection }: ZoomFrame) {
+  const fit = resetDirection && margin < 1 ? Math.max(margin, 0.91 / Math.max(1, p.camera.aspect || 1)) : margin;
+  return fill(p.camera, radius * fit);
+}
+
+// Derive the range from the framed geometry, including a selected surface patch.
+// Zooming out always reaches a view of the whole model.
+function zoomRange(p: Pane, model: Box3) {
+  if (!p.zoomFrame) return;
+  const distance = frameDistance(p, p.zoomFrame);
+  p.controls.minDistance = Math.max(p.zoomFrame.radius * 1.12, distance / 2.5);
+  p.controls.maxDistance = distance * 1.8;
+  if (model.isEmpty()) return;
+  const { center, radius } = model.getBoundingSphere(new Sphere());
+  p.controls.maxDistance = Math.max(distance * 1.8, fill(p.camera, radius + center.distanceTo(p.controls.target)));
+}
+
+const zoomFrame = (box: Box3, margin: number, resetDirection: boolean): ZoomFrame =>
+  ({ radius: Math.max(box.getBoundingSphere(new Sphere()).radius, 0.001), margin, resetDirection });
+
+const viewDirection = (p: Pane) => p.camera.position.clone().sub(p.controls.target).normalize();
+
+function frameBox(p: Pane, model: Box3, box: Box3, margin: number, resetDirection: boolean, animate: boolean, direction?: Vector3) {
   if (box.isEmpty()) return;
-  const sphere = box.getBoundingSphere(new Sphere());
   const cam = p.camera;
-  p.zoomFrame = { radius: Math.max(sphere.radius, 0.001), margin, resetDirection };
-  const d = zoomRange(p, animate && !reducedMotion())!;
-  const dir = resetDirection
-    ? p.direction.clone().normalize()
-    : cam.position.clone().sub(p.controls.target).normalize();
-  const target = sphere.center.clone();
-  const position = sphere.center.clone().addScaledVector(dir, d);
+  p.zoomFrame = zoomFrame(box, margin, resetDirection);
+  const dir = direction ?? (resetDirection ? p.direction.clone().normalize() : viewDirection(p));
+  const target = box.getCenter(new Vector3());
+  const position = target.clone().addScaledVector(dir, frameDistance(p, p.zoomFrame));
   if (!animate || reducedMotion()) {
     p.move = null;
     p.controls.target.copy(target);
     cam.position.copy(position);
+    zoomRange(p, model);
     p.controls.update();
     p.invalidate();
     return;
   }
+  // During a fly-to, allow the camera to travel between the old and new ranges.
+  p.controls.minDistance = 0;
+  p.controls.maxDistance = Infinity;
   p.move = {
-    start: performance.now(), from: cam.position.clone(), to: position,
+    start: performance.now(), from: around(cam.position, p.controls.target), to: around(position, target),
     fromTarget: p.controls.target.clone(), toTarget: target,
   };
   p.invalidate();
+}
+
+// The camera's place around its target. Spherical has y up, this model has z up.
+const around = (position: Vector3, target: Vector3) =>
+  new Spherical().setFromCartesianCoords(position.y - target.y, position.z - target.z, position.x - target.x);
+
+// Frame the change from a side where nothing stands in front of it. A change inside a closed
+// body cannot be seen from any side, so show the whole part, or else the whole model.
+function frameSelection(p: Pane, shared: Shared, resetDirection: boolean, animate: boolean) {
+  const model = shared.model.bounds;
+  const current = resetDirection ? p.direction.clone().normalize() : viewDirection(p);
+  for (const patches of [true, false]) {
+    const box = shared.selectionBox(p.id, patches);
+    if (box.isEmpty()) return;
+    const frame = zoomFrame(box, shared.selectionMargin, resetDirection);
+    const sphere = new Sphere(box.getCenter(new Vector3()), frame.radius);
+    const direction = clearView(shared.subjects(p.id, patches), sphere, frameDistance(p, frame), current);
+    if (direction) return frameBox(p, model, box, shared.selectionMargin, resetDirection, animate, direction);
+  }
+  frameBox(p, model, model, shared.framing, resetDirection, animate, current);
 }
 
 interface Shared {
@@ -410,7 +448,8 @@ interface Shared {
   linked: boolean;
   syncing: boolean;
   model: Model;
-  selectionBox: (paneId: string) => Box3;
+  selectionBox: (paneId: string, patches?: boolean) => Box3;
+  subjects: (paneId: string, patches: boolean) => Subject[];
   hasSelection: () => boolean;
 }
 
@@ -479,19 +518,15 @@ function PaneScene({
           shared.model.bounds.getBoundingSphere(new Sphere()).radius * 2);
       const box = focus ? selection : shared.model.bounds;
       if (!box.isEmpty()) {
-        p.zoomFrame = {
-          radius: Math.max(box.getBoundingSphere(new Sphere()).radius, 0.001),
-          margin: focus ? shared.selectionMargin : shared.framing,
-          resetDirection: !focus,
-        };
-        zoomRange(p);
+        p.zoomFrame = zoomFrame(box, focus ? shared.selectionMargin : shared.framing, !focus);
+        zoomRange(p, shared.model.bounds);
       }
       p.userMoved = true;
       p.controls.update();
       invalidate();
     } else {
       // Start with the entire assembly in view.
-      frameBox(p, shared.model.bounds, shared.framing, true, false);
+      frameBox(p, shared.model.bounds, shared.model.bounds, shared.framing, true, false);
     }
     return () => {
       shared.panes.delete(id);
@@ -503,9 +538,9 @@ function PaneScene({
   useEffect(() => {
     const p = pane.current;
     if (!p || shared.model.bounds.isEmpty()) return;
-    if (!p.userMoved) frameBox(p, shared.model.bounds, shared.framing, true, false);
+    if (!p.userMoved) frameBox(p, shared.model.bounds, shared.model.bounds, shared.framing, true, false);
     else if (!p.move) {
-      zoomRange(p);
+      zoomRange(p, shared.model.bounds);
       p.controls.update();
       invalidate();
     }
@@ -533,11 +568,17 @@ function PaneScene({
     const move = p.move;
     const t = Math.min(1, (performance.now() - move.start) / 440);
     const progress = t * t * (3 - 2 * t);
-    p.camera.position.lerpVectors(move.from, move.to, progress);
+    const turn = MathUtils.euclideanModulo(move.to.theta - move.from.theta + Math.PI, 2 * Math.PI) - Math.PI;
+    const [y, z, x] = new Vector3().setFromSphericalCoords(
+      MathUtils.lerp(move.from.radius, move.to.radius, progress),
+      MathUtils.lerp(move.from.phi, move.to.phi, progress),
+      move.from.theta + turn * progress,
+    );
     p.controls.target.lerpVectors(move.fromTarget, move.toTarget, progress);
+    p.camera.position.set(x, y, z).add(p.controls.target);
     if (t === 1) {
       p.move = null;
-      zoomRange(p);
+      zoomRange(p, shared.model.bounds);
     }
     p.controls.update();
     if (p.move) p.invalidate();
@@ -582,7 +623,7 @@ function PaneScene({
           const p = pane.current;
           if (!p) return;
           p.userMoved = true;
-          zoomRange(p);
+          zoomRange(p, shared.model.bounds);
           p.move = null;
         }}
         onChange={() => {
@@ -684,6 +725,7 @@ export default function Viewer3D(props: ViewerProps) {
       syncing: false,
       model,
       selectionBox: () => new Box3(),
+      subjects: () => [],
       hasSelection: () => false,
     };
   }
@@ -695,19 +737,44 @@ export default function Viewer3D(props: ViewerProps) {
   shared.cameras = props.cameras;
   shared.model = model;
   shared.hasSelection = () => selSets.base.size + selSets.head.size > 0;
-  shared.selectionBox = (paneId: string) => {
+  // linked panes share one camera view, so they frame the selection on both sides
+  const sidesOf = (paneId: string): Side[] =>
+    paneId === "overlay" || paneId === "wipe" || linked ? ["base", "head"] : [paneId as Side];
+  const patchOf = (it: Item) =>
+    props.active === "geometry_modified" ? it.mesh.geometry.userData.region as Box3 | undefined : undefined;
+  shared.selectionBox = (paneId: string, patches = true) => {
     const box = new Box3();
     const region = new Box3();
-    // linked panes share one camera view, so they frame the selection on both sides
-    const sides: Side[] = paneId === "overlay" || paneId === "wipe" || linked ? ["base", "head"] : [paneId as Side];
+    const sides = sidesOf(paneId);
     for (const it of model.items) {
       if (it.overlay !== (paneId === "overlay")) continue;
       if (!sides.includes(it.side) || !selSets[it.side].has(it.index)) continue;
       box.expandByObject(it.mesh);
-      const patch = it.mesh.geometry.userData.region as Box3 | undefined;
-      if (props.active === "geometry_modified" && patch) region.union(patch.clone().applyMatrix4(it.mesh.matrixWorld));
+      const patch = patchOf(it);
+      if (patches && patch) region.union(patch.clone().applyMatrix4(it.mesh.matrixWorld));
     }
     return region.isEmpty() ? box : region;
+  };
+  shared.subjects = (paneId: string, patches: boolean) => {
+    const items = model.items.filter((it) => it.overlay === (paneId === "overlay") && it.mesh.visible);
+    const chosen = items.filter((it) => selSets[it.side].has(it.index));
+    const partial = patches && chosen.some(patchOf);
+    const targets = new Set(partial ? chosen.filter(patchOf) : chosen);
+    const body = (it: Item): Body => ({
+      geometry: it.mesh.geometry,
+      matrix: it.mesh.matrixWorld,
+      hot: partial && targets.has(it) ? it.mesh.geometry.userData.hot : undefined,
+    });
+    const all = sidesOf(paneId).map((side) => ({
+      side,
+      targets: [...targets].filter((it) => it.side === side).map(body),
+      // faded and ghosted parts hide nothing, and neither does the change itself
+      blockers: items.filter((it) => (it.side === side || it.overlay) && !(it.mesh.material as MeshPhongMaterial).transparent &&
+        (partial || !targets.has(it))).map(body),
+    })).filter((s) => s.targets.length);
+    const { value } = model.wipe; // the divider can cover one revision completely
+    const drawn = all.filter((s) => paneId !== "wipe" || (s.side === "base" ? value > 0 : value < 1));
+    return drawn.length ? drawn : all;
   };
 
   useEffect(() => {
@@ -728,9 +795,8 @@ export default function Viewer3D(props: ViewerProps) {
     // a sample opens on the change it is about, if it names one
     for (const p of shared.panes.values()) {
       p.userMoved = false;
-      const sel = shared.hasSelection() ? shared.selectionBox(p.id) : null;
-      if (sel && !sel.isEmpty()) frameBox(p, sel, shared.selectionMargin, true, false);
-      else frameBox(p, model.bounds, 1, true, false);
+      if (shared.hasSelection() && !shared.selectionBox(p.id).isEmpty()) frameSelection(p, shared, true, false);
+      else frameBox(p, model.bounds, model.bounds, 1, true, false);
     }
   }, [model, shared]);
 
@@ -747,7 +813,7 @@ export default function Viewer3D(props: ViewerProps) {
     lastFit.current = fitKey;
     for (const p of shared.panes.values()) {
       p.userMoved = false;
-      frameBox(p, model.bounds, hidden.base.size || hidden.head.size ? 0.89 : shared.framing, true, true);
+      frameBox(p, model.bounds, model.bounds, hidden.base.size || hidden.head.size ? 0.89 : shared.framing, true, true);
       if (linked) break; // the others follow
     }
   }, [fitKey, model, linked, shared]);
@@ -757,9 +823,8 @@ export default function Viewer3D(props: ViewerProps) {
     if (lastFrame.current === frameKey) return;
     lastFrame.current = frameKey;
     for (const p of shared.panes.values()) {
-      const box = shared.selectionBox(p.id);
-      if (box.isEmpty()) continue;
-      frameBox(p, box, shared.selectionMargin, false, true);
+      if (shared.selectionBox(p.id).isEmpty()) continue;
+      frameSelection(p, shared, false, true);
       p.userMoved = true;
       if (linked) break;
     }

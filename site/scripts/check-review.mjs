@@ -222,7 +222,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       }, deltaY);
       await p.locator(".copy-view").click();
       const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
-      const cam = url.searchParams.get("overlayCam").split(",").map(Number);
+      const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get("overlayCam").split(",").map(Number);
       return Math.hypot(...cam.slice(0, 3).map((v, i) => v - cam[i + 3]));
     };
     await btn("Fit").click();
@@ -234,6 +234,38 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await btn("Fit").click();
     assert.ok(Math.abs(await cameraDistance(0) - fitDistance) < .001);
     console.log("camera stays within the fit range");
+    // A small block is added behind a rib of the same part, seen from the front.
+    const block = (n, [x, y, z], [a, b, c]) =>
+      [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${x + (i & 1 ? a : 0)} ${y + (i & 2 ? b : 0)} ${z + (i & 4 ? c : 0)}\n`).join("") +
+      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6"]
+        .map((f) => "f " + f.split(" ").map((i) => +i + 8 * n).join(" ") + "\n").join("");
+    const plate = block(0, [0, 0, 0], [80, 80, 4]) + block(1, [0, 30, 4], [80, 4, 24]);
+    await open();
+    await files(...[plate, plate + block(2, [38, 38, 4], [4, 4, 4])].map((text, i) =>
+      ({ name: `rib-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from("o plate\n" + text) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.getByLabel("Comparison mode").selectOption("overlay");
+    await p.locator(".change").first().click();
+    await p.waitForTimeout(300);
+    const image = (await p.locator(".viewport canvas").screenshot()).toString("base64");
+    const marked = await p.evaluate(async (image) => {
+      const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] > data[i + 2] * 1.4 && data[i] > 60) count++;
+      return count / (data.length / 4);
+    }, image);
+    assert.ok(marked > 0.01, "the selected change is hidden: " + marked);
+    await cameraDistance(100);
+    const farthest = await cameraDistance(100);
+    await btn("Fit").click();
+    assert.ok(farthest >= await cameraDistance(0), "zooming out stops before the whole part");
+    await btn("Jubilee").click();
+    await change().filter({ hasText: "Hotend fan" }).waitFor();
+    console.log("a selected change is not hidden behind its own part");
     for (const [width, height] of [
       [320, 568],
       [390, 844],
