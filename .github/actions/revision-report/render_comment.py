@@ -94,6 +94,11 @@ def model_shift(file):
     return f"Model {words} ({together} of {total} parts agree)", False
 
 
+def spins(file):
+    """Parts that turned about their axis of mass symmetry. Whether that changes the part was not checked."""
+    return file.get("report", {}).get("symmetric_spins") or 0
+
+
 def describe(change):
     """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
@@ -153,6 +158,8 @@ def describe(change):
         distance = evidence.get("world_translation_mm", evidence.get("translation_mm", evidence.get("centroid_moved_mm")))
         angle = evidence.get("world_rotation_deg", evidence.get("rotation_deg"))
         movement = moves(distance, angle)
+        if movement and evidence.get("stayed_in_place"):
+            return f"{title} stayed behind when the model moved ({', '.join(movement).replace('moved ', '')})", "—", "—"
         if not angle and evidence.get("turned"):
             movement.append("rotated")
         if movement:
@@ -263,8 +270,11 @@ def change_table(report, ordered, detail, repo):
         if shift and any(c["category"] == "position_modified" for c in items):
             shift += "<br>Moves below are relative to it"
         rows = [(shift, "—", "—")] if shift else []
+        turned = spins(file)
+        if turned:
+            rows.append((f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}", "—", "—"))
         extra = len(rows)
-        if not items and (whole or not shift):
+        if not items and not turned and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
                 file["state"], "No other changes detected" if extra else "No changes detected within supported checks")
             rows.append((state, "—", "—"))
@@ -296,11 +306,14 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         parts.append(count(total, "change"))
     elif not (errors or unpaired):
         shifts = [whole for shift, whole in map(model_shift, files) if shift]
+        turned = sum(map(spins, files))
         if shifts:
             who = count(len(shifts), "model") if len(files) > 1 else "model"
-            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) else " moved"))
-        else:
+            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not turned else " moved"))
+        elif not turned:
             parts.append("no changes detected within supported checks" if files else "no CAD files changed")
+        if turned:
+            parts.append(f"{count(turned, 'part')} turned")
     if unpaired:
         parts.append(f"{unpaired} added or deleted without comparison")
     if errors:

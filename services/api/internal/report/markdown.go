@@ -28,11 +28,21 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 		shift = fmt.Sprintf("The whole model sits elsewhere in this export: %d of %d matched parts with unchanged geometry moved by the same transform (%.3f, %.3f, %.3f) mm, %.3f°. That is a coordinate change, not a design change",
 			g.Agreeing, g.Of, at[0], at[1], at[2], g.RotationDeg)
 	}
+	spins := ""
+	if n := r.SymmetricSpins; n > 0 {
+		who := "1 part occurrence only turned about its own axis of mass symmetry with the centre fixed. It is not listed as a move"
+		if n > 1 {
+			who = fmt.Sprintf("%d part occurrences only turned about their own axis of mass symmetry with the centre fixed. They are not listed as moves", n)
+		}
+		spins = who + "; whether the shape itself is symmetric about that axis was not checked.\n\n"
+	}
 	if len(r.Changes) == 0 {
-		if shift == "" {
+		if shift == "" && spins == "" {
 			fmt.Fprintln(w, "No changes found.")
-		} else if r.Registration.Agreeing < r.Registration.Of { // the rest may have moved too, or only turned
-			fmt.Fprintf(w, "%s.\n", shift)
+		} else if shift == "" {
+			fmt.Fprint(w, spins)
+		} else if spins != "" || r.Registration.Agreeing < r.Registration.Of { // the rest may have moved too, or only turned
+			fmt.Fprintf(w, "%s.\n\n%s", shift, spins)
 		} else {
 			fmt.Fprintf(w, "%s. There are no other changes.\n", shift)
 		}
@@ -48,14 +58,16 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 	if shift != "" {
 		fmt.Fprintf(w, "%s; moves below are relative to it.\n\n", shift)
 	}
-	if r.SymmetricSpins > 0 {
-		fmt.Fprintf(w, "%d part occurrences only turned about their own axis of mass symmetry with the centre fixed. They are not listed as moves; whether the shape itself is symmetric about that axis was not checked.\n\n", r.SymmetricSpins)
-	}
+	fmt.Fprint(w, spins)
 	if r.Reframed > 0 {
 		fmt.Fprintf(w, "%d placements changed only because the exporter moved a part or sub-assembly frame; nothing moved in world space, so they are not listed.\n\n", r.Reframed)
 	}
 	fmt.Fprintln(w, "| Change | Component | Detail |")
 	fmt.Fprintln(w, "|---|---|---|")
+	frame := " (in world space)"
+	if r.Registration != nil {
+		frame = " (relative to the rest of the model)"
+	}
 	colours := 0
 	for _, cat := range order {
 		for _, c := range r.Changes {
@@ -67,7 +79,11 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 				colours++
 				continue
 			}
-			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), esc(c.Name), esc(detail(c)))
+			text := detail(c)
+			if c.Category == diff.PositionModified {
+				text += frame
+			}
+			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), esc(c.Name), esc(text))
 		}
 	}
 	if colours > 0 {
@@ -122,7 +138,7 @@ func detail(c diff.Change) string {
 	switch c.Category {
 	case diff.PositionModified:
 		if m, ok := c.Evidence.(map[string]any); ok {
-			return fmt.Sprintf("moved %.3f mm, turned %.3f° (in world space)", m["world_translation_mm"], m["world_rotation_deg"])
+			return fmt.Sprintf("moved %.3f mm, turned %.3f°", m["world_translation_mm"], m["world_rotation_deg"])
 		}
 	case diff.GeometryModified:
 		b, _ := c.Before.(map[string]any)
