@@ -31,7 +31,7 @@ Before and after values use the same units and decimal places within each row. B
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 
-The Action compares the PR base and head commits, including detected renames. It lists added and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
+The Action compares the PR head with the commit where its branch left the target branch, including detected renames. This needs `fetch-depth: 0`. Set `base` to compare with another commit instead. It lists added and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
 
 ## Keep builds independent
 
