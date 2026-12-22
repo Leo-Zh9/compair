@@ -16,8 +16,24 @@ step_pair() {
 }
 files="$RUNNER_TEMP/datum-files"
 if [[ "${DATUM_PLANNED:-}" != true ]]; then
+  given=$BASE
   BASE=$(resolve "$BASE")
   HEAD=$(resolve "$HEAD")
+  # A pull request's base is the tip of its target branch. Compare from where the branch left it,
+  # or changes merged there since would show up here in reverse. Any other base was chosen by the user.
+  target=""
+  if [[ -f "${GITHUB_EVENT_PATH:-}" ]]; then
+    # -I: the working directory belongs to the pull request, so no module may load from it.
+    target=$(python3 -I -c 'import json, sys
+event = json.load(open(sys.argv[1]))
+print(event.get("pull_request", {}).get("base", {}).get("sha", ""))' "$GITHUB_EVENT_PATH")
+  fi
+  if [[ -n "$target" && "$given" == "$target" ]]; then
+    if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+      echo "::warning::This checkout is shallow, so the comparison may start from the wrong commit. Check out with fetch-depth: 0." >&2
+    fi
+    BASE=$(git merge-base "$BASE" "$HEAD" || echo "$BASE")
+  fi
   read -r -a specs <<< "$PATHS"
   git diff --name-status -z -M "$BASE" "$HEAD" -- "${specs[@]}" > "$files"
 fi
