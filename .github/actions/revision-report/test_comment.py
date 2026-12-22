@@ -61,6 +61,22 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("Full report", "".join(summary))
         self.assertNotIn("<!--", "".join(summary))
 
+    def test_files_outside_the_supported_formats(self):
+        other = {"fileStatus": "M", "basePath": "arm.xacro", "headPath": "arm.xacro", "state": "unsupported", "reason": "Expand Xacro."}
+        same = dict(file(), basePath="same.stl", headPath="same.stl", report={"changes": []})
+        for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
+            body = render(report(other), detail, url)
+            self.assertIn("1 file · **1 not compared**", body)
+            self.assertNotIn("no changes", body)
+            self.assertNotIn("failed", body)
+            self.assertEqual("| `arm.xacro` | **Not compared.** Expand Xacro. | — | — |" in body, detail != "brief")
+        self.assertIn("2 files · **1 not compared**\n", render(report(same, other), "standard", "url"))
+        self.assertIn("**1 not compared** · **Check incomplete**", render(report(other), "standard", "url", failed=True))
+        # Real changes come first, and files without any last.
+        body = render(report(same, other, file()), "standard", "url")
+        self.assertLess(body.index("`arm.step`"), body.index("`arm.xacro`"))
+        self.assertLess(body.index("`arm.xacro`"), body.index("`same.stl`"))
+
     def test_time_limits(self):
         part = file(category="geometry_inconclusive")
         part["report"]["changes"][0]["evidence"] = {"timed_out": True}

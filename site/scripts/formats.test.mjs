@@ -1,12 +1,16 @@
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
+import { Unsupported } from "../src/formats/unsupported.ts";
 import { delta } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
@@ -267,6 +271,131 @@ test("reads self-contained glTF and GLB, rejects external resources", async () =
   assert.deepEqual(report.counts, {});
   doc.buffers[0].uri = "https://example.invalid/mesh.bin";
   await assert.rejects(model(file("model.gltf", JSON.stringify(doc)), "mm", noCad), /External/);
+});
+
+test("tells a file outside the supported formats from a damaged one", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "datum-"));
+  const review = (old, next) => {
+    const paths = [old, next].map(({ name, bytes }, i) => {
+      const path = join(dir, i + name);
+      writeFileSync(path, bytes);
+      return path;
+    });
+    const { status, stdout, stderr } = spawnSync(process.execPath, ["--no-warnings", "scripts/review.mjs", ...paths], { encoding: "utf8" });
+    return { status, stdout, stderr };
+  };
+  const gltf = (more) => JSON.stringify({ asset: { version: "2.0" }, ...more });
+  const glb = (text) => {
+    const json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
+    return new Uint8Array(Buffer.concat([Buffer.from(new Uint32Array([0x46546c67, 2, json.length + 28, json.length, 0x4e4f534a]).buffer), json, new Uint8Array(8)]));
+  };
+  const dae = (tag) => `<?xml version="1.0"?><COLLADA><${tag} id="a"></${tag}></COLLADA>`;
+  const dxf = (type, ...fields) => ["0", "SECTION", "2", "ENTITIES", "0", type, "5", "A", ...fields, "0", "ENDSEC", "0", "EOF"].join("\n");
+  const triangle = '<vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/><triangle v1="0" v2="1" v3="2"/>';
+  const xml = (attributes, item = "") =>
+    `<model ${attributes}><resources><object id="1">${triangle}</object></resources><build>${item}</build></model>`;
+  const zip = (...models) => zipSync(Object.fromEntries(models.map((text, i) => [`3D/${i}.model`, strToU8(text)])), { level: 0 });
+  const extended = xml('requiredextensions="p"'), external = xml("", '<item objectid="1" p:path="/3D/a.model"/>');
+  const binary = new Uint8Array([...strToU8("AutoCAD Binary DXF\r\n"), 26, 0, 0, 0, 255, 254, 0, ...strToU8("EOF"), 0]);
+  // One triangle that a morph target can bend.
+  const morph = gltf({
+    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 0 }] }] }],
+    buffers: [{ byteLength: 36, uri: "data:application/octet-stream;base64," + Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64") }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }],
+    accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: 3, min: [0, 0, 0], max: [1, 1, 0] }],
+  });
+  const flat = ["10", "0", "20", "0", "11", "1", "21", "1"];
+  const xacro = '<robot name="r"><xacro:include filename="a"/><link name="a"/></robot>';
+  const cut = (bytes) => bytes.slice(0, -5);
+  try {
+    for (const [name, bytes, reason] of [
+      ["arm.xacro", xacro, /^Expand Xacro/],
+      ["arm.urdf", '<robot name="r"><link name="${prefix}a"/></robot>', /^Expand Xacro/],
+      ["arm.gltf", gltf({ images: [{}] }), /without textures/],
+      ["arm.gltf", gltf({ skins: [{}] }), /static/],
+      ["arm.gltf", morph, /^Export static/],
+      ["arm.gltf", gltf({ buffers: [{ uri: "arm.bin" }] }), /^External assets/],
+      ["arm.glb", glb(gltf({ extensionsRequired: ["KHR_draco_mesh_compression"] })), /uncompressed/],
+      ["arm.dae", dae("image"), /^Export a static DAE/],
+      ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
+      ["plate.dxf", dxf("SPLINE"), /^Unsupported DXF entity SPLINE\. /],
+      ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],
+      ["plate.dxf", binary, /ASCII DXF/],
+      ["plate.3mf", zip(extended), /needs an extension/],
+      ["plate.3mf", zip(external), /^External 3MF/],
+      ["plate.3mf", zip(xml(""), xml("")), /self-contained/],
+    ]) {
+      const whole = file(name, bytes);
+      const is = (error) => error instanceof Unsupported && reason.test(error.message);
+      await assert.rejects(compare(whole, whole, noCad), is, name + reason);
+      const broken = file(name, cut(bytes));
+      await assert.rejects(compare(broken, broken, noCad), (error) => !(error instanceof Unsupported), "damaged " + name + reason);
+    }
+    const surface = file("plate.obj", "v 0 0 0\nsurf 0 1 0 1 1\n"); // damage in an OBJ cannot be told
+    await assert.rejects(compare(surface, surface, noCad), Unsupported);
+
+    // Damage counts wherever it is, also behind the mark that makes the file unsupported.
+    const fails = (old, next, note) => assert.rejects(compare(old, next, noCad), (error) => !(error instanceof Unsupported), note);
+    for (const text of [extended, external])
+      for (let i = 0; i < text.length; i++) {
+        const part = file("plate.3mf", zip(text.slice(0, i)));
+        await fails(part, part, "3MF cut at " + i);
+      }
+    // The last file of the zip says in the directory that it unpacks to 101 MB.
+    const large = (...models) => {
+      const bytes = Buffer.from(zip(...models));
+      bytes.writeUInt32LE(101 * 1024 * 1024, bytes.lastIndexOf("PK\x01\x02") + 24);
+      return new Uint8Array(bytes);
+    };
+    for (const bytes of [
+      zip(xml(""), xml("").slice(0, -5)),
+      zip(extended.replace('v3="2"', 'v3="3"')),
+      zip(extended.replace('z="0"', 'z="O"')),
+      zip(xml('unit="mile" requiredextensions="p"')),
+    ]) {
+      const part = file("plate.3mf", bytes);
+      await fails(part, part);
+    }
+    for (const bytes of [large(extended), large(extended, extended)]) {
+      const part = file("plate.3mf", bytes);
+      const is = (error) => !(error instanceof Unsupported) && /under 100 MB/.test(error.message);
+      await assert.rejects(compare(part, part, noCad), is);
+    }
+    for (let i = 0; i < binary.length; i++) {
+      const part = file("plate.dxf", binary.slice(0, i));
+      await fails(part, part, "DXF cut at " + i);
+    }
+    const spline = dxf("SPLINE", "10", "0", "70", "8");
+    for (const text of [spline.replace("SPLINE", "SPL?NE"), spline.replace("10\n0", "10\n0..1"), spline.replace("70\n8", "70\n"),
+      dxf("LINE", "10", "0", "20", "0", "30", "5"), dxf("LINE", "30", "x", "10", "0", "20", "0", "11", "1", "21", "1")]) {
+      const part = file("plate.dxf", text);
+      await fails(part, part, text);
+    }
+    await fails(file("plate.dxf", cut(dxf("LINE", ...flat))), file("plate.dxf", binary));
+    // A field that Datum does not use may hold anything.
+    const line = file("plate.dxf", dxf("LINE", ...flat, "62", "", "48", "1D5"));
+    assert.deepEqual((await compare(line, line, noCad)).report.changes, []);
+
+    const good = file("arm.urdf", '<robot name="r"><link name="a"/></robot>');
+    const macros = file("arm.xacro", xacro),
+      damaged = file("arm.xacro", cut(xacro));
+    const reason = "Expand Xacro locally to URDF before comparing. Macros and includes are disabled.\n";
+    for (const [old, next] of [[good, macros], [macros, good], [macros, macros]])
+      assert.deepEqual(review(old, next), { status: 65, stdout: reason, stderr: "" });
+    for (const [old, next] of [[macros, damaged], [damaged, macros], [good, damaged]]) {
+      const { status, stdout, stderr } = review(old, next);
+      assert.deepEqual([status, stdout], [2, ""]);
+      assert.match(stderr, /^Datum could not compare files/);
+    }
+    // The file chooses its entity types, so an unknown one is not repeated.
+    const hostile = file("plate.dxf", dxf("![x](https://example.com)"));
+    assert.deepEqual(review(hostile, hostile), { status: 2, stdout: "", stderr: "Datum could not compare files. Unknown DXF entity.\n" });
+    const drawing = file("plate.dxf", binary), torn = file("plate.dxf", binary.slice(0, 20));
+    assert.deepEqual([review(drawing, drawing), review(drawing, torn), review(torn, drawing)].map((r) => r.status), [65, 2, 2]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test("COLLADA honors declared units", async () => {

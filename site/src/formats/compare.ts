@@ -1,7 +1,7 @@
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
 import { matchShapes, robot } from "./robot.ts";
-import { drawing } from "./drawing.ts";
+import { drawing, refuseBinary } from "./drawing.ts";
 import { matchEntities } from "./entities.ts";
 import { approximateDiff, type Parsed } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
@@ -52,7 +52,10 @@ export async function compare(
   }
   if (family !== "model") {
     const run = <T>(read: (text: string, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
-      const text = (file: Input) => new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
+      const text = (file: Input) => {
+        if (family === "drawing") refuseBinary(file.bytes);
+        return new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
+      };
       const a = read(text(base), "base"),
         b = read(text(head), "head");
       const parsed = performance.now();

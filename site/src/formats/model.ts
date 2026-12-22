@@ -1,5 +1,6 @@
 import { maxTriangles, standardBytes } from "./limits.ts";
 import { LoadingManager, Matrix4, type Object3D } from "three";
+import { SaxesParser } from "saxes";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -11,6 +12,7 @@ import { fromScene, fromGeometry } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
+import { Unsupported } from "./unsupported.ts";
 
 type CadResult = {
   success: boolean;
@@ -23,7 +25,7 @@ const decoder = new TextDecoder();
 const manager = new LoadingManager();
 manager.setURLModifier((url) => {
   if (/^data:application\/(?:octet-stream|gltf-buffer);base64,/i.test(url)) return url;
-  throw new Error("External assets are disabled. Embed the geometry in one file.");
+  throw new Unsupported("External assets are disabled. Embed the geometry in one file.");
 });
 
 export async function model({ name, bytes }: Input, unit: Unit, reader: Reader): Promise<Parsed> {
@@ -35,7 +37,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       return threeMF(bytes);
     case "obj": {
       const text = decoder.decode(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
-      if (/^[ \t]*surf\s/m.test(text)) throw new Error("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
+      if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
       // One line or point record makes the loader drop every face of its object.
       const faces = text.replace(/^[ \t]*[lp].*/gm, "");
       const scene = new OBJLoader(manager).parse(faces);
@@ -66,24 +68,29 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     }
     case "dae": {
       const text = decoder.decode(bytes);
-      if (/<!DOCTYPE|<(?:\w+:)?(?:image|controller)\b/i.test(text))
-        throw new Error("Export a static DAE without textures or controllers.");
       // The loader skips strips and fans, and reads only one polygon of each polygons element.
       const partial =
-        /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1] ??
+        /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1].toLowerCase() ??
         (text.match(/<polygons\b[^]*?<\/polygons>/g)?.some((e) => e.match(/<ph?\b/g)?.[1]) && "polygons");
-      if (partial) throw new Error(`Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`);
+      const refused = /<!DOCTYPE|<(?:\w+:)?(?:image|controller)\b/i.test(text)
+        ? "Export a static DAE without textures or controllers."
+        : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
+      if (refused) {
+        new SaxesParser().write(text).close(); // throws when the file is damaged
+        throw new Unsupported(refused);
+      }
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
       return fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000);
     }
     case "gltf":
     case "glb": {
       const data = raw();
+      if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("Incomplete GLB file.");
       const json = JSON.parse(
         decoder.decode(type === "glb" ? new Uint8Array(data, 20, new DataView(data).getUint32(12, true)) : data),
       );
       if (json.images?.length || json.skins?.length || json.extensionsRequired?.length || json.animations?.length)
-        throw new Error("Export a static, uncompressed glTF without textures or required extensions.");
+        throw new Unsupported("Export a static, uncompressed glTF without textures or required extensions.");
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");

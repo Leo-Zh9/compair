@@ -1,6 +1,7 @@
 import { maxParts } from "./limits.ts";
 import { BufferGeometry, Matrix4, Mesh, Object3D, Vector3 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
+import { Unsupported } from "./unsupported.ts";
 
 export function part(
   name: string,
@@ -49,7 +50,7 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     if ("isSkinnedMesh" in o || "isInstancedMesh" in o || o.morphTargetInfluences?.length)
-      throw new Error("Export static, uncompressed meshes first.");
+      throw new Unsupported("Export static, uncompressed meshes first.");
     vertices += o.geometry.attributes.position.count;
     const top = owner(o);
     if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw new Error("The scene is too large.");

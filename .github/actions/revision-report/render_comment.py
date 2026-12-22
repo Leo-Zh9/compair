@@ -296,7 +296,9 @@ def change_table(report, ordered, detail, repo, direct):
         if not items and not turned and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
                 file["state"], "No other changes detected" if extra else "No changes detected within supported checks")
-            if file.get("reason"):
+            if file["state"] == "unsupported":
+                state = f"**Not compared.** {file['reason']}"
+            elif file.get("reason"):
                 state = f"**Not compared**, {file['reason']}"
             rows.append((state, "—", "—"))
             extra += 1
@@ -322,11 +324,12 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     policies = sum(f["state"] == "review_required" for f in files)
     uncertain = sum(c["category"] in UNCERTAIN for f in files for c in changes(f))
     unpaired = sum(f["state"] in ("added", "deleted") for f in files)
+    unsupported = sum(f["state"] == "unsupported" for f in files)
 
     parts = [count(len(files), "file")]
     if total:
         parts.append(count(total, "change"))
-    elif not (errors or unpaired):
+    elif not (errors or unpaired or unsupported):
         shifts = [whole for shift, whole in map(model_shift, files) if shift]
         turned = sum(map(spins, files))
         if shifts:
@@ -340,6 +343,8 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         parts.append(f"{unpaired} added or deleted without comparison")
     if errors:
         parts.append(f"**{errors} failed to compare**")
+    if unsupported:
+        parts.append(f"**{unsupported} not compared**")
     if policies:
         parts.append(f"**Policy matched on {count(policies, 'file')}**")
     if uncertain:
@@ -354,7 +359,9 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
             return 0
         if any(c["category"] in UNCERTAIN for c in changes(file)):
             return 1
-        return 2 if changes(file) else 3
+        if changes(file):
+            return 2
+        return 3 if file["state"] == "unsupported" else 4
 
     ordered = sorted(files, key=rank)
     preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)

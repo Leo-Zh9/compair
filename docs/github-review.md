@@ -46,9 +46,15 @@ The Action compares the PR head with the commit where its branch left the target
 
 The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. The five-minute job limit includes setup. Datum stops comparing after 220 seconds, counted from its first step, so that the comment appears before that limit. To allow more time for larger assemblies, raise `timeout-minutes` and set the environment variable `DATUM_TIME_LIMIT` on the job, to a whole number of seconds at least 80 below the job limit. Running the check still consumes runner time.
 
-Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A comparison error or a file that ran out of time fails the check, and a job stopped by GitHub can leave no report. Neither prevents merging when the workflow is optional.
+Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A damaged file, a comparison error or a file that ran out of time fails the check, and a job stopped by GitHub can leave no report. Neither prevents merging when the workflow is optional.
 
 On pull requests from the same repository, Datam updates its existing comment on each run. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
+
+### Files that Datum does not read
+
+A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a GLB with textures. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`.
+
+Such a file does not fail the check while `fail-on` is empty. With `fail-on` it does, because the policy could not be checked. To leave such files out, use the `paths` input.
 
 ### When something takes too long
 
