@@ -119,8 +119,14 @@ func turned(angle float64) graph.Mat {
 	return m
 }
 
-// moves lists the reported moves as "name distance mm angle°".
-func moves(t *testing.T, base, head []placement) (*Report, []string) {
+// moves lists the reported moves as "name distance mm angle°". shape can change the
+// part definitions of both revisions.
+func moves(t *testing.T, base, head []placement, shape ...func(*extraction.Definition)) (*Report, []string) {
+	t.Helper()
+	return movesWith(t, allDifferent{}, base, head, shape...)
+}
+
+func movesWith(t *testing.T, eq Equivalence, base, head []placement, shape ...func(*extraction.Definition)) (*Report, []string) {
 	t.Helper()
 	revision := func(ps []placement) *graph.Assembly {
 		e := &extraction.Extraction{Roots: []string{"root"}, Definitions: []extraction.Definition{{Key: "root", Name: "root", Kind: "assembly"}}}
@@ -147,6 +153,9 @@ func moves(t *testing.T, base, head []placement) (*Report, []string) {
 					d.Props.PrincipalMoments = [3]float64{2, 2, 1}
 					d.Props.PrincipalAxes = [][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 				}
+				for _, change := range shape {
+					change(&d)
+				}
 			}
 			e.Definitions = append(e.Definitions, d)
 		}
@@ -157,7 +166,7 @@ func moves(t *testing.T, base, head []placement) (*Report, []string) {
 		return a
 	}
 	b, h := revision(base), revision(head)
-	r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+	r, err := Compute(b, h, match.Match(b, h, match.Combined), eq)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +244,7 @@ func TestPartsLeftBehind(t *testing.T) {
 		{"one child went with the model", model(), move(model(), shift, append([]string{"jaw"}, all[:8]...)...), []string{"wrist 100.000 mm 0.000° stayed"}},
 		{"a part moved inside a sub-assembly left behind", model(), move(move(model(), shift, all[:8]...), at(0, 5, 0), "jaw"),
 			[]string{"gripper 100.000 mm 0.000° stayed", "jaw 100.125 mm 0.000°"}},
-		{"a sub-assembly left behind by a turn about its round pin", model(), move(model(), aboutPin, all[:8]...), []string{"gripper 31.623 mm 90.000° stayed"}},
+		{"a sub-assembly left behind by a turn about its round pin", model(), move(model(), aboutPin, all[:8]...), []string{"gripper 10.541 mm 90.000° stayed"}},
 		{"a nested sub-assembly that went further", model(), move(move(model(), shift, all...), at(5, 0, 0), "wrist"), []string{"wrist 5.000 mm 0.000°"}},
 		{"a sub-assembly that only went ahead", model(), move(model(), at(105, 0, 0), "gripper"), []string{"gripper 105.000 mm 0.000°"}},
 		{"an edited part that stayed", model(), edit(move(model(), shift, all[1:]...), "a"), []string{"a 100.000 mm 0.000° stayed"}},
@@ -312,6 +321,244 @@ func TestShiftCountsEveryPartThatMovedWithTheModel(t *testing.T) {
 		} else if g.Agreeing != c.agreeing || g.Of != 14 || r.SymmetricSpins != c.spun {
 			t.Errorf("%s: %d of %d moved with the model and %d spun, want %d of 14 and %d", c.name, g.Agreeing, g.Of, r.SymmetricSpins, c.agreeing, c.spun)
 		}
+	}
+}
+
+type alignedBy graph.Mat
+
+func (m alignedBy) Compare(pairs []GeomPair) (map[GeomPair]GeomResult, error) {
+	raw := make([]any, len(m))
+	for i, v := range m {
+		raw[i] = v
+	}
+	out := map[GeomPair]GeomResult{}
+	for _, p := range pairs {
+		out[p] = GeomResult{State: "equivalent", Evidence: map[string]any{"transform": raw}}
+	}
+	return out, nil
+}
+
+// The distance is how far the centre of a part moved. The origin of its coordinate
+// system can be far from the part, and then a turn swings it a long way.
+func TestDistanceIsMeasuredAtTheCentre(t *testing.T) {
+	// solid puts the centre of a part at a point of its own coordinate system.
+	solid := func(name string, volume, x, y, z float64) func(*extraction.Definition) {
+		return func(d *extraction.Definition) {
+			if d.Name == name {
+				d.Props.Solids, d.Props.Volume, d.Props.Centroid = 1, volume, [3]float64{x, y, z}
+			}
+		}
+	}
+	about := func(x, y, z, angle float64) graph.Mat { return at(x, y, z).Mul(turned(angle)).Mul(at(-x, -y, -z)) }
+	const angle = 70.9 * math.Pi / 180
+	one := func(m graph.Mat) []placement {
+		return []placement{{"root", "frame", graph.Identity}, {"root", "plate", graph.Identity}, {"root", "spring", m}}
+	}
+	// A sub-assembly whose origin is far from its parts.
+	far := func(m graph.Mat, names ...string) []placement {
+		name, nut := "tensioner", "nut"
+		if len(names) > 0 {
+			nut = names[0]
+		}
+		return []placement{{"root", "frame", graph.Identity}, {"root", "plate", graph.Identity}, {"root", name, m},
+			{name, nut, at(100, 0, 0)}, {name, "rod", at(104, 0, 0)}}
+	}
+	inside := func(ps []placement, name string, m graph.Mat) []placement {
+		for i, p := range ps {
+			if p.name == name {
+				ps[i].at = p.at.Mul(m)
+			}
+		}
+		return ps
+	}
+	shifted := func(ps []placement) []placement {
+		for i, p := range ps {
+			if p.parent == "root" {
+				ps[i].at = at(500, 0, 0).Mul(p.at)
+			}
+		}
+		return append(ps, placement{"root", "panel", at(500, 0, 0)}, placement{"root", "cover", at(500, 0, 0)})
+	}
+	twice := func(jaw float64) []placement {
+		return []placement{{"root", "frame", graph.Identity}, {"root", "gripper", graph.Identity},
+			{"root", "gripper#2", at(0, 300, 0).Mul(turned(math.Pi))}, {"gripper", "body", graph.Identity}, {"gripper", "jaw", at(jaw, 0, 0)}}
+	}
+	still := graph.Identity
+	many := func(ps []placement) []placement {
+		for i := range 5 {
+			ps = append(ps, placement{"root", string(rune('a' + i)), at(float64(i)*50, 0, 0)})
+		}
+		return ps
+	}
+	whole := func(ps []placement) []placement {
+		for i, p := range ps {
+			if p.parent == "root" {
+				ps[i].at = turned(1).Mul(p.at)
+			}
+		}
+		return ps
+	}
+	// The sub-assembly inside another one, which turned around it.
+	nested := func(ps []placement) []placement {
+		turn := still
+		if ps[2].at != still {
+			turn = about(102, 0, 0, math.Pi/2)
+		}
+		ps[2].parent = "arm"
+		return append(ps, placement{"root", "arm", turn})
+	}
+	// The sub-assembly has other axes, and its parts make up for that.
+	reframed := func(m graph.Mat) []placement {
+		ps := far(m.Mul(turned(math.Pi / 2)))
+		for i := range ps[3:] {
+			ps[3+i].at = turned(-math.Pi / 2).Mul(ps[3+i].at)
+		}
+		return ps
+	}
+	edited := func(ps []placement) []placement {
+		ps[3].name, ps[4].name = ps[3].name+"!", ps[4].name+"!"
+		return ps
+	}
+	for _, c := range []struct {
+		name       string
+		base, head []placement
+		shape      []func(*extraction.Definition)
+		want       []string
+	}{
+		{"a part that turned about its centre", one(still), one(about(80, 0, 0, angle)),
+			[]func(*extraction.Definition){solid("spring", 5, 80, 0, 0)}, []string{"spring 0.000 mm 70.900°"}},
+		{"a part that also moved a little", one(still), one(at(0.3, 0, 0).Mul(about(80, 0, 0, angle))),
+			[]func(*extraction.Definition){solid("spring", 5, 80, 0, 0)}, []string{"spring 0.300 mm 70.900°"}},
+		{"a part that only moved", one(still), one(at(3, 4, 0)),
+			[]func(*extraction.Definition){solid("spring", 5, 80, 0, 0)}, []string{"spring 5.000 mm 0.000°"}},
+		{"a part that turned about its origin", one(still), one(turned(math.Pi / 2)),
+			[]func(*extraction.Definition){solid("spring", 5, 80, 0, 0)}, []string{"spring 113.137 mm 90.000°"}},
+		{"a tiny turn", one(still), one(about(1000, 0, 0, 2e-5)),
+			[]func(*extraction.Definition){solid("spring", 5, 1000, 0, 0)}, []string{"spring 0.000 mm 0.001°"}},
+		{"a surface without volume", one(still), one(about(80, 0, 0, angle)),
+			[]func(*extraction.Definition){func(d *extraction.Definition) {
+				// The volume integral of an open surface depends on where the origin is.
+				d.Props.Volume, d.Props.Centroid, d.Props.BBox = 1e-6, [3]float64{1e6, 0, 0}, [6]float64{70, -1, -1, 90, 1, 1}
+			}}, []string{"spring 0.000 mm 70.900°"}},
+		{"a part without measurements", one(still), one(at(3, 0, 0).Mul(turned(angle))),
+			[]func(*extraction.Definition){func(d *extraction.Definition) { d.Props = nil }}, []string{"spring 3.000 mm 70.900°"}},
+		{"a sub-assembly that turned about its heavy part", far(still), far(about(100, 0, 0, math.Pi/2)),
+			[]func(*extraction.Definition){solid("nut", 30, 0, 0, 0), solid("rod", 10, 0, 0, 0)}, []string{"tensioner 1.414 mm 90.000°"}},
+		{"a sub-assembly of surfaces", far(still), far(about(102, 0, 0, math.Pi/2)), nil, []string{"tensioner 0.000 mm 90.000°"}},
+		{"a sub-assembly with an edited part", far(still), far(about(102, 0, 0, math.Pi/2), "nut!"), nil, []string{"tensioner 0.000 mm 90.000°"}},
+		{"a part that also moved inside a sub-assembly", far(still), inside(far(at(5, 0, 0)), "nut", at(20, 0, 0)), nil,
+			[]string{"nut 25.000 mm 0.000°", "tensioner 5.000 mm 0.000°"}},
+		{"a sub-assembly that slid while every part moved in it", far(still), inside(inside(far(at(5, 0, 0)), "nut", turned(math.Pi/2)), "rod", at(0, 0, 30)),
+			[]func(*extraction.Definition){solid("nut", 10, 0, 0, 0), solid("rod", 30, 0, 0, 0)},
+			[]string{"nut 5.000 mm 90.000°", "rod 30.414 mm 0.000°", "tensioner 23.049 mm 0.000°"}},
+		{"the same in a model that turned", many(far(still)), whole(many(inside(inside(far(at(5, 0, 0)), "nut", turned(math.Pi/2)), "rod", at(0, 0, 30)))),
+			[]func(*extraction.Definition){solid("nut", 30, 0, 0, 0), solid("rod", 10, 0, 0, 0)},
+			[]string{"nut 5.000 mm 90.000°", "rod 30.414 mm 0.000°", "tensioner 9.014 mm 0.000°"}},
+		{"a sub-assembly whose parts all turned alike in it", far(still), inside(inside(far(at(5, 0, 0)), "nut", turned(math.Pi/2)), "rod", turned(math.Pi/2)), nil,
+			[]string{"nut 5.000 mm 90.000°", "rod 5.000 mm 90.000°", "tensioner 5.000 mm 90.000°"}},
+		{"a sub-assembly that turned while every part moved in it", far(still),
+			inside(inside(far(about(102, 0, 0, math.Pi/2)), "nut", turned(-math.Pi/2)), "rod", at(0, 0, 30)), nil,
+			[]string{"nut 2.828 mm 0.000°", "rod 30.133 mm 90.000°", "tensioner 15.000 mm 90.000°"}},
+		{"a nested sub-assembly that slid while every part moved in it", nested(far(still)),
+			nested(inside(inside(far(at(5, 0, 0)), "nut", turned(math.Pi/2)), "rod", at(0, 0, 30))), nil,
+			[]string{"arm 15.811 mm 90.000°", "nut 3.606 mm 180.000°", "rod 30.871 mm 90.000°", "tensioner 15.811 mm 90.000°"}},
+		{"a sub-assembly with a new frame that also slid", far(still), reframed(at(5, 0, 0)), nil,
+			[]string{"nut 5.000 mm 0.000°", "rod 5.000 mm 0.000°", "tensioner 5.000 mm 0.000°"}},
+		{"a sub-assembly of edited parts with a new frame that slid", far(still), edited(reframed(at(5, 0, 0))), nil,
+			[]string{"nut 5.000 mm 0.000°", "rod 5.000 mm 0.000°", "tensioner 5.000 mm 0.000°"}},
+		{"a sub-assembly with a new frame that slid while one part turned", far(still), inside(reframed(at(5, 0, 0)), "nut", turned(math.Pi/9)), nil,
+			[]string{"nut 5.000 mm 20.000°", "rod 5.000 mm 0.000°", "tensioner 5.000 mm 0.000°"}},
+		{"a sub-assembly with a new frame that turned with its heavy part", far(still),
+			inside(reframed(about(100, 0, 0, math.Pi/4)), "rod", turned(-math.Pi/9)),
+			[]func(*extraction.Definition){solid("nut", 30, 0, 0, 0), solid("rod", 10, 0, 0, 0)},
+			[]string{"nut 0.000 mm 45.000°", "rod 3.061 mm 25.000°", "tensioner 0.765 mm 45.000°"}},
+		{"a sub-assembly that slid while its parts turned about different axes", far(still),
+			inside(inside(far(at(5, 0, 0)), "nut", turned(math.Pi/2)), "rod", graph.Mat{1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1}), nil,
+			[]string{"nut 5.000 mm 90.000°", "rod 5.000 mm 90.000°", "tensioner 5.000 mm 0.000°"}},
+		{"a sub-assembly of edited parts that turned", far(still), edited(far(about(102, 0, 0, math.Pi/2))), nil, []string{"tensioner 0.000 mm 90.000°"}},
+		{"a sub-assembly in a model that moved", append(far(still), placement{"root", "panel", still}, placement{"root", "cover", still}), shifted(far(about(102, 0, 0, angle))), nil,
+			[]string{"tensioner 0.000 mm 70.900°"}},
+		{"a part of a sub-assembly that is there twice", twice(0), twice(5), nil, []string{"jaw 5.000 mm 0.000°"}},
+	} {
+		if _, got := moves(t, c.base, c.head, c.shape...); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	// An edited part has no common origin, so its two centres are compared.
+	longer := func(d *extraction.Definition) {
+		if d.Name == "spring" {
+			d.Props.Solids, d.Props.Volume, d.Props.Centroid[0] = 1, 5, 80
+			if strings.HasPrefix(d.Geometry, "new") {
+				d.Props.Centroid[0] = 90
+			}
+		}
+	}
+	changed := one(at(3, 0, 0))
+	changed[2].name = "spring!"
+	if _, got := moves(t, one(still), changed, longer); !slices.Equal(got, []string{"spring 13.000 mm 0.000°"}) {
+		t.Errorf("an edited part: got %q", got)
+	}
+	// Its axes are not known either, so it is not said to have turned.
+	spun := one(about(80, 0, 0, math.Pi/2))
+	spun[2].name = "spring!"
+	if _, got := moves(t, one(still), spun, longer); !slices.Equal(got, []string{"spring 10.000 mm 0.000°"}) {
+		t.Errorf("an edited part that turned: got %q", got)
+	}
+	// Without one of the centres only the two origins can be compared.
+	unmeasured := func(d *extraction.Definition) {
+		if longer(d); strings.HasPrefix(d.Geometry, "new") {
+			d.Props = nil
+		}
+	}
+	if _, got := moves(t, one(still), changed, unmeasured); !slices.Equal(got, []string{"spring 3.000 mm 0.000°"}) {
+		t.Errorf("an edited part without measurements: got %q", got)
+	}
+
+	// The model moved by 100 mm. The first gripper went 30 mm further and its body another
+	// 100 mm. The third one fell 35 mm short of the model. In the second one only the body came along, so the
+	// jaw is reported where it was left behind.
+	pair := func(first, body float64, shift graph.Mat) []placement {
+		ps := []placement{{"root", "gripper", at(first, 0, 0)}, {"root", "gripper#2", at(0, 300, 0)}, {"root", "gripper#3", at(first/2, 600, 0)},
+			{"gripper", "body", at(body, 0, 0)}, {"gripper", "jaw", at(10, 0, 0)}}
+		for i := range 8 {
+			ps = append(ps, placement{"root", string(rune('a' + i)), shift.Mul(at(float64(i)*50, 0, 0))})
+		}
+		return ps
+	}
+	want := []string{"body 130.000 mm 0.000°", "gripper 80.000 mm 0.000°", "gripper#3 15.000 mm 0.000°", "jaw 100.000 mm 0.000° stayed"}
+	if _, got := moves(t, pair(0, 0, still), pair(130, 100, at(100, 0, 0))); !slices.Equal(got, want) {
+		t.Errorf("a part left behind in one of two places: got %q, want %q", got, want)
+	}
+
+	// The exporter also put the origin elsewhere in the same part.
+	origin := at(0, 0, 40)
+	for _, c := range []struct {
+		move graph.Mat
+		want []string
+	}{{about(80, 0, 0, angle), []string{"spring 0.000 mm 70.900°"}}, {at(0, 2, 0), []string{"spring 2.000 mm 0.000°"}}, {still, []string{}}} {
+		centre := func(d *extraction.Definition) {
+			d.Props.Solids, d.Props.Volume, d.Props.Centroid = 1, 5, [3]float64{80, 0, 0}
+			if strings.HasPrefix(d.Geometry, "new") {
+				d.Props.Centroid[2] = -40
+			}
+		}
+		head := one(c.move.Mul(origin))
+		head[2].name = "spring!"
+		if _, got := movesWith(t, alignedBy(origin), one(still), head, centre); !slices.Equal(got, c.want) {
+			t.Errorf("a new origin: got %q, want %q", got, c.want)
+		}
+	}
+	slid := inside(inside(far(at(5, 0, 0)), "nut", at(0, 0, 30).Mul(origin)), "rod", at(0, 0, 10))
+	slid[3].name = "nut!"
+	moved := func(d *extraction.Definition) {
+		if d.Props.Solids = 1; strings.HasPrefix(d.Geometry, "new") {
+			d.Props.Centroid = [3]float64{0, 0, -40}
+		}
+	}
+	want = []string{"nut 30.414 mm 0.000°", "rod 11.180 mm 0.000°", "tensioner 20.616 mm 0.000°"}
+	if _, got := movesWith(t, alignedBy(origin), far(still), slid, moved); !slices.Equal(got, want) {
+		t.Errorf("a new origin in a sub-assembly: got %q, want %q", got, want)
 	}
 }
 

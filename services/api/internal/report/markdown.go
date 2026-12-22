@@ -60,7 +60,11 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 	}
 	fmt.Fprint(w, spins)
 	if r.Reframed > 0 {
-		fmt.Fprintf(w, "%d placements changed only because the exporter moved a part or sub-assembly frame; nothing moved in world space, so they are not listed.\n\n", r.Reframed)
+		where := "in world space"
+		if r.Registration != nil {
+			where = "relative to the rest of the model"
+		}
+		fmt.Fprintf(w, "%d placements changed only because the exporter moved a part or sub-assembly frame; nothing moved %s, so they are not listed.\n\n", r.Reframed, where)
 	}
 	fmt.Fprintln(w, "| Change | Component | Detail |")
 	fmt.Fprintln(w, "|---|---|---|")
@@ -138,7 +142,11 @@ func detail(c diff.Change) string {
 	switch c.Category {
 	case diff.PositionModified:
 		if m, ok := c.Evidence.(map[string]any); ok {
-			return fmt.Sprintf("moved %.3f mm, turned %.3f°", m["world_translation_mm"], m["world_rotation_deg"])
+			text := fmt.Sprintf("moved %.3f mm, turned %.3f°", m["world_translation_mm"], m["world_rotation_deg"])
+			if text == "moved 0.000 mm, turned 0.000°" {
+				return "moved less than 0.001 mm, turned less than 0.001°"
+			}
+			return text
 		}
 	case diff.GeometryModified:
 		b, _ := c.Before.(map[string]any)

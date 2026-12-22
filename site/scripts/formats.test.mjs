@@ -369,3 +369,10 @@ test("a part without axes of its own is not called edited when it turned and mov
   const { report } = await compare(blocks(square), blocks(square, spin), noCad);
   assert.deepEqual(report.changes.map((c) => c.category), ["position_modified"]);
 });
+
+test("a part that turned in place is not called moved", () => {
+  const row = (mm, deg) => delta({ cat: "position_modified", movedMm: mm, movedDeg: deg });
+  assert.equal(row(0.000003, 19.231), "Turned 19.231°");
+  assert.equal(row(0.247152, 70.864), "Moved 0.247 mm · 70.864°");
+  assert.equal(row(0.0004, 0), "Moved 0.00040 mm");
+});
