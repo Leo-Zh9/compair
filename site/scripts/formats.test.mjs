@@ -344,3 +344,28 @@ test("the viewer names a mirrored part", async () => {
   const { report, scene } = await compare(blocks(bracket), blocks(bracket, mirror, true), noCad);
   assert.equal(delta(changeRows(report, scene)[0]), "Mirrored");
 });
+
+test("an edit is not mistaken for a move", async () => {
+  // Moving or resizing the boss shifts the plate's centre and tilts its principal axes.
+  const plate = (x, y, size = 12) => [[[0, 0, 0], [120, 80, 6]], [[0, 0, 6], [6, 80, 30]], [[x, y, 6], [size, size, 12]]];
+  const shift = ([x, y, z]) => [x + 25, y, z];
+  const run = async (head, place) => {
+    const { report } = await compare(blocks(plate(60, 20)), blocks(head, place), noCad);
+    return report.changes.map(({ category, evidence: e }) =>
+      category === "geometry_modified" ? `edited ${e.max_sample_mm.toFixed(1)}` : `moved ${e.centroid_moved_mm.toFixed(0)}${e.turned ? " turned" : ""}`);
+  };
+  assert.deepEqual(await run(plate(60, 30)), ["edited 10.0"]);
+  assert.deepEqual(await run(plate(60, 30), shift), ["edited 9.7", "moved 25"]);
+  assert.deepEqual(await run(plate(60, 30), turn), ["edited 9.7", "moved 21 turned"]);
+  assert.deepEqual(await run(plate(60, 20, 12.3), shift), ["edited 0.4", "moved 25"]);
+  assert.deepEqual(await run(plate(60, 20)), []);
+  assert.deepEqual(await run(plate(60, 20), shift), ["moved 25"]);
+  assert.deepEqual(await run(plate(60, 20), turn), ["moved 21 turned"]);
+});
+
+test("a part without axes of its own is not called edited when it turned and moved", async () => {
+  const square = [[[-10, -10, 0], [20, 20, 5]], [[-3, -3, 5], [6, 6, 30]]];
+  const spin = ([x, y, z]) => [0.8 * x - 0.6 * y + 30, 0.6 * x + 0.8 * y, z];
+  const { report } = await compare(blocks(square), blocks(square, spin), noCad);
+  assert.deepEqual(report.changes.map((c) => c.category), ["position_modified"]);
+});
