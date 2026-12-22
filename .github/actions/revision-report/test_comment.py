@@ -28,7 +28,7 @@ class CommentTest(unittest.TestCase):
         args = dict(repo=repo, pr="6", run="1", artifact=url + "/artifacts/123")
         for mode in ("brief", "standard", "full"):
             body = render(data, mode, url, public=True, **args)
-            for expected in ("**Datum**", "[🔗 Preview in browser]", "old=arm+v1.step", "new=arm%232.step",
+            for expected in ("**Datam**", "[🔗 Preview in browser]", "old=arm+v1.step", "new=arm%232.step",
                              "[JSON]", "base=" + data["baseCommit"], "head=" + data["headCommit"]):
                 self.assertIn(expected, body)
             private = render(data, mode, url, **args)
@@ -40,8 +40,14 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        links = re.findall(r"https://datum-diff[^)]+", body)
-        self.assertEqual(len(links), 1)
+        links = re.findall(r"https://datum-diff\.vercel\.app/compare/[^ )]+", body)
+        self.assertEqual(len(links), 4)
+        for i, link in enumerate(links[1:]):
+            self.assertEqual(link, links[0] + f"&index={i}")
+            self.assertIn(f'[`{i}.stp`]({link} "Open 3D review")', body)
+        private = render(data, "standard", "url", **{**args, "public": False})
+        self.assertNotIn("preview=1", private)
+        self.assertIn("/blob/", private)
         for link in links:
             self.assertEqual(link.count("&old="), 3)
             self.assertLessEqual(len(link), 1800)

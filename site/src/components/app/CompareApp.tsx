@@ -8,16 +8,17 @@ import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaults, kind, validate, type Settings } from "@/formats/settings";
 import { fetchPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
-import { compareFiles, loadSample } from "@/data";
+import { compareFiles, loadSample, readPair } from "@/data";
 import { fmt, propertyDisplay } from "@/lib/format";
-import { Integration } from "../Integration";
+import { SetupDialog } from "../Integration";
 import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
-import { COLOR, LABEL } from "@/types";
+import { ReviewColors, useReviewColors } from "./ReviewColors";
+import { LABEL } from "@/types";
 import type { Report, SampleInfo, Scene, Side } from "@/types";
 import { partChanges } from "@/lib/partChanges";
 import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
@@ -54,13 +55,19 @@ const fetchSample = (name: string) => {
   return p;
 };
 
+function revisionUrl(preview: Preview, side: Side) {
+  const pair = preview.files[preview.index];
+  const path = side === "base" ? pair.old : pair.next;
+  return `https://github.com/${preview.repo}/blob/${preview[side]}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 function setUrl(sample: string | null) {
   const url = sample ? `?sample=${encodeURIComponent(sample)}` : location.pathname;
   history.replaceState(history.state, "", url);
 }
 
-async function fingerprint(file: File) {
-  const bytes = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+async function fingerprint(file: Uint8Array<ArrayBuffer>) {
+  const bytes = await crypto.subtle.digest("SHA-256", file);
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 const angles: Record<string, [number, number, number]> = {
@@ -72,7 +79,8 @@ const discussion: Record<string, string> = {
   "stealthburner-cw2": "https://github.com/VoronDesign/Voron-Stealthburner/issues/24",
   "voron-tap-r6-r8": "https://github.com/VoronDesign/Voron-Tap/pull/62",
 };
-export function CompareApp({ home = false }: { home?: boolean }) {
+export function CompareApp() {
+  const palette = useReviewColors();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const incoming = useRef<URLSearchParams | null>(null);
@@ -264,7 +272,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
       const token = ++loadToken.current;
       setSampleName(s.name);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
-        setUrl(home && s.name === DEFAULT_SAMPLE ? null : s.name);
+        setUrl(s.name);
       setResult(null);
       setMessage("Loading the sample…");
       try {
@@ -278,7 +286,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
         if (token === loadToken.current) setMessage(`Could not load this sample: ${(e as Error).message}`);
       }
     },
-    [show, home],
+    [show],
   );
 
   // first load: the sample in the URL, or the default; ?files=1 opens the file dialog
@@ -334,7 +342,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     void (async () => {
       try {
         const [base, head] = await fetchPreview(preview, signal);
-        const out = await compareFiles(base, head, progress, preview.settings, signal);
+        const out = await compareFiles(await readPair(base, head, signal), progress, preview.settings, signal);
         if (!current()) return;
         const view = new URLSearchParams(location.hash.slice(1));
         view.set("source", source);
@@ -400,16 +408,16 @@ export function CompareApp({ home = false }: { home?: boolean }) {
     setStatus("Reading revisions…");
     const title = `${base.name} → ${head.name}`;
     try {
-      if (Math.max(base.size, head.size) > 100 * 1024 * 1024) throw new Error("Choose files up to 100 MB each.");
       const selectedSettings = kind(base.name) === "model" ? settings : { ...settings, tolerance: defaults.tolerance };
       validate(selectedSettings);
-      const ids = crypto.subtle ? await Promise.all([fingerprint(base), fingerprint(head)]) : null;
+      const pair = await readPair(base, head, controller.signal);
+      const ids = crypto.subtle ? await Promise.all(pair.map(file => fingerprint(file.bytes))) : null;
       if (controller.signal.aborted) return;
       const view = incoming.current;
       if (view?.has("pair") && (!ids || view.get("pair") !== ids.join("-"))) {
         throw new Error("This link requires the original file pair in the same order.");
       }
-      const out = await compareFiles(base, head, setStatus, selectedSettings, controller.signal);
+      const out = await compareFiles(pair, setStatus, selectedSettings, controller.signal);
       if (controller.signal.aborted) return;
       ++loadToken.current;
       setStatus("");
@@ -722,7 +730,6 @@ Reviewed in ${SITE_NAME}.
     ...(result?.report.bom.length ? [{ id: "bom" as const, label: "BOM" }] : []),
     { id: "about", label: "Report" },
   ];
-  const isHome = home && !!sample;
   const changeMode = (next: ViewMode) => {
     if (next === "wipe" && row !== null) {
       const change = result?.report.changes[row];
@@ -744,7 +751,7 @@ Reviewed in ${SITE_NAME}.
   };
 
   return (
-    <div className={"studio" + (preview ? " pr-preview" : "") + (isHome ? " landing" : "") + (large ? " expanded" : "")}>
+    <div className={"studio" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")}>
       <a href="#result" className="sr-only focus:not-sr-only">
         Skip to review
       </a>
@@ -752,21 +759,20 @@ Reviewed in ${SITE_NAME}.
         <Brand />
         {preview ? (
           <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
-            <span>{preview.repo} / </span>PR #{preview.pr} ↗
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+              <circle cx="4" cy="4" r="2"/><circle cx="4" cy="14" r="2"/><circle cx="14" cy="14" r="2"/>
+              <path d="M4 6v6m10 0V7q0-3-3-3H9m3-3L9 4l3 3"/>
+            </svg>
+            <span>{preview.repo}</span> PR #{preview.pr} ↗
           </a>
         ) : (
           <button onClick={() => setup.current?.showModal()}>GitHub setup</button>
         )}
+        <ReviewColors {...palette} />
         <button className="btn btn-primary" onClick={() => setDialog(true)}>
-          Compare files <span aria-hidden>↗</span>
+          Compare files <span aria-hidden>→</span>
         </button>
       </header>
-      {isHome && (
-        <div className="intro">
-          <h1>Review CAD changes.</h1>
-          <p>Compare two revisions in 3D, here or in a GitHub pull request.</p>
-        </div>
-      )}
       <main className="workspace">
         <section className="stage" aria-label="3D view">
           <div className="stage-head">
@@ -815,6 +821,7 @@ Reviewed in ${SITE_NAME}.
           <div className="viewport">
             {index && (
               <Viewer3D
+                colors={palette.colors}
                 scene={index.model}
                 stacks={index.stacks}
                 mode={mode}
@@ -864,13 +871,13 @@ Reviewed in ${SITE_NAME}.
             )}
             <Caption
               text={off ? "Hidden · " + caption : caption}
-              color={off ? undefined : active && COLOR[active]}
+              color={off ? undefined : active && palette.colors[active]}
               describe={describe}
               sink={hoverSink}
               resetKey={result}
             />
           </div>
-          <div className="tools">
+          <div className="tools" data-selection={targets.length > 0}>
             <div className="revisions">
               {mode === "wipe" && (
                 <>
@@ -899,15 +906,17 @@ Reviewed in ${SITE_NAME}.
               )}
             </div>
             <div className="actions">
+              {!targets.length && !hidden.size && result && (
+                <span className="inspect-hint">Select a part to inspect it</span>
+              )}
               <button title="Fit visible parts" onClick={fit}>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
                   <path d="M6 2H2v4m8-4h4v4M2 10v4h4m4 0h4v-4" />
                 </svg>
                 Fit
               </button>
-              <button
+              {targets.length > 0 && !off && <button
                 title="Fade the other parts"
-                disabled={!targets.length || off}
                 aria-pressed={dim && !!targets.length && !off}
                 onClick={() => setDim(!dim)}
               >
@@ -916,15 +925,15 @@ Reviewed in ${SITE_NAME}.
                   <circle cx="10" cy="8" r="4.5" />
                 </svg>
                 X-ray
-              </button>
-              <button disabled={!targets.length} onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
+              </button>}
+              {targets.length > 0 && <button onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
                   <path d="M1 8q7-10 14 0Q8 18 1 8Z" />
                   <circle cx="8" cy="8" r="2" />
                   {!off && <path d="M2 2l12 12" />}
                 </svg>
                 {off ? "Show" : "Hide"}
-              </button>
+              </button>}
               {hidden.size > 0 && views.length > 1 && (
                 <button
                   onClick={() => {
@@ -938,7 +947,7 @@ Reviewed in ${SITE_NAME}.
               {hidden.size > 0 ? (
                 <button onClick={() => changeVisibility("show", [...hidden])}>Show all</button>
               ) : (
-                <button disabled={!targets.length} onClick={() => changeVisibility("isolate", targets)}>
+                targets.length > 0 && <button onClick={() => changeVisibility("isolate", targets)}>
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="M8 1 14 4.5v7L8 15l-6-3.5v-7L8 1Zm0 14V8l6-3.5M2 4.5 8 8" />
                   </svg>
@@ -954,7 +963,13 @@ Reviewed in ${SITE_NAME}.
               <h2 title={result?.title}>{sample?.title ?? result?.title ?? (preview ? preview.files[preview.index].next.split("/").at(-1) : "Local files")}</h2>
               <p>
                 {preview
-                  ? `${short(preview.base)} → ${short(preview.head)}`
+                  ? <>
+                      <a href={revisionUrl(preview, "base")} target="_blank" rel="noopener noreferrer"
+                        title={preview.files[preview.index].old} aria-label="Open original file on GitHub">{short(preview.base)}</a>
+                      {" → "}
+                      <a href={revisionUrl(preview, "head")} target="_blank" rel="noopener noreferrer"
+                        title={preview.files[preview.index].next} aria-label="Open revised file on GitHub">{short(preview.head)}</a>
+                    </>
                   : sample
                   ? (sample.hook ?? short(sample.base.commit) + " → " + short(sample.head.commit))
                   : result?.notes.some((n) => n.startsWith("Schematic"))
@@ -1042,6 +1057,7 @@ Reviewed in ${SITE_NAME}.
           <div key={tab} id={"panel-" + tab} role="tabpanel" aria-labelledby={"tab-" + tab} className="tab-panel">
             {!result ? null : tab === "changes" ? (
               <ChangeList
+                colors={palette.colors}
                 key={result.key}
                 rows={rows}
                 scene={result.scene}
@@ -1133,21 +1149,7 @@ Reviewed in ${SITE_NAME}.
         </section>
       </main>
 
-      <dialog
-        ref={setup}
-        className="setup"
-        aria-label="GitHub setup"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setup.current?.close();
-        }}
-      >
-        <div className="dialog-inner">
-          <button className="close" aria-label="Close" onClick={() => setup.current?.close()}>
-            ×
-          </button>
-          <Integration />
-        </div>
-      </dialog>
+      <SetupDialog setup={setup} />
       <FilesDialog
         open={dialog}
         onClose={() => {

@@ -7,6 +7,7 @@ import { delta, displayName, groupsFor, isUncertain, sectionFor, sections, type 
 import { fmt } from "@/lib/format";
 
 export function ChangeList({
+  colors,
   rows,
   scene,
   report,
@@ -22,6 +23,7 @@ export function ChangeList({
   query,
   setQuery,
 }: {
+  colors: typeof COLOR;
   rows: ChangeRow[];
   scene: Scene;
   report: Report;
@@ -114,11 +116,11 @@ export function ChangeList({
       <li
         key={group[0].i}
         data-current={!!current}
-        style={current ? { borderLeftColor: COLOR[r.cat] } : undefined}
+        style={current ? { borderLeftColor: colors[r.cat] } : undefined}
         ref={current ? active : null}
       >
         <button className={measured ? "change measured" : "change"} aria-pressed={!!current} onClick={() => onSelect(r.i)}>
-          <i style={{ background: COLOR[r.cat] }} />
+          <i style={{ background: colors[r.cat] }} />
           <strong>
             {measured && r.property
               ? <>{displayName(r.name)}<small>{r.property.field}</small></>
@@ -133,7 +135,7 @@ export function ChangeList({
               <span><b className="sr-only">After </b>{r.property.after}</span>
             </>
           ) : (
-            <span style={{ color: current || isUncertain(r) ? COLOR[r.cat] : undefined }}>{label}</span>
+            <span style={{ color: current || isUncertain(r) ? colors[r.cat] : undefined }}>{label}</span>
           )}
         </button>
         {current && (
@@ -167,7 +169,7 @@ export function ChangeList({
             {related.map(({ row, part, overlap }) => (
               <div className="related-change" key={part + "-" + row}>
                 {overlap ? "Overlaps" : "Also on this part"}
-                <button onClick={() => onRelated(row, part)} style={{ color: COLOR[rows[row].cat] }}>
+                <button onClick={() => onRelated(row, part)} style={{ color: colors[rows[row].cat] }}>
                   {overlap ? displayName(overlap) + " · " : ""}{delta(rows[row])}
                 </button>
               </div>
@@ -300,7 +302,7 @@ export function ChangeList({
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
                   <path d="m6 3 5 5-5 5" />
                 </svg>
-                {name === "Needs verification" && <i style={{ backgroundColor: COLOR.unresolved_identity }} />}
+                {name === "Needs verification" && <i style={{ backgroundColor: colors.unresolved_identity }} />}
                 {name}
                 <span>{items.length}</span>
               </button>

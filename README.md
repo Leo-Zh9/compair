@@ -1,12 +1,12 @@
-# Datum
+# Datam
 
 See what changed between two engineering revisions.
 
 Compare CAD exports, 3D meshes, robot descriptions and basic drawings. Inspect changed parts in the browser or get a report on a GitHub pull request.
 
-[Open Datum](https://datum-diff.vercel.app/) · [Compare files](https://datum-diff.vercel.app/compare/?files=1) · [Formats and limits](docs/formats.md) · [Documentation](docs/README.md)
+[Open Datam](https://datum-diff.vercel.app/) · [Compare files](https://datum-diff.vercel.app/compare/?files=1) · [Formats and limits](docs/formats.md) · [Documentation](docs/README.md)
 
-![Datum comparing a Jubilee extruder revision](docs/screenshots/review.png)
+![Datam comparing a Jubilee extruder revision](docs/screenshots/review.png)
 
 ## Review a change
 
@@ -44,7 +44,7 @@ Export native SolidWorks, Fusion and Onshape designs before review. External rob
 
 [See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) · [Configure the review](docs/github-review.md)
 
-Save this workflow as `.github/workflows/cad-review.yml` on your default branch. Datum updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
+Save this workflow as `.github/workflows/cad-review.yml` on your default branch. Datam updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
 
 <details>
 <summary>Show workflow</summary>
@@ -85,7 +85,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@3f8d7257cc24ca647c391bfc56d7e74d85572d04
+      - uses: Leo-Zh9/datum@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
         with:
           comment-detail: standard
 ```

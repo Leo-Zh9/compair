@@ -37,7 +37,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@3f8d7257cc24ca647c391bfc56d7e74d85572d04
+      - uses: Leo-Zh9/datum@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
         with:
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer
@@ -48,7 +48,7 @@ jobs:
           echo "[Compare local files](https://datum-diff.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
 }
 
-export function Integration() {
+function Integration() {
   const [detail, setDetail] = useState("standard");
   const workflow = makeWorkflow(detail);
   const [copyStatus, setCopyStatus] = useState("");
@@ -66,7 +66,7 @@ export function Integration() {
     <section id="github-action">
       <h2>Review CAD in GitHub</h2>
       <p>
-        Save the workflow on your default branch. Keep the check optional so reviews can run alongside builds.
+        Commit this file to your default branch at the path below. Open a pull request that changes a supported file, then check the Actions tab for the report.
       </p>
       <label className="workflow-detail">
         PR comment
@@ -107,5 +107,25 @@ export function Integration() {
         {detail !== "quiet" && "Public reviews include preview links. For private files, compare locally."}
       </p>
     </section>
+  );
+}
+
+export function SetupDialog({ setup }: { setup: React.RefObject<HTMLDialogElement | null> }) {
+  return (
+    <dialog
+      ref={setup}
+      className="setup"
+      aria-label="GitHub setup"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setup.current?.close();
+      }}
+    >
+      <div className="dialog-inner">
+        <button className="close" aria-label="Close" onClick={() => setup.current?.close()}>
+          ×
+        </button>
+        <Integration />
+      </div>
+    </dialog>
   );
 }

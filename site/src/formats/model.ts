@@ -1,3 +1,4 @@
+import { maxTriangles, standardBytes } from "./limits.ts";
 import { LoadingManager, Matrix4 } from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
@@ -36,7 +37,22 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
       const count = bytes.length >= 84 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(80, true) : 0;
-      if (count * 50 + 84 !== bytes.length && !/^\s*solid/i.test(decoder.decode(bytes.subarray(0, 100))))
+      // Binary STL stores three independent vertices per face. Read directly into
+      // the comparison buffers without allocating normals or intermediate geometry.
+      if (count * 50 + 84 === bytes.length) {
+        if (count > maxTriangles) throw new Error("Choose a smaller STL.");
+        const input = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const positions = new Float32Array(count * 9);
+        const index = new Uint32Array(count * 3);
+        for (let face = 0; face < count; face++) {
+          const start = 84 + face * 50 + 12;
+          for (let i = 0; i < 9; i++) positions[face * 9 + i] = input.getFloat32(start + i * 4, true) * scale;
+        }
+        for (let i = 0; i < index.length; i++) index[i] = i;
+        return { parts: [{ name: "Mesh", node: "Mesh", path: ["Mesh"], positions, index }] };
+      }
+      if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
+      if (!/^\s*solid/i.test(decoder.decode(bytes.subarray(0, 100))))
         throw new Error("Invalid STL triangle count.");
       return { parts: [fromGeometry(new STLLoader().parse(raw()), "Mesh", new Matrix4(), scale)] };
     }

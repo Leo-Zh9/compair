@@ -1,8 +1,12 @@
 # Public reviewer
 
-The [Datum site](https://datum-diff.vercel.app/) serves the reviewer at `/` and `/compare/`. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
+The [Datam homepage](https://datum-diff.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://datum-diff.vercel.app/compare/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
 
 The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is the default. The file picker also includes an authored URDF arm pair. See the [format guide](../docs/formats.md) for supported inputs and limits.
+
+The two homepage renders and interactive meshes use the same [Jubilee extruder](https://github.com/machineagency/jubilee) revisions as the sample, with custom materials and the hotend fan highlighted. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The homepage loads simplified display meshes for rotation and zoom. Run `python3 scripts/build-hero.py` with NumPy and fast-simplification installed to rebuild them from the public sample. The reviewer uses the original sample meshes and report.
 
 ## Development
 

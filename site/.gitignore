@@ -5,4 +5,6 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 public/vendor/
-public/media/
+public/media/*
+!public/media/jubilee-*.webp
+!public/media/jubilee-*.mesh

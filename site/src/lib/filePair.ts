@@ -1,3 +1,4 @@
+import { sizeError } from "../formats/limits.ts";
 import { defaults, ext, extensions, kind, validate, type Settings } from "../formats/settings.ts";
 import type { Side } from "../types.ts";
 
@@ -8,7 +9,8 @@ export function pairError({ base, head }: Files, settings: Settings) {
     if (!f) continue;
     if (!extensions.includes(ext(f.name))) return f.name + " is unsupported. Export a STEP file or mesh first.";
     if (!f.size) return f.name + " is empty.";
-    if (f.size > 100 * 1024 * 1024) return "Choose files up to 100 MB each.";
+    const error = sizeError(f);
+    if (error) return error;
   }
   if (!base || !head) return "";
   const family = kind(base.name);

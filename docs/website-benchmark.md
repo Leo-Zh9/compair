@@ -15,7 +15,7 @@ The homepages of [Linear](https://linear.app), [Resend](https://resend.com), [Cu
 - **Respect access needs.** Use strong contrast, semantic headings, captions, and reduced-motion support.
 - **Keep the first screen fast.** Load the promise and first action before large media; defer nonessential animation and imagery.
 
-For Datum, make the first screen do one job: show the real product reviewing a clear hardware revision. Use the existing Changes, Parts, BOM and Report tabs for review. Keep GitHub setup and file selection in dialogs. Keep the layout black and white, omit feature-card grids, and keep the workflow code concise. The homepage and comparison route use the same reviewer within a fixed viewport.
+For Datum, make the first screen do one job: show the real product reviewing a clear hardware revision. Use the existing Changes, Parts, BOM and Report tabs for review. Keep GitHub setup and file selection in dialogs. Keep the layout black and white, omit feature-card grids, and keep the workflow code concise. The homepage shows two rendered revisions. The comparison route keeps the full reviewer within a fixed viewport.
 
 Keep the supported-file boundaries visible. The browser and Action accept CAD exports, meshes, robot descriptions and basic drawings. Exact CLI and workbench checks use STEP. Native CAD requires exports. The [format guide](formats.md) lists supported subsets. Public project examples provide workflow evidence. They do not establish customer adoption.
 

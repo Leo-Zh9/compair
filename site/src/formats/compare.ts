@@ -1,3 +1,4 @@
+import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
 import { robot } from "./robot.ts";
 import { drawing } from "./drawing.ts";
@@ -8,11 +9,11 @@ import { surfaces } from "./surface.ts";
 
 function check(parsed: Parsed) {
   if (!parsed.parts.length) throw new Error("No supported geometry found.");
-  if (parsed.parts.length > 2000) throw new Error("Choose an assembly with at most 2,000 parts.");
+  if (parsed.parts.length > maxParts) throw new Error("Choose an assembly with at most 5,000 parts.");
   let total = 0;
   for (const { index, positions } of parsed.parts) {
     total += index.length;
-    if (total > 9000000) throw new Error("Choose a model under three million triangles.");
+    if (total > maxTriangles * 3) throw new Error("Choose a model with at most four million triangles.");
     if (
       !positions.length ||
       !index.length ||
@@ -50,8 +51,9 @@ export async function compare(
   const family = kind(base.name);
   if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions or two drawings.");
   for (const file of [base, head]) {
-    if (!file.bytes.length || file.bytes.length > 100 * 1024 * 1024)
-      throw new Error("Choose non-empty files up to 100 MB each.");
+    if (!file.bytes.length) throw new Error("Choose non-empty files.");
+    const error = sizeError({ name: file.name, size: file.bytes.length });
+    if (error) throw new Error(error);
     if (new TextDecoder().decode(file.bytes.subarray(0, 50)).startsWith("version https://git-lfs.github.com/"))
       throw new Error("Resolve the Git LFS pointer before comparing.");
   }
