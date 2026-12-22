@@ -1,11 +1,11 @@
 import { Matrix4, TubeGeometry, CurvePath, LineCurve3, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
-import type { Document, RecordItem } from "./records.ts";
+import { describe, samePoint, type Drawing, type Point, type Shape } from "./entities.ts";
 import { units, type Unit } from "./settings.ts";
 
 // Restricted ASCII model space reader. Reject unknown entities instead of
 // silently treating changes to unsupported objects as a clean comparison.
-export function drawing(text: string, unit: Unit): Document {
+export function drawing(text: string, unit: Unit): Drawing {
   const lines = text.trim().split(/\r?\n/);
   let section = "",
     scale = units[unit],
@@ -13,7 +13,7 @@ export function drawing(text: string, unit: Unit): Document {
     data = new Map<number, string[]>(),
     seenEnd = false,
     segments = 0;
-  const items = new Map<string, RecordItem>();
+  const items: Drawing["items"] = new Map();
   function entity() {
     if (!type) return;
     if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE"].includes(type))
@@ -29,51 +29,51 @@ export function drawing(text: string, unit: Unit): Document {
     const handle = get(5) ?? "#" + (items.size + 1);
     if (items.has(handle) || items.size >= 2000) throw new Error("Duplicate DXF handle or too many entities.");
     const name = type + " " + handle;
-    const fields = new Map([
-      ["layer", get(8) ?? "0"],
-      ["entity", type],
-    ]);
-    const points: Vector3[] = [];
+    const layer = get(8) ?? "0";
+    const shape: Shape = { kind: type, points: [] };
+    let points: Point[] = [];
     if (type === "LINE" || type === "LWPOLYLINE") {
       const line = type === "LINE";
       const n = line ? 2 : val(90);
       if (!Number.isInteger(n) || n < 2 || n > 10000) throw new Error("Invalid polyline length.");
-      for (let i = 0; i < n; i++) {
-        const x = line ? mm(10 + i) : mm(10, i),
-          y = line ? mm(20 + i) : mm(20, i);
-        points.push(new Vector3(x, y, 0));
-        fields.set("point " + (i + 1) + " (mm)", x + ", " + y);
-      }
+      for (let i = 0; i < n; i++) points.push(line ? [mm(10 + i), mm(20 + i)] : [mm(10, i), mm(20, i)]);
       if (!line) {
-        const closed = !!(Number(get(70)) & 1);
-        fields.set("closed", String(closed));
-        if (closed) points.push(points[0]);
+        shape.closed = !!(Number(get(70)) & 1);
+        const repeats = n > 2 && samePoint(points[0], points[n - 1]);
+        if (repeats) points.pop();
+        shape.loop = shape.closed || repeats;
       }
+      shape.points = points;
+      if (shape.loop) points = [...points, points[0]];
     } else {
-      const x = mm(10),
-        y = mm(20),
-        r = mm(40);
-      fields.set("center (mm)", x + ", " + y);
-      fields.set("radius (mm)", String(r));
+      const [x, y] = (shape.points = [[mm(10), mm(20)]])[0];
+      const r = (shape.radius = mm(40));
       let start = 0,
-        end = 360;
+        span = 360;
       if (type === "ARC") {
-        start = val(50);
-        end = val(51);
-        if (end < start) end += 360;
-        fields.set("arc (°)", start + " – " + end);
+        const turn = (degrees: number) => +(((degrees % 360) + 360) % 360).toPrecision(12);
+        shape.start = start = turn(val(50));
+        shape.span = span = turn(val(51) - val(50)) || 360;
       }
       for (let i = 0; i <= 64; i++) {
-        const a = ((start + ((end - start) * i) / 64) * Math.PI) / 180;
-        points.push(new Vector3(x + r * Math.cos(a), y + r * Math.sin(a), 0));
+        const a = ((start + (span * i) / 64) * Math.PI) / 180;
+        points.push([x + r * Math.cos(a), y + r * Math.sin(a)]);
       }
     }
     segments += points.length;
     if (segments > 50000) throw new Error("Drawing is too complex.");
     const path = new CurvePath<Vector3>();
-    for (let i = 1; i < points.length; i++) path.add(new LineCurve3(points[i - 1], points[i]));
-    const shape = new TubeGeometry(path, points.length - 1, 0.15, 6, false);
-    items.set(handle, { name, level: "entity", fields, parts: [fromGeometry(shape, name, new Matrix4(), 1)] });
+    for (let i = 1; i < points.length; i++) path.add(new LineCurve3(new Vector3(...points[i - 1]), new Vector3(...points[i])));
+    const tube = new TubeGeometry(path, points.length - 1, 0.15, 6, false);
+    items.set(handle, {
+      name,
+      level: "entity",
+      fields: describe(layer, shape),
+      parts: [fromGeometry(tube, name, new Matrix4(), 1)],
+      handle,
+      layer,
+      shape,
+    });
   }
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]),
@@ -108,7 +108,7 @@ export function drawing(text: string, unit: Unit): Document {
   return {
     items,
     notes: [
-      "DXF centerlines in millimeters. Entities match by handle or file order. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
+      "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
     ],
   };
 }
