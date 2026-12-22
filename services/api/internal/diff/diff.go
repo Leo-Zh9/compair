@@ -140,8 +140,12 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 						Name: dh.Name, Evidence: "no exact geometry check was run"})
 					changedHead[dm.Head] = append(changedHead[dm.Head], GeometryUnknown)
 				case g.State == "different":
+					before, after := propSummary(db.Props), propSummary(dh.Props)
+					if before != nil && after != nil {
+						before["dims_mm"], after["dims_mm"] = withoutNoise(db.Props.Dims, dh.Props.Dims)
+					}
 					add(Change{Category: GeometryModified, Level: "definition", Base: dm.Base, Head: dm.Head,
-						Name: dh.Name, Before: propSummary(db.Props), After: propSummary(dh.Props), Evidence: g.Evidence})
+						Name: dh.Name, Before: before, After: after, Evidence: g.Evidence})
 					changedHead[dm.Head] = append(changedHead[dm.Head], GeometryModified)
 				case g.State == "inconclusive":
 					add(Change{Category: GeometryUnknown, Level: "definition", Base: dm.Base, Head: dm.Head,
@@ -204,8 +208,9 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 				cause = st.total > 0 && st.moved == st.total && edgeChanged
 			}
 			if cause {
+				before, after := withoutNoise(eb.Transform.Translation(), eh.Transform.Translation())
 				add(Change{Category: PositionModified, Level: "instance", Base: em.Base, Head: em.Head,
-					Name: edgeName(h, eh), Before: eb.Transform.Translation(), After: eh.Transform.Translation(),
+					Name: edgeName(h, eh), Before: before, After: after,
 					Evidence: map[string]any{
 						"world_translation_mm": round6(st.dt),
 						"world_rotation_deg":   round6(st.dr * 180 / math.Pi),
@@ -240,6 +245,20 @@ func samePlacement(a, b graph.Mat) bool {
 }
 
 func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }
+
+// withoutNoise prepares two measurements in mm for the report. An axis that differs
+// by less than 0.0001 mm gets the same value on both sides. Rounding alone would
+// still split two close values that lie on either side of a rounding step.
+func withoutNoise(before, after [3]float64) ([3]float64, [3]float64) {
+	for i := range before {
+		if math.Abs(after[i]-before[i]) < 1e-4 {
+			after[i] = before[i]
+		}
+		// Adding zero turns -0 into 0.
+		before[i], after[i] = round6(before[i])+0, round6(after[i])+0
+	}
+	return before, after
+}
 
 func dedupe(p []GeomPair) []GeomPair {
 	seen := map[GeomPair]bool{}
