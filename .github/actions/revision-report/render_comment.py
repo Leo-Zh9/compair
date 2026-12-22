@@ -100,6 +100,11 @@ def spins(file):
     return file.get("report", {}).get("symmetric_spins") or 0
 
 
+def below_threshold(file):
+    """The sentence for surfaces that differ by less than the threshold. Such a file is not unchanged."""
+    return file.get("report", {}).get("below_threshold")
+
+
 def describe(change):
     """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
@@ -292,8 +297,10 @@ def change_table(report, ordered, detail, repo, direct):
         turned = spins(file)
         if turned:
             rows.append((f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}", "—", "—"))
+        if below_threshold(file):
+            rows.append((below_threshold(file), "—", "—"))
         extra = len(rows)
-        if not items and not turned and (whole or not shift):
+        if not items and not turned and not below_threshold(file) and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
                 file["state"], "No other changes detected" if extra else "No changes detected within supported checks")
             if file["state"] == "unsupported":
@@ -325,6 +332,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     uncertain = sum(c["category"] in UNCERTAIN for f in files for c in changes(f))
     unpaired = sum(f["state"] in ("added", "deleted") for f in files)
     unsupported = sum(f["state"] == "unsupported" for f in files)
+    below = sum(bool(below_threshold(f)) for f in files)
 
     parts = [count(len(files), "file")]
     if total:
@@ -334,11 +342,13 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         turned = sum(map(spins, files))
         if shifts:
             who = count(len(shifts), "model") if len(files) > 1 else "model"
-            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not turned else " moved"))
-        elif not turned:
+            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not turned and not below else " moved"))
+        elif not turned and not below:
             parts.append("no changes detected within supported checks" if files else "no CAD files changed")
         if turned:
             parts.append(f"{count(turned, 'part')} turned")
+    if below:
+        parts.append(f"differences below the threshold in {count(below, 'file')}")
     if unpaired:
         parts.append(f"{unpaired} added or deleted without comparison")
     if errors:
@@ -361,7 +371,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
             return 1
         if changes(file):
             return 2
-        return 3 if file["state"] == "unsupported" else 4
+        return 3 if file["state"] == "unsupported" or below_threshold(file) else 4
 
     ordered = sorted(files, key=rank)
     preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)
