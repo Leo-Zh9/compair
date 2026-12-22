@@ -675,7 +675,7 @@ export function CompareApp({ home = false }: { home?: boolean }) {
             ? " · " + property.field + " · " + property.before + " → " + property.after
             : typeof c.evidence?.max_sample_mm === "number"
               ? " · " + fmt(c.evidence.max_sample_mm, 3) + " mm peak sampled difference"
-              : "";
+              : c.evidence?.mirrored ? " · mirror image of the old shape" : "";
           const who = c.name || c.head || c.base || "—";
           return `- **${c.category.replaceAll("_", " ")}** · ${who}${evidence}${decisions[i] ? " · " + decisions[i] : ""}`;
         })

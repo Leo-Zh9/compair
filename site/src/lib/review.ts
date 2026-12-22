@@ -29,7 +29,7 @@ export function delta(row: ChangeRow) {
         ? "Turned " + number(row.movedDeg) + "°"
         : "Moved" + (move.length ? " " + move.join(" · ") : "");
     case "geometry_modified":
-      return "Reshaped";
+      return row.mirrored ? "Mirrored" : "Reshaped";
     case "geometry_inconclusive":
       return "Shape inconclusive";
     case "unresolved_identity":

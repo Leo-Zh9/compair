@@ -106,18 +106,22 @@ export function describe(positions: Float32Array, index: Uint32Array): Desc {
     area,
     c: [mx + ox, my + oy, mz + oz],
     I,
-    moments: eigenSym3(I),
+    moments: eigenSym3(I).values,
     size: Number.isFinite(size) ? size : 0,
   };
 }
 
-// Eigenvalues of a symmetric 3x3 matrix (xx yy zz xy xz yz), ascending. Jacobi sweeps.
-function eigenSym3(m: number[]): [number, number, number] {
+type Triple = [number, number, number];
+
+// Eigenvalues of a symmetric 3x3 matrix (xx yy zz xy xz yz), ascending, and their unit
+// eigenvectors as a right-handed frame. Jacobi sweeps.
+function eigenSym3(m: number[]): { values: Triple; axes: number[][] } {
   const a = [
     [m[0], m[3], m[4]],
     [m[3], m[1], m[5]],
     [m[4], m[5], m[2]],
   ];
+  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   for (let sweep = 0; sweep < 50; sweep++) {
     const off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
     if (off < 1e-14 * (Math.abs(a[0][0]) + Math.abs(a[1][1]) + Math.abs(a[2][2]) + 1e-300)) break;
@@ -126,10 +130,10 @@ function eigenSym3(m: number[]): [number, number, number] {
       const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
       const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
       const c = 1 / Math.sqrt(t * t + 1), s = t * c;
-      for (let k = 0; k < 3; k++) {
-        const akp = a[k][p], akq = a[k][q];
-        a[k][p] = c * akp - s * akq;
-        a[k][q] = s * akp + c * akq;
+      for (const n of [a, v]) for (const row of n) {
+        const x = row[p], y = row[q];
+        row[p] = c * x - s * y;
+        row[q] = s * x + c * y;
       }
       for (let k = 0; k < 3; k++) {
         const apk = a[p][k], aqk = a[q][k];
@@ -138,8 +142,79 @@ function eigenSym3(m: number[]): [number, number, number] {
       }
     }
   }
-  const e = [a[0][0], a[1][1], a[2][2]].sort((x, y) => x - y);
-  return [e[0], e[1], e[2]];
+  const order = [0, 1, 2].sort((i, j) => a[i][i] - a[j][j]);
+  const [x, y] = order.map((i) => v.map((row) => row[i]));
+  const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  return { values: order.map((i) => a[i][i]) as Triple, axes: [x, y, z] };
+}
+
+// The ten products x_i x_j x_k that make up a third moment, and how often each occurs.
+const CUBIC = [[0, 0, 0, 1], [1, 1, 1, 1], [2, 2, 2, 1], [0, 0, 1, 3], [0, 0, 2, 3], [0, 1, 1, 3], [1, 1, 2, 3], [0, 2, 2, 3], [1, 2, 2, 3], [0, 1, 2, 6]];
+// Points and weights that integrate a cubic over a triangle exactly.
+const CUBATURE = [[1 / 3, 1 / 3, 1 / 3, -27 / 48], [0.6, 0.2, 0.2, 25 / 48], [0.2, 0.6, 0.2, 25 / 48], [0.2, 0.2, 0.6, 25 / 48]];
+
+interface Frame { axes: number[][]; third: number[] }
+
+// The part's principal axes, and the third moments of its surface along them without units.
+// Null when two principal moments nearly agree, because the axes are then arbitrary.
+function frameOf({ d, positions, index }: Part): Frame | null {
+  const { values, axes } = eigenSym3(d.I);
+  if (Math.min(values[1] - values[0], values[2] - values[1]) < 0.01 * values[2]) return null;
+  const [X, Y, Z] = axes;
+  const third = new Array<number>(10).fill(0);
+  const corner = (i: number, axis: number[]) =>
+    (positions[i] - d.c[0]) * axis[0] + (positions[i + 1] - d.c[1]) * axis[1] + (positions[i + 2] - d.c[2]) * axis[2];
+  for (let t = 0; t < index.length; t += 3) {
+    const i = index[t] * 3, j = index[t + 1] * 3, k = index[t + 2] * 3;
+    const ax = corner(i, X), ay = corner(i, Y), az = corner(i, Z);
+    const bx = corner(j, X), by = corner(j, Y), bz = corner(j, Z);
+    const cx = corner(k, X), cy = corner(k, Y), cz = corner(k, Z);
+    const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+    const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const area = 0.5 * Math.sqrt(nx * nx + ny * ny + nz * nz);
+    for (const [f, g, h, weight] of CUBATURE) {
+      const x = f * ax + g * bx + h * cx, y = f * ay + g * by + h * cy, z = f * az + g * bz + h * cz, m = weight * area;
+      third[0] += m * x * x * x; third[1] += m * y * y * y; third[2] += m * z * z * z;
+      third[3] += m * x * x * y; third[4] += m * x * x * z; third[5] += m * x * y * y; third[6] += m * y * y * z;
+      third[7] += m * x * z * z; third[8] += m * y * z * z; third[9] += m * x * y * z;
+    }
+  }
+  const radius = Math.sqrt((values[0] + values[1] + values[2]) / 2 / d.area);
+  return { axes, third: third.map((m) => m / (d.area * radius ** 3)) };
+}
+
+// A part is mirrored only when no turn brings it closer than this to the old one, in mm.
+const MIRROR_GAP = 0.5;
+
+type Signs = number[]; // which principal axes to flip
+
+// The best way to turn a onto b and the best way to mirror it, judged by the third moments:
+// turning and mirroring leave volume, area and inertia alone, but a mirror image changes the
+// sign of some of these. `opposite` means that only the mirror image agrees.
+function orient(a: Frame, b: Frame): { turn: Signs; mirror: Signs; opposite: boolean } {
+  const best = [{ off: Infinity, s: [1, 1, 1] }, { off: Infinity, s: [1, 1, 1] }]; // turn, mirror
+  for (let flip = 0; flip < 8; flip++) {
+    const s = [0, 1, 2].map((i) => (flip & (1 << i) ? -1 : 1));
+    const off = Math.sqrt(CUBIC.reduce((sum, [i, j, k, n], m) => sum + n * (a.third[m] - s[i] * s[j] * s[k] * b.third[m]) ** 2, 0));
+    const kind = best[s[0] * s[1] * s[2] > 0 ? 0 : 1];
+    if (off < kind.off) Object.assign(kind, { off, s });
+  }
+  const [turn, mirror] = best;
+  // A symmetric part agrees both ways. Meshing it again changes its moments by up to 2e-4.
+  return { turn: turn.s, mirror: mirror.s, opposite: turn.off > 1e-3 && turn.off > 3 * mirror.off };
+}
+
+// The largest sampled gap in mm between b and a placed on it with the given flips.
+function gapTo(a: Part, b: Part, fa: Frame, fb: Frame, s: Signs, surface: SurfaceCheck): number {
+  const m = [0, 1, 2].map((r) => [0, 1, 2].map((c) => [0, 1, 2].reduce((sum, i) => sum + fb.axes[i][r] * s[i] * fa.axes[i][c], 0)));
+  const positions = new Float32Array(a.positions.length);
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = a.positions[i] - a.d.c[0], y = a.positions[i + 1] - a.d.c[1], z = a.positions[i + 2] - a.d.c[2];
+    for (let r = 0; r < 3; r++) positions[i + r] = b.d.c[r] + m[r][0] * x + m[r][1] * y + m[r][2] * z;
+  }
+  const found = surface({ ...a, positions }, { ...b }, [0, 0, 0], false, false); // copies: the check marks faces
+  return found?.max_sample_mm ?? 0;
 }
 
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b), 1e-12);
@@ -236,7 +311,7 @@ function greedyPairs(bs: Part[], hs: Part[], cost: (b: Part, h: Part) => number 
 // direction, so each lookup reads the few parts near one plane, not every copy.
 const along = (c: number[]) => c[0] + Math.SQRT2 * c[1] + Math.sqrt(3) * c[2];
 
-function pairsAt(offset: number[], bs: Part[], hs: Part[], tol: Tolerances) {
+function pairsAt(offset: number[], bs: Part[], hs: Part[], tol: Tolerances, alike: (b: Part, h: Part) => boolean) {
   const heads = hs.map((h) => ({ h, at: along(h.d.c) })).sort((x, y) => x.at - y.at);
   const size = Math.max(0, ...hs.map((h) => h.d.size), ...bs.map((b) => b.d.size));
   const reach = Math.sqrt(6) * Math.max(tol.posMM, tol.posRel * size) + 1e-9;
@@ -255,7 +330,7 @@ function pairsAt(offset: number[], bs: Part[], hs: Part[], tol: Tolerances) {
       const { h } = heads[lo];
       if (used.has(h)) continue;
       const pose = poseChange(b.d, h.d, offset, tol);
-      if (pose.isMoved || pose.isTurned || pose.moved >= least || !sameShape(b.d, h.d, tol)) continue;
+      if (pose.isMoved || pose.isTurned || pose.moved >= least || !alike(b, h)) continue;
       best = h; least = pose.moved;
     }
     if (!best) continue;
@@ -285,12 +360,38 @@ export function approximateDiff(
     for (const p of found.flat()) paired.add(p);
   };
   const free = (ps: Part[]) => ps.filter((p) => !paired.has(p));
+  // Left- and right-hand versions of a part measure the same. Each part remembers the first
+  // one seen of its shape, and whether it is that one's mirror image.
+  const frames = new Map<Part, Frame | null>();
+  const frame = (p: Part) => {
+    if (!frames.has(p)) frames.set(p, frameOf(p));
+    return frames.get(p)!;
+  };
+  const kinds: Part[] = [], hands = new Map<Part, { kind: Part; mirrored: boolean }>();
+  const handOf = (p: Part) => {
+    let hand = hands.get(p);
+    if (!hand) {
+      let kind = kinds.find((k) => sameShape(k.d, p.d, tol));
+      if (!kind) kinds.push((kind = p));
+      const f = frame(kind), g = frame(p);
+      hands.set(p, (hand = { kind, mirrored: kind !== p && f !== null && g !== null && orient(f, g).opposite }));
+    }
+    return hand;
+  };
+  const opposite = (b: Part, h: Part) => {
+    const f = frame(b), g = frame(h);
+    if (!f || !g) return false;
+    const one = handOf(b), two = handOf(h);
+    if (one.kind === two.kind && frame(one.kind)) return one.mirrored !== two.mirrored;
+    return sameShape(b.d, h.d, tol) && orient(f, g).opposite;
+  };
+  const alike = (b: Part, h: Part) => sameShape(b.d, h.d, tol) && !opposite(b, h);
   const groups: { bs: Part[]; hs: Part[]; sameCount: boolean }[] = [];
   for (const k of new Set([...base.map((p) => p.key), ...head.map((p) => p.key)])) {
     if (!k) continue;
     const bs = base.filter((p) => p.key === k), hs = head.filter((p) => p.key === k);
     if (!bs.length || !hs.length) continue;
-    take(pairsAt(shift, bs, hs, tol));
+    take(pairsAt(shift, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)));
     groups.push({ bs, hs, sameCount: bs.length === hs.length });
   }
   // Identical copies cannot say which one went where, and the nearest one is often
@@ -300,7 +401,7 @@ export function approximateDiff(
     const b = free(bs), h = free(hs);
     if (!sameCount || b.length !== 1) continue;
     const offset = [0, 1, 2].map((i) => h[0].d.c[i] - b[0].d.c[i]);
-    if (pairsAt(offset, b, h, tol).length) offsets.set(offset.map((v) => v.toFixed(2)).join(), offset);
+    if (pairsAt(offset, b, h, tol, alike).length) offsets.set(offset.map((v) => v.toFixed(2)).join(), offset);
   }
   // Evenly spaced copies can fit an offset by chance, so offsets only count when they
   // explain every copy that moved.
@@ -309,7 +410,7 @@ export function approximateDiff(
     // The group's own average shift comes first: it fits every copy when they moved together.
     const mean = (ps: Part[], i: number) => ps.reduce((sum, p) => sum + p.d.c[i], 0) / (ps.length || 1);
     const together = [0, 1, 2].map((i) => mean(hs, i) - mean(bs, i));
-    const fits = [together, ...offsets.values()].map((o) => pairsAt(o, bs, hs, tol)).sort((x, y) => y.length - x.length);
+    const fits = [together, ...offsets.values()].map((o) => pairsAt(o, bs, hs, tol, alike)).sort((x, y) => y.length - x.length);
     for (const [b, h] of fits.flat()) {
       if (found.has(b) || used.has(h)) continue;
       found.set(b, h); used.add(h);
@@ -323,14 +424,15 @@ export function approximateDiff(
       const d = dist(b.d.c, h.d.c, shift);
       // When the count changed, "this one moved" and "one went, another came" both
       // fit; only parts that stayed roughly in place are paired then.
-      if (!sameCount && d > 0.5 * Math.max(b.d.size, h.d.size)) return null;
-      return d / scale + (sameShape(b.d, h.d, tol) ? 0 : 1e6);
+      if (!sameCount && (d > 0.5 * Math.max(b.d.size, h.d.size) || opposite(b, h))) return null;
+      return d / scale + (alike(b, h) ? 0 : opposite(b, h) ? 2e6 : 1e6);
     }));
   }
   // 2. leftovers with the same shape under another name: renamed (or anonymous)
   const left = () => [free(base), free(head)];
   let [lb, lh] = left();
-  const renamed = greedyPairs(lb, lh, (b, h) => (b.key !== h.key && sameShape(b.d, h.d, tol) ? dist(b.d.c, h.d.c, shift) : null));
+  const renamed = greedyPairs(lb, lh, (b, h) =>
+    b.key !== h.key && sameShape(b.d, h.d, tol) ? dist(b.d.c, h.d.c, shift) + (opposite(b, h) ? 1e9 : 0) : null);
   pairs.push(...renamed);
   for (const p of renamed.flat()) paired.add(p);
 
@@ -366,14 +468,45 @@ export function approximateDiff(
   const changes: Change[] = [];
   const add = (c: Omit<Change, "level">) => changes.push({ level: "part", ...c });
 
+  // Copies can be paired crosswise, so one pair is no proof. Parts were replaced by their mirror
+  // image only if the new revision has that many fewer of the old hand and more of the other,
+  // whatever they are called. Nothing is certain while a part that may be the real counterpart
+  // is left out of that count: one of that name that changed shape or is missing, or one of
+  // nearly the same shape whose hand cannot be told.
+  const counted: { part: Part; replaced: boolean }[] = [];
+  const handReplaced = (b: Part) => {
+    let entry = counted.find(({ part }) => alike(part, b));
+    if (!entry) {
+      const count = (ps: Part[], other: boolean) => ps.filter((p) => sameShape(b.d, p.d, tol) && opposite(b, p) === other).length;
+      const near = { ...tol, volRel: 5 * tol.volRel, areaRel: 5 * tol.areaRel, momRel: 5 * tol.momRel };
+      const certain = [...base, ...head].every((p) => !sameShape(b.d, p.d, near) || (sameShape(b.d, p.d, tol) && frame(p) !== null));
+      const claims = pairs.filter(([p, q]) => alike(b, p) && opposite(p, q)).length;
+      const net = Math.min(count(base, false) - count(head, false), count(head, true) - count(base, true));
+      counted.push((entry = { part: b, replaced: certain && claims <= net }));
+    }
+    return entry.replaced;
+  };
+
+  const unclear = new Set([...base, ...head].filter((p) => !paired.has(p)).map((p) => p.key));
+  for (const [b, h] of pairs) if (!sameShape(b.d, h.d, tol)) unclear.add(b.key).add(h.key);
+
   for (const [b, h] of pairs) {
     const occ = { base: [bi.get(b)!], head: [hi.get(h)!] };
     const same = sameShape(b.d, h.d, tol);
     const pc = poseChange(b.d, h.d, shift, tol);
-    const evidence = surface?.(b, h, shift, same && pc.isMoved, same && pc.isTurned);
-    if (!same || evidence) {
+    const sampled = surface?.(b, h, shift, same && pc.isMoved, same && pc.isTurned);
+    // Both ways of placing the old part are measured. The facets of a coarse mesh can leave a
+    // small gap on a part that only turned, so the gap has to be clearly larger.
+    let reflected = false;
+    if (surface && same && (sampled || pc.isMoved || pc.isTurned) && !unclear.has(b.key) && !unclear.has(h.key)
+      && opposite(b, h) && handReplaced(b)) {
+      const fb = frame(b)!, fh = frame(h)!, way = orient(fb, fh);
+      reflected = gapTo(b, h, fb, fh, way.mirror, surface) === 0 && gapTo(b, h, fb, fh, way.turn, surface) > MIRROR_GAP;
+    }
+    if (!same || sampled || reflected) {
       add({
-        category: "geometry_modified", name: h.label, occ, evidence,
+        category: "geometry_modified", name: h.label, occ,
+        evidence: reflected ? { mirrored: true } : sampled, // the gap to a mirror image says nothing more
         before: { volume_mm3: b.d.vol, area_mm2: b.d.area },
         after: { volume_mm3: h.d.vol, area_mm2: h.d.area },
       });
