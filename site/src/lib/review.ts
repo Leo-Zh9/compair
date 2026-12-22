@@ -19,6 +19,8 @@ export function displayName(part: string) {
 }
 
 const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : String(+n.toFixed(3)));
+// Samples can miss the farthest point, so more digits would only look exact.
+const sampled = (n: number) => +(n < 1 ? n.toPrecision(2) : n.toFixed(1)) + " mm";
 export function delta(row: ChangeRow) {
   // Kernel noise next to a real turn is not a distance.
   const movedMm = (row.movedDeg || row.turned) && (row.movedMm ?? 0) < 0.0005 ? 0 : row.movedMm;
@@ -32,7 +34,7 @@ export function delta(row: ChangeRow) {
         ? "Turned" + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
         : "Moved" + (move.length ? " " + move.join(" · ") : "");
     case "geometry_modified":
-      return row.mirrored ? "Mirrored" : "Reshaped";
+      return row.mirrored ? "Mirrored" : "Reshaped" + (row.peak ? " · up to " + sampled(row.peak) : "");
     case "geometry_inconclusive":
       return "Shape inconclusive";
     case "unresolved_identity":
@@ -56,7 +58,7 @@ export function facts(r: ChangeRow) {
   const list: { text: string; folded: boolean }[] = [];
   const add = (text: string, folded = false) => list.push({ text, folded });
   if (r.property) add(r.detail);
-  if (r.peak !== undefined) add(`Peak sampled difference · ${fmt(r.peak, 3)} mm`);
+  if (r.peak !== undefined) add(`Peak sampled difference · ${sampled(r.peak)}`);
   if (r.placements > 1) add(`${r.placements} placements`);
   if (r.volBefore !== undefined && r.volAfter !== undefined) add(`${fmt(r.volBefore)} → ${fmt(r.volAfter)} mm³`);
   if (isUncertain(r)) add(r.detail);

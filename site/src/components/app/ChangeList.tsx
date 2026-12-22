@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
 import { delta, displayName, facts, groupsFor, isUncertain, sectionFor, sections, type Section, type Decision, type Decisions } from "@/lib/review";
-import { fmt } from "@/lib/format";
 
 export function ChangeList({
   colors,
@@ -107,9 +106,7 @@ export function ChangeList({
     );
     const hint = r.cat === "property_changed" && r.detail.length <= 17
       ? r.detail
-      : r.peak !== undefined
-        ? fmt(r.peak, 3) + " mm peak"
-        : delta(r);
+      : delta(r);
     const said = facts(r);
     const label = multi && !current && !def ? group.length + " " + LABEL[r.cat] : hint;
     return (
@@ -135,7 +132,9 @@ export function ChangeList({
               <span><b className="sr-only">After </b>{r.property.after}</span>
             </>
           ) : (
-            <span style={{ color: current || isUncertain(r) ? colors[r.cat] : undefined }}>{label}</span>
+            <span style={{ color: current || isUncertain(r) ? colors[r.cat] : undefined }}>
+              {label.replace(/up to (\S+) mm$/, "up\u00a0to\u00a0$1\u00a0mm") /* a line break would split the amount */}
+            </span>
           )}
         </button>
         {current && (
