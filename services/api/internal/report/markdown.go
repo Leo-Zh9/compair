@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strings"
 
@@ -18,8 +19,23 @@ var order = []string{diff.Added, diff.Removed, diff.GeometryModified, diff.Geome
 
 func Markdown(w io.Writer, title string, r *diff.Report) {
 	fmt.Fprintf(w, "## %s\n\n", title)
+	shift := ""
+	if g := r.Registration; g != nil {
+		at := g.TranslationMM
+		for i := range at {
+			at[i] = math.Round(at[i]*1000)/1000 + 0 // adding zero turns -0 into 0
+		}
+		shift = fmt.Sprintf("The whole model sits elsewhere in this export: %d of %d matched parts with unchanged geometry moved by the same transform (%.3f, %.3f, %.3f) mm, %.3f°. That is a coordinate change, not a design change",
+			g.Agreeing, g.Of, at[0], at[1], at[2], g.RotationDeg)
+	}
 	if len(r.Changes) == 0 {
-		fmt.Fprintln(w, "No changes found.")
+		if shift == "" {
+			fmt.Fprintln(w, "No changes found.")
+		} else if r.Registration.Agreeing < r.Registration.Of { // the rest may have moved too, or only turned
+			fmt.Fprintf(w, "%s.\n", shift)
+		} else {
+			fmt.Fprintf(w, "%s. There are no other changes.\n", shift)
+		}
 		return
 	}
 	var parts []string
@@ -29,9 +45,8 @@ func Markdown(w io.Writer, title string, r *diff.Report) {
 		}
 	}
 	fmt.Fprintf(w, "%s.\n\n", strings.Join(parts, ", "))
-	if g := r.Registration; g != nil {
-		fmt.Fprintf(w, "The whole model sits elsewhere in this export: %d of %d matched parts with unchanged geometry moved by the same transform (%.3f, %.3f, %.3f) mm, %.3f°. That is a coordinate change, not a design change; moves below are relative to it.\n\n",
-			g.Agreeing, g.Of, g.TranslationMM[0], g.TranslationMM[1], g.TranslationMM[2], g.RotationDeg)
+	if shift != "" {
+		fmt.Fprintf(w, "%s; moves below are relative to it.\n\n", shift)
 	}
 	if r.SymmetricSpins > 0 {
 		fmt.Fprintf(w, "%d part occurrences only turned about their own axis of mass symmetry with the centre fixed. They are not listed as moves; whether the shape itself is symmetric about that axis was not checked.\n\n", r.SymmetricSpins)
