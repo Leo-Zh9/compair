@@ -55,6 +55,26 @@ def measurements(before, after, *, scale=1, separator="", minimum=2):
     return tuple(cell(side) for side in values)
 
 
+def mm(value):
+    return f"{value:.3f}".rstrip("0").rstrip(".")
+
+
+def hole_changes(title, holes):
+    """The row for holes the exact check named. Several kinds of change share one row."""
+    groups = Counter((h["change"], mm(h["diameter_mm"]), mm(h.get("before_mm", 0)), mm(h.get("distance_mm", 0)))
+                     for h in holes)
+    lines = []
+    for (kind, size, before, distance), n in groups.items():
+        some, noun = (f"{n} ", "holes") if n > 1 else ("", "hole")
+        if kind == "resized" and len(groups) == 1:
+            return f"{title} " + (f"diameter of {n} holes (mm)" if n > 1 else "hole diameter (mm)"), before, size
+        lines.append({"added": f"{some}new {size} mm {noun}",
+                      "removed": f"removed {some}{size} mm {noun}",
+                      "moved": f"{size} mm {noun} moved {distance} mm",
+                      "resized": f"{some}{noun} resized from {before} to {size} mm"}[kind])
+    return f"{title} " + "<br>".join(lines), "—", "—"
+
+
 def describe(change):
     """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
@@ -90,6 +110,8 @@ def describe(change):
                 return f"{title} {label}", *pair
         return f"{title} {label}", code(before) if before is not None else "—", code(after) if after is not None else "—"
     if category == "geometry_modified":
+        if evidence.get("holes"):
+            return hole_changes(title, evidence["holes"])
         label = title + " shape changed"
         if evidence.get("max_sample_mm") is not None:
             prefix = "" if change.get("name") == "Mesh" else title + " · "
