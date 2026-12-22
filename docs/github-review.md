@@ -6,7 +6,7 @@ The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR
 
 ## Preview a pull request
 
-Choose **🔗 Preview in browser** to compare revisions side by side. Switch files above the model. Filenames in the comment open the source on GitHub. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
+Choose **🔗 Preview in browser** to compare revisions side by side. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 
 Select a row or part to inspect it. Select it again, choose **Clear**, click empty space or press **Esc** to return to the visible assembly. Hidden parts and review decisions stay in place.
 

@@ -152,16 +152,17 @@ def count(n, unit):
     return f"{n} {unit}" + ("" if n == 1 else "s")
 
 
-def preview_link(report, files, repo, public, pr, run, unit, tolerance):
+def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     # Only public GitHub.com revisions are eligible. Private paths never enter a viewer URL.
     if not public or not repo or not re.fullmatch(r"https://github.com/[\w.-]+/[\w.-]+", repo):
-        return None
+        return None, {}
     if not all(re.fullmatch(r"[0-9a-f]{40}", report[k]) for k in ("baseCommit", "headCommit")):
-        return None
+        return None, {}
     args = dict(repo=repo.removeprefix("https://github.com/"), pr=pr, run=run,
                 base=report["baseCommit"], head=report["headCommit"], unit=unit, t=tolerance)
     prefix = "https://datum-diff.vercel.app/compare/?preview=1#" + urlencode(args)
     pairs = []
+    indices = {}
     for f in files:
         if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")):
             continue
@@ -169,15 +170,18 @@ def preview_link(report, files, repo, public, pr, run, unit, tolerance):
         if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff]", path) for path in paths):
             continue
         pair = "&" + urlencode({"old": paths[0], "new": paths[1]})
-        if len(prefix) + sum(map(len, pairs)) + len(pair) <= 1800:
+        if len(prefix) + sum(map(len, pairs)) + len(pair) + len("&index=2") <= 1800:
+            indices[paths] = len(pairs)
             pairs.append(pair)
         if len(pairs) == 3:
             break
     if not pairs:
-        return None
+        return None, {}
     link = prefix + "".join(pairs)
     suffix = "" if len(files) == len(pairs) else f" · {len(pairs)} of {count(len(files), 'file')}"
-    return f"**[🔗 Preview in browser]({link})**{suffix}"
+    # Preserve GitHub source links when the primary preview already opens the only pair.
+    direct = {paths: f"{link}&index={i}" for paths, i in indices.items()} if len(pairs) > 1 else {}
+    return f"**[🔗 Preview in browser]({link})**{suffix}", direct
 
 
 TABLE = ["| File | Change | Before | After |", "| --- | --- | ---: | ---: |"]
@@ -194,7 +198,7 @@ def priority(change):
     return 3 if BOX.fullmatch(field) else 4
 
 
-def change_table(report, ordered, detail, repo):
+def change_table(report, ordered, detail, repo, direct):
     # Reserve space for the preview and report links. Share the row budget across files.
     files = ordered if detail == "full" else ordered[:3]
     names = [(f.get("headPath") or f["basePath"]).rsplit("/", 1)[-1] for f in files]
@@ -207,7 +211,11 @@ def change_table(report, ordered, detail, repo):
         if budget < 0:
             break
         compact = frequencies[name] == 1 and not file["fileStatus"].startswith("R")
-        title = source(file, report, repo, compact)
+        link = direct.get((file.get("basePath"), file.get("headPath")))
+        if link and not file["fileStatus"].startswith("R"):
+            title = f'[{code(name if compact else file["headPath"])}]({link} "Open 3D review")'
+        else:
+            title = source(file, report, repo, compact)
         items = sorted(changes(file), key=priority)
         limit = len(items)
         if detail == "standard":
@@ -268,7 +276,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         return 2 if changes(file) else 3
 
     ordered = sorted(files, key=rank)
-    preview = preview_link(report, ordered, repo, public, pr, run, unit, tolerance)
+    preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)
     links = []
     if not public:
         preview = "**[🔗 Compare local files](https://datum-diff.vercel.app/compare/?files=1)**"
@@ -278,12 +286,12 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     revision = code(report["headCommit"][:8])
     if repo:
         revision = f"[{revision}]({repo}/commit/{report['headCommit']})"
-    brand = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datum**'
+    brand = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
     lines = ["<!-- datum-revision-report -->", brand + " · " + " · ".join(parts)]
     if preview:
         lines.extend(["", preview])
     if detail != "brief" and ordered:
-        table, truncated = change_table(report, ordered, detail, repo)
+        table, truncated = change_table(report, ordered, detail, repo, direct)
         lines.extend(table)
         if truncated:
             lines.extend(["", "More changes in the full report."])
