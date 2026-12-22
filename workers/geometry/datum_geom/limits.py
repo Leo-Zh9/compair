@@ -28,6 +28,14 @@ SURFACE_SAMPLES = 400
 EQUIVALENCE_MAX_QUERIES = 4000
 EQUIVALENCE_BUDGET_S = float(os.environ.get("DATUM_EQUIVALENCE_BUDGET_S", 300))
 D2_QUANTILES = 32
+# Face comparison: a point of one part's face that is further (mm) than this from the
+# other part is a difference. The same distance counts as the same placement elsewhere.
+FACE_TOL = 1e-3
+# An alignment is refined until the faces meet this closely (mm), if they do at all.
+# Booleans on free-form faces 2e-6 mm apart can run for minutes; on exact ones they do not.
+FACE_EXACT = 1e-9
+# Triangles per face that give three points each (up to twice as many on some meshes).
+FACE_TRIANGLES = 4
 # Naming changed holes. Axes, ends, radii and face centres closer than this (mm) are the same.
 HOLE_TOL = 1e-3
 # Remaining faces must agree in area to this fraction.
@@ -45,6 +53,6 @@ ALGO_VERSIONS = {
     "extract": "2",
     "part_props": "2",
     "mesh": "1",
-    "equivalence": "6",
+    "equivalence": "7",
     "interference": "2",
 }
