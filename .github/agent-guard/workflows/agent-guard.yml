@@ -1,0 +1,45 @@
+name: Agent guard
+# Uses pull_request_target so the rules come from main, not from the pull request.
+# It reads the list of changes and never checks out or runs pull request code.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  no-shortcuts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for shortcuts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$HEAD_REPO" == "$REPO" && "$BRANCH" != claude/* ]]; then echo "Owner's branch."; exit 0; fi
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR/files?per_page=100" > "$RUNNER_TEMP/files.json"
+          mode=()
+          if [[ "$BRANCH" =~ ^claude/revert-([0-9a-f]{7,40})$ ]]; then
+            # A revert skips the quality score, so prove it is one: undoing that commit must give
+            # exactly the proposed files. This fetches the proposal as data and never runs it.
+            commit=$(git rev-parse --verify "${BASH_REMATCH[1]}^{commit}")
+            git merge-base --is-ancestor "$commit" HEAD
+            git fetch -q origin "refs/pull/$PR/merge"
+            proposed=$(git rev-parse 'FETCH_HEAD^{tree}')
+            git checkout -q --detach FETCH_HEAD^1
+            git revert --no-commit "$commit"
+            if [[ "$(git write-tree)" != "$proposed" ]]; then echo "::error::Not an exact revert of $commit."; exit 1; fi
+            git reset -q --hard && git checkout -q "$GITHUB_SHA"
+            mode=(--revert)
+          fi
+          python3 .github/agent-guard/guard.py "${mode[@]}" < "$RUNNER_TEMP/files.json"

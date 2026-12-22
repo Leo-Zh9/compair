@@ -1,0 +1,36 @@
+{
+  "c01_reexport_same": {},
+  "c02_reexport_ap242": {},
+  "c03_reexport_nurbs": {},
+  "c04_resize_rail": {
+    "gives the rail's length, 360 to 380 mm": "360(\\.0+)?\\b[^\\n]*\\b380(\\.0+)?\\b"
+  },
+  "c05_add_hole": {
+    "names a new 8 mm hole": "(?=[^\\n]*\\bhole)(?=[^\\n]*\\b8(\\.0+)?\\b)(?=[^\\n]*(new|added))[^\\n]+"
+  },
+  "c06_remove_bearing": {
+    "names the removed bearing": "(?=[^\\n]*bearing)(?=[^\\n]*removed)[^\\n]+"
+  },
+  "c07_add_screw": {
+    "names the added screw": "(?=[^\\n]*screw)(?=[^\\n]*added)[^\\n]+"
+  },
+  "c08_move_carriage": {
+    "gives the 40 mm move": "moved 40(\\.0+)? mm",
+    "reports no other distance for the 40 mm move": "^(?![\\s\\S]*moved (?!40(\\.0+)? mm)[\\d.]+ mm)[\\s\\S]*moved 40"
+  },
+  "c09_rotate_motor": {
+    "gives the 90 degree turn": "(rotated|turned) 90(\\.0+)?\\s*(\u00b0|deg)"
+  },
+  "c10_rename_part": {},
+  "c11_reparent": {},
+  "c13_combined": {},
+  "c14_interference": {
+    "gives the 5 mm move": "moved 5(\\.0+)? mm"
+  },
+  "c15_mirror_bracket": {
+    "says the bracket is mirrored": "mirror"
+  },
+  "c16_hole_shift": {
+    "says a hole moved 2 mm": "(?=[^\\n]*\\bhole)(?=[^\\n]*moved 2(\\.0+)? mm)[^\\n]+"
+  }
+}
