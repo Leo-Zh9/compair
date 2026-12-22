@@ -125,6 +125,23 @@ class CommentTest(unittest.TestCase):
                                        evidence={"translation_mm": 2, "rotation_deg": 45})),
                          ("`Plate` moved 2 mm · rotated 45°", "—", "—"))
 
+    def test_names_changed_holes(self):
+        def row(*holes, **more):
+            return describe(dict(category="geometry_modified", name="Plate", evidence={"holes": list(holes)},
+                                 before={"area_mm2": 10, "dims_mm": [1, 2, 3]},
+                                 after={"area_mm2": 12, "dims_mm": [1, 2, 3]}, **more))
+        added = {"change": "added", "diameter_mm": 8.000000001}
+        self.assertEqual(row(added), ("`Plate` new 8 mm hole", "—", "—"))
+        self.assertEqual(row(added, added)[0], "`Plate` 2 new 8 mm holes")
+        self.assertEqual(row(dict(added, change="removed"))[0], "`Plate` removed 8 mm hole")
+        self.assertEqual(row({"change": "moved", "diameter_mm": 6.35, "distance_mm": 2.0000000004}),
+                         ("`Plate` 6.35 mm hole moved 2 mm", "—", "—"))
+        resized = {"change": "resized", "before_mm": 6.00000001, "diameter_mm": 7.5}
+        self.assertEqual(row(resized), ("`Plate` hole diameter (mm)", "6", "7.5"))
+        self.assertEqual(row(resized, resized), ("`Plate` diameter of 2 holes (mm)", "6", "7.5"))
+        self.assertEqual(row(resized, added), ("`Plate` hole resized from 6 to 7.5 mm<br>new 8 mm hole", "—", "—"))
+        self.assertEqual(row(), ("`Plate` Surface area (mm²)", "10.00", "12.00"))
+
     def test_precision_preserves_small_deltas_and_counts(self):
         mass = dict(name="motor", category="property_changed", field="mass (kg)", before="1.00001", after="1.00002")
         self.assertEqual(describe(mass)[1:], ("1.00001", "1.00002"))
