@@ -56,7 +56,7 @@ class CommentTest(unittest.TestCase):
         comment = render(data, "standard", "url", prints=True).splitlines()
         summary = render(data, "standard", None, prints=True).splitlines()
         self.assertEqual([line for line in comment if line.startswith("|")], [line for line in summary if line.startswith("|")])
-        self.assertIn("2 more changes and 2 more files in the detailed report below.", summary)
+        self.assertIn("2 more changes and 2 more files in the detailed report below: 2 moved.", summary)
         self.assertIn("See print checks below", summary[0])
         self.assertNotIn("Full report", "".join(summary))
         self.assertNotIn("<!--", "".join(summary))
@@ -99,13 +99,13 @@ class CommentTest(unittest.TestCase):
         self.assertIn("1 file · model moved · differences below the threshold in 1 file\n", body)
         self.assertIn(f"| Whole model moved 100 mm | — | — |\n|  | {text} | — | — |", body)
         self.assertNotIn("no other changes", body.lower())
-        renamed = [dict(category="metadata_changed", name="a", field="name", before="a", after="b")] * 20
+        renamed = [dict(category="metadata_changed", name="a", field="name", before="a", after=f"b{i}") for i in range(20)]
         item = stl("a.stl", below_threshold=text, changes=renamed)
         body = render(report(item, same), "standard", "url")
         self.assertIn("2 files · 20 changes · differences below the threshold in 1 file\n", body)
-        self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` `name` | `a` | `b` |", body)
+        self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` `name` | `a` | `b0` |", body)
         self.assertEqual(body.count("| `a` `name` |"), 11)
-        self.assertIn("\n9 more changes in the full report.\n", body)
+        self.assertIn("\n9 more changes in the full report: 9 renamed or recoloured.\n", body)
         # The size limit of a long comment still holds, and the headline counts every file.
         many = [stl(f"{'x' * 80}{i}.stl", below_threshold=text) for i in range(600)]
         body = render(report(same, *many), "full", "url", repo="https://github.com/owner/repo")
@@ -177,7 +177,7 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("<details>", body)
         self.assertIn("[Full report](url)", body)
         shown = body.count("moved 5 mm")
-        self.assertIn(f"\n{2000 - shown} more changes in the full report.\n", body)
+        self.assertIn(f"\n{2000 - shown} more changes in the full report: {2000 - shown} moved.\n", body)
 
     def test_moves_leave_out_a_shift_of_the_whole_model(self):
         def move(after, **evidence):
@@ -255,13 +255,68 @@ class CommentTest(unittest.TestCase):
         rows = [line for line in body.splitlines() if line.startswith("|")][2:]
         self.assertIn("`rail_bearing` · removed", rows[0])
         self.assertIn("`bearing` quantity | 8 | 6 |", rows[1])
-        self.assertIn("\n4 more changes in the full report.\n", body)
+        self.assertIn("\n4 more changes in the full report: 4 renamed or recoloured.\n", body)
         others = [{"fileStatus": "A", "headPath": f"{i}.step", "state": "added"} for i in range(4)]
-        self.assertIn("\n6 more changes and 2 more files in the full report.\n", render(report(item, *others), "standard", "url"))
+        self.assertIn("\n6 more changes and 2 more files in the full report: 6 renamed or recoloured.\n", render(report(item, *others), "standard", "url"))
         item["report"]["changes"] += [dict(category=c, name=c) for c in ("position_modified", "added", "geometry_modified")]
         body = render(report(item), "standard", "url")
         self.assertLess(body.index("shape changed"), body.index("· added"))
         self.assertLess(body.index("· removed"), body.index("placement changed"))
+
+    def rows(self, body):
+        """The text of the change column, how many changes it stands for, and how many the body says it left out."""
+        rows = [line.split(" | ")[1] for line in body.splitlines() if line.startswith("| ") and "---" not in line][1:]
+        more = re.search(r"^(\d+) more changes? .*: (.*)\.$", body, re.M)
+        if more:
+            self.assertEqual(int(more[1]), sum(int(kind.split()[0]) for kind in more[2].split(", ")))
+        listed = sum(int(match[1]) if (match := re.search(r" \(×(\d+)\)$", row)) else 1 for row in rows)
+        return rows, listed, int(more[1]) if more else 0
+
+    def test_every_important_kind_has_a_row(self):
+        def item(*groups):
+            return dict(file(), report={"changes": [dict(category=c, name=f"{c} {i}") for c, n in groups for i in range(n)]})
+        kinds = ["unresolved_identity", "geometry_modified", "added", "removed", "position_modified"]
+        large = item(*((c, 30) for c in reversed(kinds)), ("metadata_changed", 9), ("quantity_changed", 8), ("hierarchy_changed", 7), ("property_changed", 6))
+        body = render(report(large), "standard", "url")
+        rows, listed, more = self.rows(body)
+        self.assertEqual((len(rows), listed + more), (12, 180))
+        first = [next(i for i, row in enumerate(rows) if row.startswith(f"`{c} ")) for c in kinds]
+        self.assertEqual(first, sorted(first))
+        self.assertEqual(first[0], 0)
+        self.assertIn("\n168 more changes in the full report: 22 inconclusive, 29 reshaped, 29 added, 29 removed, 29 moved, "
+                      "6 with another property, 8 with another quantity, 7 under another parent, 9 renamed or recoloured.\n", body)
+        # The kinds can be spread over the files, in any order, and each file keeps three rows.
+        for files in ([item(("position_modified", 30)), item(*((c, 30) for c in kinds[:4])), item(("added", 30))],
+                      [item(("added", 30)), item(("added", 30)), item(*((c, 30) for c in kinds))]):
+            body = render(report(*files), "standard", "url")
+            rows, listed, more = self.rows(body)
+            self.assertEqual((len(rows), listed + more), (12, sum(len(f["report"]["changes"]) for f in files)))
+            for c in kinds:
+                self.assertTrue(any(row.startswith(f"`{c} ") for row in rows), c)
+            table = [line for line in body.splitlines() if line.startswith("|")][2:]
+            starts = [i for i, line in enumerate(table) if not line.startswith("|  |")] + [len(table)]
+            self.assertEqual(len(starts), 4)
+            self.assertTrue(all(b - a >= 3 for a, b in zip(starts, starts[1:])))
+        # A file without changes needs a row too.
+        body = render(report(large, item(), item()), "standard", "url")
+        self.assertEqual(len(self.rows(body)[0]), 12)
+        self.assertEqual(body.count("No changes detected"), 2)
+
+    def test_rows_with_the_same_text_are_one(self):
+        pin = dict(category="added", name="pin")
+        twelve = render(report(dict(file(), report={"changes": [pin] * 12})), "standard", "url")
+        self.assertEqual(twelve.count("`pin` · added | — | — |"), 12)  # everything fits
+        others = [dict(category="removed", name=f"r{i}") for i in range(11)]
+        changes = [pin, dict(pin, category="removed"), *others, pin, pin]
+        body = render(report(dict(file(), report={"changes": changes})), "standard", "url")
+        rows, listed, more = self.rows(body)
+        self.assertEqual((len(rows), listed, more), (12, 14, 1))
+        self.assertIn("`pin` · added (×3)", rows)
+        self.assertIn("`pin` · removed", rows)
+        body = render(report(dict(file(), report={"changes": [pin] * 13})), "standard", "url")
+        self.assertIn("| `arm.step` | `pin` · added (×13) | — | — |", body)
+        self.assertNotIn("more change", body)
+        self.assertEqual(render(report(dict(file(), report={"changes": [pin] * 13})), "full", "url").count("`pin` · added |"), 13)
 
     def test_source_links(self):
         renamed = {"fileStatus": "R100", "basePath": "a (1).stp", "headPath": "new#1.step", "state": "analyzed"}

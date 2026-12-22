@@ -267,6 +267,47 @@ def priority(change):
     return 3 if BOX.fullmatch(field) else 10 + (category == "metadata_changed")
 
 
+# Words for what is left out, in the order of the table. Each of the first five has a row when it occurs.
+KINDS = {
+    "inconclusive": "inconclusive",
+    "geometry_modified": "reshaped",
+    "added": "added",
+    "removed": "removed",
+    "position_modified": "moved",
+    "property_changed": "with another property",
+    "quantity_changed": "with another quantity",
+    "hierarchy_changed": "under another parent",
+    "metadata_changed": "renamed or recoloured",
+}
+
+
+def kind(change):
+    return "inconclusive" if change["category"] in UNCERTAIN else change["category"]
+
+
+def select_rows(files, limit):
+    """Return the rows of each file as cells and the changes they stand for. Without a limit each change has a row."""
+    found = [[(describe(c), [c]) for c in sorted(changes(f), key=priority)] for f in files]
+    if not limit or sum(len(rows) or 1 for rows in found) <= limit:
+        return found
+    # They do not fit. Changes with the same text share a row.
+    for i, rows in enumerate(found):
+        same = {}
+        for cells, (change,) in rows:
+            same.setdefault(cells, []).append(change)
+        found[i] = [((f"{cells[0]} (×{len(group)})", *cells[1:]) if len(group) > 1 else cells, group)
+                    for cells, group in same.items()]
+    every = [(j, i, kind(group[0])) for i, rows in enumerate(found) for j, (_, group) in enumerate(rows)]
+    important = [row for row in every if row[2] in list(KINDS)[:5]]
+
+    # Whoever comes first gets a row: each important kind once, the top three of each file, which starts with
+    # one for every file, and then the rest from the first file on.
+    kinds = {row[2]: row for row in sorted(important, reverse=True)}.values()
+    claims = [*kinds, *sorted(row for row in every if row[0] < 3), *every]
+    chosen = set(list(dict.fromkeys(claims))[:limit - found.count([])])
+    return [[row for j, row in enumerate(rows) if (j, i, kind(row[1][0])) in chosen] for i, rows in enumerate(found)]
+
+
 def change_table(report, ordered, detail, repo, direct):
     # Reserve space for the preview and report links. Share the row budget across files.
     files = ordered if detail == "full" else ordered[:3]
@@ -274,9 +315,9 @@ def change_table(report, ordered, detail, repo, direct):
     frequencies = Counter(names)
     lines = ["", *TABLE]
     budget = 52000
-    remaining = 12
-    shown = listed = 0
-    for i, (file, name) in enumerate(zip(files, names)):
+    listed = 0
+    hidden = Counter(kind(c) for f in ordered for c in changes(f))
+    for file, name, selected in zip(files, names, select_rows(files, 12 if detail == "standard" else None)):
         if budget < 0:
             break
         compact = frequencies[name] == 1 and not file["fileStatus"].startswith("R")
@@ -285,11 +326,7 @@ def change_table(report, ordered, detail, repo, direct):
             title = f'[{code(name if compact else file["headPath"])}]({link} "Open 3D review")'
         else:
             title = source(file, report, repo, compact)
-        items = sorted(changes(file), key=priority)
-        limit = len(items)
-        if detail == "standard":
-            reserved = sum(min(3, len(changes(f)) or 1) for f in files[i + 1:])
-            limit = min(limit, remaining - reserved)
+        items = changes(file)
         shift, whole = model_shift(file)
         if shift and any(c["category"] == "position_modified" for c in items):
             shift += "<br>Moves below are relative to it"
@@ -299,26 +336,22 @@ def change_table(report, ordered, detail, repo, direct):
             rows.append((f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}", "—", "—"))
         if below_threshold(file):
             rows.append((below_threshold(file), "—", "—"))
-        extra = len(rows)
         if not items and not turned and not below_threshold(file) and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
-                file["state"], "No other changes detected" if extra else "No changes detected within supported checks")
+                file["state"], "No other changes detected" if rows else "No changes detected within supported checks")
             if file["state"] == "unsupported":
                 state = f"**Not compared.** {file['reason']}"
             elif file.get("reason"):
                 state = f"**Not compared**, {file['reason']}"
             rows.append((state, "—", "—"))
-            extra += 1
-        for j, cells in enumerate([*rows, *map(describe, items[:limit])]):
+        for j, (cells, group) in enumerate([*((cells, []) for cells in rows), *selected]):
             row = f"| {title if j == 0 else ''} | " + " | ".join(cells) + " |"
             budget -= 1 + len(row.encode())
             if budget < 0:
                 break
             lines.append(row)
             listed += j == 0
-            shown += j >= extra
-        remaining -= min(len(items), limit) or 1
-    hidden = sum(len(changes(f)) for f in ordered) - shown
+            hidden.subtract(map(kind, group))
     return lines, hidden, len(ordered) - listed
 
 
@@ -392,9 +425,11 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if detail != "brief" and ordered:
         table, hidden, other = change_table(report, ordered, detail, repo, direct)
         lines.extend(table)
-        more = [count(n, unit) for n, unit in ((hidden, "more change"), (other, "more file")) if n]
+        more = [count(n, unit) for n, unit in ((sum(hidden.values()), "more change"), (other, "more file")) if n]
         if more:
-            lines.extend(["", " and ".join(more) + (" in the full report." if url else " in the detailed report below.")])
+            kinds = ", ".join(f"{hidden[k]} {words}" for k, words in KINDS.items() if hidden[k])
+            where = "in the full report" if url else "in the detailed report below"
+            lines.extend(["", " and ".join(more) + f" {where}{kinds and ': ' + kinds}."])
     if url:
         lines.extend(["", " · ".join([*links, revision])])
     return "\n".join(lines)

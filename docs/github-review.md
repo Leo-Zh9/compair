@@ -24,7 +24,7 @@ In Datam, open **GitHub setup** and choose a comment style. Save the downloaded 
 | --- | --- | --- |
 | Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
 | Brief | `comment-detail: brief` | Counts, warnings, revision and report link |
-| Standard (default) | `comment-detail: standard` | One table with up to 12 rows across three files. |
+| Standard (default) | `comment-detail: standard` | One table with up to 12 rows across three files. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
 | Full | `comment-detail: full` | One table across all files, up to the comment size limit. |
 
 Before and after values use the same units and decimal places within each row. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
