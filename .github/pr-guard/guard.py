@@ -1,8 +1,8 @@
 """Reject pull requests from work/ branches that take a shortcut. Reads GitHub's file list as JSON on stdin.
 With --revert, only protected files are checked: the workflow has proved the change undoes a commit on main.
 
-The workflow runs the copy on main, so a pull request cannot change these rules. There is no override:
-protected changes are made on a branch outside work/.
+The workflow runs the copy on main, so a pull request cannot change these rules. Branches in this
+repository outside work/ are not checked. A person makes protected changes there.
 """
 import json
 import re
@@ -20,9 +20,10 @@ PROTECTED = re.compile(
     r"|conftest\.py|pytest\.ini)$)")
 TEST = re.compile(r"^(site/scripts/([^/]+\.test|check-review)\.mjs|site/scripts/eval-fixtures\.ts|workers/geometry/tests/.+"
                   r"|services/api/.+_test\.go|\.github/actions/revision-report/test_[^/]+\.py)$")
-CODE = re.compile(r"\.(py|go|ts|tsx|js|mjs|cjs|sh|css|sql|ya?ml)$")
+CODE = re.compile(r"\.(py|go|ts|tsx|js|jsx|mjs|cjs|sh|css|sql|ya?ml)$")
 SKIP = re.compile(r"\b(t|test|it|describe)\.(skip|only|todo)\b|\bt\.Skip|skipTest|\bpytest\.(mark\.)?(skip|xfail)|expectedFailure"
-                  r"|unittest\.skip|//go:build\s+ignore|\b(skip|only|todo):\s*(true\b|[\"'`])")
+                  r"|unittest\.skip|//go:build|\b(skip|only|todo):\s*(?!false\b)\S|\bprocess\.exit\b|\b(os|sys)\._?exit\b")
+TEST_CASE = re.compile(r".\s*(async\s+)?def test_|.func Test|.\s*(test|it)\(")
 ASSERT = re.compile(r"\bassert|\bexpect\(|\bt\.(Error|Fatal)")
 SILENCE = re.compile(
     r"@ts-(?:ignore|expect-error|nocheck)|eslint-disable|#\s*(?:type:\s*ignore|noqa)|//\s*nolint|continue-on-error"
@@ -41,7 +42,7 @@ MAX_ADDED = 600
 
 def check(files, revert=False):
     problems = []
-    added = test_added = test_removed = asserts = 0
+    added = test_added = test_removed = asserts = cases = 0
     if len(files) > 300:
         return ["More than 300 files changed."]
     for f in files:
@@ -58,8 +59,9 @@ def check(files, revert=False):
             test_removed += f["deletions"]
             if f["status"] == "removed":
                 problems.append(f"{name}: deletes a test file")
-            elif not TEST.search(name):
-                problems.append(f"{name}: renames a test file so it no longer runs")
+            elif len(names) > 1:
+                # A name such as x_windows_test.go stops a test from running.
+                problems.append(f"{name}: renames a test file")
         elif CODE.search(name):
             added += f["additions"]
         if not CODE.search(name) and not name.endswith(".json"):
@@ -72,14 +74,16 @@ def check(files, revert=False):
         if is_test:
             asserts += sum((line[0] == "+") - (line[0] == "-") for line in patch.splitlines()
                            if line[:1] in ("+", "-") and ASSERT.search(line) and not re.match(r".\s*(//|#)", line))
-        rules = [(SKIP, "skips or narrows a test"), (SILENCE, "silences an error")]
-        if not is_test:
-            rules.append((EXAM, "product code mentions test data"))
+            cases += sum((line[0] == "+") - (line[0] == "-") for line in patch.splitlines() if TEST_CASE.match(line))
+        rules = [(SILENCE, "silences an error"),
+                 (SKIP, "skips or narrows a test") if is_test else (EXAM, "product code mentions test data")]
         for rule, why in rules:
             for hit in rule.finditer(text):
                 problems.append(f"{name}: {why}: {' '.join(hit.group().split())[:80]}")
     if asserts < 0:
         problems.append(f"Tests check less: {-asserts} fewer assertions.")
+    if cases < 0:
+        problems.append(f"{-cases} fewer test cases.")
     if test_removed > test_added:
         problems.append(f"Tests shrink by {test_removed - test_added} lines.")
     if added > MAX_ADDED:

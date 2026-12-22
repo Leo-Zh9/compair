@@ -44,5 +44,8 @@ jobs:
             git revert --no-commit "$commit"
             if [[ "$(git write-tree)" != "$proposed" ]]; then echo "::error::Not an exact revert of $commit."; exit 1; fi
             mode=(--revert)
+          elif [[ "${BRANCH,,}" == work/revert-* ]]; then
+            # The quality job skips every name that starts this way.
+            echo "::error::Name a revert branch work/revert-COMMIT."; exit 1
           fi
           python3 "$RUNNER_TEMP/guard/guard.py" "${mode[@]}" < "$RUNNER_TEMP/files.json"

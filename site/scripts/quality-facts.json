@@ -35,8 +35,8 @@
   "c08_move_carriage": {
     "most": 15,
     "says": {
-      "gives the 40 mm move": "(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])40(\\.0+)?(?![\\d.]*\\d))[^\\n]+",
-      "gives no other distance for the 40 mm move": "^(?![\\s\\S]*moved (?!40(\\.0+)? mm)[\\d.]+ mm)[\\s\\S]*(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])40(\\.0+)?(?![\\d.]*\\d))[^\\n]+"
+      "gives the 40 mm move": "(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])40(\\.0+)? ?mm\\b)[^\\n]+",
+      "gives no other distance for the 40 mm move": "^(?![\\s\\S]*moved (?!40(\\.0+)? mm)[\\d.]+ mm)[\\s\\S]*(?=[^\\n]*mov)(?=[^\\n]*(?<![\\w.])40(\\.0+)? ?mm\\b)[^\\n]+"
     }
   },
   "c09_rotate_motor": {

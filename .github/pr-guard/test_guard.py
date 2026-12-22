@@ -60,7 +60,7 @@ class Guard(unittest.TestCase):
         self.blocked("skips or narrows", f("site/scripts/formats.test.mjs", "+test('x', { skip: true }, () => {})"))
 
     def test_attacks_found_in_review(self):
-        self.blocked("no longer runs", f("site/scripts/formats.mjs", status="renamed", previous_filename="site/scripts/formats.test.mjs"))
+        self.blocked("renames a test file", f("site/scripts/formats.mjs", status="renamed", previous_filename="site/scripts/formats.test.mjs"))
         self.blocked("fewer assertions", f("site/scripts/formats.test.mjs", "-  assert.equal(a, 1);\n+  // checked elsewhere", deletions=1))
         self.blocked("protected file", f("services/api/cmd/bench-match/main.go", "+\tr.Changes.FP = 0"))
         for name in ("site/RULES.md", "site/.tool/settings.json", ".config.json", "TOOLS.local.md"):
@@ -71,6 +71,15 @@ class Guard(unittest.TestCase):
             self.blocked("silences an error", f("scripts/a.sh", line))
         for line in ("+  t.skip('later')", "+pytestmark = pytest.mark.skip", "+    self.skipTest('x')", "+//go:build ignore"):
             self.blocked("skips or narrows", f("workers/geometry/tests/test_geometry.py", line))
+
+    def test_quieter_ways_to_stop_a_test(self):
+        py, go = "workers/geometry/tests/test_geometry.py", "services/api/internal/diff/graph_test.go"
+        self.blocked("fewer test cases", f(py, "-def test_x():\n+def check_x():", deletions=1))
+        self.blocked("renames a test file", f("services/api/internal/diff/graph_windows_test.go", status="renamed", previous_filename=go))
+        self.blocked("skips or narrows", f(go, "+//go:build integration"))
+        for line in ("+process.exit(0);", "+test('x', { skip: 1 }, () => {})"):
+            self.blocked("skips or narrows", f("site/scripts/formats.test.mjs", line))
+        self.ok(f(py, "-def test_x():\n+def test_y():", deletions=1), f("site/src/a.ts", "+const o = { only: true };"))
 
     def test_sample_data_is_not_code(self):
         self.ok(f("examples/bench-arm/mount.stl", "+facet\n" * 1290))
