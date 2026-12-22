@@ -584,7 +584,8 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 			dr = 0
 		}
 		stayed := !moved && p.anchor
-		if moved && p.anchor && spinOnly(h.Defs[p.def].Props, want, p.eff) {
+		// p.eff places the old shape, so the axis and the centre are those of the old part.
+		if moved && p.anchor && spinOnly(b.Defs[b.Edges[hb[p.path[len(p.path)-1]]].Child].Props, want, p.eff) {
 			moved = false
 			ws.spins++
 		}
@@ -783,7 +784,9 @@ func coarse(m graph.Mat) (out [12]float64) {
 // spinOnly: the part's world centroid did not move and it only turned about its
 // principal axis of mass symmetry (the axis whose moment differs from the other
 // two, which are equal). For a body of revolution that is no change at all; for a
-// hex head or a keyed shaft it might be one. Shape symmetry is not checked.
+// hex head or a keyed shaft it might be one. Shape symmetry is not checked. A part
+// turned end for end counts only if its centre of mass is in the middle of its box,
+// as in a dowel pin. A bolt would have its head on the other side.
 func spinOnly(p *extraction.Props, a, b graph.Mat) bool {
 	if p == nil {
 		return false
@@ -819,8 +822,13 @@ func spinOnly(p *extraction.Props, a, b graph.Mat) bool {
 		return false
 	}
 	xa, xb := apply(a, ax, 0), apply(b, ax, 0)
-	dot := math.Abs(xa[0]*xb[0] + xa[1]*xb[1] + xa[2]*xb[2])
-	return dot >= 1-1e-9
+	dot := xa[0]*xb[0] + xa[1]*xb[1] + xa[2]*xb[2]
+	for i := range c {
+		if dot < 0 && math.Abs(c[i]-(p.BBox[i]+p.BBox[i+3])/2) > 1e-4 {
+			return false
+		}
+	}
+	return math.Abs(dot) >= 1-1e-9
 }
 
 func diag(p *extraction.Props) float64 {

@@ -629,3 +629,68 @@ func TestNudgedParts(t *testing.T) {
 		}
 	}
 }
+
+// sameShape says that every pair of parts is equal once the new one is placed with it.
+type sameShape graph.Mat
+
+func (m sameShape) Compare(pairs []GeomPair) (map[GeomPair]GeomResult, error) {
+	transform := []any{}
+	for _, v := range m {
+		transform = append(transform, v)
+	}
+	out := map[GeomPair]GeomResult{}
+	for _, p := range pairs {
+		out[p] = GeomResult{State: "equivalent", Evidence: map[string]any{"transform": transform}}
+	}
+	return out, nil
+}
+
+func TestTurnsAboutTheOwnAxis(t *testing.T) {
+	flip := graph.Mat{1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1}
+	side := graph.Mat{0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1}
+	about := func(x, z float64, turn graph.Mat) graph.Mat { return at(x, 0, z).Mul(turn).Mul(at(-x, 0, -z)) }
+	dowel := extraction.Props{PrincipalMoments: [3]float64{2, 2, 1}, PrincipalAxes: [][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+		Centroid: [3]float64{0, 0, 10}, BBox: [6]float64{-3, -3, 0, 3, 3, 20}, Dims: [3]float64{6, 6, 20}}
+	bolt := dowel
+	bolt.Centroid[2] = 14 // the head is at the top
+	revision := func(geometry string, p extraction.Props, m graph.Mat) *graph.Assembly {
+		a, err := graph.New(&extraction.Extraction{Roots: []string{"root"}, Definitions: []extraction.Definition{
+			{Key: "root", Name: "root", Kind: "assembly"}, {Key: "part", Name: "part", Kind: "part", Geometry: geometry, Props: &p},
+		}, Instances: []extraction.Instance{{Key: "e", Parent: "root", Child: "part", Name: "part", Transform: m}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	// The exporter put the part 30 mm from its origin.
+	exported, reexported := at(30, 0, 0), bolt
+	reexported.Centroid[0] = 30
+	for _, c := range []struct {
+		name   string
+		part   extraction.Props
+		motion graph.Mat
+		moved  bool
+	}{
+		{"a bolt that turned about its axis", bolt, turned(0.7), false},
+		{"a bolt turned end for end", bolt, about(0, 14, flip), true},
+		{"a bolt turned end for end and about its axis", bolt, about(0, 14, flip).Mul(turned(0.7)), true},
+		{"a dowel turned end for end", dowel, about(0, 10, flip), false},
+		{"a dowel laid on its side", dowel, about(0, 10, side), true},
+		{"a bolt that swung about a point far from it", bolt, about(30, 0, turned(math.Pi/2)), true},
+	} {
+		compare := func(name string, h *graph.Assembly) {
+			b := revision("geometry of the part", c.part, graph.Identity)
+			r, err := Compute(b, h, match.Match(b, h, match.Combined), sameShape(exported.RigidInverse()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if moved := r.Counts[PositionModified] == 1; moved != c.moved || (r.SymmetricSpins == 1) == c.moved || len(r.Changes) != r.Counts[PositionModified] {
+				t.Errorf("%s%s: %d spins, changes %+v", c.name, name, r.SymmetricSpins, r.Changes)
+			}
+		}
+		compare("", revision("geometry of the part", c.part, c.motion))
+		if c.part.Centroid == bolt.Centroid {
+			compare(", with a new origin", revision("new geometry of the part", reexported, c.motion.Mul(exported.RigidInverse())))
+		}
+	}
+}
