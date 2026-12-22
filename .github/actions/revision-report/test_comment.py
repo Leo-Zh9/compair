@@ -35,6 +35,32 @@ class CommentTest(unittest.TestCase):
             self.assertNotIn("preview=1", private)
             self.assertIn("Compare local files", private)
 
+    def test_no_preview_link_that_would_not_open(self):
+        data = report(dict(file(), basePath="arm.step"), dict(file(), basePath="leg.step", headPath="leg.step"))
+        data.update(baseCommit="a" * 40, headCommit="b" * 40)
+        args = dict(repo="https://github.com/owner/repo", public=True)
+        self.assertIn("preview=1", render(data, "standard", "url", pr="6", run="1", **args))
+        # The page asks for both numbers. A push has no pull request.
+        for numbers in (dict(run="1"), dict(pr="6"), dict(pr="0", run="1")):
+            body = render(data, "standard", None, **numbers, **args)
+            self.assertNotIn("datum-diff.vercel.app/compare", body)
+            self.assertIn(f"[`arm.step`](https://github.com/owner/repo/blob/{'b' * 40}/arm.step)", body)
+        # One name that the page refuses must not take the link from the other files.
+        data["files"][0].update(basePath="\ufffd.step", headPath="\ufffd.step")
+        body = render(data, "standard", None, pr="6", run="1", **args)
+        self.assertIn("old=leg.step", body)
+        self.assertNotIn("old=%EF", body)
+
+    def test_top_of_the_job_summary(self):
+        data = report(*[file() for _ in range(5)])
+        comment = render(data, "standard", "url", prints=True).splitlines()
+        summary = render(data, "standard", None, prints=True).splitlines()
+        self.assertEqual([line for line in comment if line.startswith("|")], [line for line in summary if line.startswith("|")])
+        self.assertIn("2 more changes and 2 more files in the detailed report below.", summary)
+        self.assertIn("See print checks below", summary[0])
+        self.assertNotIn("Full report", "".join(summary))
+        self.assertNotIn("<!--", "".join(summary))
+
     def test_time_limits(self):
         part = file(category="geometry_inconclusive")
         part["report"]["changes"][0]["evidence"] = {"timed_out": True}

@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 
 def running(pid):
@@ -141,7 +142,8 @@ class SelectionTest(unittest.TestCase):
         self.output = self.tmp / "output"
         self.output.write_text("")
         env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_OUTPUT=str(self.output), GITHUB_EVENT_PATH="",
-                   GITHUB_STEP_SUMMARY=str(self.tmp / "summary"), BASE="HEAD~", HEAD="HEAD", PATHS=paths, FAIL_ON="", **env)
+                   GITHUB_STEP_SUMMARY=str(self.tmp / "summary"), GITHUB_SERVER_URL="https://github.com",
+                   GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", BASE="HEAD~", HEAD="HEAD", PATHS=paths, FAIL_ON="") | env
         script = Path(__file__).resolve().with_name("report.sh")
         return subprocess.run(["bash", script, *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
 
@@ -270,6 +272,96 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                          [f"{command} finished {name}" for name in ("a.step", "c.step") for command in ("git", "reprint")])
         self.assertIn("failed=true", self.output.read_text())
 
+    def event(self, **event):
+        path = self.tmp / "event.json"
+        path.write_text(json.dumps(event))
+        return str(path)
+
+    HOLE = """echo "engine report"
+if [[ $1 == git ]]; then
+  echo '{"changes": [{"category": "geometry_modified", "name": "plate", "evidence": {"holes": [{"change": "added", "diameter_mm": 8}]}}]}' > "$5"
+fi"""
+
+    def test_summary_starts_like_the_comment(self):
+        fork = {"number": 5, "base": {"sha": "0"}, "head": {"repo": {"full_name": "someone/fork"}}}
+        public, private = {"visibility": "public"}, {"visibility": "private"}
+        for event, link in (
+            (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://datum-diff\S+)\)\*\*"),
+            (dict(pull_request=fork, repository=private), r"\*\*\[🔗 Compare local files\]\(\S+/compare/\?files=1\)\*\*"),
+            (dict(repository=public), None),
+        ):
+            with self.subTest(event=event):
+                _, text, _ = self.compare(["plate.step"], self.HOLE, GITHUB_EVENT_PATH=self.event(**event))
+                top, details = text.split("\n## Detailed report\n")
+                self.assertRegex(top, r"^<img [^>]*> \*\*Datam\*\* · 1 file · 1 change\n")
+                self.assertRegex(top, r"\| \[`plate\.step`\]\(https://github\.com/owner/repo/blob/\w{40}/plate\.step\) \| `plate` new 8 mm hole \| — \| — \|\n")
+                self.assertRegex(details, r"^\nCompared `\w{10}` → `\w{10}`\n\n\nengine report\n$")
+                found = re.search(link, top) if link else None
+                self.assertEqual("/compare/" in top, bool(found))
+                if "pull_request" in event and event["repository"] == public:
+                    query = parse_qs(urlsplit(found[1]).fragment)
+                    commits = [subprocess.check_output(["git", "rev-parse", rev], cwd=self.root, text=True).strip() for rev in ("HEAD~", "HEAD")]
+                    self.assertEqual([query[k] for k in ("repo", "pr", "run", "base", "head", "old", "new")],
+                                     [[v] for v in ("owner/repo", "5", "7", *commits, "plate.step", "plate.step")])
+
+    def test_failures_look_the_same_as_in_the_comment(self):
+        engine = 'case "$*" in *a.step) exit 2 ;; *b.step) exit 124 ;; esac; ' + self.DONE
+        _, text, _ = self.compare(["a.step", "b.step"], engine)
+        table = text.split("## Detailed report")[0]
+        self.assertIn("**2 failed to compare**", table)
+        self.assertRegex(table, r"\| \[`a\.step`\]\(\S+\) \| \*\*Comparison failed\*\* \|")
+        self.assertRegex(table, r"\| \[`b\.step`\]\(\S+\) \| \*\*Not compared\*\*, ran out of time \|")
+
+    def test_no_changed_files(self):
+        self.commit({"a.step": "1"})
+        self.commit({"a.step": "1", "notes.txt": "1"})
+        self.run_script("*")
+        text = (self.tmp / "summary").read_text()
+        self.assertIn("0 files · no CAD files changed", text)
+        self.assertIn("Skipped 1 changed file ", text)
+
+    def test_names_from_a_fork_stay_text(self):
+        bad = "\n\n![x](x)<img src=x>`[x](x)`|\n::error::x\n"
+        shown = "![x](x)<img src=x> [x](x)"
+        names = [f"{bad}{kind}.step" for kind in ("added", "changed", "deleted", "failed", "late")]
+        engine = self.fake("datum", f"""case "$*" in
+  *failed.step) echo "error in ${{!#}}" >&2; exit 2 ;;
+  *late.step) exit 124 ;;
+esac
+cp "{self.tmp}/hostile.json" "$5" """)
+        part = {"category": "metadata_changed", "name": bad, "field": "name", "before": bad, "after": bad}
+        (self.tmp / "hostile.json").write_text(json.dumps({"changes": [part]}))
+        self.commit({name: f"{i} old\n" * 50 for i, name in enumerate(names) if i != 0})
+        self.commit({name: f"{i} old\n" * 50 + "new" for i, name in enumerate(names) if i != 2})
+        event = self.event(pull_request={"number": 5}, repository={"visibility": "public"})
+        run = self.run_script("*", DATUM=engine, GITHUB_EVENT_PATH=event)
+        table, details = (self.tmp / "summary").read_text().split("\n## Detailed report\n")
+        for text, count in ((table, 6), (details, 4)):
+            literal = re.compile(r"`[^`\n]*`")
+            self.assertEqual(sum(shown in span for span in literal.findall(text)), count, text)
+            rest = literal.sub("", text)
+            self.assertNotIn("::", rest)
+            self.assertNotIn("![", rest)
+            self.assertEqual(rest.count("<img"), rest.count('<img src="https://datum-diff.vercel.app/icon.svg"'))
+            for target in re.findall(r"\]\(([^) ]*)", rest):
+                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|datum-diff\.vercel\.app/compare)/")
+            for row in re.findall(r"^\|.*", text, re.M):
+                self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
+        # GitHub reads commands from the log. It ignores them between these two lines.
+        token = re.search(r"^::stop-commands::(\w{32})$", run.stderr, re.M)
+        ignored, after = run.stderr[token.end():].split(f"\n::{token[1]}::\n")
+        self.assertIn("\n::error::x\n", ignored)
+        self.assertNotIn("::", run.stderr[:token.start()] + after + run.stdout)
+
+    def test_long_report_stays_within_the_limit_of_github(self):
+        engine = self.DONE + '; for ((i = 0; i < 9000; i++)); do echo "| ä $i ' + "ö" * 100 + ' |"; done'
+        _, text, _ = self.compare(["a.step"], engine)
+        self.assertLess(len(text.encode()), 1 << 20)
+        self.assertIn("| File | Change |", text)
+        lines = text.splitlines()
+        self.assertRegex(lines[-3], r"^\| ä \d+ ö{100} \|$")
+        self.assertIn("too long to show here", lines[-1])
+
     def test_large_files_come_last(self):
         # Only the last file may use more than half of the time.
         engine = 'if [[ "$*" == *a.step ]]; then sleep 7; fi; ' + self.DONE
@@ -309,6 +401,8 @@ if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}'
         _, text, states = self.compare(["a.step"], engine, STL_DIR="prints")
         self.assertEqual(states, ["analyzed"])
         self.assertRegex(text, 'reprint finished a.step\n.*timed_out')
+        # These changes have no category, so there is no table. The report is still there.
+        self.assertNotIn("| File |", text)
         self.assertIn("failed=false", self.output.read_text())
 
     def test_tool_always_has_a_limit(self):

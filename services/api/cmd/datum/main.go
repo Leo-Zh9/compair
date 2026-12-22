@@ -74,7 +74,7 @@ func main() {
 	default:
 		t := *title
 		if t == "" {
-			t = fmt.Sprintf("%s → %s", filepath.Base(fs.Arg(0)), filepath.Base(fs.Arg(1)))
+			t = fmt.Sprintf("%s → %s", report.Code(filepath.Base(fs.Arg(0))), report.Code(filepath.Base(fs.Arg(1))))
 		}
 		report.Markdown(os.Stdout, t, r)
 	}
@@ -311,7 +311,7 @@ func gitCmd(args []string) {
 	case "csv":
 		report.CSV(os.Stdout, r)
 	default:
-		report.Markdown(os.Stdout, fmt.Sprintf("%s (%s) → %s (%s)", filepath.Base(p1), short(r1), filepath.Base(p2), short(r2)), r)
+		report.Markdown(os.Stdout, fmt.Sprintf("%s (%s) → %s (%s)", report.Code(filepath.Base(p1)), short(r1), report.Code(filepath.Base(p2)), short(r2)), r)
 	}
 	checkChanges(r, *failOn)
 }

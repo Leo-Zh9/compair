@@ -31,6 +31,15 @@ Before and after values use the same units and decimal places within each row. B
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 
+### The job summary
+
+The summary of the workflow run starts with the Standard table and the preview link, whichever comment style you choose. The detailed report of every file follows below it. Nothing has to be posted for this, so it is also there for pull requests from forks, for workflows that may not comment and for runs without a pull request.
+
+- **Forks.** The preview link opens for a public repository. GitHub serves the files of a fork's pull request through the repository that receives it.
+- **Runs without a pull request.** The summary has no preview link, because the preview page needs a pull request number. File names link to the files on GitHub.
+- **Names.** File names, part names and properties appear as plain text. They cannot add links, images or table cells.
+- **Long reports.** GitHub shows at most 1 MiB. The detailed report is cut before that and says so. The JSON artifact has everything.
+
 The Action compares the PR head with the commit where its branch left the target branch, including detected renames. This needs `fetch-depth: 0`. Set `base` to compare with another commit instead. It lists added and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
 
 ## Keep builds independent
@@ -39,7 +48,7 @@ The supplied workflow skips drafts, starts when a matching PR is ready for revie
 
 Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A comparison error or a file that ran out of time fails the check, and a job stopped by GitHub can leave no report. Neither prevents merging when the workflow is optional.
 
-On pull requests from the same repository, Datam updates its existing comment on each run. The Action checks the current PR head before posting. Forks and read-only workflows use the job summary and artifact. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
+On pull requests from the same repository, Datam updates its existing comment on each run. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
 
 ### When something takes too long
 

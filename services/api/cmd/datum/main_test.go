@@ -76,7 +76,7 @@ esac
 		t.Fatal(err)
 	}
 	repo := filepath.Join(root, "repo")
-	os.Mkdir(repo, 0o755)
+	os.MkdirAll(filepath.Join(repo, "prints"), 0o755)
 	git := func(args ...string) {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
 		cmd.Dir = repo
@@ -86,8 +86,8 @@ esac
 	}
 	git("init", "-q")
 	for _, shapes := range [][2]string{{"old", "old"}, {"new", "stuck"}} {
-		for i, name := range []string{"a.step", "b.step"} {
-			if err := os.WriteFile(filepath.Join(repo, name), []byte(shapes[i]), 0o644); err != nil {
+		for i, name := range []string{"a.step", "b.step", "prints/![x](y).stl"} {
+			if err := os.WriteFile(filepath.Join(repo, name), []byte(shapes[i%2]), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -98,9 +98,10 @@ esac
 		args, want string
 		code       int
 	}{
-		{"git -time-limit 2s HEAD~ HEAD a.step", "| geometry inconclusive | cover | the shape check ran out of time", 0},
+		{"git -time-limit 2s HEAD~ HEAD a.step", "| geometry inconclusive | `cover` | the shape check ran out of time", 0},
 		{"git -time-limit 2s -json-output ../a.json HEAD~ HEAD a.step", "ran out of time", 0},
-		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "| cover | the shape check ran out of time |", 0},
+		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "| `cover` | the shape check ran out of time |", 0},
+		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "\n- `prints/![x](y).stl`\n", 0},
 		{"git -time-limit 2s HEAD~ HEAD b.step", "datum: reading head.step: ran out of time", 124},
 		{"git -time-limit -1s HEAD~ HEAD b.step", "ran out of time", 124},
 	} {

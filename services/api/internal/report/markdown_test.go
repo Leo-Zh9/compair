@@ -61,7 +61,7 @@ func TestShiftWithoutOtherChanges(t *testing.T) {
 	r.Counts = map[string]int{diff.PositionModified: 1}
 	got = render(r)
 	if !strings.Contains(got, "(100.000, 0.000, 0.000) mm, 30.000°") || !strings.Contains(got, "moves below are relative to it.") ||
-		!strings.Contains(got, "| carriage |") || strings.Contains(got, only) {
+		!strings.Contains(got, "| `carriage` |") || strings.Contains(got, only) {
 		t.Error(got)
 	}
 }
@@ -114,5 +114,34 @@ func TestReframedPlacementsInAModelThatMoved(t *testing.T) {
 		if Markdown(&out, "base → head", r); !strings.Contains(out.String(), want) || strings.Contains(out.String(), world) != (shift == nil) {
 			t.Errorf("%q is missing from: %s", want, out.String())
 		}
+	}
+}
+
+func TestNamesFromTheFileStayText(t *testing.T) {
+	const name = "a|b`\n\n![x](https://example.com/x.png)<img src=x>\r::error::x"
+	const want = "`a\\|b   ![x](https://example.com/x.png)<img src=x> ::error::x`"
+	r := &diff.Report{
+		Changes: []diff.Change{
+			{Category: diff.Removed, Name: name},
+			{Category: diff.MetadataChanged, Name: name, Field: "name", Before: name, After: name},
+			{Category: diff.HierarchyChanged, Name: name, Before: name, After: name},
+		},
+		BOM:         []diff.BOMLine{{Name: name, Delta: 1}},
+		GeometryBOM: []diff.BOMLine{{Name: name, Delta: 1}},
+		Impacted:    []diff.Impact{{Name: name, Because: []string{name, name}}},
+	}
+	var out strings.Builder
+	Markdown(&out, "base → head", r)
+	if n := strings.Count(out.String(), want); n != 12 {
+		t.Errorf("%d names are literal text, not 12", n)
+	}
+	if rest := strings.ReplaceAll(out.String(), want, ""); strings.ContainsAny(rest, "![<`") || strings.Contains(rest, "::") {
+		t.Error(rest)
+	}
+	if got := Code(strings.Repeat("ä", 400)); got != "`"+strings.Repeat("ä", 299)+"…`" {
+		t.Error(got)
+	}
+	if got := Code("\n`"); got != "—" {
+		t.Error(got)
 	}
 }
