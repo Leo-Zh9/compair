@@ -174,3 +174,58 @@ test("box dimensions use millimetres and preserve axis order and distinguish coo
   assert.equal(propertyDisplay("mass (kg)", "1.00001", "1.00002").after, "1.00002");
   assert.equal(propertyDisplay("axis xyz", a, b).after, b);
 });
+
+test("repeated parts follow the assembly they moved with", async () => {
+  const path = "../fixtures/controlled/c08_move_carriage/";
+  let cad;
+  const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
+  const moves = report.changes.map((c) => Math.round(c.evidence.centroid_moved_mm * 100) / 100);
+  assert.deepEqual([...new Set(moves)], [40]);
+  assert.equal(moves.length, 15);
+});
+
+// One named tetrahedron per entry, at the given x.
+const tetras = (list) =>
+  file("parts.obj", list.map(([name, x, s = 1], i) =>
+    `o ${name}\nv ${x} 0 0\nv ${x + s} 0 0\nv ${x} ${2 * s} 0\nv ${x} 0 ${3 * s}\n` +
+    [[1, 3, 2], [1, 2, 4], [2, 3, 4], [1, 4, 3]].map((f) => "f " + f.map((v) => v + 4 * i).join(" ")).join("\n")).join("\n") + "\n");
+const moved = ({ report }) => report.changes.filter((c) => c.category === "position_modified")
+  .map((c) => [c.name, Math.round(c.after[0] - c.before[0])]).sort();
+
+test("repeated parts keep their own distances when no other part moved the same way", async () => {
+  const base = tetras([["pin", 0], ["pin", 50], ["plate", 200, 5]]);
+  assert.deepEqual(moved(await compare(base, tetras([["pin", 3], ["pin", 57], ["plate", 200, 5]]), noCad)), [["pin", 3], ["pin", 7]]);
+  // The plate moves 40 mm. Neither pin has a copy 40 mm away, so they are not made to follow it.
+  assert.deepEqual(moved(await compare(base, tetras([["pin", 3], ["pin", 57], ["plate", 240, 5]]), noCad)),
+    [["pin", 3], ["pin", 7], ["plate", 40]]);
+});
+
+test("copies that stayed put are not dragged along", async () => {
+  const base = tetras([["pin", 0], ["pin", 40], ["pin", 80], ["plate", 200, 5]]);
+  const head = tetras([["pin", 0], ["pin", 40], ["pin", 120], ["plate", 240, 5]]);
+  assert.deepEqual(moved(await compare(base, head, noCad)), [["pin", 40], ["plate", 40]]);
+});
+
+test("evenly spaced copies are not matched to another part's distance by chance", async () => {
+  const row = (d) => [0, 20, 40, 60].map((x) => ["pin", x + d]);
+  // The lid moves -15 mm, which also fits three of the four pins that moved 5 mm.
+  assert.deepEqual(moved(await compare(tetras([["lid", 200, 5], ...row(0)]), tetras([["lid", 185, 5], ...row(5)]), noCad)),
+    [["lid", -15], ["pin", 5], ["pin", 5], ["pin", 5], ["pin", 5]]);
+  assert.deepEqual(moved(await compare(tetras([["plate", 200, 5], ["pin", 0], ["pin", 37]]),
+    tetras([["plate", 240, 5], ["pin", 3], ["pin", 40]]), noCad)), [["pin", 3], ["pin", 3], ["plate", 40]]);
+});
+
+test("copies that moved together keep one distance", async () => {
+  assert.deepEqual(moved(await compare(tetras([["pin", 0], ["pin", 20], ["pin", 50]]), tetras([["pin", 45], ["pin", 65], ["pin", 95]]), noCad)),
+    [["pin", 45], ["pin", 45], ["pin", 45]]);
+  // The lid's 25 mm and the cover's -15 mm would also explain both pins between them.
+  assert.deepEqual(moved(await compare(tetras([["lid", 300, 5], ["cover", 600, 6], ["pin", 0], ["pin", 20]]),
+    tetras([["lid", 325, 5], ["cover", 585, 6], ["pin", 5], ["pin", 25]]), noCad)),
+    [["cover", -15], ["lid", 25], ["pin", 5], ["pin", 5]]);
+});
+
+test("two groups of the same part each follow their own assembly", async () => {
+  const at = (a, b) => tetras([["left", 200 + a, 5], ["right", 900 + b, 6], ["pin", a], ["pin", 30 + a], ["pin", 500 + b], ["pin", 533 + b]]);
+  assert.deepEqual(moved(await compare(at(0, 0), at(40, 15), noCad)),
+    [["left", 40], ["pin", 15], ["pin", 15], ["pin", 40], ["pin", 40], ["right", 15]]);
+});
