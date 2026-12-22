@@ -2,6 +2,7 @@ import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
 import { robot } from "./robot.ts";
 import { drawing } from "./drawing.ts";
+import { matchEntities } from "./entities.ts";
 import { approximateDiff, type Parsed } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
@@ -58,15 +59,18 @@ export async function compare(
       throw new Error("Resolve the Git LFS pointer before comparing.");
   }
   if (family !== "model") {
-    const read = (file: Input, side: "base" | "head") => {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
-      return family === "robot" ? robot(text) : drawing(text, settings[side]);
+    const run = <T>(read: (text: string, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
+      const text = (file: Input) => new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
+      const a = read(text(base), "base"),
+        b = read(text(head), "head");
+      const parsed = performance.now();
+      return { ...diff(a, b), timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    const a = read(base, "base"),
-      b = read(head, "head");
-    const parsed = performance.now();
-    const result = records(a, b);
-    return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
+    if (family === "robot") return run((text) => robot(text), records);
+    return run(
+      (text, side) => drawing(text, settings[side]),
+      (a, b) => records(a, matchEntities(a, b)),
+    );
   }
   const a = await model(base, settings.base, reader);
   check(a);

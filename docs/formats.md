@@ -12,7 +12,7 @@ Open [Compare files](https://datum-diff.vercel.app/compare/?files=1) and choose 
 | 3MF | Build items, nested components, transforms and units | Use one self-contained core model. Required extensions, slicer settings and external parts are outside the review. |
 | GLB, glTF or COLLADA DAE | Static meshes and node transforms | Embed buffers, remove textures and bake animation or compression before export. A DAE needs triangles or polylists. Strips, fans and `polygons` elements with more than one polygon are refused. |
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. |
-| ASCII DXF | Layer, coordinates and sizes for lines, circles, arcs and straight lightweight polylines | Model space only. Stable handles work best. Blocks, annotations, dimensions and drawing tolerances are unsupported. |
+| ASCII DXF | Layer, coordinates and sizes for lines, circles, arcs and straight lightweight polylines | Model space only. Blocks, annotations, dimensions and drawing tolerances are unsupported. |
 
 Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). A 3MF model must also fit within 100 MB after decompression.
 
@@ -23,6 +23,10 @@ These are upper bounds. Browser memory, tessellation and model structure can lim
 Orange patches mark sampled surface differences. Select the record to see the largest sampled distance in millimeters. Swipe to inspect the other side. The default threshold is 0.15 mm. Separate shape checks compare volume, area and moments. A part can therefore be flagged as reshaped without a localized patch. Use the threshold to screen for changes. Manufacturing tolerances require separate verification.
 
 Sampling in both directions helps find moved holes and missing features. It can miss tiny edits and confuse rotations with shape changes. A peak distance describes the surfaces at sampled points. It does not measure the exact displacement of a feature. Open meshes can give misleading volume estimates.
+
+## Drawings
+
+Entities with equal geometry match first, whatever their handle, order, direction, start corner or angle notation. Coordinates that differ by 0.0001 mm or less count as equal. Handles then explain edits where the unchanged entities around them kept theirs. The rest match only when they share a type and layer, are clearly nearest to each other and moved by no more than their own size. Anything else is listed as removed and added, so keep handles stable to see a long move as one change.
 
 ## Robotics
 

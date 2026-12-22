@@ -1,0 +1,261 @@
+// Pair the entities of two drawings. Many programs number a drawing from scratch at each export,
+// so a handle or a place in the file is a hint, never proof.
+import type { Document, RecordItem } from "./records.ts";
+
+export type Point = [number, number];
+export type Shape = {
+  kind: string;
+  points: Point[]; // ends, corners or center. A loop does not repeat its first corner.
+  loop?: boolean;
+  closed?: boolean; // the flag in the file
+  radius?: number;
+  start?: number; // degrees, from 0 to 360
+  span?: number;
+};
+export type Entity = RecordItem & { handle: string; layer: string; shape: Shape };
+export type Drawing = { items: Map<string, Entity>; notes: string[] };
+
+// Six decimals in inches, centimeters or millimeters round to less than this.
+const tolerance = 1e-4; // mm
+const equal = (a: number, b: number) => Math.abs(a - b) <= tolerance;
+export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1], b[1]);
+const tidy = (v: number) => String(+v.toPrecision(12));
+
+export function describe(layer: string, { kind, points, loop, closed, radius, start = 0, span }: Shape) {
+  const fields = new Map([["layer", layer]]);
+  if (radius === undefined) {
+    const listed = loop && !closed ? [...points, points[0]] : points;
+    listed.forEach((p, i) => fields.set("point " + (i + 1) + " (mm)", p.join(", ")));
+    if (kind === "LWPOLYLINE") fields.set("closed", String(!!closed));
+  } else {
+    fields.set("center (mm)", points[0].join(", "));
+    fields.set("radius (mm)", String(radius));
+    if (span !== undefined) fields.set("arc (°)", tidy(start) + " – " + tidy(start + span));
+  }
+  return fields;
+}
+
+// Find equal numbers without comparing all of them. Each entry is stored in one cell and looked up
+// in every cell that rounding could have put it in. The offset keeps round numbers off the edges.
+const cell = (v: number) => Math.floor(v / (100 * tolerance) + 0.37);
+const cellOf = (values: number[]) => values.map(cell).join();
+const cellsNear = (values: number[]) =>
+  values
+    .map((v) => [...new Set([cell(v - 5 * tolerance), cell(v + 5 * tolerance)])])
+    .reduce<string[]>((keys, cells, i) => cells.flatMap((c) => keys.map((k) => (i ? k + "," : "") + c)), [""]);
+
+function bounds(points: Point[]): [Point, Point] {
+  const low: Point = [Infinity, Infinity],
+    high: Point = [-Infinity, -Infinity];
+  for (const p of points)
+    for (const k of [0, 1]) {
+      low[k] = Math.min(low[k], p[k]);
+      high[k] = Math.max(high[k], p[k]);
+    }
+  return [low, high];
+}
+
+// The points of b in the direction and from the corner that agree with most points of a.
+function ordered(a: Shape, b: Shape) {
+  const n = b.points.length;
+  if (a.points.length === n && b.points.every((p, i) => samePoint(p, a.points[i]))) return b.points;
+  // Where nothing agrees, the outline may have moved as a whole.
+  for (const [from, to] of [[[0, 0], [0, 0]], [bounds(a.points)[0], bounds(b.points)[0]]]) {
+    const places = new Map<string, number[]>();
+    a.points.forEach(([x, y], i) => {
+      const key = cellOf([x - from[0], y - from[1]]);
+      places.set(key, [...(places.get(key) ?? []), i].slice(0, 8));
+    });
+    // A shift s reads the points forward from s. Its complement ~s reads them backward.
+    const votes = new Map([[0, 0]]);
+    const vote = (s: number) => votes.set(s, (votes.get(s) ?? 0) + 1);
+    b.points.forEach(([x, y], j) => {
+      for (const key of cellsNear([x - to[0], y - to[1]]))
+        for (const i of places.get(key) ?? []) {
+          if (b.loop || i === j) vote((((j - i) % n) + n) % n);
+          if (b.loop || i + j === n - 1) vote(~((i + j) % n));
+        }
+    });
+    const [s, count] = [...votes].reduce((best, next) => (next[1] > best[1] ? next : best));
+    if (count) return b.points.map((_, i) => b.points[s < 0 ? (((~s - i) % n) + n) % n : (i + s) % n]);
+  }
+  return b.points;
+}
+
+// The fields of b, written the way a writes them, so that only real differences differ.
+function fieldsLike(a: Entity, b: Entity) {
+  const old = a.shape,
+    shape = { ...b.shape };
+  shape.points = ordered(old, b.shape).map((p, i) => (old.points[i] && samePoint(old.points[i], p) ? old.points[i] : p));
+  if (old.radius !== undefined && shape.radius !== undefined) {
+    if (equal(old.radius, shape.radius)) shape.radius = old.radius;
+    const arc = (degrees: number) => (Math.abs(degrees) * Math.PI * old.radius!) / 180;
+    if (old.start !== undefined && shape.start !== undefined) {
+      const turn = Math.abs(old.start - shape.start);
+      if (arc(Math.min(turn, 360 - turn)) <= tolerance) shape.start = old.start;
+      if (arc(old.span! - shape.span!) <= tolerance) shape.span = old.span;
+    }
+  }
+  return describe(b.layer, shape);
+}
+
+function sameShape(a: Entity, b: Entity) {
+  const fields = fieldsLike(a, b);
+  return fields.size === a.fields.size && [...fields].every(([k, v]) => k === "layer" || a.fields.get(k) === v);
+}
+
+// Points that say where an entity is: line ends, extents, center, or start, middle and end of an arc.
+function marks({ kind, points, radius = 0, start, span }: Shape): Point[] {
+  if (kind === "LWPOLYLINE") return bounds(points);
+  if (start === undefined) return points;
+  return [0, 0.5, 1].map((t) => {
+    const angle = ((start + span! * t) * Math.PI) / 180;
+    return [points[0][0] + radius * Math.cos(angle), points[0][1] + radius * Math.sin(angle)];
+  });
+}
+
+type Placed = { entity: Entity; marks: Point[]; x: number; size: number };
+function place(entity: Entity): Placed {
+  const at = marks(entity.shape),
+    [low, high] = bounds(at);
+  return {
+    entity,
+    marks: at,
+    x: at.reduce((sum, p) => sum + p[0], 0) / at.length,
+    size: entity.shape.kind === "CIRCLE" ? 2 * entity.shape.radius! : Math.hypot(high[0] - low[0], high[1] - low[1]),
+  };
+}
+
+// The furthest that a mark moved, so never less than the distance in x. Circles of one size go together first.
+function distance(a: Placed, b: Placed) {
+  const furthest = (to: Point[]) => Math.max(...a.marks.map((p, i) => Math.hypot(p[0] - to[i][0], p[1] - to[i][1])));
+  const { kind, radius } = a.entity.shape;
+  if (kind === "LINE") return Math.min(furthest(b.marks), furthest([b.marks[1], b.marks[0]]));
+  return furthest(b.marks) + (kind === "CIRCLE" ? 3 * Math.abs(radius! - b.entity.shape.radius!) : 0);
+}
+
+const group = ({ shape, layer }: Entity) => shape.kind + " " + layer;
+function pool(entities: Entity[]) {
+  const groups = new Map<string, Placed[]>();
+  for (const entity of entities) {
+    const key = group(entity);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(place(entity));
+  }
+  for (const list of groups.values()) list.sort((a, b) => a.x - b.x);
+  return groups;
+}
+
+// Walk outward in x from the entity until nothing further out can be nearest or second nearest.
+function nearest(to: Placed, groups: Map<string, Placed[]>, reach = to.size) {
+  const list = groups.get(group(to.entity)) ?? [];
+  let right = 0;
+  for (let end = list.length; right < end; ) {
+    const middle = (right + end) >> 1;
+    if (list[middle].x < to.x) right = middle + 1;
+    else end = middle;
+  }
+  let left = right - 1,
+    found: Placed | undefined,
+    best = Infinity,
+    second = Infinity;
+  for (;;) {
+    const before = left >= 0 ? to.x - list[left].x : Infinity,
+      after = right < list.length ? list[right].x - to.x : Infinity;
+    const gap = Math.min(before, after);
+    if (gap === Infinity || gap > (best <= reach ? 2 * best : reach)) break;
+    const next = list[before <= after ? left-- : right++],
+      d = distance(to, next);
+    if (d < best) [found, best, second] = [next, d, best];
+    else second = Math.min(second, d);
+  }
+  return { found, best, clear: best <= reach && second > 2 * best };
+}
+
+// Return the new drawing with each entity under the key of the old entity that it continues.
+export function matchEntities(base: Drawing, head: Drawing): Document {
+  const old = [...base.items.values()],
+    now = [...head.items.values()];
+  const pairs = new Map<Entity, Entity>(),
+    taken = new Set<Entity>();
+  const pair = (a: Entity, b: Entity) => {
+    pairs.set(a, b);
+    taken.add(b);
+  };
+
+  // Equal geometry is the same entity. Among equals prefer the same layer, then the same handle.
+  const cells = new Map<string, Set<Entity>>();
+  const signature = ({ shape }: Entity) =>
+    [...(shape.kind === "LINE" ? bounds(shape.points) : marks(shape)).flat(), shape.radius ?? 0];
+  for (const b of now) {
+    const key = b.shape.kind + cellOf(signature(b));
+    if (!cells.has(key)) cells.set(key, new Set());
+    cells.get(key)!.add(b);
+  }
+  const places = old.map((a) => cellsNear(signature(a)).flatMap((key) => cells.get(a.shape.kind + key) ?? []));
+  for (const likeness of [3, 2, 1, 0])
+    old.forEach((a, i) => {
+      if (pairs.has(a)) return;
+      for (const place of places[i])
+        for (const b of place)
+          if (2 * +(a.layer === b.layer) + +(a.handle === b.handle) === likeness && sameShape(a, b)) {
+            place.delete(b);
+            return pair(a, b);
+          }
+    });
+
+  // A handle explains an edit only where the unchanged entities around it kept theirs.
+  const byHandle = new Map(now.map((b) => [b.handle, b])),
+    handles = new Set(old.map((a) => a.handle));
+  const anyKept = [...pairs].some(([a, b]) => a.handle === b.handle);
+  const kept = old.map((a) => {
+    const b = pairs.get(a);
+    if (!b) return undefined;
+    if (a.handle === b.handle) return true;
+    // A new handle on an entity that was drawn again says nothing about the others.
+    return anyKept && !byHandle.has(a.handle) && !handles.has(b.handle) ? undefined : false;
+  });
+  const carry = (list: (boolean | undefined)[]) => {
+    let last: boolean | undefined;
+    return list.map((k) => (last = k ?? last));
+  };
+  const before = carry(kept),
+    after = carry([...kept].reverse()).reverse();
+  const tail = (list: Entity[], done: (e: Entity) => boolean) => [...list].reverse().findIndex(done);
+  const sameTail = tail(old, (a) => pairs.has(a)) === tail(now, (b) => taken.has(b)) &&
+    (pairs.size > 0 || old.length === now.length);
+  const added = pool(now.filter((b) => !taken.has(b)));
+  const edits: [Entity, Entity][] = [];
+  old.forEach((a, i) => {
+    const b = byHandle.get(a.handle);
+    if (pairs.has(a) || !b || taken.has(b) || a.shape.kind !== b.shape.kind) return;
+    if (before[i] === false || after[i] === false) return;
+    // Nothing after it kept its handle, and entities were added or removed there. The numbers may have shifted.
+    if (after[i] === undefined && !sameTail) {
+      const from = place(a),
+        moved = distance(from, place(b));
+      if (nearest(from, added, moved).best < moved) return;
+    }
+    edits.push([a, b]);
+  });
+  for (const [a, b] of edits) pair(a, b);
+
+  // Pair the rest only when each is clearly the nearest to the other and moved by no more than its size.
+  const removed = pool(old.filter((a) => !pairs.has(a))),
+    rest = pool(now.filter((b) => !taken.has(b)));
+  for (const list of removed.values())
+    for (const a of list) {
+      const to = nearest(a, rest);
+      if (!to.clear) continue;
+      const back = nearest(to.found!, removed);
+      if (back.clear && back.found === a) pair(a.entity, to.found!.entity);
+    }
+
+  const items = new Map<string, RecordItem>();
+  for (const [key, a] of base.items) {
+    const b = pairs.get(a);
+    if (b) items.set(key, { ...b, fields: fieldsLike(a, b) });
+  }
+  for (const b of now) if (!taken.has(b)) items.set("new " + b.handle, b);
+  return { items, notes: head.notes };
+}

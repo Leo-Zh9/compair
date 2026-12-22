@@ -114,6 +114,67 @@ test("DXF compares circle radii in millimeters and rejects unsupported entities"
   await assert.rejects(compare(dxf(1), dxf(1, "INSERT"), noCad), /Unsupported DXF/);
 });
 
+// Entities are lists of DXF codes and values. Handles count up from first unless one is given.
+const dxf = (entities, first = 0x2f) =>
+  file("plate.dxf", ["0", "SECTION", "2", "ENTITIES", ...entities.flatMap(([type, ...codes], i) =>
+    ["0", type, ...(codes[0] === 5 ? [] : [5, (first + i).toString(16)]), ...codes]), "0", "ENDSEC", "0", "EOF"].join("\n"));
+const circle = (x, y, r = 4, layer = "0") => ["CIRCLE", 8, layer, 10, x, 20, y, 40, r];
+const line = (x, y, u, v) => ["LINE", 8, "0", 10, x, 20, y, 11, u, 21, v];
+const arc = (start, end) => ["ARC", 8, "0", 10, 50, 20, 30, 40, 6, 50, start, 51, end];
+const outline = (closed, ...points) =>
+  ["LWPOLYLINE", 8, "0", 90, points.length, 70, closed, ...points.flatMap(([x, y]) => [10, x, 20, y])];
+const corners = [[0, 0], [100, 0], [100, 60], [0, 60]];
+const plate = [outline(1, ...corners), circle(15, 30), circle(85, 30), line(40, 10, 60, 10), arc(270, 90)];
+const drawn = async (...pair) => (await compare(...pair.map((p) => Array.isArray(p) ? dxf(p) : p), noCad)).report.changes
+  .map((c) => [c.name, c.field ?? c.category, ...(c.field ? [c.before, c.after] : [])]);
+
+test("a new DXF entity does not change the entities that are numbered after it", async () => {
+  assert.deepEqual(await drawn(plate, [circle(50, 50, 2), ...plate]), [["CIRCLE 2f", "added"]]);
+  assert.deepEqual(await drawn([circle(50, 50, 2), ...plate], plate), [["CIRCLE 2f", "removed"]]);
+  // An edit in the same revision is still one row, named by the new file.
+  const edited = [plate[0], circle(50, 50, 2), plate[1], circle(80, 30), ...plate.slice(3)];
+  assert.deepEqual(await drawn(plate, edited), [["CIRCLE 32", "center (mm)", "85, 30", "80, 30"], ["CIRCLE 30", "added"]]);
+  // Nothing after the new hole is unchanged, so the handles alone would pair the wrong holes.
+  const last = [plate[0], circle(50, 50), circle(15, 31), circle(85, 31)];
+  assert.deepEqual(await drawn(plate.slice(0, 3), last),
+    [["CIRCLE 31", "center (mm)", "15, 30", "15, 31"], ["CIRCLE 32", "center (mm)", "85, 30", "85, 31"], ["CIRCLE 30", "added"]]);
+});
+
+test("equal DXF geometry has no changes however it is written", async () => {
+  assert.deepEqual(await drawn(plate, dxf(plate, 0x900)), []);
+  assert.deepEqual(await drawn(plate, plate.toReversed()), []);
+  const turned = [...corners.slice(2), ...corners.slice(0, 2)];
+  const same = [outline(1, ...turned), circle(15.0000004, 30), circle(85, 29.9999996), line(60, 10, 40, 10), arc(-90, 90)];
+  assert.deepEqual(await drawn(plate, same), []);
+  assert.deepEqual(await drawn(plate, [outline(1, ...turned.toReversed()), ...plate.slice(1)]), []);
+  assert.deepEqual(await drawn([outline(0, ...corners, corners[0])], [outline(0, ...turned, turned[0])]), []);
+  // The other arc of the same circle, an opened outline and a small move are changes.
+  assert.deepEqual(await drawn(plate, plate.with(4, arc(90, 270))), [["ARC 33", "arc (°)", "270 – 450", "90 – 270"]]);
+  assert.deepEqual(await drawn(plate, plate.with(0, outline(0, ...corners))), [["LWPOLYLINE 2f", "closed", "true", "false"]]);
+  assert.deepEqual(await drawn(plate, plate.with(1, circle(15.001, 30))), [["CIRCLE 30", "center (mm)", "15, 30", "15.001, 30"]]);
+});
+
+test("stable DXF handles explain an edit", async () => {
+  assert.deepEqual(await drawn(plate, [plate[0], circle(70, 50), ...plate.slice(2), circle(16, 30)]),
+    [["CIRCLE 30", "center (mm)", "15, 30", "70, 50"], ["CIRCLE 34", "added"]]);
+  assert.deepEqual(await drawn(plate, plate.with(1, circle(15, 30, 4, "drill"))), [["CIRCLE 30", "layer", "0", "drill"]]);
+  // One corner moved and the outline is written from another corner, the other way round.
+  const moved = [[0, 60], [100, 60], [110, 0], [0, 0]];
+  assert.deepEqual(await drawn(plate, plate.with(0, outline(1, ...moved))), [["LWPOLYLINE 2f", "point 2 (mm)", "100, 0", "110, 0"]]);
+});
+
+test("DXF entities are never paired on a guess, and equal ones are counted", async () => {
+  const twice = [plate[0], circle(15, 30), circle(15, 30)];
+  assert.deepEqual(await drawn(twice, twice.slice(0, 2)), [["CIRCLE 31", "removed"]]);
+  assert.deepEqual(await drawn(twice.slice(0, 2), twice), [["CIRCLE 31", "added"]]);
+  // The new hole is as near to one old hole as to the other.
+  assert.deepEqual(await drawn([circle(10, 30), circle(16, 30), plate[0]], dxf([plate[0], circle(13, 30)], 0x900)),
+    [["CIRCLE 2f", "removed"], ["CIRCLE 30", "removed"], ["CIRCLE 901", "added"]]);
+  // Too far to be the same hole without a handle that says so.
+  assert.deepEqual(await drawn([plate[0], circle(15, 30)], dxf([plate[0], circle(85, 30)], 0x900)),
+    [["CIRCLE 30", "removed"], ["CIRCLE 901", "added"]]);
+});
+
 test("reads self-contained glTF and GLB, rejects external resources", async () => {
   const bin = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
   const doc = {
