@@ -367,6 +367,8 @@ func impacted(h *graph.Assembly, changed map[string][]string) []Impact {
 const (
 	worldTranslationMM = 1e-3
 	worldRotationRad   = 1e-5
+	// A round part whose axis turned no further only turned about it.
+	sameAxisRad = 4.4e-5
 	// A part whose own placement did not change inherits the error of every placement
 	// above it, and a small turn grows with distance.
 	leftBehindMM  = 0.01
@@ -573,6 +575,7 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 	type move struct {
 		pair
 		dt, dr  float64 // dt is measured at the origin of the part
+		lean    float64 // dr, but how far the axis turned if the part is round
 		inPlace bool
 	}
 	var moves []move
@@ -594,12 +597,18 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		}
 		stayed := !moved && p.anchor
 		// p.eff places the old shape, so the axis and the centre are those of the old part.
-		if moved && p.anchor && spinOnly(b.Defs[b.Edges[hb[p.path[len(p.path)-1]]].Child].Props, want, p.eff) {
-			moved = false
-			ws.spins++
+		lean := dr
+		old := b.Defs[p.was].Props
+		if _, turn, round := axisTurn(old, want, p.eff); round && p.anchor {
+			lean = turn
+			c := translation(old.Centroid)
+			if moved && turn <= sameAxisRad && graph.TranslationDistance(want.Mul(c), p.eff.Mul(c)) <= worldTranslationMM {
+				moved = false
+				ws.spins++
+			}
 		}
 		if moved {
-			moves = append(moves, move{p, dt, dr, inPlace})
+			moves = append(moves, move{p, dt, dr, lean, inPlace})
 		} else if p.anchor && ws.reg != nil {
 			ws.reg.Agreeing++
 		}
@@ -681,6 +690,9 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 				was := centres[st.at].point(centres[st.at].was)
 				movement := mv.eff.Mul(reg.Mul(mv.base).RigidInverse())
 				st.dt, st.dr = graph.TranslationDistance(was, movement.Mul(was)), mv.dr
+				if i == len(mv.path)-1 {
+					st.dr = mv.lean
+				}
 			}
 			if st.cause {
 				break // for the placements above, this part has a move of its own
@@ -701,6 +713,15 @@ type centre struct {
 type turning struct {
 	by     graph.Mat
 	weight float64
+	axis   *[3]float64 // where it pointed, if only round parts with this axis turned like this
+}
+
+// angle leaves out how far a round part turned about its axis.
+func (t turning) angle() float64 {
+	if t.axis != nil {
+		return between(*t.axis, rotate(t.by, *t.axis))
+	}
+	return graph.RotationAngle(t.by, graph.Identity)
 }
 
 func (c *centre) add(pb, ph *extraction.Props, want, eff graph.Mat, anchor bool) {
@@ -715,10 +736,17 @@ func (c *centre) add(pb, ph *extraction.Props, want, eff graph.Mat, anchor bool)
 		is = was // eff is the placement of the old shape
 	}
 	by := eff.Mul(want.RigidInverse())
+	t := turning{by: by, weight: w}
+	if axis, _, round := axisTurn(pb, want, eff); round && anchor {
+		t.axis = &axis
+	}
 	if i := slices.IndexFunc(c.turns, func(t turning) bool { return graph.RotationAngle(t.by, by) <= scatterRad }); i >= 0 {
 		c.turns[i].weight += w
+		if have := c.turns[i].axis; have != nil && (t.axis == nil || math.Sin(between(*have, *t.axis)) > scatterRad) {
+			c.turns[i].axis = nil
+		}
 	} else {
-		c.turns = append(c.turns, turning{by, w})
+		c.turns = append(c.turns, t)
 	}
 	a, z := want.Mul(was).Translation(), eff.Mul(is).Translation()
 	for i := range a {
@@ -732,18 +760,22 @@ func (c *centre) add(pb, ph *extraction.Props, want, eff graph.Mat, anchor bool)
 // unless it turned and no part went with it. Then only its axes changed, and what most of the
 // volume did counts, or the smaller turn if there is no most.
 func (c *centre) turn(placement graph.Mat) float64 {
-	angle := func(m graph.Mat) float64 { return graph.RotationAngle(m, graph.Identity) }
-	went := func(t turning) bool { return graph.RotationAngle(t.by, placement) <= scatterRad }
-	best := c.turns[0]
-	if len(c.turns) > 1 && (angle(placement) <= scatterRad || slices.ContainsFunc(c.turns, went)) {
-		return angle(placement)
+	angle, best := graph.RotationAngle(placement, graph.Identity), c.turns[0]
+	went := func(t turning) bool {
+		if t.axis != nil { // it may also have turned about its axis
+			return between(rotate(t.by, *t.axis), rotate(placement, *t.axis)) <= scatterRad
+		}
+		return len(c.turns) > 1 && graph.RotationAngle(t.by, placement) <= scatterRad
+	}
+	if len(c.turns) > 1 && angle <= scatterRad || slices.ContainsFunc(c.turns, went) {
+		return angle
 	}
 	for _, t := range c.turns[1:] {
-		if more := t.weight / best.weight; more > 1+1e-6 || more > 1-1e-6 && angle(t.by) < angle(best.by) {
+		if more := t.weight / best.weight; more > 1+1e-6 || more > 1-1e-6 && t.angle() < best.angle() {
 			best = t
 		}
 	}
-	return angle(best.by)
+	return best.angle()
 }
 
 func (c *centre) point(sum [3]float64) graph.Mat {
@@ -790,54 +822,47 @@ func coarse(m graph.Mat) (out [12]float64) {
 	return out
 }
 
-// spinOnly: the part's world centroid did not move and it only turned about its
-// principal axis of mass symmetry (the axis whose moment differs from the other
-// two, which are equal). For a body of revolution that is no change at all; for a
-// hex head or a keyed shaft it might be one. Shape symmetry is not checked. A part
-// turned end for end counts only if its centre of mass is in the middle of its box,
-// as in a dowel pin. A bolt would have its head on the other side.
-func spinOnly(p *extraction.Props, a, b graph.Mat) bool {
-	if p == nil {
-		return false
+// axisTurn says how far a part turned from a to b, apart from any turn about its own axis,
+// and where that axis pointed. round is false for a part without one.
+// The axis is that of mass symmetry (the one whose moment differs from the other two, which
+// are equal). Shape symmetry is not checked, so a hex head counts as round. The two ends are
+// the same if the centre of mass is in the middle of the box, as in a dowel pin. A bolt
+// turned end for end would have its head on the other side.
+func axisTurn(p *extraction.Props, a, b graph.Mat) (axis [3]float64, turn float64, round bool) {
+	if p == nil || p.PrincipalAxes == nil {
+		return axis, 0, false
 	}
 	m := p.PrincipalMoments
 	scale := math.Max(math.Abs(m[2]), 1e-12)
-	var axis int
 	switch {
 	case math.Abs(m[0]-m[1]) <= 1e-6*scale && math.Abs(m[2]-m[1]) > 1e-3*scale:
-		axis = 2
+		axis = p.PrincipalAxes[2]
 	case math.Abs(m[1]-m[2]) <= 1e-6*scale && math.Abs(m[0]-m[1]) > 1e-3*scale:
-		axis = 0
+		axis = p.PrincipalAxes[0]
 	default:
-		return false
+		return axis, 0, false
 	}
-	// Local symmetry axis and centroid, then compare their world images.
-	var ax [3]float64
-	if p.PrincipalAxes != nil {
-		ax = p.PrincipalAxes[axis]
-	} else {
-		return false
+	turn = between(rotate(a, axis), rotate(b, axis))
+	middle := true
+	for i, c := range p.Centroid {
+		middle = middle && math.Abs(c-(p.BBox[i]+p.BBox[i+3])/2) <= 1e-4
 	}
-	c := p.Centroid
-	apply := func(t graph.Mat, v [3]float64, w float64) [3]float64 {
-		var out [3]float64
-		for r := 0; r < 3; r++ {
-			out[r] = t[r*4]*v[0] + t[r*4+1]*v[1] + t[r*4+2]*v[2] + w*t[r*4+3]
-		}
-		return out
+	if middle {
+		turn = math.Min(turn, math.Pi-turn)
 	}
-	ca, cb := apply(a, c, 1), apply(b, c, 1)
-	if math.Hypot(math.Hypot(ca[0]-cb[0], ca[1]-cb[1]), ca[2]-cb[2]) > worldTranslationMM {
-		return false
+	return rotate(a, axis), turn, true
+}
+
+func rotate(m graph.Mat, v [3]float64) (out [3]float64) {
+	for r := range out {
+		out[r] = m[r*4]*v[0] + m[r*4+1]*v[1] + m[r*4+2]*v[2]
 	}
-	xa, xb := apply(a, ax, 0), apply(b, ax, 0)
-	dot := xa[0]*xb[0] + xa[1]*xb[1] + xa[2]*xb[2]
-	for i := range c {
-		if dot < 0 && math.Abs(c[i]-(p.BBox[i]+p.BBox[i+3])/2) > 1e-4 {
-			return false
-		}
-	}
-	return math.Abs(dot) >= 1-1e-9
+	return out
+}
+
+func between(a, b [3]float64) float64 {
+	cross := math.Hypot(math.Hypot(a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2]), a[0]*b[1]-a[1]*b[0])
+	return math.Atan2(cross, a[0]*b[0]+a[1]*b[1]+a[2]*b[2])
 }
 
 func diag(p *extraction.Props) float64 {

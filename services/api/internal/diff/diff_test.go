@@ -694,3 +694,81 @@ func TestTurnsAboutTheOwnAxis(t *testing.T) {
 		}
 	}
 }
+
+// Nobody sees a round part turn about its own axis, and the shape check can align it at any
+// angle. Only the turn of the axis is told.
+func TestTheTurnOfARoundPartIsThatOfItsAxis(t *testing.T) {
+	tilt := func(degrees float64) graph.Mat {
+		c, s := math.Cos(degrees*math.Pi/180), math.Sin(degrees*math.Pi/180)
+		return graph.Mat{1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1}
+	}
+	spun := turned(168.242 * math.Pi / 180)
+	head := func(d *extraction.Definition) { // the centre of a bolt is nearer to its head
+		if d.Name == "pin bolt" {
+			d.Props.Solids, d.Props.Volume, d.Props.Centroid, d.Props.BBox = 1, 5, [3]float64{0, 0, 2}, [6]float64{-3, -3, -10, 3, 3, 10}
+		}
+	}
+	one := func(name string, m graph.Mat) []placement {
+		return []placement{{"root", "frame", graph.Identity}, {"root", "plate", graph.Identity}, {"root", name, m}}
+	}
+	for _, c := range []struct {
+		part   string
+		motion graph.Mat
+		want   string
+	}{
+		{"pin bolt", at(30, 0, 0).Mul(spun), "30.000 mm 0.000°"},
+		{"pin bolt", at(30, 0, 0).Mul(at(0, 0, 2)).Mul(tilt(20)).Mul(at(0, 0, -2)).Mul(spun), "30.000 mm 20.000°"},
+		{"pin bolt", at(30, 0, 4).Mul(tilt(180)).Mul(spun), "30.000 mm 180.000°"},
+		{"pin", at(30, 0, 0).Mul(tilt(180)).Mul(spun), "30.000 mm 0.000°"}, // both ends of a pin are the same
+		{"bracket", at(30, 0, 0).Mul(spun), "30.000 mm 168.242°"},
+	} {
+		// The placement can say it, or the alignment of a shape that sits elsewhere in its own frame.
+		_, got := moves(t, one(c.part, graph.Identity), one(c.part, c.motion), head)
+		_, new := movesWith(t, sameShape(c.motion.RigidInverse()), one(c.part, graph.Identity), one(c.part+"!", graph.Identity), head)
+		if want := []string{c.part + " " + c.want}; !slices.Equal(got, want) || !slices.Equal(new, want) {
+			t.Errorf("got %q, and %q from the shape check, want %q", got, new, want)
+		}
+	}
+
+	// A sub-assembly turns with its parts, but not with a round part that turned about its axis.
+	group := func(m graph.Mat, parts ...string) []placement {
+		ps := []placement{{"root", "frame", graph.Identity}, {"root", "plate", graph.Identity}, {"root", "gripper", m}}
+		for i, part := range parts {
+			ps = append(ps, placement{"gripper", part, at(0, 0, float64(i)*20)})
+		}
+		return ps
+	}
+	about := func(m graph.Mat) graph.Mat { return at(30, 0, 0).Mul(m) }
+	for _, c := range []struct {
+		motion graph.Mat
+		parts  []string // "!" marks one with a new shape
+		want   []string
+	}{
+		{graph.Identity, []string{"pin!"}, []string{"gripper 30.000 mm 0.000°", "pin 30.000 mm 0.000°"}},
+		{tilt(20), []string{"pin!"}, []string{"gripper 30.000 mm 20.000°", "pin 30.000 mm 20.000°"}},
+		{turned(0.5), []string{"pin"}, []string{"gripper 30.000 mm 28.648°"}},
+		{turned(0.5), []string{"pin!"}, []string{"gripper 30.000 mm 28.648°", "pin 30.000 mm 0.000°"}},
+		{turned(0.5), []string{"jaw", "pin"}, []string{"gripper 30.000 mm 28.648°"}},
+	} {
+		old := make([]string, len(c.parts))
+		for i, part := range c.parts {
+			old[i] = strings.TrimSuffix(part, "!")
+		}
+		if _, got := movesWith(t, sameShape(spun), group(graph.Identity, old...), group(about(c.motion), c.parts...)); !slices.Equal(got, c.want) {
+			t.Errorf("%q: got %q, want %q", c.parts, got, c.want)
+		}
+	}
+	// Its only part leans, and turned about its axis too.
+	want := []string{"gripper 30.000 mm 20.000°", "pin 30.000 mm 20.000°"}
+	if _, got := movesWith(t, sameShape(tilt(20).Mul(spun).RigidInverse()), group(graph.Identity, "pin"), group(about(graph.Identity), "pin!")); !slices.Equal(got, want) {
+		t.Errorf("a pin that leans: got %q, want %q", got, want)
+	}
+	// Two pins that point in different ways do show how the group turned.
+	cross := func(m, turn graph.Mat) []placement {
+		return append(group(m), placement{"gripper", "pin", turn}, placement{"gripper", "pin 2", turn.Mul(tilt(90))})
+	}
+	want = []string{"gripper 30.000 mm 28.648°", "pin 2 30.000 mm 28.648°", "pin 30.000 mm 0.000°"}
+	if _, got := moves(t, cross(graph.Identity, graph.Identity), cross(about(graph.Identity), turned(0.5))); !slices.Equal(got, want) {
+		t.Errorf("crossed pins: got %q, want %q", got, want)
+	}
+}

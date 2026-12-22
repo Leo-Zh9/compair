@@ -52,7 +52,7 @@ What it can miss or get wrong:
 
 Each part pair gets 4,000 exact distance queries to a whole part; past that the result is inconclusive. Queries are counted instead of seconds so the result does not depend on machine load. Checking a point against the one face expected to hold it is not counted.
 
-The transform that aligned the parts is kept in the evidence; position comparison uses it.
+The transform that aligned the parts is kept in the evidence; position comparison uses it. A plate with a symmetric hole pattern fits in several ways, so the one with the least movement is kept: none, else a plain shift, else the smallest turn. For this the faces decide (step 4), even if the boolean only succeeded at another alignment. "None" means that no face is more than `face_tol` off and that the centre of mass is not either, so the 3 decimals of a coarse export do not count as a move, and neither does a turn so small that no face leaves its place by more than that.
 
 ## Naming changed holes
 
@@ -106,6 +106,7 @@ Checks against independent answers (Benchmark C):
 
 - The first version rounded volumes to 6 significant figures in the worker's output, which failed the 1e-6 comparison it was checked against. Fixed; results now carry full precision.
 - Coincident-face booleans fail silently (see step 6). The same weakness could under-report the overlap of two parts that also share a coincident face.
-- A part turned about its axis of mass symmetry is reported as a spin, not a move. Whether its shape is symmetric about that axis (a hex head is not) is not checked.
+- A part turned about its axis of mass symmetry is reported as a spin, not a move. Whether its shape is symmetric about that axis (a hex head is not) is not checked. If it also moved, the turn about that axis is left out of the angle.
+- The smallest turn is searched for among the alignments of step 3. A part with a six-fold or similar symmetry that really turned can show a larger turn that fits as well.
 - Meshes are display artifacts (0.1 mm linear, 0.5 rad angular deflection). No analysis uses them except the D2 descriptor for match scoring.
 - Parsing limits: 200 MB per file, 20,000 definitions, 200,000 placements, 600 s CPU per parse, 4 GB address space on Linux (macOS does not enforce `RLIMIT_AS`).

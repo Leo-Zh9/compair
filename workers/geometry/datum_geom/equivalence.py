@@ -10,6 +10,7 @@ surface comparison.
 from __future__ import annotations
 
 import itertools
+import math
 import time
 
 import numpy as np
@@ -253,10 +254,11 @@ def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget) -> float | No
     return worst
 
 
-def _same_surface(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget) -> tuple[bool | None, np.ndarray]:
+def _same_surface(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, turn: bool = True) -> tuple[bool | None, np.ndarray]:
     """Whether b, moved by m, has the same surface as a, and the alignment that shows it
     best: m, or m refined on the face centres. The second refinement leaves out the worse
-    half of the centres, since the kernel misplaces those of some free-form faces."""
+    half of the centres, since the kernel misplaces those of some free-form faces.
+    Without turn the refinement only shifts."""
     result, least, best, fit = False, limits.FACE_TOL, m, m
     for closest in (1.0, 0.5, None):
         off = _farthest(b, a, fit, budget)
@@ -272,8 +274,54 @@ def _same_surface(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget) -> tuple[
         if closest:
             index, gap = _nearest(a, b, fit)
             use = gap <= np.quantile(gap, closest)
-            fit = _kabsch(list(zip(b.centres[index[use]], a.centres[use])))
+            if turn:
+                fit = _kabsch(list(zip(b.centres[index[use]], a.centres[use])))
+            else:
+                fit = _shift((a.centres[use] - b.centres[index[use]]).mean(axis=0))
     return result, best
+
+
+def _shift(by: np.ndarray) -> np.ndarray:
+    m = np.eye(4)
+    m[:3, 3] = by
+    return m
+
+
+def _angle(m: np.ndarray) -> float:
+    axis = m[2, 1] - m[1, 2], m[0, 2] - m[2, 0], m[1, 0] - m[0, 1]
+    return math.atan2(np.linalg.norm(axis), np.trace(m[:3, :3]) - 1)
+
+
+def _least_movement(a: _Faces, b: _Faces, shift: np.ndarray, cands: list, known: dict, name: str, m: np.ndarray,
+                    budget: Budget) -> tuple[str, np.ndarray]:
+    """The alignment to report for parts that name and m showed to be equal. Several fit a part
+    with any symmetry, and a boolean can fail at the one where nothing moved. The faces decide:
+    no movement, else a shift, else the smallest turn. No movement means that no face is off by
+    more than FACE_TOL and that the part as a whole is not either."""
+    def agree(m: np.ndarray) -> bool:
+        return all((off := _farthest(*pair, budget)) is not None and off <= limits.FACE_TOL
+                   for pair in ((b, a, m), (a, b, np.linalg.inv(m))))
+
+    # The refinement turns a part by many degrees if that makes it fit, so look at identity itself.
+    found, fit = known.get("identity", (False, m))
+    still = bool(found) and (np.array_equal(fit, np.eye(4)) or agree(np.eye(4)))
+    if still and np.linalg.norm(shift) <= limits.FACE_TOL:
+        return "identity", np.eye(4)
+    same, moved = _same_surface(a, b, _shift(shift), budget, turn=False)
+    if same and not (still and np.linalg.norm(moved[:3, 3]) <= limits.FACE_TOL):
+        return "shift", moved
+    if still:
+        return "identity", np.eye(4)
+    fits = [(name, m), *((other, fit) for other, (same, fit) in known.items() if same)]
+    name, m = min(fits, key=lambda c: _angle(c[1]))
+    for other, fit in sorted(cands, key=lambda c: _angle(c[1])):
+        if _angle(fit) >= _angle(m) - 1e-6:
+            break
+        if other not in known:
+            same, fit = _same_surface(a, b, fit, budget)
+            if same and _angle(fit) < _angle(m):
+                return other, fit
+    return name, m
 
 
 def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, budget: Budget):
@@ -363,7 +411,18 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
     va, vb = pa["volume"], pb["volume"]
     skin = limits.LIN_TOL * 0.5 * (pa["area"] + pb["area"])
     same_topo = pa["faces"] == pb["faces"] and pa["edges"] == pb["edges"]
-    faces, tried = None, []
+    faces, tried, known = None, [], {}
+
+    def equivalent(name: str, m: np.ndarray) -> dict:
+        try:
+            name, m = _least_movement(*faces, np.subtract(pa["centroid"], pb["centroid"]), cands, known, name, m, budget)
+        except Exception as e:  # kernel exceptions; the parts are still equal, and m shows it
+            ev["alignment_error"] = type(e).__name__
+        ev["alignment"] = name
+        ev["transform"] = [float(x) for x in m.reshape(-1)]
+        ev["candidates"] = tried
+        return {"state": EQUIVALENT, "evidence": ev}
+
     for name, m in cands:
         if budget.spent():
             tried.append({"alignment": name, "error": "work budget exceeded"})
@@ -374,7 +433,7 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         try:
             if same_topo:
                 faces = faces or (_Faces(a), _Faces(b))
-                same_surface, m = _same_surface(*faces, m, budget)
+                same_surface, m = known[name] = _same_surface(*faces, m, budget)
                 entry["same_surface"] = same_surface
                 if same_surface is False:
                     continue
@@ -402,26 +461,21 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
                 entry["error"] = "work budget exceeded"
             if dev <= limits.LIN_TOL:
                 ev["method"] = "sampled_surface_deviation"
-                ev["alignment"] = name
-                ev["transform"] = [float(x) for x in refined.reshape(-1)]
                 ev["surface_deviation_mm"] = dev
-                ev["candidates"] = tried
                 ev["note"] = "boolean overlap failed on coincident faces; surfaces agree at every sampled point"
-                return {"state": EQUIVALENT, "evidence": ev}
+                return equivalent(name, refined)
         if impossible:
             entry["error"] = "overlap larger than the part"
             continue
         if symdiff <= skin:
             ev["method"] = "boolean_symmetric_difference"
-            ev["alignment"] = name
-            ev["transform"] = [float(x) for x in m.reshape(-1)]
             ev["symdiff_mm3"] = symdiff
             ev["skin_tolerance_mm3"] = skin
-            ev["candidates"] = tried
             if not same_surface:
+                ev["alignment"], ev["transform"], ev["candidates"] = name, [float(x) for x in m.reshape(-1)], tried
                 ev["reason"] = "shapes coincide within tolerance but their faces could not be matched"
                 return {"state": INCONCLUSIVE, "evidence": ev}
-            return {"state": EQUIVALENT, "evidence": ev}
+            return equivalent(name, m)
 
     ev["method"] = "boolean_symmetric_difference" if any("symdiff_mm3" in t for t in tried) else "face_comparison"
     ev["skin_tolerance_mm3"] = skin
