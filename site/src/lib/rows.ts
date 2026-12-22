@@ -18,6 +18,7 @@ export interface ChangeRow {
   facesAfter?: number;
   movedMm?: number;
   movedDeg?: number;
+  mirrored?: boolean; // the new shape is the old one's mirror image
   turned?: boolean; // approximate mode knows only that it turned
   detail: string;
   property?: ReturnType<typeof propertyDisplay>;
@@ -45,6 +46,7 @@ function detail(c: Change): string {
   const ev = (c.evidence ?? {}) as Record<string, unknown>;
   switch (c.category) {
     case "geometry_modified": {
+      if (ev.mirrored) return "mirror image of the old shape";
       const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;
       if (b?.faces === undefined && b?.area_mm2 !== undefined && a?.area_mm2 !== undefined) {
         return `area ${fmt(b.area_mm2)} → ${fmt(a.area_mm2)} mm²`;
@@ -102,6 +104,7 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
     if (c.category === "geometry_modified") {
+      row.mirrored = c.evidence?.mirrored === true;
       const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;
       row.volBefore = b?.volume_mm3;
       row.volAfter = a?.volume_mm3;
