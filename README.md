@@ -94,6 +94,15 @@ jobs:
 
 Choose `brief`, `standard` or `full` for `comment-detail`. For a read-only review, set `comment: "false"` and remove `pull-requests: write`. The report includes the same evidence in every mode.
 
+To review only some files, set `paths`. Put each path on its own line, so that a path can contain spaces.
+
+```yaml
+        with:
+          paths: |
+            CAD files/
+            fixtures/*.step
+```
+
 **🔗 Preview in browser** opens public revisions side by side. Switch files, inspect a change and copy the view to a teammate. Private repositories use GitHub reports and local file selection. [Set up a custom GitHub App author](docs/github-review.md#custom-author).
 
 ## Run locally
