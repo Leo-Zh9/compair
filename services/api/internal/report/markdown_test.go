@@ -80,3 +80,28 @@ func TestMovesSayWhatTheyAreMeasuredAgainst(t *testing.T) {
 		}
 	}
 }
+
+func TestSmallMoveIsNotCalledZero(t *testing.T) {
+	for angle, want := range map[float64]string{0: "moved less than 0.001 mm, turned less than 0.001°", 90: "moved 0.000 mm, turned 90.000°"} {
+		c := diff.Change{Category: diff.PositionModified, Evidence: map[string]any{"world_translation_mm": 0.0001, "world_rotation_deg": angle}}
+		if got := detail(c); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestReframedPlacementsInAModelThatMoved(t *testing.T) {
+	r := &diff.Report{Reframed: 2, Changes: []diff.Change{{Category: diff.PositionModified, Name: "bracket",
+		Evidence: map[string]any{"world_translation_mm": 1.0, "world_rotation_deg": 0.0}}}}
+	const world = "nothing moved in world space"
+	for want, shift := range map[string]*diff.Registration{
+		world: nil,
+		"nothing moved relative to the rest of the model": {TranslationMM: [3]float64{100, 0, 0}},
+	} {
+		r.Registration = shift
+		var out strings.Builder
+		if Markdown(&out, "base → head", r); !strings.Contains(out.String(), want) || strings.Contains(out.String(), world) != (shift == nil) {
+			t.Errorf("%q is missing from: %s", want, out.String())
+		}
+	}
+}
