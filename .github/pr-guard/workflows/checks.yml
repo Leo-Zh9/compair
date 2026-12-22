@@ -1,0 +1,109 @@
+name: Checks
+# Runs on every pull request. These jobs are what allows a merge without a person.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: the target branch can change
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser review
+        run: |
+          python3 -m http.server 3000 --bind 127.0.0.1 --directory out > /dev/null 2>&1 &
+          npm run test:browser
+  quality:
+    # Anything main answers correctly must stay correct. The scorer comes from main.
+    # A revert gives up what the reverted change gained. The guard proves it is an exact revert.
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'work/revert-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { path: head, persist-credentials: false }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { path: base, ref: "${{ github.event.pull_request.base.sha }}", persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with: { python-version: "3.12" }
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with: { go-version: "1.27.5", cache-dependency-path: "*/services/api/go.sum" }
+      - name: Build both versions
+        run: |
+          for v in head base; do
+            npm ci --no-audit --no-fund --prefix "$v/site"
+            python -m venv "$v/workers/geometry/.venv"
+            "$v/workers/geometry/.venv/bin/pip" install -q --no-deps -r "$v/workers/geometry/requirements.lock"
+            "$v/workers/geometry/.venv/bin/pip" install -q --no-deps "./$v/workers/geometry"
+            (cd "$v/services/api" && go build -o bin/ ./cmd/datum)
+          done
+      - name: Score against known answers and new random pairs
+        env:
+          SEED: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -o pipefail
+          exam=base
+          [[ -f base/site/scripts/quality.mjs ]] || exam=head
+          "$exam/workers/geometry/.venv/bin/python" "$exam/scripts/fresh_pairs.py" "$RUNNER_TEMP/fresh" "$SEED"
+          node --no-warnings "$exam/site/scripts/quality.mjs" head/site --floor base/site --comment --fresh "$RUNNER_TEMP/fresh" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+  action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .github/actions/revision-report
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest test_comment test_plan
+      - run: python3 -m unittest test_guard
+        working-directory: .github/pr-guard
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: services/api/go.sum
+      - name: Install the geometry worker
+        run: |
+          python -m venv workers/geometry/.venv
+          workers/geometry/.venv/bin/pip install -q -e 'workers/geometry[dev]'
+      - run: workers/geometry/.venv/bin/python -m pytest -q workers/geometry/tests
+      - working-directory: services/api
+        run: go vet ./... && go test ./... && go build -o bin/ ./cmd/...
+      - name: Compare against ground truth
+        run: ./scripts/ci-checks.sh
