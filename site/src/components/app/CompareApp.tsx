@@ -877,7 +877,7 @@ Reviewed in ${SITE_NAME}.
               resetKey={result}
             />
           </div>
-          <div className="tools">
+          <div className="tools" data-selection={targets.length > 0}>
             <div className="revisions">
               {mode === "wipe" && (
                 <>
@@ -906,15 +906,17 @@ Reviewed in ${SITE_NAME}.
               )}
             </div>
             <div className="actions">
+              {!targets.length && !hidden.size && result && (
+                <span className="inspect-hint">Select a part to inspect it</span>
+              )}
               <button title="Fit visible parts" onClick={fit}>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
                   <path d="M6 2H2v4m8-4h4v4M2 10v4h4m4 0h4v-4" />
                 </svg>
                 Fit
               </button>
-              <button
+              {targets.length > 0 && !off && <button
                 title="Fade the other parts"
-                disabled={!targets.length || off}
                 aria-pressed={dim && !!targets.length && !off}
                 onClick={() => setDim(!dim)}
               >
@@ -923,15 +925,15 @@ Reviewed in ${SITE_NAME}.
                   <circle cx="10" cy="8" r="4.5" />
                 </svg>
                 X-ray
-              </button>
-              <button disabled={!targets.length} onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
+              </button>}
+              {targets.length > 0 && <button onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
                   <path d="M1 8q7-10 14 0Q8 18 1 8Z" />
                   <circle cx="8" cy="8" r="2" />
                   {!off && <path d="M2 2l12 12" />}
                 </svg>
                 {off ? "Show" : "Hide"}
-              </button>
+              </button>}
               {hidden.size > 0 && views.length > 1 && (
                 <button
                   onClick={() => {
@@ -945,7 +947,7 @@ Reviewed in ${SITE_NAME}.
               {hidden.size > 0 ? (
                 <button onClick={() => changeVisibility("show", [...hidden])}>Show all</button>
               ) : (
-                <button disabled={!targets.length} onClick={() => changeVisibility("isolate", targets)}>
+                targets.length > 0 && <button onClick={() => changeVisibility("isolate", targets)}>
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="M8 1 14 4.5v7L8 15l-6-3.5v-7L8 1Zm0 14V8l6-3.5M2 4.5 8 8" />
                   </svg>

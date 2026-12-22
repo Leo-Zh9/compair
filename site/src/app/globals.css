@@ -1825,3 +1825,10 @@ dialog.palette-dialog { width: min(420px, calc(100% - 28px)) }
   .pr-preview .preview-files button[aria-pressed=true] { color: black; background: white }
   .pr-preview .preview-files button[aria-pressed=true]::after { display: none }
 }
+
+.inspect-hint { font-size: 13px; color: var(--quiet) }
+@media (max-width: 760px), (max-height: 590px) {
+  .inspect-hint { display: none }
+  .tools[data-selection=false] .actions { flex: 0 0 auto; width: auto; margin-left: auto }
+  .tools[data-selection=false] .revisions { min-width: 0; flex: 1 1 auto }
+}

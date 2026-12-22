@@ -53,7 +53,7 @@ jobs:
           client-id: ${{ vars.DATUM_APP_CLIENT_ID }}
           private-key: ${{ secrets.DATUM_APP_PRIVATE_KEY }}
           permission-pull-requests: write
-      - uses: Leo-Zh9/datum@3f8d7257cc24ca647c391bfc56d7e74d85572d04
+      - uses: Leo-Zh9/datum@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
         with:
           base: ${{ inputs.base_ref || github.event.pull_request.base.sha }}
           head: ${{ inputs.head_ref || github.event.pull_request.head.sha }}

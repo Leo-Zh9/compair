@@ -107,6 +107,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await compare().click();
     await picker().waitFor({ state: "hidden" });
     await p.locator(".change").filter({ hasText: "mass" }).click();
+    for (const action of ["X-ray", "Hide", "Isolate"]) assert.ok(await btn(action).isVisible());
     const mass = p.locator(".change").filter({ hasText: "mass" });
     assert.match(await change().textContent(), /Before 0.60After 0.82/);
     await mass.click();
@@ -114,6 +115,8 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await mass.click();
     await p.keyboard.press("Escape");
     assert.equal(await change().count(), 0);
+    for (const action of ["X-ray", "Hide", "Isolate"]) assert.ok(!await btn(action).isVisible());
+    assert.ok(await btn("Fit").isVisible());
     await mass.click();
     await btn("Clear selection").click();
     assert.equal(await change().count(), 0);
