@@ -8,6 +8,7 @@ import { DOMParser, Node } from "linkedom/worker";
 import { flatten, OCCT_PARAMS, type OcctNode } from "../approx/flatten.ts";
 import type { Parsed } from "../approx/diff.ts";
 import { fromScene, fromGeometry } from "./parts.ts";
+import { repairFaces } from "./faces.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
 
@@ -33,11 +34,13 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     case "3mf":
       return threeMF(bytes);
     case "obj": {
-      const text = decoder.decode(bytes);
+      const text = decoder.decode(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Error("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
-      // One line or point record makes the loader drop every face of its object. A backslash continues a record.
-      const faces = text.replace(/^[ \t]*[lp][^\\\n]*(?:\\\r?\n?[^\\\n]*)*/gm, "");
-      return fromScene(new OBJLoader(manager).parse(faces), scale);
+      // One line or point record makes the loader drop every face of its object.
+      const faces = text.replace(/^[ \t]*[lp].*/gm, "");
+      const scene = new OBJLoader(manager).parse(faces);
+      repairFaces(faces, scene);
+      return fromScene(scene, scale);
     }
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");

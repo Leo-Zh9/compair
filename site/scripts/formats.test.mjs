@@ -443,3 +443,42 @@ test("a DAE with surfaces the loader skips is refused by name", async () => {
   const { parts } = await model(dae(["polygons", one], ["polygons", two]), "mm", noCad);
   assert.deepEqual([...parts[0].positions], [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 0, 0, 4, 3, 0, 0, 3, 0]);
 });
+
+test("an OBJ face with an inward corner keeps its shape", async () => {
+  const outline = [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]];
+  const area = ({ positions: p, index }) => {
+    const at = (i) => [0, 1, 2].map((k) => p[3 * index[i] + k]);
+    let sum = 0;
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [at(i), at(i + 1), at(i + 2)], [u, v] = [b, c].map((q) => q.map((x, k) => x - a[k]));
+      sum += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+    }
+    return sum;
+  };
+  // The outline pulled up by 30 mm, after a box so that the faces belong to the second part.
+  const bracket = (caps, place = (p) => p) => {
+    const box = new TextDecoder().decode(blocks([[[100, 0, 0], [5, 5, 5]]]).bytes);
+    const v = [0, 30].flatMap((z) => outline.map(([x, y]) => "v " + place([x, y, z]).join(" ")));
+    const sides = outline.map((_, i) => [i, (i + 1) % 6, 6 + ((i + 1) % 6), 6 + i]);
+    const f = [...caps.map((c) => c.toReversed()), ...caps.map((c) => c.map((i) => i + 6)), ...sides];
+    return file("part.obj", box + ["o bracket", ...v, ...f.map((c) => "f " + c.map((i) => i + 9).join(" ").replace(/ (\d+)$/, " \\\n $1"))].join("\n"));
+  };
+  const cut = [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]];
+  for (const place of [(p) => p, turn, ([x, y, z]) => [y, z, x], ([x, y, z]) => [z, x, y]])
+    for (let first = 0; first < 6; first++) {
+      const whole = bracket([outline.map((_, i) => (i + first) % 6)], place);
+      const { report } = await compare(whole, bracket(cut, place), noCad);
+      assert.deepEqual(report.changes, []);
+      const { parts } = await model(whole, "mm", noCad);
+      assert.ok(Math.abs(area(parts[1]) - (2 * 900 + 200 * 30)) < 0.01);
+    }
+
+  const read = async (points) => (await model(file("face.obj", points.map((p) => "v " + p.join(" ") + " 0\n").join("") +
+    "f " + points.map((_, i) => i + 1).join(" ") + "\n"), "mm", noCad)).parts[0];
+  // A square hole joined to the outline by a cut, and an inward corner next to one on a straight edge.
+  assert.equal(area(await read([[0, 0], [9, 0], [9, 9], [0, 9], [0, 0], [3, 3], [3, 6], [6, 6], [6, 3], [3, 3]])), 72);
+  assert.equal(area(await read([[0, 0], [2, 0], [4, 0], [4, 4], [2, 1], [0, 4]])), 10);
+  await assert.rejects(compare(file("bad.obj", "v 0 0 0\nv 4 0 0\nv 1 1 0\nv 0 4 0\nf 1 2 3 4 5\n"), triangle(), noCad), /Invalid vertices/);
+  // A convex face is still a fan from its first corner.
+  assert.deepEqual([...(await read([[0, 0], [4, 0], [5, 3], [0, 2]])).positions], [0, 0, 0, 4, 0, 0, 5, 3, 0, 0, 0, 0, 5, 3, 0, 0, 2, 0]);
+});
