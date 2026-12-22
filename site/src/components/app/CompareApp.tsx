@@ -9,14 +9,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaults, kind, validate, type Settings } from "@/formats/settings";
 import { fetchPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, readPair } from "@/data";
-import { fmt, propertyDisplay } from "@/lib/format";
+import { fmt } from "@/lib/format";
+import { markdown } from "@/lib/markdown";
 import { SetupDialog } from "../Integration";
 import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
-import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
+import { DEFAULT_SAMPLE } from "@/lib/site";
 import { ReviewColors, useReviewColors } from "./ReviewColors";
 import { LABEL } from "@/types";
 import type { Report, SampleInfo, Scene, Side } from "@/types";
@@ -672,38 +673,7 @@ export function CompareApp() {
       filename = "datam-comparison.json";
       mime = "application/json";
     } else {
-      const counts = Object.entries(report.counts)
-        .filter(([, n]) => n > 0)
-        .map(([k, n]) => `- ${n} ${k.replaceAll("_", " ")}`)
-        .join("\n");
-      const changes = report.changes
-        .map((c, i) => {
-          const property = c.category === "property_changed" ? propertyDisplay(c.field ?? "", c.before, c.after) : null;
-          const evidence = property
-            ? " · " + property.field + " · " + property.before + " → " + property.after
-            : typeof c.evidence?.max_sample_mm === "number"
-              ? " · " + fmt(c.evidence.max_sample_mm, 3) + " mm peak sampled difference"
-              : c.evidence?.mirrored ? " · mirror image of the old shape" : "";
-          const who = c.name || c.head || c.base || "—";
-          return `- **${c.category.replaceAll("_", " ")}** · ${who}${evidence}${decisions[i] ? " · " + decisions[i] : ""}`;
-        })
-        .join("\n");
-      content = `# ${title || "CAD comparison"}
-
-${notes?.length ? notes.map((n) => `> ${n}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
-**Generated:** ${stamp}
-
-## Counts
-${counts || "_No changes_"}
-
-${githubLink(issue)}
-
-## Changes
-${changes || "_None_"}
-
----
-Reviewed in ${SITE_NAME}.
-`;
+      content = markdown(result, rows, decisions, githubLink(issue), stamp);
       filename = "datam-comparison.md";
       mime = "text/markdown";
     }

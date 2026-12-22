@@ -20,6 +20,8 @@ export interface ChangeRow {
   movedDeg?: number;
   mirrored?: boolean; // the new shape is the old one's mirror image
   turned?: boolean; // approximate mode knows only that it turned
+  peak?: number; // largest sampled distance between the two surfaces, mm
+  placements: number;
   detail: string;
   property?: ReturnType<typeof propertyDisplay>;
   in3d: boolean;
@@ -101,8 +103,10 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       part,
       assembly,
       detail: property ? property.before + " → " + property.after : detail(c),
+      placements: Math.max(c.occ.base.length, c.occ.head.length),
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
+    if (typeof c.evidence?.max_sample_mm === "number") row.peak = c.evidence.max_sample_mm;
     if (c.category === "geometry_modified") {
       row.mirrored = c.evidence?.mirrored === true;
       const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;

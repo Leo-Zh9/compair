@@ -50,6 +50,12 @@ test("3MF expands nested build transforms and units", async () => {
   assert.deepEqual(parts[0].path, ["frame", "bracket"]);
   assert.ok(Math.abs(parts[0].positions[0] - 25.4) < 1e-5);
   await assert.rejects(model(make(xml.replace('objectid="1"', 'objectid="2"')), "mm", noCad), /nested/);
+  const damaged = { message: "Could not read 3MF geometry." };
+  await assert.rejects(model(file("assembly.3mf", "not a zip"), "mm", noCad), damaged);
+  await assert.rejects(model(file("assembly.3mf", make(xml).bytes.slice(0, 200)), "mm", noCad), damaged);
+  await assert.rejects(model(make(xml.slice(0, 300)), "mm", noCad), damaged);
+  const two = zipSync({ "3D/a.model": strToU8(xml), "3D/b.model": strToU8(xml) });
+  await assert.rejects(model(file("assembly.3mf", two), "mm", noCad), /one self-contained/);
 });
 
 test("URDF detects mass, collision and limit changes and normalizes numeric spelling", async () => {
@@ -408,6 +414,7 @@ test("a part that turned in place is not called moved", () => {
   assert.equal(row(0.000003, 19.231), "Turned 19.231°");
   assert.equal(row(0.247152, 70.864), "Moved 0.247 mm · 70.864°");
   assert.equal(row(0.0004, 0), "Moved 0.00040 mm");
+  assert.equal(delta({ cat: "position_modified", movedMm: 0.0001, turned: true }), "Turned");
 });
 
 test("loose lines and points do not hide the faces of an OBJ part", async () => {

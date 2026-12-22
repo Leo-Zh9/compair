@@ -1,3 +1,4 @@
+import { fmt } from "./format.ts";
 import type { ChangeRow } from "./rows.ts";
 import type { Report, Scene, SampleInfo } from "../types.ts";
 
@@ -20,15 +21,15 @@ export function displayName(part: string) {
 const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : String(+n.toFixed(3)));
 export function delta(row: ChangeRow) {
   // Kernel noise next to a real turn is not a distance.
-  const movedMm = row.movedDeg && (row.movedMm ?? 0) < 0.0005 ? 0 : row.movedMm;
+  const movedMm = (row.movedDeg || row.turned) && (row.movedMm ?? 0) < 0.0005 ? 0 : row.movedMm;
   const move = [
     movedMm ? number(movedMm) + " mm" : "",
     row.movedDeg ? number(row.movedDeg) + "°" : row.turned ? "turned" : "",
   ].filter(Boolean);
   switch (row.cat) {
     case "position_modified":
-      return !movedMm && row.movedDeg
-        ? "Turned " + number(row.movedDeg) + "°"
+      return !movedMm && (row.movedDeg || row.turned)
+        ? "Turned" + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
         : "Moved" + (move.length ? " " + move.join(" · ") : "");
     case "geometry_modified":
       return row.mirrored ? "Mirrored" : "Reshaped";
@@ -47,6 +48,22 @@ export function delta(row: ChangeRow) {
     default:
       return row.cat === "added" ? "Added" : "Removed";
   }
+}
+
+// What is said about a change besides delta(). The list and the Markdown export both read these
+// lines, so a new one belongs here. The list keeps the folded ones behind Details.
+export function facts(r: ChangeRow) {
+  const list: { text: string; folded: boolean }[] = [];
+  const add = (text: string, folded = false) => list.push({ text, folded });
+  if (r.property) add(r.detail);
+  if (r.peak !== undefined) add(`Peak sampled difference · ${fmt(r.peak, 3)} mm`);
+  if (r.placements > 1) add(`${r.placements} placements`);
+  if (r.volBefore !== undefined && r.volAfter !== undefined) add(`${fmt(r.volBefore)} → ${fmt(r.volAfter)} mm³`);
+  if (isUncertain(r)) add(r.detail);
+  if (r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ")) add(`Assembly · ${r.assembly}`, true);
+  if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, true); // delta() has the quantity
+  if (r.facesBefore !== undefined) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
+  return list;
 }
 
 export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus?: string) {

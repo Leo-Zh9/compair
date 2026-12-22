@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { delta, displayName, groupsFor, isUncertain, sectionFor, sections, type Section, type Decision, type Decisions } from "@/lib/review";
+import { delta, displayName, facts, groupsFor, isUncertain, sectionFor, sections, type Section, type Decision, type Decisions } from "@/lib/review";
 import { fmt } from "@/lib/format";
 
 export function ChangeList({
@@ -105,12 +105,12 @@ export function ChangeList({
     const def = group.find(
       (item) => report.changes[item.i].level === "definition" && item.cat !== "quantity_changed",
     );
-    const n = Math.max(c.occ.base.length, c.occ.head.length);
     const hint = r.cat === "property_changed" && r.detail.length <= 17
       ? r.detail
-      : typeof c.evidence?.max_sample_mm === "number"
-        ? fmt(c.evidence.max_sample_mm, 3) + " mm peak"
+      : r.peak !== undefined
+        ? fmt(r.peak, 3) + " mm peak"
         : delta(r);
+    const said = facts(r);
     const label = multi && !current && !def ? group.length + " " + LABEL[r.cat] : hint;
     return (
       <li
@@ -154,17 +154,8 @@ export function ChangeList({
               <p>Center carriage shown transparent</p>
             )}
             {focus === "Latch" && r.part === "Latch" && <p>STEP changed · released STL unchanged</p>}
-            {!measured && c.category === "property_changed" && label !== r.detail && <p className="wrap-anywhere">{r.detail}</p>}
-            {typeof c.evidence?.max_sample_mm === "number" && (
-              <p>Peak sampled difference · {fmt(c.evidence.max_sample_mm, 3)} mm</p>
-            )}
-            {n > 1 && <p>{n} placements</p>}
-            {r.volBefore !== undefined && r.volAfter !== undefined && (
-              <p>
-                {fmt(r.volBefore)} → {fmt(r.volAfter)} mm³
-              </p>
-            )}
-            {isUncertain(r) && <p>{r.detail}</p>}
+            {said.filter((f) => !f.folded && !(r.property && f.text === r.detail && (measured || label === r.detail)))
+              .map(({ text }) => <p className="wrap-anywhere" key={text}>{text}</p>)}
             {!r.in3d && <p>No linked 3D geometry</p>}
             {related.map(({ row, part, overlap }) => (
               <div className="related-change" key={part + "-" + row}>
@@ -211,17 +202,7 @@ export function ChangeList({
                   </div>
                 )}
                 <p>{r.name}</p>
-                {r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ") && (
-                  <p>Assembly · {r.assembly}</p>
-                )}
-                {r.detail && r.cat !== "property_changed" && !isUncertain(r) && r.cat !== "quantity_changed" && (
-                  <p>{r.detail}</p>
-                )}
-                {r.facesBefore !== undefined && (
-                  <p>
-                    Faces · {r.facesBefore} → {r.facesAfter}
-                  </p>
-                )}
+                {said.filter((f) => f.folded).map(({ text }) => <p key={text}>{text}</p>)}
                 {c.evidence && Object.keys(c.evidence).length > 0 && (
                   <details>
                     <summary>Comparison data</summary>

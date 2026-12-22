@@ -1,0 +1,52 @@
+import { LABEL, PRIORITY, type Report } from "../types.ts";
+import { delta, facts, type Decisions } from "./review.ts";
+import type { ChangeRow } from "./rows.ts";
+import { SITE_NAME } from "./site.ts";
+
+// Names come from the compared files. In a code span they stay on one line, and Markdown,
+// HTML and @mentions in them are plain text. A fence is longer than any run of backticks inside.
+// Joiners stay: words and emoji are written with them.
+export function code(text: string) {
+  const line = text.replace(/(?:(?![\u200c\u200d])[\p{C}\p{Z}])+/gu, " ").trim();
+  if (!/[^\u200c\u200d]/.test(line)) return "`Unnamed part`"; // an empty span would open the next one
+  if (!line.includes("`")) return "`" + line + "`";
+  const fence = "`".repeat(1 + line.match(/`+/g)!.reduce((n, run) => Math.max(n, run.length), 0));
+  return fence + " " + line + " " + fence;
+}
+
+// Other text can quote a file too. It only needs a code span when Markdown could act on it.
+const plain = (text: string) => (/^[\p{L}\p{N} .,:;()+'"%°²³·→—=-]*$/u.test(text) ? text : code(text));
+
+// The exported review: one line per change, with everything the list says about it.
+export function markdown(
+  { report, title, notes }: { report: Report; title: string; notes: string[] },
+  rows: ChangeRow[],
+  decisions: Decisions,
+  source: string,
+  stamp: string,
+) {
+  const counts = PRIORITY.filter((c) => report.counts[c]).map((c) => `- ${report.counts[c]} ${LABEL[c]}`);
+  const changes = rows.map((r) =>
+    "- " + [
+      `**${delta(r)}**`,
+      code(r.property ? r.part : r.name),
+      facts(r).map((f) => plain(f.text)).join("; "),
+      decisions[r.i],
+    ].filter(Boolean).join(" · "));
+  return `# ${plain(title || "CAD comparison")}
+
+${notes.length ? notes.map((n) => `> ${plain(n)}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
+**Generated:** ${stamp}
+
+## Counts
+${counts.join("\n") || "_No changes_"}
+
+${source}
+
+## Changes
+${changes.join("\n") || "_None_"}
+
+---
+Reviewed in ${SITE_NAME}.
+`;
+}
