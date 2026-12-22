@@ -1,5 +1,5 @@
 import { maxTriangles, standardBytes } from "./limits.ts";
-import { LoadingManager, Matrix4 } from "three";
+import { LoadingManager, Matrix4, type Object3D } from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -89,8 +89,25 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
           throw new Error("Invalid or oversized glTF accessor.");
       for (const b of json.buffers ?? []) if (b.uri) manager.resolveURL(b.uri);
       if (!globalThis.ProgressEvent) Object.assign(globalThis, { ProgressEvent: class extends Event {} });
-      const gltf = await new GLTFLoader(manager).parseAsync(data, "");
-      return fromScene(gltf.scene, 1000);
+      const loader = new GLTFLoader(manager);
+      // The loader reads every scene, but keeps the nodes of the last one only. Leave it the one to show.
+      loader.register(({ json: file }) => {
+        if (file.scenes) file.scenes = [file.scenes[file.scene || 0]];
+        file.scene = 0;
+        return { name: "one scene" };
+      });
+      const { scene, parser } = await loader.parseAsync(data, "");
+      // The loader numbers equal names, removes characters from them and makes one mesh per material.
+      // Take the names from the file, and make one part of each node.
+      const node = (o: Object3D) => json.nodes?.[parser.associations.get(o)?.nodes ?? -1];
+      scene.traverse((o) => {
+        const from = node(o);
+        if (from) o.name = from.name || json.meshes?.[from.mesh]?.name || (from.mesh === undefined ? "" : "mesh_" + from.mesh);
+      });
+      return fromScene(scene, 1000, (mesh) => {
+        while (!node(mesh) && mesh.parent) mesh = mesh.parent;
+        return mesh;
+      });
     }
     default: {
       const api = await reader();
