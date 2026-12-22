@@ -209,6 +209,65 @@ test("DXF arcs that do not round a corner keep their radius, side and angle", as
   assert.deepEqual(await drawn([bent(1, [0, 0, 1], [8, 0, 1])], [bent(1, [8, 0, 1], [0, 0, 1])]), []);
 });
 
+// Control points are x, y and an optional weight.
+const spline = (points, { degree = 3, knots, flags = 8 } = {}) => {
+  const n = points.length, inner = n - degree;
+  knots ??= [...Array(degree).fill(0), ...Array.from({ length: inner + 1 }, (_, i) => i), ...Array(degree).fill(inner)];
+  return ["SPLINE", 8, "0", 210, 0, 220, 0, 230, -1, 70, flags, 71, degree, 72, knots.length, 73, n, 74, 0, 42, 0.0000001,
+    ...knots.flatMap((k) => [40, k]), ...points.flatMap(([, , w]) => (w ? [41, w] : [])),
+    ...points.flatMap(([x, y]) => [10, x, 20, y, 30, "0.0000000000000232"])];
+};
+const wave = [[0, 0], [10, 20], [30, 25], [45, -10], [60, 5], [70, 30]];
+
+test("a DXF spline that did not change has no row, and one that did has one", async () => {
+  const run = (a, b) => drawn([circle(90, 90), a], [circle(90, 90), b]);
+  const row = (before, after) => [["SPLINE 30", "curve", before, after]];
+  const long = "104.8 mm long";
+  assert.deepEqual(await run(spline(wave), spline(wave)), []);
+  // The other way round, with knots in other units and weights of another size.
+  const weights = [1, 2, 1, 1, 0.5, 1], heavy = wave.map((p, i) => [...p, weights[i]]);
+  const back = heavy.toReversed().map(([x, y, w]) => [x, y, 4 * w]);
+  assert.deepEqual(await run(spline(heavy), spline(back, { knots: [5, 5, 5, 5, 7, 9, 11, 11, 11, 11] })), []);
+  assert.deepEqual(await drawn([circle(90, 90), spline(wave)], dxf([spline(wave.toReversed()), circle(90, 90)], 0x900)), []);
+
+  const moved = wave.map(([x, y]) => [x + 5, y - 2]);
+  assert.deepEqual(await run(spline(wave), spline(moved)), row(long, "same shape, moved by 5, -2 mm"));
+  assert.deepEqual(await run(spline(wave), spline(moved.toReversed())), row(long, "same shape, moved by 5, -2 mm"));
+  assert.deepEqual(await run(spline(wave), spline(wave.map(([x, y]) => [x + 0.0003, y]))), row(long, "same shape, moved by 0.0003, 0 mm"));
+  assert.deepEqual(await run(spline(wave), spline(wave.with(0, [0, -3]))), row(long, "107 mm long, up to 3 mm from the old curve"));
+  for (const other of [spline(wave, { knots: [0, 0, 0, 0, 2, 2.5, 3, 3, 3, 3] }), spline(heavy)])
+    assert.match((await run(spline(wave), other))[0][3], /^[\d.]+ mm long, up to [\d.]+ mm from the old curve$/);
+  assert.deepEqual((await run(spline(wave), spline(wave).with(2, "logo"))).map((r) => r.slice(1)), [["layer", "0", "logo"]]);
+  // A straight cubic that starts to bend, and the same line with fewer control points.
+  const straight = [[0, 0], [100, 0], [200, 0], [300, 0]];
+  assert.deepEqual(await run(spline(straight), spline(straight.with(1, [100, 1]))), row("300 mm long", "300 mm long, up to 0.44 mm from the old curve"));
+  assert.deepEqual(await run(spline(straight), spline([[0, 0], [300, 0]], { degree: 1 })),
+    row("300 mm long", "same curve from 2 control points of degree 1 instead of 4 control points of degree 3"));
+});
+
+test("a DXF spline can have fit points only", async () => {
+  const fit = (points, closed = 0) => ["SPLINE", 8, "0", 70, closed, 71, 3, 74, points.length, 12, 1, 22, 0, 32, 0,
+    ...points.flatMap(([x, y]) => [11, x, 21, y, 31, 0])];
+  assert.deepEqual(await drawn([fit(wave)], [fit(wave)]), []);
+  assert.deepEqual((await drawn([fit(wave)], [fit(wave).with(10, 0).with(12, 1)])).map((r) => r[3]), ["same fit points, other end directions"]);
+  assert.match((await drawn([fit(wave)], [fit(wave.with(2, [30, 28]))]))[0][3], /, up to 2.8 mm from the old curve$/);
+  assert.match((await drawn([fit(wave)], [fit(wave, 1)]))[0][3], /from the old curve$/);
+  for (const flag of ["1x", ""]) await assert.rejects(drawn([fit(wave)], [fit(wave, flag)]), /invalid numeric value/);
+  // The report says that these are not exact, also when only one file has them.
+  const notes = async (...pair) => (await compare(...pair.map((e) => dxf([e])), noCad)).report.notes.filter((n) => /approximately/.test(n)).length;
+  assert.deepEqual([await notes(fit(wave), spline(wave)), await notes(spline(wave), fit(wave)), await notes(spline(wave), spline(wave))], [1, 1, 0]);
+});
+
+test("DXF limits and refusals name their reason", async () => {
+  const many = (n) => dxf(Array.from({ length: n }, (_, i) => circle(10 * (i % 100), 10 * Math.floor(i / 100), 3)));
+  assert.deepEqual(await drawn(many(5000), many(5000)), []);
+  await assert.rejects(drawn(many(5001), many(1)), /at most 5,000 entities/);
+  await assert.rejects(drawn([["TEXT"]], plate), /Unsupported DXF entity TEXT/);
+  await assert.rejects(drawn([[...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
+  await assert.rejects(drawn([[...spline(wave), 30, 5]], plate), /The file has a SPLINE outside it/);
+  await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /Invalid DXF spline/);
+});
+
 test("the DXF preview passes through every corner and along every arc", async () => {
   const preview = async (entity) => {
     const { scene } = await compare(dxf([entity]), dxf([entity]), noCad);
@@ -226,6 +285,10 @@ test("the DXF preview passes through every corner and along every arc", async ()
   assert.ok(round.some(near([-30, 30])));
   const arc = round.filter(([x]) => x < 0);
   assert.ok(arc.length > 20 && arc.every(([x, y]) => Math.abs(Math.hypot(x, y - 30) - 30) < 1e-3));
+  // A quarter circle as a rational spline
+  const bow = await preview(spline([[30, 0, 1], [30, 30, Math.SQRT1_2], [0, 30, 1]], { degree: 2 }));
+  assert.ok(bow.length > 12 && bow.every((p) => Math.abs(Math.hypot(...p) - 30) < 1e-3));
+  assert.ok(bow.some(near([30, 0])) && bow.some(near([0, 30])));
 });
 
 test("DXF entities are never paired on a guess, and equal ones are counted", async () => {
@@ -388,7 +451,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.glb", glb(gltf({ extensionsRequired: ["KHR_draco_mesh_compression"] })), /uncompressed/],
       ["arm.dae", dae("image"), /^Export a static DAE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
-      ["plate.dxf", dxf("SPLINE"), /^Unsupported DXF entity SPLINE\. /],
+      ["plate.dxf", dxf("ELLIPSE"), /^Unsupported DXF entity ELLIPSE\. /],
       ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],
       ["plate.dxf", binary, /ASCII DXF/],
       ["plate.3mf", zip(extended), /needs an extension/],
@@ -435,8 +498,8 @@ test("tells a file outside the supported formats from a damaged one", async () =
       const part = file("plate.dxf", binary.slice(0, i));
       await fails(part, part, "DXF cut at " + i);
     }
-    const spline = dxf("SPLINE", "10", "0", "70", "8");
-    for (const text of [spline.replace("SPLINE", "SPL?NE"), spline.replace("10\n0", "10\n0..1"), spline.replace("70\n8", "70\n"),
+    const ellipse = dxf("ELLIPSE", "10", "0", "70", "8");
+    for (const text of [ellipse.replace("ELLIPSE", "ELL?PSE"), ellipse.replace("10\n0", "10\n0..1"), ellipse.replace("70\n8", "70\n"),
       dxf("LINE", "10", "0", "20", "0", "30", "5"), dxf("LINE", "30", "x", "10", "0", "20", "0", "11", "1", "21", "1")]) {
       const part = file("plate.dxf", text);
       await fails(part, part, text);

@@ -1,6 +1,8 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
 import { describe, type Drawing, type Point, type Shape } from "./entities.ts";
+import { maxParts } from "./limits.ts";
+import { fitted, spline } from "./spline.ts";
 import { outline, trace, turn } from "./outline.ts";
 import { units, type Unit } from "./settings.ts";
 import { Unsupported } from "./unsupported.ts";
@@ -9,7 +11,7 @@ import { Unsupported } from "./unsupported.ts";
 const known = new Set(
   ("3DFACE 3DSOLID ACAD_PROXY_ENTITY ACAD_TABLE ATTDEF ATTRIB BODY DGNUNDERLAY DIMENSION DWFUNDERLAY ELLIPSE HATCH HELIX " +
     "IMAGE INSERT LEADER LIGHT MESH MLINE MTEXT MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POINT POLYLINE RAY REGION SEQEND " +
-    "SHAPE SOLID SPLINE SUN SURFACE TEXT TOLERANCE TRACE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
+    "SHAPE SOLID SUN SURFACE TEXT TOLERANCE TRACE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
 );
 const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
 
@@ -19,6 +21,8 @@ export function refuseBinary(bytes: Uint8Array) {
   if (text(bytes.subarray(18, 22)) !== "\r\n\x1a\0" || text(bytes.subarray(-5)) !== "\0EOF\0") throw new Error("Incomplete binary DXF.");
   throw new Unsupported("Save the drawing as an ASCII DXF.");
 }
+
+const maxPoints = 325_000; // as many as 5,000 circles take
 
 // Visit the points themselves. A curve in three.js spaces its samples evenly, which cuts corners.
 class Path extends Curve<Vector3> {
@@ -59,9 +63,9 @@ export function drawing(text: string, unit: Unit): Drawing {
   }
   function entity() {
     if (!type) return;
-    if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE"].includes(type)) {
+    if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "SPLINE"].includes(type)) {
       if (!known.has(type)) throw new Error("Unknown DXF entity.");
-      return refuse("Unsupported DXF entity " + type + ". Export lines, arcs, circles or lightweight polylines.");
+      return refuse("Unsupported DXF entity " + type + ". Export lines, arcs, circles, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
     const val = (k: number, i = 0) => numbers(get(k, i), 1)[0];
@@ -69,13 +73,16 @@ export function drawing(text: string, unit: Unit): Drawing {
       const v = +(val(k, i) * scale).toPrecision(12);
       return Math.abs(v) < 1e-9 ? 0 : v; // exporters write 0 as 1e-15
     };
+    // In a spline 42 is a tolerance, and its normal changes nothing because its points are never mirrored.
+    const flat = { LWPOLYLINE: [210, 220], SPLINE: [32, 33] }[type] ?? [42, 210, 220];
     if (
-      [30, 31, 38, 39, 67, 210, 220, ...(type === "LWPOLYLINE" ? [] : [42])].some((k) => data.get(k)?.some((x) => Number(x) !== 0)) ||
-      (get(230) && val(230) !== 1)
+      [30, 31, 38, 39, 67, ...flat].some((k) => data.get(k)?.some((_, i) => mm(k, i) !== 0)) ||
+      (type !== "SPLINE" && get(230) && val(230) !== 1)
     )
-      refuse("Use flat DXF model space.");
+      refuse("Use flat DXF model space. The file has a " + type + " outside it.");
     const handle = get(5) ?? "#" + (items.size + 1);
-    if (items.has(handle) || items.size >= 2000) throw new Error("Duplicate DXF handle or too many entities.");
+    if (items.has(handle)) throw new Error("Duplicate DXF handle.");
+    if (items.size >= maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
     const name = type + " " + handle;
     const layer = get(8) ?? "0";
     let shape: Shape, points: Point[];
@@ -89,6 +96,17 @@ export function drawing(text: string, unit: Unit): Drawing {
       const bulges = corners.map((_, i) => (get(42, i) === undefined ? 0 : val(42, i)));
       const flags = get(70) === undefined ? 0 : val(70);
       ({ shape, path: points } = outline(corners, bulges, !!(flags & 1)));
+    } else if (type === "SPLINE") {
+      const all = <T>(k: number, read: (k: number, i: number) => T) => (data.get(k) ?? []).map((_, i) => read(k, i));
+      const place = (k: number, i: number): Point => [mm(k, i), mm(k + 10, i)];
+      const direction = (k: number, i: number): Point => [val(k, i), val(k + 10, i)];
+      const control = all(10, place);
+      if (Math.max(control.length, data.get(11)?.length ?? 0) > 10000) throw new Error("Invalid DXF spline.");
+      const flags = get(70) === undefined ? 0 : val(70);
+      shape = control.length
+        ? spline(control, val(71), all(40, val), data.has(41) ? all(41, val) : control.map(() => 1))
+        : fitted(all(11, place), !!(flags & 1), [12, 13].map((k) => all(k, direction)[0] ?? [0, 0]));
+      points = shape.curve!.path;
     } else {
       const center: Point = [mm(10), mm(20)],
         radius = mm(40);
@@ -100,7 +118,7 @@ export function drawing(text: string, unit: Unit): Drawing {
       points = trace({ center, radius, start: shape.start ?? 0, sweep: shape.span ?? 360 });
     }
     segments += points.length;
-    if (segments > 50000) throw new Error("Drawing is too complex.");
+    if (segments > maxPoints) throw new Error("Drawing is too complex.");
     const tube = new TubeGeometry(new Path(points), points.length - 1, 0.15, 6, false);
     items.set(handle, {
       name,
@@ -151,6 +169,9 @@ export function drawing(text: string, unit: Unit): Drawing {
     items,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
+      ...([...items.values()].some(({ shape }) => shape.curve?.ends)
+        ? ["Splines with only fit points are drawn and measured approximately."]
+        : []),
     ],
   };
 }
