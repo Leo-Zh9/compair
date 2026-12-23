@@ -6,6 +6,8 @@ The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR
 
 ## Preview a pull request
 
+Without the workflow, open **Compare files** in Datam and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
+
 Choose **🔗 Preview in browser** to compare revisions side by side. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Below the filename, **before** opens the old revision on GitHub, at the commit that was compared. The filename opens the new one, or **after** does when the filename opens a preview. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 
 Select a row or part to inspect it. Select it again, choose **Clear**, click empty space or press **Esc** to return to the visible assembly. Hidden parts and review decisions stay in place.
@@ -107,6 +109,26 @@ The report then answers two questions for each changed STEP part: which prints h
 - **Time.** Prints are checked after every file was compared, with the time that is left. A slow Git LFS store can use it up, but it never stops a comparison.
 
 When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so. This does not fail the check.
+
+## Replace a script of your own
+
+These inputs take over what such a script usually does:
+
+- `paths` selects the files.
+- `unit` sets the unit of files that carry none.
+- `fail-on` fails the check for the changes you name.
+- `stl-dir` lists the prints that changed and the STL files that disagree with their STEP file.
+
+Both can run side by side. Datam writes only its own comment, job summary and JSON artifact. Remove the script once both agree on your files.
+
+## Remove Datam
+
+Delete `.github/workflows/cad-review.yml` from every branch that receives pull requests. GitHub runs the workflow from the merge of a pull request with its target branch.
+
+- If you made the check required, first remove it from the branch protection rule or ruleset. Otherwise pull requests wait for a check that never starts.
+- Earlier comments stay until you delete them.
+- JSON reports expire 14 days after their run.
+- If you set up a [custom author](#custom-author), also uninstall and delete the GitHub App, and delete the secret `DATUM_APP_PRIVATE_KEY` and the variable `DATUM_APP_CLIENT_ID`.
 
 ## Proposed extensions
 

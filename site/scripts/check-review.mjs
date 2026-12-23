@@ -63,6 +63,13 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await p.locator(".answers details p").waitFor();
     await p.getByRole("searchbox").fill("0.15 mm");
     await p.locator(".answers details[open] p").filter({ hasText: "threshold" }).waitFor();
+    const repo = "https://github.com/Leo-Zh9/datum";
+    const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
+    await p.getByRole("searchbox").fill("Datam free");
+    assert.match(await p.locator(".answers details[open] p").textContent(), /MIT licensed and needs no account/);
+    assert.deepEqual(await hrefs(p.locator(".answers a")), [repo, repo + "/blob/main/docs/github-review.md", repo + "/blob/main/LICENSE"]);
+    await p.getByRole("searchbox").fill("What files");
+    assert.deepEqual(await hrefs(p.locator(".answers a")), [repo + "/blob/main/docs/formats.md"]);
     await p.getByRole("searchbox").fill("nomatch");
     await btn("Clear search").click();
     for (const width of [320, 390, 800, 1024, 1440]) {
@@ -75,6 +82,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
     assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/datum@[a-f0-9]{40}/);
+    assert.deepEqual(await hrefs(p.locator(".setup .workflow-note a")), [repo + "/blob/main/docs/github-review.md", repo]);
     const detail = p.getByLabel("PR comment", { exact: false });
     assert.equal(await detail.inputValue(), "standard");
     for (const mode of ["quiet", "brief", "full", "standard"]) {
@@ -82,6 +90,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       const yaml = await p.locator("pre code").textContent();
       assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 5"));
       assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
+      assert.equal(await p.getByText("Write access is only for this comment.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
       assert.equal(
         decodeURIComponent((await p.getByRole("link", { name: "Download YAML ↓" }).getAttribute("href")).split(",").slice(1).join(",")),
@@ -549,6 +558,9 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       assert.equal(await p.getByRole("link", { name: "Full GitHub report" }).count(), count);
     }
     console.log("a public pull request opens by its link");
+    await p.goto(root + "compare/?preview=1#repo=none");
+    await p.getByRole("status").getByRole("button", { name: "Compare files" }).click();
+    await picker().waitFor();
     await p.goto(table.replace("index=1", "index=0"));
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
     const first = p.url();
