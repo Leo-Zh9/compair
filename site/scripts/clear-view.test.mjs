@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BoxGeometry, CylinderGeometry, Matrix4, PlaneGeometry, Sphere, Vector3 } from "three";
+import { Box3, BoxGeometry, CylinderGeometry, Matrix4, PlaneGeometry, Sphere, Vector3 } from "three";
 import { advance, arc, clearView as search, spots } from "../src/lib/clearView.ts";
 
 const clearView = (...args) => advance(search(...args), Infinity).value;
@@ -113,6 +113,15 @@ test("marks in two places are two spots, the larger one first", () => {
   const [right] = found, at = new Sphere(right.box.getCenter(new Vector3()), 3);
   const see = (within) => clearView([{ targets: [{ ...body(plate, undefined, hot), within }], blockers: [wall] }], at, 60, new Vector3(-0.9, 0, 0.44).normalize());
   assert.ok(see(right.box).x > -0.9);
+});
+
+test("a view of a piece of a long mark counts what is seen of that piece", () => {
+  // The mark runs along a rail. A wall stands before its left end, and the piece is there.
+  const rail = body(new PlaneGeometry(200, 1, 1, 1), undefined, new Uint8Array([1, 1]));
+  const wall = box([30, 1, 30], [-90, -5, 0]), at = new Sphere(new Vector3(-90, 0, 0), 5), low = new Vector3(0.05, -0.95, 0.3).normalize();
+  const see = (within) => clearView([{ targets: [{ ...rail, within }], blockers: [wall] }], at, 60, low);
+  assert.equal(see(), low);
+  assert.notEqual(see(new Box3().setFromCenterAndSize(at.center, new Vector3(10, 10, 10))), low);
 });
 
 test("one mark across many cells is one spot", () => {

@@ -1044,7 +1044,9 @@ async function drawings() {
     const ends = block(3, [6, 40, 4], [2, 2, 2]) + block(4, [390, 40, 4], [2, 2, 2]);
     // Two thin strips nearer to each other would be too small to notice in one picture, so each has its own.
     const strips = block(3, [180, 40, 4], [6, 0.3, 0.3]) + block(4, [220, 40, 4], [6, 0.3, 0.3]);
-    for (const [added, speed, large] of [[strips, 1, 0.002], [ends, 1, 0.01], [ends, 1000, 0.01]]) {
+    // Of a long thin strip, the click shows a piece.
+    const strip = block(3, [150, 40, 4], [100, 0.2, 0.2]);
+    for (const [added, speed, large] of [[strips, 1, 0.002], [strip, 1, 0.005], [ends, 1, 0.01], [ends, 1000, 0.01]]) {
       await p.getByLabel("Comparison mode").selectOption("wipe");
       await p.evaluate((speed) => {
         window.now ??= performance.now.bind(performance);

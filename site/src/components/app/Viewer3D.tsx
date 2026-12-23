@@ -482,22 +482,37 @@ const SHARE = 1 / 8; // On average a surface shows a quarter of itself to one si
 const reach = ({ camera, controls }: Pane, area: number, pixels: number) =>
   Math.sqrt(area * SHARE / pixels) * controls.domElement!.clientHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
 
+interface CloseUp {
+  box: Box3;
+  subjects: Subject[];
+  area: number; // of the marks in one place
+  total: number; // and in all
+  piece: boolean; // the box holds only a part of the place
+}
+
 // The closest views of the selection: all that changed or, if that is far apart or a few pixels small, one place
-// after the other.
+// after the other. Of a long and narrow one, such as a chamfer, a piece comes first, because all of it is a thin line.
 function closeUps(p: Pane, shared: Shared) {
   const box = shared.selectionBox(p.id), subjects = shared.subjects(p.id, true);
   const places = subjects.flatMap(({ targets }) => targets.flatMap((body) =>
-    spots(body).map(({ box, area }) => ({ box: box.clone().applyMatrix4(body.matrix), area }))))
+    spots(body).map(({ box, area, at }) =>
+      ({ box: box.clone().applyMatrix4(body.matrix), area, at: at.clone().applyMatrix4(body.matrix) }))))
     .sort((a, b) => b.area - a.area);
   const total = places.reduce((sum, { area }) => sum + area, 0);
   const near = frameDistance(p, zoomFrame(box, shared.selectionMargin, false));
-  if (!places.length || (around(places[0].box).radius * 8 > around(box).radius && reach(p, total, NOTICED) > near))
-    return [{ box, subjects, area: total, total }];
-  return places.slice(0, 4).map((place) => {
-    const within = place.box.clone().expandByScalar(around(place.box).radius * 0.01);
-    const only = (body: Body) => ({ ...body, within });
-    return { ...place, total, subjects: subjects.map((s) => ({ ...s, targets: s.targets.map(only) })) };
-  });
+  const inside = (within: Box3) =>
+    subjects.map((s) => ({ ...s, targets: s.targets.map((body): Body => ({ ...body, within })) }));
+  const together = !places.length || (around(places[0].box).radius * 8 > around(box).radius && reach(p, total, NOTICED) > near);
+  const views: CloseUp[] = together ? [{ box, subjects, area: total, total, piece: false }] : places.slice(0, 4).map((place) => (
+    { ...place, total, piece: false, subjects: inside(place.box.clone().expandByScalar(around(place.box).radius * 0.01)) }));
+  if (places.length) {
+    const { box, area, at } = places[0], length = 2 * around(box).radius;
+    if (area * 75 < length ** 2) { // its width is about area / length
+      const piece = new Box3().setFromCenterAndSize(at, new Vector3().setScalar((20 / Math.sqrt(3)) * area / length));
+      views.unshift({ box: piece, subjects: inside(piece), area, total, piece: true });
+    }
+  }
+  return views;
 }
 
 // Frame the change from a side where nothing stands in front of it. A change inside a closed
@@ -528,7 +543,8 @@ function framePart(p: Pane, shared: Shared) {
   const model = shared.model.bounds, current = p.direction.clone().normalize();
   const away = (box: Box3, margin: number) => frameDistance(p, zoomFrame(box, margin, false));
   const part = shared.selectionBox(p.id, false), partAway = away(part, shared.selectionMargin);
-  const all = away(model, shared.framing), [place] = closeUps(p, shared), near = away(place.box, shared.selectionMargin);
+  const all = away(model, shared.framing), views = closeUps(p, shared), place = views.find((view) => !view.piece)!;
+  const [near, placeAway] = [views[0], place].map(({ box }) => away(box, shared.selectionMargin));
   const wide = { box: model, margin: shared.framing };
   const first = shared.model.flat || partAway >= all ? wide : { box: part, margin: shared.selectionMargin };
   const show = ({ box, margin }: typeof wide, direction: Vector3 | null, animate = false) => {
@@ -540,9 +556,9 @@ function framePart(p: Pane, shared: Shared) {
   if (shared.model.flat) return show(wide, current);
   function* search() {
     if (place.total && reach(p, place.total, NOTICED) < away(first.box, first.margin)) {
-      const distance = Math.max(near, reach(p, place.area, 2 * NOTICED));
+      const distance = Math.max(placeAway, reach(p, place.area, 2 * NOTICED));
       const direction = yield* clearView(place.subjects, around(place.box), distance, current, SHARE);
-      if (direction) return { view: { box: place.box, margin: shared.selectionMargin * distance / near }, direction };
+      if (direction) return { view: { box: place.box, margin: shared.selectionMargin * distance / placeAway }, direction };
     }
     const direction = yield* clearView(shared.subjects(p.id, true), around(first.box), away(first.box, first.margin), current);
     return { view: first, direction };
