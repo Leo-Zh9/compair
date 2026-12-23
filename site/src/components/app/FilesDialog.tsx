@@ -87,6 +87,8 @@ export function FilesDialog({
   files,
   add,
   onCompare,
+  onPull,
+  onEdit,
   settings,
   setSettings,
   busy,
@@ -97,6 +99,8 @@ export function FilesDialog({
   files: Files;
   add: Add;
   onCompare: () => void;
+  onPull: (link: string) => void;
+  onEdit: () => void;
   settings: Settings;
   setSettings: (settings: Settings) => void;
   busy: boolean;
@@ -106,6 +110,7 @@ export function FilesDialog({
   const hintId = useId();
   const [exampleError, setExampleError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [link, setLink] = useState("");
   const exampleToken = useRef(0);
   useEffect(() => {
     const d = ref.current;
@@ -141,7 +146,8 @@ export function FilesDialog({
   const error = pairError(files, settings);
   const message = error || status || exampleError;
   const empty = !base && !head;
-  const ready = base && head && !error && !busy && !loading;
+  const pull = empty && !!link.trim();
+  const ready = (pull || (base && head && !error)) && !busy && !loading;
   return (
     <dialog
       ref={ref}
@@ -211,9 +217,32 @@ export function FilesDialog({
           )}
         </fieldset>
         {empty && (
-          <p className="file-formats">
-            STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.
-          </p>
+          <>
+            <p className="file-formats">
+              STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (ready) onPull(link);
+              }}
+            >
+              <label className="source">
+                Or open a public pull request. Its files come from GitHub.
+                <input
+                  type="text"
+                  inputMode="url"
+                  placeholder="https://github.com/…"
+                  value={link}
+                  disabled={busy || loading}
+                  onChange={(e) => {
+                    setLink(e.target.value);
+                    onEdit();
+                  }}
+                />
+              </label>
+            </form>
+          </>
         )}
         <p className="file-status" role="status" id={hintId}>
           {message}
@@ -222,16 +251,20 @@ export function FilesDialog({
           className="btn btn-primary btn-lg w-full"
           type="button"
           disabled={!ready}
-          onClick={onCompare}
+          onClick={pull ? () => onPull(link) : onCompare}
           aria-describedby={hintId}
         >
-          {busy
-            ? "Comparing…"
-            : base && !head
-              ? "Add the new revision"
-              : !base && head
-                ? "Add the old revision"
-                : "Compare in this browser"}
+          {pull
+            ? busy
+              ? "Opening…"
+              : "Open pull request"
+            : busy
+              ? "Comparing…"
+              : base && !head
+                ? "Add the new revision"
+                : !base && head
+                  ? "Add the old revision"
+                  : "Compare in this browser"}
         </button>
         <div className="file-help">
           {empty && (

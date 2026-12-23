@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
@@ -486,6 +487,68 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       await btn("Close").click();
     }
     console.log("five viewport sizes passed");
+    await p.goto(root + "compare/?files=1");
+    const address = p.getByLabel(/public pull request/);
+    const said = p.locator(".file-status");
+    await p.route("https://api.github.com/**", () => {}); // never answers
+    await address.fill("https://github.com/owner/robot/pull/6");
+    await address.press("Enter");
+    await p.getByText("Reading pull request…").waitFor();
+    await btn("Cancel comparison").click();
+    await change().waitFor();
+    await open();
+    assert.equal(await said.textContent(), "", "a cancelled request leaves an error");
+    await p.unroute("https://api.github.com/**");
+    await address.fill("owner/robot#6");
+    await btn("Open pull request").click();
+    await p.getByText("Use a github.com pull request URL.").waitFor();
+    await address.fill("");
+    assert.equal(await said.textContent(), "");
+    await p.route("https://api.github.com/**", (route) => route.fulfill({ status: 404, json: {} }));
+    await address.fill("https://github.com/owner/robot/pull/6/files");
+    await btn("Open pull request").click();
+    await p.getByText(/private or does not exist/).waitFor();
+    await p.locator("input[type=file]").first().setInputFiles(base);
+    await btn("Add the new revision").waitFor();
+    assert.equal(await address.count(), 0);
+    await btn("Remove old revision").click();
+    const [target, fork, tip] = ["a", "c", "b"].map((x) => x.repeat(40));
+    await p.route("https://api.github.com/repos/owner/robot/pulls/6", (route) =>
+      route.fulfill({ json: { base: { sha: target }, head: { sha: tip } } }));
+    await p.route(`https://api.github.com/repos/owner/robot/compare/${target}...${tip}?per_page=1`, (route) =>
+      route.fulfill({ json: { merge_base_commit: { sha: fork }, files: [
+        { status: "modified", filename: "cad/arm.urdf" }, { status: "modified", filename: "cad/table.step" }, { status: "added", filename: "cad/<b>new.step" },
+      ] } }));
+    for (const [sha, name] of [[fork, base], [tip, head]]) {
+      const text = await readFile(name, "utf8");
+      await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/arm.urdf`, (route) =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: text }));
+    }
+    for (const [sha, side] of [[fork, "base"], [tip, "head"]]) {
+      const step = await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url), "utf8");
+      await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/table.step`, (route) =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: step }));
+    }
+    await address.press("Enter");
+    await p.getByText("Showing 2 of 3 CAD files. Not shown: <b>new.step (added).").waitFor();
+    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
+    assert.ok(p.url().includes("compare/?preview=1#repo=owner%2Frobot&pr=6&base=" + fork));
+    assert.equal(await p.locator(".source-link").getAttribute("href"), "https://github.com/owner/robot/pull/6");
+    await p.reload();
+    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
+    await btn("table.step").click();
+    await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
+    const table = p.url();
+    for (const [run, count] of [["", 0], ["&run=5", 1]]) {
+      await p.goto("about:blank");
+      await p.goto(table + run);
+      await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
+      await p.getByRole("tab", { name: "Report", exact: true }).click();
+      await p.getByText("owner/robot · cad/table.step").waitFor();
+      assert.equal(await p.getByText("See the GitHub report for exact STEP checks.").count(), count);
+      assert.equal(await p.getByRole("link", { name: "Full GitHub report" }).count(), count);
+    }
+    console.log("a public pull request opens by its link");
     assert.deepEqual(errors, []);
     console.log("no browser errors");
   } finally {

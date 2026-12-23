@@ -7,7 +7,7 @@ import dynamic from "next/dynamic";
 import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaults, kind, validate, type Settings } from "@/formats/settings";
-import { fetchPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
@@ -358,6 +358,7 @@ export function CompareApp() {
     setResult(null);
     setPreviewError(false);
     setIssue(source);
+    setNotice(preview.note ?? "");
     setMessage("Loading revisions from GitHub…");
     void (async () => {
       try {
@@ -379,9 +380,10 @@ export function CompareApp() {
             ...(out.report.notes ?? []),
             ...(kind(head.name) === "model" ?
               ["Highlighted faces contain samples that differ. On coarse meshes, a highlighted triangle can extend beyond the edit."] : []),
-            ...(/\.ste?p$/i.test(head.name) ? ["See the GitHub report for exact STEP checks."] : []),
+            ...(preview.run && /\.ste?p$/i.test(head.name) ? ["See the GitHub report for exact STEP checks."] : []),
           ],
         }, view);
+        setNotice(preview.note ?? "");
       } catch (error) {
         if (!current()) return;
         setPreviewError(true);
@@ -391,11 +393,34 @@ export function CompareApp() {
     return () => controller.abort();
   }, [preview, show]);
 
-  const switchPreview = (index: number) => {
-    if (!preview || index === preview.index) return;
-    const next = { ...preview, index };
+  const openPreview = (next: Preview) => {
     history.replaceState(history.state, "", `?preview=1#${previewParams(next)}`);
     setPreview(next);
+  };
+  const switchPreview = (index: number) => {
+    if (preview && index !== preview.index) openPreview({ ...preview, index });
+  };
+  const openPull = async (link: string) => {
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setStatus("Reading pull request…");
+    try {
+      const found = await findPreview(link, controller.signal);
+      if (controller.signal.aborted) return;
+      incoming.current = null;
+      setStatus("");
+      setDialog(false);
+      setSampleName(null);
+      openPreview(found);
+    } catch (e) {
+      if (!controller.signal.aborted) setStatus((e as Error).message);
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+      }
+    }
   };
 
   const add = useCallback((incoming: File[], side?: Side) => {
@@ -1123,7 +1148,7 @@ export function CompareApp() {
               </div>
             )}
           </div>
-          {preview ? (
+          {preview?.run ? (
             <a className="source-link" href={`https://github.com/${preview.repo}/actions/runs/${preview.run}`} target="_blank" rel="noopener noreferrer">
               Full GitHub report ↗
             </a>
@@ -1160,6 +1185,8 @@ export function CompareApp() {
           setStatus("");
         }}
         onCompare={runCompare}
+        onPull={openPull}
+        onEdit={() => setStatus("")}
         busy={busy}
         status={status}
       />
