@@ -13,7 +13,7 @@ From `site/`, `npm run eval` runs the same code under Node on `../fixtures/contr
 | c12 names anonymised, foot pad resized | renames + geometry | renames + geometry changed foot pads |
 | c13 combined (motor, rail, leg, chain) | 4 changes | all 4 |
 | c14 rail pushed 5 mm | moved | moved |
-| c15 bracket mirrored | geometry changed | **moved** (a mirror image has the same mass properties) |
+| c15 bracket mirrored | geometry changed | geometry changed, as a mirror image, on both brackets |
 | c16 hole shifted 2 mm | geometry changed | detected on both carriage plates by sampling surfaces |
 | d01 identical bearings swapped | moved (unknowable) | renames reported, swap remains indistinguishable |
 | d02 bearing removed, twin moved | removed + moved | renames and removals reported, replacement remains indistinguishable |
