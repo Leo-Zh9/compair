@@ -168,7 +168,7 @@ export function CompareApp() {
   const [fitKey, setFitKey] = useState(0);
   const [frameKey, setFrameKey] = useState(0);
   const [opening, setOpening] = useState(false); // on the whole part with the first change
-  const closer = useRef(false); // and one click goes closer to that change
+  const closer = useRef<boolean | null>(null); // and one click goes closer to that change, null before the view is there
   const [tab, setTab] = useState<Tab>("changes");
 
   // A change may cover several placements. Picking a mesh targets just one.
@@ -241,7 +241,9 @@ export function CompareApp() {
     setExpanded({});
     setMessage("");
     setOpening(false);
-    closer.current = false;
+    closer.current = null;
+    setFitKey(0);
+    setFrameKey(0);
     if (view && (view.has("view") || view.has("change"))) {
       const { parts } = indexParts(r.scene);
       const single = !!onlyPart(parts);
@@ -593,7 +595,11 @@ export function CompareApp() {
   );
   const hiddenMask = useMemo(() => maskFor(parts, index ? hidden : []), [parts, hidden, index]);
   const off = targets.length > 0 && targets.every((i) => hidden.has(i));
-  const fit = () => setFitKey((k) => k + 1);
+  // The last request wins, also when several come before the view is there.
+  const fit = () => {
+    setFitKey((k) => k + 1);
+    setFrameKey(0);
+  };
   const changeVisibility = (action: VisibilityAction, ids: number[]) => {
     const next = changeView(parts, { hidden, held }, action, ids);
     if (next.hidden.size === hidden.size && [...next.hidden].every((i) => hidden.has(i))) return;
@@ -658,7 +664,7 @@ export function CompareApp() {
   }, [row, pick, clearSelection]);
 
   const selectRow = (i: number) => {
-    if (row === i && !(opening && closer.current && !stopped)) return clearSelection();
+    if (row === i && !(opening && !stopped && (closer.current ?? (mode === "wipe" && !noView)))) return clearSelection();
     setOpening(false);
     setRow(i);
     setLarge(false);
@@ -950,7 +956,7 @@ export function CompareApp() {
                   hidden={hiddenMask}
                   frameKey={frameKey}
                   fitKey={fitKey}
-                  openOnPart={opening && mode === "wipe"}
+                  openOnPart={opening && mode === "wipe" && !fitKey}
                   onOpen={(near) => {
                     closer.current = near;
                   }}
