@@ -15,10 +15,11 @@ import { ownTriangles } from "../src/formats/spread.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
+import { markdown } from "../src/lib/markdown.ts";
 import { withoutChanges } from "../src/lib/remarks.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import { surfaces } from "../src/formats/surface.ts";
-import { delta, facts, modelShift } from "../src/lib/review.ts";
+import { delta, facts, modelShift, partName } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 const file = (name, text) => ({
@@ -52,6 +53,39 @@ test("cross-format comparison normalizes units and excludes exporter names", asy
   assert.deepEqual(report.counts, {});
   assert.equal((await compare(stl, triangle(25.4), noCad)).report.counts.geometry_modified, 1);
 });
+test("an only part without a name in its file is shown with the name of the new file", async () => {
+  const square = (name, size, objects = [""]) => file(name, objects.map((o, i) => `${o && `o ${o}\n`}v ${i * 90} 0 0\nv ${i * 90 + size} 0 0\nv ${i * 90} ${size} 0\nf ${3 * i + 1} ${3 * i + 2} ${3 * i + 3}\n`).join(""));
+  const ascii = (name, size) => file(name, `solid s\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex ${size} 0 0\nvertex 0 ${size} 0\nendloop\nendfacet\nendsolid s\n`);
+  const binary = (name, size) => {
+    const bytes = new Uint8Array(134), view = new DataView(bytes.buffer);
+    view.setUint32(80, 1, true);
+    view.setFloat32(84 + 12 + 12, size, true);
+    view.setFloat32(84 + 12 + 24 + 4, size, true);
+    return file(name, bytes);
+  };
+  const threeMF = (name, size, label = "", beside = {}) => file(name, zipSync({ ...beside, "3D/3dmodel.model": strToU8(
+    `<model unit="millimeter"><resources><object id="1"${label}><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="${size}" y="0" z="0"/><vertex x="0" y="${size}" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>`) }));
+  const show = async (base, head) => {
+    const { report, scene } = await compare(base, head, noCad);
+    assert.ok(report.changes.length);
+    const rows = changeRows(report, scene, head.name);
+    // The report and the export keep the name that the comparison used.
+    assert.ok(!markdown({ report, title: "", notes: [] }, rows, {}, "", "").includes(head.name));
+    return [...new Set(rows.map(partName))];
+  };
+  assert.deepEqual(await show(ascii("a.stl", 10), ascii("my_mount-v2.stl", 20)), ["my_mount-v2.stl"]);
+  assert.deepEqual(await show(binary("a.stl", 10), binary("b.STL", 20)), ["b.STL"]);
+  assert.deepEqual(await show(square("a.obj", 10), square("b.obj", 20)), ["b.obj"]);
+  assert.deepEqual(await show(ascii("a.stl", 10), square("b.obj", 20, ["plate"])), ["b.obj"]); // read as "Model"
+  assert.deepEqual(await show(threeMF("a.3mf", 10), threeMF("b.3mf", 20)), ["b.3mf"]);
+  assert.deepEqual(await show(threeMF("a.3mf", 10, ' name="clip"'), threeMF("b.3mf", 20, ' name="clip"')), ["Clip"]);
+  const slicer = { "Metadata/model_settings.config": strToU8('<config><object id="1"><metadata key="name" value="hook"/></object></config>') };
+  assert.deepEqual(await show(threeMF("a.3mf", 10, "", slicer), threeMF("b.3mf", 20, "", slicer)), ["Hook"]);
+  assert.deepEqual(await show(square("a.obj", 10, ["Mesh"]), square("b.obj", 20, ["Mesh"])), ["Mesh"]);
+  assert.deepEqual(await show(square("a.obj", 10, ["my_plate"]), square("b.obj", 20, ["my_plate"])), ["My plate"]);
+  assert.deepEqual(await show(square("a.obj", 10, ["Mesh"]), square("b.obj", 20, ["Mesh", "Pin"])), ["Mesh", "Pin"]);
+});
+
 test("3MF expands nested build transforms and units", async () => {
   const xml =
     '<model unit="inch"><resources><object id="1" name="bracket"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object><object id="2" name="frame"><components><component objectid="1" transform="1 0 0 0 1 0 0 0 1 1 0 0"/></components></object></resources><build><item objectid="2"/><item objectid="2"/></build></model>';

@@ -3,6 +3,7 @@
 
 import { PRIORITY } from "../types.ts";
 import type { Category, Change, Report, Scene } from "../types.ts";
+import { indexParts, onlyPart } from "./visibility.ts";
 import { colourHex, fmt, propertyDisplay } from "./format.ts";
 
 export interface ChangeRow {
@@ -11,6 +12,7 @@ export interface ChangeRow {
   rank: number; // PRIORITY order, for sorting by change type
   name: string; // the record's full name
   part: string;
+  file?: string; // shown for an only part that has no name in its file
   assembly: string;
   volBefore?: number;
   volAfter?: number;
@@ -81,7 +83,9 @@ function detail(c: Change): string {
   }
 }
 
-export function changeRows(report: Report, scene: Scene): ChangeRow[] {
+export function changeRows(report: Report, scene: Scene, file?: string): ChangeRow[] {
+  const only = onlyPart(indexParts(scene).parts);
+  const unnamed = only && scene.head[only.head!].unnamed;
   return report.changes.map((c, i) => {
     const property = c.category === "property_changed" ? propertyDisplay(c.field ?? "", c.before, c.after) : null;
     let part = property ? c.name + " · " + property.field : c.name;
@@ -103,6 +107,7 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       rank: PRIORITY.indexOf(c.category),
       name: c.name,
       part,
+      file: unnamed ? file : undefined,
       assembly,
       detail: property ? property.before + " → " + property.after : detail(c),
       placements: c.level === "block" ? 1 : Math.max(c.occ.base.length, c.occ.head.length),

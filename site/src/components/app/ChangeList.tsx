@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
+import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, partName, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
@@ -57,7 +57,7 @@ export function ChangeList({
       group.filter(
         (r) =>
           (!category || category === r.cat) &&
-          (r.name + " " + r.part + " " + displayName(r.part) + " " + r.assembly)
+          (r.name + " " + r.part + " " + partName(r) + " " + r.assembly)
             .toLowerCase()
             .includes(query.toLowerCase().trim()) &&
           (!review || (decisions[r.i] ?? "pending") === review) &&
@@ -141,7 +141,7 @@ export function ChangeList({
           <strong>
             {measured && r.property
               ? <>{displayName(r.name)}<small>{r.property.field}</small></>
-              : closed?.name ?? displayName(r.part)}
+              : closed?.name ?? partName(r)}
             {place && <small> · {place}</small>}
             {decided && <small> · {decided}</small>}
           </strong>

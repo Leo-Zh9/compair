@@ -61,6 +61,7 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
     const path: string[] = [];
     for (let node = top.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
     const mesh = fromGeometry(o.geometry, top.name || "Mesh", o.matrixWorld, scale, path);
+    if (!top.name) mesh.unnamed = true;
     if (look) mesh.look = [look(o)];
     if (!parts.get(top)?.push(mesh)) parts.set(top, [mesh]);
   });

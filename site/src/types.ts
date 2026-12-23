@@ -28,6 +28,7 @@ export interface Occurrence {
   def?: string;
   id: string;
   name: string;
+  unnamed?: boolean; // the name is not from the file
   path: string;
   // row-major 3x4 world transform; mesh vertices are in the part frame
   m: number[];

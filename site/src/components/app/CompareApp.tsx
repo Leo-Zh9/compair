@@ -13,7 +13,7 @@ import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
 import { seen, type Page } from "@/lib/analytics";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
-import { displayName, firstChange, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
+import { firstChange, githubLink, partName, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
@@ -23,7 +23,7 @@ import { ReviewColors, useReviewColors } from "./ReviewColors";
 import { LABEL } from "@/types";
 import type { Change, Report, SampleInfo, Scene, Side } from "@/types";
 import { partChanges } from "@/lib/partChanges";
-import { changeView, followView, indexParts, maskFor, type Part, type View, type VisibilityAction } from "@/lib/visibility";
+import { changeView, followView, indexParts, maskFor, onlyPart, type Part, type View, type VisibilityAction } from "@/lib/visibility";
 import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
@@ -41,6 +41,7 @@ interface Result {
   scene: Scene;
   sample?: SampleInfo;
   title: string;
+  file?: string; // the new revision
   notes: string[];
   key: string;
 }
@@ -121,7 +122,7 @@ export function CompareApp() {
         // Store only the flagged names locally. A new comparison never inherits approval.
         localStorage.setItem(
           "datum:check:" + revisionKey,
-          JSON.stringify(rows.filter((r) => next[r.i] === "investigate").map((r) => r.name)),
+          JSON.stringify(rows.filter((r) => next[r.i] === "investigate").map((r) => r.file ?? r.name)),
         );
       }
     } catch {
@@ -240,17 +241,18 @@ export function CompareApp() {
     setOpening(false);
     closer.current = false;
     if (view && (view.has("view") || view.has("change"))) {
+      const { parts } = indexParts(r.scene);
+      const single = !!onlyPart(parts);
       const t = view.get("tab");
-      if (t === "parts" || (t === "bom" && r.report.bom.length > 0) || t === "about") setTab(t);
+      if ((t === "parts" && !single) || (t === "bom" && !single && r.report.bom.length > 0) || t === "about") setTab(t);
       for (const id of ["base", "head", "wipe", "overlay"]) {
         const cam = view.get(id + "Cam");
         if (cam) cameras.current[id] = cam.split(",").map(Number);
       }
-      const { parts } = indexParts(r.scene);
       const valid = (id: number) => Number.isInteger(id) && id >= 0 && id < parts.length;
       const ids = (list: string | null) => new Set((list ?? "").split(",").filter(Boolean).map(Number).filter(valid));
       const only = ids(view.get("only"));
-      setViews([{
+      if (!single) setViews([{
         hidden: view.has("only") ? new Set(parts.map((p) => p.id).filter((i) => !only.has(i))) : ids(view.get("hide")),
         held: view.has("held") ? ids(view.get("held")) : undefined,
       }]);
@@ -437,7 +439,7 @@ export function CompareApp() {
         }
         const path = preview.files[preview.index];
         show({
-          report: out.report, scene: out.scene, title: head.name,
+          report: out.report, scene: out.scene, title: head.name, file: head.name,
           key: "datum:github:" + JSON.stringify([preview.repo, preview.base, preview.head, path, preview.settings]),
           notes: [
             `${preview.repo} · ${path.old} → ${path.next}`,
@@ -550,6 +552,7 @@ export function CompareApp() {
           report: out.report,
           scene: out.scene,
           title,
+          file: head.name,
           notes: [
             ...(out.report.notes ?? []),
             `Read both files in ${fmt(out.timing.readMs / 1000)} s and compared them in ${Math.round(out.timing.diffMs)} ms, in this browser.`,
@@ -568,11 +571,12 @@ export function CompareApp() {
     }
   };
 
-  const rows = useMemo(() => (result ? changeRows(result.report, result.scene) : []), [result]);
+  const rows = useMemo(() => (result ? changeRows(result.report, result.scene, result.file) : []), [result]);
 
   const index = useMemo(() => result && partChanges(result.scene, result.report), [result]);
   useEffect(checkViews, [mode, index]); // another mode or result can have other canvases
   const parts = index?.parts ?? [];
+  const only = onlyPart(parts);
   const targets = useMemo(() => {
     if (!index) return [];
     if (pick !== null) return [pick];
@@ -695,11 +699,11 @@ export function CompareApp() {
       const o = result.scene[side][index];
       const undrawn = notDrawn(o?.undrawn);
       if (i !== null)
-        return `${LABEL[result.report.changes[i].category]}: ${displayName(rows[i]?.part ?? result.report.changes[i].name)}${undrawn}`;
-      const path = o?.name || o?.path || "";
+        return `${LABEL[result.report.changes[i].category]}: ${partName(rows[i])}${undrawn}`;
+      const path = (only && o?.unnamed && result.file) || o?.name || o?.path || "";
       return `${side === "base" ? "old" : "new"}: ${path.split(" / ").pop()} (unchanged)${undrawn}`;
     },
-    [result, rows, changeAt],
+    [result, rows, changeAt, only],
   );
 
   const caption = useMemo(() => {
@@ -708,7 +712,7 @@ export function CompareApp() {
       const c = result.report.changes[row];
       const n = c.occ.base.length + c.occ.head.length;
       const undrawn = Math.max(0, ...(["base", "head"] as const).flatMap((side) => c.occ[side].map((i) => result.scene[side][i]?.undrawn ?? 0)));
-      return `${LABEL[c.category]}: ${displayName(rows[row]?.part ?? c.name)}${n ? notDrawn(undrawn) : " (not shown in 3D)"}`;
+      return `${LABEL[c.category]}: ${partName(rows[row])}${n ? notDrawn(undrawn) : " (not shown in 3D)"}`;
     }
     if (pick !== null) {
       const p = parts[pick];
@@ -823,8 +827,8 @@ export function CompareApp() {
   const source = githubLink(issue) || ref;
   const tabs: { id: Tab; label: string }[] = [
     { id: "changes", label: "Changes" },
-    { id: "parts", label: "Parts" },
-    ...(result?.report.bom.length ? [{ id: "bom" as const, label: "BOM" }] : []),
+    ...(only ? [] : [{ id: "parts" as const, label: "Parts" }]),
+    ...(!only && result?.report.bom.length ? [{ id: "bom" as const, label: "BOM" }] : []),
     { id: "about", label: "Report" },
   ];
   const changeMode = (next: ViewMode) => {
@@ -981,7 +985,7 @@ export function CompareApp() {
               resetKey={result}
             />
           </div>
-          <div className="tools" data-selection={targets.length > 0}>
+          <div className="tools" data-selection={targets.length > 0 && !only}>
             <div className="revisions">
               {mode === "wipe" && (
                 <>
@@ -1019,7 +1023,7 @@ export function CompareApp() {
                 </svg>
                 Fit
               </button>
-              {targets.length > 0 && !off && <button
+              {targets.length > 0 && !only && !off && <button
                 title="Fade the other parts"
                 aria-pressed={dim && !!targets.length && !off}
                 onClick={() => setDim(!dim)}
@@ -1030,7 +1034,7 @@ export function CompareApp() {
                 </svg>
                 X-ray
               </button>}
-              {targets.length > 0 && <button onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
+              {targets.length > 0 && !only && <button onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
                   <path d="M1 8q7-10 14 0Q8 18 1 8Z" />
                   <circle cx="8" cy="8" r="2" />
@@ -1051,7 +1055,7 @@ export function CompareApp() {
               {hidden.size > 0 ? (
                 <button onClick={() => changeVisibility("show", [...hidden])}>Show all</button>
               ) : (
-                targets.length > 0 && <button onClick={() => changeVisibility("isolate", targets)}>
+                targets.length > 0 && !only && <button onClick={() => changeVisibility("isolate", targets)}>
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="M8 1 14 4.5v7L8 15l-6-3.5v-7L8 1Zm0 14V8l6-3.5M2 4.5 8 8" />
                   </svg>

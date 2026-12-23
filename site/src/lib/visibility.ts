@@ -41,6 +41,12 @@ export function indexParts(scene: Scene) {
   return { parts, lookup, ids };
 }
 
+// The part of a model that has only this one, in both revisions. There is nothing to list or to hide around it.
+export function onlyPart(parts: Part[]) {
+  const [part] = parts;
+  return parts.length === 1 && part.base !== undefined && part.head !== undefined ? part : undefined;
+}
+
 export function maskFor(parts: Part[], ids: Iterable<number>): Mask {
   const mask: Mask = { base: new Set(), head: new Set() };
   for (const id of ids) {

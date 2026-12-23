@@ -13,6 +13,7 @@ import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Re
 export interface ParsedPart {
   name: string; // solid name, or "" when the file gives none
   node: string; // name of the component the solid was found under
+  unnamed?: boolean; // the file has no name, the reader made this one up
   path: string[]; // component names from the top of the file down to the solid
   positions: Float32Array; // world space, mm
   index: Uint32Array;
@@ -901,7 +902,7 @@ export function approximateDiff(
         if (!status[i] || rank < priority.indexOf(status[i])) status[i] = c.category;
     }
     return ps.map((p, i) => ({
-      id: String(i), def: p.shape, name: p.label, path: p.path.join(" / "),
+      id: String(i), def: p.shape, name: p.label, path: p.path.join(" / "), unnamed: p.unnamed,
       m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s: status[i],
       undrawn: p.undrawn,
     }));

@@ -109,7 +109,7 @@ async function withoutWebGL() {
     // The place of the view holds one sentence, also when every part is hidden.
     await p.getByRole("button", { name: /Compare files/ }).click();
     for (const [i, height] of [1, 2].entries()) await p.locator("input[type=file]").nth(i).setInputFiles({
-      name: `tip-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(`o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n`) });
+      name: `tip-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(`o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\no foot\nv 50 0 0\nv 59 0 0\nv 50 9 0\nv 50 0 3\nf 5 7 6\nf 5 6 8\nf 6 7 8\nf 7 5 8\n`) });
     await btn("Compare in this browser").click();
     await p.locator(".file-dialog").waitFor({ state: "hidden" });
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
@@ -118,6 +118,9 @@ async function withoutWebGL() {
     assert.equal(await p.locator(".change[aria-pressed=true]").count(), 0);
     await p.locator(".change").first().click();
     await btn("Hide").click();
+    await p.getByRole("tab", { name: "Parts", exact: true }).click();
+    await btn("Hide matches").click();
+    await p.getByText("Hidden (2)").waitFor({ state: "attached" });
     await btn("Show all").waitFor();
     assert.equal(await p.getByText("All parts hidden").count(), 0);
     assert.equal(await p.locator(".viewport [role=status]").count(), 1);
@@ -1304,6 +1307,47 @@ async function drawings() {
       assert.equal(await verdict.inputValue(), "investigate");
     }
     console.log("a reload and another link never show the wrong model");
+    // Two files of one part. There is nothing to list, to count or to hide around it.
+    for (const [width, height] of [[1280, 800], [390, 844]]) {
+      await p.setViewportSize({ width, height });
+      await p.goto(root + "compare/?files=1");
+      const pair = [pyramid(5), { ...pyramid(8), name: "my_mount-v2.stl" }];
+      await files(...pair);
+      await compare().click();
+      await picker().waitFor({ state: "hidden" });
+      const row = p.locator(".change");
+      await row.filter({ hasText: "my_mount-v2.stl" }).waitFor();
+      if (await row.getAttribute("aria-pressed") === "false") await row.click();
+      await p.locator(".model-caption").filter({ hasText: "reshaped: my_mount-v2.stl" }).waitFor();
+      const tabs = () => p.getByRole("tab").allTextContents();
+      const absent = async (names) => { for (const name of names) assert.equal(await btn(name).count(), 0, name); };
+      assert.deepEqual(await tabs(), ["Changes", "Report"]);
+      await absent(["X-ray", "Hide", "Isolate"]);
+      for (const name of ["Fit", "Clear selection", "Filter"]) assert.ok(await btn(name).isVisible());
+      // A link that was copied from the Parts tab with this part hidden.
+      await p.locator(".copy-view").click();
+      const copied = await p.evaluate(() => navigator.clipboard.readText());
+      for (const [tab, hide] of [["parts", "hide=0"], ["bom", "only="]]) {
+        await p.goto("about:blank");
+        await p.goto(copied.replace("tab=changes", "tab=" + tab + "&" + hide));
+        await files(...pair);
+        await compare().click();
+        await picker().waitFor({ state: "hidden" });
+        await row.waitFor();
+        assert.equal(await p.getByRole("tab", { selected: true }).textContent(), "Changes");
+        assert.equal(await p.getByText("All parts hidden").count(), 0);
+        await absent(["Show all", "Undo"]);
+      }
+    }
+    // The next comparison names a flagged part as the list did.
+    await p.locator(".review-state select").selectOption("investigate");
+    await open();
+    await files({ ...pyramid(8), name: "my_mount-v2.stl" }, pyramid(11));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.getByRole("tab", { name: "Report", exact: true }).click();
+    await p.getByText("Flagged on the previous revision · my_mount-v2.stl.").waitFor();
+    console.log("one part has no lists or tools for many");
     assert.deepEqual(errors, []);
     console.log("no browser errors and no request to an unknown site");
 

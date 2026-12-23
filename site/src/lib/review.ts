@@ -20,6 +20,9 @@ export function displayName(part: string) {
   return name ? name[0].toUpperCase() + name.slice(1) : "Unnamed part";
 }
 
+// What the list and the caption call the part of a change. A file name stays as it is written.
+export const partName = (row: ChangeRow) => row.file ?? displayName(row.part);
+
 const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : String(+n.toFixed(3)));
 // Samples can miss the farthest point, so more digits would only look exact.
 const sampled = (n: number) => +(n < 1 ? n.toPrecision(2) : n.toFixed(1)) + " mm";
