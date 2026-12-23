@@ -26,7 +26,7 @@ def entries(raw):
 
 
 def readable(items, formats):
-    """Drop what Datum cannot read. A rename from or to such a file is an added or a deleted file."""
+    """Drop what cannot be read. A rename from or to such a file is an added or a deleted file."""
     kept, skipped = [], 0
     for status, files in items:
         good = [path.lower().endswith(formats) for path, _ in files]
@@ -157,13 +157,13 @@ def main():
             sys.stdout.buffer.write(b"\0".join([status, *(path for path, _ in files), b""]))
     with open(sys.argv[1], "w", encoding="utf-8") as notes:
         if skipped:
-            notes.write(f"\nSkipped {skipped} changed file{'s' * (skipped > 1)} that Datum cannot read.\n")
+            notes.write(f"\nSkipped {skipped} changed file{'s' * (skipped > 1)} in formats that cannot be read.\n")
         if repeated:
             notes.write("\nSeveral files have the same name, and their folders do not show which one became which. "
-                        "Datum did not compare them as moved files.\n")
+                        "They are not compared as moved files.\n")
         if in_lfs:
             notes.write("\nSome deleted and added files are stored with Git LFS. Git cannot see their contents, and "
-                        "their names and sizes do not point to one clear match, so Datum did not compare them as renamed files.\n")
+                        "their names and sizes do not point to one clear match, so they are not compared as renamed files.\n")
 
 
 main()

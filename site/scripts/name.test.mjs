@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { OLD_SITE_URL, SITE_NAME } from "../src/lib/site.ts";
+import { OLD_SITE_URL, SITE_NAME, SITE_URL } from "../src/lib/site.ts";
 
 // Every name and address that the product has had. The repository, the command and DATUM_ settings keep theirs.
-const names = /\b(?:Dat[ua]m|Apart|Compear|https:\/\/datum-diff)\b/g;
+const names = /\b(?:Dat[ua]m|Apart|Compear)\b|(?:\/\/|%2F)datum-diff/g;
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 function files(path) {
@@ -13,19 +13,28 @@ function files(path) {
   return readdirSync(new URL(path + "/", root)).filter((name) => name !== "node_modules").flatMap((name) => files(path + "/" + name));
 }
 
+test("the site and the comment have the same name and address", () => {
+  const comment = read(".github/actions/revision-report/render_comment.py");
+  assert.equal(/^NAME = "(\w+)"/m.exec(comment)?.[1], SITE_NAME);
+  assert.equal(/^SITE = "(\S+)"/m.exec(comment)?.[1], SITE_URL);
+});
+
 test("no page or guide has an earlier name", () => {
   const guides = ["README.md", "docs", "examples", "site/README.md", "site/review", "site/public/samples", "site/scripts/demo"]
-    .flatMap(files).filter((path) => /\.(md|txt)$/.test(path) && path !== "docs/github-review.md");
+    .flatMap(files).filter((path) => /\.(md|txt)$/.test(path));
   assert.ok(guides.length > 20);
   for (const path of guides)
     for (const [found] of read(path).matchAll(names)) assert.equal(found, SITE_NAME, path);
 });
 
-test("code takes the name from one place", () => {
+test("code takes the name from one place for each language", () => {
   const constants = {
     "site/src/lib/site.ts": [`SITE_NAME = "${SITE_NAME}";`, `OLD_SITE_URL = "${OLD_SITE_URL}";`],
+    ".github/actions/revision-report/render_comment.py": [`NAME = "${SITE_NAME}"`],
+    // Programs that read the JSON report may look for this one.
+    ".github/actions/revision-report/results.py": ['"tool": "Datum CAD Review"'],
   };
-  const code = ["site/src", "site/scripts/review.mjs", "site/scripts/samples.json", "site/scripts/build_index.py",
+  const code = ["site/src", "site/scripts/review.mjs", "site/scripts/samples.json", "site/scripts/build_index.py", ".github/actions/revision-report",
     "services/api/cmd", "services/api/internal"].flatMap(files).filter((path) => /\.(tsx?|mjs|json|css|svg|py|sh|go)$/.test(path));
   assert.ok(code.length > 60);
   for (const path of code) {
