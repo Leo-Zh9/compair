@@ -26,9 +26,16 @@ test("of the first kind of change the largest one is opened", () => {
   assert.equal(first(moved(147), reshaped(0.18)), 1, "another kind of change comes later");
 });
 
-test("nothing is selected without a shape, a change or a view of all groups", () => {
+test("a long list opens on its most reshaped part, or shows everything", () => {
+  const many = (n, ...change) => Array(n).fill(change);
+  const reshaped = (mm) => ["geometry_modified", 1, { max_sample_mm: mm }];
+  assert.equal(first(...many(12, ...reshaped(0.2)), reshaped(5)), 12);
+  assert.equal(first(...many(20, "position_modified", 1, { world_translation_mm: 90 }), ["unresolved_identity"], reshaped(0.2), reshaped(5)), 22);
+  for (const kind of ["position_modified", "added", "unresolved_identity", "property_changed"])
+    assert.equal(first(...many(13, kind)), undefined, kind);
+});
+
+test("nothing is selected without a shape or a change", () => {
   assert.equal(first(), undefined);
   assert.equal(first(["geometry_modified", 0]), undefined);
-  assert.equal(first(...Array(12).fill(["geometry_modified"])), 0);
-  assert.equal(first(...Array(13).fill(["geometry_modified"])), undefined);
 });

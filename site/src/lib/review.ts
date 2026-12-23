@@ -242,15 +242,17 @@ export function sectionFor(r: ChangeRow): Section {
 }
 
 // The change to open a comparison with. Of the first kind in the list that can be seen in 3D, it is the
-// one with the largest difference, because a list often starts with a standard screw. A list of more
-// than 12 groups has headings, and a selection would open one of them and push the others away.
+// one with the largest difference, because a list often starts with a standard screw. More than 12
+// groups open with a reshaped part or with nothing: the whole model in color says more than one move.
 export function firstChange(rows: ChangeRow[], scene: Scene, report: Report) {
   const groups = groupsFor(rows, scene, report);
-  if (groups.length > 12) return undefined;
-  const first = sections.map((name) => groups.filter(([r]) => sectionFor(r) === name)
-    .flatMap((group) => group.find((r) => r.in3d) ?? [])).find((list) => list.length);
+  const visible = groups.map((group) => ({ section: sectionFor(group[0]), row: group.find((r) => r.in3d) }))
+    .flatMap(({ section, row }) => (row ? { section, row } : []));
+  const first = groups.length > 12
+    ? visible.map(({ row }) => row).filter((r) => r.cat === "geometry_modified")
+    : sections.map((name) => visible.filter(({ section }) => section === name).map(({ row }) => row)).find((list) => list.length);
   const size = (r: ChangeRow) => r.peak ?? r.movedMm ?? 0;
-  return first?.reduce((most, r) => (size(r) > size(most) * 1.01 ? r : most)).i; // almost equal: the first
+  return first?.length ? first.reduce((most, r) => (size(r) > size(most) * 1.01 ? r : most)).i : undefined; // almost equal: the first
 }
 
 export function revision(sample: SampleInfo) {
