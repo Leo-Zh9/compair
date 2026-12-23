@@ -440,6 +440,7 @@ if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}'
         for npm, node, names, installed, want in (
             ("", 'echo "{}" > "${!#}"', ["a.stl", "b.stl"], 1, "analyzed"),
             ("exit 1", "", ["a.stl", "b.stl"], 2, "comparison_failed"),
+            ("exit 65", "", ["a.stl"], 1, "comparison_failed"),
             ("sleep 3", "hang", ["a.stl"], 1, self.LATE),
         ):
             with self.subTest(npm=npm):
@@ -448,6 +449,30 @@ if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}'
                 seconds, _, states = self.compare(names, "", limit=8, GITHUB_ACTION_PATH="x", PATH=path)
                 self.assertEqual((states, len(self.log("npm "))), ([want] * len(names), installed))
                 self.assertLess(seconds, 10)
+
+    def test_file_outside_the_supported_formats(self):
+        path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
+        self.fake("node", """case "$*" in
+  *.xacro*) echo "Expand Xacro."; exit 65 ;;
+  *broken*) echo "half a report"; exit 2 ;;
+  *) echo "{}" > "${!#}" ;;
+esac""")
+        for names, policy, failed in (
+            (["a.xacro", "b.stl"], "", "false"),
+            (["a.xacro"], " ,\t\n", "false"),
+            (["a.xacro", "b.stl"], "removed", "true"),
+            (["a.xacro", "broken.stl"], "", "true"),
+        ):
+            with self.subTest(names=names, policy=policy):
+                _, text, _ = self.compare(names, "", PATH=path, FAIL_ON=policy)
+                self.assertIn(f"failed={failed}\n", self.output.read_text())
+                file = json.loads((self.tmp / "datum-report.json").read_text())["files"][0]
+                self.assertEqual(file, {"fileStatus": "M", "basePath": "a.xacro", "headPath": "a.xacro",
+                                        "state": "unsupported", "reason": "Expand Xacro."})
+                table, details = text.split("## Detailed report")
+                self.assertRegex(table, r"\| \[`a\.xacro`\]\(\S+\) \| \*\*Not compared\.\*\* Expand Xacro\. \|")
+                self.assertEqual(details.count("Expand Xacro."), 1)
+                self.assertIn("**Not compared:** `a.xacro`. Expand Xacro.\n", details)
 
     def test_interrupt_ends_the_comparison(self):
         for text in "12":

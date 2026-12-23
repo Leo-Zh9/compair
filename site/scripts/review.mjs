@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
 import { LABEL } from "../src/types.ts";
 
@@ -37,7 +38,13 @@ try {
     tolerance: Number(process.env.DATUM_THRESHOLD || 0.15),
   };
   let cad;
-  const { report } = await compare(read(old, base), read(next, head), () => (cad ??= occt()), settings);
+  const run = (a, b) => compare(a, b, () => (cad ??= occt()), settings);
+  const files = [read(old, base), read(next, head)];
+  const { report } = await run(...files).catch(async (error) => {
+    // The old file is read first. A damaged new file must fail even when the old one is unsupported.
+    if (error instanceof Unsupported) await run(files[1], files[1]);
+    throw error;
+  });
   if (json) writeFileSync(json, JSON.stringify(report));
   out("### " + quote(next) + "\n");
   for (const note of report.notes) out("> " + note);
@@ -67,12 +74,17 @@ try {
   if (report.changes.length > 30) out("\nSee the JSON report for all " + report.changes.length + " changes.");
   if ((process.env.FAIL_ON ?? "").split(",").some((c) => report.counts[c.trim()] > 0)) process.exitCode = 1;
 } catch (error) {
-  process.stderr.write(
-    "Datum could not compare files. " +
-      String(error.message)
-        .replace(/[\r\n:]/g, " ")
-        .slice(0, 400) +
-      "\n",
-  );
-  process.exitCode = 2;
+  if (error instanceof Unsupported) {
+    out(error.message);
+    process.exitCode = 65; // Node.js itself uses the low numbers
+  } else {
+    process.stderr.write(
+      "Datum could not compare files. " +
+        String(error.message)
+          .replace(/[\r\n:]/g, " ")
+          .slice(0, 400) +
+        "\n",
+    );
+    process.exitCode = 2;
+  }
 }

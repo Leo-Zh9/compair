@@ -127,7 +127,7 @@ compare() {
     # Install from the Action's lockfile, outside the pull request's working tree.
     if [[ "$reader_ready" == false && -n "${GITHUB_ACTION_PATH:-}" ]]; then
       within_limit bash -c 'cd "$1" && npm ci --ignore-scripts --omit=dev --no-audit --no-fund' - "$SITE" || code=$?
-      if (( code == 1 )); then code=2; fi # 1 stands for a policy match
+      if (( code != 0 && code != 124 )); then code=2; fi # the other codes are answers of the comparison
       set_limit "$limit"
     fi
     if (( code == 0 )); then
@@ -192,11 +192,18 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
   json_file="$JSON_DIR/$i.json"
   result_state=analyzed
   reason=""
-  if (( code != 124 )); then cat "$JSON_DIR/$i.md" >> "$OUT"; fi
+  if (( code != 124 && code != 65 )); then cat "$JSON_DIR/$i.md" >> "$OUT"; fi
   if (( code == 1 )); then
     failed=true
     result_state=review_required
     echo "**Review required.** This revision matches the configured failure policy." >> "$OUT"
+  elif (( code == 65 )); then
+    # Datum does not read such a file. That is no fault of the pull request, unless a policy had to be checked.
+    if [[ -n "${FAIL_ON//[,[:space:]]/}" ]]; then failed=true; fi
+    result_state=unsupported
+    reason=$(< "$JSON_DIR/$i.md")
+    json_file=""
+    echo "**Not compared:** $(name "$new"). $reason" >> "$OUT"
   elif (( code != 0 )); then
     failed=true
     result_state=comparison_failed

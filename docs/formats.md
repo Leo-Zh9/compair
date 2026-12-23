@@ -40,7 +40,7 @@ Expand macros in a trusted ROS workspace before review. Datum never executes Xac
 xacro robot.urdf.xacro > robot.urdf
 ```
 
-For repositories that store both files, scope the Action to the generated URDF and the mesh paths. Raw macros cause a comparison error.
+For repositories that store both files, scope the Action to the generated URDF and the mesh paths. A file with raw macros is listed as not compared.
 
 ## Native CAD
 
@@ -57,4 +57,4 @@ node scripts/review.mjs public/examples/arm-v1.urdf public/examples/arm-v2.urdf
 DATUM_BASE_UNIT=in DATUM_HEAD_UNIT=mm DATUM_THRESHOLD=0.2 node scripts/review.mjs old.stl new.obj
 ```
 
-This command uses the browser comparison engine. Use `datum diff` for exact STEP checks. In GitHub, set the Action inputs `unit` and `surface-threshold` to change the defaults. Supported unit values are `mm`, `cm`, `m` and `in`. The Action reviews modified files and Git-detected renames. It lists new and deleted files separately. Use `fail-on: property_changed` to require review for robot or drawing property edits. Run on a Linux runner with full history and Git LFS enabled.
+This command uses the browser comparison engine. It exits with code 0 when it compared the files, 1 when `FAIL_ON` names a change that it found, 2 when it failed and 65 when a file is sound but outside the formats above. Use `datum diff` for exact STEP checks. In GitHub, set the Action inputs `unit` and `surface-threshold` to change the defaults. Supported unit values are `mm`, `cm`, `m` and `in`. The Action reviews modified files and Git-detected renames. It lists new and deleted files separately. Use `fail-on: property_changed` to require review for robot or drawing property edits. Run on a Linux runner with full history and Git LFS enabled.

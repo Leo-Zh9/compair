@@ -3,6 +3,22 @@ import { fromGeometry, numbers } from "./parts.ts";
 import { describe, type Drawing, type Point, type Shape } from "./entities.ts";
 import { outline, trace, turn } from "./outline.ts";
 import { units, type Unit } from "./settings.ts";
+import { Unsupported } from "./unsupported.ts";
+
+// The other entities of the DXF reference. Any other name is damage, or an entity of an application.
+const known = new Set(
+  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY ACAD_TABLE ATTDEF ATTRIB BODY DGNUNDERLAY DIMENSION DWFUNDERLAY ELLIPSE HATCH HELIX " +
+    "IMAGE INSERT LEADER LIGHT MESH MLINE MTEXT MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POINT POLYLINE RAY REGION SEQEND " +
+    "SHAPE SOLID SPLINE SUN SURFACE TEXT TOLERANCE TRACE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
+);
+const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
+
+export function refuseBinary(bytes: Uint8Array) {
+  const text = (part: Uint8Array) => String.fromCharCode(...part);
+  if (!text(bytes.subarray(0, 18)).startsWith("AutoCAD Binary DXF")) return;
+  if (text(bytes.subarray(18, 22)) !== "\r\n\x1a\0" || text(bytes.subarray(-5)) !== "\0EOF\0") throw new Error("Incomplete binary DXF.");
+  throw new Unsupported("Save the drawing as an ASCII DXF.");
+}
 
 // Visit the points themselves. A curve in three.js spaces its samples evenly, which cuts corners.
 class Path extends Curve<Vector3> {
@@ -33,12 +49,20 @@ export function drawing(text: string, unit: Unit): Drawing {
     type = "",
     data = new Map<number, string[]>(),
     seenEnd = false,
-    segments = 0;
+    segments = 0,
+    refused: Unsupported | undefined;
   const items: Drawing["items"] = new Map();
+  // Every number of a refused entity must be sound. The others are checked where they are used.
+  function refuse(reason: string) {
+    for (const [code, values] of data) if (numeric(code)) values.forEach((value) => numbers(value, 1));
+    refused ??= new Unsupported(reason);
+  }
   function entity() {
     if (!type) return;
-    if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE"].includes(type))
-      throw new Error("Unsupported DXF entity " + type + ". Export lines, arcs, circles or lightweight polylines.");
+    if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE"].includes(type)) {
+      if (!known.has(type)) throw new Error("Unknown DXF entity.");
+      return refuse("Unsupported DXF entity " + type + ". Export lines, arcs, circles or lightweight polylines.");
+    }
     const get = (k: number, i = 0) => data.get(k)?.[i];
     const val = (k: number, i = 0) => numbers(get(k, i), 1)[0];
     const mm = (k: number, i = 0) => {
@@ -49,7 +73,7 @@ export function drawing(text: string, unit: Unit): Drawing {
       [30, 31, 38, 39, 67, 210, 220, ...(type === "LWPOLYLINE" ? [] : [42])].some((k) => data.get(k)?.some((x) => Number(x) !== 0)) ||
       (get(230) && val(230) !== 1)
     )
-      throw new Error("Use flat DXF model space.");
+      refuse("Use flat DXF model space.");
     const handle = get(5) ?? "#" + (items.size + 1);
     if (items.has(handle) || items.size >= 2000) throw new Error("Duplicate DXF handle or too many entities.");
     const name = type + " " + handle;
@@ -119,7 +143,9 @@ export function drawing(text: string, unit: Unit): Drawing {
       list.push(value);
     }
   }
-  if (!seenEnd || section || !items.size) throw new Error("Incomplete or empty DXF.");
+  // Read to the end first, so that a damaged file is reported as damaged.
+  if (!seenEnd || section || !(refused || items.size)) throw new Error("Incomplete or empty DXF.");
+  if (refused) throw refused;
   return {
     items,
     notes: [

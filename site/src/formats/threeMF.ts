@@ -3,6 +3,7 @@ import { SaxesParser } from "saxes";
 import { Matrix4 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import { numbers, part } from "./parts.ts";
+import { Unsupported } from "./unsupported.ts";
 
 type Ref = { id: string; m: Matrix4 };
 type Object3MF = { name: string; p: number[]; index: number[]; refs: Ref[] };
@@ -14,31 +15,31 @@ function damaged(): never {
   throw new Error("Could not read 3MF geometry.");
 }
 
+const limit = 100 * 1024 * 1024;
 function unzip(bytes: Uint8Array) {
-  let found = 0, large = false;
+  let size = 0;
   let files: Record<string, Uint8Array> = {};
   try {
     files = unzipSync(bytes, {
       filter(file) {
         if (!/^3d\/.*\.model$/i.test(file.name)) return false;
-        large ||= file.originalSize > 100 * 1024 * 1024;
-        return ++found === 1 && !large;
+        size += file.originalSize;
+        return size <= limit;
       },
     });
   } catch {
     damaged(); // the messages of the zip and XML readers do not name the file
   }
-  if (found > 1 || large) throw new Error("Use one self-contained 3MF model under 100 MB uncompressed.");
-  return Object.values(files)[0];
+  if (size > limit) throw new Error("Use a 3MF model under 100 MB uncompressed.");
+  return Object.values(files);
 }
 
-export function threeMF(bytes: Uint8Array) {
-  const model = unzip(bytes);
-  if (!model) throw new Error("Missing 3MF model.");
+function read(model: Uint8Array) {
   const objects = new Map<string, Object3MF>(),
     build: Ref[] = [];
   let current: Object3MF | undefined,
-    scale = 0;
+    scale = 0,
+    refused = "";
   const parser = new SaxesParser();
   parser.on("error", damaged);
   parser.on("doctype", () => {
@@ -48,7 +49,8 @@ export function threeMF(bytes: Uint8Array) {
     switch (name.split(":").pop()) {
       case "model":
         scale = scales.get(a.unit ?? "millimeter") ?? 0;
-        if (!scale || a.requiredextensions) throw new Error("Unsupported 3MF unit or required extension.");
+        if (!scale) throw new Error("Unsupported 3MF unit.");
+        if (a.requiredextensions) refused = "The 3MF model needs an extension. Export a plain 3MF model.";
         break;
       case "object":
         if (!a.id || objects.has(a.id) || current) throw new Error("Invalid 3MF object.");
@@ -56,7 +58,10 @@ export function threeMF(bytes: Uint8Array) {
         objects.set(a.id, current);
         break;
       case "vertex":
-        current?.p.push(Number(a.x), Number(a.y), Number(a.z));
+        for (const n of [a.x, a.y, a.z].map(Number)) {
+          if (current && !Number.isFinite(n)) throw new Error("Invalid 3MF vertex.");
+          current?.p.push(n);
+        }
         break;
       case "triangle":
         for (const k of ["v1", "v2", "v3"]) {
@@ -69,7 +74,7 @@ export function threeMF(bytes: Uint8Array) {
       case "component":
       case "item": {
         if (Object.keys(a).some((k) => k.endsWith(":path")))
-          throw new Error("External 3MF components are unsupported.");
+          refused = "External 3MF components are unsupported.";
         const m = new Matrix4();
         if (a.transform) {
           const t = numbers(a.transform, 12);
@@ -84,6 +89,16 @@ export function threeMF(bytes: Uint8Array) {
     if (tag.name.split(":").pop() === "object") current = undefined;
   });
   parser.write(new TextDecoder().decode(model)).close();
+  return { objects, build, scale, refused };
+}
+
+export function threeMF(bytes: Uint8Array) {
+  const models = unzip(bytes).map(read);
+  if (!models.length) throw new Error("Missing 3MF model.");
+  // Every model was read to its end first, so that a damaged file is reported as damaged.
+  if (models.length > 1) throw new Unsupported("Use one self-contained 3MF model.");
+  const { objects, build, scale, refused } = models[0];
+  if (refused) throw new Unsupported(refused);
   const parts: ParsedPart[] = [];
   let size = 0,
     visits = 0;

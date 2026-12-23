@@ -1,6 +1,7 @@
 import { BoxGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { SaxesParser } from "saxes";
 import { numbers, fromGeometry } from "./parts.ts";
+import { Unsupported } from "./unsupported.ts";
 import type { Document, RecordItem } from "./records.ts";
 
 type Tag = { name: string; a: Record<string, string>; children: Tag[] };
@@ -13,13 +14,13 @@ function parse(text: string) {
   const root: Tag = { name: "", a: {}, children: [] },
     stack = [root];
   const parser = new SaxesParser();
-  let n = 0;
+  let n = 0,
+    macros = false;
   parser.on("doctype", () => {
     throw new Error("XML entities are disabled.");
   });
   parser.on("opentag", ({ name, attributes: a }) => {
-    if (name.includes(":") || Object.values(a).some((s) => /\$[{(]/.test(s)))
-      throw new Error("Expand Xacro locally to URDF before comparing. Macros and includes are disabled.");
+    if (name.includes(":") || Object.values(a).some((s) => /\$[{(]/.test(s))) macros = true;
     if (stack.length > 64 || ++n > 100000) throw new Error("Robot description is too large.");
     const node: Tag = { name, a, children: [] };
     stack.at(-1)!.children.push(node);
@@ -29,6 +30,8 @@ function parse(text: string) {
     stack.pop();
   });
   parser.write(text).close();
+  // Only now, so that a damaged file is reported as damaged.
+  if (macros) throw new Unsupported("Expand Xacro locally to URDF before comparing. Macros and includes are disabled.");
   const robot = child(root, "robot");
   if (!robot) throw new Error("Expected a URDF robot.");
   return robot;
