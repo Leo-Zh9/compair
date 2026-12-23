@@ -69,7 +69,7 @@ class CommentTest(unittest.TestCase):
             self.assertIn("1 file · **1 not compared**", body)
             self.assertNotIn("no changes", body)
             self.assertNotIn("failed", body)
-            self.assertEqual("| `arm.xacro` | **Not compared.** Expand Xacro. | — | — |" in body, detail != "brief")
+            self.assertEqual("| `arm.xacro` | **Not compared.** Expand Xacro. |" in body, detail != "brief")
         self.assertIn("2 files · **1 not compared**\n", render(report(same, other), "standard", "url"))
         self.assertIn("**1 not compared** · **Check incomplete**", render(report(other), "standard", "url", failed=True))
         # Real changes come first, and files without any last.
@@ -86,7 +86,7 @@ class CommentTest(unittest.TestCase):
             body = render(report(below), detail, url)
             self.assertIn("1 file · differences below the threshold in 1 file", body)
             self.assertNotIn("no changes", body.lower())
-            self.assertEqual(f"| `small.stl` | {text} | — | — |" in body, detail != "brief")
+            self.assertEqual(f"| `small.stl` | {text} |" in body, detail != "brief")
         # Unchanged files keep their row, and come last.
         body = render(report(same, below, stl("other.stl", below_threshold=text)), "standard", "url")
         self.assertIn("3 files · differences below the threshold in 2 files\n", body)
@@ -97,7 +97,7 @@ class CommentTest(unittest.TestCase):
         shift = {"translation_mm": [60, 80, 0], "rotation_deg": 0}
         body = render(report(stl("a.stl", below_threshold=text, registration=shift)), "standard", "url")
         self.assertIn("1 file · model moved · differences below the threshold in 1 file\n", body)
-        self.assertIn(f"| Whole model moved 100 mm | — | — |\n|  | {text} | — | — |", body)
+        self.assertIn(f"| Whole model moved 100 mm |\n|  | {text} |", body)
         self.assertNotIn("no other changes", body.lower())
         renamed = [dict(category="metadata_changed", name="a", field="name", before="a", after=f"b{i}") for i in range(20)]
         item = stl("a.stl", below_threshold=text, changes=renamed)
@@ -150,7 +150,7 @@ class CommentTest(unittest.TestCase):
         data = report(file())
         before = json.dumps(data)
         self.assertNotIn("arm.step", render(data, "brief", "url"))
-        self.assertIn("| `Joint` moved 5 mm | — | — |", render(data, "standard", "url"))
+        self.assertIn("| `Joint` moved 5 mm |", render(data, "standard", "url"))
         self.assertNotIn("<details>", render(data, "full", "url"))
         self.assertEqual(json.dumps(data), before)
 
@@ -194,7 +194,7 @@ class CommentTest(unittest.TestCase):
         behind["report"] = {"registration": {"translation_mm": [100, 0, 0], "rotation_deg": 0}, "changes": [dict(
             category="position_modified", name="rail", before=[5, 0, 0], after=[5, 0, 0],
             evidence=dict(translation_mm=0, rotation_deg=0, world_translation_mm=100, world_rotation_deg=0, stayed_in_place=True))]}
-        self.assertIn("| `rail` stayed behind when the model moved (100 mm) | — | — |", render(report(behind), "standard", "url"))
+        self.assertIn("| `rail` stayed behind when the model moved (100 mm) |", render(report(behind), "standard", "url"))
         del behind["report"]["changes"][0]["evidence"]["stayed_in_place"]
         self.assertIn("`rail` moved 100 mm", render(report(behind), "standard", "url"))
         still["report"] = {"changes": [], "registration": {"translation_mm": [60, 80, 0], "rotation_deg": 0}}
@@ -203,14 +203,14 @@ class CommentTest(unittest.TestCase):
         split["report"]["registration"].update(agreeing_occurrences=12, of_occurrences=14)
         body = render(report(split), "standard", "url")
         self.assertIn("1 file · model moved\n", body)
-        self.assertIn("| Model moved 100 mm (12 of 14 parts agree) | — | — |", body)
+        self.assertIn("| Model moved 100 mm (12 of 14 parts agree) |", body)
         self.assertNotIn("other changes", body)
         body = render(report(still), "standard", "url")
         self.assertIn("1 file · model moved as a whole, no other changes detected", body)
-        self.assertIn("| Whole model moved 100 mm | — | — |\n|  | No other changes detected | — | — |", body)
+        self.assertIn("| Whole model moved 100 mm |\n|  | No other changes detected |", body)
         body = render(report(moved), "standard", "url")
         self.assertIn("1 file · 1 change\n", body)
-        self.assertIn("| Whole model rotated 90°<br>Moves below are relative to it | — | — |\n|  | `Joint` moved 5 mm", body)
+        self.assertIn("| Whole model rotated 90°<br>Moves below are relative to it |\n|  | `Joint` moved 5 mm", body)
         self.assertNotIn("Whole model", render(report(file()), "standard", "url"))
 
     def test_files_beyond_the_size_limit_are_counted(self):
@@ -225,13 +225,13 @@ class CommentTest(unittest.TestCase):
             item = file()
             item["report"] = {"changes": [], "symmetric_spins": 1, **({"registration": registration} if registration else {})}
             body = render(report(item), "standard", "url")
-            self.assertIn("| 1 part only turned about its own axis | — | — |", body)
+            self.assertIn("| 1 part only turned about its own axis |", body)
             self.assertIn("1 part turned", body.splitlines()[1])
             self.assertEqual("Whole model moved 100 mm" in body, bool(registration))
             self.assertNotIn("no changes", body.lower())
             self.assertNotIn("no other changes", body.lower())
         item["report"].update(symmetric_spins=2, changes=file()["report"]["changes"])
-        self.assertIn("| 2 parts only turned about their own axes | — | — |", render(report(item), "standard", "url"))
+        self.assertIn("| 2 parts only turned about their own axes |", render(report(item), "standard", "url"))
 
     def test_the_only_part_of_a_file(self):
         def move(**evidence):
@@ -239,11 +239,11 @@ class CommentTest(unittest.TestCase):
             item["report"]["changes"] = [dict(category="position_modified", level="definition", base="d0", head="d0",
                                               name="plate", evidence=evidence)]
             return render(report(item), "standard", "url")
-        self.assertIn("| `plate` moved 30 mm | — | — |", move(world_translation_mm=30, world_rotation_deg=0))
+        self.assertIn("| `plate` moved 30 mm |", move(world_translation_mm=30, world_rotation_deg=0))
         turned = dict(world_translation_mm=0.507, world_rotation_deg=180)
-        self.assertIn("| `plate` moved 0.507 mm · rotated 180° | — | — |", move(**turned))
+        self.assertIn("| `plate` moved 0.507 mm · rotated 180° |", move(**turned))
         self.assertIn("| `plate` moved 0.507 mm at its centre · rotated 180°<br>The shape is the same after this turn. It can also mean "
-                      "that a hole or other feature moved, for example to the mirrored place | — | — |",
+                      "that a hole or other feature moved, for example to the mirrored place |",
                       move(**turned, same_shape_after_turn=True))
 
     def test_names_and_colours_come_last(self):
@@ -265,7 +265,7 @@ class CommentTest(unittest.TestCase):
 
     def rows(self, body):
         """The text of the change column, how many changes it stands for, and how many the body says it left out."""
-        rows = [line.split(" | ")[1] for line in body.splitlines() if line.startswith("| ") and "---" not in line][1:]
+        rows = [line.removesuffix(" |").split(" | ")[1] for line in body.splitlines() if line.startswith("| ") and "---" not in line][1:]
         more = re.search(r"^(\d+) more changes? .*: (.*)\.$", body, re.M)
         if more:
             self.assertEqual(int(more[1]), sum(int(kind.split()[0]) for kind in more[2].split(", ")))
@@ -305,7 +305,7 @@ class CommentTest(unittest.TestCase):
     def test_rows_with_the_same_text_are_one(self):
         pin = dict(category="added", name="pin")
         twelve = render(report(dict(file(), report={"changes": [pin] * 12})), "standard", "url")
-        self.assertEqual(twelve.count("`pin` · added | — | — |"), 12)  # everything fits
+        self.assertEqual(twelve.count("`pin` · added |"), 12)  # everything fits
         others = [dict(category="removed", name=f"r{i}") for i in range(11)]
         changes = [pin, dict(pin, category="removed"), *others, pin, pin]
         body = render(report(dict(file(), report={"changes": changes})), "standard", "url")
@@ -314,7 +314,7 @@ class CommentTest(unittest.TestCase):
         self.assertIn("`pin` · added (×3)", rows)
         self.assertIn("`pin` · removed", rows)
         body = render(report(dict(file(), report={"changes": [pin] * 13})), "standard", "url")
-        self.assertIn("| `arm.step` | `pin` · added (×13) | — | — |", body)
+        self.assertIn("| `arm.step` | `pin` · added (×13) |", body)
         self.assertNotIn("more change", body)
         self.assertEqual(render(report(dict(file(), report={"changes": [pin] * 13})), "full", "url").count("`pin` · added |"), 13)
 
@@ -333,16 +333,20 @@ class CommentTest(unittest.TestCase):
             return dict(file(), basePath=name, headPath=name, **more)
         def show(*files, detail="standard", url="url", **more):
             return render(dict(report(*files), baseCommit=old, headCommit=new), detail, url, repo=repo, pr="6", run="1", **more)
-        both = f"<br>[before]({repo}/blob/{old}/{address}) · [after]({repo}/blob/{new}/{address}) | "
+        # The name links the 3D review when there are several previews, and the new revision otherwise.
+        first, second = f"[before]({repo}/blob/{old}/{address})", f"[after]({repo}/blob/{new}/{address})"
         for more in ({}, {"public": True}, {"detail": "full"}, {"url": None}):
             for files in ([compared(path)], [compared(path), compared("b.step")],
                           [dict(compared(path), state="comparison_failed", report={})]):
                 body = show(*files, **more)
-                self.assertEqual(body.count(both), 1)
+                previewed = more.get("public") and len(files) == 2
+                name = 'index=0 "Open 3D review")' if previewed else f"]({repo}/blob/{new}/{address})"
+                self.assertEqual(body.count(f"{name}<br>{first}{' · ' + second if previewed else ''} | "), 1)
+                self.assertEqual(body.count(f"/blob/{new}/"), len(files))
                 self.assertEqual(body.count("[before]"), len(files))
                 for line in body.splitlines():
                     if line.startswith("|"):
-                        self.assertEqual(len(re.findall(r"(?<!\\)\|", line)), 5)
+                        self.assertEqual(len(re.findall(r"(?<!\\)\|", line)), 3)
         commits = f"[`aaaaaaaa`]({repo}/commit/{old}) → [`bbbbbbbb`]({repo}/commit/{new})"
         self.assertTrue(show(compared(path)).endswith(" · " + commits))
         brief = show(compared(path), detail="brief")
@@ -356,18 +360,42 @@ class CommentTest(unittest.TestCase):
         self.assertIn(f"| [`n.step`]({repo}/blob/{new}/n.step) | Added |", show(added))
         self.assertIn(f"| [`o.step`]({repo}/blob/{old}/o.step) | Deleted |", show(deleted))
         self.assertNotIn("before", render(report(compared(path)), "standard", "url"))
+        self.assertNotIn("before", show(compared("x" * 1600 + ".step")))
         # The job summary also links the files that the table leaves out, within a limit.
         many = [compared(f"{i}.step") for i in range(3)]
         body = show(*many, compared(path), renamed, deleted, url=None)
         listed = body.split("<details>")[1]
         self.assertEqual(listed.count("\n- "), 3)
-        self.assertIn(f"/{address}) · [before]({repo}/blob/{old}/{address}) · [after]({repo}/blob/{new}/{address})\n", listed)
+        self.assertIn(f"/{address}) · {first}\n", listed)
         self.assertNotIn("<details>", show(*many, compared(path)))
         self.assertNotIn("<details>", show(*many, url=None))
         body = show(*[compared(f"{'x' * 80}{i}.step") for i in range(900)], url=None)
         self.assertLess(len(body.encode()), 110000)
         listed = body.split("<details>")[1]
         self.assertIn(f"\n- and {897 - listed.count('[before]')} more\n", listed)
+
+    def test_columns_without_values_are_left_out(self):
+        two, four = "| File | Change |\n| --- | --- |\n", "| File | Change | Before | After |\n| --- | --- | ---: | ---: |\n"
+        def item(*changes, **more):
+            return dict(file(), report={"changes": list(changes), **more})
+        hole = dict(category="geometry_modified", name="plate", evidence={"holes": [{"change": "added", "diameter_mm": 8}]})
+        size = dict(category="geometry_modified", name="plate", before={"dims_mm": [1, 2, 3]}, after={"dims_mm": [1, 2, 4]})
+        new = dict(category="property_changed", name="arm", field="mesh filename", after="b.stl")
+        late = {"fileStatus": "M", "headPath": "b.step", "state": "comparison_failed", "reason": "ran out of time"}
+        for files, header in (
+            ([item(hole)], two), ([item(dict(category="added", name="pin"))], two), ([late], two), ([item()], two),
+            ([item(dict(category="geometry_inconclusive", name="pin"))], two), ([item(below_threshold="Small.")], two),
+            ([item(size)], four), ([item(new)], four), ([item(hole), item(hole, size), late], four),
+            # The only value is in a row that does not fit.
+            ([item(*(dict(category="added", name=f"p{i}") for i in range(12)), dict(new, category="metadata_changed"))], two),
+        ):
+            for detail, url in (("standard", "url"), ("standard", None)):
+                body = render(report(*files), detail, url)
+                self.assertIn("\n\n" + header, body)
+                rows = [line for line in body.splitlines() if line.startswith("|")]
+                self.assertEqual({len(re.findall(r"(?<!\\)\|", row)) for row in rows}, {3 if header == two else 5})
+                self.assertFalse("—" in "".join(rows) and header == two)
+        self.assertIn(four, render(report(item(*(dict(category="added", name=f"p{i}") for i in range(12)), new)), "full", "url"))
 
     def test_example_stays_quoted(self):
         # str.splitlines() also splits at the first three, and Markdown must not see them as a new line either.
