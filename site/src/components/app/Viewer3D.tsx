@@ -18,12 +18,15 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  DecrementStencilOp,
   Group,
   Matrix4,
   Mesh,
   MeshPhongMaterial,
+  NotEqualStencilFunc,
   MOUSE,
   PerspectiveCamera,
+  ReplaceStencilOp,
   Sphere,
   TOUCH,
   Vector3,
@@ -110,6 +113,14 @@ function makeMaterials(flat: boolean) {
     byCat,
     byCatFaded,
   };
+  // Deep inside an assembly, many faint parts in front of the selected one would turn its color gray. So only two of
+  // them are drawn over it. The stencil starts at 3 there and at 0 elsewhere, and 1 is the end.
+  if (!flat) {
+    for (const m of [all.selected, all.focusedSurface, ...focused.values()])
+      Object.assign(m, { stencilWrite: true, stencilRef: 3, stencilZPass: ReplaceStencilOp });
+    for (const m of [all.ghost, all.fade])
+      Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: NotEqualStencilFunc, stencilZPass: DecrementStencilOp });
+  }
   if (flat) {
     for (const m of [all.neutral, all.ghost, all.fade]) constantWidth(m, 1.25);
     for (const m of [all.selected, ...focused.values(), ...byCat.values(), ...byCatFaded.values()]) constantWidth(m, 2.5);
@@ -876,7 +887,7 @@ function View({
         frameloop="demand"
         flat
         dpr={[1, 2]}
-        gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
+        gl={{ antialias: true, alpha: true, stencil: true, powerPreference: "high-performance" }}
         camera={{ fov: 35, near: 0.1, far: 1e6, up: [0, 0, 1], position: [100, -140, 90] }}
         onPointerMissed={(e) => {
           if (e.type === "click") onPick("head", null);

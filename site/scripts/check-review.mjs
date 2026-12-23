@@ -1110,6 +1110,14 @@ async function drawings() {
     const box = block(1, [35, 35, 4], [10, 10, 10]);
     await select(plate + box, plate + box + block(2, [36, 36, 5], [8, 8, 8]));
     assert.ok((await camera()).distance > whole.distance, "too close to a change that cannot be seen");
+    // An added part deep inside an assembly keeps its color behind twenty faint parts.
+    const shells = Array.from({ length: 20 }, (_, i) => `o shell${i}\n` + block(i, [i, i, i], [80 - 2 * i, 80 - 2 * i, 80 - 2 * i])).join("");
+    await select(shells, shells + "o core\n" + block(20, [30, 30, 30], [20, 20, 20]));
+    await p.getByLabel("Comparison mode").selectOption("wipe");
+    await p.waitForTimeout(500);
+    const middle = await p.locator(".viewport canvas").boundingBox();
+    const { color: core } = await look([middle.width / 2, middle.height / 2].map(Math.round));
+    assert.ok(core[1] > 1.5 * core[0], "the color of an added part is lost: " + core);
     // In Overlay a removed part is red, and as faint as the old revision while another part is selected.
     const leg = "o leg\n" + block(1, [160, 0, 0], [40, 40, 40]);
     await select(plate + leg, plate);
