@@ -824,11 +824,11 @@ export function approximateDiff(
       .map((t) => measure(t, true));
     // Other facets leave a round part a little smaller on some sides, but its centre stays.
     if (places.length) {
-      const middle = measure([0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), true).closely();
+      const quick = measure([0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), true), middle = quick.found ? quick : quick.closely();
       if (!middle.found && !middle.grown?.()) return middle;
     }
-    const least = Math.min(...places.map((p) => p.share(points(p.along))));
-    const best = places.filter((p) => p.share(points(p.along)) <= least + 0.02).sort((x, y) => x.moved - y.moved)[0];
+    const fewest = Math.min(...places.map((p) => p.share(points(p.along))));
+    const best = places.filter((p) => p.share(points(p.along)) <= fewest + 0.02).sort((x, y) => x.moved - y.moved)[0];
     const better = (now: Place, before: Place, list: Points) => {
       const [off, was] = [now.off(list), before.off(list)], few = 2 * now.share(list);
       return before.share(list) > few && off.filter((v, i) => v && !was[i]).length <= 0.05 * few * list.length;
@@ -847,8 +847,9 @@ export function approximateDiff(
     const other = pose && points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near);
     const laid = other && measure([0, 0, 0], true, pose);
     const rival = alone ? shifted : best;
-    const ratio = shifted === stay ? 0.125 : 0.25; // a part that stayed was more likely edited
-    if (laid && rival && alike && laid.closely().gap <= ratio * rival.closely().gap) return laid.closely();
+    // A part that stayed was more likely edited.
+    const least = rival && (shifted === stay ? 0.125 : 0.25) * rival.closely().gap;
+    if (laid && least && alike && laid.gap <= least && laid.closely().gap <= least) return laid.closely();
     if (alone) return shifted.closely();
     if (laid && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
     // Two shapes that lie beside each other and fit nowhere: how far apart they are is no size of an edit.
@@ -860,19 +861,22 @@ export function approximateDiff(
   // where it fits wins. If it fits nowhere it was edited, and the simplest place that is about as good
   // as any counts.
   const locate = (b: Part, h: Part, pc: ReturnType<typeof poseChange>, check: SurfaceCheck, turns: Pose[], cannotTurn: boolean) => {
-    type Place = Measured & { kind: "stay" | "shift" | "turn"; moved: number; compared: boolean; closely: () => Place };
+    type Place = Measured & { kind: "stay" | "shift" | "turn"; moved: number; compared: boolean; closely: () => Place; aligned: () => Place };
     const at = (kind: Place["kind"], from: Part, offset: number[], centre: number[]): Place => {
       const by = (to: number[], quick = true): Place => {
         const found = measureAt(check, from, h, to, quick);
         if (quick && !found.found) return by(to, false); // it seems to fit
         const moved = kind === "stay" ? 0 : dist(b.d.c, centre.map((v, i) => v + to[i] - offset[i]), shift);
         let close: Place | undefined;
-        const result: Place = { ...found, kind, moved, compared: true, closely: () => (quick ? (close ??= by(to, false)) : result) };
+        const result: Place = { ...found, kind, moved, compared: true, closely: () => (quick ? (close ??= by(to, false)) : result), aligned: () => result };
         return result;
       };
       const place = by(offset, kind !== "stay" || pc.isMoved || pc.isTurned);
       // A size that changed is an edit, also if the middle fits. One side then stays in line.
-      return place.grown?.()?.map((side) => by(side)).reduce((x, y) => (y.gap < 0.99 * x.gap || (0.99 * y.gap <= x.gap && y.moved < x.moved) ? y : x)) ?? place;
+      let side: Place | undefined;
+      const aligned = () => (side ??= place.grown?.()?.map((to) => by(to))
+        .reduce((x, y) => (y.gap < 0.99 * x.gap || (0.99 * y.gap <= x.gap && y.moved < x.moved) ? y : x)) ?? place);
+      return place.found ? { ...place, aligned } : aligned(); // slow, so only for a place that counts
     };
     let stay: Place | undefined;
     const stayed = () => (stay ??= at("stay", b, shift, b.d.c));
@@ -880,27 +884,32 @@ export function approximateDiff(
     // is half as far off from the middle, and an edit near the mirrored place almost fits after half a
     // turn, of which inertia says nothing.
     const simplest = (places: Place[]): Place => {
-      const best = places.map((place) => place.closely()).reduce((x, y) => (y.gap < 0.75 * x.gap ? y : x));
+      // A quick look finds no more than a close one, so it can rule a place out.
+      const best = places.slice(1).reduce((x, y) => {
+        if (y.gap >= 0.75 * x.gap) return x;
+        const place = y.aligned().closely();
+        return place.gap < 0.75 * x.gap ? place : x;
+      }, places[0].aligned().closely());
       const enough = (gap: number) => (best.kind === "turn" && !pc.isTurned ? 0.25 : 0.45) * gap <= best.gap;
-      return best.kind !== "stay" && enough(boxGap(b, h, shift)) && enough(stayed().closely().gap) ? stayed().closely() : best;
+      return best.kind !== "stay" && enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap) ? stayed().aligned().closely() : best;
     };
     if (!pc.isMoved && !pc.isTurned && !stayed().found) return stayed();
     const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
     const offset = boxes.length === 1 ? boxes[0] : [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]);
     const shifted = dist(shift, offset, [0, 0, 0]) > tol.posMM ? at("shift", b, offset, b.d.c.map((v, i) => v + offset[i])) : stayed();
     if (!shifted.found) return simplest([shifted]);
-    const lie = (pose: Pose) => at(angleOf(pose) < TURN ? "shift" : "turn", lying(b, pose), [0, 0, 0], apply(pose, b.d.c));
+    const lie = (pose: Pose, from = lying(b, pose)) => at(angleOf(pose) < TURN ? "shift" : "turn", from, [0, 0, 0], apply(pose, b.d.c));
     // The axes often give the turn at once. They lean a little after an edit, which can hide a small
-    // one, so only a close fit counts.
-    const places = [shifted];
+    // one, so only a close fit counts. Surfaces are at least as far apart as their boxes.
+    const most = Number(shifted.found.threshold_mm) / 2, rest: (() => Place)[] = [];
     for (const turn of turns) {
-      const place = lie(turn);
-      if (2 * place.gap <= Number(shifted.found.threshold_mm)) return place;
-      places.push(place);
+      const from = lying(b, turn), place = boxGap(from, h, [0, 0, 0]) <= most ? lie(turn, from) : null;
+      if (place && place.gap <= most) return place;
+      rest.push(() => place ?? lie(turn, from));
     }
     if (cannotTurn && !pc.isTurned) return simplest([shifted]);
     const pose = lays(bodyOf(b), bodyOf(h));
-    if (!pose) return turns.length || !(pc.isMoved || pc.isTurned) ? simplest(places) : { ...shifted, found: undefined, marks: [{}, {}], compared: false };
+    if (!pose) return turns.length || !(pc.isMoved || pc.isTurned) ? simplest([shifted, ...rest.map((place) => place())]) : { ...shifted, found: undefined, marks: [{}, {}], compared: false };
     const laid = lie(pose);
     return laid.found ? simplest([shifted, laid]) : laid;
   };

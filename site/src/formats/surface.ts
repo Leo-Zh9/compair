@@ -131,8 +131,8 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
     }
     // Large parts get more of the points. Small ones always get some.
     const sizes = [areaOf(a, ownA), areaOf(b, ownB)];
-    const points = sizes.map((size) => quick ? 2000 : Math.ceil(Math.max(2000, Math.min(size / CLOSE ** 2, area ? (POINTS * size) / area : POINTS / count))));
-    const most = quick ? Math.min(budget, 10000) : budget;
+    const points = sizes.map((size) => quick ? 1000 : Math.ceil(Math.max(2000, Math.min(size / CLOSE ** 2, area ? (POINTS * size) / area : POINTS / count))));
+    const most = quick ? Math.min(budget, 2000) : budget;
     const left = sample(a, b, ownA, shift, tolerance, most, points[0]),
       right = sample(b, a, ownB, back, tolerance, most, points[1]);
     const max = Math.max(left.max, right.max);
