@@ -6,6 +6,7 @@
 import dynamic from "next/dynamic";
 import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { remark } from "@/formats/remarks";
 import { defaults, ext, kind, validate, type Settings } from "@/formats/settings";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, readPair } from "@/data";
@@ -30,7 +31,7 @@ import { BomPanel } from "./BomPanel";
 import { ChangeList, type Expanded } from "./ChangeList";
 import { ViewerGuard } from "./ViewerGuard";
 import { FilesDialog } from "./FilesDialog";
-import { addFiles, type Files } from "@/lib/filePair";
+import { addFiles, placed, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
 
 // three.js and the 3D view load only here, after the page is up
@@ -492,7 +493,7 @@ export function CompareApp() {
   };
 
   const add = useCallback((incoming: File[], side?: Side) => {
-    setStatus(incoming.length > 2 ? "Choose just two revisions." : "");
+    setStatus(placed(incoming));
     setFiles((cur) => addFiles(cur, incoming, side));
   }, []);
   useEffect(() => {
@@ -532,6 +533,8 @@ export function CompareApp() {
       }
       const out = await compareFiles(pair, setStatus, selectedSettings, controller.signal);
       if (controller.signal.aborted) return;
+      if (ids && ids[0] === ids[1])
+        remark(out.report, { kind: "check_files", text: "Both files are the same, byte for byte.", differs: false });
       ++loadToken.current;
       setStatus("");
       setDialog(false);

@@ -545,6 +545,11 @@ async function drawings() {
     await beside();
     await picker().waitFor({ state: "hidden" });
     console.log("cancelled comparisons preserve the current review");
+    await open();
+    await files(base, base);
+    await compare().click();
+    await p.getByText("Both files are the same, byte for byte.").first().waitFor();
+    console.log("the same file twice is said");
     await btn("Voron Tap").click();
     await p.getByText("66 design changes · 5 to verify").waitFor();
     await btn("Filter").click();

@@ -211,6 +211,49 @@ test("3MF projects of Bambu Studio keep each part in a model of its own", async 
   await refused(inRoot("</build>", many + "</build>"), /Invalid or deeply nested/, false);
 });
 
+test("files in two units and unrelated parts get a hint, and an edit gets none", async () => {
+  // A bracket as OBJ: two boxes of the given sizes in one mesh.
+  const box = ([x, y, z], [w, d, h], k, first) => [
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${[x + w * (i & 1), y + d * ((i >> 1) & 1), z + h * (i >> 2)].map((n) => (n * k).toFixed(6)).join(" ")}`),
+    ...["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6"].map((f) => "f " + f.split(" ").map((n) => Number(n) + first).join(" ")),
+  ];
+  const obj = (name, boxes, k = 1) => file(name, "o part\n" + boxes.flatMap(([at, size], i) => box(at, size, k, 8 * i)).join("\n") + "\n");
+  const bracket = [[[0, 0, 0], [120, 80, 10]], [[0, 0, 10], [120, 10, 40]]];
+  const edited = [[[0, 0, 0], [120, 86, 10]], bracket[1]];
+  const old = obj("old.obj", bracket);
+  const hints = async (a, b, settings) => ((await compare(a, b, noCad, settings)).report.remarks ?? []).filter((r) => r.kind === "check_files").map((r) => r.text);
+  const units = (which, times) => [`The ${which} file is ${times} times as large as the other one. Check the units.`];
+  assert.deepEqual(await hints(old, obj("new.obj", edited, 0.1)), units("old", 10));
+  assert.deepEqual(await hints(old, obj("new.obj", edited, 1 / 25.4)), units("old", 25.4));
+  assert.deepEqual(await hints(obj("old.obj", bracket, 0.001), obj("new.obj", edited)), units("new", 1000));
+  assert.deepEqual(await hints(old, obj("new.obj", edited, 0.1), { ...defaults, head: "cm" }), []);
+  // Two sides grew by such a step and one stayed: an edit. When all three did, one can still be as long as another was.
+  const plate = (...size) => obj("plate.obj", [[[0, 0, 0], size]]);
+  for (const [before, after] of [[[10, 10, 3], [100, 100, 3]], [[10, 10, 50], [25.4, 25.4, 50]], [[10, 10, 100], [1000, 1000, 100]]]) {
+    assert.deepEqual(await hints(plate(...before), plate(...after)), [], after.join());
+    assert.deepEqual(await hints(plate(...after), plate(...before)), [], before.join());
+  }
+  assert.deepEqual(await hints(plate(3, 30, 300), plate(30, 300, 3000)), units("new", 10));
+  // The hint is no difference, and it hides no change.
+  const { report } = await compare(old, obj("new.obj", edited, 0.1), noCad);
+  assert.equal(report.counts.geometry_modified, 1);
+  assert.equal(report.remarks[0].differs, false);
+
+  const unrelated = ["These two parts have little in common. Check that they are two versions of the same part."];
+  // Sloped sides on a flat base, which lies on the flat base of the bracket.
+  const knob = (name, [w, d, h] = [30, 22, 17]) => file(name, "o part\n" + [[w, d, 0], [w * 0.4, d * 0.4, h]].flatMap(([x, y, z]) =>
+    [[-x, -y], [x, -y], [-x, y], [x, y]].map((at) => `v ${at.join(" ")} ${z}\n`)).join("") + "f 1 3 4 2\nf 5 6 8 7\nf 1 2 6 5\nf 3 7 8 4\nf 1 5 7 3\nf 2 4 8 6\n");
+  assert.deepEqual(await hints(old, knob("new.obj")), unrelated);
+  assert.deepEqual(await hints(knob("old.obj"), obj("new.obj", bracket)), unrelated);
+  const none = [
+    ["an edit", edited],
+    ["the same part elsewhere", bracket.map(([[x, y, z], size]) => [[x + 300, y - 40, z], size])],
+    ["longer in every direction and elsewhere, with one corner as before", [[[300, 0, 0], [131, 91, 10]], [[300, 0, 10], [131, 10, 57]]]],
+  ];
+  for (const [what, boxes] of none) assert.deepEqual(await hints(old, obj("new.obj", boxes)), [], what);
+  assert.deepEqual(await hints(knob("old.obj"), knob("new.obj", [30, 50, 60])), [], "one side as before");
+});
+
 test("URDF detects mass, collision and limit changes and normalizes numeric spelling", async () => {
   const a = file("public/examples/arm-v1.urdf"),
     b = file("public/examples/arm-v2.urdf");

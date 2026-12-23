@@ -1,5 +1,6 @@
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
+import { doubt } from "./doubts.ts";
 import { records } from "./records.ts";
 import { comparePieces, count, remark } from "./remarks.ts";
 import { matchShapes, robot } from "./robot.ts";
@@ -171,6 +172,7 @@ export async function compare(
   }
   const parsed = performance.now();
   progress("Comparing revisions…");
+  const hint = doubt(a, b);
   const look: Closeness = { apart: 0, gaps: new Map() };
   const { opened, ...result } = approximateDiff(
     a,
@@ -185,6 +187,7 @@ export async function compare(
   ];
   if ([base, head].some((f) => unitless.test(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
+  if (hint) remark(result.report, { kind: "check_files", text: hint, differs: false });
   // STEP, IGES and BREP have exact surfaces. Their triangles are made here, and only to within 0.1 mm.
   const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
   const found = exact ? undefined : hidden(a, b, result, settings.tolerance, look.gaps);
