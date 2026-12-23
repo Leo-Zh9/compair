@@ -473,6 +473,9 @@ function cancelSearch(shared: Shared) {
   shared.searches.clear();
 }
 
+// The revision on the larger side of the divider.
+const inView = ({ wipe }: Model): Side => (wipe.value > 0.5 ? "base" : "head");
+
 const around = (box: Box3) => new Sphere(box.getCenter(new Vector3()), zoomFrame(box, 1, false).radius);
 
 const NOTICED = 300; // pixels
@@ -962,10 +965,18 @@ export default function Viewer3D(props: ViewerProps) {
     paneId === "overlay" || paneId === "wipe" || linked ? ["base", "head"] : [paneId as Side];
   const patchOf = (it: Item) =>
     props.active === "geometry_modified" ? it.mesh.geometry.userData.region as Box3 | undefined : undefined;
-  shared.selectionBox = (paneId: string, patches = true) => {
+  // The revision in view, if the other one is so much larger or smaller that no picture shows both. A file in another
+  // unit does this. Otherwise both stay in one picture, and the slider follows a part from one to the other.
+  const alone = (paneId: string) => {
+    if (paneId !== "wipe") return null;
+    const boxes = (["base", "head"] as const).map((side) => boxOf(paneId, false, [side]));
+    if (boxes.some((box) => box.isEmpty())) return null; // added or removed
+    const sizes = boxes.map((box) => around(box).radius);
+    return Math.max(...sizes) > 50 * Math.min(...sizes) ? inView(model) : null;
+  };
+  const boxOf = (paneId: string, patches: boolean, sides: Side[]) => {
     const box = new Box3();
     const region = new Box3();
-    const sides = sidesOf(paneId);
     for (const it of model.items) {
       if (it.overlay !== (paneId === "overlay")) continue;
       if (!sides.includes(it.side) || !selSets[it.side].has(it.index)) continue;
@@ -973,7 +984,11 @@ export default function Viewer3D(props: ViewerProps) {
       const patch = patchOf(it);
       if (patches && patch) region.union(patch.clone().applyMatrix4(it.mesh.matrixWorld));
     }
-    if (!model.flat || box.isEmpty()) return region.isEmpty() ? box : region;
+    return model.flat || region.isEmpty() ? box : region;
+  };
+  shared.selectionBox = (paneId: string, patches = true) => {
+    const side = alone(paneId), box = boxOf(paneId, patches, side ? [side] : sidesOf(paneId));
+    if (!model.flat || box.isEmpty()) return box;
     // One hole of a drawing says little. Show what is around it, but not what is beyond the sheet, and stay
     // near enough to see a small hole on a large sheet.
     const [size, sheet] = [box, model.bounds].map((b) => b.getSize(new Vector3()).length());
@@ -1007,8 +1022,14 @@ export default function Viewer3D(props: ViewerProps) {
   };
 
   useEffect(() => {
+    const before = inView(model);
     model.wipe.value = 1 - props.wipe / 100;
-    for (const p of shared.panes.values()) p.invalidate();
+    for (const p of shared.panes.values()) {
+      p.invalidate();
+      if (inView(model) === before || !alone(p.id)) continue;
+      cancelSearch(shared);
+      frameBox(p, model.bounds, shared.selectionBox(p.id), shared.selectionMargin, false, true);
+    }
   }, [model, props.wipe, shared]);
   useEffect(() => {
     model.recolor(props.colors);
