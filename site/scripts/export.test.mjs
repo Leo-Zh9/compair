@@ -27,12 +27,30 @@ test("the Markdown export gives distances, angles, counts and values", () => {
   assert.deepEqual(lines(text), [
     "- **Moved 12.5 mm · 90°** · `Bracket`",
     "- **Moved 3 mm · turned** · `Arm` · accepted",
-    "- **Reshaped** · `Plate` · Peak sampled difference · 2.000 mm; 1,000.0 → 900.0 mm³; area 500.0 → 510.0 mm²",
+    "- **Reshaped · up to 2 mm** · `Plate` · Peak sampled difference · 2 mm; 1,000.0 → 900.0 mm³; area 500.0 → 510.0 mm²",
     "- **Quantity 4 → 6** · `Bolt`",
     "- **Metadata** · `Cover` · name: Lid → Cover",
     "- **Changed** · `forearm · mass (kg)` · 0.60 → 0.82",
   ]);
   assert.match(text, /## Counts\n- 1 reshaped\n- 2 moved\n/);
+});
+
+test("a reshaped part says how far in digits that sampling supports", () => {
+  const said = (max_sample_mm) => delta(changeRows(
+    { changes: [{ category: "geometry_modified", name: "Plate", occ, evidence: { max_sample_mm } }] }, { base: [], head: [] })[0]);
+  assert.deepEqual([0.0123, 0.1567, 2.667, 8, 123.45].map(said),
+    ["0.012", "0.16", "2.7", "8", "123.5"].map((n) => `Reshaped · up to ${n} mm`));
+});
+
+test("an undecided change says what is open and asks for a check", () => {
+  const text = review([
+    { category: "geometry_inconclusive", name: "Screw", occ },
+    { category: "unresolved_identity", name: "Pin", occ },
+  ]);
+  assert.deepEqual(lines(text), [
+    "- **Shape inconclusive** · `Screw` · The shape may be the same or changed. The exact check could not decide. Check this part.",
+    "- **Match inconclusive** · `Pin` · This may be the same part or another one. Several parts fit. Check which part it is.",
+  ]);
 });
 
 test("every line of the export says what the list says", () => {
