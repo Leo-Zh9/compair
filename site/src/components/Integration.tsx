@@ -8,6 +8,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - ".github/workflows/cad-review.yml"
       - "**/*.[sS][tT][eE][pP]"
       - "**/*.[sS][tT][pP]"
       - "**/*.[sS][tT][lL]"
@@ -66,7 +67,7 @@ function Integration() {
     <section id="github-action">
       <h2>Review CAD in GitHub</h2>
       <p>
-        Commit this file to your default branch at the path below. Open a pull request that changes a supported file, then check the Actions tab for the report.
+        Add this file in a pull request, at the path below. {detail === "quiet" ? "The first report appears in the Actions tab." : "The first comment appears there."}
       </p>
       <label className="workflow-detail">
         PR comment

@@ -133,7 +133,7 @@ export default function Home() {
           <div>
             <h2 id="git-title">Review changes<br />on GitHub.</h2>
             <p>When a pull request changes a design file, Datam updates one comment with the measurements that changed.</p>
-            <p>Save the workflow on your default branch. Keep the check optional so your team can merge while it runs.</p>
+            <p>Add the workflow in a pull request. Keep the check optional so your team can merge while it runs.</p>
             <button className="btn btn-secondary btn-lg" onClick={() => setup.current?.showModal()}>GitHub setup <Arrow /></button>
           </div>
           <div className="pr-example">

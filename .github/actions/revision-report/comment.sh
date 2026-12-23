@@ -31,6 +31,6 @@ fi
 [[ "$current" == "$REPORT_HEAD" ]] || exit 0
 if [[ -n "$ids" ]]; then
   gh api -X PATCH "repos/$REPO/issues/comments/${ids%%$'\n'*}" -f body="$body" >/dev/null || fallback
-elif [[ "$CHANGED_FILES" != 0 ]]; then
+elif [[ "$CHANGED_FILES" != 0 || -s "$RUNNER_TEMP/datum-setup.json" ]]; then
   gh api -X POST "$comments" -f body="$body" >/dev/null || fallback
 fi

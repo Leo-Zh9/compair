@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from render_comment import describe, render
+from render_comment import code, describe, render, render_setup
 
 
 def file(state="analyzed", category="position_modified"):
@@ -368,6 +368,22 @@ class CommentTest(unittest.TestCase):
         self.assertLess(len(body.encode()), 110000)
         listed = body.split("<details>")[1]
         self.assertIn(f"\n- and {897 - listed.count('[before]')} more\n", listed)
+
+    def test_example_stays_quoted(self):
+        # str.splitlines() also splits at the first three, and Markdown must not see them as a new line either.
+        for mark in "\u2028\u2029\x85\x0b\x0c\x1c\r\n":
+            name = f"a{mark}@leo <img src=x> [x](http://evil) .step"
+            self.assertEqual(code(name), "`a @leo <img src=x> [x](http://evil) .step`")
+            part = {"name": name, "category": "added"}
+            item = dict(file(), basePath=name, headPath=name, report={"changes": [part], "below_threshold": f"Fixed{mark}words"})
+            setup = {"new": True, "reviewed": {"STEP": 1}, "leftOut": 0, "other": {}, "example": {"files": 1}}
+            body = render_setup(setup, report(item), "standard", "url", "https://github.com/owner/repo")
+            quoted = body.split("**Example")[1].split("\n")[2:]
+            self.assertTrue(all(line.startswith("> ") for line in quoted))
+            self.assertEqual(f"Fixed{mark}words" in body, mark != "\n")
+            outside = re.sub(r"`[^`\n]*`", "", body)
+            for text in ("@leo", "src=x", "[x]"):
+                self.assertNotIn(text, outside)
 
     def test_robot_highlights(self):
         item = file()

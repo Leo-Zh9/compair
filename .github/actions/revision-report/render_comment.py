@@ -10,6 +10,8 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+MARK = "<!-- datum-revision-report -->"
+BRAND = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
     "geometry_modified": "shape changed",
@@ -21,7 +23,7 @@ LABEL = {
 
 
 def code(value):
-    clean = re.sub(r"[\x00-\x1f\x7f`]", " ", str(value)).strip()
+    clean = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029`]", " ", str(value)).strip()
     # GitHub splits tables on pipes even inside inline code.
     clean = clean.encode("utf-8", "replace").decode()
     clean = clean[:117] + "…" if len(clean) > 120 else clean or "—"
@@ -441,9 +443,8 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     for key in ("headCommit",) if detail == "brief" else ("baseCommit", "headCommit"):
         commit = code(report[key][:8])
         commits.append(f"[{commit}]({repo}/commit/{report[key]})" if repo else commit)
-    brand = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
-    lines = ["<!-- datum-revision-report -->"] if url else []
-    lines.append(brand + " · " + " · ".join(parts))
+    lines = [MARK] if url else []
+    lines.append(BRAND + " · " + " · ".join(parts))
     if preview:
         lines.extend(["", preview])
     if detail != "brief" and ordered:
@@ -461,6 +462,36 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     return "\n".join(lines)
 
 
+def render_setup(setup, example, detail, url, repo):
+    """The answer to the pull request that sets up the review. The example is a report on an earlier commit."""
+    def formats(numbers):
+        return ", ".join(f"{n} {name}" for name, n in numbers.items())
+
+    lines = [MARK] if url else []
+    lines += [f"{BRAND} · the review of CAD files is set up" if setup["new"] else f"{BRAND} · the review workflow changed", ""]
+    reviewed, other = sum(setup["reviewed"].values()), sum(setup["other"].values())
+    if reviewed:
+        lines.append(f"{count(reviewed, 'file')} here can be reviewed: {formats(setup['reviewed'])}. "
+                     "A pull request that changes one of them gets a review.")
+    elif setup["leftOut"]:
+        lines.append(f"**Nothing will be reviewed yet.** The `paths` input leaves out {count(setup['leftOut'], 'file')} that Datam could read.")
+    else:
+        lines.append("**Nothing will be reviewed yet.** Datam found no file in a format that it reads. Export a model as STEP or STL to start.")
+    if other:
+        lines += ["", f"{count(other, 'CAD file')} cannot be read: {formats(setup['other'])}. Export such files as STEP to have them reviewed."]
+    if example:
+        commit = code(example["headCommit"][:8])
+        if repo:
+            commit = f"[{commit}]({repo}/commit/{example['headCommit']})"
+        files, shown = setup["example"]["files"], len(example["files"])
+        part = f" It shows {shown} of its {files} files." if shown < files else ""
+        lines += ["", f"**Example, not a change in this pull request.** This is the review of {commit}, an earlier commit that changed such files.{part}", ""]
+        # Without a pull request number there is no preview, which would show the example as a part of this one.
+        review = render(example, detail, url, repo=repo, public=True)
+        lines += ["> " + line for line in review.removeprefix(MARK + "\n").split("\n")]
+    return "\n".join(lines)
+
+
 def summary_settings():
     """What action.yml gives only to the comment step. A run without a pull request has no number."""
     path = os.getenv("GITHUB_EVENT_PATH")
@@ -474,8 +505,15 @@ if __name__ == "__main__":
     summary = "--summary" in sys.argv
     if summary:
         os.environ.update(summary_settings())
-    data = json.loads((Path(os.environ["RUNNER_TEMP"]) / "datum-report.json").read_text())
+    folder = Path(os.environ["RUNNER_TEMP"])
+    data = json.loads((folder / "datum-report.json").read_text())
+    # These two are empty, except in the pull request that sets up the review.
+    setup, example = (json.loads(path.read_text()) if path.is_file() and path.stat().st_size else None
+                      for path in (folder / "datum-setup.json", folder / "datum-example.json"))
     link = None if summary else "{GITHUB_SERVER_URL}/{REPO}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
+    if setup:
+        print(render_setup(setup, example, os.environ["COMMENT_DETAIL"], link, "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ)))
+        sys.exit()
     print(render(data, os.environ["COMMENT_DETAIL"], link, os.environ["REPORT_FAILED"] == "true",
                  bool(os.getenv("STL_DIR")), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
                  public=os.getenv("REPO_VISIBILITY") == "public", pr=os.environ["PR"], run=os.environ["GITHUB_RUN_ID"],
