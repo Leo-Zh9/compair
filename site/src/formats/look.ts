@@ -227,6 +227,23 @@ function similar(a: ParsedPart, b: ParsedPart) {
   });
 }
 
+// Whether two parts differ in nothing but images that the other file does not have at all. The same picture can be
+// packed in another way, and nobody unpacks it here. The triangles of each material and the places of its textures
+// have to be equal, and so has everything else that is written about it.
+function onlyImages(was: ReturnType<typeof materialsOf>, is: ReturnType<typeof materialsOf>, before: Set<string>, after: Set<string>) {
+  const split = (materials: typeof was) => new Map([...materials].map(([text, faces]) => {
+    const images: string[] = [];
+    const rest = text.replace(/"images":"([^"]*)"/g, (_, list: string) => {
+      images.push(...list.split("+"));
+      return list.replace(/[^+]+/g, "*");
+    });
+    return [rest + faces, images];
+  }));
+  const [old, now] = [split(was), split(is)];
+  return old.size === was.size && now.size === old.size && [...old].every(([key, images]) =>
+    now.get(key)?.every((image, i) => image === images[i] || (!before.has(image) && !after.has(images[i]))));
+}
+
 // What to say about the look of two models. Without a texture and without a difference, nothing.
 export function compareLooks(a: Parsed, b: Parsed, { report, scene }: { report: Report; scene: Scene }) {
   const textures = (b.images?.length ? b.images : a.images) ?? [];
@@ -236,20 +253,24 @@ export function compareLooks(a: Parsed, b: Parsed, { report, scene }: { report: 
     const listed = (is: (c: Report["changes"][number]) => boolean) => new Set(report.changes.filter(is).flatMap((c) => c.occ?.head ?? []));
     const reshaped = listed((c) => c.category === "geometry_modified");
     const turned = listed((c) => c.category === "position_modified" && Boolean(c.evidence?.turned));
-    let differ = 0, moved = 0, open = 0;
+    const [before, after] = [a.images, b.images].map((images) => new Set(images.flatMap((list) => list.split("+"))));
+    let differ = 0, repacked = 0, moved = 0, open = 0;
     for (const [i, j] of scene.pairs) {
       const old = a.parts[i], now = b.parts[j], was = materialsOf(old), is = materialsOf(now);
-      if (was.size !== is.size || [...was.keys()].some((k) => !is.has(k))) differ++;
-      else if (is.size < 2 && !now.look?.some((l) => l.placed)) continue; // one material all over
+      if (was.size !== is.size || [...was.keys()].some((k) => !is.has(k))) {
+        if (onlyImages(was, is, before, after)) repacked++;
+        else differ++;
+      } else if (is.size < 2 && !now.look?.some((l) => l.placed)) continue; // one material all over
       else if (reshaped.has(j)) moved++; // an edit of the shape moves what is on it
       else if ([...was].every(([k, sum]) => sum.every((v, n) => v === is.get(k)![n])) && (turned.has(j) || sameTurn(old, now))) continue;
       else if (is.size > 1 && !similar(old, now)) differ++;
       else open++;
     }
     if (differ) said.push(`The material or texture of ${count(differ, "part")} differs.`);
+    if (repacked) said.push(`The image files of ${count(repacked, "part")} differ, and may still show the same.`);
     const files = textures.filter((image) => image.includes(separate)).length;
     if (files) said.push(`${count(files, "texture")} in a separate file ${files === 1 ? "was" : "were"} not compared.`);
-    differs = differ + open + files > 0;
+    differs = differ + repacked + open + files > 0;
     if (open || (moved && textures.length)) said.push(`Where colours and textures sit on ${count(open + moved, "part")} was not compared.`);
   } else if (textures.length) said.push("Only one of the files is a glTF, so the look was not compared.");
   if (!textures.length && !said.length) return;
