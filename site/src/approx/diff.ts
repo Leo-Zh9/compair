@@ -6,6 +6,7 @@
 import type { Vector3 } from "three";
 import { areaOf, spread } from "../formats/spread.ts";
 import type { Look } from "../formats/look.ts";
+import { cornerNumbers, mix } from "./corners.ts";
 import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
 export interface ParsedPart {
@@ -69,22 +70,12 @@ export function normaliseName(s: string): string {
 }
 
 // Whether every edge is used as often in one direction as in the other. The edges are not kept: each
-// adds a number made from its two ends, and takes it off again in the other direction. Ends are
-// compared by place, because many formats write the corners of each triangle on their own.
+// adds a number made from its two ends, and takes it off again in the other direction.
 function isClosed(positions: Float32Array, index: Uint32Array): boolean {
-  const bits = new Int32Array(positions.buffer, positions.byteOffset, positions.length);
-  const mix = (h: number, n: number) => {
-    h = Math.imul(h ^ n, 0x9e3779b1);
-    return h ^ (h >>> 15);
-  };
-  const place = (i: number) => {
-    let h = 7;
-    for (let k = 3 * i; k < 3 * i + 3; k++) h = mix(h, bits[k] === -0x80000000 ? 0 : bits[k]); // -0 is 0
-    return h;
-  };
+  const place = cornerNumbers(positions);
   let sum = 0;
   for (let t = 0; t < index.length; t += 3) {
-    const a = place(index[t]), b = place(index[t + 1]), c = place(index[t + 2]);
+    const a = place[index[t]], b = place[index[t + 1]], c = place[index[t + 2]];
     for (const [from, to] of [[a, b], [b, c], [c, a]]) {
       if (from < to) sum = (sum + mix(mix(7, from), to)) | 0;
       else if (from > to) sum = (sum - mix(mix(7, to), from)) | 0;

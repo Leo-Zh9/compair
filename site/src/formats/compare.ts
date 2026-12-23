@@ -10,7 +10,8 @@ import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
-import { surfaces } from "./surface.ts";
+import { areaOf } from "./spread.ts";
+import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { sameTriangles } from "./triangles.ts";
 
 const unitless = /\.(stl|obj|brep)$/i,
@@ -59,7 +60,7 @@ function combine(parsed: Parsed) {
 
 // What the threshold hides when no shape or placement was reported: a file without a unit may be
 // drawn in metres, and a real edit is then a few thousandths of a millimetre.
-function hidden(a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">, tolerance: number) {
+function hidden(a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">, tolerance: number, gaps: Map<Float32Array, number>) {
   const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
   if (
     report.changes.some((c) => !["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(c.category)) ||
@@ -71,11 +72,12 @@ function hidden(a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof 
   // Rounding in the files is no difference. A metre is the largest unit, so a thousandth of the
   // threshold hides nothing that the threshold would show in the right unit.
   const rounding = Math.max(tolerance / 1000, 1e-5 * Math.max(box.min.length(), box.max.length()));
-  const measure = surfaces(rounding, scene.pairs.length);
-  const shift = report.registration?.translation_mm ?? [0, 0, 0];
-  const gaps = scene.pairs.map(([i, j]) => measure({ ...a.parts[i] }, { ...b.parts[j] }, shift, false, false)?.max_sample_mm ?? 0);
-  const gap = gaps.reduce((x, y) => Math.max(x, y), 0);
-  return gap ? { gap, size: box.getSize(new Vector3()).length() } : undefined;
+  // The same triangles, moved by less than the threshold, were not measured yet.
+  const measure = surfaces(rounding, scene.pairs.length), shift = report.registration?.translation_mm ?? [0, 0, 0];
+  const gapOf = (one: ParsedPart, two: ParsedPart) =>
+    gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift, false, false)?.max_sample_mm ?? 0;
+  const gap = scene.pairs.reduce((most, [i, j]) => Math.max(most, gapOf(a.parts[i], b.parts[j])), 0);
+  return gap > rounding ? { gap, size: box.getSize(new Vector3()).length() } : undefined;
 }
 
 // The parts with faces that could not be drawn. A pair counts as one part, and so do its copies.
@@ -154,11 +156,12 @@ export async function compare(
   }
   const parsed = performance.now();
   progress("Comparing revisions…");
+  const look: Closeness = { apart: 0, gaps: new Map() };
   const { opened, ...result } = approximateDiff(
     a,
     b,
     undefined,
-    surfaces(settings.tolerance, Math.min(a.parts.length, b.parts.length)),
+    surfaces(settings.tolerance, Math.min(a.parts.length, b.parts.length), b.parts.reduce((sum, p) => sum + areaOf(p), 0), look),
   );
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +
@@ -169,7 +172,7 @@ export async function compare(
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
   // STEP, IGES and BREP have exact surfaces. Their triangles are made here, and only to within 0.1 mm.
   const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
-  const found = exact ? undefined : hidden(a, b, result, settings.tolerance);
+  const found = exact ? undefined : hidden(a, b, result, settings.tolerance, look.gaps);
   if (found) {
     const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
     const text =
@@ -189,8 +192,13 @@ export async function compare(
     const text = `The 3D view leaves out ${count(faces, "face")} of ${count(undrawn.length, "part")} that could not be drawn.`;
     remark(result.report, { kind: "left_out", text, differs: false });
   }
-  const look = compareLooks(a, b, result);
-  if (look) remark(result.report, look);
+  // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.
+  if (look.apart > CLOSE) {
+    const text = `On surfaces this large, a hole of up to ${Math.ceil(1.7 * look.apart + 2 * settings.tolerance)} mm could be missed.`;
+    remark(result.report, { kind: "large_surface", text, differs: true });
+  }
+  const looks = compareLooks(a, b, result);
+  if (looks) remark(result.report, looks);
   if (unchanged) result.report.same_triangles = true;
   if (merged) {
     result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");

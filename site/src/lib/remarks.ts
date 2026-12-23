@@ -4,6 +4,7 @@ const ONLY = {
   below_threshold: "differences below the threshold",
   left_out: "differences in what was left out",
   open_mesh: "meshes that are no longer closed",
+  large_surface: "surfaces too large to check closely",
 };
 const differing = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter((r) => r.differs);
 const sentences = (remarks: Remark[]) => remarks.map((r) => r.text);
