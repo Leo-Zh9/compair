@@ -541,7 +541,7 @@
     "facts": "Turned by 90 degrees and moved, colors changed; 12 bodies the same.",
     "changed": true,
     "reshaped": false,
-    "counts": { "position_modified": [1, 12] },
+    "counts": { "position_modified": [0, 1, 12] },
     "repo": "KiCad/kicad-packages3D",
     "license": "CC-BY-SA-4.0",
     "old": ["9668b62d328284ecc622050213dd5f2d4b6bbb77", "Sensor_Current.3dshapes/LEM_LTSR-NP.step"],
