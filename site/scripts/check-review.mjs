@@ -376,7 +376,32 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${x + (i & 1 ? a : 0)} ${y + (i & 2 ? b : 0)} ${z + (i & 4 ? c : 0)}\n`).join("") +
       ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6"]
         .map((f) => "f " + f.split(" ").map((i) => +i + 8 * n).join(" ") + "\n").join("");
-    // How much of the view is marked after selecting the only change between two revisions.
+    // How much of the view is marked, the middle of what is red, and the color at one point.
+    const look = async (point = [0, 0]) => {
+      const image = (await p.locator(".viewport canvas").screenshot()).toString("base64");
+      return p.evaluate(async ([image, [x, y]]) => {
+        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+        let count = 0;
+        const red = [0, 0, 0];
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] <= data[i + 2] * 1.4 || data[i] <= 60) continue;
+          count++;
+          if (data[i + 1] > data[i + 2] * 1.2) continue;
+          red[0] += (i / 4) % bitmap.width;
+          red[1] += Math.floor(i / 4 / bitmap.width);
+          red[2]++;
+        }
+        return {
+          marked: count / (data.length / 4),
+          red: red[2] ? [red[0] / red[2], red[1] / red[2]].map(Math.round) : null,
+          color: [...context.getImageData(x, y, 1, 1).data.slice(0, 3)],
+        };
+      }, [image, point]);
+    };
+    // Selects the first change between two revisions and says how much of the view is marked.
     const select = async (before, after) => {
       await open();
       await files(...[before, after].map((text, i) =>
@@ -386,16 +411,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       await p.getByLabel("Comparison mode").selectOption("overlay");
       await p.locator(".change").first().click();
       await p.waitForTimeout(300);
-      const image = (await p.locator(".viewport canvas").screenshot()).toString("base64");
-      return p.evaluate(async (image) => {
-        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
-        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
-        context.drawImage(bitmap, 0, 0);
-        const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-        let count = 0;
-        for (let i = 0; i < data.length; i += 4) if (data[i] > data[i + 2] * 1.4 && data[i] > 60) count++;
-        return count / (data.length / 4);
-      }, image);
+      return (await look()).marked;
     };
     const plate = "o plate\n" + block(0, [0, 0, 0], [80, 80, 4]), rib = block(1, [0, 30, 4], [80, 4, 24]);
     const added = block(2, [38, 38, 4], [4, 4, 4]);
@@ -418,6 +434,28 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     const box = block(1, [35, 35, 4], [10, 10, 10]);
     await select(plate + box, plate + box + block(2, [36, 36, 5], [8, 8, 8]));
     assert.ok((await camera()).distance > whole.distance, "too close to a change that cannot be seen");
+    // In Overlay a removed part is red, and as faint as the old revision while another part is selected.
+    const leg = "o leg\n" + block(1, [160, 0, 0], [40, 40, 40]);
+    await select(plate + leg, plate);
+    await btn("Clear selection").click();
+    await p.waitForTimeout(300);
+    const { red } = await look();
+    assert.ok(red, "a removed part is not red");
+    await p.getByRole("tab", { name: "Parts", exact: true }).click();
+    const part = (name) => p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: name }).first();
+    await part("plate").click();
+    await btn("Fit").click();
+    await p.waitForTimeout(300);
+    const { color } = await look(red);
+    assert.ok(Math.max(...color) < 60 && Math.max(...color) > 0, "a removed part is not faint: " + color);
+    await p.locator(".viewport canvas").click({ position: { x: red[0], y: red[1] } });
+    await p.waitForTimeout(300);
+    assert.equal(await part("leg").getAttribute("aria-pressed"), "true", "a removed part cannot be clicked");
+    await btn("Fit").click();
+    await p.waitForTimeout(300);
+    const again = (await look(red)).color;
+    assert.ok(again[0] > 90 && again[0] > again[1] * 1.3, "a selected removed part is not red: " + again);
+    console.log("a removed part is faint in Overlay while another part is selected");
     await btn("Jubilee").click();
     await change().filter({ hasText: "Hotend fan" }).waitFor();
     console.log("a selected change is not hidden behind its own part");

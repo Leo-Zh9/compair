@@ -314,6 +314,7 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
     else if (!any && category && category !== "metadata_changed" && category !== "hierarchy_changed")
       mt = m.byCat.get(category) || m.neutral;
     else if (dim || (cutaway && it.occ.name === "Tap_Center_6mm_rods")) mt = m.fade;
+    else if (it.overlay && category === "removed") mt = m.ghost; // it only stands out while nothing is selected
     const wipe = !it.overlay && mode === "wipe";
     it.mesh.material = wipe ? model.cut(mt, it.side) : mt;
     it.mesh.renderOrder = mt.transparent ? 1 : 0;
@@ -695,7 +696,8 @@ function View({
           filter: (hits) =>
             hits
               .filter((hit) => {
-                if (id !== "wipe") return true;
+                // Overlay and Swipe share this canvas, which keeps the first filter it gets. So ask each time.
+                if (!shared.panes.has("wipe")) return true;
                 const side = (state.getState().pointer.x + 1) / 2 < shared.model.wipe.value ? "base" : "head";
                 return hit.object.userData.item?.side === side;
               })
