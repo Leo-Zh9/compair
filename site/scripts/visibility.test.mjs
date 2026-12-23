@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { changeView, followView, indexParts, maskFor, updateHidden } from "../src/lib/visibility.ts";
+import { changeView, followView, indexParts, maskFor, onlyPart, updateHidden } from "../src/lib/visibility.ts";
 
 const part = (name, g = 0) => ({ name, path: name, g });
 
@@ -19,6 +19,18 @@ test("reordered twins keep separate visibility across revisions", () => {
   assert.deepEqual(ids({ base: [1], head: [0] }), [0]);
   assert.deepEqual(maskFor(parts, [0]), { base: new Set([1]), head: new Set([0]) });
   assert.deepEqual(maskFor(parts, [2, 3]), { base: new Set([2]), head: new Set([2]) });
+});
+
+test("only a part that is alone in both revisions leaves nothing to list or hide", () => {
+  const only = (base, head, pairs) => onlyPart(indexParts({ base, head, pairs }).parts);
+  const plate = part("plate"), bolt = part("bolt");
+  assert.equal(only([plate], [plate], [[0, 0]]).name, "plate");
+  assert.equal(only([plate], [plate, bolt], [[0, 0]]), undefined);
+  assert.equal(only([plate, bolt], [plate], [[0, 0]]), undefined);
+  assert.equal(only([plate], [bolt], []), undefined); // one went, another came
+  assert.equal(only([], [plate], []), undefined);
+  assert.equal(only([plate], [], []), undefined);
+  assert.equal(only([], [], []), undefined);
 });
 
 test("bulk actions are reversible and ignore rows without meshes", () => {

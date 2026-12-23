@@ -7,7 +7,7 @@ import type { Pieces } from "./remarks.ts";
 import { Unsupported } from "./unsupported.ts";
 
 type Ref = { id: string; m: Matrix4; path?: string };
-type Object3MF = { name: string; p: number[]; index: number[]; refs: Ref[] };
+type Object3MF = { name: string; unnamed: boolean; p: number[]; index: number[]; refs: Ref[] };
 type Model3MF = ReturnType<typeof read>;
 const scales = new Map(
   Object.entries({ micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 }),
@@ -105,7 +105,7 @@ function read(model: Uint8Array) {
         break;
       case "object":
         if (!a.id || objects.has(a.id) || current) throw new Error("Invalid 3MF object.");
-        current = { name: a.name || "Object " + a.id, p: [], index: [], refs: [] };
+        current = { name: a.name || "Object " + a.id, unnamed: !a.name, p: [], index: [], refs: [] };
         objects.set(a.id, current);
         break;
       case "vertex":
@@ -219,7 +219,7 @@ export function threeMF(bytes: Uint8Array) {
         const { positions, index } = part(name, [], o.p, o.index, inside.clone().multiply(ref.m), scale);
         const text = new TextDecoder("latin1");
         left.set(help, [...(left.get(help) ?? []), [path.join("\n"), String(copy), text.decode(positions), text.decode(index)]]);
-      } else parts.push(part(name, path, o.p, o.index, transform, scale));
+      } else parts.push({ ...part(name, path, o.p, o.index, transform, scale), unnamed: o.unnamed && !names.has(number) });
     }
     for (const child of o.refs) visit(child, at, transform, [...path, name], copy, top ?? ref.id, top === undefined ? inside : inside.clone().multiply(ref.m));
   }

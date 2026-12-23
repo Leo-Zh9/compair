@@ -55,7 +55,7 @@ function dropUnused(p: ParsedPart) {
 }
 
 function combine(parsed: Parsed) {
-  parsed.parts = [{ ...join(parsed.parts), name: "Model", node: "Model", path: ["Model"] }];
+  parsed.parts = [{ ...join(parsed.parts), name: "Model", node: "Model", unnamed: true, path: ["Model"] }];
 }
 
 // What the threshold hides when no shape or placement was reported: a file without a unit may be
@@ -152,6 +152,7 @@ export async function compare(
     for (const part of [a.parts[0], b.parts[0]]) {
       part.name = part.node = "Model";
       part.path = ["Model"];
+      part.unnamed = true;
     }
   }
   const parsed = performance.now();

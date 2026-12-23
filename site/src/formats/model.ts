@@ -86,12 +86,12 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
           for (let i = 0; i < 9; i++) positions[face * 9 + i] = input.getFloat32(start + i * 4, true) * scale;
         }
         for (let i = 0; i < index.length; i++) index[i] = i;
-        return { parts: [{ name: "Mesh", node: "Mesh", path: ["Mesh"], positions, index }] };
+        return { parts: [{ name: "Mesh", node: "Mesh", unnamed: true, path: ["Mesh"], positions, index }] };
       }
       if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
       if (!/^\s*solid/i.test(decoder.decode(bytes.subarray(0, 100))))
         throw new Error("Invalid STL triangle count.");
-      return { parts: [part("Mesh", [], asciiStl(decoder.decode(bytes)), undefined, new Matrix4(), scale)] };
+      return { parts: [{ ...part("Mesh", [], asciiStl(decoder.decode(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
     }
     case "dae": {
       const text = decoder.decode(bytes);
