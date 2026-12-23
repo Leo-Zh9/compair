@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { timeLimit } from "../../src/formats/limits.ts";
 import { COLOR } from "../../src/types.ts";
-import { sourceUrl, takePart } from "./judge.mjs";
+import { sourceUrl, takePart, visible } from "./judge.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -135,6 +135,13 @@ async function compare(page, files, hurried, patience) {
       seen.clicks++;
     }
     seen.colored = await colored(page);
+    // A click on the change that is open already goes closer to it.
+    if (!seen.clicks && seen.colored !== null && seen.colored < visible) {
+      seen.opening = seen.colored;
+      await page.locator(".change[aria-pressed=true]").first().click();
+      seen.clicks++;
+      if (await page.locator(".change[aria-pressed=true]").count()) seen.colored = Math.max(seen.opening, await colored(page));
+    }
   }
   await page.getByRole("tab", { name: "Report", exact: true }).click();
   const saved = page.waitForEvent("download");

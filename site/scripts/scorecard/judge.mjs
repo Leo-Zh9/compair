@@ -1,5 +1,7 @@
 // Holds what the page said against what really changed, as far as a script can.
 const uncertain = ["unresolved_identity", "geometry_inconclusive"];
+// The pixels in the color of a change that a person can notice.
+export const visible = 12;
 
 export const sourceUrl = ({ repo, ...pair }, side) =>
   `https://raw.githubusercontent.com/${repo}/${pair[side][0]}/${pair[side][1].split("/").map(encodeURIComponent).join("/")}`;
@@ -36,7 +38,7 @@ export function judge(pair, seen) {
     alarm: pair.changed ? pair.reshaped === false && count("geometry_modified") > 0 : known.length > 0 || moved || (rows > 0 && !changes.length),
     wrongPart: known.length > right.length,
     // After at most one click. Null stands for a change that has no place in the model.
-    unseen: listed && (clicks > 1 || (colored !== null && !(colored >= 12))),
+    unseen: listed && (clicks > 1 || (colored !== null && !(colored >= visible))),
     lost: seen.lost === true,
     broken: seen.faults.length > 0,
     counts: pair.changed && pair.counts && listed && !missed && !vague ? differences(pair.counts, count) : [],
@@ -74,6 +76,7 @@ function summary(rows) {
     "Changed, and a part is listed that did not change": share((r) => r.wrongPart, compared.filter((r) => r.pair.parts)),
     "Other counts than the facts": share((r) => r.counts.length, compared.filter((r) => r.pair.changed && r.pair.counts)),
     "Changed, but not judged: the facts have no counts": share((r) => r.open, compared.filter((r) => r.pair.changed)),
+    "Not in color when it opens": share((r) => r.seen.opening !== undefined, compared.filter((r) => r.seen.rows && (r.seen.opening !== undefined || !r.seen.clicks))),
     "Not in color after one click": share((r) => r.unseen, compared.filter((r) => r.seen.rows)),
     "Click lost": share((r) => r.lost, compared.filter((r) => r.seen.lost !== undefined)),
     "Script errors in the page": share((r) => r.broken, compared),
