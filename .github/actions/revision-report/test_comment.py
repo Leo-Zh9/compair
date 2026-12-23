@@ -166,7 +166,7 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("time", render(report(file(category="geometry_inconclusive")), "standard", "url"))
         for detail, url in (("brief", "url"), ("standard", "url"), ("standard", None)):
             body = render(dict(report(file()), timeLimitSeconds=90), detail, url)
-            self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set `DATUM_TIME_LIMIT` .*\]\(https://\S+#give-a-review-more-time\)\n")
+            self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set `time-limit` .*\]\(https://\S+#give-a-review-more-time\)\n")
         guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
         self.assertTrue("\n### Give a review more time\n" in guide)
 
@@ -867,7 +867,7 @@ class CommentTest(unittest.TestCase):
     def test_fallback_and_older_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "datum-report.json").write_text(json.dumps(report(file())))
+            (root / "compair-report.json").write_text(json.dumps(report(file())))
             gh = root / "gh"
             gh.write_text("""#!/bin/bash
 case "$2" in
@@ -898,7 +898,7 @@ esac
     def test_comment_with_an_earlier_name_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "datum-report.json").write_text(json.dumps(report(file())))
+            (root / "compair-report.json").write_text(json.dumps(report(file())))
             gh = root / "gh"
             # The filter of the script runs on real comments.
             gh.write_text("""#!/bin/bash
