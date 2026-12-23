@@ -483,6 +483,139 @@ async function withoutWebGL() {
     assert.equal(await change().count(), 1);
     assert.deepEqual((await camera("wipe")).target, held.target);
     await p.keyboard.press("Escape");
+    // Keys sent straight to the model, so that the browser and its shortcuts stay out of it. True: left to others.
+    const send = (keys, options = {}) => viewer.evaluate((el, [keys, options]) =>
+      keys.map((key) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }))),
+    [keys, options]);
+    const still = await camera("wipe");
+    for (const modifier of ["ctrlKey", "metaKey", "altKey"])
+      assert.deepEqual(await send(["ArrowRight", "ArrowUp", "+"], { [modifier]: true }), [true, true, true]);
+    assert.deepEqual(await send(["a", "Tab"]), [true, true]);
+    assert.deepEqual(await camera("wipe"), still);
+    assert.deepEqual(await send(["ArrowRight", "ArrowUp", "+", "-", "Home", "Escape"]), Array(6).fill(false));
+    await p.locator(".change").first().click();
+    await settled(p);
+    assert.deepEqual(await send(["Escape"]), [true], "Escape is not left to the selection");
+    // The outline is for the keyboard: it comes with Tab or a key that turns, not with Escape after a click.
+    const outlined = () => viewer.evaluate((el) => el === document.activeElement && getComputedStyle(el).outlineStyle === "solid");
+    await p.keyboard.press("Escape");
+    await btn("Fit").click();
+    await settled(p);
+    const middle = await p.locator(".viewport canvas").boundingBox();
+    await p.mouse.click(middle.x + middle.width / 2, middle.y + middle.height / 2);
+    await btn("Clear selection").waitFor();
+    assert.equal(await viewer.evaluate((el) => el === document.activeElement), true);
+    await p.keyboard.press("Escape");
+    assert.equal(await change().count(), 0);
+    assert.equal(await outlined(), false, "outlined after a click and Escape");
+    await p.keyboard.press("Escape");
+    assert.equal(await outlined(), false);
+    await p.keyboard.press("ArrowRight");
+    assert.equal(await outlined(), true, "not outlined after an arrow");
+    await p.keyboard.press("Escape");
+    assert.equal(await outlined(), true);
+    await p.mouse.click(middle.x + 4, middle.y + 4);
+    await p.keyboard.press("Tab");
+    await p.keyboard.press("Shift+Tab");
+    assert.equal(await outlined(), true, "not outlined after Tab");
+    // Presses add up, however fast they come, also with the animation on and past the end of a turn.
+    // A small window, because each frame is drawn without a graphics card.
+    await p.setViewportSize({ width: 800, height: 480 });
+    await p.emulateMedia({ reducedMotion: "no-preference" });
+    const degrees = (from, to) => ((from.side - to.side) * 180 / Math.PI + 720) % 360;
+    // The camera has come to rest when two links in a row, some frames apart, are the same.
+    const rest = async (id = "wipe") => {
+      await p.evaluate(async () => {
+        const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        const end = Date.now() + 18000;
+        for (let last, next = ""; next !== last || !next;) {
+          if (Date.now() > end) throw new Error("the camera does not come to rest");
+          last = next;
+          await navigator.clipboard.writeText("");
+          for (let i = 0; i < 4; i++) await frame();
+          document.querySelector(".copy-view").click();
+          while (!(next = await navigator.clipboard.readText())) await frame();
+        }
+      });
+      return camera(id);
+    };
+    const fitted = async () => { await send(["Home"]); return rest(); };
+    for (const [presses, gap] of [[4, 40], [14, 0]]) {
+      const start = await fitted();
+      for (let i = 0; i < presses; i++) {
+        await send(["ArrowRight"]);
+        if (gap) await p.waitForTimeout(gap); // the pace of the presses
+      }
+      const angle = degrees(start, await rest());
+      assert.ok(Math.abs(angle - 15 * presses) < 0.5, `${presses} presses turn ${angle} degrees`);
+    }
+    await fitted();
+    await send([...Array(20).fill("ArrowUp"), "ArrowDown", "ArrowDown"]);
+    const low = await rest();
+    assert.ok(Math.abs(Math.acos(-low.z / low.distance) * 180 / Math.PI - 30) < 0.5, "lost at the end of the turn");
+    // Fitting the view ends a turn, also when so few frames are drawn that the turn would take longer.
+    const straight = await fitted();
+    await p.evaluate(async () => {
+      const time = performance.now();
+      const frames = async (n) => { while (n--) await new Promise((done) => requestAnimationFrame(() => setTimeout(done))); };
+      const press = (key) => document.querySelector("[role=application]")
+        .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      performance.now = () => time;
+      for (let i = 0; i < 10; i++) press("ArrowRight");
+      [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Fit").click();
+      await frames(4);
+      performance.now = () => time + 500;
+      await frames(4);
+      delete performance.now;
+    });
+    const off = (a, b) => Math.abs((degrees(a, b) + 180) % 360 - 180);
+    assert.ok(off(straight, await rest()) < 0.5, "a turn goes on after the view was fitted");
+    // Linked sides turn as one, whichever of them the keys go to.
+    await mode.selectOption("split");
+    await camera("head");
+    const both = (presses, then) => p.evaluate(([presses, then]) => {
+      for (const [side, key] of presses) document.querySelectorAll("[role=application]")[side]
+        .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      if (then) [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === then).click();
+    }, [presses, then]);
+    await both([], "Fit");
+    const linked = await rest("head");
+    await both([[0, "ArrowRight"], [0, "ArrowRight"], [1, "ArrowRight"], [1, "ArrowRight"]]);
+    for (const side of ["base", "head"]) assert.ok(Math.abs(degrees(linked, await rest(side)) - 60) < 0.5, "linked presses are lost");
+    await both(Array(10).fill([1, "ArrowRight"]), "Fit");
+    for (const side of ["base", "head"]) assert.ok(off(linked, await rest(side)) < 0.5, "the other side goes on turning");
+    await btn("Linked").click();
+    await both(Array(10).fill([1, "ArrowRight"]), "Unlinked");
+    for (const side of ["base", "head"]) assert.ok(off(linked, await rest(side)) < 0.5, "a side goes on turning once it is linked");
+    await mode.selectOption("wipe");
+    await camera("wipe");
+    // A key stops a camera on its way to a selection, turns it from there and keeps the zoom within its range.
+    const from = await fitted();
+    await p.evaluate(async () => {
+      const time = performance.now();
+      const frames = async (n) => { while (n--) await new Promise((done) => requestAnimationFrame(() => setTimeout(done))); };
+      performance.now = () => time;
+      document.querySelector(".change").click();
+      await frames(8);
+      performance.now = () => time + 220;
+      await frames(4);
+      for (let i = 0; i < 2; i++)
+        document.querySelector("[role=application]").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      delete performance.now;
+    });
+    const stopped = await rest();
+    assert.ok(Math.abs(degrees(from, stopped) - 30) < 0.5, "turned " + degrees(from, stopped));
+    await send(Array(40).fill("-"));
+    assert.ok((await rest()).distance < 5 * from.distance, "zoomed out without end");
+    await p.locator(".change").first().click();
+    await rest();
+    await p.locator(".change").first().click();
+    const there = await rest();
+    const way = (a, b) => Math.hypot(...a.target.map((v, i) => v - b.target[i]));
+    assert.ok(way(from, stopped) > 0.2 * way(from, there) && way(from, stopped) < 0.8 * way(from, there), "the camera did not stop");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.keyboard.press("Escape");
     await mode.selectOption("overlay");
     console.log("the model turns and zooms with the keyboard");
     const combined = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c13_combined/${side}.step`, import.meta.url));
