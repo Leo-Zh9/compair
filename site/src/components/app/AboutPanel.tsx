@@ -43,8 +43,8 @@ export function AboutPanel({
             in the new file ({reg.translation_mm.map((v) => fmt(v)).join(", ")} mm
             {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}). {reg.agreeing_occurrences} of{" "}
             {reg.of_occurrences}{" "}
-            {reg.drawing ? "matched entities" : exact ? "matched parts with known frames" : "matched parts"} moved by exactly
-            that. {reg.drawing ? "The changes are measured apart from it." : "The viewer aligns the two exports before measuring individual moves."}
+            {reg.drawing ? "matched entities" : exact ? "matched parts with known frames" : "matched parts"} moved by the
+            same amount. {reg.drawing ? "The changes are measured apart from it." : "The viewer aligns the two exports before measuring individual moves."}
           </p>
         )}
         {report.reframed_placements > 0 && (
