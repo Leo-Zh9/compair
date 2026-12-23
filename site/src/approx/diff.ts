@@ -323,7 +323,7 @@ const dist = (a: number[], b: number[], s: number[]) =>
 
 // Body names some exporters give every solid (Fusion 360: "SOLID"); the component
 // name says more. "Part001"-style names are kept: they still tell a person which part.
-const GENERIC = /^(solid|body|shape|brep)?\s*\d*$/i;
+export const GENERIC = /^(solid|body|shape|brep)?\s*\d*$/i;
 // Names that a program made up. Their number says little: one more part shifts all that follow.
 const MADE_UP = /^(unnamed|((solid|body|shape|brep|object|mesh|part__feature|open cascade step translator [\d.]+)[\s_]*)?[\d.]*)$/;
 const NAMELESS = "#";
