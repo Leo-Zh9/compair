@@ -1,6 +1,7 @@
 import { maxParts } from "./limits.ts";
 import { BufferGeometry, Matrix4, Mesh, Object3D, Vector3 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
+import type { Look } from "./look.ts";
 import { Unsupported } from "./unsupported.ts";
 
 export function part(
@@ -39,24 +40,25 @@ export function join(parts: ParsedPart[]): ParsedPart {
     for (const i of p.index) index[face++] = i + vertex / 3;
     vertex += p.positions.length;
   }
-  return { ...parts[0], positions, index };
+  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []) };
 }
 
 // Meshes with the same owner make one part, which takes its name and place in the tree.
-export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh) {
+export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh, look?: (mesh: Mesh) => Look) {
   const parts = new Map<Object3D, ParsedPart[]>();
   root.updateMatrixWorld(true);
   let vertices = 0;
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     if ("isSkinnedMesh" in o || "isInstancedMesh" in o || o.morphTargetInfluences?.length)
-      throw new Unsupported("Export static, uncompressed meshes first.");
+      throw new Unsupported("Export the model without morph targets.");
     vertices += o.geometry.attributes.position.count;
     const top = owner(o);
     if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw new Error("The scene is too large.");
     const path: string[] = [];
     for (let node = top.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
     const mesh = fromGeometry(o.geometry, top.name || "Mesh", o.matrixWorld, scale, path);
+    if (look) mesh.look = [look(o)];
     if (!parts.get(top)?.push(mesh)) parts.set(top, [mesh]);
   });
   return { parts: [...parts.values()].map(join) };

@@ -5,11 +5,13 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { DOMParser, Node } from "linkedom/worker";
 import { flatten, OCCT_PARAMS, type OcctNode } from "../approx/flatten.ts";
 import type { Parsed } from "../approx/diff.ts";
 import { fromScene, fromGeometry } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
+import { looks } from "./look.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { Unsupported } from "./unsupported.ts";
@@ -117,11 +119,18 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (shaping) throw new Unsupported(`Export the glTF without the extension ${shaping}.`);
       if (!extensions.every((name) => harmlessExtensions.has(name)))
         throw new Unsupported("Export the glTF without extensions. It uses one that Datum does not know, listed under extensionsUsed in the file.");
-      if (json.images?.length || json.skins?.length || json.extensionsRequired?.length || json.animations?.length)
-        throw new Unsupported("Export a static, uncompressed glTF without textures or required extensions.");
+      if (json.skins?.length) throw new Unsupported("Export the glTF without skins.");
+      if (json.animations?.length) throw new Unsupported("Export the glTF without animations.");
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");
+      let unpacked = 0;
+      for (const view of json.bufferViews ?? [])
+        for (const name of ["EXT_meshopt_compression", "KHR_meshopt_compression"]) {
+          const { count = 0, byteStride = 0 } = view.extensions?.[name] ?? {};
+          unpacked += Math.abs(count * byteStride);
+        }
+      if (!(unpacked <= standardBytes)) throw new Error("The compressed glTF is larger than 100 MB when unpacked.");
       for (const b of json.buffers ?? []) if (b.uri) manager.resolveURL(b.uri);
       if (!globalThis.ProgressEvent) Object.assign(globalThis, { ProgressEvent: class extends Event {} });
       const loader = new GLTFLoader(manager);
@@ -129,8 +138,11 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       loader.register(({ json: file }) => {
         if (file.scenes) file.scenes = [file.scenes[file.scene || 0]];
         file.scene = 0;
+        // Only the shape is needed. Without materials no image is decoded or fetched.
+        for (const mesh of file.meshes ?? []) for (const primitive of mesh.primitives) delete primitive.material;
         return { name: "one scene" };
       });
+      loader.setMeshoptDecoder(MeshoptDecoder);
       const { scene, parser } = await loader.parseAsync(data, "");
       // The loader numbers equal names, removes characters from them and makes one mesh per material.
       // Take the names from the file, and make one part of each node.
@@ -139,10 +151,12 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         const from = node(o);
         if (from) o.name = from.name || json.meshes?.[from.mesh]?.name || (from.mesh === undefined ? "" : "mesh_" + from.mesh);
       });
-      return fromScene(scene, 1000, (mesh) => {
+      const { look, used } = await looks(json, parser);
+      const owner = (mesh: Object3D) => {
         while (!node(mesh) && mesh.parent) mesh = mesh.parent;
         return mesh;
-      });
+      };
+      return { ...fromScene(scene, 1000, owner, look), images: [...used] };
     }
     default: {
       const api = await reader();

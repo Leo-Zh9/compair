@@ -22,7 +22,7 @@ const files = [
     join(site, "node_modules", name, "LICENSE"),
     "license." + name + ".txt",
   ]),
-  [join(site, "licenses", "saxes.txt"), "license.saxes.txt"],
+  ...["saxes", "meshoptimizer"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
   ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [
     join(lib, "dist", f),
     f,
