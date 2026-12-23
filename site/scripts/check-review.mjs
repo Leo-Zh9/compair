@@ -849,7 +849,7 @@ async function drawings() {
     await open();
     await files(...["same-1.urdf", "same-2.urdf"].map((name) => ({ name, mimeType: "text/xml", buffer: Buffer.from(text) })));
     await compare().click();
-    await p.getByText("No changes detected.").waitFor();
+    await p.getByText("No changes found.").waitFor();
     assert.equal(await btn("Clear selection").count(), 0);
     await p.setViewportSize(desktop);
     // Every line of a drawing is a part, so the whole sheet is framed. One click goes to the line, the next one clears.
@@ -1097,6 +1097,17 @@ async function drawings() {
     assert.equal(await decide(1, ""), "Rail bearing · 1 of 2 accepted2 removed");
     assert.equal(await decide(1, "accepted"), "Rail bearing · Accepted2 removed");
     await p.getByText("1 design change · 1 reviewed", { exact: true }).waitFor();
+    assert.deepEqual(await p.locator(".review-state option").allTextContents(), []);
+    await only.click();
+    assert.deepEqual((await p.locator(".review-state option").allTextContents()).map((text) => text.trim()), ["Not reviewed", "Accepted", "Investigate"]);
+    await btn("Clear selection").click();
+    // Counted by shape or by name, these bearings are the same line.
+    await p.getByRole("tab", { name: "BOM", exact: true }).click();
+    const tab = p.getByRole("tabpanel");
+    assert.deepEqual(await tab.getByRole("heading").allTextContents(), ["Quantities", "Assemblies with a change"]);
+    assert.equal(await tab.getByRole("table").count(), 1);
+    assert.match(await tab.innerText(), /rail_bearing: removed/);
+    await p.getByRole("tab", { name: "Changes", exact: true }).click();
     await btn("Voron Tap").click();
     await change().filter({ hasText: "Belt cover" }).waitFor();
     await p.locator(".review-state select").selectOption("accepted");

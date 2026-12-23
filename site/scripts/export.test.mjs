@@ -25,17 +25,27 @@ test("the Markdown export gives distances, angles, counts and values", () => {
       before: { volume_mm3: 1000, area_mm2: 500 }, after: { volume_mm3: 900, area_mm2: 510 } },
     { category: "quantity_changed", name: "Bolt", occ: { base: [], head: [] }, before: 4, after: 6 },
     { category: "metadata_changed", name: "Cover", occ, field: "name", before: "Lid", after: "Cover" },
+    { category: "metadata_changed", name: "Cover", occ, field: "color", before: null, after: [1, 0, 0] },
+    { category: "hierarchy_changed", name: "Pin", occ, before: "gantry", after: "" },
+    { category: "geometry_modified", name: "Bracket", occ, evidence: { mirrored: true } },
     { category: "property_changed", name: "forearm", occ, field: "mass (kg)", before: "0.6", after: "0.82" },
   ], { decisions: { 1: "accepted" } });
   assert.deepEqual(lines(text), [
     "- **Moved 12.5 mm · 90°** · `Bracket`",
     "- **Moved 3 mm · turned** · `Arm` · accepted",
-    "- **Reshaped · up to 2 mm** · `Plate` · Peak sampled difference · 2 mm; 1,000.0 → 900.0 mm³; area 500.0 → 510.0 mm²",
+    "- **Reshaped · up to 2 mm** · `Plate` · 1,000.0 → 900.0 mm³; area 500.0 → 510.0 mm²",
     "- **Quantity 4 → 6** · `Bolt`",
-    "- **Metadata** · `Cover` · name: Lid → Cover",
-    "- **Changed** · `forearm · mass (kg)` · 0.60 → 0.82",
+    "- **Renamed** · `Cover` · name: Lid → Cover",
+    "- **Recolored** · `Cover` · `color none → #ff0000`",
+    "- **In another assembly** · `Pin` · assembly gantry → top level",
+    "- **Mirrored** · `Bracket` · mirror image of the old shape, or a feature moved to the mirrored place",
+    "- **Property changed** · `forearm · mass (kg)` · 0.60 → 0.82",
   ]);
-  assert.match(text, /## Counts\n- 1 reshaped\n- 2 moved\n/);
+  assert.match(text, /## Counts\n- 2 reshaped\n- 2 moved\n- 1 in another assembly\n- 1 quantity changed\n- 1 property changed\n- 2 renamed or recolored\n/);
+  // What a sampled distance can miss is said once, and only when there is one.
+  const sampled = "Sampled, so the true distance can be larger.";
+  assert.equal(text.split(sampled).length, 2);
+  assert.ok(!review([{ category: "added", name: "Pin", occ }]).includes(sampled));
 });
 
 test("a reshaped part says how far in digits that sampling supports", () => {
@@ -59,11 +69,11 @@ test("an undecided change says what is open and asks for a check", () => {
 test("the Markdown export names a shift of the whole model", () => {
   const registration = { translation_mm: [100, 50, 0], rotation_deg: 0, agreeing_occurrences: 8, of_occurrences: 8 };
   const text = markdown({ report: { mode: "approximate", registration, counts: {}, changes: [] }, title: "", notes: [] }, [], {}, "", "");
-  assert.match(text, /## Changes\nWhole model moved 111\.803 mm\. No other changes detected\.\n/);
+  assert.match(text, /## Changes\nWhole model moved 111\.803 mm\. No other changes found\.\n/);
   // What only the threshold hides stands in place of "no other changes". The list shows it after the shift.
   const said = (differs) => modelShift({ registration, changes: [], remarks: [{ kind: "below_threshold", text: "The surfaces differ.", differs }] });
   assert.equal(said(true), "Whole model moved 111.803 mm.");
-  assert.equal(said(false), "Whole model moved 111.803 mm. No other changes detected.");
+  assert.equal(said(false), "Whole model moved 111.803 mm. No other changes found.");
 });
 
 test("every line of the export says what the list says", () => {
@@ -95,24 +105,24 @@ test("text from a file cannot break the Markdown", () => {
   );
   assert.deepEqual(lines(text), [
     "- **Moved 1 mm** · " + flat,
-    "- **Metadata** · `Unnamed part` · `name: A → " + flat.slice(1),
+    "- **Renamed** · `Unnamed part` · `name: A → " + flat.slice(1),
   ]);
   assert.ok(text.startsWith(`# ${flat}\n\n> ${flat}\n> Units for unitless geometry · old mm · new mm.\n`));
 });
 
 test("the export does not say that nothing changed when the threshold hides a difference", () => {
   const text = (report) => markdown({ report: { mode: "approximate", counts: {}, changes: [], ...report }, title: "a", notes: [] }, [], {}, "", "");
-  assert.match(text({}), /_No changes_/);
+  assert.match(text({}), /_No changes found_/);
   const remark = (kind, differs) => ({ kind, text: "The surfaces differ.", differs });
   assert.match(text({ remarks: [remark("below_threshold", true)] }), /\n_Only differences below the threshold_\n/);
   assert.match(text({ remarks: [remark("left_out", true), remark("below_threshold", true)] }),
     /\n_Only differences in what was left out and differences below the threshold_\n/);
   assert.match(text({ remarks: [remark("large_surface", true)] }), /\n_Only surfaces too large to check closely_\n/);
-  assert.match(text({ remarks: [remark("left_out", false)] }), /_No changes_/);
+  assert.match(text({ remarks: [remark("left_out", false)] }), /_No changes found_/);
   // The list on the site shows the sentence itself.
   const [same, differs] = [{ kind: "left_out", text: "Left out: 1 text.", differs: false }, remark("below_threshold", true)];
-  assert.equal(withoutChanges({}), "No changes detected.");
-  assert.equal(withoutChanges({ remarks: [same] }), "No changes detected. Left out: 1 text.");
+  assert.equal(withoutChanges({}), "No changes found.");
+  assert.equal(withoutChanges({ remarks: [same] }), "No changes found. Left out: 1 text.");
   assert.equal(withoutChanges({ remarks: [same, differs] }), "The surfaces differ.");
 });
 

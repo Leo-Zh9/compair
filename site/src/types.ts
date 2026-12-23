@@ -165,7 +165,7 @@ export const LABEL: Record<Category, string> = {
   position_modified: "moved",
   quantity_changed: "quantity changed",
   property_changed: "property changed",
-  metadata_changed: "metadata changed",
-  hierarchy_changed: "re-parented",
+  metadata_changed: "renamed or recolored",
+  hierarchy_changed: "in another assembly",
   unresolved_identity: "match inconclusive",
 };

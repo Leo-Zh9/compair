@@ -223,7 +223,7 @@ test("names the files of a pull request that are not shown", async (t) => {
   assert.equal(previewParams(long).get("total"), "2+");
   assert.equal(previewParams(await cut(edit("a.step"))).get("total"), "1+");
   assert.doesNotMatch(String(link), /gone|new\.step/);
-  await assert.rejects(note(added, removed), /no CAD file with two revisions to compare: new\.step \(added\), gone\.stl \(removed\)\.$/);
+  await assert.rejects(note(added, removed), /no CAD file with two revisions to compare: new\.step \(added\), gone\.stl \(deleted\)\.$/);
   await assert.rejects(note(edit("README.md")), /changes no supported CAD file\.$/);
   await assert.rejects(note(...Array(300).fill(edit("README.md"))), /lists only the first 300 changed files\.$/);
 });

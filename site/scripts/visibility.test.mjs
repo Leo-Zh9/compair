@@ -350,6 +350,6 @@ test("rows of the samples read as before", () => {
   const report = read("report"), scene = read("scene");
   const groups = groupsFor(changeRows(report, scene), scene, report);
   assert.deepEqual(groups.map((g) => groupText(g, report).label).sort(),
-    ["3 moved", "3 moved", "Metadata", "Moved 26 mm · 180°", "Shape inconclusive", "Turned 180°"]);
+    ["3 moved", "3 moved", "Moved 26 mm · 180°", "Recolored", "Shape inconclusive", "Turned 180°"]);
   assert.equal(tellApart(groups, report).size, 0);
 });

@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-table";
 import type { SortingState } from "@tanstack/react-table";
 import { useId, useState } from "react";
+import { because, sameLines } from "@/lib/bom";
 import type { BOMLine, Report } from "@/types";
 
 const col = createColumnHelper<BOMLine>();
@@ -109,27 +110,30 @@ export function BomPanel({ report }: { report: Report }) {
   const geom = report.geometry_bom ?? [];
   const changed = report.bom.filter((l) => l.delta !== 0);
   const defLines = showAll ? report.bom : changed;
+  const single = sameLines(geom, changed); // parts counted by shape and by name agree
   const exact = report.mode === "exact";
   const impacted = report.impacted_assemblies ?? [];
 
   return (
     <div className="space-y-10 px-4 py-6 sm:px-6">
-      <section className="space-y-3">
-        <h3 className="font-medium">By identical geometry</h3>
-        <p className="text-sm text-muted">
-          Parts grouped by identical geometry: what you would buy or print. A part whose shape changed counts in its new
-          shape&apos;s group. Only lines whose quantity changed.
-        </p>
-        {geom.length ? (
-          <BomTable lines={geom} first="Part" caption="Bill of materials difference by identical geometry" />
-        ) : (
-          <p className="text-sm">No quantity changed by geometry.</p>
-        )}
-      </section>
+      {!single && (
+        <section className="space-y-3">
+          <h3 className="font-medium">By identical geometry</h3>
+          <p className="text-sm text-muted">
+            Parts grouped by identical geometry: what you would buy or print. A part whose shape changed counts in its new
+            shape&apos;s group. Only lines whose quantity changed.
+          </p>
+          {geom.length ? (
+            <BomTable lines={geom} first="Part" caption="Bill of materials difference by identical geometry" />
+          ) : (
+            <p className="text-sm">No quantity changed by geometry.</p>
+          )}
+        </section>
+      )}
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="font-medium">{exact ? "Per definition" : "Per part name"}</h3>
+          <h3 className="font-medium">{single ? "Quantities" : exact ? "Per definition" : "Per part name"}</h3>
           <label htmlFor={allId} className="flex cursor-pointer items-center gap-2 text-sm text-muted hover:text-fg">
             <input
               id={allId}
@@ -141,42 +145,42 @@ export function BomPanel({ report }: { report: Report }) {
             Show all {report.bom.length} lines
           </label>
         </div>
-        <p className="text-sm text-muted">
-          {exact
-            ? "Per matched definition. Exporters such as Fusion 360 give every placed screw its own definition, which splits this table into one-off lines."
-            : "Per part name, with exporter counters removed; renamed parts that were paired are one line."}
-        </p>
+        {!single && (
+          <p className="text-sm text-muted">
+            {exact
+              ? "Per matched definition. Exporters such as Fusion 360 give every placed screw its own definition, which splits this table into one-off lines."
+              : "Per part name, with exporter counters removed; renamed parts that were paired are one line."}
+          </p>
+        )}
         {defLines.length ? (
           <BomTable
             lines={defLines}
-            first={exact ? "Definition" : "Name"}
-            caption="Bill of materials difference per definition"
+            first={single ? "Part" : exact ? "Definition" : "Name"}
+            caption={single ? "Bill of materials difference" : exact ? "Bill of materials difference per definition" : "Bill of materials difference per part name"}
           />
         ) : (
           <p className="text-sm">No quantity changed.</p>
         )}
       </section>
 
-      <section className="space-y-3">
-        <h3 className="font-medium">Assemblies with a change</h3>
-        <p className="text-sm text-muted">
-          {exact
-            ? "Assemblies that contain a changed part or placement. This is structural: it says what to review, not that the assembly is wrong."
-            : "Top-level components containing a change. Assembly detail depends on the source format."}
-        </p>
-        {impacted.length ? (
+      {impacted.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="font-medium">Assemblies with a change</h3>
+          <p className="text-sm text-muted">
+            {exact
+              ? "Assemblies that contain a changed part or placement. This is structural: it says what to review, not that the assembly is wrong."
+              : "Top-level components containing a change. Assembly detail depends on the source format."}
+          </p>
           <ul className="space-y-3 text-sm">
             {impacted.map((a) => (
               <li key={a.head + a.name}>
                 <p className="font-medium">{a.name}</p>
-                <p className="text-muted">{a.because.join("; ")}</p>
+                <p className="text-muted">{a.because.map(because).join("; ")}</p>
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="text-sm">None.</p>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

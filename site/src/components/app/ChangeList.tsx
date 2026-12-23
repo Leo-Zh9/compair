@@ -172,7 +172,7 @@ export function ChangeList({
               <p>Center carriage shown transparent</p>
             )}
             {focus === "Latch" && r.part === "Latch" && <p>STEP changed · released STL unchanged</p>}
-            {said.filter((f) => !f.folded && !(r.property && f.text === r.detail && (measured || label === r.detail)))
+            {said.filter((f) => !f.folded && !f.caveat && !(r.property && f.text === r.detail && (measured || label === r.detail)))
               .map(({ text }) => <p className="wrap-anywhere" key={text}>{text}</p>)}
             {!r.in3d && <p>No linked 3D geometry</p>}
             {related.map(({ row, part, overlap }) => (
@@ -192,7 +192,7 @@ export function ChangeList({
                   if (review && (e.target.value || "pending") !== review) onClear();
                 }}
               >
-                <option value="">Pending</option>
+                <option value="">Not reviewed</option>
                 <option disabled={isUncertain(r)} value="accepted">
                   Accepted
                 </option>
@@ -229,6 +229,7 @@ export function ChangeList({
                 )}
               </div>
             </details>
+            {said.filter((f) => f.caveat).map(({ text }) => <p className="clear-both" key={text}>{text}</p>)}
           </div>
         )}
       </li>
@@ -276,7 +277,7 @@ export function ChangeList({
           />
           <select aria-label="Review status" value={review} onChange={(e) => { onClear(); setReview(e.target.value); }}>
             <option value="">All statuses</option>
-            <option value="pending">Pending</option>
+            <option value="pending">Not reviewed</option>
             <option value="accepted">Accepted</option>
             <option value="investigate">Investigate</option>
           </select>

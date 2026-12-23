@@ -1,5 +1,5 @@
 import { LABEL, PRIORITY, type Report } from "../types.ts";
-import { delta, facts, modelShift, type Decisions } from "./review.ts";
+import { delta, facts, modelShift, SAMPLED, type Decisions } from "./review.ts";
 import { onlyRemarks } from "./remarks.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
@@ -32,7 +32,7 @@ export function markdown(
     "- " + [
       `**${delta(r)}**`,
       code(r.property ? r.part : r.name),
-      facts(r).map((f) => plain(f.text)).join("; "),
+      facts(r).filter((f) => f.text !== SAMPLED).map((f) => plain(f.text)).join("; "),
       decisions[r.i],
     ].filter(Boolean).join(" · "));
   const shift = modelShift(report);
@@ -43,12 +43,12 @@ ${notes.length ? notes.map((n) => `> ${plain(n)}`).join("\n") + "\n\n" : ""}**Mo
 **Generated:** ${stamp}
 
 ## Counts
-${counts.join("\n") || (only ? `_Only ${only}_` : shift ? "_No other changes_" : "_No changes_")}
+${counts.join("\n") || (only ? `_Only ${only}_` : shift ? "_No other changes found_" : "_No changes found_")}
 
 ${source}
 
 ## Changes
-${changes.join("\n") || "_None_"}
+${changes.join("\n") || "_None_"}${rows.some((r) => r.peak !== undefined) ? `\n\n${SAMPLED}.` : ""}
 
 ---
 Reviewed with ${SITE_NAME}.

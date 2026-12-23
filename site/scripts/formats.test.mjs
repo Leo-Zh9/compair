@@ -1671,7 +1671,7 @@ test("the shift of a whole model is found and named", async () => {
     const { report } = await compare(tetras(base), tetras(head), noCad);
     return [modelShift(report), ...listed({ report })];
   };
-  const whole = (d) => `Whole model moved ${d} mm. No other changes detected.`;
+  const whole = (d) => `Whole model moved ${d} mm. No other changes found.`;
   assert.deepEqual(await run(model, model), [""]);
   assert.deepEqual(await run(model, move(model, 25)), [whole(25)]);
   assert.deepEqual(await run(model, [["plate", 5, 9], ...move(model.slice(1), 25)]),
@@ -1996,7 +1996,7 @@ test("a volume counts only when the mesh is closed", async () => {
   assert.deepEqual(said({ ...open, evidence: undefined }), [[`area ${fmt(open.before.area_mm2)} → ${fmt(open.after.area_mm2)} mm²`, false]]);
   assert.equal(said(open).at(-1)[1], true);
   assert.equal(said({ ...closed, evidence: undefined }).at(-1)[1], true);
-  assert.deepEqual(said({ ...open, evidence: { mirrored: true } }), [["mirror image of the old shape", true]]);
+  assert.deepEqual(said({ ...open, evidence: { mirrored: true } }), [["mirror image of the old shape, or a feature moved to the mirrored place", false]]);
   // One triangle that is missing or turned round leaves a gap.
   const full = cup({ lid: true });
   for (const damaged of [full.slice(1), [full[0].toReversed(), ...full.slice(1)]])

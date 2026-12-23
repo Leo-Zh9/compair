@@ -23,6 +23,7 @@ export interface ChangeRow {
   mirrored?: boolean; // the new shape is the old one's mirror image
   turned?: boolean; // approximate mode knows only that it turned
   whole?: boolean; // the part is all there is in both files
+  recolored?: boolean; // the metadata that changed is the color, not a name
   peak?: number; // largest sampled distance between the two surfaces, mm
   placements: number;
   detail: string;
@@ -51,7 +52,7 @@ function detail(c: Change): string {
   const ev = (c.evidence ?? {}) as Record<string, unknown>;
   switch (c.category) {
     case "geometry_modified": {
-      if (ev.mirrored) return "mirror image of the old shape";
+      if (ev.mirrored) return "mirror image of the old shape, or a feature moved to the mirrored place";
       const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;
       if (b?.faces === undefined && b?.area_mm2 !== undefined && a?.area_mm2 !== undefined && fmt(b.area_mm2) !== fmt(a.area_mm2)) {
         return `area ${fmt(b.area_mm2)} → ${fmt(a.area_mm2)} mm²`;
@@ -64,10 +65,10 @@ function detail(c: Change): string {
     case "quantity_changed":
       return `quantity ${c.before} → ${c.after}`;
     case "metadata_changed":
-      if (c.field === "color") return `colour ${colourHex(c.before)} → ${colourHex(c.after)}`;
+      if (c.field === "color") return `color ${colourHex(c.before)} → ${colourHex(c.after)}`;
       return `${c.field ?? "name"}: ${c.before ?? ""} → ${c.after ?? ""}`;
     case "hierarchy_changed":
-      return `parent ${c.before || "top level"} → ${c.after || "top level"}`;
+      return `assembly ${c.before || "top level"} → ${c.after || "top level"}`;
     case "added":
     case "removed":
       return c.level === "definition" ? "part or assembly definition" : c.level === "instance" ? "placement" : "";
@@ -113,6 +114,7 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
       placements: c.level === "block" ? 1 : Math.max(c.occ.base.length, c.occ.head.length),
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
+    if (c.category === "metadata_changed") row.recolored = c.field === "color";
     if (typeof c.evidence?.max_sample_mm === "number") row.peak = c.evidence.max_sample_mm;
     if (c.category === "geometry_modified") {
       row.mirrored = c.evidence?.mirrored === true;
