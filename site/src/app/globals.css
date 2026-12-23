@@ -610,6 +610,7 @@ dialog::backdrop {
   align-items: center;
   gap: 8px;
   min-height: 30px;
+  white-space: nowrap; /* Firefox can leave this too narrow for its word */
 }
 .evidence summary::after {
   content: "+";
