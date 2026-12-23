@@ -1,5 +1,6 @@
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
+import { doubt } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
@@ -186,6 +187,7 @@ export async function compare(
   }
   const parsed = performance.now();
   progress("Comparing revisions…");
+  const hint = doubt(a, b);
   const look: Closeness = { apart: 0, gaps: new Map() };
   const pairs = Math.min(a.parts.length, b.parts.length), area = b.parts.reduce((sum, p) => sum + areaOf(p), 0);
   // Whether facets explain a difference takes long to find out, so there is a limit for the whole model.
@@ -212,6 +214,7 @@ export async function compare(
   ];
   if ([base, head].some((f) => unitless.test(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
+  if (hint) remark(result.report, { kind: "check_files", text: hint, differs: false });
   const others = result.report.changes.some(isShape);
   const meshed = (one: ParsedPart, two: ParsedPart, shift: number[]) => !!facets(one, two, shift, false)?.explained;
   const gaps = hidden(a, b, result, settings.tolerance, look.gaps, explained, meshed);
