@@ -6,6 +6,9 @@ export type Point = [number, number];
 export type Shape = {
   kind: string;
   points: Point[]; // ends, corners or center. A loop does not repeat its first corner.
+  rounds?: number[]; // the radius at each corner, 0 where it is sharp
+  bends?: { radius: number; sweep: number }[]; // the arc after each corner, 0 where the edge is straight
+  extents?: [Point, Point];
   loop?: boolean;
   closed?: boolean; // the flag in the file
   radius?: number;
@@ -21,11 +24,21 @@ const equal = (a: number, b: number) => Math.abs(a - b) <= tolerance;
 export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1], b[1]);
 const tidy = (v: number) => String(+v.toPrecision(12));
 
-export function describe(layer: string, { kind, points, loop, closed, radius, start = 0, span }: Shape) {
+export function describe(layer: string, shape: Shape) {
+  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span } = shape;
   const fields = new Map([["layer", layer]]);
   if (radius === undefined) {
     const listed = loop && !closed ? [...points, points[0]] : points;
-    listed.forEach((p, i) => fields.set("point " + (i + 1) + " (mm)", p.join(", ")));
+    listed.forEach((p, i) => {
+      const name = "point " + (i + 1);
+      fields.set(name + " (mm)", p.join(", "));
+      if (i === points.length) return;
+      if (rounds?.[i]) fields.set(name + " corner radius (mm)", String(rounds[i]));
+      if (bends?.[i].sweep) {
+        fields.set("arc after " + name + " radius (mm)", String(bends[i].radius));
+        fields.set("arc after " + name + " (°)", String(bends[i].sweep));
+      }
+    });
     if (kind === "LWPOLYLINE") fields.set("closed", String(!!closed));
   } else {
     fields.set("center (mm)", points[0].join(", "));
@@ -44,7 +57,7 @@ const cellsNear = (values: number[]) =>
     .map((v) => [...new Set([cell(v - 5 * tolerance), cell(v + 5 * tolerance)])])
     .reduce<string[]>((keys, cells, i) => cells.flatMap((c) => keys.map((k) => (i ? k + "," : "") + c)), [""]);
 
-function bounds(points: Point[]): [Point, Point] {
+export function bounds(points: Point[]): [Point, Point] {
   const low: Point = [Infinity, Infinity],
     high: Point = [-Infinity, -Infinity];
   for (const p of points)
@@ -55,10 +68,22 @@ function bounds(points: Point[]): [Point, Point] {
   return [low, high];
 }
 
-// The points of b in the direction and from the corner that agree with most points of a.
-function ordered(a: Shape, b: Shape) {
+const arcLength = (degrees: number, radius: number) => (Math.abs(degrees) * Math.PI * radius) / 180;
+
+// How many corners of b have the radius and the following arc that a has there.
+const alike = (a: Shape, b: Shape) =>
+  b.points.filter((_, i) => {
+    const [old, now] = [a.bends?.[i], b.bends?.[i]];
+    return (
+      equal(a.rounds?.[i] ?? 0, b.rounds?.[i] ?? 0) &&
+      arcLength((old?.sweep ?? 0) - (now?.sweep ?? 0), Math.max(old?.radius ?? 0, now?.radius ?? 0)) <= tolerance
+    );
+  }).length;
+
+// Shape b in the direction and from the corner that agree with most of a.
+function ordered(a: Shape, b: Shape): Shape {
   const n = b.points.length;
-  if (a.points.length === n && b.points.every((p, i) => samePoint(p, a.points[i]))) return b.points;
+  if (a.points.length === n && b.points.every((p, i) => samePoint(p, a.points[i])) && alike(a, b) === n) return b;
   // Where nothing agrees, the outline may have moved as a whole.
   for (const [from, to] of [[[0, 0], [0, 0]], [bounds(a.points)[0], bounds(b.points)[0]]]) {
     const places = new Map<string, number[]>();
@@ -76,24 +101,51 @@ function ordered(a: Shape, b: Shape) {
           if (b.loop || i + j === n - 1) vote(~((i + j) % n));
         }
     });
-    const [s, count] = [...votes].reduce((best, next) => (next[1] > best[1] ? next : best));
-    if (count) return b.points.map((_, i) => b.points[s < 0 ? (((~s - i) % n) + n) % n : (i + s) % n]);
+    const most = Math.max(...votes.values());
+    if (!most) continue;
+    const read = (s: number): Shape => {
+      const at = b.points.map((_, i) => (s < 0 ? (((~s - i) % n) + n) % n : (i + s) % n));
+      return {
+        ...b,
+        points: at.map((i) => b.points[i]),
+        rounds: b.rounds && at.map((i) => b.rounds![i]),
+        // Read backward, the arc after a corner is the one that came before it.
+        bends: b.bends && at.map((i) => {
+          const { radius, sweep } = b.bends!.at(s < 0 ? i - 1 : i)!;
+          return { radius, sweep: s < 0 && sweep ? -sweep : sweep };
+        }),
+      };
+    };
+    // Two arcs that close a circle have the same corners both ways round.
+    const ways = [...votes].filter(([, count]) => count === most).slice(0, 16).map(([s]) => read(s));
+    return ways.reduce((best, next) => (alike(a, next) > alike(a, best) ? next : best));
   }
-  return b.points;
+  return b;
 }
 
 // The fields of b, written the way a writes them, so that only real differences differ.
 function fieldsLike(a: Entity, b: Entity) {
   const old = a.shape,
-    shape = { ...b.shape };
-  shape.points = ordered(old, b.shape).map((p, i) => (old.points[i] && samePoint(old.points[i], p) ? old.points[i] : p));
+    shape = { ...ordered(old, b.shape) };
+  shape.points = shape.points.map((p, i) => (old.points[i] && samePoint(old.points[i], p) ? old.points[i] : p));
+  shape.rounds = shape.rounds?.map((r, i) => (equal(old.rounds?.[i] ?? 0, r) ? (old.rounds?.[i] ?? 0) : r));
+  shape.bends = shape.bends?.map((bend, i) => {
+    const was = old.bends?.[i];
+    if (!was) return bend;
+    // The radius of a straight edge is 0, which would hide any angle.
+    const same = arcLength(was.sweep - bend.sweep, Math.max(was.radius, bend.radius)) <= tolerance;
+    const ends = [i, (i + 1) % old.points.length].every((k) => shape.points[k] === old.points[k]);
+    return {
+      sweep: same ? was.sweep : bend.sweep,
+      radius: equal(was.radius, bend.radius) || (same && ends) ? was.radius : bend.radius,
+    };
+  });
   if (old.radius !== undefined && shape.radius !== undefined) {
     if (equal(old.radius, shape.radius)) shape.radius = old.radius;
-    const arc = (degrees: number) => (Math.abs(degrees) * Math.PI * old.radius!) / 180;
     if (old.start !== undefined && shape.start !== undefined) {
       const turn = Math.abs(old.start - shape.start);
-      if (arc(Math.min(turn, 360 - turn)) <= tolerance) shape.start = old.start;
-      if (arc(old.span! - shape.span!) <= tolerance) shape.span = old.span;
+      if (arcLength(Math.min(turn, 360 - turn), old.radius) <= tolerance) shape.start = old.start;
+      if (arcLength(old.span! - shape.span!, old.radius) <= tolerance) shape.span = old.span;
     }
   }
   return describe(b.layer, shape);
@@ -105,8 +157,8 @@ function sameShape(a: Entity, b: Entity) {
 }
 
 // Points that say where an entity is: line ends, extents, center, or start, middle and end of an arc.
-function marks({ kind, points, radius = 0, start, span }: Shape): Point[] {
-  if (kind === "LWPOLYLINE") return bounds(points);
+function marks({ points, extents, radius = 0, start, span }: Shape): Point[] {
+  if (extents) return extents;
   if (start === undefined) return points;
   return [0, 0.5, 1].map((t) => {
     const angle = ((start + span! * t) * Math.PI) / 180;

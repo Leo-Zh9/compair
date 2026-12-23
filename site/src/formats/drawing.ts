@@ -1,7 +1,28 @@
-import { Matrix4, TubeGeometry, CurvePath, LineCurve3, Vector3 } from "three";
+import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
-import { describe, samePoint, type Drawing, type Point, type Shape } from "./entities.ts";
+import { describe, type Drawing, type Point, type Shape } from "./entities.ts";
+import { outline, trace, turn } from "./outline.ts";
 import { units, type Unit } from "./settings.ts";
+
+// Visit the points themselves. A curve in three.js spaces its samples evenly, which cuts corners.
+class Path extends Curve<Vector3> {
+  points: Vector3[];
+  constructor(points: Point[]) {
+    super();
+    this.points = points.map(([x, y]) => new Vector3(x, y, 0));
+  }
+  getPointAt(u: number, to = new Vector3()) {
+    return to.copy(this.points[Math.round(u * (this.points.length - 1))]);
+  }
+  getTangentAt(u: number, to = new Vector3()) {
+    const i = Math.round(u * (this.points.length - 1)),
+      at = this.points[i];
+    const into = at.clone().sub(this.points[i - 1] ?? at).normalize();
+    const out = (this.points[i + 1] ?? at).clone().sub(at).normalize();
+    to.addVectors(into, out);
+    return (to.lengthSq() < 1e-6 ? to.copy(out) : to).normalize(); // a path that turns back on itself
+  }
+}
 
 // Restricted ASCII model space reader. Reject unknown entities instead of
 // silently treating changes to unsupported objects as a clean comparison.
@@ -17,54 +38,45 @@ export function drawing(text: string, unit: Unit): Drawing {
   function entity() {
     if (!type) return;
     if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE"].includes(type))
-      throw new Error("Unsupported DXF entity " + type + ". Export lines, arcs, circles or straight polylines.");
+      throw new Error("Unsupported DXF entity " + type + ". Export lines, arcs, circles or lightweight polylines.");
     const get = (k: number, i = 0) => data.get(k)?.[i];
     const val = (k: number, i = 0) => numbers(get(k, i), 1)[0];
-    const mm = (k: number, i = 0) => +(val(k, i) * scale).toPrecision(12);
+    const mm = (k: number, i = 0) => {
+      const v = +(val(k, i) * scale).toPrecision(12);
+      return Math.abs(v) < 1e-9 ? 0 : v; // exporters write 0 as 1e-15
+    };
     if (
-      [30, 31, 38, 39, 42, 67, 210, 220].some((k) => data.get(k)?.some((x) => Number(x) !== 0)) ||
+      [30, 31, 38, 39, 67, 210, 220, ...(type === "LWPOLYLINE" ? [] : [42])].some((k) => data.get(k)?.some((x) => Number(x) !== 0)) ||
       (get(230) && val(230) !== 1)
     )
-      throw new Error("Use flat DXF model space without bulges.");
+      throw new Error("Use flat DXF model space.");
     const handle = get(5) ?? "#" + (items.size + 1);
     if (items.has(handle) || items.size >= 2000) throw new Error("Duplicate DXF handle or too many entities.");
     const name = type + " " + handle;
     const layer = get(8) ?? "0";
-    const shape: Shape = { kind: type, points: [] };
-    let points: Point[] = [];
-    if (type === "LINE" || type === "LWPOLYLINE") {
-      const line = type === "LINE";
-      const n = line ? 2 : val(90);
+    let shape: Shape, points: Point[];
+    if (type === "LINE") {
+      points = [[mm(10), mm(20)], [mm(11), mm(21)]];
+      shape = { kind: type, points };
+    } else if (type === "LWPOLYLINE") {
+      const n = val(90);
       if (!Number.isInteger(n) || n < 2 || n > 10000) throw new Error("Invalid polyline length.");
-      for (let i = 0; i < n; i++) points.push(line ? [mm(10 + i), mm(20 + i)] : [mm(10, i), mm(20, i)]);
-      if (!line) {
-        shape.closed = !!(Number(get(70)) & 1);
-        const repeats = n > 2 && samePoint(points[0], points[n - 1]);
-        if (repeats) points.pop();
-        shape.loop = shape.closed || repeats;
-      }
-      shape.points = points;
-      if (shape.loop) points = [...points, points[0]];
+      const corners = Array.from({ length: n }, (_, i): Point => [mm(10, i), mm(20, i)]);
+      const bulges = corners.map((_, i) => (get(42, i) === undefined ? 0 : val(42, i)));
+      ({ shape, path: points } = outline(corners, bulges, !!(Number(get(70)) & 1)));
     } else {
-      const [x, y] = (shape.points = [[mm(10), mm(20)]])[0];
-      const r = (shape.radius = mm(40));
-      let start = 0,
-        span = 360;
+      const center: Point = [mm(10), mm(20)],
+        radius = mm(40);
+      shape = { kind: type, points: [center], radius };
       if (type === "ARC") {
-        const turn = (degrees: number) => +(((degrees % 360) + 360) % 360).toPrecision(12);
-        shape.start = start = turn(val(50));
-        shape.span = span = turn(val(51) - val(50)) || 360;
+        shape.start = +turn(val(50)).toPrecision(12);
+        shape.span = +turn(val(51) - val(50)).toPrecision(12) || 360;
       }
-      for (let i = 0; i <= 64; i++) {
-        const a = ((start + (span * i) / 64) * Math.PI) / 180;
-        points.push([x + r * Math.cos(a), y + r * Math.sin(a)]);
-      }
+      points = trace({ center, radius, start: shape.start ?? 0, sweep: shape.span ?? 360 });
     }
     segments += points.length;
     if (segments > 50000) throw new Error("Drawing is too complex.");
-    const path = new CurvePath<Vector3>();
-    for (let i = 1; i < points.length; i++) path.add(new LineCurve3(new Vector3(...points[i - 1]), new Vector3(...points[i])));
-    const tube = new TubeGeometry(path, points.length - 1, 0.15, 6, false);
+    const tube = new TubeGeometry(new Path(points), points.length - 1, 0.15, 6, false);
     items.set(handle, {
       name,
       level: "entity",
@@ -101,7 +113,10 @@ export function drawing(text: string, unit: Unit): Drawing {
       scale = factor;
     } else if (type) {
       if (!data.has(code)) data.set(code, []);
-      data.get(code)!.push(value);
+      const list = data.get(code)!;
+      // A bulge belongs to the corner before it, and straight edges may leave theirs out.
+      if (type === "LWPOLYLINE" && code === 42) while (list.length < (data.get(10)?.length ?? 0) - 1) list.push("0");
+      list.push(value);
     }
   }
   if (!seenEnd || section || !items.size) throw new Error("Incomplete or empty DXF.");

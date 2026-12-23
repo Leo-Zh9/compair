@@ -163,6 +163,67 @@ test("stable DXF handles explain an edit", async () => {
   assert.deepEqual(await drawn(plate, plate.with(0, outline(1, ...moved))), [["LWPOLYLINE 2f", "point 2 (mm)", "100, 0", "110, 0"]]);
 });
 
+// Each corner is x, y and the bulge of the edge that follows.
+const bent = (closed, ...list) => ["LWPOLYLINE", 8, "0", 90, list.length, 70, closed,
+  ...list.flatMap(([x, y, bulge]) => [10, x, 20, y, ...(bulge ? [42, bulge] : [])])];
+const quarter = Math.tan(Math.PI / 8);
+// A plate with two rounded corners at the bottom.
+const rounded = (left, right) => [[left, 0], [100 - right, 0, quarter], [100, right], [100, 60], [0, 60], [0, left, quarter]];
+const shift = (list, n) => [...list.slice(n), ...list.slice(0, n)];
+const backward = (list) => list.map((_, i) => [...list.at(-1 - i).slice(0, 2), -(list.at(i === list.length - 1 ? -1 : -2 - i)[2] ?? 0)]);
+
+test("a rounded DXF outline is compared by its corners", async () => {
+  const run = (a, b) => drawn([bent(1, ...a)], [bent(1, ...b)]);
+  const radius = [["LWPOLYLINE 2f", "point 1 corner radius (mm)", "4", "6"]];
+  // However the outline is written, only the new radius is a change.
+  for (let n = 0; n < 6; n++)
+    for (const way of [(list) => list, backward]) {
+      assert.deepEqual(await run(rounded(4, 4), way(shift(rounded(4, 4), n))), []);
+      assert.deepEqual(await run(rounded(4, 4), way(shift(rounded(4, 6), n))), radius);
+    }
+  assert.deepEqual(await drawn([bent(0, ...rounded(4, 4), [4, 0])], [bent(0, ...shift(rounded(4, 4), 2), [100, 4])]), []);
+  const sharp = [[4, 0], [100, 0], ...rounded(4, 4).slice(3)];
+  assert.deepEqual(await run(sharp, rounded(4, 4)), [["LWPOLYLINE 2f", "point 1 corner radius (mm)", undefined, "4"]]);
+});
+
+test("DXF arcs that do not round a corner keep their radius, side and angle", async () => {
+  const slot = (bulge) => [bent(1, [10, 10], [30, 10, bulge], [30, 20], [10, 20, bulge])];
+  assert.deepEqual(await drawn(slot(1), [bent(1, [30, 20], [10, 20, 1], [10, 10], [30, 10, 1])]), []);
+  assert.deepEqual(await drawn([slot(1)[0].with(-1, 0.5)], slot(1)), [
+    ["LWPOLYLINE 2f", "arc after point 4 radius (mm)", "6.25", "5"],
+    ["LWPOLYLINE 2f", "arc after point 4 (°)", "106.260205", "180"],
+  ]);
+  assert.deepEqual(await drawn(slot(1), slot(-1)), [
+    ["LWPOLYLINE 2f", "arc after point 2 (°)", "180", "-180"], ["LWPOLYLINE 2f", "arc after point 4 (°)", "180", "-180"],
+  ]);
+  // A straight edge that becomes an arc, and back.
+  const arched = [["LWPOLYLINE 2f", "arc after point 2 radius (mm)", undefined, "5"], ["LWPOLYLINE 2f", "arc after point 2 (°)", undefined, "180"]];
+  const box = (bulge) => [bent(1, [10, 10], [30, 10, bulge], [30, 20], [10, 20])];
+  assert.deepEqual(await drawn(box(0), box(1)), arched);
+  assert.deepEqual(await drawn(box(1), box(0)), arched.map(([name, field, was, now]) => [name, field, now, was]));
+  // Two half circles have the same two corners in both directions.
+  assert.deepEqual(await drawn([bent(1, [0, 0, 1], [8, 0, 1])], [bent(1, [8, 0, 1], [0, 0, 1])]), []);
+});
+
+test("the DXF preview passes through every corner and along every arc", async () => {
+  const preview = async (entity) => {
+    const { scene } = await compare(dxf([entity]), dxf([entity]), noCad);
+    const { positions } = scene.meshes[0], rings = [];
+    for (let i = 0; i < positions.length; i += 21) // 7 vertices around each point of the path
+      rings.push([0, 1].map((k) => [0, 1, 2, 3, 4, 5].reduce((sum, v) => sum + positions[i + 3 * v + k], 0) / 6));
+    return rings;
+  };
+  const near = ([x, y]) => ([u, v]) => Math.hypot(x - u, y - v) < 1e-3;
+  const plain = await preview(outline(1, ...corners));
+  assert.equal(plain.length, 5);
+  for (const corner of corners) assert.ok(plain.some(near(corner)));
+  // The arc from (0, 0) to (0, 60) bulges to x = -30, beyond every corner in the file.
+  const round = await preview(bent(1, [0, 60, 1], [0, 0], [100, 0], [100, 60]));
+  assert.ok(round.some(near([-30, 30])));
+  const arc = round.filter(([x]) => x < 0);
+  assert.ok(arc.length > 20 && arc.every(([x, y]) => Math.abs(Math.hypot(x, y - 30) - 30) < 1e-3));
+});
+
 test("DXF entities are never paired on a guess, and equal ones are counted", async () => {
   const twice = [plate[0], circle(15, 30), circle(15, 30)];
   assert.deepEqual(await drawn(twice, twice.slice(0, 2)), [["CIRCLE 31", "removed"]]);
