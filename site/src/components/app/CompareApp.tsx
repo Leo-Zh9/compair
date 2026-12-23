@@ -27,6 +27,7 @@ import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
 import { ChangeList, type Expanded } from "./ChangeList";
+import { ViewerGuard } from "./ViewerGuard";
 import { FilesDialog } from "./FilesDialog";
 import { addFiles, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
@@ -132,6 +133,29 @@ export function CompareApp() {
   const [result, setResult] = useState<Result | null>(null);
   const [message, setMessage] = useState("Loading the sample…");
   const loadToken = useRef(0);
+
+  // The review does not need the 3D view, which a browser can refuse or stop.
+  const viewport = useRef<HTMLDivElement>(null);
+  const lost = useRef(new Set<Node>());
+  const [noView, setNoView] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const checkViews = () => {
+    lost.current = new Set([...lost.current].filter((canvas) => viewport.current?.contains(canvas)));
+    setStopped(lost.current.size > 0);
+  };
+  useEffect(() => {
+    const root = viewport.current!;
+    const change = (e: Event) => {
+      if (e.type === "webglcontextlost") lost.current.add(e.target as Node);
+      else lost.current.delete(e.target as Node);
+      checkViews();
+    };
+    // These events do not bubble.
+    for (const type of ["webglcontextlost", "webglcontextrestored"]) root.addEventListener(type, change, true);
+    return () => {
+      for (const type of ["webglcontextlost", "webglcontextrestored"]) root.removeEventListener(type, change, true);
+    };
+  }, []);
 
   // view state
   const [mode, setMode] = useState<ViewMode>("wipe");
@@ -518,6 +542,7 @@ export function CompareApp() {
   const rows = useMemo(() => (result ? changeRows(result.report, result.scene) : []), [result]);
 
   const index = useMemo(() => result && partChanges(result.scene, result.report), [result]);
+  useEffect(checkViews, [mode, index]); // another mode or result can have other canvases
   const parts = index?.parts ?? [];
   const targets = useMemo(() => {
     if (!index) return [];
@@ -746,6 +771,11 @@ export function CompareApp() {
     URL.revokeObjectURL(url);
   };
 
+  const unavailable = noView
+    ? "3D view is not available in this browser. The list of changes works without it."
+    : stopped
+      ? "The 3D view has stopped. The list of changes works without it."
+      : "";
   const sample = result?.sample ?? (sampleName ? sampleByName(sampleName) : undefined);
   const active = row === null ? undefined : rows[row]?.cat;
   const ref =
@@ -843,44 +873,46 @@ export function CompareApp() {
               </select>
             </div>
           </div>
-          <div className="viewport">
+          <div className="viewport" ref={viewport}>
             {index && (
-              <Viewer3D
-                colors={palette.colors}
-                scene={index.model}
-                stacks={index.stacks}
-                mode={mode}
-                linked={linked}
-                dim={dim}
-                cutaway={sampleName === "voron-tap-r6-r8" && row !== null && rows[row].part.includes("belt cover")}
-                active={active}
-                framing={
-                  preview && mode === "split"
-                    ? 0.94
-                    : sampleName === "jubilee-groovemount"
-                    ? 0.617
-                    : sampleName === "stealthburner-cw2"
-                      ? 0.74
-                      : sampleName === "voron-tap-r6-r8"
-                        ? 0.72
-                        : 1
-                }
-                angle={angles[sampleName ?? ""] ?? [1, -1.4, 0.9]}
-                wipe={wipe}
-                onWipe={setWipe}
-                cameras={cameras.current}
-                selectionMargin={preview ? 1.15 : 1.45}
-                selected={selected}
-                hidden={hiddenMask}
-                frameKey={frameKey}
-                fitKey={fitKey}
-                onPick={onPick}
-                onHover={onHover}
-              />
+              <ViewerGuard retry={mode + result?.key} onFail={setNoView}>
+                <Viewer3D
+                  colors={palette.colors}
+                  scene={index.model}
+                  stacks={index.stacks}
+                  mode={mode}
+                  linked={linked}
+                  dim={dim}
+                  cutaway={sampleName === "voron-tap-r6-r8" && row !== null && rows[row].part.includes("belt cover")}
+                  active={active}
+                  framing={
+                    preview && mode === "split"
+                      ? 0.94
+                      : sampleName === "jubilee-groovemount"
+                      ? 0.617
+                      : sampleName === "stealthburner-cw2"
+                        ? 0.74
+                        : sampleName === "voron-tap-r6-r8"
+                          ? 0.72
+                          : 1
+                  }
+                  angle={angles[sampleName ?? ""] ?? [1, -1.4, 0.9]}
+                  wipe={wipe}
+                  onWipe={setWipe}
+                  cameras={cameras.current}
+                  selectionMargin={preview ? 1.15 : 1.45}
+                  selected={selected}
+                  hidden={hiddenMask}
+                  frameKey={frameKey}
+                  fitKey={fitKey}
+                  onPick={onPick}
+                  onHover={onHover}
+                />
+              </ViewerGuard>
             )}
-            {message && (
+            {(message || unavailable) && (
               <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-muted" role="status">
-                <p>{message}</p>
+                <p>{message || unavailable}</p>
                 {previewError && (preview
                   ? <>
                       <button className="underline" onClick={() => setPreview({ ...preview })}>Retry preview</button>
@@ -890,7 +922,7 @@ export function CompareApp() {
                 )}
               </div>
             )}
-            {parts.length > 0 && hidden.size === parts.length && (
+            {!unavailable && parts.length > 0 && hidden.size === parts.length && (
               <p className="absolute inset-0 grid place-items-center pointer-events-none">All parts hidden</p>
             )}
             {(pick !== null || row !== null) && (

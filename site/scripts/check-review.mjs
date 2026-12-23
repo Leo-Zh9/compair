@@ -1,9 +1,138 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+// Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
+async function refusedWebGL() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  const open = async (fault) => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    p.setDefaultTimeout(18000);
+    await p.addInitScript((fault) => {
+      window.fault = fault;
+      window.requests = 0;
+      const { getContext } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
+        window.requests += /webgl/.test(kind);
+        if (/webgl/.test(kind) && window.fault === "refused") return null;
+        if (/webgl/.test(kind) && window.fault === "throws") throw new DOMException("Not allowed", "SecurityError");
+        return getContext.call(this, kind, ...more);
+      };
+      if (fault === "other") WebGL2RenderingContext.prototype.getExtension = () => { throw new Error("WebGLExtensions failed"); };
+    }, fault);
+    await p.goto(root + "compare/?sample=jubilee-groovemount");
+    return { p, sentence: p.locator(".viewport [role=status]"), canvas: p.locator(".viewport canvas") };
+  };
+  try {
+    for (const fault of ["refused", "throws"]) {
+      const { p, sentence, canvas } = await open(fault);
+      await sentence.filter({ hasText: "3D view is not available" }).waitFor();
+      await p.locator(".change").first().waitFor();
+      // Another mode tries again, and so does another sample.
+      const requests = await p.evaluate(() => window.requests);
+      await p.getByLabel("Comparison mode").selectOption("overlay");
+      await p.waitForFunction((n) => window.requests > n, requests);
+      await sentence.waitFor();
+      await canvas.waitFor({ state: "detached" });
+      await p.evaluate(() => { window.fault = ""; });
+      if (fault === "refused") await p.getByLabel("Comparison mode").selectOption("wipe");
+      else await p.getByRole("button", { name: "Stealthburner", exact: true }).click();
+      await canvas.waitFor();
+      await sentence.waitFor({ state: "detached" });
+      await p.waitForTimeout(500);
+      assert.equal(await sentence.count(), 0);
+      await p.close();
+    }
+    // A fault of our own is not the browser's, whatever its text.
+    const { p } = await open("other");
+    await p.getByText(/page couldn.t load/i).waitFor();
+    assert.equal(await p.getByText("3D view is not available").count(), 0);
+    console.log("a refused 3D view is tried again, and other faults show");
+  } finally {
+    await browser.close();
+  }
+}
+async function withoutWebGL() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"],
+  });
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 720 }, acceptDownloads: true });
+    p.setDefaultTimeout(18000);
+    const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const review = async (tabs) => {
+      const selected = p.locator(".change[aria-pressed=true]");
+      await p.locator(".change").first().waitFor();
+      await p.waitForTimeout(500); // a sample can open with its change selected
+      if (!await selected.count()) await p.locator(".change").first().click();
+      await selected.waitFor();
+      const sentence = p.locator(".viewport [role=status]");
+      assert.equal((await sentence.innerText()).trim(), "3D view is not available in this browser. The list of changes works without it.");
+      await p.locator(".review-state select").selectOption("investigate");
+      await btn("Filter").click();
+      await p.getByLabel("Review status").selectOption("investigate");
+      assert.equal(await p.locator(".change").count(), 1);
+      await btn("Reset").click();
+      for (const name of tabs) {
+        await p.getByRole("tab", { name, exact: true }).click();
+        assert.ok((await p.locator("[role=tabpanel]").innerText()).trim());
+      }
+      for (const name of ["Save Markdown ↓", "Save JSON ↓"]) {
+        const saved = p.waitForEvent("download");
+        await btn(name).click();
+        assert.match(readFileSync(await (await saved).path(), "utf8"), /investigate/);
+      }
+    };
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8");
+    await review(["Parts", "BOM", "Report"]);
+    await btn("Jubilee").click();
+    await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    await review(["Parts", "BOM", "Report"]);
+    await p.getByRole("button", { name: /Compare files/ }).click();
+    for (const [i, name] of ["arm-v1.urdf", "arm-v2.urdf"].entries()) await p.locator("input[type=file]").nth(i).setInputFiles(fixture(name));
+    await btn("Compare in this browser").click();
+    await p.locator(".file-dialog").waitFor({ state: "hidden" });
+    await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    await review(["Parts", "Report"]);
+    // The place of the view holds one sentence, also when every part is hidden.
+    await p.getByRole("button", { name: /Compare files/ }).click();
+    for (const [i, height] of [1, 2].entries()) await p.locator("input[type=file]").nth(i).setInputFiles({
+      name: `tip-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(`o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n`) });
+    await btn("Compare in this browser").click();
+    await p.locator(".file-dialog").waitFor({ state: "hidden" });
+    await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    await p.locator(".change").first().click();
+    await btn("Hide").click();
+    await btn("Show all").waitFor();
+    assert.equal(await p.getByText("All parts hidden").count(), 0);
+    assert.equal(await p.locator(".viewport [role=status]").count(), 1);
+    // A pull request preview downloads both revisions from GitHub.
+    const [old, next] = ["a", "b"].map((c) => c.repeat(40));
+    await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      body: readFileSync(fixture(route.request().url().includes(old) ? "arm-v1.urdf" : "arm-v2.urdf")),
+    }));
+    await p.goto(root + "compare/?preview=1#" + new URLSearchParams({ repo: "owner/robot", pr: "1", run: "2", base: old, head: next,
+      unit: "mm", t: "0.15", index: "0", old: "arm.urdf", new: "arm.urdf" }));
+    await p.locator(".pr-preview").waitFor();
+    await review(["Parts", "Report"]);
+    assert.deepEqual(errors, []);
+    console.log("the review works without WebGL");
+  } finally {
+    await browser.close();
+  }
+}
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
@@ -249,9 +378,15 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await p.waitForFunction(() => document.querySelectorAll("canvas").length === 1);
     console.log("divider and comparison modes passed");
     const camera = async (id = "overlay") => {
-      await p.locator(".copy-view").click();
-      const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
-      const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam").split(",").map(Number);
+      let found;
+      // A new canvas is on the page a moment before its view is ready.
+      for (let i = 0; i < 50 && !found; i++) {
+        if (i) await p.waitForTimeout(100);
+        await p.locator(".copy-view").click();
+        const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
+        found = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam");
+      }
+      const cam = found.split(",").map(Number);
       const [x, y, z] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
       return { x, y, z, distance: Math.hypot(x, y, z), side: Math.atan2(y, x), target: cam.slice(3, 6) };
     };
@@ -263,6 +398,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       }, deltaY);
       return (await camera()).distance;
     };
+    await camera();
     await btn("Fit").click();
     const fitDistance = await cameraDistance(0);
     const near = await cameraDistance(-100);
@@ -734,9 +870,63 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     console.log("a reload and another link never show the wrong model");
     assert.deepEqual(errors, []);
     console.log("no browser errors");
+
+    // The graphics context goes away and comes back. The camera does not move.
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100");
+    await p.locator(".change").first().waitFor();
+    const canvas = p.locator(".viewport canvas"), sentence = p.locator(".viewport [role=status]");
+    await p.waitForTimeout(1000);
+    assert.equal(await sentence.count(), 0);
+    const context = (action) => canvas.first().evaluate((el, action) => {
+      window.lostContext ??= el.getContext("webgl2").getExtension("WEBGL_lose_context");
+      window.lostContext[action]();
+    }, action);
+    await context("loseContext");
+    await sentence.filter({ hasText: "The 3D view has stopped." }).waitFor();
+    await p.locator(".change").first().click();
+    assert.equal(await change().count(), 1);
+    await btn("Clear selection").click();
+    // Overlay keeps this canvas, and side by side has others.
+    await p.getByLabel("Comparison mode").selectOption("overlay");
+    await p.waitForTimeout(200);
+    assert.equal(await sentence.count(), 1);
+    await p.getByLabel("Comparison mode").selectOption("split");
+    await sentence.waitFor({ state: "detached" });
+    // Another sample has a canvas of its own.
+    await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100&again");
+    await p.locator(".change").first().waitFor();
+    await p.waitForTimeout(1000);
+    await context("loseContext");
+    await sentence.waitFor();
+    await btn("Stealthburner").click();
+    await sentence.filter({ hasText: "stopped" }).waitFor({ state: "detached" });
+    await p.waitForTimeout(1000);
+    assert.equal(await sentence.count(), 0);
+    // It is drawn again when the browser gives it back, also when one of two comes first.
+    for (const mode of ["wipe", "split"]) {
+      await p.goto(root + `compare/?sample=jubilee-groovemount&view=${mode}&pos=100&${mode}`);
+      await p.locator(".change").first().waitFor();
+      await p.waitForTimeout(1000);
+      const views = await canvas.count(), before = [];
+      for (let i = 0; i < views; i++) before.push(await canvas.nth(i).screenshot());
+      const all = (action) => canvas.evaluateAll((list, action) => {
+        window.contexts ??= list.map((el) => el.getContext("webgl2").getExtension("WEBGL_lose_context"));
+        for (const one of window.contexts) one[action]();
+      }, action);
+      await all("loseContext");
+      await sentence.waitFor();
+      await all("restoreContext");
+      await sentence.waitFor({ state: "detached" });
+      await p.waitForTimeout(500);
+      for (let i = 0; i < views; i++) assert.ok(before[i].equals(await canvas.nth(i).screenshot()), mode + " is not drawn again");
+    }
+    console.log("a lost 3D view says so and returns");
   } finally {
     await browser.close();
   }
+  await refusedWebGL();
+  await withoutWebGL();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
