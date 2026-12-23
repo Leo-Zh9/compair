@@ -429,8 +429,10 @@ if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}'
         self.assertIn("failed=false", self.output.read_text())
 
     def test_tool_always_has_a_limit(self):
-        self.compare(["a.step"], self.DONE, limit=1)
-        for line in self.log("datum "):
+        self.compare(["a.step"], self.DONE, limit=9, STL_DIR="prints")
+        commands = self.log("datum ")
+        self.assertEqual([line.split()[1] for line in commands], ["git", "reprint"])
+        for line in commands:
             self.assertRegex(line, r"-time-limit [1-9]\d*ms ")
 
     def test_limit_that_is_not_a_number(self):

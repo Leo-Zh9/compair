@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
+	"github.com/Leo-Zh9/datum/services/api/internal/stl"
 )
 
 func TestHydrateGitLFSLeavesRegularSTEPAlone(t *testing.T) {
@@ -71,10 +76,14 @@ version) echo '{}' ;;
 extract)
   shape=$(cat "$2")
   if [ "$shape" = stuck ]; then sleep 300; fi
-  printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":{"volume":1}}]}' "$shape" > "$3/extraction.json" ;;
+  printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":{"volume":1}}]}' "$shape" > "$3/extraction.json"
+  mkdir "$3/mesh" && cp '` + root + `/part.glb' "$3/mesh/$shape.glb" ;;
 *) sleep 300 ;;
 esac
 `
+	if err := os.WriteFile(filepath.Join(root, "part.glb"), []byte(glb(box(5, 5, 5))), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -137,21 +146,39 @@ esac
 	}
 }
 
-// box is a binary STL.
-func box(a, b, c float32) string {
-	corner := func(i int) [3]float32 {
-		return [3]float32{a * float32(i>>2&1), b * float32(i>>1&1), c * float32(i&1)}
-	}
+func box(a, b, c float32) string { return boxes([6]float32{0, 0, 0, a, b, c}) }
+
+// boxes is a binary STL. A box is given by two corners.
+func boxes(list ...[6]float32) string {
 	out := bytes.NewBuffer(make([]byte, 80))
-	binary.Write(out, binary.LittleEndian, uint32(12))
-	for _, q := range [][4]int{{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}} {
-		for _, t := range [][3]int{{q[0], q[1], q[2]}, {q[0], q[2], q[3]}} {
-			out.Write(make([]byte, 12))
-			binary.Write(out, binary.LittleEndian, [3][3]float32{corner(t[0]), corner(t[1]), corner(t[2])})
-			out.Write(make([]byte, 2))
+	binary.Write(out, binary.LittleEndian, uint32(12*len(list)))
+	for _, b := range list {
+		corner := func(i int) [3]float32 { return [3]float32{b[3*(i>>2&1)], b[1+3*(i>>1&1)], b[2+3*(i&1)]} }
+		for _, q := range [][4]int{{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}} {
+			for _, t := range [][3]int{{q[0], q[1], q[2]}, {q[0], q[2], q[3]}} {
+				out.Write(make([]byte, 12))
+				binary.Write(out, binary.LittleEndian, [3][3]float32{corner(t[0]), corner(t[1]), corner(t[2])})
+				out.Write(make([]byte, 2))
+			}
 		}
 	}
 	return out.String()
+}
+
+// glb is the file that the geometry worker writes for the part that a binary STL shows.
+func glb(stl string) string {
+	points, index := &strings.Builder{}, &bytes.Buffer{}
+	n := (len(stl) - 84) / 50
+	for i := range n {
+		points.WriteString(stl[84+50*i+12 : 84+50*i+48])
+	}
+	for i := range 3 * n {
+		binary.Write(index, binary.LittleEndian, uint32(i))
+	}
+	doc := fmt.Sprintf(`{"bufferViews":[{"byteLength":%d},{},{"byteOffset":%d,"byteLength":%d}]}`, points.Len(), points.Len(), index.Len())
+	size := make([]byte, 4)
+	binary.LittleEndian.PutUint32(size, uint32(len(doc)))
+	return strings.Repeat("-", 12) + string(size) + "JSON" + doc + strings.Repeat("-", 8) + points.String() + index.String()
 }
 
 func TestReprint(t *testing.T) {
@@ -181,19 +208,44 @@ echo load >> '`+root+`/log'
 if grep -q sha256:old; then cat '`+root+`/store'; else echo "object does not exist" >&2; exit 2; fi
 `, 0o755)
 	write("store", box(10, 10, 10), 0o644)
-	// A STEP file holds the volume and the area of its only part.
+	// A STEP file holds the name of its only part.
 	write("bin/datum-geom", `#!/bin/sh
 case $1 in
 version) echo '{}' ;;
-extract) printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}}]}' $(cat "$2") > "$3/extraction.json" ;;
+extract)
+  shape=$(cat "$2")
+  printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":%s}]}' "$shape" "$(cat '`+root+`'/"$shape.json")" > "$3/extraction.json"
+  mkdir "$3/mesh" && cp '`+root+`'/"$shape.glb" "$3/mesh/" ;;
 esac
 `, 0o755)
 	write("report.json", `{"changes":[{"category":"geometry_modified","level":"definition","name":"cover","base":"d1","head":"d1"}]}`, 0o644)
+	write("added.json", `{"changes":[{"category":"added","level":"definition","name":"cover","head":"d1"}]}`, 0o644)
 	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old, now := box(10, 10, 10), box(10, 10, 20)
+	// A plate with two blocks on it that has no mirror plane, a mark of 1 mm in it, and one of 0.2 mm.
+	foot, tall, low := [6]float32{0, 0, 0, 60, 40, 5}, [6]float32{0, 0, 5, 9, 14, 30}, [6]float32{40, 25, 5, 60, 40, 11}
+	left := boxes(foot, tall, low)
+	right := boxes([6]float32{-60, 0, 0, 0, 40, 5}, [6]float32{-9, 0, 5, 0, 14, 30}, [6]float32{-60, 25, 5, -40, 40, 11})
+	mark := boxes(foot, tall, low, [6]float32{25, 5, 5, 30, 6, 6})
+	scratch := boxes(foot, tall, low, [6]float32{25, 5, 5, 30, 6, 5.2})
+	hair := boxes(foot, tall, low, [6]float32{25, 5, 5, 30, 6, 5.1})
+	for name, shape := range map[string]string{"gap": left, "none": old, "old": old, "now": now, "left": left, "mark": mark, "hair": hair} {
+		write("shape.stl", shape, 0o644)
+		m, err := stl.Read(filepath.Join(root, "shape.stl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		props, _ := json.Marshal(extraction.Props{Volume: m.Volume, Area: m.Area, Centroid: m.Centroid, PrincipalMoments: m.Moments, PrincipalAxes: m.Axes[:]})
+		if name == "gap" { // the CAD kernel cannot turn the top of the low block, the last face, into triangles
+			shape = left[:80] + "\x22" + left[81:84+34*50]
+		}
+		write(name+".json", string(props), 0o644)
+		write(name+".glb", glb(shape), 0o644)
+	}
 	lfs := func(id string) string { return gitLFSPointer + "oid sha256:" + id + "\nsize 684\n" }
 	type files map[string]string
 	const stale, reprint, none = "**STL looks out of date", "**Reprint (the STL changed", "**Changed parts with no matching STL (not printed, or the STL is missing"
+	const caughtUp, nearly = "**No reprint: the STEP caught up", "**STL does not match the part, or only nearly**"
 	for i, c := range []struct {
 		name         string
 		before, head files
@@ -201,15 +253,35 @@ esac
 		want, not    []string
 		loads        int
 	}{
-		{"unchanged", files{"a.stl": old}, files{"a.stl": old}, "", []string{stale, "| `prints/a.stl` |"}, []string{"could not be read"}, 0},
+		{"unchanged", files{"a.stl": old}, files{"a.stl": old}, "", []string{stale, "| the part is now of another size or shape | `prints/a.stl` |"}, []string{"could not be read"}, 0},
 		{"updated", files{"a.stl": old}, files{"a.stl": now}, "", []string{reprint, "| `prints/a.stl` |"}, []string{stale}, 0},
 		{"replaced by something else", files{"a.stl": old}, files{"a.stl": box(1, 2, 3)}, "", []string{none + ")**", "\n- `prints/a.stl`\n"}, []string{stale}, 0},
 		{"damaged", files{"a.stl": old, "b.stl": box(1, 2, 3)}, files{"a.stl": "solid", "b.stl": box(1, 2, 3)}, "",
-			[]string{"**1 of 2 STL files could not be read.**", "Git LFS could not load them: `prints/a.stl`.", none + ", or it could not be read)**"}, []string{stale, "\n- `prints/a.stl`"}, 0},
+			[]string{"**1 of 2 STL files could not be read.**", "Git LFS could not load them: `prints/a.stl`.", none + ", or it was not checked)**"}, []string{stale, "\n- `prints/a.stl`"}, 0},
 		{"in Git LFS", files{"a.stl": lfs("old"), "b.stl": lfs("old")}, files{"a.stl": lfs("old"), "b.stl": box(1, 2, 3)}, "", []string{stale}, []string{"could not be read"}, 1},
 		{"gone from the store", files{"a.stl": lfs("gone")}, files{"a.stl": lfs("gone")}, "", []string{"**No prints checked.** None of the STL files in `prints` could be read (1).", "object does not exist"}, []string{none, stale}, 2},
 		{"folder deleted", files{"a.stl": old}, files{}, "", []string{"`prints` holds no STL file in HEAD. It had 1 in HEAD~."}, []string{"Check the name"}, 0},
 		{"no such folder", files{"a.stl": old}, files{"a.stl": old}, "nope", []string{"`nope` holds no STL file in HEAD. Check the name of the folder."}, nil, 0},
+		{"caught up", files{"part": "left", "a.stl": mark}, files{"part": "mark", "a.stl": mark}, "",
+			[]string{caughtUp, "| the part before was up to 1.00 mm off | `prints/a.stl` |"}, []string{stale, reprint, nearly}, 0},
+		{"a small change only in the STEP", files{"part": "left", "a.stl": left}, files{"part": "mark", "a.stl": left}, "",
+			[]string{stale, "| the part is now up to 1.00 mm off | `prints/a.stl` |"}, []string{reprint, nearly}, 0},
+		{"mirrored", files{"part": "old", "a.stl": left}, files{"part": "left", "a.stl": right}, "",
+			[]string{nearly, "| does not match: the part is its mirror image; the STL changed too | `prints/a.stl` |"}, []string{reprint, none, "\n- `prints/a.stl`"}, 0},
+		{"not the same", files{"part": "old", "a.stl": left}, files{"part": "left", "a.stl": mark}, "",
+			[]string{nearly, "| does not match: the part is up to 1.00 mm off; the STL changed too |"}, []string{reprint, none}, 0},
+		{"not proven", files{"part": "old", "a.stl": scratch}, files{"part": "left", "a.stl": scratch}, "",
+			[]string{nearly, "| same size, not proven: the part is up to 0.20 mm off, which can be a small change or a coarse export |"}, []string{caughtUp, "changed too"}, 0},
+		{"a change too small to see", files{"part": "left", "a.stl": left}, files{"part": "hair", "a.stl": left}, "",
+			[]string{nearly, "| same size, not proven: it matches the part before and after |"}, []string{caughtUp, stale}, 0},
+		{"a face that could not be read", files{"part": "old", "a.stl": old}, files{"part": "gap", "a.stl": left}, "",
+			[]string{nearly, "| same size, not proven: the part is the same except at a face that could not be read; the STL changed too |"}, []string{reprint, none}, 0},
+		{"new part", files{"part": "none", "a.stl": left}, files{"part": "left", "a.stl": left}, "",
+			[]string{caughtUp, "| the part is new in the STEP | `prints/a.stl` |"}, []string{reprint, nearly}, 0},
+		{"gaps", files{"a.stl": now}, files{"a.stl": old[:80] + "\x0b\x00\x00\x00" + old[84:84+11*50]}, "",
+			[]string{"**1 of 1 STL files were not checked, because their surface has gaps.**", none + ", or it was not checked)**"}, []string{stale, reprint, "\n- `prints/a.stl`"}, 0},
+		{"no time", files{"a.stl": now}, files{"a.stl": old}, "prints -time-limit 1ns",
+			[]string{"**1 of 1 STL files were not checked, because the time ran out.**"}, []string{stale, reprint, "\n- `prints/a.stl`"}, 0},
 		{"outside", files{"a.stl": old}, files{"a.stl": old}, "../prints", []string{"**No prints checked.** `../prints` is not a folder in the repository."}, nil, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -223,12 +295,15 @@ esac
 				}
 			}
 			for n, prints := range []files{c.before, c.head} {
-				write(repo+"/a.step", []string{"1000 600", "2000 1000"}[n], 0o644)
+				write(repo+"/a.step", cmp.Or(prints["part"], []string{"old", "now"}[n]), 0o644)
 				if n == 0 {
 					git("init", "-q")
 				}
 				os.RemoveAll(filepath.Join(root, repo, "prints"))
 				for name, text := range prints {
+					if name == "part" { // in the STEP file, not a print
+						continue
+					}
 					write(repo+"/prints/"+name, text, 0o644)
 				}
 				git("add", "-A")
@@ -239,11 +314,15 @@ esac
 			if dir == "" {
 				dir = "prints"
 			}
+			rep := "report.json"
+			if c.before["part"] == "none" {
+				rep = "added.json"
+			}
 			cache := t.TempDir()
 			for range 2 { // as for two STEP files in one review
 				cmd := exec.Command(os.Args[0], "-test.run=^TestReprint$")
 				cmd.Dir = filepath.Join(root, repo)
-				cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -stl "+dir+" -report "+filepath.Join(root, "report.json")+" HEAD~ HEAD a.step",
+				cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -stl "+dir+" -report "+filepath.Join(root, rep)+" HEAD~ HEAD a.step",
 					"DATUM_GEOM="+filepath.Join(root, "bin/datum-geom"), "DATUM_CACHE="+cache)
 				out, err := cmd.CombinedOutput()
 				if err != nil {

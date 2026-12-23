@@ -182,7 +182,8 @@ compare() {
 # Look up the prints of file number $1 within the limit.
 check_prints() {
   reprints[$1]=0
-  within_limit "$DATUM" reprint -report "$JSON_DIR/$1.json" -stl "$STL_DIR" "$BASE" "$HEAD" "${olds[$1]}" "${news[$1]}" > "$JSON_DIR/$1.reprint" || reprints[$1]=$?
+  # The tool stops a little earlier by itself, to report the prints that are done.
+  within_limit "$DATUM" reprint -report "$JSON_DIR/$1.json" -stl "$STL_DIR" -time-limit "$((limit * 900))ms" "$BASE" "$HEAD" "${olds[$1]}" "${news[$1]}" > "$JSON_DIR/$1.reprint" || reprints[$1]=$?
 }
 # Run $1 for each of the file numbers after it. A file gets half of the time that is left while others wait,
 # so that a slow one cannot use it up. One that is stopped is not tried again: it had at least as much as is left.

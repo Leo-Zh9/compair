@@ -49,7 +49,7 @@ services/api/bin/datum git BASE HEAD CAD/old.step CAD/new.step
 services/api/bin/datum reprint -stl STLs BASE HEAD CAD/assembly.step
 ```
 
-`reprint` matches released STL files to STEP parts and reports which prints need updating. `-report FILE` reuses the JSON report that `datum git` wrote for the same files with `-json-output`. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md).
+`reprint` lays released STL files over the STEP parts that changed and reports which prints need updating. An STL matches when no point checked is more than 0.15 mm from the part. `-time-limit 90s` stops after that time, and the STL files that are left are reported as not checked. `-report FILE` reuses the JSON report that `datum git` wrote for the same files with `-json-output`. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md).
 
 ## Full workbench
 

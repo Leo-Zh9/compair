@@ -45,7 +45,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, `usage:
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
   datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
-  datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]
+  datum reprint -stl DIR [-report FILE] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)
@@ -107,40 +107,40 @@ func fail(err error) {
 }
 
 func run(base, head, matcher string, until time.Time) (*diff.Report, error) {
-	r, _, _, err := runGraphs(base, head, matcher, until, nil)
+	r, _, _, _, err := runGraphs(base, head, matcher, until, nil)
 	return r, err
 }
 
-// runGraphs reads both files and compares them, unless done is the report of that comparison.
-func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (*diff.Report, *graph.Assembly, *graph.Assembly, error) {
+// runGraphs reads both files and compares them, unless done is the report of that comparison. It also
+// returns where the geometry of either file is.
+func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (r *diff.Report, ab, ah *graph.Assembly, dirs [2]string, err error) {
 	opts, err := match.Preset(matcher)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, dirs, err
 	}
 	g := geomexec.New()
 	g.Deadline = until
 	eb, db, err := g.Extract(base)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, dirs, err
 	}
 	eh, dh, err := g.Extract(head)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, dirs, err
 	}
-	ab, err := graph.New(eb)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", base, err)
+	dirs = [2]string{db, dh}
+	if ab, err = graph.New(eb); err != nil {
+		return nil, nil, nil, dirs, fmt.Errorf("%s: %w", base, err)
 	}
-	ah, err := graph.New(eh)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", head, err)
+	if ah, err = graph.New(eh); err != nil {
+		return nil, nil, nil, dirs, fmt.Errorf("%s: %w", head, err)
 	}
 	if done != nil {
-		return done, ab, ah, nil
+		return done, ab, ah, dirs, nil
 	}
 	m := match.Match(ab, ah, opts)
-	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
-	return r, ab, ah, err
+	r, err = diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
+	return r, ab, ah, dirs, err
 }
 
 func analyzeCmd(args []string) {

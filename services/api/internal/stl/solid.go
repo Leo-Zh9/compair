@@ -2,7 +2,11 @@ package stl
 
 import (
 	"cmp"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
 	"math"
+	"os"
 	"slices"
 	"sync"
 )
@@ -31,6 +35,49 @@ type Solid struct {
 
 // maxOpen is how many open edges are looked at one by one. With more, a gap can be anywhere.
 const maxOpen = 1000
+
+// ReadGLB reads the triangles of a part that the geometry worker wrote. A part without a surface gives nil.
+func ReadGLB(path string) (*Solid, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	damaged := fmt.Errorf("%s is damaged", path)
+	if len(b) < 28 {
+		return nil, damaged
+	}
+	head := 20 + int(binary.LittleEndian.Uint32(b[12:]))
+	var doc struct {
+		BufferViews []struct{ ByteOffset, ByteLength int }
+	}
+	if len(b) < head+8 || json.Unmarshal(b[20:head], &doc) != nil || len(doc.BufferViews) != 3 {
+		return nil, damaged
+	}
+	b = b[head+8:]
+	points, corners := doc.BufferViews[0], doc.BufferViews[2]
+	if len(b) < corners.ByteOffset+corners.ByteLength {
+		return nil, damaged
+	}
+	if corners.ByteLength == 0 {
+		return nil, nil
+	}
+	m := make(Mesh, corners.ByteLength/12)
+	for i := range m {
+		for k := range m[i] {
+			at := points.ByteOffset + 12*int(binary.LittleEndian.Uint32(b[corners.ByteOffset+12*i+4*k:]))
+			if at+12 > len(b) {
+				return nil, damaged
+			}
+			for c := range m[i][k] {
+				m[i][k][c] = float64(math.Float32frombits(binary.LittleEndian.Uint32(b[at+4*c:])))
+			}
+		}
+	}
+	if s := New(m); s.Area > 0 {
+		return s, nil
+	}
+	return nil, nil
+}
 
 func add(a, b vec) vec           { return vec{a[0] + b[0], a[1] + b[1], a[2] + b[2]} }
 func sub(a, b vec) vec           { return vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
@@ -189,6 +236,19 @@ func (s *Solid) edges(grid float64) bool {
 		s.bulge[p[0]], s.bulge[p[1]] = max(s.bulge[p[0]], own[p[1]]), max(s.bulge[p[1]], own[p[0]])
 	}
 	return s.Closed
+}
+
+// Like says whether two solids are so close in size that laying one over the other is worth it. A
+// coarse mesh of a round part has up to 5 % less volume.
+func (s *Solid) Like(o *Solid) bool { return s.Unlike(o) < 1 }
+
+// Unlike says how far the measures of two solids are apart. From 1 on they are different parts.
+func (s *Solid) Unlike(o *Solid) float64 {
+	far := max(math.Abs(s.Volume-o.Volume)/(0.08*o.Volume), math.Abs(s.Area-o.Area)/(0.08*o.Area))
+	for i := range s.Moments {
+		far = max(far, math.Abs(s.Moments[i]-o.Moments[i])/(0.12*o.Moments[2]))
+	}
+	return far
 }
 
 // findGaps puts a box around the open edges that meet each other.

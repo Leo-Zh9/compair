@@ -119,9 +119,15 @@ The report then answers two questions for each changed STEP part: which prints h
 
 - **When it runs.** Only for STEP files that the pull request modified or renamed. A pull request that changes nothing but STL files gets no print check.
 - **Where it shows.** In the job summary. The comment only points to it.
-- **How files are matched.** By volume and surface area, within 2% and 3%, and not by file name. Two parts of about the same size can be mixed up. An STL only approximates curved faces, so the answer for a very small edit can be wrong. The STL files have to be in millimetres.
+- **How files are matched.** Each STL file of about the right size is laid over the part, in any rotation, because prints are turned for the print bed. File names do not count. The STL files have to be in millimetres.
+- **Time.** Prints are checked after every file was compared, with the time that is left. One STL file gets at most a minute. A slow Git LFS store can use up the time, but it never stops a comparison.
 
-- **Time.** Prints are checked after every file was compared, with the time that is left. A slow Git LFS store can use it up, but it never stops a comparison.
+| The report says | Meaning |
+| --- | --- |
+| Matches | No point checked is more than 0.15 mm from the part. Smaller changes, such as a hole that is 0.2 mm wider, are not seen. A hole of 2 mm or more is found in material of any thickness. |
+| Same size, not proven | The STL is up to 0.30 mm off, or the flat triangles of a coarse export explain the distance. It can be a small change or a coarse export. The same words are used when a face of the part could not be read and the rest matches, and when a part is so large that a hole of 2 mm could be missed. |
+| Does not match | The STL is close to the part, but one place is further away. The number is the distance to the nearest surface, not the size of the edit. A mirrored STL does not match either, and the report says that it is the mirror image. |
+| Not checked | The STL cannot be read, its surface has gaps, or the time ran out. |
 
 When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so. This does not fail the check.
 

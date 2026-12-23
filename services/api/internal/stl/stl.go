@@ -6,31 +6,34 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 )
 
-type Shape struct {
-	Triangles int
-	Volume    float64    // mm^3, absolute value of the signed volume
-	Area      float64    // mm^2
-	Dims      [3]float64 // sorted extents of the principal-axis box, mm
-}
-
-func Read(path string) (*Shape, error) {
+func Read(path string) (*Solid, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	tris, err := parse(b)
+	m, err := parse(b)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
-	return measure(tris), nil
+	if len(m) == 0 {
+		return nil, errors.New("no triangles")
+	}
+	s := New(m)
+	if s.Area == 0 {
+		return nil, errors.New("no triangle has an area")
+	}
+	if size := s.Volume + s.Area; math.IsNaN(size) || math.IsInf(size, 0) {
+		return nil, errors.New("a corner is not a number")
+	}
+	return s, nil
 }
 
 type tri [3][3]float64
@@ -76,60 +79,6 @@ func parse(b []byte) (Mesh, error) {
 		}
 	}
 	return out, sc.Err()
-}
-
-// measure: signed volume and area, and an extent box along the mesh's principal
-// axes (area-weighted covariance of the triangle centroids), so a part printed in
-// another orientation measures the same.
-func measure(ts []tri) *Shape {
-	s := &Shape{Triangles: len(ts)}
-	var vol float64
-	var c [3]float64
-	var w float64
-	for _, t := range ts {
-		vol += dot(t[0], cross(t[1], t[2])) / 6
-		a := 0.5 * math.Sqrt(dot(cross(sub(t[1], t[0]), sub(t[2], t[0])), cross(sub(t[1], t[0]), sub(t[2], t[0]))))
-		s.Area += a
-		for k := 0; k < 3; k++ {
-			c[k] += a * (t[0][k] + t[1][k] + t[2][k]) / 3
-		}
-		w += a
-	}
-	s.Volume = math.Abs(vol)
-	if w == 0 {
-		return s
-	}
-	for k := range c {
-		c[k] /= w
-	}
-	var cov [3][3]float64
-	for _, t := range ts {
-		for _, p := range t {
-			d := sub(p, c)
-			for i := 0; i < 3; i++ {
-				for j := 0; j < 3; j++ {
-					cov[i][j] += d[i] * d[j]
-				}
-			}
-		}
-	}
-	axes := eigenvectors(cov)
-	var lo, hi [3]float64
-	for i := range lo {
-		lo[i], hi[i] = math.Inf(1), math.Inf(-1)
-	}
-	for _, t := range ts {
-		for _, p := range t {
-			for i, ax := range axes {
-				v := dot(sub(p, c), ax)
-				lo[i], hi[i] = math.Min(lo[i], v), math.Max(hi[i], v)
-			}
-		}
-	}
-	d := []float64{hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]}
-	sort.Float64s(d)
-	copy(s.Dims[:], d)
-	return s
 }
 
 // eigenvectors of a symmetric 3x3 matrix by Jacobi rotations.
