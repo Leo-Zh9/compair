@@ -4,7 +4,7 @@ import { records } from "./records.ts";
 import { comparePieces, count, remark } from "./remarks.ts";
 import { matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
-import { matchEntities } from "./entities.ts";
+import { matchDrawings } from "./placements.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
@@ -109,7 +109,7 @@ export async function compare(
     return run(
       (text, side) => drawing(text, settings[side]),
       (a, b) => {
-        const result = records(a, matchEntities(a, b)),
+        const result = records(a, matchDrawings(a, b)),
           left = comparePieces(a.left, b.left);
         if (left) remark(result.report, left);
         return result;

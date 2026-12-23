@@ -1,6 +1,7 @@
 // Pair the entities of two drawings. Many programs number a drawing from scratch at each export,
 // so a handle or a place in the file is a hint, never proof.
-import type { Document, RecordItem } from "./records.ts";
+import type { RecordItem } from "./records.ts";
+import type { Placement } from "./placements.ts";
 import type { Pieces } from "./remarks.ts";
 import { curveLike, describeCurve, type Curve } from "./spline.ts";
 
@@ -18,8 +19,48 @@ export type Shape = {
   start?: number; // degrees, from 0 to 360
   span?: number;
 };
-export type Entity = RecordItem & { handle: string; layer: string; shape: Shape };
-export type Drawing = { items: Map<string, Entity>; notes: string[]; left: Pieces };
+export type Entity = RecordItem & {
+  handle: string;
+  layer: string;
+  shape: Shape;
+  cell?: string; // for an entity of a block: its place in the grid of the block
+  local?: string; // and its handle in the definition
+};
+export type Drawing = {
+  items: Map<string, Entity>;
+  notes: string[];
+  left: Pieces;
+  order: (Entity | Placement)[]; // what the drawing holds itself, as in the file
+  definitions: Map<string, Entity[]>; // the entities of each block that is placed, where the block has them
+};
+
+// Old entities with the new ones that they became.
+export class Pairs {
+  #new = new Map<Entity, Entity>();
+  #old = new Map<Entity, Entity>();
+  get size() {
+    return this.#new.size;
+  }
+  [Symbol.iterator]() {
+    return this.#new[Symbol.iterator]();
+  }
+  get(a: Entity) {
+    return this.#new.get(a);
+  }
+  old(b: Entity) {
+    return this.#old.get(b);
+  }
+  add(a: Entity, b: Entity) {
+    this.#new.set(a, b);
+    this.#old.set(b, a);
+  }
+  remove(a: Entity) {
+    const b = this.#new.get(a);
+    if (!b) return;
+    this.#new.delete(a);
+    this.#old.delete(b);
+  }
+}
 
 // Six decimals in inches, centimeters or millimeters round to less than this.
 export const tolerance = 1e-4; // mm
@@ -128,7 +169,7 @@ function ordered(a: Shape, b: Shape): Shape {
 }
 
 // The fields of b, written the way a writes them, so that only real differences differ.
-function fieldsLike(a: Entity, b: Entity) {
+export function fieldsLike(a: Entity, b: Entity) {
   if (a.shape.curve && b.shape.curve) return new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
   const old = a.shape,
     shape = { ...ordered(old, b.shape) };
@@ -162,7 +203,7 @@ function sameShape(a: Entity, b: Entity) {
 }
 
 // Points that say where an entity is: line ends, extents, center, or start, middle and end of an arc.
-function marks({ points, extents, radius = 0, start, span }: Shape): Point[] {
+export function marks({ points, extents, radius = 0, start, span }: Shape): Point[] {
   if (extents) return extents;
   if (start === undefined) return points;
   return [0, 0.5, 1].map((t) => {
@@ -229,18 +270,10 @@ function nearest(to: Placed, groups: Map<string, Placed[]>, reach = to.size) {
   return { found, best, clear: best <= reach && second > 2 * best };
 }
 
-// Return the new drawing with each entity under the key of the old entity that it continues.
-export function matchEntities(base: Drawing, head: Drawing): Document {
-  const old = [...base.items.values()],
-    now = [...head.items.values()];
-  const pairs = new Map<Entity, Entity>(),
-    taken = new Set<Entity>();
-  const pair = (a: Entity, b: Entity) => {
-    pairs.set(a, b);
-    taken.add(b);
-  };
-
-  // Equal geometry is the same entity. Among equals prefer the same layer, then the same handle.
+// Equal geometry is the same entity. Among equals prefer the same layer, then the same handle.
+export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
+  old = old.filter((a) => !pairs.get(a));
+  now = now.filter((b) => !pairs.old(b));
   // Entities on top of each other are grouped, so that a stack of them is compared once.
   const cells = new Map<string, Map<string, Set<Entity>>>();
   const signature = ({ shape }: Entity) =>
@@ -264,15 +297,18 @@ export function matchEntities(base: Drawing, head: Drawing): Document {
   });
   for (const likeness of [3, 2, 1, 0])
     old.forEach((a, i) => {
-      if (pairs.has(a)) return;
+      if (pairs.get(a)) return;
       for (const place of places[i])
         for (const b of place)
           if (2 * +(a.layer === b.layer) + +(a.handle === b.handle) === likeness) {
             place.delete(b);
-            return pair(a, b);
+            return pairs.add(a, b);
           }
     });
+}
 
+// Pair what is left by handle, and then by place. The entities apart are not to be paired.
+export function pairRest(old: Entity[], now: Entity[], pairs: Pairs, apart = new Set<Entity>()) {
   // A handle explains an edit only where the unchanged entities around it kept theirs.
   const byHandle = new Map(now.map((b) => [b.handle, b])),
     handles = new Set(old.map((a) => a.handle));
@@ -291,13 +327,14 @@ export function matchEntities(base: Drawing, head: Drawing): Document {
   const before = carry(kept),
     after = carry([...kept].reverse()).reverse();
   const tail = (list: Entity[], done: (e: Entity) => boolean) => [...list].reverse().findIndex(done);
-  const sameTail = tail(old, (a) => pairs.has(a)) === tail(now, (b) => taken.has(b)) &&
+  const sameTail = tail(old, (a) => !!pairs.get(a)) === tail(now, (b) => !!pairs.old(b)) &&
     (pairs.size > 0 || old.length === now.length);
-  const added = pool(now.filter((b) => !taken.has(b)));
+  const open = () => pool(now.filter((b) => !pairs.old(b) && !apart.has(b)));
+  const added = open();
   const edits: [Entity, Entity][] = [];
   old.forEach((a, i) => {
     const b = byHandle.get(a.handle);
-    if (pairs.has(a) || !b || taken.has(b) || a.shape.kind !== b.shape.kind) return;
+    if (pairs.get(a) || !b || pairs.old(b) || apart.has(a) || apart.has(b) || a.shape.kind !== b.shape.kind) return;
     if (before[i] === false || after[i] === false) return;
     // Nothing after it kept its handle, and entities were added or removed there. The numbers may have shifted.
     if (after[i] === undefined && !sameTail) {
@@ -307,24 +344,16 @@ export function matchEntities(base: Drawing, head: Drawing): Document {
     }
     edits.push([a, b]);
   });
-  for (const [a, b] of edits) pair(a, b);
+  for (const [a, b] of edits) pairs.add(a, b);
 
   // Pair the rest only when each is clearly the nearest to the other and moved by no more than its size.
-  const removed = pool(old.filter((a) => !pairs.has(a))),
-    rest = pool(now.filter((b) => !taken.has(b)));
+  const removed = pool(old.filter((a) => !pairs.get(a) && !apart.has(a))),
+    rest = open();
   for (const list of removed.values())
     for (const a of list) {
       const to = nearest(a, rest);
       if (!to.clear) continue;
       const back = nearest(to.found!, removed);
-      if (back.clear && back.found === a) pair(a.entity, to.found!.entity);
+      if (back.clear && back.found === a) pairs.add(a.entity, to.found!.entity);
     }
-
-  const items = new Map<string, RecordItem>();
-  for (const [key, a] of base.items) {
-    const b = pairs.get(a);
-    if (b) items.set(key, { ...b, fields: fieldsLike(a, b) });
-  }
-  for (const b of now) if (!taken.has(b)) items.set("new " + b.handle, b);
-  return { items, notes: head.notes };
 }

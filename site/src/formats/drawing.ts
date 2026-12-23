@@ -1,7 +1,7 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
-import { describe, type Drawing, type Point, type Shape } from "./entities.ts";
-import { blockName, counter, placed, places, turned, type Block, type Place, type Raw } from "./blocks.ts";
+import { describe, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
+import { blockName, counter, placed, places, turned, type Block, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts } from "./limits.ts";
 import { fitted, spline } from "./spline.ts";
 import { outline, trace, turn } from "./outline.ts";
@@ -71,7 +71,11 @@ export function drawing(text: string, unit: Unit): Drawing {
     work = 0,
     held = 0, // entities in blocks
     refused: Unsupported | undefined;
-  const items: Drawing["items"] = new Map(),
+  let items: Drawing["items"] = new Map(),
+    reading = false, // true for a block by itself, not where it is placed
+    members: Entity[] = []; // the entities of the block that is being placed
+  const order: Drawing["order"] = [],
+    definitions: Drawing["definitions"] = new Map(),
     left: Drawing["left"] = new Map(),
     blocks = new Map<string, Block>(),
     styles = new Map<string, string>(); // a dimension takes its tolerance and scale from its style
@@ -99,6 +103,7 @@ export function drawing(text: string, unit: Unit): Drawing {
     ({ type, data, written } = raw);
     const noun = annotations.get(type);
     if (noun) {
+      if (reading) return;
       if (raw.text === undefined) {
         sound();
         const style = ["DIMENSION", "LEADER"].includes(type) ? styles.get(styleName(3) || "STANDARD") : ""; // the default of the format
@@ -187,18 +192,23 @@ export function drawing(text: string, unit: Unit): Drawing {
       }
       points = trace({ center, radius, start: shape.start ?? 0, sweep: shape.span ?? 360 });
     }
-    segments += points.length;
+    if (!reading) segments += points.length;
     if (segments > maxPoints) throw new Error("Drawing is too complex.");
-    const tube = new TubeGeometry(new Path(points), points.length - 1, 0.15, 6, false);
-    items.set(handle, {
+    const preview = () => fromGeometry(new TubeGeometry(new Path(points), points.length - 1, 0.15, 6, false), name, new Matrix4(), 1);
+    const item: Entity = {
       name,
       level: "entity",
       fields: describe(layer, shape),
-      parts: [fromGeometry(tube, name, new Matrix4(), 1)],
+      parts: reading ? [] : [preview()],
       handle,
       layer,
       shape,
-    });
+      cell: at?.cell,
+      local: at && at.inner + own,
+    };
+    items.set(handle, item);
+    if (!at) order.push(item);
+    else if (!reading) members.push(item);
   }
   function insert(own: string, layer: string, outer?: Place) {
     const raw = { type, data, written },
@@ -215,7 +225,7 @@ export function drawing(text: string, unit: Unit): Drawing {
     data = raw.data;
     const across = [read(data, 41, 1), read(data, 42, 1)] as Point;
     if (!across[0] || !across[1]) throw new Error("Invalid DXF block.");
-    const inside = places({
+    const placed: Insert = {
       at: [read(data, 10) * scale, read(data, 20) * scale],
       base: [read(base, 10) * scale, read(base, 20) * scale],
       scale: across,
@@ -226,8 +236,32 @@ export function drawing(text: string, unit: Unit): Drawing {
       layer,
       name: data.get(2)![0],
       handle: own,
-    }, outer);
-    for (const at of inside) definition!.entities.forEach((raw, i) => entity(raw, at, i));
+    };
+    const key = blockName(data);
+    if (!outer) members = [];
+    for (const at of places(placed, outer)) definition!.entities.forEach((raw, i) => entity(raw, at, i));
+    if (outer || !members.length) return;
+    const { angle, columns, rows, name } = placed,
+      [at, gap] = [placed.at, placed.gap].map(([x, y]): Point => [+x.toPrecision(12), +y.toPrecision(12)]);
+    const [{ matrix }] = places({ ...placed, base: [0, 0], columns: 1, rows: 1 });
+    order.push({
+      key, name, handle: own, layer, matrix, at, scale: across,
+      angle: +turn(angle).toPrecision(12),
+      grid: columns * rows > 1 ? `${columns} × ${rows} every ${gap.join(", ")}` : "",
+      members,
+    });
+    if (!definitions.has(key)) definitions.set(key, define(definition!, placed.base));
+  }
+  // The entities of a block from its base point, without a place in the drawing.
+  function define({ entities }: Block, [x, y]: Point) {
+    const drawing = items;
+    items = new Map();
+    reading = true;
+    const at: Place = { matrix: [1, 0, 0, 1, -x, -y], scale: 1, mirrored: false, layer: "0", name: "", handle: "", cell: "", inner: "" };
+    entities.forEach((raw, i) => entity(raw, at, i));
+    const list = [...items.values()];
+    [items, reading] = [drawing, false];
+    return list;
   }
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]),
@@ -285,6 +319,8 @@ export function drawing(text: string, unit: Unit): Drawing {
   return {
     items,
     left,
+    order,
+    definitions,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
       ...([...items.values()].some(({ shape }) => shape.curve?.ends)

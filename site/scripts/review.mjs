@@ -75,7 +75,9 @@ try {
     out("| " + quote(c.name) + " | " + label + " | " + before + " | " + after + " |");
   }
   if (report.changes.length > 30) out("\nSee the JSON report for all " + report.changes.length + " changes.");
-  if ((process.env.FAIL_ON ?? "").split(",").some((c) => report.counts[c.trim()] > 0)) process.exitCode = 1;
+  // A change of a block stands for those of its entities. A hole that went from it is a removal too.
+  const found = new Set(report.changes.flatMap((c) => [c.category, ...(c.evidence?.entities ?? []).map((e) => e.category)]));
+  if ((process.env.FAIL_ON ?? "").split(",").some((c) => found.has(c.trim()))) process.exitCode = 1;
 } catch (error) {
   if (error instanceof Unsupported) {
     out(error.message);
