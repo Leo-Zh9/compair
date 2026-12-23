@@ -242,7 +242,7 @@ fi
 {
   cat "$table"
   echo
-  # GitHub drops a summary of more than 1 MiB. The table is always below 60 kB.
+  # GitHub drops a summary of more than 1 MiB. What comes before the report is always below 110 kB.
   if (( $(wc -c < "$OUT") > 900000 )); then
     head -c 900000 "$OUT" | LC_ALL=C sed '$d' # the last line is cut
     printf '\n**The rest of this report is too long to show here.** The JSON file under Artifacts on this page has everything.\n'

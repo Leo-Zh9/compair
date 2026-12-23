@@ -6,7 +6,7 @@ The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR
 
 ## Preview a pull request
 
-Choose **🔗 Preview in browser** to compare revisions side by side. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
+Choose **🔗 Preview in browser** to compare revisions side by side. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Under each compared file, **before** and **after** open its two revisions on GitHub, at the commits that were compared. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 
 Select a row or part to inspect it. Select it again, choose **Clear**, click empty space or press **Esc** to return to the visible assembly. Hidden parts and review decisions stay in place.
 
@@ -14,7 +14,7 @@ Large comparisons group shape and property edits, placements, and part counts. *
 
 The Action includes up to three successfully compared public GitHub.com pairs that fit in the link. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. The browser fetches only the selected pair from GitHub without credentials. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
 
-Private repositories use **Compare local files** instead. If GitHub returns a Git LFS pointer or the revisions are no longer public, download both files with your own access. File additions and deletions have one revision and appear in the report.
+Private repositories use **Compare local files** instead. Open **before** and **after** in the comment, choose **Download raw file** on each page, and drop both files on the compare page. This needs only your own access to the repository, and works for files in Git LFS. If GitHub returns a Git LFS pointer or the revisions are no longer public, download both files with your own access. File additions and deletions have one revision and appear in the report.
 
 ## Choose what appears on the pull request
 
