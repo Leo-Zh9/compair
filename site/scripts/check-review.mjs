@@ -739,6 +739,11 @@ async function drawings() {
     await at("0");
     await pick("Linear rail");
     await at("100");
+    await p.waitForTimeout(1000);
+    const followed = await camera("wipe");
+    await slider.fill("0");
+    await p.waitForTimeout(500);
+    assert.deepEqual(await camera("wipe"), followed, "the slider moves the camera away from a moved part");
     await slider.fill("60");
     await pick("Leg tube");
     await at("0");
@@ -1038,6 +1043,22 @@ async function drawings() {
     assert.ok((await camera()).distance < start.distance / 3, "a click does not go to the change");
     await change().click();
     assert.equal(await change().count(), 0);
+    // A file in another unit is a dot beside the old one, so the slider frames the revision that it shows.
+    await p.getByLabel("Comparison mode").selectOption("wipe");
+    await open();
+    await files(...[1, 0.01].map((unit, i) => ({ name: `unit-v${i + 1}.obj`, mimeType: "text/plain",
+      buffer: Buffer.from("o plate\n" + block(0, [0, 0, 0], [80 * unit, 80 * unit, 4 * unit])) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    let tiny;
+    for (const [side, size] of [["100", 1], ["0", 100], ["100", 1]]) {
+      await p.locator(".revisions input").fill(side);
+      await p.waitForTimeout(1000);
+      const { distance } = await camera("wipe");
+      tiny ??= distance;
+      assert.ok(Math.abs(distance / tiny / size - 1) < 0.02, "the slider does not frame the revision at " + side);
+      if (side === "0") assert.ok((await look()).marked > 0.05, "the old revision is not in view");
+    }
     // Two small blocks at the ends of a long plate would be a few pixels on the whole of it. It opens near enough to
     // one of them to notice it, with some of the plate around, and the click goes closer. Also on a slow computer, where the search takes longer than the page may wait. There the clock runs a thousand times faster.
     const long = "o plate\n" + block(0, [0, 0, 0], [400, 60, 4]) + block(1, [0, 56, 4], [400, 4, 40]) + block(2, [0, 0, 4], [400, 4, 40]);
