@@ -1196,6 +1196,25 @@ async function drawings() {
     assert.equal(await p.locator(".change").filter({ hasText: "Accepted" }).count(), 0);
     await btn("Reset").click();
     console.log("removed copies, their quantity and every decision can be seen");
+    // A link that names a change without a camera shows that change, in every mode. One with a camera keeps it.
+    const isNear = async (link, id) => {
+      await p.goto("about:blank");
+      await p.goto(link);
+      await change().waitFor();
+      await p.waitForTimeout(1500);
+      const { distance } = await camera(id);
+      assert.equal(await change().count(), 1);
+      await btn("Fit").click();
+      return distance < (await camera(id)).distance * 0.95;
+    };
+    for (const [mode, id] of [["wipe", "wipe"], ["overlay", "overlay"], ["split", "head"]])
+      assert.ok(await isNear(root + `compare/?sample=jubilee-groovemount&view=${mode}&change=1`, id), "a link does not show its change: " + mode);
+    await p.locator(".copy-view").click();
+    const fitted = await p.evaluate(() => navigator.clipboard.readText());
+    assert.match(fitted, /headCam=.*change=1/);
+    assert.equal(await isNear(fitted, "head"), false, "a link does not keep its camera");
+    assert.ok(await isNear(root + "compare/?sample=gantry-review&view=wipe&change=8", "wipe"), "a link does not show its removed part");
+    await at("0"); // where it is
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
     await change().waitFor();
     assert.ok(await inList(change()));
