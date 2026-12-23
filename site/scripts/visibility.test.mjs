@@ -259,6 +259,10 @@ test("copies that moved together are one row and others are not", () => {
   const turned = (parts) => parts.map((p, i) => (i % 2 ? { ...p, positions: p.positions.map((v, k) => (k % 3 < 2 ? -v : v)) } : p));
   const [before, after] = [[0, 0], [5, 5]].map((shift) => turned(shift.map((x) => box("plate", x, [30, 20, 4]))));
   assert.deepEqual(closedRows([...before, ...fixed], [...after, ...fixed]).map(([, label]) => label), ["Moved 5 mm", "Moved 5 mm"]);
+  // Also when the whole model turned besides.
+  const sizes = [[90, 9, 5], [70, 20, 8], [50, 30, 12], [40, 25, 25], [80, 14, 3], [60, 45, 7]].map((size, i) => box("beam " + i, 2000 + 100 * i, size));
+  const quarter = (parts) => parts.map((p) => ({ ...p, positions: p.positions.map((v, k) => (k % 3 === 0 ? -p.positions[k + 1] : k % 3 === 1 ? p.positions[k - 1] : v)) }));
+  assert.deepEqual(closedRows([...plates(0, 0, 0), ...sizes], quarter([...plates(5, 5, 5), ...sizes])).map(([, label, , n]) => [label, n]), [["3 moved 5 mm", 3]]);
 });
 
 test("a quantity joins the part that was added or removed", () => {

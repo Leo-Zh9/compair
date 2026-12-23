@@ -160,12 +160,16 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
   // Copies of one part have the same definition in each file. Those with one edit get the key of the first.
   const defsOf = ({ occ }: Change) =>
     (["base", "head"] as const).map((side) => (occ[side].length ? (scene[side][occ[side][0]].def ?? null) : ""));
-  // Copies move together in one direction. Those that turned keep their own rows.
+  // Copies move together in one direction, seen from where the model went. Those that turned keep
+  // their own rows.
+  const g = scene.registration;
+  const went = ({ before, after }: Change, k: number) => {
+    const from = before as number[];
+    return (after as number[])[k] - (g ? g[4 * k] * from[0] + g[4 * k + 1] * from[1] + g[4 * k + 2] * from[2] + g[4 * k + 3] : from[k]);
+  };
   const together = (a: Change, b: Change) => a.category !== "position_modified" || (
-    !a.evidence?.turned && !b.evidence?.turned && [0, 1, 2].every((k) => {
-      const [from, to, start, end] = [a.before, a.after, b.before, b.after].map((point) => (point as number[])[k]);
-      return Math.abs(to - from - (end - start)) <= 0.02; // less does not count as a move
-    }));
+    !a.evidence?.turned && !b.evidence?.turned &&
+    [0, 1, 2].every((k) => Math.abs(went(a, k) - went(b, k)) <= 0.02)); // less does not count as a move
   const parts = new Map<string, ChangeRow[]>();
   const keys = new Map<ChangeRow, string>();
   // A quantity has a name and no placement. It joins the part that came or went if only one has that name.
