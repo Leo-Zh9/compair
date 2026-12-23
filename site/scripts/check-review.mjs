@@ -478,6 +478,16 @@ async function drawings() {
     await btn("Clear selection").click();
     assert.equal(await change().count(), 0);
     await mass.click();
+    // Firefox can leave this a fraction of a pixel narrower than its word.
+    assert.equal(await p.locator(".evidence summary").first().evaluate((summary) => {
+      const { height, width } = summary.getBoundingClientRect();
+      summary.style.width = width - 1 + "px";
+      const word = document.createRange();
+      word.selectNodeContents(summary);
+      const lines = new Set([...word.getClientRects()].map((line) => line.top)).size;
+      summary.style.width = "";
+      return height && lines;
+    }), 1, "Details breaks inside the word");
     await p.locator(".review-state select").selectOption("investigate");
     await p.getByRole("tab", { name: "Report", exact: true }).click();
     const exported = p.waitForEvent("download");
