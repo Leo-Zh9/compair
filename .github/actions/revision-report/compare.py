@@ -3,7 +3,8 @@
 report.sh starts this with the commits in BASE and HEAD and the list of files in $RUNNER_TEMP/datum-files.
 A file goes by its number in that list. Its result is there as soon as datum-json/NUMBER.done exists. That holds the
 exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65 for a file that Datum does not read,
-124 when the time ran out and 137 when the memory did. The report of an attempt is datum-json/NUMBER.ATTEMPT.json.
+124 when the time ran out and 137 when the memory did. The tool writes
+datum-json/NUMBER.ATTEMPT/report.json and no other result.
 A file that fails, never ends or needs too much memory does not stop the others.
 """
 
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from result_file import load
 from results import DEFAULT, FOLDER, RESULTS, STARTED, TIME_LIMIT, is_step, read_files, timed_out
 
 SITE = Path(__file__).resolve().parents[3] / "site"
@@ -62,11 +64,11 @@ def size(path):
 
 
 def run(command, output, log, seconds, slots, folder=None):
-    """Run a tool with a limit of time and its share of the memory. Return its exit code."""
+    """Run a tool with a limit of time, its share of the memory and files of at most 2 GB. Return its exit code."""
     seconds = min(seconds, deadline - time.time())
     if seconds < 1:
         return LATE
-    limited = ["bash", "-c", 'ulimit -d "$0"; exec "$@"', str(MEMORY_KB * slots // SLOTS), *command]
+    limited = ["bash", "-c", 'ulimit -d "$0" -f 2000000; exec "$@"', str(MEMORY_KB * slots // SLOTS), *command]
     with open(output, "wb") as out, turn:
         if stopping:
             return LATE
@@ -126,7 +128,8 @@ class Reader:
 
 
 def compare(reader, name, old, new, slots, longest, log):
-    report, text = RESULTS / f"{name}.json", RESULTS / f"{name}.md"
+    report, text = RESULTS / f"{name}/report.json", RESULTS / f"{name}.md"
+    report.parent.mkdir()
     if is_step(old, new):
         # The tool stops a little earlier by itself, to report the parts that are done.
         longest = min(STEP_LIMIT, longest)
@@ -141,11 +144,10 @@ def compare(reader, name, old, new, slots, longest, log):
         return code
     if code in (0, 1):
         try:
-            if type(json.loads(report.read_bytes())) is dict:
-                return code
-            log.write(b"The report is not an object.\n")
-        except (OSError, ValueError, RecursionError) as error:  # a tool that breaks can end with 1 as well
-            log.write(f"There is no report that can be read: {type(error).__name__}\n".encode())
+            load(report)
+            return code
+        except (OSError, ValueError) as error:  # a tool that breaks can end with 1 as well
+            log.write(f"The result cannot be used: {error}\n".encode("utf-8", "replace"))
     log.seek(0)
     return MEMORY if NO_MEMORY.search(log.read()) else 2
 
@@ -154,7 +156,7 @@ def check_prints(i, old, new, log):
     code, attempt = results[i]
     if code not in (0, 1):
         return 2
-    return run([os.environ["DATUM"], "reprint", "-report", RESULTS / f"{i}.{attempt}.json", "-stl", STL_DIR, BASE, HEAD, old, new],
+    return run([os.environ["DATUM"], "reprint", "-report", RESULTS / f"{i}.{attempt}/report.json", "-stl", STL_DIR, BASE, HEAD, old, new],
                RESULTS / f"{i}.reprint", log, STEP_LIMIT, SLOTS)
 
 
@@ -174,7 +176,7 @@ def keep(i, attempt, code, seconds):
     late = code == LATE
     if code in (0, 1):
         try:
-            late = timed_out({"report": json.loads((RESULTS / f"{i}.{attempt}.json").read_bytes())})
+            late = timed_out({"report": load(RESULTS / f"{i}.{attempt}/report.json")})
         except Exception as error:
             # The result counts all the same. It only gets no second try.
             print(f"Could not tell whether file {i + 1} was finished: {type(error).__name__}: {error}", file=sys.stderr)
@@ -192,8 +194,8 @@ def work(i, kind, slots, job, *args):
         except Exception as error:
             code = 2
             log.write(f"{type(error).__name__}: {error}\n".encode("utf-8", "replace"))
-        log.seek(0)
-        said = log.read()
+        log.seek(max(log.seek(0, os.SEEK_END) - 100_000, 0))
+        said = log.read().replace(b"\r", b"")
     with turn:
         sys.stderr.buffer.write(said)
         sys.stderr.flush()

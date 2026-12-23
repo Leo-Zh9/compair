@@ -10,6 +10,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent))
+import render_comment
+import result_file
+
 FOLDER = Path(os.environ["RUNNER_TEMP"])
 RESULTS = FOLDER / "datum-json"
 RENDER = Path(__file__).with_name("render_comment.py")
@@ -20,8 +24,12 @@ STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
 WHY = {"124": "ran out of time", "137": "needed too much memory", "": "the run was stopped"}
 
 
-def read(path):
-    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+def read(path, largest=5_000_000):
+    """The text of a file that this Action wrote, or nothing when it is not there."""
+    if not path.is_file():
+        return ""
+    with path.open("rb") as file:
+        return file.read(largest).decode("utf-8", "replace")
 
 
 def name(path):
@@ -46,6 +54,7 @@ def read_files():
 def collect(files, policy, prints, example=False):
     """Return the record of each file, the detailed report, and whether the check fails."""
     records, text, failed = [], [], False
+    room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
     for i, (status, old, new) in enumerate(files):
         record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
         if status in ("A", "D"):
@@ -58,15 +67,20 @@ def collect(files, policy, prints, example=False):
         compared = code in ("0", "1")
         if compared:
             try:
-                record["report"] = json.loads(read(RESULTS / f"{i}.{attempt}.json"))
-            except (ValueError, RecursionError) as error:
-                print(f"::warning::The result of file {i + 1} could not be read ({type(error).__name__}).", file=sys.stderr)
+                path = RESULTS / f"{i}.{attempt}/report.json"
+                record["report"] = result_file.load(path, min(result_file.LARGEST, room))
+                room -= path.stat().st_size
+                # Whatever the comment cannot show must cost this file only, and not the comment.
+                render_comment.render({"baseCommit": "", "headCommit": "", "files": [record]}, "full", None)
+            except Exception as error:
+                print(f"::warning::The result of file {i + 1} cannot be used ({type(error).__name__}).", file=sys.stderr)
+                record.pop("report", None)
                 code, compared = "2", False
         # An example that did not work, or not in time, is not shown.
         if example and (code != "0" or timed_out(record)):
             continue
         if compared:
-            text.append("\n" + details)
+            text.append("\n" + result_file.plain(details))
             if code == "1":
                 record["state"], failed = "review_required", True
                 text.append("**Review required.** This revision matches the configured failure policy.\n")
@@ -74,13 +88,16 @@ def collect(files, policy, prints, example=False):
             # That is no fault of the pull request, unless a policy had to be checked.
             failed = failed or policy
             record["state"] = {"65": "unsupported", "": "not_finished"}.get(code, "comparison_failed")
-            record["reason"] = details.rstrip("\n") if code == "65" else WHY.get(code, "the comparison failed")
+            record["reason"] = WHY.get(code, "the comparison failed")
+            if code == "65":
+                said = details.strip()
+                record["reason"] = said if result_file.sentence(said) else "It is outside the supported formats."
             text.append(f"\n**Not compared:** {name(new)}. {record['reason'][:1].upper()}{record['reason'][1:].removesuffix('.')}.\n")
         if prints and compared and is_step(old, new):
             # No policy is about prints, so a slow Git LFS store does not fail the check.
             code = read(RESULTS / f"{i}.prints.done")
             if code == "0":
-                text.append("\n" + read(RESULTS / f"{i}.reprint"))
+                text.append("\n" + result_file.plain(read(RESULTS / f"{i}.reprint")))
             else:
                 record["printCheck"] = WHY.get(code, "it failed")
                 text.append(f"\n**Print check not finished.** Reason: {record['printCheck']}.\n")

@@ -13,7 +13,7 @@ import { sameTriangles } from "../src/formats/triangles.ts";
 const noCad = () => assert.fail("asked for the CAD kernel");
 function printGroup(name, report) {
   const file = { fileStatus: "M", basePath: name, headPath: name, state: "analyzed", report };
-  const { stdout, stderr } = spawnSync("python3", ["-c", "import json, sys; from render_comment import PRINTS, print_group; print(PRINTS[print_group(json.load(sys.stdin))])"],
+  const { stdout, stderr } = spawnSync("python3", ["-c", "import json, sys; from render_comment import PRINTS, print_group; from result_file import check; file = json.load(sys.stdin); check(file['report']); print(PRINTS[print_group(file)])"],
     { cwd: "../.github/actions/revision-report", input: JSON.stringify(file), encoding: "utf8" });
   assert.equal(stderr, "");
   return stdout.trim();
