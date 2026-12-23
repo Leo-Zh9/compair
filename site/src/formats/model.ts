@@ -15,13 +15,14 @@ import { looks } from "./look.ts";
 import { shapeIds } from "./shapes.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
+import { joinFaces, type CadMesh } from "./shells.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { Unsupported } from "./unsupported.ts";
 
 type CadResult = {
   success: boolean;
   root: OcctNode;
-  meshes: { name: string; attributes: { position: { array: number[] } }; index: { array: number[] }; brep_faces?: { first: number; last: number }[] }[];
+  meshes: CadMesh[];
 };
 export type Reader = () => Promise<Record<string, (bytes: Uint8Array, options: typeof OCCT_PARAMS) => CadResult>>;
 export type Input = { name: string; bytes: Uint8Array };
@@ -171,10 +172,11 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
       const r = api[method](bytes, OCCT_PARAMS);
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
-      const shapes = shapeIds(r.meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
+      const { root, meshes } = joinFaces(r.root, r.meshes);
+      const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
       return flatten(
-        r.root,
-        r.meshes.map((m, i) => {
+        root,
+        meshes.map((m, i) => {
           const positions = Float32Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x));
           const index = Uint32Array.from(m.index.array);
           return { name: m.name || "", positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces) };
