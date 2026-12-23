@@ -654,7 +654,7 @@ esac""")
         event = self.event(pull_request={"number": 5, "base": {"sha": base}}, repository={"visibility": "public"})
         path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
         env = dict(BASE=given or base, PATH=path, GITHUB_EVENT_PATH=event, DATUM=self.fake("datum", engine or self.HOLE), DATUM_TIME_LIMIT="12",
-                   GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge", **env)
+                   GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge") | env
         (self.tmp / "summary").unlink(missing_ok=True)
         # Two steps, as in action.yml. The second one gets the commits from the first.
         self.run_script(paths, "--plan", **env)
@@ -720,6 +720,12 @@ esac""")
         for text in self.set_up([{"a.stl": "1"}, {"a.stl": "2"}], FAIL_ON="removed")[:2]:
             self.assertIn("**Example", text)
             self.assertIn("`lid` · removed", text)
+
+    def test_the_first_comment_does_not_wait_for_a_large_example(self):
+        # Whatever the limit of the review is.
+        for limit in ("3300", "0", ""):
+            self.set_up([{"a.step": "1"}, {"a.step": "2"}], DATUM_TIME_LIMIT=limit)
+            self.assertRegex(self.log("datum git")[-1], r"-time-limit 1[89]\d{4}ms ")
 
     def test_setup_without_an_example(self):
         plain = {"a.step": "1", "b.step": "1"}
