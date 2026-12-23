@@ -895,6 +895,7 @@ export function CompareApp() {
             {index && (
               <ViewerGuard retry={mode + result?.key} onFail={setNoView}>
                 <Viewer3D
+                  key={index.model.flat ? "drawing" : "model"}
                   colors={palette.colors}
                   scene={index.model}
                   stacks={index.stacks}

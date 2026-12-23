@@ -1,0 +1,73 @@
+import { BufferAttribute, Mesh, PerspectiveCamera, Vector2, Vector3 } from "three";
+import type { BufferGeometry, Intersection, Material, Raycaster } from "three";
+
+// The lines of a drawing are tubes with seven vertices around each point. They are drawn with a width in pixels,
+// whatever the zoom.
+const RING = 7;
+
+// Keep with each vertex the point of the line, and which way and how far the edge of the line is from it.
+export function centerLine(geometry: BufferGeometry) {
+  const { array, count } = geometry.getAttribute("position");
+  const points = Array.from({ length: count / RING }, (_, i) => {
+    const [a, b] = [0, 3].map((k) => new Vector2().fromArray(array, 3 * (RING * i + k)));
+    return a.add(b).divideScalar(2);
+  });
+  const lines = points.slice(1).map((p, i) => p.clone().sub(points[i]).normalize()),
+    last = lines.length - 1;
+  // Far from the origin two points can fall together. They have the direction of the line before them.
+  lines.forEach((line, i) => line.lengthSq() || line.copy(lines[i - 1] ?? lines.find((l) => l.lengthSq()) ?? line.set(1, 0)));
+  const [start, end] = [points[0], points[last + 1]];
+  const closed = start.distanceTo(end) <= 1e-6 * Math.max(1, start.length());
+  const center = new Float32Array(count * 4);
+  points.forEach((p, i) => {
+    const into = lines[i - 1] ?? lines[closed ? last : 0],
+      out = lines[i] ?? lines[closed ? 0 : last];
+    const along = into.clone().add(out).normalize();
+    if (!along.lengthSq()) along.copy(out); // a line that turns back on itself
+    const reach = 1 / Math.max(along.dot(out), 0.3); // a corner is wider than the lines that meet in it
+    for (let k = 0; k < RING; k++) {
+      const side = reach * Math.cos((2 * Math.PI * k) / (RING - 1));
+      center.set([p.x, p.y, -along.y * side, along.x * side], 4 * (RING * i + k));
+    }
+  });
+  geometry.setAttribute("center", new BufferAttribute(center, 4));
+}
+
+export const viewHeight = { value: 1 }; // of the canvas, in CSS pixels
+
+export function constantWidth(material: Material, width: number) {
+  material.customProgramCacheKey = () => "line-" + width;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.viewHeight = viewHeight;
+    shader.vertexShader = "attribute vec4 center; uniform float viewHeight;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+      float away = -(modelViewMatrix * vec4(center.xy, 0.0, 1.0)).z;
+      float pixel = 2.0 * away / (projectionMatrix[1][1] * viewHeight);
+      vec3 transformed = vec3(center.xy + center.zw * pixel * ${(width / 2).toFixed(4)}, 0.0);`);
+    // One plain color. Light on a round tube would make its edges dark, and the line thinner.
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+      "outgoingLight = diffuse;\n#include <opaque_fragment>");
+  };
+}
+
+const REACH = 6; // CSS pixels between the pointer and a line
+
+// Pick a line that is near the pointer. Nobody hits one that is a pixel wide.
+export function pickLine(this: Mesh, raycaster: Raycaster, hits: Intersection[]) {
+  const { ray, camera } = raycaster;
+  if (!(camera instanceof PerspectiveCamera) || !ray.direction.z) return;
+  const t = -ray.origin.z / ray.direction.z;
+  const reach = (REACH * 2 * t) / (camera.projectionMatrix.elements[5] * viewHeight.value);
+  const point = ray.at(t, new Vector3()),
+    { center: middle, radius } = this.geometry.boundingSphere!;
+  if (Math.hypot(point.x - middle.x, point.y - middle.y) > radius + reach) return;
+  const { array, count } = this.geometry.getAttribute("center");
+  const at = new Vector2(point.x, point.y), a = new Vector2(), b = new Vector2();
+  let best = Infinity;
+  for (let i = RING; i < count; i += RING) {
+    a.fromArray(array, 4 * (i - RING));
+    b.fromArray(array, 4 * i).sub(a);
+    const f = Math.min(1, Math.max(0, at.clone().sub(a).dot(b) / (b.lengthSq() || 1)));
+    best = Math.min(best, at.distanceTo(a.addScaledVector(b, f)));
+  }
+  if (best <= reach) hits.push({ distance: t + best / reach / 1e6, point, object: this });
+}

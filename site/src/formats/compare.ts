@@ -123,6 +123,7 @@ export async function compare(
         const result = records(a, matchDrawings(a, b)),
           left = comparePieces(a.left, b.left);
         if (left) remark(result.report, left);
+        result.scene.flat = true;
         return result;
       },
     );
