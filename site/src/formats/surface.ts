@@ -99,7 +99,7 @@ function sample(src: ParsedPart, target: ParsedPart, own: Uint32Array, shift: Ve
 export type Closeness = { apart: number; gaps: Map<Float32Array, number> };
 
 // A quick look takes fewer points: enough to see that a part does not fit, but not that it does.
-export function surfaces(tolerance: number, count: number, area = 0, look: Closeness = { apart: 0, gaps: new Map() }) {
+export function surfaces(tolerance: number, count: number, area = 0, look: Closeness = { apart: 0, gaps: new Map() }, least = 2000) {
   const budget = Math.max(512, Math.min(100000, Math.floor(500000 / count)));
   const allowance = { pieces: 20000 }; // shared by all parts, so that many edits stay fast
   const v = new Vector3(), t = new Vector3();
@@ -131,7 +131,7 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
     }
     // Large parts get more of the points. Small ones always get some.
     const sizes = [areaOf(a, ownA), areaOf(b, ownB)];
-    const points = sizes.map((size) => quick ? 2000 : Math.ceil(Math.max(2000, Math.min(size / CLOSE ** 2, area ? (POINTS * size) / area : POINTS / count))));
+    const points = sizes.map((size) => quick ? 2000 : Math.ceil(Math.max(least, Math.min(size / CLOSE ** 2, area ? (POINTS * size) / area : POINTS / count))));
     const most = quick ? Math.min(budget, 10000) : budget;
     const left = sample(a, b, ownA, shift, tolerance, most, points[0]),
       right = sample(b, a, ownB, back, tolerance, most, points[1]);

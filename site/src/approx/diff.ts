@@ -937,7 +937,9 @@ export function approximateDiff(
       } else if (!reflected) {
         const place = locate(b, h, pc, surface, way ? way.turns.map((s) => turnTo(b, h, fb!, fh!, s)) : [], !!way && way.turns.every((s) => upright(fb!, fh!, s)));
         settle(place);
-        if (place.found && place.kind !== "stay") also = { turned: place.kind === "turn", moved: place.moved };
+        // A shift counts at any size when the surfaces were further apart than the threshold without it.
+        const slight = place.kind === "shift" && !pc.isMoved && !pc.isTurned;
+        if (place.kind !== "stay" && (place.found || slight)) also = { turned: place.kind === "turn", moved: place.moved };
         turned ||= !place.found && place.kind === "turn";
         if (!place.compared) gap = undefined;
       }

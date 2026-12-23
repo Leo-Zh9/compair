@@ -17,6 +17,7 @@ export const extensions = [
 export const units = { mm: 1, cm: 10, m: 1000, in: 25.4 };
 export type Unit = keyof typeof units;
 export type Settings = { base: Unit; head: Unit; tolerance: number };
+export const finest = 0.001; // mm, the smallest threshold
 export const defaults: Settings = { base: "mm", head: "mm", tolerance: 0.15 };
 export function ext(name: string) {
   return name.match(/\.([^.]+)$/)?.[1].toLowerCase() ?? "";
@@ -30,8 +31,8 @@ export function validate(options: Settings) {
   if (
     ![options.base, options.head].every((u) => Object.hasOwn(units, u)) ||
     !Number.isFinite(options.tolerance) ||
-    options.tolerance < 0.001 ||
+    options.tolerance < finest ||
     options.tolerance > 100
   )
-    throw new Error("Choose valid units and a surface threshold between 0.001 and 100 mm.");
+    throw new Error(`Choose valid units and a surface threshold between ${finest} and 100 mm.`);
 }

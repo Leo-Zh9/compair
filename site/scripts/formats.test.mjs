@@ -1989,7 +1989,7 @@ test("the shift of a whole model is found and named", async () => {
   // A difference that only the threshold hides is said after the shift.
   const hidden = await compare(tetras(model), tetras([["plate", 25, 9.004], ...move(others, 25)]), noCad);
   assert.equal(modelShift(hidden.report), "Whole model moved 25 mm.");
-  assert.match(withoutChanges(hidden.report, ""), /^The surfaces differ by up to 0\.01\d* mm, too little to be listed/);
+  assert.match(withoutChanges(hidden.report, ""), /^The surfaces differ by up to 0\.01\d* mm \(1\d µm\), too little to be listed/);
   // Pins that moved, parts that moved apart and parts that were only nudged are no shift.
   assert.equal((await run(model, [...model.slice(0, 2), ...move(model.slice(2), 25)]))[0], "");
   assert.equal((await run(model, model.map(([name, x, s], i) => [name, x + 10 * (i + 1), s])))[0], "");
@@ -2483,13 +2483,14 @@ test("a difference below the threshold is not reported as no change", async () =
     assert.equal(notes.includes(text), Boolean(text));
     return text;
   };
-  for (const [edited, gap] of [[plate(0.001, 100), 0.006], [plate(0.001, 40, 9), 0.003]]) {
-    assert.equal(await hidden(plate(0.001), edited), `The surfaces differ by up to ${gap} mm, too little to be listed as a change at the threshold of 0.15 mm. ` +
+  for (const [edited, gap] of [[plate(0.001, 100), 6], [plate(0.001, 40, 9), 3]]) {
+    assert.equal(await hidden(plate(0.001), edited), `The surfaces differ by up to ${gap / 1000} mm (${gap} µm), too little to be listed as a change at the threshold of 0.15 mm. ` +
+      "A surface threshold of 0.001 mm shows where. " +
       "The model is 0.42 mm across, read as mm. If that is not its size, change the unit setting.");
-    assert.deepEqual(peak(await run(plate(0.001), edited, { base: "m", head: "m" })), [gap * 1000]);
+    assert.deepEqual(peak(await run(plate(0.001), edited, { base: "m", head: "m" })), [gap]);
   }
   // The size of the model does not matter. A found change needs no such text.
-  assert.match(await hidden(plate(0.005), plate(0.005, 100)), /up to 0\.03 mm.* 2\.1 mm across/);
+  assert.match(await hidden(plate(0.005), plate(0.005, 100)), /up to 0\.03 mm \(30 µm\).* 2\.1 mm across/);
   const { changes, remarks } = await run(plate(1), plate(1, 100));
   assert.deepEqual([changes[0].category, remarks], ["geometry_modified", undefined]);
   // The same surfaces are unchanged, also with a new header, other triangles or rounded numbers.
@@ -2498,12 +2499,13 @@ test("a difference below the threshold is not reported as no change", async () =
   assert.equal(await hidden(plate(1), plate(1.000001)), undefined);
   const chip = (d) => blocks([[[0, 0, 0], [2 + d, 1.2, 0.6]]]);
   assert.equal(await hidden(chip(0), chip(0.00005)), undefined);
-  assert.match(await hidden(chip(0), chip(0.001)), /up to 0\.001 mm/);
+  // The smallest threshold may not show a difference of its own size.
+  assert.match(await hidden(chip(0), chip(0.001)), /up to 0\.001 mm \(1 µm\), too little (?!.*shows where)/);
   // The triangles of an exact model are ours. Written in another way it gets other ones, which can hide a tiny edit.
   const path = "../fixtures/controlled/c03_reexport_nurbs/";
   let cad;
   const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
-  const text = "The surfaces differ by up to 0.05 mm, too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
+  const text = "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
   assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "below_threshold", text, differs: true }]]);
 });
 

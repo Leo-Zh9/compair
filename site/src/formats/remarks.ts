@@ -1,3 +1,4 @@
+import { finest } from "./settings.ts";
 import type { Remark, Report } from "../types.ts";
 
 // The comment prints a remark, so it holds fixed words and numbers, never words from a file.
@@ -11,14 +12,17 @@ export const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? ""
 // The largest distance between the surfaces of a part, and whether other triangles alone explain it.
 export type Gap = { mm: number; meshed: boolean };
 const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
+const small = (n: number) => mm(n) + (n < 0.1 ? ` (${Number((1000 * n).toPrecision(2))} µm)` : "");
 
 // Parts that differ by less than the threshold. Beside other changes the sentence counts them. The
 // reasons are only given when the points were close enough to find a small hole.
 export function belowThreshold(gaps: Gap[], tolerance: number, others: boolean, close: boolean, model?: { size: number; unit: string }) {
-  const most = gaps.reduce((n, gap) => Math.max(n, gap.mm), 0);
+  const most = gaps.reduce((n, gap) => Math.max(n, gap.mm), 0), explained = close && gaps.every((gap) => gap.meshed);
   return [
-    `The surfaces ${others ? `of ${count(gaps.length, "other part")} ` : ""}differ by up to ${mm(most)}, too little to be listed as a change at the threshold of ${tolerance} mm.`,
-    close && gaps.every((gap) => gap.meshed) && "That can be a small edit or another export of the same shape.",
+    `The surfaces ${others ? `of ${count(gaps.length, "other part")} ` : ""}differ by up to ${small(most)}, too little to be listed as a change at the threshold of ${tolerance} mm.`,
+    // Next to the smallest threshold a difference can be missed there as well.
+    !explained && most >= 2 * finest && tolerance > finest && `A surface threshold of ${finest} mm shows where.`,
+    explained && "That can be a small edit or another export of the same shape.",
     model && `The model is ${mm(model.size)} across, read as ${model.unit}. If that is not its size, change the unit setting.`,
   ].filter(Boolean).join(" ");
 }
