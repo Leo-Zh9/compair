@@ -1,6 +1,7 @@
 // Compares public files in the real page and writes down what a person sees there. It does not judge.
-//   node scripts/scorecard/run.mjs OUT [--part 2/15] [--only R01,R42] [--phone]
+//   node scripts/scorecard/run.mjs OUT [--made FOLDER] [--part 2/15] [--only R01,R42] [--phone]
 // The pairs are in pairs.json. Their files come from their own repositories, at fixed commits.
+// With --made they are those that made.py wrote into a folder.
 // BASE is the address of the site, and CHROMIUM_EXECUTABLE_PATH an installed browser.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,14 +13,14 @@ import { sourceUrl, takePart } from "./judge.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { part: { type: "string", default: "1/1" }, only: { type: "string" }, phone: { type: "boolean" } },
+  options: { made: { type: "string" }, part: { type: "string", default: "1/1" }, only: { type: "string" }, phone: { type: "boolean" } },
 });
 const out = positionals[0];
 if (!out) throw new Error("Name a folder for the results.");
 mkdirSync(out, { recursive: true });
 const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
 const names = values.only?.split(",");
-const all = JSON.parse(readFileSync(new URL("pairs.json", import.meta.url), "utf8"));
+const all = JSON.parse(readFileSync(values.made ? join(values.made, "pairs.json") : new URL("pairs.json", import.meta.url), "utf8"));
 const pairs = takePart(names ? all.filter((pair) => names.includes(pair.id)) : all, values.part);
 if (!pairs.length) throw new Error("There is no pair to open.");
 const viewport = values.phone ? { width: 390, height: 844 } : { width: 1280, height: 844 };
@@ -36,12 +37,16 @@ async function within(seconds, work) {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-async function download(pair, side, folder) {
-  const [, path] = pair[side];
+async function download(pair, side) {
   const response = await fetch(sourceUrl(pair, side));
-  if (!response.ok) throw new Error(`${response.status} for ${path}`);
+  if (!response.ok) throw new Error(`${response.status} for ${pair[side][1]}`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function place(pair, side, folder) {
+  const path = values.made ? pair[side] : pair[side][1];
   const file = join(folder, side + "." + path.split(".").at(-1).toLowerCase());
-  writeFileSync(file, Buffer.from(await response.arrayBuffer()));
+  writeFileSync(file, values.made ? readFileSync(join(values.made, path)) : await download(pair, side));
   return file;
 }
 
@@ -167,9 +172,9 @@ try {
     await page.route((url) => /\/script\.js$/.test(url.pathname) && !url.pathname.includes("/_next/"), (route) => route.abort());
     let seen = { answer: "no files" };
     try {
-      const files = [await download(pair, "old", folder), await download(pair, "new", folder)];
+      const files = [await place(pair, "old", folder), await place(pair, "new", folder)];
       seen = { answer: "none" };
-      seen = await within(240, compare(page, files, Number(pair.id.slice(1)) % 2 === 1));
+      seen = await within(240, compare(page, files, Number(pair.id.match(/\d*$/)[0]) % 2 === 1));
       await page.screenshot({ path: join(out, pair.id + ".png") });
     } catch (error) {
       faults.push(error.message.split("\n")[0]);
