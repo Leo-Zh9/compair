@@ -21,6 +21,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.Bnd import Bnd_OBB
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Trsf
 from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_FACE, TopAbs_IN
@@ -98,7 +99,6 @@ def _surface_points(shape: TopoDS_Shape, cap: int) -> list:
     `cap` points: an even share per face, at least one per face while the face
     count allows; on parts with more faces than `cap`, every k-th face."""
     from OCP.BRep import BRep_Tool
-    from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.TopLoc import TopLoc_Location
 
     BRepMesh_IncrementalMesh(shape, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
@@ -174,6 +174,10 @@ class _Faces:
     """The faces of a shape, their centres, and all of them as one shape without an inside."""
 
     def __init__(self, shape: TopoDS_Shape):
+        # The kernel skips a face when its box is further away than an edge, and without a mesh
+        # the box of a small piece of a torus can lie beside it. Then the distance to that piece
+        # would be the one to its edge.
+        BRepMesh_IncrementalMesh(shape, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
         self.faces, centres = [], []
         self.skin, builder = TopoDS_Compound(), BRep_Builder()
         builder.MakeCompound(self.skin)
@@ -196,15 +200,13 @@ class _Faces:
 
 
 def _inner_points(face) -> np.ndarray:
-    """Points exactly on the face, inside its outline and never all on one line.
+    """Points exactly on the face, inside its outline and never all on one line, taken from its mesh.
     Triangulation nodes will not do: those of a hole wall all sit on the rims, which
     also lie on the flat faces of a part whose hole is somewhere else."""
     from OCP.BRep import BRep_Tool
-    from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.IntTools import IntTools_FClass2d
     from OCP.TopLoc import TopLoc_Location
 
-    BRepMesh_IncrementalMesh(face, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
     tri = BRep_Tool.Triangulation_s(face, TopLoc_Location())
     if tri is None or not tri.HasUVNodes():
         return np.zeros((0, 3))
@@ -292,19 +294,20 @@ def _angle(m: np.ndarray) -> float:
     return math.atan2(np.linalg.norm(axis), np.trace(m[:3, :3]) - 1)
 
 
+def _agree(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, tol: float = limits.FACE_TOL) -> bool:
+    return all((off := _farthest(*pair, budget)) is not None and off <= tol
+               for pair in ((b, a, m), (a, b, np.linalg.inv(m))))
+
+
 def _least_movement(a: _Faces, b: _Faces, shift: np.ndarray, cands: list, known: dict, name: str, m: np.ndarray,
                     budget: Budget) -> tuple[str, np.ndarray]:
     """The alignment to report for parts that name and m showed to be equal. Several fit a part
     with any symmetry, and a boolean can fail at the one where nothing moved. The faces decide:
     no movement, else a shift, else the smallest turn. No movement means that no face is off by
     more than FACE_TOL and that the part as a whole is not either."""
-    def agree(m: np.ndarray) -> bool:
-        return all((off := _farthest(*pair, budget)) is not None and off <= limits.FACE_TOL
-                   for pair in ((b, a, m), (a, b, np.linalg.inv(m))))
-
     # The refinement turns a part by many degrees if that makes it fit, so look at identity itself.
     found, fit = known.get("identity", (False, m))
-    still = bool(found) and (np.array_equal(fit, np.eye(4)) or agree(np.eye(4)))
+    still = bool(found) and (np.array_equal(fit, np.eye(4)) or _agree(a, b, np.eye(4), budget))
     if still and np.linalg.norm(shift) <= limits.FACE_TOL:
         return "identity", np.eye(4)
     same, moved = _same_surface(a, b, _shift(shift), budget, turn=False)
@@ -322,6 +325,15 @@ def _least_movement(a: _Faces, b: _Faces, shift: np.ndarray, cands: list, known:
             if same and _angle(fit) < _angle(m):
                 return other, fit
     return name, m
+
+
+def _fills(a: _Faces, b: _Faces, shape_a: TopoDS_Shape, shape_b: TopoDS_Shape, m: np.ndarray, volume: float) -> bool:
+    """Whether b, moved by m, takes up the same space as a, although some face seems to be off.
+    Then one of the two measurements is wrong."""
+    if max(_nearest(a, b, m)[1].max(), _nearest(b, a, np.linalg.inv(m))[1].max()) > limits.FACE_TOL:
+        return False  # some face is somewhere else
+    op = BRepAlgoAPI_Common(shape_a, _moved(shape_b, m))
+    return op.IsDone() and abs(_volume(op.Shape()) - volume) <= limits.SAME_VOLUME * volume
 
 
 def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, budget: Budget):
@@ -484,4 +496,14 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
     if errors or not complete:
         ev["reason"] = "boolean errors" if errors else "principal moments nearly equal; alignment not unique"
         return {"state": INCONCLUSIVE, "evidence": ev}
+    # One measured distance is not enough when everything else says that nothing changed.
+    for entry in tried:
+        same, m = known.get(entry["alignment"], (None, None))
+        if same is False and abs(va - vb) <= limits.SAME_VOLUME * va and _fills(*faces, a, b, m, va):
+            ev["reason"] = "a face seems to be off, but the parts take up exactly the same space"
+            return {"state": INCONCLUSIVE, "evidence": ev}
+        # The kernel keeps some edges a little off their faces, and the finer comparison looks at those too.
+        if same and (entry.get("surface_deviation_mm") or math.inf) <= limits.FACE_TOL and _agree(*faces, m, budget, limits.LIN_TOL):
+            ev["reason"] = "the faces agree, only an edge is a little off"
+            return {"state": INCONCLUSIVE, "evidence": ev}
     return _different(a, pa, b, pb, ev)

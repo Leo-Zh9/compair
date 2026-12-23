@@ -11,14 +11,16 @@ import pytest
 from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_Copy,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeWire,
     BRepBuilderAPI_NurbsConvert,
 )
 from OCP.BRepFeat import BRepFeat_SplitShape
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
-from OCP.gp import gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Vec
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Vec
 from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader, STEPControl_Writer
 from OCP.TopoDS import TopoDS_Compound
@@ -313,3 +315,51 @@ def test_an_alignment_that_cannot_be_improved_is_kept(monkeypatch):
     monkeypatch.setattr(equivalence, "_least_movement", fail)
     shape = drill(box(100, 60, 6), (20, 20, 8))
     assert alignment(moved(shape, 30), shape)[:3, 3] == pytest.approx([30, 0, 0], abs=1e-6)
+
+
+def torus_piece(major, minor, start, end, turn, tilt):
+    """A small solid of which one face is a piece of a torus."""
+    def at(angle, radius=minor):
+        return gp_Pnt(major + radius * math.cos(angle), 0, radius * math.sin(angle))
+    arc = BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(at(start), at((start + end) / 2), at(end)).Value()).Edge()
+    corners = [at(end), at(end, 0.8 * minor), at(start, 0.8 * minor), at(start)]
+    sides = [BRepBuilderAPI_MakeEdge(p, q).Edge() for p, q in zip(corners, corners[1:])]
+    face = BRepBuilderAPI_MakeFace(BRepBuilderAPI_MakeWire(arc, *sides).Wire()).Face()
+    return turned(BRepPrimAPI_MakeRevol(face, gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), turn).Shape(), tilt, (0, 0, 0))
+
+
+TORUS = [(20, 5, 3.5, 3.55, 0.3, 20), (10, 4, 1.9, 1.95, 0.3, 20), (12, 4, 3.4, 3.5, 0.2, 111.2)]
+
+
+def without_mesh(shape):
+    return BRepBuilderAPI_Copy(shape, True, False).Shape()
+
+
+@pytest.mark.parametrize("size", TORUS)
+def test_the_kernel_finds_the_distance_to_a_piece_of_a_torus(size):
+    # Without a mesh its box lies beside the piece, and the kernel then measures to an edge.
+    part = torus_piece(*size)
+    props = part_properties(part)
+    assert compare(without_mesh(part), props, "a", without_mesh(part), props, "b")["state"] == "equivalent"
+    thicker = torus_piece(size[0], size[1] + 0.01, *size[2:])
+    assert states(part, thicker) == {"different"}
+
+
+def test_a_distance_alone_does_not_decide(monkeypatch):
+    plate = drill(box(100, 60, 6), (20, 20, 8))
+    monkeypatch.setattr(equivalence, "_farthest", lambda *args: 0.04)
+    assert states(plate, moved(plate, 0)) == {"inconclusive"}
+    assert states(plate, moved(plate, 30)) == {"inconclusive"}
+    for x, d in ((20.01, 8), (20, 8.01), (60, 8)):
+        assert states(plate, drill(box(100, 60, 6), (x, 20, d))) == {"different"}
+
+
+def test_an_edge_that_is_a_little_off_is_no_edit(monkeypatch):
+    # The overlap fails, and a node on an edge is 0.0005 mm away although the faces are the same.
+    monkeypatch.setattr(equivalence, "_volume", lambda shape: 0.0)
+    monkeypatch.setattr(equivalence, "surface_deviation", lambda a, b, m, budget: (0.0005, m))
+    plate = drill(box(100, 60, 6), (20, 20, 8))
+    assert states(plate, moved(plate, 0)) == {"inconclusive"}
+    assert states(plate, drill(box(100, 60, 6.0005), (20, 20, 8))) == {"different"}
+    monkeypatch.setattr(equivalence, "surface_deviation", lambda a, b, m, budget: (0.002, m))
+    assert states(plate, moved(plate, 0)) == {"different"}
