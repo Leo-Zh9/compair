@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { seen } from "@/lib/analytics";
 import { DOCS_URL, SOURCE_URL } from "@/lib/site";
 
 function makeWorkflow(detail: string) {
@@ -114,12 +115,45 @@ function Integration() {
   );
 }
 
-export function SetupDialog({ setup }: { setup: React.RefObject<HTMLDialogElement | null> }) {
+type Setup = React.RefObject<HTMLDialogElement | null>;
+
+// While the window is open, ?setup is in the address. A link or a reload opens it again and Back closes it.
+export const setupInAddress = () => new URLSearchParams(location.search).has("setup");
+
+export function openSetup(setup: Setup) {
+  if (!setup.current?.open) setup.current?.showModal();
+  if (!setupInAddress()) {
+    const url = new URL(location.href);
+    url.searchParams.set("setup", "1");
+    history.pushState({ ...history.state, setup: true }, "", url);
+  }
+  seen("/setup");
+}
+
+export function dropSetup() {
+  const url = new URL(location.href);
+  url.searchParams.delete("setup");
+  history.replaceState(history.state, "", url);
+}
+
+function leaveSetup() {
+  if (!setupInAddress()) return;
+  if (history.state?.setup) history.back();
+  else dropSetup(); // a link with ?setup opened the page, so there is nothing to go back to
+}
+
+export function SetupDialog({ setup }: { setup: Setup }) {
+  useEffect(() => {
+    const follow = () => setupInAddress() ? openSetup(setup) : setup.current?.close();
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, [setup]);
   return (
     <dialog
       ref={setup}
       className="setup"
       aria-label="GitHub setup"
+      onClose={leaveSetup}
       onClick={(e) => {
         if (e.target === e.currentTarget) setup.current?.close();
       }}
