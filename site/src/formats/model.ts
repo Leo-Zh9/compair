@@ -11,6 +11,7 @@ import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
+import { linear, materials } from "./colors.ts";
 import { looks } from "./look.ts";
 import { shapeIds } from "./shapes.ts";
 import { threeMF } from "./threeMF.ts";
@@ -70,7 +71,8 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       repairFaces(faces, scene);
       // The loader skips these lines. They can hold more of the model.
       const besides = text.match(/^[ \t]*(?!(?:#|(?:v|vt|vn|f|l|p|o|g|s|usemtl|mtllib)(?!\S)))\S.*/gm)?.join("\n");
-      return { ...fromScene(scene, scale), besides };
+      const used = text.match(/^[ \t]*usemtl\s.*/gm)?.map((line) => line.trim()).join("\n");
+      return { ...fromScene(scene, scale), besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
@@ -108,7 +110,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         throw new Unsupported(refused);
       }
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
-      return fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000);
+      return fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, materials);
     }
     case "gltf":
     case "glb": {
@@ -179,7 +181,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         meshes.map((m, i) => {
           const positions = Float32Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x));
           const index = Uint32Array.from(m.index.array);
-          return { name: m.name || "", positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces) };
+          const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
+            [{ color: linear(m.color), indices: index.length }];
+          return { name: m.name || "", positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), painted };
         }),
       );
     }

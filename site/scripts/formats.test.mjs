@@ -10,6 +10,7 @@ import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
+import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
 import { ownTriangles } from "../src/formats/spread.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
@@ -2453,6 +2454,83 @@ test("only the images that a glTF uses are read, and each one once", async () =>
   const { images } = await model(shared(3), "mm", noCad);
   assert.equal(images.length, 1); // the same bytes
   await assert.rejects(model(shared(60), "mm", noCad), /images in the glTF are larger than 100 MB/);
+});
+
+test("a part with other colors is listed, and where colors are not read that is said", async () => {
+  // A box of six faces. Each has its color as the CAD kernel gives it, from 0 to 1.
+  const corners = [[0, 0, 0], [30, 0, 0], [30, 20, 0], [0, 20, 0], [0, 0, 10], [30, 0, 10], [30, 20, 10], [0, 20, 10]];
+  const sides = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const box = ({ colors = [], color, width = 30, x = 0 }) => {
+    const array = sides.flatMap((side) => {
+      const [a, b, c, d] = side.map((n) => corners[n].map((v, k) => (k ? v : x + (v * width) / 30)));
+      return [a, b, c, a, c, d].flat();
+    });
+    return { name: "gear", color, attributes: { position: { array } }, index: { array: Array.from({ length: 36 }, (_, i) => i) },
+      brep_faces: sides.map((_, i) => ({ first: 2 * i, last: 2 * i + 1, color: colors[i] ?? null })) };
+  };
+  const read = ([n], revisions) => ({ success: true, root: { name: "", meshes: revisions[n].map((_, i) => i), children: [] }, meshes: revisions[n].map(box) });
+  const review = async (old, now, names = ["a.step", "b.stp"]) => {
+    const reader = () => ({ ReadStepFile: (bytes) => read(bytes, [old, now]), ReadIgesFile: (bytes) => read(bytes, [old, now]) });
+    const { report } = await compare(...names.map((name, i) => file(name, new Uint8Array([i]))), reader);
+    return [report.changes.map((c) => [c.category, c.name, ...(c.field ? [c.field, c.before, c.after] : [])]), report.remarks?.map((r) => r.text)];
+  };
+  const red = [1, 0, 0], gray = [0.5, 0.5, 0.5], black = [0, 0, 0];
+  const other = (before, after) => [[["metadata_changed", "gear", "color", before, after]], undefined];
+  const none = [[], undefined];
+  assert.deepEqual(await review([{ color: red }], [{ color: gray }]), other("#ff0000", "#bcbcbc"));
+  assert.deepEqual(await review([{}], [{ color: red }]), other("none", "#ff0000"));
+  assert.deepEqual(await review([{ color: red }], [{ color: red, colors: [gray] }]), other("#ff0000", "#ff0000, #bcbcbc"));
+  // The top is gray now, and the bottom was. Both files have the same colors, and the same share of each.
+  assert.deepEqual(await review([{ color: red, colors: [gray] }], [{ color: red, colors: [red, gray] }]), other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces"));
+  assert.deepEqual(await review([{ color: red, colors: [gray] }], [{ color: red, colors: [gray, gray] }]), other("#ff0000, #bcbcbc", "#bcbcbc, #ff0000 on other faces"));
+  // Top and bottom were gray, now the front and the back are: the centre is the same, the share is not.
+  assert.deepEqual(await review([{ color: red, colors: [gray, gray] }], [{ color: red, colors: [red, red, gray, red, gray] }]), other("#bcbcbc, #ff0000", "#ff0000, #bcbcbc on other faces"));
+  // Written in another way, rounded by another program, or in a part that moved or grew: the same colors.
+  assert.deepEqual(await review([{ color: red }], [{ colors: sides.map(() => red) }]), none);
+  assert.deepEqual(await review([{ color: gray }], [{ color: gray.map((v) => v + 0.007) }]), none);
+  assert.deepEqual((await review([{ color: red, colors: [gray] }], [{ color: red, colors: [gray], x: 50 }]))[0].map(([category]) => category), ["position_modified"]);
+  assert.deepEqual((await review([{ color: red, colors: [gray] }], [{ color: red, colors: [gray], width: 60 }]))[0].map(([category]) => category), ["geometry_modified"]);
+  // Shades one step apart count as one in both files, and in a chain of them the order does not matter.
+  const shades = [0.2158, 0.2195, 0.2232].map((v) => [v, v, v]);
+  for (const some of [shades.slice(0, 2), shades])
+    assert.deepEqual(await review([{ color: red, colors: some }], [{ color: red, colors: some }]), none);
+  for (const [a, b, c] of [[0, 1, 2], [1, 0, 2], [2, 1, 0], [0, 2, 1]].map((order) => order.map((i) => shades[i])))
+    assert.deepEqual(await review([{ color: red, colors: shades }], [{ color: red, colors: [a, b, c] }]), none);
+  assert.deepEqual(await review([{ color: shades[0] }], [{ color: shades[2] }]), other("#808080", "#828282"));
+  assert.deepEqual(await review([{ color: shades[1] }], [{ color: shades[0], colors: [red] }]), other("#818181", "#808080, #ff0000"));
+  // An edit of the shape does not hide a new color.
+  assert.deepEqual((await review([{ color: red }], [{ color: black, width: 60 }]))[0].map(([category]) => category), ["geometry_modified", "metadata_changed"]);
+  // Two formats seldom agree about colors.
+  assert.deepEqual(await review([{ color: red }], [{ color: gray }], ["a.step", "b.igs"]), [[], ["Colors were not compared."]]);
+  assert.deepEqual(await review([{}], [{ color: gray }], ["a.step", "b.igs"]), none);
+
+  // Faces that the reader gives as bodies of their own keep their colors when they are joined.
+  const apart = (color) => sides.map((side, i) => ({ ...box({}), color: i ? red : color, index: { array: [0, 1, 2, 3, 4, 5] },
+    attributes: { position: { array: box({}).attributes.position.array.slice(18 * i, 18 * i + 18) } }, brep_faces: [{ first: 0, last: 1, color: null }] }));
+  const { root, meshes } = joinFaces({ name: "", meshes: sides.map((_, i) => i), children: [] }, apart(gray));
+  assert.equal(root.meshes.length, 1);
+  assert.deepEqual(meshes[root.meshes[0]].brep_faces.map((face) => face.color), [gray, red, red, red, red, red]);
+
+  const dae = (diffuse) => file("part.dae", `<COLLADA version="1.4.1"><asset><unit meter="0.001"/><up_axis>Z_UP</up_axis></asset>
+    <library_effects><effect id="e"><profile_COMMON><technique sid="common"><lambert><diffuse><color>${diffuse} 1</color></diffuse></lambert></technique></profile_COMMON></effect></library_effects>
+    <library_materials><material id="m"><instance_effect url="#e"/></material></library_materials>
+    <library_geometries><geometry id="g"><mesh><source id="p"><float_array id="pa" count="9">0 0 0 10 0 0 0 10 0</float_array><technique_common><accessor source="#pa" count="3" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+    <vertices id="v"><input semantic="POSITION" source="#p"/></vertices><triangles count="1" material="s"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries>
+    <library_visual_scenes><visual_scene id="s"><node id="n" name="cover"><instance_geometry url="#g"><bind_material><technique_common><instance_material symbol="s" target="#m"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>`);
+  const { changes } = (await compare(dae("0.24706 0.24706 0.24706"), dae("0 0 0"), noCad)).report;
+  assert.deepEqual(changes.map((c) => [c.category, c.field, c.before, c.after]), [["metadata_changed", "color", "#3f3f3f", "#000000"]]);
+  const painted = await compare(dae("1 0 0"), dae("0 0 1"), noCad);
+  assert.equal(changeRows(painted.report, painted.scene)[0].detail, "color #ff0000 → #0000ff");
+
+  // These hold colors that nobody reads. Nothing is said when the files write the same about them.
+  const mesh = (color) => file("part.3mf", zipSync({ "3D/3dmodel.model": strToU8(`<model unit="millimeter"><resources><basematerials id="2"><base name="a" displaycolor="${color}"/></basematerials>
+    <object id="1" pid="2" pindex="0"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="9" y="0" z="0"/><vertex x="0" y="9" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>`) }));
+  const says = async (a, b) => (await compare(a, b, noCad)).report.remarks?.map((r) => [r.text, r.differs]);
+  assert.deepEqual(await says(mesh("#FF0000"), mesh("#0000FF")), [["Colors, materials and slicer settings were not compared.", false]]);
+  assert.equal(await says(mesh("#FF0000"), mesh("#FF0000")), undefined);
+  const plate = (use) => file("plate.obj", `v 0 0 0\nv 1 0 0\nv 0 1 0\n${use}f 1 2 3\n`);
+  assert.deepEqual(await says(plate("usemtl red\n"), plate("usemtl blue\n")), [["Colors and materials were not compared.", false]]);
+  assert.equal(await says(plate("usemtl red\n"), plate("usemtl red \n# new\n")), undefined);
 });
 
 test("faces that the CAD kernel cannot draw are counted and are no difference", async () => {

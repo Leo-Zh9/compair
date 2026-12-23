@@ -4,7 +4,8 @@
 // Importers apply placement transforms and convert coordinates to millimeters.
 
 import type { Vector3 } from "three";
-import { spread } from "../formats/spread.ts";
+import { areaOf, spread } from "../formats/spread.ts";
+import type { Painted } from "../formats/colors.ts";
 import { angleOf, apply, layer, place, sameMesh, type Body, type Pose } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
 import type { Pieces } from "../formats/remarks.ts";
@@ -24,6 +25,7 @@ export interface ParsedPart {
   grown?: () => number[][] | undefined; // shifts that line up one side, if a size changed
   beyond?: (at: Vector3) => boolean; // whether a point of it is off the other revision
   look?: Look[]; // one for each mesh of a glTF node
+  painted?: Painted; // in a format whose colors are read
   shape?: string; // the same for all copies of a part in one file
   undrawn?: number; // faces that the CAD kernel could not make triangles for
 }
@@ -32,6 +34,7 @@ export interface Parsed {
   parts: ParsedPart[];
   images?: string[]; // the images on the parts of a glTF file
   left?: Pieces; // the volumes of a 3MF project that are no bodies
+  unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
 }
 

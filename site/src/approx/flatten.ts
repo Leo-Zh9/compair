@@ -1,5 +1,6 @@
 // Normalizes STEP, IGES and BREP meshes from occt-import-js into component paths.
 
+import type { Painted } from "../formats/colors.ts";
 import type { Parsed, ParsedPart } from "./diff.ts";
 
 export interface OcctNode {
@@ -14,6 +15,7 @@ export interface OcctMesh {
   index: Uint32Array;
   shape?: string;
   undrawn: number;
+  painted: Painted;
 }
 
 export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
@@ -34,6 +36,7 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
         index: m.index,
         shape: m.shape,
         undrawn: m.undrawn,
+        painted: m.painted,
       });
     }
     for (const c of n.children) walk(c, here);
