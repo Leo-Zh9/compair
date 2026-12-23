@@ -9,6 +9,7 @@ import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
+import { timeLimit } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
@@ -1353,6 +1354,23 @@ test("a large CAD file gets a kernel of its own, and one without room says so", 
   }
   assert.deepEqual(await said(out, box.meshes), []);
   assert.equal((await run(1e8, none))[1], "No supported geometry found.");
+});
+
+test("the page says which file it reads, and that a large STEP file takes long", async () => {
+  const said = async (length) => {
+    const words = [], load = async () => { throw new Error("no kernel"); };
+    await assert.rejects(compare(file("a.step", new Uint8Array(length).fill(32)), file("b.step", "x"), load, defaults, (text) => words.push(text)), /no kernel/);
+    return words;
+  };
+  assert.deepEqual(await said(8e6), ["Reading the old revision…"]);
+  assert.deepEqual(await said(8e6 + 1), ["Reading the old revision… A file of this size can take some minutes."]);
+  const words = [];
+  await compare(triangle(1), triangle(2), noCad, defaults, (text) => words.push(text));
+  assert.deepEqual(words, ["Reading the old revision…", "Reading the new revision…", "Comparing revisions…"]);
+});
+
+test("a STEP comparison may take longer the larger it is", () => {
+  assert.deepEqual([timeLimit(90e6, false), timeLimit(1e6, true), timeLimit(90e6, true)], [120_000, 126_000, 660_000]);
 });
 
 test("COLLADA honors declared units", async () => {
