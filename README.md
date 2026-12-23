@@ -27,7 +27,7 @@ Try the public Jubilee, Stealthburner and Voron Tap revisions, or choose the rob
 | STL, OBJ, 3MF | Mesh changes, including comparisons across formats |
 | GLB, glTF, DAE | Static geometry and transforms |
 | URDF, expanded Xacro | Link and joint properties, mass, inertia, limits and geometry references |
-| Basic ASCII DXF | Lines, circles, arcs and lightweight polylines |
+| Basic ASCII DXF | Lines, circles, arcs, splines and lightweight polylines |
 
 Browser comparisons use sampled geometry and can miss small edits. The GitHub Action uses exact geometry checks for STEP pairs and the browser engine for other formats. Results can be inconclusive.
 

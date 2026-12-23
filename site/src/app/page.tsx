@@ -28,7 +28,7 @@ const formats = [
   ["STL / OBJ / 3MF", "Compare meshes with each other or with a CAD export. Check STL and OBJ units."],
   ["GLB / glTF / DAE", "Use static models with embedded geometry and no textures."],
   ["URDF / Xacro", "Check mass, joint limits and collision properties. Expand Xacro first and compare external meshes separately."],
-  ["DXF", "Compare lines, circles, arcs and lightweight polylines in ASCII model space."],
+  ["DXF", "Compare lines, circles, arcs, splines and lightweight polylines in ASCII model space."],
 ];
 
 const answers = [

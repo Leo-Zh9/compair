@@ -1,6 +1,7 @@
 // Pair the entities of two drawings. Many programs number a drawing from scratch at each export,
 // so a handle or a place in the file is a hint, never proof.
 import type { Document, RecordItem } from "./records.ts";
+import { curveLike, describeCurve, type Curve } from "./spline.ts";
 
 export type Point = [number, number];
 export type Shape = {
@@ -9,6 +10,7 @@ export type Shape = {
   rounds?: number[]; // the radius at each corner, 0 where it is sharp
   bends?: { radius: number; sweep: number }[]; // the arc after each corner, 0 where the edge is straight
   extents?: [Point, Point];
+  curve?: Curve; // a spline, whose points are its control or fit points
   loop?: boolean;
   closed?: boolean; // the flag in the file
   radius?: number;
@@ -19,7 +21,7 @@ export type Entity = RecordItem & { handle: string; layer: string; shape: Shape 
 export type Drawing = { items: Map<string, Entity>; notes: string[] };
 
 // Six decimals in inches, centimeters or millimeters round to less than this.
-const tolerance = 1e-4; // mm
+export const tolerance = 1e-4; // mm
 const equal = (a: number, b: number) => Math.abs(a - b) <= tolerance;
 export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1], b[1]);
 const tidy = (v: number) => String(+v.toPrecision(12));
@@ -27,6 +29,7 @@ const tidy = (v: number) => String(+v.toPrecision(12));
 export function describe(layer: string, shape: Shape) {
   const { kind, points, rounds, bends, loop, closed, radius, start = 0, span } = shape;
   const fields = new Map([["layer", layer]]);
+  if (shape.curve) return fields.set("curve", describeCurve(shape));
   if (radius === undefined) {
     const listed = loop && !closed ? [...points, points[0]] : points;
     listed.forEach((p, i) => {
@@ -125,6 +128,7 @@ function ordered(a: Shape, b: Shape): Shape {
 
 // The fields of b, written the way a writes them, so that only real differences differ.
 function fieldsLike(a: Entity, b: Entity) {
+  if (a.shape.curve && b.shape.curve) return new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
   const old = a.shape,
     shape = { ...ordered(old, b.shape) };
   shape.points = shape.points.map((p, i) => (old.points[i] && samePoint(old.points[i], p) ? old.points[i] : p));
