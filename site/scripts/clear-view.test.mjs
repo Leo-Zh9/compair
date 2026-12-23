@@ -43,6 +43,14 @@ test("the unchanged faces of the same part can hide a change, its changed faces 
   assert.equal(see(body(plate, undefined, facing(() => true))), from);
 });
 
+test("a small change is turned to the camera, not only just seen", () => {
+  const cube = new BoxGeometry(2, 2, 2), end = new Uint8Array(12).fill(1, 0, 2); // the end toward positive x
+  const see = (...enough) => clearView([{ targets: [body(cube, undefined, end)], blockers: [body(cube, undefined, end)] }],
+    new Sphere(new Vector3(), 2), 30, from, ...enough);
+  assert.equal(see(), from);
+  assert.ok(see(0.6).x > from.x);
+});
+
 test("a change inside a closed body cannot be seen from any side", () => {
   assert.equal(clearView([{ targets: [boss()], blockers: [box([6, 6, 6])] }], spot, 20, from), null);
 });
