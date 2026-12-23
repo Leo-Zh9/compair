@@ -155,7 +155,8 @@ export function FilesDialog({
       className="file-dialog"
       onCancel={onClose}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        // people click around while they wait, so only × and Escape cancel
+        if (e.target === ref.current && !busy && !loading) onClose();
       }}
     >
       <div className="dialog-inner">
