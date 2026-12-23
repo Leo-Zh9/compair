@@ -69,7 +69,10 @@ const equals = (a: Drawing, b: Drawing) => {
   pairEqual([...a.items.values()], [...b.items.values()], pairs);
   return { old: new Set([...pairs].map(([old]) => old.handle)), now: new Set([...pairs].map(([, now]) => now.handle)) };
 };
-const extent = (list: Entity[]) => bounds(list.flatMap(({ shape }) => marks(shape))).flat();
+const extent = (list: Entity[]) => bounds(list.flatMap(({ shape }) => {
+  const { points: [[x, y]], radius: r = 0, start } = shape;
+  return r && start === undefined ? [[x - r, y - r], [x + r, y + r]] as Point[] : marks(shape); // a full circle has only its center
+})).flat();
 const closeTo = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 0.01);
 const spots = (list: Entity[]) => new Set(list.flatMap(({ shape }) => shape.points.map((p) => p.map((v) => cell(v, 1e-3)).join())));
 

@@ -113,7 +113,7 @@ export function bounds(points: Point[]): [Point, Point] {
   return [low, high];
 }
 
-const arcLength = (degrees: number, radius: number) => (Math.abs(degrees) * Math.PI * radius) / 180;
+export const arcLength = (degrees: number, radius: number) => (Math.abs(degrees) * Math.PI * radius) / 180;
 
 // How many corners of b have the radius and the following arc that a has there.
 const alike = (a: Shape, b: Shape) =>
@@ -173,14 +173,14 @@ export function fieldsLike(a: Entity, b: Entity) {
   if (a.shape.curve && b.shape.curve) return new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
   const old = a.shape,
     shape = { ...ordered(old, b.shape) };
-  shape.points = shape.points.map((p, i) => (old.points[i] && samePoint(old.points[i], p) ? old.points[i] : p));
+  shape.points = shape.points.map((p, i) => p.map((v, k) => (old.points[i] && equal(old.points[i][k], v) ? old.points[i][k] : v)) as Point);
   shape.rounds = shape.rounds?.map((r, i) => (equal(old.rounds?.[i] ?? 0, r) ? (old.rounds?.[i] ?? 0) : r));
   shape.bends = shape.bends?.map((bend, i) => {
     const was = old.bends?.[i];
     if (!was) return bend;
     // The radius of a straight edge is 0, which would hide any angle.
     const same = arcLength(was.sweep - bend.sweep, Math.max(was.radius, bend.radius)) <= tolerance;
-    const ends = [i, (i + 1) % old.points.length].every((k) => shape.points[k] === old.points[k]);
+    const ends = [i, (i + 1) % old.points.length].every((k) => String(shape.points[k]) === String(old.points[k]));
     return {
       sweep: same ? was.sweep : bend.sweep,
       radius: equal(was.radius, bend.radius) || (same && ends) ? was.radius : bend.radius,
