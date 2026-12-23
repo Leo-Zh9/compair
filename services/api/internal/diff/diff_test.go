@@ -322,14 +322,19 @@ func TestEqualPartsKeepTheirPlaces(t *testing.T) {
 		}
 		return out
 	}
-	// Four screws in a rail. The origin of the rail is moved, and nothing in the model is.
-	rail := func(origin float64) []placement {
-		ps := row("screw", -origin, 10-origin, 20-origin, 30-origin)
+	// Four screws in a rail. The rail gets new axes, and nothing in the model moves for that.
+	rail := func(last, axes graph.Mat, places ...graph.Mat) []placement {
+		ps := row("screw", 0, 10, 20, 0)
+		ps[3].at = last
 		for i := range ps {
-			ps[i].parent = "rail"
+			ps[i].parent, ps[i].at = "rail", axes.RigidInverse().Mul(ps[i].at)
 		}
-		return append(ps, placement{"root", "rail", at(origin, 0, 0)})
+		for i, m := range places {
+			ps = append(ps, placement{"root", []string{"rail", "rail#2"}[i], m.Mul(axes)})
+		}
+		return ps
 	}
+	still, corner, end := graph.Identity, at(0, 40, 0), at(30, 0, 0)
 	// Two equal parts, 20 mm apart, each turned about the centre of an arm.
 	arms := func(name string, a, b float64, more ...placement) []placement {
 		return append(more, placement{"root", name, degrees(a).Mul(at(-100, 0, 0))},
@@ -353,7 +358,13 @@ func TestEqualPartsKeepTheirPlaces(t *testing.T) {
 		{"two sub-assemblies that did the same",
 			arms("wheel", 0, 90, inWheel), arms("wheel", 90, 0, inWheel), []string{"wheel 0.000 mm 90.000°", "wheel#2 0.000 mm 90.000°"}},
 		{"one of three screws moved far", row("screw", 0, 10, 20), row("screw", 0, 10, 320), []string{"screw#3 300.000 mm 0.000°"}},
-		{"a rail with another origin", rail(0), rail(10), []string{}},
+		{"a rail with another origin", rail(end, still, still), rail(end, at(10, 0, 0), still), []string{}},
+		{"a rail with other axes", rail(corner, still, still), rail(corner, degrees(90), still), []string{}},
+		{"a rail with other axes in two places of a model that moved",
+			rail(corner, still, still, at(0, 90, 0).Mul(degrees(40))),
+			rail(corner, at(5, 0, 0).Mul(degrees(90)), at(7, 8, 9), at(7, 98, 9).Mul(degrees(40))), []string{}},
+		{"a rail that moved by the distance of its screws, with one screw moved far and rounded numbers",
+			rail(end, still, still), rail(at(500, 0, 0), at(0.0004, 0, 0), at(10, 0, 0)), []string{"screw#4 470.000 mm 0.000°"}},
 		{"two bars that cross in one point, saved in another order",
 			[]placement{{"root", "bar", degrees(0)}, {"root", "bar#2", degrees(90)}},
 			[]placement{{"root", "bar#2", degrees(90)}, {"root", "bar", degrees(0)}}, []string{}},
