@@ -4,7 +4,7 @@
 // Importers apply placement transforms and convert coordinates to millimeters.
 
 import type { Look } from "../formats/look.ts";
-import type { BOMLine, Change, Category, Impact, MeshData, Occurrence, Report, Scene } from "../types.ts";
+import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
 export interface ParsedPart {
   name: string; // solid name, or "" when the file gives none
@@ -13,7 +13,7 @@ export interface ParsedPart {
   positions: Float32Array; // world space, mm
   index: Uint32Array;
   changedFaces?: Uint8Array;
-  changedCuts?: Float32Array;
+  outline?: () => Marks;
   look?: Look[]; // one for each mesh of a glTF node
   shape?: string; // the same for all copies of a part in one file
 }
@@ -611,7 +611,7 @@ export function approximateDiff(
       const measure = (from: Part, offset: number[]) => {
         const one = { ...from }, two = { ...h };
         const found = surface(one, two, offset, false, false);
-        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, marks: [one, two].map(({ changedFaces, changedCuts }) => ({ changedFaces, changedCuts })) };
+        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, marks: [one, two].map(({ changedFaces, outline }) => ({ changedFaces, outline })) };
       };
       const way = fb && fh && orient(fb, fh);
       const otherHand = opposite(b, h);
@@ -776,7 +776,7 @@ export function approximateDiff(
   };
 
   const meshes: MeshData[] = [...base, ...head].map((p) => ({
-    positions: p.positions, index: p.index, changedFaces: p.changedFaces, changedCuts: p.changedCuts,
+    positions: p.positions, index: p.index, changedFaces: p.changedFaces, outline: p.outline,
   }));
   const scene: Scene = {
     pairs: pairs.map(([b, h]) => [bi.get(b)!, hi.get(h)!]),
