@@ -50,17 +50,31 @@ def _has_gap(face: TopoDS_Face, v: np.ndarray, t: np.ndarray) -> bool:
     return bool(drawn < limits.MESH_MIN_AREA_REL * area and area - drawn > limits.MESH_MIN_GAP)
 
 
+def _off_cone(face: TopoDS_Face, v: np.ndarray, t: np.ndarray) -> float:
+    """How far the triangles are from the cone, at most. Their corners lie on it, so this looks at the
+    middle of each triangle and of its edges."""
+    cone = BRepAdaptor_Surface(face, False).Cone()
+    origin, axis = (np.array([p.X(), p.Y(), p.Z()]) for p in (cone.Location(), cone.Axis().Direction()))
+    middles = np.array([[1, 1, 1], [1.5, 1.5, 0], [0, 1.5, 1.5], [1.5, 0, 1.5]]) / 3 @ v[t]
+    points = middles.reshape(-1, 3) - origin
+    height = points @ axis
+    radius = np.abs(cone.RefRadius() + height * np.tan(cone.SemiAngle()))
+    away = np.linalg.norm(points - height[:, None] * axis, axis=1) - radius
+    return float(np.abs(away * np.cos(cone.SemiAngle())).max(initial=0))
+
+
 def _cone_as_revolution(face: TopoDS_Face) -> TopoDS_Face:
     """The same cone, written as a line that turns about an axis.
 
-    The mesher fails on some whole cones, such as countersinks, and draws nothing or a piece of them. It
-    draws this one. Both surfaces have the same parameters, so the edges stay what they are, and the
+    The mesher fails on some whole cones, such as countersinks. It draws nothing, a piece of them, or
+    triangles that cut across. It draws this one. Both surfaces have the same parameters, so the edges stay what they are, and the
     triangles meet those of the faces next to it.
     """
     copy = TopoDS.Face(BRepBuilderAPI_Copy(face, False, False).Shape())  # the part must keep its own edges
     old = TopoDS.Face(copy.Oriented(TopAbs_FORWARD))
     cone, builder, new = BRep_Tool.Surface_s(old), BRep_Builder(), TopoDS_Face()
-    builder.MakeFace(new, Geom_SurfaceOfRevolution(cone.UIso(0), cone.Axis()), BRep_Tool.Tolerance_s(old))
+    axis = cone.Axis() if cone.Position().Direct() else cone.Axis().Reversed()  # which way round the angle grows
+    builder.MakeFace(new, Geom_SurfaceOfRevolution(cone.UIso(0), axis), BRep_Tool.Tolerance_s(old))
     edges = ShapeMap()
     TopExp.MapShapes_s(old, TopAbs_EDGE, edges)
     for i in range(1, edges.Extent() + 1):
@@ -87,12 +101,14 @@ def triangulate(shape: TopoDS_Shape, deflection: float | None = None):
         face = TopoDS.Face(exp.Current())
         v, t = _triangles(face)
         gap = _has_gap(face, v, t)
-        if gap and BRepAdaptor_Surface(face, False).GetType() == GeomAbs_Cone:
-            other = _cone_as_revolution(face)
-            BRepMesh_IncrementalMesh(other, lin, False, limits.MESH_ANGULAR_DEFLECTION, False)
-            drawn = _triangles(other)
-            if not _has_gap(face, *drawn):
-                (v, t), gap = drawn, False
+        if BRepAdaptor_Surface(face, False).GetType() == GeomAbs_Cone:
+            off = _off_cone(face, v, t)
+            if gap or off > lin:
+                other = _cone_as_revolution(face)
+                BRepMesh_IncrementalMesh(other, lin, False, limits.MESH_ANGULAR_DEFLECTION, False)
+                drawn = _triangles(other)
+                if not _has_gap(face, *drawn) and (gap or _off_cone(face, *drawn) < off):
+                    (v, t), gap = drawn, False
         undrawn += gap
         verts.append(v)
         tris.append(t + offset)

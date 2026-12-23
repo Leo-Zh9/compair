@@ -27,7 +27,7 @@ Computed in the definition's own frame: volume, area, centroid, principal moment
 
 ## Meshes for the 3D view
 
-Each part is drawn with triangles that stay within 0.1 mm of its surfaces. The kernel draws some whole cones, such as countersinks, not at all or only in part, because of a rounding error in the file. Such a cone is drawn as a line that turns about an axis, with the same edges, so the mesh stays closed. This was needed in 7 of 13 real revision pairs.
+Each part is drawn with triangles that aim to stay within 0.1 mm of its surfaces. In 7 real revision pairs, 6 of 24,181 faces were further off, at most 0.6 mm. The kernel does not keep to that for some whole cones, such as countersinks. It draws them not at all or only in part, because of a rounding error in the file, or it draws triangles that cut across. Such a cone is drawn as a line that turns about an axis, with the same edges, so the mesh stays closed. This was needed in 8 of 13 real revision pairs.
 
 A face that still covers less than 85% of its exact area, with more than 0.01 mm² missing, is counted as not drawn. The report names the part, the JSON lists it under `undrawn`, and the 3D view says so under the part. It is never listed as a change: the exact comparison uses the surfaces, not the triangles. The browser comparison has only triangles, so when just one revision has such a gap and the shapes differ, the part is inconclusive.
 
