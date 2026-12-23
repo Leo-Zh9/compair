@@ -263,9 +263,8 @@ def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, tol: float = 
     index, gap = _nearest(a, b, np.linalg.inv(m))
     worst = 0.0
     for i in np.argsort(-gap):  # a face that moved shows up first
-        if not len(a.points(i)) and gap[i] > tol:
-            return None
-        for p in _apply(m, a.points(i)):
+        measured = False
+        for own, p in zip(a.points(i), _apply(m, a.points(i))):
             p = [gp_Pnt(*map(float, p))]
             # The face with the closest centre is nearly always the right one, and quick to measure.
             pairs, off = _closest(p, b.faces[index[i]])
@@ -273,11 +272,18 @@ def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, tol: float = 
                 pairs, off = _closest(p, b.skin, budget=budget)
             if pairs is None or time.monotonic() > budget.deadline:
                 return None
+            # On an outline that crosses itself, the kernel can place a point off the face that it
+            # came from. Then the distance says nothing about the other part.
+            if off > tol and _closest([gp_Pnt(*map(float, own))], a.faces[i])[1] > limits.FACE_TOL:
+                continue
+            measured = True
             if off > tol and not outlines and _past_the_outline(p[0], b.faces[index[i]], off):
                 continue
             worst = max(worst, off)
             if worst > tol:
                 return worst
+        if not measured and gap[i] > tol:
+            return None
     return worst
 
 
