@@ -2,7 +2,7 @@ import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { recolored } from "./colors.ts";
 import { compareHelpers } from "./helpers.ts";
-import { doubt } from "./doubts.ts";
+import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
@@ -229,7 +229,8 @@ export async function compare(
   ];
   if ([base, head].some((f) => unitless.test(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
-  if (hint) remark(result.report, { kind: "check_files", text: hint, differs: false });
+  if (hint) remark(result.report, { kind: "check_files", text: hint.text, differs: false });
+  const fits = hint?.larger && fittingUnit(hint.larger, hint.times!, settings, { base: unitless.test(base.name), head: unitless.test(head.name) });
   const others = result.report.changes.some(isShape);
   const meshed = (one: ParsedPart, two: ParsedPart, shift: number[]) => !!facets(one, two, shift, false)?.explained;
   const gaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, meshed);
@@ -284,5 +285,5 @@ export async function compare(
     result.report.bom = [];
     result.report.geometry_bom = null;
   }
-  return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
+  return { ...result, fits, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
 }

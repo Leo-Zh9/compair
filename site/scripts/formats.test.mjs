@@ -237,6 +237,12 @@ test("files in two units and unrelated parts get a hint, and an edit gets none",
   assert.deepEqual(await hints(old, obj("new.obj", edited, 1 / 25.4)), units("old", 25.4));
   assert.deepEqual(await hints(obj("old.obj", bracket, 0.001), obj("new.obj", edited)), units("new", 1000));
   assert.deepEqual(await hints(old, obj("new.obj", edited, 0.1), { ...defaults, head: "cm" }), []);
+  // The unit to compare with instead: that of the smaller file, or else of the larger one.
+  const fits = async (...input) => (await compare(input[0], input[1], noCad, input[2])).fits;
+  assert.deepEqual(await fits(old, obj("new.obj", edited, 0.001)), { side: "head", unit: "m" });
+  assert.deepEqual(await fits(obj("old.obj", bracket, 1 / 25.4), old), { side: "base", unit: "in" });
+  assert.deepEqual(await fits(old, obj("new.obj", edited, 0.1), { ...defaults, base: "cm", head: "cm" }), { side: "base", unit: "mm" });
+  assert.equal(await fits(old, obj("new.obj", edited)), undefined);
   // Two sides grew by such a step and one stayed: an edit. When all three did, one can still be as long as another was.
   const plate = (...size) => obj("plate.obj", [[[0, 0, 0], size]]);
   for (const [before, after] of [[[10, 10, 3], [100, 100, 3]], [[10, 10, 50], [25.4, 25.4, 50]], [[10, 10, 100], [1000, 1000, 100]]]) {

@@ -1,7 +1,7 @@
 import { Box3, BufferAttribute, BufferGeometry, Vector3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import type { Parsed, ParsedPart } from "../approx/diff.ts";
-import { units } from "./settings.ts";
+import { units, type Settings, type Unit } from "./settings.ts";
 
 const box = (parts: ParsedPart[]) => parts.reduce((all, p) => all.union(new Box3().setFromArray(p.positions)), new Box3());
 const sides = (b: Box3) => b.getSize(new Vector3()).toArray().sort((x, y) => x - y);
@@ -80,13 +80,26 @@ function shared(a: ParsedPart, b: ParsedPart, areas: Float64Array[]) {
 // A hint when the numbers point to a mistake and not to an edit. Two versions of a part nearly always agree in one
 // side of their box. In 562 real pairs of STL files this speaks up 4 times, mostly for parts designed anew, and in
 // 95 of 143 pairs of unrelated parts.
-export function doubt(a: Parsed, b: Parsed) {
+export function doubt(a: Parsed, b: Parsed): { text: string; larger?: "base" | "head"; times?: number } | undefined {
   const [old, now] = [a, b].map(({ parts }) => sides(box(parts)));
   const larger = unitFactor(old, now),
     smaller = unitFactor(now, old);
-  if (larger || smaller) return `The ${larger ? "new" : "old"} file is ${larger ?? smaller} times as large as the other one. Check the units.`;
+  if (larger || smaller) return {
+    text: `The ${larger ? "new" : "old"} file is ${larger ?? smaller} times as large as the other one. Check the units.`,
+    larger: larger ? "head" : "base", times: larger ?? smaller,
+  };
   if (a.parts.length !== 1 || b.parts.length !== 1 || old.some((side) => now.some((other) => near(other, side, 0.01)))) return;
   const areas = [area(a.parts[0]), area(b.parts[0])];
   if (near(areas[1].at(-1)!, areas[0].at(-1)!, 0.2) || shared(a.parts[0], b.parts[0], areas) >= 0.1) return;
-  return "These two parts have little in common. Check that they are two versions of the same part.";
+  return { text: "These two parts have little in common. Check that they are two versions of the same part." };
+}
+
+// The one unit to change so that both files have the same size. The smaller file comes first. `free` are the files
+// that do not state a unit themselves.
+export function fittingUnit(larger: "base" | "head", times: number, settings: Settings, free: { base: boolean; head: boolean }) {
+  const smaller = larger === "head" ? "base" : "head";
+  for (const [side, by] of [[smaller, times], [larger, 1 / times]] as const) {
+    const unit = (Object.keys(units) as Unit[]).find((u) => near(units[u], units[settings[side]] * by, 0.002));
+    if (free[side] && unit) return { side, unit };
+  }
 }

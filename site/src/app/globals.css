@@ -506,6 +506,14 @@ dialog::backdrop {
   font-size: 13px;
   white-space: nowrap;
 }
+.report-title p button {
+  display: inline;
+  font-size: inherit;
+  min-height: 0;
+  padding: 14px 8px; /* a larger area to touch, in the same place */
+  margin: 0 -8px;
+  white-space: normal;
+}
 .review-tabs {
   height: 45px;
   border-bottom: var(--rule);
