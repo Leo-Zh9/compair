@@ -5,6 +5,8 @@ import occt from "occt-import-js";
 import { flatten } from "../src/approx/flatten.ts";
 import { compare } from "../src/formats/compare.ts";
 import { nameSolids } from "../src/formats/solidNames.ts";
+import { delta, facts, groupsFor, groupText } from "../src/lib/review.ts";
+import { changeRows } from "../src/lib/rows.ts";
 
 const gantry = readFileSync("../fixtures/controlled/c05_add_hole/base.step", "latin1");
 const edit = (text, from, to) => {
@@ -20,8 +22,12 @@ const kernel = () => (cad ??= occt());
 
 test("a part with several bodies has its own name, not that of the assembly", async () => {
   const file = (text) => ({ name: "a.step", bytes: bytes(text) });
-  const { report } = await compare(file(two), file(gantry), kernel);
+  const { report, scene } = await compare(file(two), file(gantry), kernel);
   assert.deepEqual([...new Set(report.changes.filter((c) => c.category === "removed").map((c) => c.name))], ["leg_tube"]);
+  // Each of the four tubes lost one body, and there are still four.
+  assert.deepEqual(report.counts, { removed: 4 });
+  const [group, ...others] = groupsFor(changeRows(report, scene), scene, report);
+  assert.deepEqual([groupText(group, report), delta(group[0]), facts(group[0])[0].text, others], [{ name: "Leg tube", label: "4 bodies removed" }, "Body removed", "Assembly · gantry / leg_assembly", []]);
   // An assembly can have bodies of its own. The kernel puts them behind its parts.
   const whole = edit(two, "#5 = PRODUCT_DEFINITION(", `#9999 = SHAPE_DEFINITION_REPRESENTATION(#9998,#9997);
 #9998 = PRODUCT_DEFINITION_SHAPE('','',#400);
@@ -70,4 +76,13 @@ test("a body that was split is no reshaped body", async () => {
   assert.deepEqual(await counts([[0, 20]], [[0, 13], [13, 20]]), { removed: 1, added: 2, quantity_changed: 1 });
   // One of two was taken out, and the other is a little shorter.
   assert.deepEqual(await counts([[0, 20], [50, 70]], [[0, 18]]), { geometry_modified: 1, removed: 1, quantity_changed: 1 });
+});
+
+test("the bodies of one part that went are one row", () => {
+  // Bodies of three parts: all of the first, two of three of the second, and one of the third.
+  const base = [1, 1, 2, 2, 2, 3, 3].map((partOf, i) => ({ id: String(i), name: "Part " + partOf, path: "Part " + partOf, def: "shape " + i, partOf, m: [], g: i }));
+  const changes = [0, 1, 2, 3, 5].map((i) => ({ category: "removed", level: "part", name: base[i].name, occ: { base: [i], head: [] } }));
+  const report = { changes, counts: { removed: 5 }, registration: null }, scene = { base, head: [], pairs: [], registration: null };
+  assert.deepEqual(groupsFor(changeRows(report, scene), scene, report).map((group) => [groupText(group, report).label, group.map(delta).join(", ")]),
+    [["Removed", "Body removed, Body removed"], ["2 bodies removed", "Body removed, Body removed"], ["Body removed", "Body removed"]]);
 });
