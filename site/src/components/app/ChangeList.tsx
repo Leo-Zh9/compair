@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { delta, displayName, facts, groupsFor, isUncertain, sectionFor, sections, type Section, type Decision, type Decisions } from "@/lib/review";
+import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
@@ -51,6 +51,7 @@ export function ChangeList({
   const active = useRef<HTMLLIElement>(null);
   const changes = useRef<HTMLUListElement>(null);
   const groups = useMemo(() => groupsFor(rows, scene, report, focus), [rows, scene, report, focus]);
+  const whole = useMemo(() => new Map(groups.flatMap((group) => group.map((r) => [r.i, group] as const))), [groups]);
   const filtered = groups
     .map((group) =>
       group.filter(
@@ -59,7 +60,8 @@ export function ChangeList({
           (r.name + " " + r.part + " " + displayName(r.part) + " " + r.assembly)
             .toLowerCase()
             .includes(query.toLowerCase().trim()) &&
-          (!review || (decisions[r.i] ?? "pending") === review),
+          (!review || (decisions[r.i] ?? "pending") === review) &&
+          (review !== "pending" || decisionText(group, decisions, report) !== "Accepted"),
       ),
     )
     .filter((group) => group.length);
@@ -83,6 +85,7 @@ export function ChangeList({
     }
   }, [scrollKey]);
   const available = PRIORITY.filter((c) => report.counts[c]);
+  const places = tellApart(filtered, report);
   const narrowed = !!(query || category || review);
   const reset = () => {
     setCategory("");
@@ -108,13 +111,13 @@ export function ChangeList({
   }).filter(({ items }) => items.length);
   const design = filtered.filter(([r]) => !isUncertain(r) && sectionFor(r) !== "File details").length;
   const verify = filtered.filter(([r]) => isUncertain(r)).length;
-  const checked = filtered.filter((g) => g.every((r) => decisions[r.i])).length;
+  const checked = filtered.filter(([r]) => copies(whole.get(r.i)!, report).every((other) => decisions[other.i])).length;
   function renderGroup(group: ChangeRow[]) {
     const current = group.find((r) => r.i === selected);
     const r = current ?? group[0];
     const c = report.changes[r.i];
     const multi = group.length > 1;
-    const repeated = multi && group.every((other) => other.cat === "position_modified");
+    const repeated = multi && (isPart(group[0], report) || group.every((other) => other.cat === "position_modified"));
     const def = group.find(
       (item) => report.changes[item.i].level === "definition" && item.cat !== "quantity_changed",
     );
@@ -122,7 +125,10 @@ export function ChangeList({
       ? r.detail
       : delta(r);
     const said = facts(r);
-    const label = multi && !current && !def ? group.length + " " + LABEL[r.cat] : hint;
+    const closed = multi && !current && !def ? groupText(group, report) : undefined;
+    const label = closed?.label ?? hint;
+    const place = places.get(group[0].i);
+    const decided = current ? "" : decisionText(whole.get(r.i)!, decisions, report);
     return (
       <li
         key={group[0].i}
@@ -135,10 +141,9 @@ export function ChangeList({
           <strong>
             {measured && r.property
               ? <>{displayName(r.name)}<small>{r.property.field}</small></>
-              : displayName(r.part)}
-            {!current && decisions[r.i] && (
-              <small> · {decisions[r.i] === "accepted" ? "Accepted" : "Investigate"}</small>
-            )}
+              : closed?.name ?? displayName(r.part)}
+            {place && <small> · {place}</small>}
+            {decided && <small> · {decided}</small>}
           </strong>
           {measured && r.property ? (
             <>
@@ -158,7 +163,7 @@ export function ChangeList({
                 Placement{" "}
                 {group.map((p, i) => (
                   <button key={p.i} aria-pressed={p.i === r.i} onClick={() => onSelect(p.i)}>
-                    {i + 1}
+                    {p.cat === "quantity_changed" ? delta(p) : i + 1}
                   </button>
                 ))}
               </div>
