@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, partName, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
+import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, ofOnePart, partName, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { noChanges, withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
@@ -160,7 +160,7 @@ export function ChangeList({
           <div className="evidence" key={r.i}>
             {multi && repeated && (
               <div className="placements">
-                Placement{" "}
+                {ofOnePart(group) ? "Body" : "Placement"}{" "}
                 {group.map((p, i) => (
                   <button key={p.i} aria-pressed={p.i === r.i} onClick={() => onSelect(p.i)}>
                     {p.cat === "quantity_changed" ? delta(p) : i + 1}
