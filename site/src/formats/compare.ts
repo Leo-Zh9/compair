@@ -259,7 +259,9 @@ export async function compare(
   }
   if (colors.open) {
     const text = `Whether the same colors are on other faces of ${count(colors.open, "part")} was not compared.`;
-    remark(result.report, { kind: "left_out", text, differs: false });
+    // Most of these parts are listed as reshaped or turned. Beside a list this is a detail for the Report tab.
+    if (result.report.changes.length) result.report.notes.push(text);
+    else remark(result.report, { kind: "left_out", text, differs: false });
   }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {
