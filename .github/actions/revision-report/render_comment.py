@@ -102,9 +102,12 @@ def spins(file):
     return file.get("report", {}).get("symmetric_spins") or 0
 
 
-def below_threshold(file):
-    """The sentence for surfaces that differ by less than the threshold. Such a file is not unchanged."""
-    return file.get("report", {}).get("below_threshold")
+REMARKS = {"below_threshold": "differences below the threshold", "left_out": "differences in what was left out"}
+
+
+def remarks(file, differs=True, kinds=REMARKS):
+    """Sentences for what is not in the list of changes. A file with one that differs is not unchanged."""
+    return [r["text"] for r in file.get("report", {}).get("remarks") or [] if r["differs"] is differs and r["kind"] in kinds]
 
 
 def describe(change):
@@ -358,9 +361,8 @@ def change_table(report, ordered, detail, repo, direct):
         turned = spins(file)
         if turned:
             rows.append((f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}", "—", "—"))
-        if below_threshold(file):
-            rows.append((below_threshold(file), "—", "—"))
-        if not items and not turned and not below_threshold(file) and (whole or not shift):
+        rows.extend((text, "—", "—") for text in remarks(file))
+        if not items and not turned and not remarks(file) and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
                 file["state"], "No other changes detected" if rows else "No changes detected within supported checks")
             if file["state"] == "unsupported":
@@ -368,6 +370,7 @@ def change_table(report, ordered, detail, repo, direct):
             elif file.get("reason"):
                 state = f"**Not compared**, {file['reason']}"
             rows.append((state, "—", "—"))
+        rows.extend((text, "—", "—") for text in remarks(file, differs=False))
         for j, (cells, group) in enumerate([*((cells, []) for cells in rows), *selected]):
             row = (title if j == 0 else "", *cells)
             budget -= 1 + len(table_row(row).encode())
@@ -405,7 +408,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     uncertain = sum(c["category"] in UNCERTAIN for f in files for c in changes(f))
     unpaired = sum(f["state"] in ("added", "deleted") for f in files)
     unsupported = sum(f["state"] == "unsupported" for f in files)
-    below = sum(bool(below_threshold(f)) for f in files)
+    differing = {words: sum(bool(remarks(f, kinds=[kind])) for f in files) for kind, words in REMARKS.items()}
 
     parts = [count(len(files), "file")]
     if total:
@@ -415,13 +418,12 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         turned = sum(map(spins, files))
         if shifts:
             who = count(len(shifts), "model") if len(files) > 1 else "model"
-            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not turned and not below else " moved"))
-        elif not turned and not below:
+            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not turned and not any(differing.values()) else " moved"))
+        elif not turned and not any(differing.values()):
             parts.append("no changes detected within supported checks" if files else "no CAD files changed")
         if turned:
             parts.append(f"{count(turned, 'part')} turned")
-    if below:
-        parts.append(f"differences below the threshold in {count(below, 'file')}")
+    parts.extend(f"{words} in {count(n, 'file')}" for words, n in differing.items() if n)
     if unpaired:
         parts.append(f"{unpaired} added or deleted without comparison")
     if errors:
@@ -444,7 +446,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
             return 1
         if changes(file):
             return 2
-        return 3 if file["state"] == "unsupported" or below_threshold(file) else 4
+        return 3 if file["state"] == "unsupported" or remarks(file) else 4
 
     ordered = sorted(files, key=rank)
     preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)

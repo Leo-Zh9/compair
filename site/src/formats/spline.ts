@@ -270,7 +270,7 @@ function became(a: Shape, b: Shape) {
     }
   if (moved) return moved;
   const far = Math.max(stray(old, now), stray(now, old));
-  if (far > tolerance) return describeCurve(b) + ", up to " + +far.toPrecision(2) + " mm from the old curve";
+  if (far > tolerance) return describeCurve(b) + ", up to about " + +far.toPrecision(2) + " mm from the old curve";
   const made = ({ points, curve }: Shape) =>
     points.length + (curve!.degree ? " control points of degree " + curve!.degree : " fit points");
   if (!alike) return "same curve from " + made(b) + " instead of " + made(a);

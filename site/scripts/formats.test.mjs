@@ -234,13 +234,13 @@ test("a DXF spline that did not change has no row, and one that did has one", as
   assert.deepEqual(await run(spline(wave), spline(moved)), row(long, "same shape, moved by 5, -2 mm"));
   assert.deepEqual(await run(spline(wave), spline(moved.toReversed())), row(long, "same shape, moved by 5, -2 mm"));
   assert.deepEqual(await run(spline(wave), spline(wave.map(([x, y]) => [x + 0.0003, y]))), row(long, "same shape, moved by 0.0003, 0 mm"));
-  assert.deepEqual(await run(spline(wave), spline(wave.with(0, [0, -3]))), row(long, "107 mm long, up to 3 mm from the old curve"));
+  assert.deepEqual(await run(spline(wave), spline(wave.with(0, [0, -3]))), row(long, "107 mm long, up to about 3 mm from the old curve"));
   for (const other of [spline(wave, { knots: [0, 0, 0, 0, 2, 2.5, 3, 3, 3, 3] }), spline(heavy)])
-    assert.match((await run(spline(wave), other))[0][3], /^[\d.]+ mm long, up to [\d.]+ mm from the old curve$/);
+    assert.match((await run(spline(wave), other))[0][3], /^[\d.]+ mm long, up to about [\d.]+ mm from the old curve$/);
   assert.deepEqual((await run(spline(wave), spline(wave).with(2, "logo"))).map((r) => r.slice(1)), [["layer", "0", "logo"]]);
   // A straight cubic that starts to bend, and the same line with fewer control points.
   const straight = [[0, 0], [100, 0], [200, 0], [300, 0]];
-  assert.deepEqual(await run(spline(straight), spline(straight.with(1, [100, 1]))), row("300 mm long", "300 mm long, up to 0.44 mm from the old curve"));
+  assert.deepEqual(await run(spline(straight), spline(straight.with(1, [100, 1]))), row("300 mm long", "300 mm long, up to about 0.44 mm from the old curve"));
   assert.deepEqual(await run(spline(straight), spline([[0, 0], [300, 0]], { degree: 1 })),
     row("300 mm long", "same curve from 2 control points of degree 1 instead of 4 control points of degree 3"));
 });
@@ -250,7 +250,7 @@ test("the furthest point of a DXF spline is found on a long straight piece", asy
   // is 346.5 mm along it, between the points that are measured first, and 321.7 mm away.
   const [a, b, c] = [[0, 0], [900, 0], [200, 500]];
   assert.deepEqual(await drawn([circle(90, 90), spline([a, b, c, a], { degree: 1 })], [circle(90, 90), spline([b, c, a], { degree: 1 })]),
-    [["SPLINE 30", "curve", "2299 mm long", "1399 mm long, up to 320 mm from the old curve"]]);
+    [["SPLINE 30", "curve", "2299 mm long", "1399 mm long, up to about 320 mm from the old curve"]]);
 });
 
 test("a DXF spline can have fit points only", async () => {
@@ -258,7 +258,7 @@ test("a DXF spline can have fit points only", async () => {
     ...points.flatMap(([x, y]) => [11, x, 21, y, 31, 0])];
   assert.deepEqual(await drawn([fit(wave)], [fit(wave)]), []);
   assert.deepEqual((await drawn([fit(wave)], [fit(wave).with(10, 0).with(12, 1)])).map((r) => r[3]), ["same fit points, other end directions"]);
-  assert.match((await drawn([fit(wave)], [fit(wave.with(2, [30, 28]))]))[0][3], /, up to 2.8 mm from the old curve$/);
+  assert.match((await drawn([fit(wave)], [fit(wave.with(2, [30, 28]))]))[0][3], /, up to about 2.8 mm from the old curve$/);
   assert.match((await drawn([fit(wave)], [fit(wave, 1)]))[0][3], /from the old curve$/);
   for (const flag of ["1x", ""]) await assert.rejects(drawn([fit(wave)], [fit(wave, flag)]), /invalid numeric value/);
   // The report says that these are not exact, also when only one file has them.
@@ -270,7 +270,7 @@ test("DXF limits and refusals name their reason", async () => {
   const many = (n) => dxf(Array.from({ length: n }, (_, i) => circle(10 * (i % 100), 10 * Math.floor(i / 100), 3)));
   assert.deepEqual(await drawn(many(5000), many(5000)), []);
   await assert.rejects(drawn(many(5001), many(1)), /at most 5,000 entities/);
-  await assert.rejects(drawn([["TEXT"]], plate), /Unsupported DXF entity TEXT/);
+  await assert.rejects(drawn([["INSERT"]], plate), /Unsupported DXF entity INSERT/);
   await assert.rejects(drawn([[...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
   await assert.rejects(drawn([[...spline(wave), 30, 5]], plate), /The file has a SPLINE outside it/);
   await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /Invalid DXF spline/);
@@ -367,6 +367,93 @@ test("DXF entities without a handle to follow pair by kind, layer and size", asy
     ["901", "902"].map((h) => ["CIRCLE " + h, "center (mm)", "15, 30", "20, 30"]));
   assert.deepEqual(await drawn([plate[0], line(40, 10, 60, 10)], later(plate[0], line(63, 10, 40, 10))),
     [["LINE 901", "point 2 (mm)", "60, 10", "63, 10"]]);
+});
+
+const text = (words, ...more) => ["TEXT", 8, "0", 10, 5, 20, 5, 40, 3, 1, words, ...more];
+const dimension = (words, ...more) => ["DIMENSION", 8, "0", 2, "*D1", 10, 0, 20, -10, 70, 0, 1, words, 3, "ISO-25", ...more];
+const hatch = (x) => ["HATCH", 8, "0", 2, "SOLID", 91, 1, 92, 2, 93, 3, 10, x, 20, 20, 10, x + 10, 20, 20, 10, x + 5, 20, 30];
+const leader = (x) => ["LEADER", 8, "0", 3, "ISO-25", 76, 2, 10, 0, 20, 0, 10, x, 20, 9];
+
+test("DXF texts, dimensions, leaders and filled areas are left out, counted and compared as written", async () => {
+  const run = async (a, b) => {
+    const { report } = await compare(dxf(a), dxf(b), noCad);
+    for (const { text } of report.remarks ?? []) assert.ok(report.notes.includes(text));
+    assert.ok((report.remarks ?? []).every((r) => r.kind === "left_out"));
+    return [report.changes.length, ...(report.remarks ?? []).flatMap((r) => [r.text, r.differs])];
+  };
+  assert.deepEqual(await run(plate, plate), [0]);
+  const noted = [...plate, text("PLATE A"), text("4x M6"), ["MTEXT", 8, "0", 10, 1, 20, 1, 3, "first part, ", 1, "last part"], dimension("100"), leader(5), hatch(40)];
+  const all = "Left out: 1 dimension, 1 filled area, 1 leader, 3 texts. ";
+  assert.deepEqual(await run(noted, noted), [0, all + "The same in both files.", false]);
+  // The shapes are compared as before.
+  assert.deepEqual(await run(noted, noted.with(1, circle(17, 30))), [1, all + "The same in both files.", false]);
+  // Handles, order, references and the way a number is written are no difference.
+  const again = noted.toReversed().map(([type, ...codes]) =>
+    [type, 102, "{ACAD_REACTORS", 330, "1F", 102, "}", 330, "2A", ...codes.map((v, i) => (v === "*D1" ? "*D77" : i % 2 && v === 40 ? "40.00" : v))]);
+  assert.deepEqual(await run(noted, [plate[0], ...again]), [1, all + "The same in both files.", false]);
+  for (const [at, edited, words] of [
+    [6, text("4x M8"), "1 text differs."],
+    [6, text("4x M6 "), "1 text differs."],
+    [7, ["MTEXT", 8, "0", 10, 1, 20, 1, 3, "other part, ", 1, "last part"], "1 text differs."],
+    [8, dimension("100.01"), "1 dimension differs."],
+    [8, dimension("100", 1001, "ACAD", 1000, "DSTYLE", 1070, 47, 1040, 0.1), "1 dimension differs."],
+    [9, leader(6), "1 leader differs."],
+    [10, hatch(70), "1 filled area differs."],
+  ]) assert.deepEqual(await run(noted, noted.with(at, edited)), [0, all + words, true]);
+  assert.deepEqual(await run(noted, [...noted.with(5, text("PLATE B")).with(6, text("4x M8")).with(10, hatch(0))]), [0, all + "1 filled area differs, 2 texts differ.", true]);
+  // Equal texts are counted, and so are added and removed ones.
+  const two = [...plate, text("A"), text("A")];
+  assert.deepEqual(await run(two, two.slice(0, -1)), [0, "Left out: 2 texts. 1 text differs.", true]);
+  assert.deepEqual(await run(two.slice(0, -1), two), [0, "Left out: 2 texts. 1 text differs.", true]);
+  assert.deepEqual(await run(plate, two), [0, "Left out: 2 texts. 2 texts differ.", true]);
+  // A drawing without any shape, a damaged number and any other type are still refused.
+  await assert.rejects(run([text("A")], plate), /only texts, dimensions, leaders or filled areas/);
+  await assert.rejects(run([...plate, text("A", 50, "1x")], plate), /invalid numeric value/);
+  for (const type of ["INSERT", "MULTILEADER", "TOLERANCE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
+  await assert.rejects(run([...plate, ["NEWTEXT"]], plate), /Unknown DXF entity/);
+});
+
+test("the command line does not say that nothing changed when a DXF text did", () => {
+  const folder = mkdtempSync(join(tmpdir(), "datum-text-"));
+  const say = (a, b) => {
+    const paths = [a, b].map((words, i) => join(folder, i + ".dxf"));
+    [a, b].forEach((words, i) => writeFileSync(paths[i], dxf([...plate, text(words)]).bytes));
+    const { status, stdout } = spawnSync(process.execPath, ["--no-warnings", "scripts/review.mjs", ...paths],
+      { encoding: "utf8", env: { ...process.env, FAIL_ON: "added,removed,property_changed,left_out" } });
+    assert.equal(status, 0);
+    return stdout;
+  };
+  try {
+    assert.match(say("A", "A"), /> Left out: 1 text\. The same in both files\.\n\nNo changes detected/);
+    const edited = say("A", "B");
+    assert.match(edited, /> Left out: 1 text\. 1 text differs\.\n/);
+    assert.doesNotMatch(edited, /no changes/i);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("a tolerance in the style of a DXF dimension is noticed", async () => {
+  const styled = (tolerance, entity, first = "10", standard = "1") => {
+    const { name, bytes } = dxf([plate[0], entity]);
+    const table = ["0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "DIMSTYLE", "70", "2",
+      "0", "DIMSTYLE", "105", first, "2", "Iso-25", "71", "1", "47", tolerance, "48", tolerance,
+      "0", "DIMSTYLE", "105", "11", "2", "OTHER", "47", "9",
+      "0", "DIMSTYLE", "105", "12", "2", "Standard", "47", standard, "0", "ENDTAB", "0", "ENDSEC"].join("\n");
+    return file(name, table + "\n" + new TextDecoder().decode(bytes));
+  };
+  const differs = async (a, b) => (await compare(a, b, noCad)).report.remarks[0].differs;
+  for (const entity of [dimension("<>"), leader(5)]) {
+    assert.equal(await differs(styled("0.1", entity), styled("0.10", entity, "2F")), false);
+    assert.equal(await differs(styled("0.1", entity), styled("0.01", entity)), true);
+  }
+  assert.equal(await differs(styled("0.1", text("A")), styled("0.01", text("A"))), false);
+  // Without a style, or with an empty name, the style is STANDARD.
+  const [bare, blank] = [["LEADER", 8, "0", 76, 2, 10, 0, 20, 0, 10, 5, 20, 9], dimension("<>").with(-1, "")];
+  for (const entity of [bare, blank]) {
+    assert.equal(await differs(styled("0.1", entity), styled("0.01", entity)), false);
+    assert.equal(await differs(styled("0.1", entity), styled("0.1", entity, "10", "0.01")), true);
+  }
 });
 
 test("a stack of equal DXF lines takes about as long as separate ones", async () => {
@@ -1042,8 +1129,9 @@ test("a difference below the threshold is not reported as no change", async () =
   const run = async (a, b, settings = {}) => (await compare(a, b, noCad, { ...defaults, ...settings })).report;
   const peak = (report) => report.changes.map((c) => +c.evidence.max_sample_mm.toFixed(2));
   const hidden = async (...args) => {
-    const { changes, below_threshold: text, notes } = await run(...args);
-    assert.equal(changes.length, 0);
+    const { changes, remarks = [], notes } = await run(...args);
+    const [{ kind, text, differs } = {}] = remarks;
+    assert.deepEqual([changes.length, kind, differs], text ? [0, "below_threshold", true] : [0, undefined, undefined]);
     assert.equal(notes.includes(text), Boolean(text));
     return text;
   };
@@ -1054,8 +1142,8 @@ test("a difference below the threshold is not reported as no change", async () =
   }
   // The size of the model does not matter. A found change needs no such text.
   assert.match(await hidden(plate(0.005), plate(0.005, 100)), /up to 0\.03 mm.* 2\.1 mm across/);
-  const { changes, below_threshold } = await run(plate(1), plate(1, 100));
-  assert.deepEqual([changes[0].category, below_threshold], ["geometry_modified", undefined]);
+  const { changes, remarks } = await run(plate(1), plate(1, 100));
+  assert.deepEqual([changes[0].category, remarks], ["geometry_modified", undefined]);
   // The same surfaces are unchanged, also with a new header, other triangles or rounded numbers.
   assert.equal(await hidden(plate(0.001), plate(0.001, 40, 6, "exported again")), undefined);
   assert.equal(await hidden(plate(0.001), file("plate.obj", new TextDecoder().decode(blocks([[[0, 0, 0], [0.3, 0.3, 0.01]], [[0.04, 0.04, 0.01], [0.006, 0.006, 0.006]]]).bytes))), undefined);
@@ -1067,5 +1155,5 @@ test("a difference below the threshold is not reported as no change", async () =
   const path = "../fixtures/controlled/c03_reexport_nurbs/";
   let cad;
   const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
-  assert.deepEqual([report.changes.length, report.below_threshold], [0, undefined]);
+  assert.deepEqual([report.changes.length, report.remarks], [0, undefined]);
 });

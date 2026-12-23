@@ -1,6 +1,7 @@
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
+import { comparePieces, remark } from "./remarks.ts";
 import { matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchEntities } from "./entities.ts";
@@ -88,7 +89,12 @@ export async function compare(
     if (family === "robot") return run((text) => robot(text), (a, b) => records(a, matchShapes(a, b)));
     return run(
       (text, side) => drawing(text, settings[side]),
-      (a, b) => records(a, matchEntities(a, b)),
+      (a, b) => {
+        const result = records(a, matchEntities(a, b)),
+          left = comparePieces(a.left, b.left);
+        if (left) remark(result.report, left);
+        return result;
+      },
     );
   }
   const a = await model(base, settings.base, reader);
@@ -132,10 +138,10 @@ export async function compare(
   const found = exact ? undefined : hidden(a, b, result, settings.tolerance);
   if (found) {
     const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
-    result.report.below_threshold =
+    const text =
       `The surfaces differ by up to ${mm(found.gap)}, too little to be listed as a change at the threshold of ${settings.tolerance} mm.` +
       (unitless.test(head.name) ? ` The model is ${mm(found.size)} across, read as ${settings.head}. If that is not its size, change the unit setting.` : "");
-    result.report.notes.push(result.report.below_threshold);
+    remark(result.report, { kind: "below_threshold", text, differs: true });
   }
   if (merged) {
     result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");
