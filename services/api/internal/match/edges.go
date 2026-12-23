@@ -10,8 +10,10 @@ import (
 	"github.com/Leo-Zh9/datum/services/api/internal/graph"
 )
 
-// Placement cost: 1 rad of rotation counts like this many mm of translation.
-const radToMM = 100.0
+// Equal parts are told apart by where they are. How they are turned only decides between
+// places that are equally near: 1 rad counts like this many mm. A bearing turns on its shaft
+// all the time, but two bearings do not change places.
+const radToMM = 0.01
 
 // Placements closer than this are treated as the same placement.
 const (
@@ -23,8 +25,36 @@ func placementCost(a, b graph.Mat) float64 {
 	return graph.TranslationDistance(a, b) + radToMM*graph.RotationAngle(a, b)
 }
 
-func samePlacement(a, b graph.Mat) bool {
-	return graph.TranslationDistance(a, b) <= SameTranslationMM && graph.RotationAngle(a, b) <= SameRotationRad
+// centres gives the centre of mass of every definition, as a shift from its origin. The origin
+// can be far from the part, and a turn swings it a long way.
+func centres(a *graph.Assembly) map[string]graph.Mat {
+	out, weight := map[string]graph.Mat{}, map[string]float64{}
+	var visit func(k string)
+	visit = func(k string) {
+		if _, ok := out[k]; ok {
+			return
+		}
+		c, w := graph.Identity, 0.0
+		add := func(p [3]float64, more float64) {
+			w += more
+			for i := range p {
+				c[4*i+3] += (p[i] - c[4*i+3]) * more / w
+			}
+		}
+		if p := a.Defs[k].Props; p != nil {
+			add(p.Centroid, math.Abs(p.Volume)+1e-9) // sheets count when there is nothing else
+		}
+		for _, e := range a.Children[k] {
+			if visit(e.Child); weight[e.Child] > 0 {
+				add(e.Transform.Mul(out[e.Child]).Translation(), weight[e.Child])
+			}
+		}
+		out[k], weight[k] = c, w
+	}
+	for _, k := range a.DefKeys() {
+		visit(k)
+	}
+	return out
 }
 
 // matchEdges pairs placement edges under each matched pair of parent definitions.
@@ -34,6 +64,7 @@ func samePlacement(a, b graph.Mat) bool {
 func matchEdges(b, h *graph.Assembly, bh map[string]string, ambiguous map[string]bool, o Options) []EdgeMatch {
 	var out []EdgeMatch
 	matchedB, matchedH := map[string]bool{}, map[string]bool{}
+	centre := centres(b)
 
 	parents := make([]string, 0, len(bh))
 	for bk := range bh {
@@ -64,7 +95,9 @@ func matchEdges(b, h *graph.Assembly, bh map[string]string, ambiguous map[string
 		sort.Strings(keys)
 		for _, hc := range keys {
 			g := groups[hc]
-			out = append(out, matchGroup(g[0], g[1], o, matchedB, matchedH)...)
+			if len(g[0]) > 0 {
+				out = append(out, matchGroup(g[0], g[1], centre[g[0][0].Child], o, matchedB, matchedH)...)
+			}
 		}
 	}
 
@@ -169,7 +202,9 @@ func countersOnly(es []*graph.Edge) bool {
 	return true
 }
 
-func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]bool) []EdgeMatch {
+// matchGroup pairs the placements of one part, or of one sub-assembly. centre is a point of it that
+// is followed in both revisions.
+func matchGroup(eb, eh []*graph.Edge, centre graph.Mat, o Options, matchedB, matchedH map[string]bool) []EdgeMatch {
 	var out []EdgeMatch
 	used := map[*graph.Edge]bool{}
 	var restB []*graph.Edge
@@ -211,33 +246,43 @@ func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]b
 	}
 	// Placement assignment. Score is high for nearby placements; any pairing is
 	// allowed because a moved part is still the same part.
-	// Factor out a shift the whole group shares (a re-framed parent), so the
-	// assignment pairs parts by where they are relative to each other.
-	var shift [3]float64
+	place := func(es []*graph.Edge) (at []graph.Mat, mean [3]float64) {
+		for _, e := range es {
+			m := e.Transform.Mul(centre)
+			at = append(at, m)
+			for k, v := range m.Translation() {
+				mean[k] += v / float64(len(es))
+			}
+		}
+		return at, mean
+	}
+	atB, meanB := place(restB)
+	atH, meanH := place(restH)
+	pair := func(shift [3]float64) (got []int, total float64) {
+		score := make([][]float64, len(atB))
+		for i, m := range atB {
+			m[3], m[7], m[11] = m[3]+shift[0], m[7]+shift[1], m[11]+shift[2]
+			score[i] = make([]float64, len(atH))
+			for j, x := range atH {
+				score[i][j] = 1 / (1 + placementCost(m, x))
+			}
+		}
+		got = assign(score, 0)
+		for i, j := range got {
+			if j >= 0 {
+				total += score[i][j]
+			}
+		}
+		return got, total
+	}
+	got, total := pair([3]float64{})
+	// If the parent has a new origin, the whole group has the same shift. Then the parts fit
+	// better without it. One part that moved far must not shift the others.
 	if len(restB) == len(restH) && len(restB) > 1 {
-		for _, e := range restH {
-			t := e.Transform.Translation()
-			for k := range shift {
-				shift[k] += t[k] / float64(len(restH))
-			}
-		}
-		for _, e := range restB {
-			t := e.Transform.Translation()
-			for k := range shift {
-				shift[k] -= t[k] / float64(len(restB))
-			}
+		if other, fit := pair([3]float64{meanH[0] - meanB[0], meanH[1] - meanB[1], meanH[2] - meanB[2]}); fit > total {
+			got = other
 		}
 	}
-	score := make([][]float64, len(restB))
-	for i, e := range restB {
-		score[i] = make([]float64, len(restH))
-		bt := e.Transform
-		bt[3], bt[7], bt[11] = bt[3]+shift[0], bt[7]+shift[1], bt[11]+shift[2]
-		for j, x := range restH {
-			score[i][j] = 1 / (1 + placementCost(bt, x.Transform))
-		}
-	}
-	got := assign(score, 0)
 	countChanged := len(restB) != len(restH)
 	// Identical repeats are told apart by placement. If the count changed and every
 	// survivor stayed put, the vacated (or new) placement is the removed (or added)
@@ -250,11 +295,11 @@ func matchGroup(eb, eh []*graph.Edge, o Options, matchedB, matchedH map[string]b
 		e, x := restB[i], restH[j]
 		matchedB[e.Key], matchedH[x.Key] = true, true
 		status := "matched"
-		cost := placementCost(e.Transform, x.Transform)
+		cost := placementCost(atB[i], atH[j])
 		ev := []Evidence{{Signal: "placement_cost", Value: math.Round(cost*1e6) / 1e6}}
 		// With anonymous repeats, a count change plus a moved survivor can be read
 		// two ways (this one moved, or a different one was removed). Ask.
-		if countChanged && !samePlacement(e.Transform, x.Transform) {
+		if countChanged && graph.TranslationDistance(atB[i], atH[j]) > SameTranslationMM {
 			status = "ambiguous"
 			ev = append(ev, Evidence{Signal: "count_changed", Value: 1,
 				Detail: "identical repeats are interchangeable; confirm which instance was removed or added"})

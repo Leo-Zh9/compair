@@ -14,6 +14,7 @@ A revised CAD export can rename, renumber, re-origin and re-order everything, so
 **Stage 1, exact evidence**
 - the two roots (they are the compared product)
 - identical B-rep hash for parts, or identical Merkle content hash for sub-assemblies, when unique on both sides
+- the same hash at the same places, for equal parts that are saved as several definitions. Their names may differ in a counter only
 - STEP product id, when unique on both sides and backed by a second signal (similar name, geometry descriptors or children). An id alone is not trusted: exporters reuse `Part001` for unrelated parts.
 - normalised name plus the names of its parent assemblies, when unique and not generic (`Part001`, `Link0012`, `body_17`, empty)
 
@@ -25,9 +26,9 @@ A revised CAD export can rename, renumber, re-origin and re-order everything, so
 
 Inside a group of identical children:
 1. by instance name, when names identify (unique, not generic, not only a counter)
-2. otherwise by placement: Hungarian assignment on translation plus rotation distance, after removing the shift the whole group shares (a re-framed parent)
+2. otherwise by place: Hungarian assignment on the distance between the centres of mass. How the parts are turned decides only between places that are equally near, because a bearing turns on its shaft but two bearings do not change places. When the group fits better after its mean shift is removed (a parent with a new origin), that fit is used
 
-Identical repeats are told apart by placement. If the count changed and every survivor stayed put, the vacated placement is the removed part. If a survivor also moved, "this one moved" and "another one was removed" both fit, and the pairing is marked ambiguous. When the same child leaves one parent and appears under another, the pair is reported as `hierarchy_changed`.
+Identical repeats are told apart by placement. If the count changed and every survivor stayed put, the vacated placement is the removed part. A part that turned about its centre stayed put too. If a survivor also moved, "this one moved" and "another one was removed" both fit, and the pairing is marked ambiguous. When the same child leaves one parent and appears under another, the pair is reported as `hierarchy_changed`.
 
 Exporter counters (`M3x25 SHCS:2`, `Bolt (3)`) are treated as no information: on the real Stealthburner pair they were renumbered between exports, and matching by them paired screws 25 mm apart.
 
