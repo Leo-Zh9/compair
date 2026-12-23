@@ -98,6 +98,7 @@ export interface Report {
 }
 
 export interface Scene {
+  flat?: boolean; // a drawing, which lies in one plane
   pairs: [number, number][]; // matched base and head occurrence indices
   registration: number[] | null; // head = G * base, row-major 3x4
   meshes: MeshData[];

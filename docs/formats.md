@@ -38,6 +38,8 @@ A block is replaced by the geometry that it places, moved, turned, mirrored, sca
 
 Texts, dimensions, leaders and filled areas (hatches) are left out of the preview and of the list of changes. They are compared as they are written, without handles and in any order, and a dimension or leader together with its style. The report says how many were left out and how many differ, such as "Left out: 1 dimension, 3 texts. 1 text differs." It does not say what is different. Some differences still read as the same: the text in the stored picture of a dimension (a block such as `*D1`), the font of a text style, and texts in other paper layouts. An exporter that writes the same text in another way makes it differ. A drawing with nothing else is refused.
 
+A drawing is shown from straight above. Drag or use the arrow keys to move it, and scroll to zoom to the pointer. Lines keep their width at every zoom.
+
 A drawing can have up to 5,000 entities and 325,000 preview points. A circle takes 65 of them.
 
 ## Robotics

@@ -22,8 +22,10 @@ import {
   Matrix4,
   Mesh,
   MeshPhongMaterial,
+  MOUSE,
   PerspectiveCamera,
   Sphere,
+  TOUCH,
   Vector3,
 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -31,6 +33,7 @@ import { COLOR, NEUTRAL, PRIORITY, SELECTED } from "@/types";
 import { arc, clearView } from "@/lib/clearView";
 import type { Body, Subject } from "@/lib/clearView";
 import { markedGeometry } from "@/lib/marks";
+import { centerLine, constantWidth, pickLine, viewHeight } from "@/lib/lines";
 import type { Mask } from "@/lib/visibility";
 import type { Category, Occurrence, Scene, Side } from "@/types";
 
@@ -81,29 +84,35 @@ const mat = (color: string, opacity = 1, bias = 0) =>
     polygonOffsetUnits: opacity < 1 ? contextBias + 4 : bias,
   });
 
-function makeMaterials() {
+// A drawing has thin lines only, so what stays in the background needs more of its color to be seen at all.
+function makeMaterials(flat: boolean) {
   const byCat = new Map<string, MeshPhongMaterial>();
   const focused = new Map<string, MeshPhongMaterial>();
   const byCatFaded = new Map<string, MeshPhongMaterial>();
   for (const [cat, c] of Object.entries(COLOR)) {
     byCat.set(cat, mat(c!, 1, depthBias(cat as Category)));
     focused.set(cat, mat(c!));
-    byCatFaded.set(cat, mat(c!, 0.27));
+    byCatFaded.set(cat, mat(c!, flat ? 0.5 : 0.27));
   }
-  return {
+  const all = {
     surface: new MeshPhongMaterial({
       vertexColors: true, shininess: 16, specular: 0x505050,
       polygonOffset: true, polygonOffsetUnits: depthBias("geometry_modified"),
     }),
     focusedSurface: new MeshPhongMaterial({ vertexColors: true, shininess: 16, specular: 0x505050 }),
-    ghost: mat("#d4d4d4", 0.07),
-    fade: mat(NEUTRAL, 0.095),
+    ghost: mat("#d4d4d4", flat ? 0.3 : 0.07),
+    fade: mat(NEUTRAL, flat ? 0.3 : 0.095),
     neutral: mat(NEUTRAL, 1, contextBias),
     selected: mat(SELECTED),
     focused,
     byCat,
     byCatFaded,
   };
+  if (flat) {
+    for (const m of [all.neutral, all.ghost, all.fade]) constantWidth(m, 1.25);
+    for (const m of [all.selected, ...focused.values(), ...byCat.values(), ...byCatFaded.values()]) constantWidth(m, 2.5);
+  }
+  return all;
 }
 
 
@@ -124,6 +133,7 @@ interface Model {
   base: Group;
   head: Group;
   items: Item[];
+  flat: boolean; // a drawing: seen from straight above, with lines of a constant width
   bounds: Box3;
   edgeCache: Map<BufferGeometry, EdgesGeometry>;
   wipe: { value: number };
@@ -134,7 +144,8 @@ interface Model {
 const noRaycast = () => {};
 
 function buildModel(scene: Scene): Model {
-  const materials = makeMaterials();
+  const flat = !!scene.flat;
+  const materials = makeMaterials(flat);
   let palette = COLOR;
   const geometries = scene.meshes.map((m) => {
     const g = new BufferGeometry();
@@ -144,6 +155,7 @@ function buildModel(scene: Scene): Model {
     const sequential = m.positions.length === m.index.length * 3 && m.index.every((v, i) => v === i);
     if (!sequential) g.setIndex(new BufferAttribute(m.index, 1));
     g.computeVertexNormals();
+    if (flat) centerLine(g);
     if (m.changedFaces) {
       const { geometry: flat, hot: mask } = markedGeometry(g, m);
       const region = new Box3(),
@@ -182,8 +194,9 @@ function buildModel(scene: Scene): Model {
     const cached = variants.get(key);
     if (cached) return cached;
     const variant = source.clone();
-    variant.customProgramCacheKey = () => "wipe-" + side;
-    variant.onBeforeCompile = (shader) => {
+    variant.customProgramCacheKey = () => source.customProgramCacheKey() + "wipe-" + side;
+    variant.onBeforeCompile = (shader, renderer) => {
+      source.onBeforeCompile(shader, renderer);
       shader.uniforms.divider = wipe;
       shader.vertexShader =
         "varying vec2 screenPos;\n" +
@@ -267,6 +280,7 @@ function buildModel(scene: Scene): Model {
     base: sb,
     head: sh,
     items,
+    flat,
     bounds,
     wipe,
     cut,
@@ -289,7 +303,7 @@ function applyVisibility(model: Model, hidden: Mask) {
     mesh.visible = !hidden[side].has(index);
     // Three's raycaster also hits invisible meshes. Skip them and the old overlay ghosts.
     const ghost = overlay && side === "base" && occ.s !== "removed";
-    mesh.raycast = mesh.visible && !ghost ? Mesh.prototype.raycast : noRaycast;
+    mesh.raycast = mesh.visible && !ghost ? (model.flat ? pickLine : Mesh.prototype.raycast) : noRaycast;
     if (overlay && mesh.visible) model.bounds.expandByObject(mesh);
   }
 }
@@ -318,7 +332,7 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
     const wipe = !it.overlay && mode === "wipe";
     it.mesh.material = wipe ? model.cut(mt, it.side) : mt;
     it.mesh.renderOrder = mt.transparent ? 1 : 0;
-    const outlined = !mt.transparent && it.overlay === (mode === "overlay") && (focused || model.items.length < 550);
+    const outlined = !model.flat && !mt.transparent && it.overlay === (mode === "overlay") && (focused || model.items.length < 550);
     const line = focused ? edgeMaterial : contour;
     const source: BufferGeometry = it.mesh.geometry.userData.outline ?? it.mesh.geometry;
     if (outlined && !it.mesh.children.length && source.attributes.position.count < 150000) {
@@ -351,11 +365,13 @@ interface CameraMove {
 
 interface ZoomFrame {
   radius: number;
+  size: Vector3;
   margin: number;
   resetDirection: boolean;
 }
 
 interface Pane {
+  flat: boolean;
   zoomFrame?: ZoomFrame;
   direction: Vector3;
   id: string;
@@ -374,7 +390,9 @@ function fill(camera: PerspectiveCamera, radius: number) {
   return radius / Math.sin(Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(camera.aspect || 1, 1)));
 }
 
-function frameDistance(p: Pane, { radius, margin, resetDirection }: ZoomFrame) {
+function frameDistance(p: Pane, { radius, size, margin, resetDirection }: ZoomFrame) {
+  // A drawing fills the pane from edge to edge, with a little room around it.
+  if (p.flat) return (1.06 * Math.max(size.y, size.x / (p.camera.aspect || 1), 0.001)) / (2 * Math.tan(p.camera.fov * Math.PI / 360));
   const fit = resetDirection && margin < 1 ? Math.max(margin, 0.91 / Math.max(1, p.camera.aspect || 1)) : margin;
   return fill(p.camera, radius * fit);
 }
@@ -384,7 +402,7 @@ function frameDistance(p: Pane, { radius, margin, resetDirection }: ZoomFrame) {
 function zoomRange(p: Pane, model: Box3) {
   if (!p.zoomFrame) return;
   const distance = frameDistance(p, p.zoomFrame);
-  p.controls.minDistance = Math.max(p.zoomFrame.radius * 1.12, distance / 2.5);
+  p.controls.minDistance = p.flat ? distance / 200 : Math.max(p.zoomFrame.radius * 1.12, distance / 2.5);
   p.controls.maxDistance = distance * 1.8;
   if (model.isEmpty()) return;
   const { center, radius } = model.getBoundingSphere(new Sphere());
@@ -392,7 +410,7 @@ function zoomRange(p: Pane, model: Box3) {
 }
 
 const zoomFrame = (box: Box3, margin: number, resetDirection: boolean): ZoomFrame =>
-  ({ radius: Math.max(box.getBoundingSphere(new Sphere()).radius, 0.001), margin, resetDirection });
+  ({ radius: Math.max(box.getBoundingSphere(new Sphere()).radius, 0.001), size: box.getSize(new Vector3()), margin, resetDirection });
 
 const viewDirection = (p: Pane) => p.camera.position.clone().sub(p.controls.target).normalize();
 
@@ -467,6 +485,15 @@ function takeOver(p: Pane, shared: Shared) {
 // The same keys as on the home page. They turn and zoom the way a drag and the wheel do.
 function pressKey(p: Pane, shared: Shared, key: string) {
   const { controls } = p;
+  const step = p.flat && { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[key];
+  if (step) {
+    // A drawing moves by a tenth of the view.
+    const height = 2 * p.camera.position.distanceTo(controls.target) * Math.tan(p.camera.fov * Math.PI / 360);
+    takeOver(p, shared);
+    for (const at of [p.camera.position, controls.target]) at.add(new Vector3(...step).multiplyScalar(height / 10));
+    p.invalidate();
+    return true;
+  }
   const turn = Math.PI / 12;
   const act = {
     ArrowLeft: () => controls.setAzimuthalAngle(controls.getAzimuthalAngle() + turn),
@@ -506,6 +533,17 @@ function syncFrom(shared: Shared, from: Pane) {
   shared.syncing = false;
 }
 
+// Drag to move a drawing, and zoom to the pointer.
+const FLAT_CONTROLS = {
+  enableRotate: false,
+  zoomToCursor: true,
+  mouseButtons: { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN },
+  touches: { ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_PAN },
+};
+
+// Straight down on a drawing, with y up. A camera that looks along its own upright has no left and right.
+const ABOVE = new Vector3(0, -1e-4, 1).normalize();
+
 function PaneScene({
   id,
   objects,
@@ -525,9 +563,11 @@ function PaneScene({
 
   useEffect(() => {
     if (!controls.current) return;
+    const { flat } = shared.model;
     const p: Pane = {
       id,
-      direction: new Vector3(...shared.angle),
+      flat,
+      direction: flat ? ABOVE : new Vector3(...shared.angle),
       camera: camera as PerspectiveCamera,
       controls: controls.current,
       invalidate,
@@ -545,11 +585,14 @@ function PaneScene({
     ) {
       p.camera.position.fromArray(saved);
       p.controls.target.fromArray(saved, 3);
+      const away = p.camera.position.distanceTo(p.controls.target);
+      // Links from before drawings were flat look from the side.
+      if (flat) p.camera.position.copy(p.controls.target).addScaledVector(ABOVE, away);
       const selection = shared.hasSelection() ? shared.selectionBox(id) : new Box3();
       // Older links have only position and target. Use the assembly for those
       // unless the camera is already zoomed in on a small selection.
       const focus = !selection.isEmpty() && (saved.length === 7 ? saved[6] === 1 :
-        selection.containsPoint(p.controls.target) && p.camera.position.distanceTo(p.controls.target) <
+        selection.containsPoint(p.controls.target) && away <
           shared.model.bounds.getBoundingSphere(new Sphere()).radius * 2);
       const box = focus ? selection : shared.model.bounds;
       if (!box.isEmpty()) {
@@ -585,6 +628,7 @@ function PaneScene({
   useFrame(() => {
     const p = pane.current;
     if (!p) return;
+    viewHeight.value = size.height;
     const cam = p.camera;
     const distance = cam.position.distanceTo(p.controls.target);
     const bounds = shared.model.bounds;
@@ -648,6 +692,7 @@ function PaneScene({
         makeDefault
         enableDamping
         dampingFactor={0.08}
+        {...(shared.model.flat && FLAT_CONTROLS)}
         onStart={() => {
           const p = pane.current;
           if (p) takeOver(p, shared);
@@ -655,6 +700,7 @@ function PaneScene({
         onChange={() => {
           const p = pane.current;
           if (p) {
+            if (p.flat) p.controls.target.z = 0; // zooming to the pointer moves it off the drawing
             shared.cameras[id] = [...p.camera.position.toArray(), ...p.controls.target.toArray(), p.zoomFrame?.resetDirection === false ? 1 : 0];
             syncFrom(shared, p);
           }
@@ -684,7 +730,7 @@ function View({
       className="relative min-h-0 min-w-0 focus-visible:-outline-offset-2"
       tabIndex={0}
       role="application"
-      aria-label={(label ? label + ", " : "") + "3D model, arrow keys turn, plus and minus zoom"}
+      aria-label={(label ? label + ", " : "") + (shared.model.flat ? "Drawing, arrow keys move" : "3D model, arrow keys turn") + ", plus and minus zoom"}
       onKeyDown={(e) => {
         const p = shared.panes.get(id);
         if (p && !e.ctrlKey && !e.metaKey && !e.altKey && pressKey(p, shared, e.key)) e.preventDefault();
@@ -795,9 +841,13 @@ export default function Viewer3D(props: ViewerProps) {
       const patch = patchOf(it);
       if (patches && patch) region.union(patch.clone().applyMatrix4(it.mesh.matrixWorld));
     }
-    return region.isEmpty() ? box : region;
+    if (!model.flat || box.isEmpty()) return region.isEmpty() ? box : region;
+    // One hole of a drawing says little. Show what is around it, but not what is beyond the sheet.
+    const [size, sheet] = [box, model.bounds].map((b) => b.getSize(new Vector3()).length());
+    return box.expandByScalar(Math.max(0.6 * size, 0.2 * sheet)).intersect(model.bounds);
   };
   shared.subjects = (paneId: string, patches: boolean) => {
+    if (model.flat) return []; // nothing hides anything, so the view stays from above
     const items = model.items.filter((it) => it.overlay === (paneId === "overlay") && it.mesh.visible);
     const chosen = items.filter((it) => selSets[it.side].has(it.index));
     const partial = patches && chosen.some(patchOf);

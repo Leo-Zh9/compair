@@ -133,6 +133,154 @@ async function withoutWebGL() {
     await browser.close();
   }
 }
+// A drawing is flat. It is seen from straight above, with lines of the same width at every zoom.
+async function drawings() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  // A plate, 200 x 100, with one hole that grows
+  const plate = (radius) => ["0", "SECTION", "2", "ENTITIES",
+    "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100",
+    "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n");
+  const [old, next] = ["a", "b"].map((c) => c.repeat(40));
+  try {
+    for (const deviceScaleFactor of [1, 2]) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor, reducedMotion: "reduce",
+        permissions: ["clipboard-write", "clipboard-read"] });
+      p.setDefaultTimeout(18000);
+      const btn = (name) => p.getByRole("button", { name, exact: true });
+      await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({
+        headers: { "access-control-allow-origin": "*" }, body: plate(route.request().url().includes(old) ? 10 : 15) }));
+      const canvas = p.locator(".viewport canvas");
+      const link = async () => {
+        await p.waitForTimeout(300);
+        await p.locator(".copy-view").click();
+        return p.evaluate(() => navigator.clipboard.readText());
+      };
+      const camera = async (id = "wipe", flat = true) => {
+        const url = new URL(await link());
+        const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam").split(",").map(Number);
+        const [x, y, distance] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
+        assert.equal(Math.hypot(x, y) < 0.001 * distance, flat, "from straight above");
+        return { distance, target: cam.slice(3, 5) };
+      };
+      // Where the plate is on the page, and the least width of its lines, both in CSS pixels
+      const drawn = async (view = canvas) => {
+        await p.waitForTimeout(300);
+        const place = await view.boundingBox();
+        const found = await p.evaluate(async ([png, scale]) => {
+          const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
+          const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
+          c.drawImage(image, 0, 0);
+          const { data, width, height } = c.getImageData(0, 0, image.width, image.height);
+          const ink = (x, y) => data[4 * (y * width + x) + 1] / 160; // the green of the lines
+          let [left, top, right, bottom] = [width, height, 0, 0];
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (ink(x, y) > 0.3) {
+            [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
+          }
+          let line = Infinity; // the lower side of the plate
+          for (let x = left + 9; x < right - 9; x++) {
+            let sum = 0;
+            for (let y = bottom - 5; y < Math.min(height, bottom + 4); y++) sum += ink(x, y);
+            line = Math.min(line, sum);
+          }
+          return [left, top, right, bottom, line].map((v) => v / scale);
+        }, [(await view.screenshot()).toString("base64"), deviceScaleFactor]);
+        const [left, top, right, bottom, line] = found;
+        return { left: place.x + left, top: place.y + top, right: place.x + right, bottom: place.y + bottom, line, place };
+      };
+      const near = (a, b, by = 2) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
+      const url = root + "compare/?preview=1#" + new URLSearchParams({ repo: "owner/plate", pr: "1", run: "2", base: old, head: next,
+        unit: "mm", t: "0.15", index: "0", old: "plate.dxf", new: "plate.dxf" });
+      await p.goto(url);
+      await p.locator(".change").first().waitFor();
+      await p.waitForTimeout(700);
+      if (await btn("Clear selection").count()) await btn("Clear selection").click();
+      await p.getByLabel("Comparison mode").selectOption("wipe");
+      await btn("Fit").click();
+      const start = await drawn(), whole = await camera();
+      assert.ok(start.line >= 1, "a line is " + start.line + " pixels wide");
+      near(start.right - start.left, start.place.width / 1.06, 4);
+      near((start.right - start.left) / (start.bottom - start.top), 2, 0.05);
+
+      // A drag moves it and turns nothing. The wheel keeps what is under the pointer.
+      await p.mouse.move(start.left + 60, start.bottom + 30);
+      await p.mouse.down();
+      await p.mouse.move(start.left + 130, start.bottom + 70, { steps: 5 });
+      await p.mouse.up();
+      await p.waitForTimeout(700);
+      const moved = await drawn();
+      near(moved.left - start.left, 70, 3);
+      near(moved.top - start.top, 40, 3);
+      await camera();
+      await p.mouse.move(moved.left, moved.top);
+      for (let i = 0; i < 4; i++) await p.mouse.wheel(0, -100);
+      await p.mouse.move(0, 0); // the name of the line under the pointer is in the view
+      await p.waitForTimeout(700);
+      const zoomed = await drawn();
+      near(zoomed.left, moved.left, 3);
+      near(zoomed.top, moved.top, 3);
+      assert.ok((await camera()).distance < 0.9 * whole.distance);
+      assert.ok(zoomed.line >= 1);
+      await btn("Fit").click();
+      near((await drawn()).left, start.left);
+
+      // The arrow keys move the view.
+      await p.getByRole("application", { name: /Drawing, arrow keys move/ }).press("ArrowRight");
+      assert.ok((await camera()).target[0] > whole.target[0] + 5);
+      await btn("Fit").click();
+
+      // Clicking near a line selects it, and what is around it stays in view.
+      const scale = (start.right - start.left) / 200;
+      await p.mouse.click(start.left + 65 * scale + 4, start.top + 50 * scale);
+      await p.locator(".change[aria-pressed=true]").waitFor();
+      await p.waitForTimeout(700);
+      const { distance } = await camera();
+      assert.ok(distance < 0.9 * whole.distance && distance > 0.3 * whole.distance);
+      const selected = await link();
+      if (await btn("Clear selection").count()) await btn("Clear selection").click();
+      await btn("Fit").click();
+
+      for (const [mode, panes] of [["overlay", ["overlay"]], ["split", ["base", "head"]], ["wipe", ["wipe"]]]) {
+        await p.getByLabel("Comparison mode").selectOption(mode);
+        await p.waitForFunction((n) => document.querySelectorAll(".viewport canvas").length === n, panes.length);
+        for (const [i, id] of panes.entries()) {
+          const { left, right, line, place } = await drawn(canvas.nth(i));
+          near(right - left, place.width / 1.06, 4);
+          assert.ok(line >= 1, `${mode}: a line is ${line} pixels wide`);
+          await camera(id);
+        }
+      }
+
+      // A link from before drawings were flat has a camera at the side.
+      await p.goto("about:blank");
+      await p.goto(selected.replace(/wipeCam=[^&]*/, "wipeCam=" + encodeURIComponent("300,-200,150,100,50,0,0")));
+      await p.locator(".change").first().waitFor();
+      await p.waitForTimeout(700);
+      near((await camera()).distance, Math.hypot(200, 250, 150), 1);
+      assert.ok((await drawn()).right > 0);
+
+      // A model after a drawing is seen from the side again.
+      const plates = [10, 15].map((r) => ({ name: `plate-${r}.dxf`, mimeType: "text/plain", buffer: Buffer.from(plate(r)) }));
+      const arms = ["arm-v1.urdf", "arm-v2.urdf"].map(fixture);
+      await p.goto(root + "compare/?files=1");
+      for (const [pair, name] of [[plates, /Drawing, arrow keys move/], [arms, /3D model, arrow keys turn/], [plates, /Drawing/]]) {
+        await p.locator(".file-dialog").waitFor();
+        for (const [i, file] of pair.entries()) await p.locator("input[type=file]").nth(i).setInputFiles(file);
+        await btn("Compare in this browser").click();
+        await p.getByRole("application", { name }).waitFor();
+        await camera("wipe", pair === plates);
+        await p.getByRole("button", { name: /Compare files/ }).click();
+      }
+      await p.close();
+    }
+    console.log("a drawing is seen from straight above");
+  } finally {
+    await browser.close();
+  }
+}
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
@@ -1136,6 +1284,7 @@ async function withoutWebGL() {
   }
   await refusedWebGL();
   await withoutWebGL();
+  await drawings();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
