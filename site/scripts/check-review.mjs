@@ -1603,9 +1603,9 @@ async function drawings() {
     await once.page.close();
     // A browser that cannot hand it over compares anyway. One without WebAssembly says that it cannot, and the page stays.
     const parts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url)));
-    const compareParts = async (script) => {
-      const { page } = await visit(root + "compare/?files=1", (page) => page.addInitScript(script));
-      for (const [i, part] of parts.entries()) await page.locator("input[type=file]").nth(i).setInputFiles(part);
+    const compareParts = async (script, files = parts, argument) => {
+      const { page } = await visit(root + "compare/?files=1", (page) => page.addInitScript(script, argument));
+      for (const [i, part] of files.entries()) await page.locator("input[type=file]").nth(i).setInputFiles(part);
       await page.getByRole("button", { name: "Compare in this browser" }).click();
       return page;
     };
@@ -1627,6 +1627,43 @@ async function drawings() {
     await bare.locator(".file-status").filter({ hasText: "Could not compare." }).waitFor();
     assert.equal(await bare.getByRole("button", { name: "Compare in this browser" }).isEnabled(), true);
     await bare.close();
+    // Two large files have a reader each, where there is room for two. If the second one fails or is silent, the
+    // first one reads both.
+    const large = await Promise.all(parts.map(async (part, i) => ({ name: `part-${i}.step`, mimeType: "text/plain",
+      buffer: Buffer.from((await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(15000))) })));
+    const reading = (files, cores, ...sources) => compareParts(({ cores, sources }) => {
+      Object.defineProperty(navigator, "hardwareConcurrency", { value: cores });
+      Object.defineProperty(navigator, "deviceMemory", { value: 8 });
+      window.readers = 0;
+      window.stopped = new Set();
+      window.Worker = class extends Worker {
+        constructor(url) {
+          const source = sources[window.readers++];
+          super(source == null ? url : URL.createObjectURL(new Blob([source])));
+        }
+        terminate() { window.stopped.add(this); super.terminate(); }
+      };
+    }, files, { cores, sources });
+    const readers = (page) => page.evaluate(() => [window.readers, window.stopped.size]);
+    for (const [files, cores, count] of [[large, 8, 2], [large, 2, 1], [parts, 8, 1]]) {
+      const page = await reading(files, cores), warnings = [];
+      page.on("console", (message) => warnings.push(message.text()));
+      await page.locator(".change").first().waitFor();
+      assert.deepEqual([await readers(page), warnings.filter((text) => /second reader/.test(text))], [[count, count], []]);
+      await page.close();
+    }
+    for (const second of ["throw new Error('no memory')", ""]) {
+      const page = await reading(large, 8, undefined, second);
+      await page.locator(".change").first().waitFor();
+      assert.deepEqual(await readers(page), [2, 2]);
+      await page.close();
+    }
+    const both = await reading(large, 8, "", "");
+    await both.getByRole("button", { name: "Cancel comparison" }).click();
+    await both.locator(".file-dialog").waitFor({ state: "hidden" });
+    assert.deepEqual(await readers(both), [2, 2]);
+    await both.close();
+    console.log("two large files are read at the same time, with one reader left if the other fails");
     // What could not be loaded early is loaded when it is needed.
     const lost = await visit(root + "compare/?files=1", (page) => page.route((url) => code.includes(url.href) || url.href.includes("/vendor/"), (route) => route.abort()));
     await lost.page.unrouteAll();

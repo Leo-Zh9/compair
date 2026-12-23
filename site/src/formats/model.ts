@@ -31,8 +31,32 @@ export function freshWhenFull(start: Reader): Reader {
   let kernel: ReturnType<Reader> | undefined;
   return async () => {
     if (kernel && size(await kernel) > 1e9) kernel = undefined;
-    return (kernel ??= start());
+    // Without memory it cannot start. A moment later there can be room.
+    return (kernel ??= start().catch((error) => {
+      kernel = undefined;
+      throw error;
+    }));
   };
+}
+// The kernel goes on without the memory that the browser refuses to it. Parts or triangles are missing then, and it does
+// not say so.
+function watched<T>(read: () => T) {
+  const { prototype } = WebAssembly.Memory, { grow } = prototype;
+  let short = false;
+  prototype.grow = function (pages) {
+    try {
+      return grow.call(this, pages);
+    } catch (error) {
+      short = true;
+      throw error;
+    }
+  };
+  try {
+    const result = read();
+    return { result, short };
+  } finally {
+    prototype.grow = grow;
+  }
 }
 const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length ?? 0;
 
@@ -183,7 +207,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const api = await reader();
       const method =
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
-      const r = api[method](bytes, OCCT_PARAMS);
+      const { result: r, short } = watched(() => api[method](bytes, OCCT_PARAMS));
       // Without room it says that all is well and gives no shapes, or shapes without triangles, or it fails.
       const full = size(api) >= 2 ** 31 - 65536;
       if (full && !r?.meshes?.some((m) => m.index.array.length))
@@ -202,6 +226,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
           return { name: m.name || "", positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), painted };
         }),
       );
+      if (short) read.short = true;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
       return read;

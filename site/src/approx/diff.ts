@@ -35,6 +35,7 @@ export interface Parsed {
   images?: string[]; // the images on the parts of a glTF file
   helpers?: Helpers; // the volumes of a slicer project that are no bodies
   warning?: string; // what could not be read, for the reader of the report
+  short?: boolean; // the reader got less memory than it asked for, so parts or triangles can be missing
   unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
 }

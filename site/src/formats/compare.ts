@@ -137,6 +137,7 @@ export async function compare(
   reader: Reader,
   settings: Settings = defaults,
   progress = (message: string) => {},
+  second?: (spent: number) => Promise<Parsed>, // the new file, if another reader has it. How long the old one took, in ms
 ) {
   const start = performance.now();
   validate(settings);
@@ -177,12 +178,22 @@ export async function compare(
   }
   const reading = (side: string, file: Input) =>
     progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
+  // Two readers at the same time can run out of memory where one does not. What they could not read is read here
+  // when they are done.
+  const beside = async (read: () => Promise<Parsed>) => {
+    const parsed = await read().catch((error) => void console.warn(error));
+    return parsed?.parts.length && !parsed.short ? parsed : undefined;
+  };
   reading("old", base);
-  const a = await readable(base, () => model(base, settings.base, reader));
+  const readOld = () => model(base, settings.base, reader);
+  const old = second && (await beside(readOld)), spent = performance.now() - start;
+  if (second) reading("new", head);
+  const now = second && (await beside(() => second(spent)));
+  const a = old ?? (await readable(base, readOld));
   check(a);
   a.parts.forEach(dropUnused);
-  reading("new", head);
-  const b = await readable(head, () => model(head, settings.head, reader));
+  if (!second) reading("new", head);
+  const b = now ?? (await readable(head, () => model(head, settings.head, reader)));
   check(b);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);

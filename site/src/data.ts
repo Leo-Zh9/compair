@@ -1,6 +1,7 @@
 // Load public samples or compare local files in a cancellable browser worker.
 
-import { sizeError, timeLimit } from "./formats/limits.ts";
+import type { Parsed } from "./approx/diff.ts";
+import { buffersOf, sizeError, timeLimit, together } from "./formats/limits.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
 import type { MeshData, Report, Scene, Side } from "./types.ts";
@@ -76,7 +77,13 @@ export async function compareFiles(
   signal?.throwIfAborted();
   return new Promise<{ report: Report; scene: Scene; fits?: { side: Side; unit: Unit }; timing: { readMs: number; diffMs: number } }>(
     (resolve, reject) => {
+      const vendor = new URL(VENDOR, location.href).href, cad = needsKernel([base.name]) && needsKernel([head.name]);
+      const { hardwareConcurrency: cores, deviceMemory: memory, maxTouchPoints: touches } = navigator as Navigator & { deviceMemory?: number };
+      const both = cad && together(base.bytes.length + head.bytes.length, { cores, memory, touches, touch: matchMedia("(pointer: coarse)").matches });
       const worker = new Worker(VENDOR + "parse-worker.js");
+      // The helper reads the new file while the worker reads the old one. It starts here and not in the worker,
+      // because a worker that is busy cannot start another.
+      const helper = both ? new Worker(VENDOR + "parse-worker.js") : undefined;
       const timer = setTimeout(() => done("Comparison timed out. Try a smaller model."), timeLimit(base.bytes.length + head.bytes.length, needsKernel([base.name, head.name])));
       const cancel = () => done("Comparison cancelled.");
       signal?.addEventListener("abort", cancel, { once: true });
@@ -84,20 +91,29 @@ export async function compareFiles(
         signal?.removeEventListener("abort", cancel);
         clearTimeout(timer);
         worker.terminate();
+        helper?.terminate();
         if (error) reject(new Error(error));
       }
       worker.onmessage = ({ data }) => {
         if (data.progress) return progress(data.progress);
+        if (data.alone) return helper?.terminate();
         if (!data.result) return done(data.error || "Could not read the model.");
         done();
         resolve(data.result);
       };
       worker.onerror = (e) => done(e.message || "Could not start the reader.");
-      const send = (kernel?: WebAssembly.Module) =>
-        worker.postMessage({ base, head, settings, vendor: new URL(VENDOR, location.href).href, kernel }, [
-          base.bytes.buffer,
-          head.bytes.buffer,
-        ]);
+      const pass = (second: { parsed?: Parsed; error?: string }) => {
+        helper!.terminate(); // gives its memory back
+        worker.postMessage({ second }, second.parsed ? buffersOf(second.parsed) : []);
+      };
+      if (helper) {
+        helper.onmessage = ({ data }) => pass(data);
+        helper.onerror = ({ message }) => pass({ error: message });
+      }
+      const send = (kernel?: WebAssembly.Module) => {
+        helper?.postMessage({ file: head, unit: settings.head, vendor, kernel });
+        worker.postMessage({ base, head, settings, vendor, kernel, helped: both }, [base.bytes.buffer, head.bytes.buffer]);
+      };
       // Without the kernel the worker gets its own.
       Promise.resolve(needsKernel([base.name, head.name]) ? kernel : undefined).then(send).catch((error) => {
         console.warn(error);
