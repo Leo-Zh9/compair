@@ -5,9 +5,9 @@
 
 import dynamic from "next/dynamic";
 import { Brand } from "@/components/Brand";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remark } from "@/formats/remarks";
-import { defaults, ext, kind, validate, type Settings } from "@/formats/settings";
+import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } from "@/formats/settings";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
 import { fmt } from "@/lib/format";
@@ -48,6 +48,7 @@ interface Result {
   file?: string; // the new revision
   notes: string[];
   timing?: string; // for the exports only
+  refit?: { side: Side; unit: Unit; run: () => void }; // compares the same files again in the unit that fits
   formats: string[]; // the extensions of both files
   key: string;
 }
@@ -147,6 +148,11 @@ export function CompareApp() {
   const [result, setResult] = useState<Result | null>(null);
   const [message, setMessage] = useState("Loading the sample…");
   const loadToken = useRef(0);
+  const toResult = useRef(false); // the link that was clicked goes away, so the focus goes on to the new result
+  useEffect(() => {
+    if (toResult.current) document.getElementById("result")?.focus({ preventScroll: true });
+    toResult.current = false;
+  }, [result]);
 
   // The review does not need the 3D view, which a browser can refuse or stop.
   const viewport = useRef<HTMLDivElement>(null);
@@ -531,8 +537,7 @@ export function CompareApp() {
     };
   }, [add, busy]);
 
-  const runCompare = async () => {
-    const { base, head } = files;
+  const runCompare = async ({ base, head } = files, chosen = settings) => {
     if (!base || !head) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -540,7 +545,7 @@ export function CompareApp() {
     setStatus("Reading revisions…");
     const title = `${base.name} → ${head.name}`;
     try {
-      const selectedSettings = kind(base.name) === "model" ? settings : { ...settings, tolerance: defaults.tolerance };
+      const selectedSettings = kind(base.name) === "model" ? chosen : { ...chosen, tolerance: defaults.tolerance };
       validate(selectedSettings);
       const pair = await readPair(base, head, controller.signal);
       const ids = crypto.subtle ? await Promise.all(pair.map(file => fingerprint(file.bytes))) : null;
@@ -579,6 +584,14 @@ export function CompareApp() {
           notes: out.report.notes ?? [],
           timing: `Read both files in ${fmt(out.timing.readMs / 1000)} s and compared them in ${Math.round(out.timing.diffMs)} ms, in this browser.`,
           formats: [ext(base.name), ext(head.name)],
+          refit: out.fits && { ...out.fits, run: () => {
+            const next = { ...selectedSettings, [out.fits!.side]: out.fits!.unit };
+            setFiles({ base, head });
+            setSettings(next);
+            setDialog(true); // it shows the progress, and the unit
+            toResult.current = true;
+            void runCompare({ base, head }, next);
+          } },
         },
         view ?? undefined,
       );
@@ -1107,7 +1120,15 @@ export function CompareApp() {
                     </>
                   : sample
                   ? (sample.hook ?? short(sample.base.commit) + " → " + short(sample.head.commit))
-                  : (rows.length > 0 && result?.report.remarks?.map((r) => r.text).join(" ")) // or the list says it
+                  : (rows.length > 0 && result?.report.remarks?.length && result.report.remarks.map(({ kind, text }, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && " "}
+                      {text}
+                      {kind === "check_files" && result.refit && <>{" "}
+                        <button className="link" onClick={result.refit.run}>
+                          Compare with the {result.refit.side === "base" ? "old" : "new"} file in {unitNames[result.refit.unit]}
+                        </button></>}
+                    </Fragment>))) // or the list says it
                   || (result?.notes.some((n) => n.startsWith("Schematic"))
                     ? "Schematic · external meshes excluded"
                     : result?.notes.some((n) => n.startsWith("Combined"))
@@ -1314,7 +1335,10 @@ export function CompareApp() {
           setSettings(s);
           setStatus("");
         }}
-        onCompare={runCompare}
+        onCompare={() => {
+          toResult.current = false;
+          void runCompare();
+        }}
         onPull={openPull}
         onEdit={() => setStatus("")}
         busy={busy}

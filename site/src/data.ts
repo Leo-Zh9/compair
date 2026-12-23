@@ -1,9 +1,9 @@
 // Load public samples or compare local files in a cancellable browser worker.
 
 import { sizeError, timeLimit } from "./formats/limits.ts";
-import { defaults, type Settings } from "./formats/settings.ts";
+import { defaults, type Settings, type Unit } from "./formats/settings.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
-import type { MeshData, Report, Scene } from "./types.ts";
+import type { MeshData, Report, Scene, Side } from "./types.ts";
 
 interface PackedMesh {
   v: number;
@@ -74,7 +74,7 @@ export async function compareFiles(
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  return new Promise<{ report: Report; scene: Scene; timing: { readMs: number; diffMs: number } }>(
+  return new Promise<{ report: Report; scene: Scene; fits?: { side: Side; unit: Unit }; timing: { readMs: number; diffMs: number } }>(
     (resolve, reject) => {
       const worker = new Worker(VENDOR + "parse-worker.js");
       const timer = setTimeout(() => done("Comparison timed out. Try a smaller model."), timeLimit(base.bytes.length + head.bytes.length, needsKernel([base.name, head.name])));

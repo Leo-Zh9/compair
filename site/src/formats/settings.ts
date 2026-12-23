@@ -16,6 +16,7 @@ export const extensions = [
 ];
 export const units = { mm: 1, cm: 10, m: 1000, in: 25.4 };
 export type Unit = keyof typeof units;
+export const unitNames: Record<Unit, string> = { mm: "millimeters", cm: "centimeters", m: "meters", in: "inches" };
 export type Settings = { base: Unit; head: Unit; tolerance: number };
 export const defaults: Settings = { base: "mm", head: "mm", tolerance: 0.15 };
 export function ext(name: string) {
