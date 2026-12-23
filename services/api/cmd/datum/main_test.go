@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -181,18 +182,18 @@ echo load >> '`+root+`/log'
 if grep -q sha256:old; then cat '`+root+`/store'; else echo "object does not exist" >&2; exit 2; fi
 `, 0o755)
 	write("store", box(10, 10, 10), 0o644)
-	// A STEP file holds the volume and the area of its only part.
+	// A STEP file holds the volume and the area of its part. A second one is not used, but a report can name it.
 	write("bin/datum-geom", `#!/bin/sh
 case $1 in
 version) echo '{}' ;;
-extract) printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}}]}' $(cat "$2") > "$3/extraction.json" ;;
+extract) printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}},{"key":"d2","name":"lid","kind":"part","geometry":"h","props":{"volume":2000,"area":1000}}]}' $(cat "$2") > "$3/extraction.json" ;;
 esac
 `, 0o755)
-	write("report.json", `{"changes":[{"category":"geometry_modified","level":"definition","name":"cover","base":"d1","head":"d1"}]}`, 0o644)
 	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old, now := box(10, 10, 10), box(10, 10, 20)
 	lfs := func(id string) string { return gitLFSPointer + "oid sha256:" + id + "\nsize 684\n" }
-	type files map[string]string
+	type files map[string]string // the prints; "a.step" is the part when it is not the usual one
+	const limit = "This check compares sizes only. It can miss a moved hole, a mirrored part and other changes that keep the size, also under **No reprint**."
 	const stale, reprint, none = "**STL looks out of date", "**Reprint (the STL changed", "**Changed parts with no matching STL (not printed, or the STL is missing"
 	for i, c := range []struct {
 		name         string
@@ -200,17 +201,29 @@ esac
 		dir          string
 		want, not    []string
 		loads        int
+		change       string // when it is not a changed shape
 	}{
-		{"unchanged", files{"a.stl": old}, files{"a.stl": old}, "", []string{stale, "| `prints/a.stl` |"}, []string{"could not be read"}, 0},
-		{"updated", files{"a.stl": old}, files{"a.stl": now}, "", []string{reprint, "| `prints/a.stl` |"}, []string{stale}, 0},
-		{"replaced by something else", files{"a.stl": old}, files{"a.stl": box(1, 2, 3)}, "", []string{none + ")**", "\n- `prints/a.stl`\n"}, []string{stale}, 0},
+		{"unchanged", files{"a.stl": old}, files{"a.stl": old}, "", []string{stale, "| `prints/a.stl` |"}, []string{"could not be read"}, 0, ""},
+		{"updated", files{"a.stl": old}, files{"a.stl": now}, "", []string{reprint, "| `prints/a.stl` |"}, []string{stale}, 0, ""},
+		// As in the fixtures c15 (mirrored bracket) and c16 (hole moved), where the print has the old shape.
+		{"edit that keeps volume and area", files{"a.stl": old}, files{"a.step": "1000.0 600", "a.stl": old}, "",
+			[]string{"**No reprint: ", "| `prints/a.stl` |", limit}, []string{stale, reprint}, 0, ""},
+		{"no clear answer", files{"a.stl": old}, files{"a.step": "1000.0 600", "a.stl": old}, "",
+			[]string{limit, "**Not known (", "| `cover` | the shape check gave no clear answer | `prints/a.stl` |"}, []string{"No print to make"}, 0, `"category":"geometry_inconclusive","level":"definition","base":"d1","head":"d1"`},
+		{"other name", files{"a.stl": old}, files{"a.step": "1000.0 600", "a.stl": old}, "", []string{limit, "\nNo print to make again was found.\n"}, []string{"**Not known"}, 0, `"category":"metadata_changed","level":"definition","base":"d1","head":"d1"`},
+		{"two parts can be the one before", files{"a.stl": old}, files{"a.step": "1000.0 600", "a.stl": old, "b.stl": now}, "",
+			[]string{limit, "**Not known (", "| `cover` | more than one plausible match; needs confirmation | `prints/a.stl`, `prints/b.stl` |"}, []string{"No print to make", "STL files changed in git"}, 0,
+			`"category":"unresolved_identity","level":"definition","base":"d1","head":"d1","evidence":[{"base":"d1","head":"d1","score":0.9},{"base":"d1","head":"d2","score":0.9}]`},
+		{"placement not matched", files{"a.stl": old}, files{"a.step": "1000.0 600", "a.stl": old}, "", []string{"\nNo print to make again was found.\n"}, []string{"**Not known"}, 0,
+			`"category":"unresolved_identity","level":"instance","base":"e1","head":"e1"`},
+		{"replaced by something else", files{"a.stl": old}, files{"a.stl": box(1, 2, 3)}, "", []string{none + ")**", "\n- `prints/a.stl`\n"}, []string{stale}, 0, ""},
 		{"damaged", files{"a.stl": old, "b.stl": box(1, 2, 3)}, files{"a.stl": "solid", "b.stl": box(1, 2, 3)}, "",
-			[]string{"**1 of 2 STL files could not be read.**", "Git LFS could not load them: `prints/a.stl`.", none + ", or it could not be read)**"}, []string{stale, "\n- `prints/a.stl`"}, 0},
-		{"in Git LFS", files{"a.stl": lfs("old"), "b.stl": lfs("old")}, files{"a.stl": lfs("old"), "b.stl": box(1, 2, 3)}, "", []string{stale}, []string{"could not be read"}, 1},
-		{"gone from the store", files{"a.stl": lfs("gone")}, files{"a.stl": lfs("gone")}, "", []string{"**No prints checked.** None of the STL files in `prints` could be read (1).", "object does not exist"}, []string{none, stale}, 2},
-		{"folder deleted", files{"a.stl": old}, files{}, "", []string{"`prints` holds no STL file in HEAD. It had 1 in HEAD~."}, []string{"Check the name"}, 0},
-		{"no such folder", files{"a.stl": old}, files{"a.stl": old}, "nope", []string{"`nope` holds no STL file in HEAD. Check the name of the folder."}, nil, 0},
-		{"outside", files{"a.stl": old}, files{"a.stl": old}, "../prints", []string{"**No prints checked.** `../prints` is not a folder in the repository."}, nil, 0},
+			[]string{"**1 of 2 STL files could not be read.**", "Git LFS could not load them: `prints/a.stl`.", none + ", or it could not be read)**"}, []string{stale, "\n- `prints/a.stl`"}, 0, ""},
+		{"in Git LFS", files{"a.stl": lfs("old"), "b.stl": lfs("old")}, files{"a.stl": lfs("old"), "b.stl": box(1, 2, 3)}, "", []string{stale}, []string{"could not be read"}, 1, ""},
+		{"gone from the store", files{"a.stl": lfs("gone")}, files{"a.stl": lfs("gone")}, "", []string{"**No prints checked.** None of the STL files in `prints` could be read (1).", "object does not exist"}, []string{none, stale}, 2, ""},
+		{"folder deleted", files{"a.stl": old}, files{}, "", []string{"`prints` holds no STL file in HEAD. It had 1 in HEAD~."}, []string{"Check the name"}, 0, ""},
+		{"no such folder", files{"a.stl": old}, files{"a.stl": old}, "nope", []string{"`nope` holds no STL file in HEAD. Check the name of the folder."}, nil, 0, ""},
+		{"outside", files{"a.stl": old}, files{"a.stl": old}, "../prints", []string{"**No prints checked.** `../prints` is not a folder in the repository."}, nil, 0, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			repo := filepath.Join("repos", fmt.Sprint(i))
@@ -223,18 +236,21 @@ esac
 				}
 			}
 			for n, prints := range []files{c.before, c.head} {
-				write(repo+"/a.step", []string{"1000 600", "2000 1000"}[n], 0o644)
+				write(repo+"/a.step", cmp.Or(prints["a.step"], []string{"1000 600", "2000 1000"}[n]), 0o644)
 				if n == 0 {
 					git("init", "-q")
 				}
 				os.RemoveAll(filepath.Join(root, repo, "prints"))
 				for name, text := range prints {
-					write(repo+"/prints/"+name, text, 0o644)
+					if name != "a.step" {
+						write(repo+"/prints/"+name, text, 0o644)
+					}
 				}
 				git("add", "-A")
 				git("commit", "-qm", "Next")
 			}
 			write("log", "", 0o644)
+			write("report.json", `{"changes":[{"name":"cover",`+cmp.Or(c.change, `"category":"geometry_modified","level":"definition","base":"d1","head":"d1"`)+`}]}`, 0o644)
 			dir := c.dir
 			if dir == "" {
 				dir = "prints"

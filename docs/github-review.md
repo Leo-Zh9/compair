@@ -130,7 +130,7 @@ The report then answers two questions for each changed STEP part: which prints h
 
 - **When it runs.** Only for STEP files that the pull request modified or renamed. A pull request that changes nothing but STL files gets no print check.
 - **Where it shows.** In the job summary. The comment only points to it.
-- **How files are matched.** By volume and surface area, within 2% and 3%, and not by file name. Two parts of about the same size can be mixed up. An STL only approximates curved faces, so the answer for a very small edit can be wrong. The STL files have to be in millimetres.
+- **How files are matched.** By volume and surface area, within 2% and 3%, and not by file name. Two parts of about the same size can be mixed up. An STL only approximates curved faces, so the answer for a very small edit can be wrong. An edit that keeps volume and area, such as a hole that moved or a mirrored part, can be listed as **No reprint** although the print is out of date. The STL files have to be in millimetres.
 
 - **Time.** Prints are checked after every file was compared. A slow Git LFS store never stops a comparison.
 
