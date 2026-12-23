@@ -366,7 +366,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     pairs = []
     indices = {}
     for f in files:
-        if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")):
+        if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")) or not f.get("previewable", True):
             continue
         paths = (f["basePath"], f["headPath"])
         if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff\ufffd]", path) for path in paths):

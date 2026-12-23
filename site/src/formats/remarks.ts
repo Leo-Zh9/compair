@@ -2,6 +2,8 @@ import { finest } from "./settings.ts";
 import type { Remark, Report } from "../types.ts";
 
 // The comment prints a remark, so it holds fixed words and numbers, never words from a file.
+// The Action (sentence() in result_file.py) refuses a result whose remark has a character that no remark had before,
+// such as "&" or an arrow. Add the character there first.
 export function remark(report: Report, found: Remark) {
   (report.remarks ??= []).push(found);
   (report.notes ??= []).push(found.text);

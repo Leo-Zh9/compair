@@ -12,7 +12,7 @@ Compear has three entry points. The public reviewer and multi-format Action shar
 
 `site/src/formats/compare.ts` dispatches models, robot descriptions and drawings. Model importers convert coordinates to millimeters and preserve available node transforms and component paths. The mesh comparator pairs parts, checks descriptors and samples matched surfaces in both directions. URDF and basic DXF use property comparisons. External resources stay unopened.
 
-`site/scripts/parse-worker.ts` runs local comparisons in a cancellable browser worker. `site/scripts/review.mjs` reads local files or Git blobs with the same engine, including Git LFS hydration on the runner. The Action routes STEP pairs to the exact CLI and other supported formats to this shared engine.
+`site/scripts/parse-worker.ts` runs local comparisons in a cancellable browser worker. `site/scripts/review.mjs` compares local files with the same engine. The Action takes the two versions of a file out of Git and Git LFS, so the tools need no repository. It routes STEP pairs to the exact CLI and other supported formats to this shared engine.
 
 The Action keeps one report comment on same-repository pull requests. Fork pull requests use the job summary and artifact. Optional failure categories control the check. The default author uses the workflow token. Repositories can supply a GitHub App installation token and slug for a custom author. See the [format guide](formats.md) and [GitHub review guide](github-review.md).
 

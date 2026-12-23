@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
@@ -30,11 +32,26 @@ const (
 	stlAreaTol   = 0.03
 )
 
-type stlFile struct {
-	Path, blob string
-	Shape      *stl.Shape // nil when the file could not be read
-	err        error
+// prints is what the list of prints needs from the repository. The STL files are next to it, each under the
+// name of its content in Git.
+type prints struct {
+	Dir     string
+	Base    string // the commits, shortened
+	Head    string
+	Outside bool       // the folder is not in the repository
+	Before  int        // STL files in Base, when Head has none
+	Files   []*stlFile // in Head
+	Changed []string   // everything in the folder that differs between the commits
 }
+
+type stlFile struct {
+	Path, Blob string
+	Shape      *stl.Shape // nil until it is measured, and when the file could not be read
+	Error      string
+}
+
+// What the STL files of a review may take on the disk. The comparisons need the rest.
+const largestPrints = 8 << 30
 
 var errOutside = errors.New("outside the repository")
 
@@ -58,47 +75,105 @@ func listSTL(rev, dir string) (found []*stlFile, err error) {
 	for _, e := range entries { // MODE TYPE BLOB<tab>PATH
 		about, path, _ := strings.Cut(e, "\t")
 		if strings.EqualFold(filepath.Ext(path), ".stl") {
-			found = append(found, &stlFile{Path: path, blob: about[strings.LastIndex(about, " ")+1:]})
+			found = append(found, &stlFile{Path: path, Blob: about[strings.LastIndex(about, " ")+1:]})
 		}
 	}
 	return found, err
 }
 
-// measureSTL reads the files, several at a time because Git LFS may have to load each one. The shapes
-// are kept in the cache, so that the next STEP file in the same review does not read them again.
-func measureSTL(rev string, found []*stlFile, tmp string) {
-	cache := filepath.Join(geomexec.New().CacheDir, "stl-1")
+// takePrints puts the STL files of the new commit into the folder out. Only this part needs the repository.
+func takePrints(r1, r2, dir, out string) (*prints, error) {
+	p := &prints{Dir: dir, Base: short(r1), Head: short(r2)}
+	var err error
+	p.Files, err = listSTL(r2, dir)
+	if errors.Is(err, errOutside) {
+		p.Outside = true
+		return p, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(p.Files) == 0 {
+		before, err := listSTL(r1, dir)
+		p.Before = len(before)
+		return p, err
+	}
+	if p.Changed, err = gitNames("diff", "-z", "--name-only", "-M", r1, r2, "--", dir); err != nil {
+		return nil, err
+	}
+	same := map[string][]*stlFile{}
+	for _, f := range p.Files {
+		same[f.Blob] = append(same[f.Blob], f)
+	}
+	var used atomic.Int64
+	each(slices.Collect(maps.Values(same)), func(files []*stlFile) {
+		shape, problem := kept(files[0].Blob), ""
+		if shape == nil && used.Load() > largestPrints {
+			problem = "the STL files are too large together"
+		} else if shape == nil {
+			file := filepath.Join(out, files[0].Blob)
+			if err := gitShow(r2, files[0].Path, file); err != nil {
+				problem = err.Error()
+			} else if about, err := os.Stat(file); err == nil {
+				used.Add(about.Size())
+			}
+		}
+		for _, f := range files {
+			f.Shape, f.Error = shape, problem
+		}
+	})
+	return p, nil
+}
+
+// each runs do for every item, several at a time because Git LFS may have to load each one.
+func each[T any](items []T, do func(T)) {
 	var wait sync.WaitGroup
 	slots := make(chan struct{}, 8)
-	for i, f := range found {
+	for _, item := range items {
 		wait.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			kept := filepath.Join(cache, f.blob+".json")
-			if b, err := os.ReadFile(kept); err == nil && json.Unmarshal(b, &f.Shape) == nil && f.Shape != nil {
-				return
-			}
-			f.Shape = nil
-			file := filepath.Join(tmp, fmt.Sprintf("%d.stl", i))
-			defer os.Remove(file)
-			if f.err = gitShow(rev, f.Path, file); f.err != nil {
-				return
-			}
-			shape, err := stl.Read(file)
-			if err == nil && shape.Triangles == 0 {
-				err = errors.New("no triangles")
-			}
-			if err != nil {
-				f.err = fmt.Errorf("%s: %w", f.Path, err)
-				return
-			}
-			f.Shape = shape
-			if err := keep(kept, shape); err != nil {
-				fmt.Fprintln(os.Stderr, "datum: could not keep a shape for later:", err)
-			}
+			do(item)
 		})
 	}
 	wait.Wait()
+}
+
+// measure reads the STL files that takePrints left in the folder. The shapes are kept in the cache, so that the
+// next STEP file in the same review does not read them again.
+func (p *prints) measure(folder string) {
+	each(p.Files, func(f *stlFile) {
+		if f.Shape != nil || f.Error != "" {
+			return
+		}
+		if f.Shape = kept(f.Blob); f.Shape != nil {
+			return
+		}
+		shape, err := stl.Read(filepath.Join(folder, f.Blob))
+		if err == nil && shape.Triangles == 0 {
+			err = errors.New("no triangles")
+		}
+		if err != nil {
+			f.Error = fmt.Sprintf("%s: %v", f.Path, err)
+			return
+		}
+		f.Shape = shape
+		if err := keep(cached(f.Blob), shape); err != nil {
+			fmt.Fprintln(os.Stderr, "datum: could not keep a shape for later:", err)
+		}
+	})
+}
+
+func cached(blob string) string {
+	return filepath.Join(geomexec.New().CacheDir, "stl-1", blob+".json")
+}
+
+func kept(blob string) (shape *stl.Shape) {
+	b, err := os.ReadFile(cached(blob))
+	if err != nil || json.Unmarshal(b, &shape) != nil {
+		return nil
+	}
+	return shape
 }
 
 func keep(path string, shape *stl.Shape) error {
@@ -124,87 +199,124 @@ func keep(path string, shape *stl.Shape) error {
 	return os.Rename(f.Name(), path)
 }
 
+// printsCmd is the first half of reprintCmd. It takes everything out of the repository that the second one needs.
+func printsCmd(args []string) {
+	fs := flag.NewFlagSet("prints", flag.ExitOnError)
+	dir := fs.String("stl", "", "directory of STL files in the repository")
+	out := fs.String("out", "", "a new folder for the STL files and the list of them")
+	fs.Parse(args)
+	if fs.NArg() != 2 || *dir == "" || *out == "" {
+		fmt.Fprintln(os.Stderr, "usage: datum prints -stl DIR -out FOLDER REV1 REV2")
+		os.Exit(2)
+	}
+	if err := os.Mkdir(*out, 0o755); err != nil {
+		fail(err)
+	}
+	p, err := takePrints(fs.Arg(0), fs.Arg(1), *dir, *out)
+	if err == nil {
+		err = writeJSON(filepath.Join(*out, "prints.json"), p)
+	}
+	if err != nil {
+		fail(err)
+	}
+}
+
 // reprintCmd answers "which printed parts do I need to make again?" between two
 // commits: STL files at REV2 whose shape matches a STEP part that changed or was
 // added, plus the two kinds of drift between STEP and STL that show up on the way.
 func reprintCmd(args []string) {
 	fs := flag.NewFlagSet("reprint", flag.ExitOnError)
 	dir := fs.String("stl", "", "directory of STL files in the repository")
+	folder := fs.String("prints", "", "folder that datum prints made; the STEP files are then given as files")
 	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
 	fs.Parse(args)
-	if fs.NArg() < 3 || fs.NArg() > 4 || *dir == "" {
-		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]")
+	var err error
+	if *folder != "" && *dir == "" && fs.NArg() == 2 {
+		var p *prints
+		var b []byte
+		if b, err = os.ReadFile(filepath.Join(*folder, "prints.json")); err == nil {
+			err = json.Unmarshal(b, &p)
+		}
+		if err == nil {
+			err = p.list(*folder, *from, fs.Arg(0), fs.Arg(1))
+		}
+	} else if *folder == "" && *dir != "" && (fs.NArg() == 3 || fs.NArg() == 4) {
+		r1, r2 := fs.Arg(0), fs.Arg(1)
+		err = withVersions(r1, r2, fs.Arg(2), fs.Arg(fs.NArg()-1), func(base, head string) error {
+			out, err := os.MkdirTemp(filepath.Dir(base), "prints-")
+			if err != nil {
+				return err
+			}
+			p, err := takePrints(r1, r2, *dir, out)
+			if err != nil {
+				return err
+			}
+			return p.list(out, *from, base, head)
+		})
+	} else {
+		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
+			"       datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step")
 		os.Exit(2)
 	}
-	die := func(err error) {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "datum:", err)
-			os.Exit(2)
-		}
+	if err != nil {
+		fail(err)
 	}
-	r1, r2, p1 := fs.Arg(0), fs.Arg(1), fs.Arg(2)
-	p2 := p1
-	if fs.NArg() == 4 {
-		p2 = fs.Arg(3)
+}
+
+// list prints the answer. from is the report of the comparison, or empty to compare the files here.
+func (p *prints) list(folder, from, base, head string) error {
+	fmt.Printf("## Reprint list: %s → %s\n\n", p.Base, p.Head)
+	if p.Outside {
+		fmt.Printf("**No prints checked.** %s is not a folder in the repository.\n", report.Code(p.Dir))
+		return nil
 	}
-	fmt.Printf("## Reprint list: %s → %s\n\n", short(r1), short(r2))
-	found, err := listSTL(r2, *dir)
-	if errors.Is(err, errOutside) {
-		fmt.Printf("**No prints checked.** %s is not a folder in the repository.\n", report.Code(*dir))
-		return
-	}
-	die(err)
-	if len(found) == 0 {
-		before, err := listSTL(r1, *dir)
-		die(err)
+	if len(p.Files) == 0 {
 		hint := "Check the name of the folder."
-		if len(before) > 0 {
-			hint = fmt.Sprintf("It had %d in %s.", len(before), short(r1))
+		if p.Before > 0 {
+			hint = fmt.Sprintf("It had %d in %s.", p.Before, p.Base)
 		}
-		fmt.Printf("**No prints checked.** %s holds no STL file in %s. %s\n", report.Code(*dir), short(r2), hint)
-		return
+		fmt.Printf("**No prints checked.** %s holds no STL file in %s. %s\n", report.Code(p.Dir), p.Head, hint)
+		return nil
 	}
-	tmp, err := os.MkdirTemp("", "datum-reprint-")
-	die(err)
-	defer os.RemoveAll(tmp)
-	base, head := filepath.Join(tmp, "base.step"), filepath.Join(tmp, "head.step")
-	die(gitShow(r1, p1, base))
-	die(gitShow(r2, p2, head))
 	var done *diff.Report
-	if *from != "" {
-		b, err := os.ReadFile(*from)
-		die(err)
-		die(json.Unmarshal(b, &done))
+	if from != "" {
+		b, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(b, &done); err != nil {
+			return err
+		}
 	}
 	rep, ab, ah, err := runGraphs(base, head, "combined", time.Time{}, done)
-	die(err)
+	if err != nil {
+		return err
+	}
 
-	measureSTL(r2, found, tmp)
+	p.measure(folder)
 	stls := map[string]*stlFile{}
 	var unread []string
-	for _, f := range found {
+	for _, f := range p.Files {
 		if f.Shape != nil {
 			stls[f.Path] = f
 			continue
 		}
 		if len(unread) == 0 { // the others mostly fail for the same reason
-			fmt.Fprintln(os.Stderr, "datum:", f.err)
+			fmt.Fprintln(os.Stderr, "datum:", f.Error)
 		}
 		unread = append(unread, f.Path)
 	}
 	if len(stls) == 0 {
 		fmt.Printf("**No prints checked.** None of the STL files in %s could be read (%d). They are damaged, or Git LFS could not load them.\n",
-			report.Code(*dir), len(unread))
-		return
+			report.Code(p.Dir), len(unread))
+		return nil
 	}
 	changedInGit := map[string]bool{}
-	names, err := gitNames("diff", "-z", "--name-only", "-M", r1, r2, "--", *dir)
-	die(err)
-	for _, p := range names {
-		changedInGit[p] = true
+	for _, path := range p.Changed {
+		changedInGit[path] = true
 	}
-	for _, p := range unread {
-		delete(changedInGit, p) // whether it fits a part is not known
+	for _, path := range unread {
+		delete(changedInGit, path) // whether it fits a part is not known
 	}
 	match := func(p *extraction.Props) []string {
 		var hits []string
@@ -343,7 +455,7 @@ func reprintCmd(args []string) {
 	sort.Strings(unexplained)
 
 	fmt.Printf("STL files in `%s` are tied to STEP parts by shape (volume within %.0f%%, surface area within %.0f%%), not by file name. Mirror-image parts match each other.\n\n",
-		*dir, stlVolumeTol*100, stlAreaTol*100)
+		p.Dir, stlVolumeTol*100, stlAreaTol*100)
 	fmt.Print("This check compares sizes only. It can miss a moved hole, a mirrored part and other changes that keep the size, also under **No reprint**. Look at the parts that changed before you decide.\n\n")
 	missing := "not printed, or the STL is missing"
 	if n := len(unread); n > 0 {
@@ -352,7 +464,7 @@ func reprintCmd(args []string) {
 			more = fmt.Sprintf(" and %d more", n-10)
 		}
 		fmt.Printf("**%d of %d STL files could not be read.** They are damaged, or Git LFS could not load them: %s%s.\n\n",
-			n, len(found), files(unread[:min(n, 10)]), more)
+			n, len(p.Files), files(unread[:min(n, 10)]), more)
 		missing += ", or it could not be read"
 	}
 	table := func(title string, ls []line, col string) {
@@ -380,20 +492,7 @@ func reprintCmd(args []string) {
 	if len(reprint)+len(caughtUp)+len(stale)+len(noSTL)+len(unknown)+len(unexplained) == 0 {
 		fmt.Println("No print to make again was found.")
 	}
-}
-
-func gitShow(rev, path, out string) error {
-	cmd := exec.Command("git", "show", rev+":"+path)
-	f, err := os.Create(out)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	cmd.Stdout = f
-	if err := cmd.Run(); err != nil {
-		return err
-	}
-	return hydrateGitLFS(out, rev, path)
+	return nil
 }
 
 func rel(a, b float64) float64 {
