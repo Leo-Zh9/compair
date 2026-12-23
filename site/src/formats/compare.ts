@@ -165,9 +165,13 @@ export async function compare(
       },
     );
   }
+  const reading = (side: string, file: Input) =>
+    progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
+  reading("old", base);
   const a = await readable(base, () => model(base, settings.base, reader));
   check(a);
   a.parts.forEach(dropUnused);
+  reading("new", head);
   const b = await readable(head, () => model(head, settings.head, reader));
   check(b);
   b.parts.forEach(dropUnused);
