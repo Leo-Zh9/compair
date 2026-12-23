@@ -5,7 +5,7 @@ import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { compare } from "../src/formats/compare.ts";
-import { belowThreshold } from "../src/formats/remarks.ts";
+import { belowThreshold, byName, perPart } from "../src/formats/remarks.ts";
 import { flatGap } from "../src/formats/remeshed.ts";
 import { partsOf } from "../src/lib/remarks.ts";
 import { defaults } from "../src/formats/settings.ts";
@@ -233,6 +233,12 @@ test("a part that moved by a little more than the threshold is listed", async ()
     assert.deepEqual([changes.map((c) => [c.name, c.category]), text], [[["post", "position_modified"]], ""], `${half} ${by}`);
     assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - by) < 0.0002 + 2e-7 * half * 200, String(changes[0].evidence.centroid_moved_mm));
   }
+});
+
+test("the bodies of one part count once, with the largest difference", () => {
+  const gaps = perPart([{ mm: 0.02, sure: 0.01, name: "lid", partOf: 1 }, { mm: 0.05, sure: 0, name: "lid", partOf: 1 }, { mm: 0.01, sure: 0, name: "lid" }]);
+  assert.deepEqual(byName(gaps), [{ name: "lid", count: 2, mm: 0.05 }]);
+  assert.deepEqual(gaps.map((gap) => gap.sure), [0.01, 0]);
 });
 
 test("the parts behind the count have names, the largest difference first and no more than a dozen", async () => {
