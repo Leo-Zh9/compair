@@ -45,8 +45,12 @@ func TestUnfinishedShapeCheckSaysSo(t *testing.T) {
 	if got := detail(c); !strings.Contains(got, "ran out of time") {
 		t.Error(got)
 	}
+	c.Evidence = map[string]any{diff.Rounding: 0.00229970}
+	if got := detail(c); got != "same shape to within the rounding of the files (0.0023 mm), so a smaller edit would not show" {
+		t.Error(got)
+	}
 	c.Evidence = map[string]any{"reason": "boolean errors"}
-	if got := detail(c); strings.Contains(got, "time") {
+	if got := detail(c); strings.Contains(got, "time") || strings.Contains(got, "rounding") {
 		t.Error(got)
 	}
 }

@@ -221,6 +221,8 @@ def describe(change):
     evidence = evidence if isinstance(evidence, dict) else {}
     if category in UNCERTAIN:
         why = ", the shape check ran out of time" if evidence.get("timed_out") else ""
+        if evidence.get("rounding_mm"):
+            why = f", same shape to within the rounding of the files ({evidence['rounding_mm']:.2g} mm)"
         return f"{title} · **{LABEL[category]}**{why}", "—", "—"
     if change.get("quantity"):
         return f"{title} · {category} · quantity", *map(str, change["quantity"])
