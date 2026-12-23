@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addFiles, pairError } from "../src/lib/filePair.ts";
+import { addFiles, pairError, placed } from "../src/lib/filePair.ts";
 import { defaults } from "../src/formats/settings.ts";
 
 const file = (name, lastModified = 0) => new File(["geometry"], name, { lastModified });
@@ -10,6 +10,20 @@ test("a dropped pair fills both revisions in timestamp order", () => {
     next = file("new.obj", 20);
   assert.deepEqual(addFiles({}, [next, old], "base"), { base: old, head: next });
   assert.deepEqual(addFiles({}, [old, next], "head"), { base: old, head: next });
+});
+
+test("what happened to files that came together is said", () => {
+  const [old, next] = [file("a.stl", 10), file("b.stl", 20)];
+  assert.match(placed([next, old]), /older date is the old revision\. Swap/);
+  assert.match(placed([old, file("b.stl", 10)]), /same date\. Swap/);
+  assert.match(placed([old, next, old]), /^Choose just two files/);
+  assert.equal(placed([old]), "");
+  assert.equal(placed([]), "");
+});
+
+test("a packed file is to be unpacked and not exported again", () => {
+  for (const name of ["parts.zip", "parts.7Z", "parts.tar.gz"])
+    assert.equal(pairError({ base: file(name) }, defaults), `Unpack ${name} first and choose a file from it.`);
 });
 
 test("replacing or removing one file preserves the other", () => {

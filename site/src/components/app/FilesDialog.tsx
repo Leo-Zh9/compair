@@ -129,13 +129,13 @@ export function FilesDialog({
     setExampleError("");
     try {
       const pair = await Promise.all(
-        ["arm-v1.urdf", "arm-v2.urdf"].map(async (name, i) => {
+        ["arm-v1.urdf", "arm-v2.urdf"].map(async (name) => {
           const r = await fetch(asset("/examples/" + name));
           if (!r.ok) throw new Error();
-          return new File([await r.blob()], name, { lastModified: i });
+          return new File([await r.blob()], name);
         }),
       );
-      if (exampleToken.current === token) add(pair);
+      if (exampleToken.current === token) pair.forEach((file, i) => add([file], i ? "head" : "base"));
     } catch {
       if (exampleToken.current === token) setExampleError("Could not load the example. Try again.");
     } finally {
@@ -225,7 +225,7 @@ export function FilesDialog({
         {empty && (
           <>
             <p className="file-formats">
-              STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.
+              STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE without textures, URDF, expanded Xacro and basic DXF.
             </p>
             <form
               onSubmit={(e) => {

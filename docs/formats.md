@@ -26,6 +26,8 @@ Sampling in both directions helps find moved holes and missing features. Triangl
 
 A mesh cuts a curve into flat facets. An export with other settings has other facets, which changes the volume and area of a round part without an edit. When the surfaces stay within the threshold and the corners of both meshes fit one curve, the result says how far they differ, and that this can be a small edit or another export of the same shape. The two cannot be told apart there. The browser makes the triangles of STEP, IGES and BREP files itself, so this can also follow an export that writes the same surface in another way. When a corner does not fit, the part is listed with its distance, even below the threshold. Coarse facets can be further apart than the threshold. The part is then listed as "Shape inconclusive", because a small edit could hide between them. Export both revisions with the same settings to be sure.
 
+A hint says when two files are probably not two versions of one part. One file is 10, 25.4 or 1,000 times as large, or two units apart in another way: check the units. Two single parts share almost no surface: check that you chose the right files. The changes are listed all the same.
+
 ## Drawings
 
 Entities with equal geometry match first, whatever their handle, order, direction, start corner or angle notation. Coordinates that differ by 0.0001 mm or less count as equal. Handles then explain edits where the unchanged entities around them kept theirs. The rest match only when they share a type and layer, are clearly nearest to each other and moved by no more than their own size. Anything else is listed as removed and added, so keep handles stable to see a long move as one change.
