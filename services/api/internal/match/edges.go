@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -20,6 +21,10 @@ const (
 	SameTranslationMM = 1e-3
 	SameRotationRad   = 1e-6
 )
+
+// A pairing that fits better by less than this only differs by rounding. Of a symmetric group,
+// the first one stays then.
+const clearlyBetter = 0.01
 
 func placementCost(a, b graph.Mat) float64 {
 	return graph.TranslationDistance(a, b) + radToMM*graph.RotationAngle(a, b)
@@ -57,6 +62,35 @@ func centres(a *graph.Assembly) map[string]graph.Mat {
 	return out
 }
 
+// worlds gives the places of every definition in the model.
+func worlds(a *graph.Assembly) map[string][]graph.Mat {
+	out := map[string][]graph.Mat{a.Root: {graph.Identity}}
+	occ, err := a.Occurrences(occurrenceLimit)
+	if err != nil {
+		return nil // the places in the parent still count
+	}
+	for _, o := range occ {
+		out[o.Def] = append(out[o.Def], o.World)
+	}
+	return out
+}
+
+// newFrame leads from the old axes of a sub-assembly to the new ones, if what is in it stayed
+// where it was in the model. Every place has to give the same turn. The shift can differ, when the
+// whole model moved.
+func newFrame(b, h []graph.Mat) graph.Mat {
+	if len(b) == 0 || len(b) != len(h) {
+		return graph.Identity
+	}
+	frame := h[0].RigidInverse().Mul(b[0])
+	for i := range b {
+		if graph.RotationAngle(h[i].RigidInverse().Mul(b[i]), frame) > SameRotationRad {
+			return graph.Identity
+		}
+	}
+	return frame
+}
+
 // matchEdges pairs placement edges under each matched pair of parent definitions.
 // Edges are only compared when their children are the same matched definition. A
 // repeated part is assigned by name when names are meaningful, otherwise by the
@@ -64,7 +98,7 @@ func centres(a *graph.Assembly) map[string]graph.Mat {
 func matchEdges(b, h *graph.Assembly, bh map[string]string, ambiguous map[string]bool, o Options) []EdgeMatch {
 	var out []EdgeMatch
 	matchedB, matchedH := map[string]bool{}, map[string]bool{}
-	centre := centres(b)
+	centre, worldB, worldH := centres(b), worlds(b), worlds(h)
 
 	parents := make([]string, 0, len(bh))
 	for bk := range bh {
@@ -96,7 +130,7 @@ func matchEdges(b, h *graph.Assembly, bh map[string]string, ambiguous map[string
 		for _, hc := range keys {
 			g := groups[hc]
 			if len(g[0]) > 0 {
-				out = append(out, matchGroup(g[0], g[1], centre[g[0][0].Child], o, matchedB, matchedH)...)
+				out = append(out, matchGroup(g[0], g[1], centre[g[0][0].Child], newFrame(worldB[pb], worldH[ph]), o, matchedB, matchedH)...)
 			}
 		}
 	}
@@ -203,8 +237,8 @@ func countersOnly(es []*graph.Edge) bool {
 }
 
 // matchGroup pairs the placements of one part, or of one sub-assembly. centre is a point of it that
-// is followed in both revisions.
-func matchGroup(eb, eh []*graph.Edge, centre graph.Mat, o Options, matchedB, matchedH map[string]bool) []EdgeMatch {
+// is followed in both revisions. frame leads from the old axes of the parent to the new ones.
+func matchGroup(eb, eh []*graph.Edge, centre, frame graph.Mat, o Options, matchedB, matchedH map[string]bool) []EdgeMatch {
 	var out []EdgeMatch
 	used := map[*graph.Edge]bool{}
 	var restB []*graph.Edge
@@ -246,9 +280,9 @@ func matchGroup(eb, eh []*graph.Edge, centre graph.Mat, o Options, matchedB, mat
 	}
 	// Placement assignment. Score is high for nearby placements; any pairing is
 	// allowed because a moved part is still the same part.
-	place := func(es []*graph.Edge) (at []graph.Mat, mean [3]float64) {
+	place := func(es []*graph.Edge, frame graph.Mat) (at []graph.Mat, mean [3]float64) {
 		for _, e := range es {
-			m := e.Transform.Mul(centre)
+			m := frame.Mul(e.Transform).Mul(centre)
 			at = append(at, m)
 			for k, v := range m.Translation() {
 				mean[k] += v / float64(len(es))
@@ -256,31 +290,37 @@ func matchGroup(eb, eh []*graph.Edge, centre graph.Mat, o Options, matchedB, mat
 		}
 		return at, mean
 	}
-	atB, meanB := place(restB)
-	atH, meanH := place(restH)
-	pair := func(shift [3]float64) (got []int, total float64) {
-		score := make([][]float64, len(atB))
-		for i, m := range atB {
+	atH, meanH := place(restH, graph.Identity)
+	var atB []graph.Mat
+	var got []int
+	best := -1.0
+	try := func(at []graph.Mat, shift [3]float64) {
+		score := make([][]float64, len(at))
+		for i, m := range at {
 			m[3], m[7], m[11] = m[3]+shift[0], m[7]+shift[1], m[11]+shift[2]
 			score[i] = make([]float64, len(atH))
 			for j, x := range atH {
 				score[i][j] = 1 / (1 + placementCost(m, x))
 			}
 		}
-		got = assign(score, 0)
-		for i, j := range got {
+		pairs, total := assign(score, 0), 0.0
+		for i, j := range pairs {
 			if j >= 0 {
 				total += score[i][j]
 			}
 		}
-		return got, total
+		if total > best+clearlyBetter {
+			atB, got, best = at, pairs, total
+		}
 	}
-	got, total := pair([3]float64{})
-	// If the parent has a new origin, the whole group has the same shift. Then the parts fit
-	// better without it. One part that moved far must not shift the others.
-	if len(restB) == len(restH) && len(restB) > 1 {
-		if other, fit := pair([3]float64{meanH[0] - meanB[0], meanH[1] - meanB[1], meanH[2] - meanB[2]}); fit > total {
-			got = other
+	// The parts are where they were in their parent. If the parent has new axes, they fit better
+	// where they were in the model, and if it has a new origin, without the shift that the whole
+	// group has. One part that moved far must not shift the others.
+	for _, f := range slices.Compact([]graph.Mat{graph.Identity, frame}) {
+		at, mean := place(restB, f)
+		try(at, [3]float64{})
+		if len(restB) == len(restH) && len(restB) > 1 {
+			try(at, [3]float64{meanH[0] - mean[0], meanH[1] - mean[1], meanH[2] - mean[2]})
 		}
 	}
 	countChanged := len(restB) != len(restH)

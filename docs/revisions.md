@@ -26,7 +26,7 @@ A revised CAD export can rename, renumber, re-origin and re-order everything, so
 
 Inside a group of identical children:
 1. by instance name, when names identify (unique, not generic, not only a counter)
-2. otherwise by place: Hungarian assignment on the distance between the centres of mass. How the parts are turned decides only between places that are equally near, because a bearing turns on its shaft but two bearings do not change places. When the group fits better after its mean shift is removed (a parent with a new origin), that fit is used
+2. otherwise by place: Hungarian assignment on the distance between the centres of mass. How the parts are turned decides only between places that are equally near, because a bearing turns on its shaft but two bearings do not change places. When the group fits better after its mean shift is removed (a parent with a new origin), that fit is used. When it fits clearly better at its places in the whole model (a parent with new axes), that one is used
 
 Identical repeats are told apart by placement. If the count changed and every survivor stayed put, the vacated placement is the removed part. A part that turned about its centre stayed put too. If a survivor also moved, "this one moved" and "another one was removed" both fit, and the pairing is marked ambiguous. When the same child leaves one parent and appears under another, the pair is reported as `hierarchy_changed`.
 
