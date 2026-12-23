@@ -62,8 +62,7 @@ function revisionUrl(preview: Preview, side: Side) {
   return `https://github.com/${preview.repo}/blob/${preview[side]}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-function setUrl(sample: string | null) {
-  const url = sample ? `?sample=${encodeURIComponent(sample)}` : location.pathname;
+function setUrl(url: string) {
   history.replaceState(history.state, "", url);
 }
 
@@ -292,7 +291,7 @@ export function CompareApp() {
       const token = ++loadToken.current;
       setSampleName(s.name);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
-        setUrl(s.name);
+        setUrl("?sample=" + encodeURIComponent(s.name));
       setResult(null);
       setMessage("Loading the sample…");
       try {
@@ -334,6 +333,7 @@ export function CompareApp() {
         }
       }
       if (incoming.current.has("pair")) setStatus("Choose the same two revisions to restore this view.");
+      else if (incoming.current.has("units")) setStatus("Your files are no longer open. Choose both revisions again.");
     }
     if (!q.has("files")) {
       const source = githubLink(new URLSearchParams(location.hash.slice(1)).get("source") ?? "");
@@ -346,6 +346,16 @@ export function CompareApp() {
     if (q.has("files")) setDialog(true);
     if (q.has("setup") && !q.has("files")) setup.current?.showModal();
   }, [openSample]);
+
+  // Another link in the same tab may differ only behind the #, which loads nothing by itself.
+  useEffect(() => {
+    const follow = (e: HashChangeEvent) => {
+      if (location.hash === "#result") setUrl(e.oldURL); // the skip link shows nothing else
+      else location.reload();
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
 
   useEffect(() => {
     if (!preview) return;
@@ -394,7 +404,7 @@ export function CompareApp() {
   }, [preview, show]);
 
   const openPreview = (next: Preview) => {
-    history.replaceState(history.state, "", `?preview=1#${previewParams(next)}`);
+    setUrl(`?preview=1#${previewParams(next)}`);
     setPreview(next);
   };
   const switchPreview = (index: number) => {
@@ -470,14 +480,16 @@ export function CompareApp() {
       setSampleName(null);
       setPreview(null);
       setPreviewError(false);
-      setUrl(null);
+      // Files cannot be kept in an address. After a reload these units bring back the decisions of the same pair.
+      const units = [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
+      setUrl("?files=1#" + new URLSearchParams({ units }));
       show(
         {
           key: ids
             ? "datum:local:" +
               ids.join(":") +
               ":" +
-              [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",") +
+              units +
               ":v2"
             : "datum:session:" + Date.now(),
           report: out.report,
