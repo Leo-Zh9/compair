@@ -312,7 +312,7 @@
   },
   {
     "id": "R30",
-    "facts": "One slot changed from 32.25 x 21.5 to 42.5 x 6.25 mm and one notch cut into the outline; sheet the same.",
+    "facts": "One slot of 32.25 x 21.5 mm with rounded corners became a slot of 42.5 x 27.5 mm with a half circle on one side, and one notch cut into the outline; sheet the same.",
     "changed": true,
     "repo": "wikihouseproject/Skylark",
     "license": "CC-BY-SA-4.0",
@@ -332,7 +332,7 @@
   },
   {
     "id": "R32",
-    "facts": "1 of 15 bodies has another shape (the cover with the power button). The 10 bodies of CONNECT_PIN moved by 0.695 mm along z, shape the same. The other 4 the same in shape and place.",
+    "facts": "1 of 15 bodies has another shape (the cover with the power button). The 10 bodies of CONNECT_PIN moved by 0.695 mm along z and turned by half a turn, shape the same. The other 4 the same in shape and place.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1, "position_modified": 10 },
@@ -753,7 +753,7 @@
   },
   {
     "id": "R72",
-    "facts": "6 of 41 different bodies have another shape: main_body, Latch, guilder_a, guidler_b, cable_cover_for_pcb and M3 Thumb Screw (now in 2 pieces). All others kept their shape, also \"DIN EN ISO 4762 - M3 x 20\" and \"M3 Threaded Insert\". The whole model lies elsewhere, and hardware got other names.",
+    "facts": "6 of 41 different bodies have another shape: main_body, Latch, guilder_a, guidler_b, cable_cover_for_pcb and M3 Thumb Screw (now in 2 pieces). All others kept their shape, also \"DIN EN ISO 4762 - M3 x 20\" and \"M3 Threaded Insert\". The whole model lies elsewhere, and hardware got other names. 14 part numbers behind unchanged names changed too.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": [5, 6, 7], "position_modified": null, "added": null, "removed": null },
@@ -837,7 +837,7 @@
   },
   {
     "id": "R80",
-    "facts": "Only part numbers: 106 of 211, like \"2026-05-05-21-34-06-011\", became the name of the part (\"SB_r2_Shroud\"). The names stayed. All 455 bodies are the same in shape and place.",
+    "facts": "Only part numbers: 104 of 211, like \"2026-05-05-21-34-06-011\", became the name of the part (\"SB_r2_Shroud\"). The names stayed. All 455 bodies are the same in shape and place.",
     "changed": true,
     "reshaped": false,
     "repo": "VoronDesign/Voron-Stealthburner",
@@ -847,8 +847,10 @@
   },
   {
     "id": "R81",
-    "facts": "One part added: \"Revo Voron Hotend\", 6264.5 mm3; the other 233 bodies the same. The details are not checked twice yet.",
+    "facts": "One part added: \"Revo Voron Hotend\", 6264.5 mm3; the other 233 bodies the same in shape and place.",
     "changed": true,
+    "reshaped": false,
+    "counts": { "added": 1 },
     "repo": "VoronDesign/Voron-Afterburner",
     "license": "GPL-3.0",
     "old": ["35c29cee03107e92422c2ba861759806c154d31e", "CAD/Afterburner_Assembly.step"],
@@ -938,7 +940,7 @@
   },
   {
     "id": "R90",
-    "facts": "One part added, \"Chain_Anchor_3_Hole_V2_Trident\". Up to 6 of 197 bodies have another shape, most of them very slightly: near z 30 (37 → 66 faces), 86 (324 → 327), 100 (area 3721.7 → 3871.0 or 3817.2 mm2), 33, 43 and 68. 3 equal screws moved by 1.45 mm. The other 188 are the same in shape and place.",
+    "facts": "One part added, \"Chain_Anchor_3_Hole_V2_Trident\". Up to 6 of 197 bodies have another shape, most of them very slightly: near z 30 (37 → 66 faces), 86 (324 → 327), 100 (area 3721.7 → 3871.0 or 3817.2 mm2), 33, 43 and 68. 3 \"M3 Threaded Insert\" moved by 1.45 mm and turned about z, one by 164.1 and two by 15.9 degrees. The other 188 are the same in shape and place.",
     "changed": true,
     "reshaped": true,
     "counts": { "added": 1, "position_modified": 3, "geometry_modified": [1, 2, 3, 4, 5, 6] },
@@ -1058,9 +1060,10 @@
   },
   {
     "id": "R102",
-    "facts": "4 parts of 11.9 x 44.2 x 41.9 mm gone, 4 of 42.2 x 42.0 x 8.9 mm new; the other 8 kept their shape; most lie elsewhere on the plate.",
+    "facts": "The 4 parts named \"[a]_bottom_panelmount_x4\" in the slicer settings have another shape: 11.9 x 44.2 x 41.9 → 8.9 x 44.2 x 41.9 mm as they lie on the plate. The other 8 kept their shape and lie elsewhere on the plate.",
     "changed": true,
-    "counts": { "added": 4, "removed": 4, "position_modified": [7, 8] },
+    "reshaped": true,
+    "counts": { "geometry_modified": 4, "position_modified": [7, 8] },
     "repo": "FrankenVoron/DoomCube-2",
     "license": "GPL-3.0",
     "old": ["558dd71f4f14349ac824decbf674dd90ecb8cd8c", "Mods/mvieleers/my_doomcube/STL/Grey-2.3mf"],
