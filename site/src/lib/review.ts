@@ -1,4 +1,4 @@
-import { onlyRemarks } from "./remarks.ts";
+import { noChanges, onlyRemarks } from "./remarks.ts";
 import { fmt } from "./format.ts";
 import type { ChangeRow } from "./rows.ts";
 import { normaliseName } from "../approx/diff.ts";
@@ -128,7 +128,7 @@ export function tellApart(groups: ChangeRow[][], report: Report) {
 }
 
 // A shift that the parts of the model share.
-export function modelShift({ registration: shift, changes, remarks }: Report) {
+export function modelShift({ registration: shift, changes, remarks, threshold_mm }: Report) {
   if (!shift) return "";
   const { agreeing_occurrences: together, of_occurrences: total } = shift;
   const moved = delta({
@@ -136,7 +136,7 @@ export function modelShift({ registration: shift, changes, remarks }: Report) {
   } as ChangeRow).toLowerCase();
   return [
     together === total ? `Whole model ${moved}.` : `Model ${moved} (${together} of ${total} parts agree).`,
-    !changes.length && !onlyRemarks({ remarks }) && "No other changes found.",
+    !changes.length && !onlyRemarks({ remarks }) && noChanges({ threshold_mm }, "other changes") + ".",
     changes.some((c) => c.category === "position_modified") && "Moves below are relative to it.",
   ].filter(Boolean).join(" ");
 }

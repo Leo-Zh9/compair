@@ -112,7 +112,8 @@ test("text from a file cannot break the Markdown", () => {
 
 test("the export does not say that nothing changed when the threshold hides a difference", () => {
   const text = (report) => markdown({ report: { mode: "approximate", counts: {}, changes: [], ...report }, title: "a", notes: [] }, [], {}, "", "");
-  assert.match(text({}), /_No changes found_/);
+  assert.match(text({}), /\n_No changes found_\n/);
+  assert.match(text({ threshold_mm: 0.15 }), /\n_No changes found above 0\.15 mm_\n/);
   const remark = (kind, differs) => ({ kind, text: "The surfaces differ.", differs });
   assert.match(text({ remarks: [remark("below_threshold", true)] }), /\n_Only differences below the threshold_\n/);
   assert.match(text({ remarks: [remark("left_out", true), remark("below_threshold", true)] }),
@@ -121,7 +122,7 @@ test("the export does not say that nothing changed when the threshold hides a di
   assert.match(text({ remarks: [remark("left_out", false)] }), /_No changes found_/);
   // The list on the site shows the sentence itself.
   const [same, differs] = [{ kind: "left_out", text: "Left out: 1 text.", differs: false }, remark("below_threshold", true)];
-  assert.equal(withoutChanges({}), "No changes found.");
+  assert.equal(withoutChanges({ threshold_mm: 0.15 }), "No changes found above 0.15 mm.");
   assert.equal(withoutChanges({ remarks: [same] }), "No changes found. Left out: 1 text.");
   assert.equal(withoutChanges({ remarks: [same, differs] }), "The surfaces differ.");
 });

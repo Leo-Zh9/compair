@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, t
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
 import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, partName, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
-import { withoutChanges } from "@/lib/remarks";
+import { noChanges, withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
 
@@ -248,7 +248,7 @@ export function ChangeList({
             : design || verify
               ? [design && (design + (design === 1 ? " design change" : " design changes")),
                  verify && (verify + " to verify")].filter(Boolean).join(" · ")
-              : "File details only"}
+              : noChanges(report, "design changes")}
           {checked > 0 ? " · " + checked + " reviewed" : ""}
         </span>
         <button

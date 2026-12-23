@@ -1,6 +1,6 @@
 import { LABEL, PRIORITY, type Report } from "../types.ts";
 import { delta, facts, modelShift, SAMPLED, type Decisions } from "./review.ts";
-import { onlyRemarks } from "./remarks.ts";
+import { noChanges, onlyRemarks } from "./remarks.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
 
@@ -43,7 +43,7 @@ ${notes.length ? notes.map((n) => `> ${plain(n)}`).join("\n") + "\n\n" : ""}**Mo
 **Generated:** ${stamp}
 
 ## Counts
-${counts.join("\n") || (only ? `_Only ${only}_` : shift ? "_No other changes found_" : "_No changes found_")}
+${counts.join("\n") || (only ? `_Only ${only}_` : `_${noChanges(report, shift ? "other changes" : "changes")}_`)}
 
 ${source}
 

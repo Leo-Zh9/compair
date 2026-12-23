@@ -16,7 +16,7 @@ import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { markdown } from "../src/lib/markdown.ts";
-import { withoutChanges } from "../src/lib/remarks.ts";
+import { noChanges, withoutChanges } from "../src/lib/remarks.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import { surfaces } from "../src/formats/surface.ts";
 import { delta, facts, modelShift, partName } from "../src/lib/review.ts";
@@ -616,7 +616,7 @@ test("the command line does not say that nothing changed when a DXF text did", (
     return stdout;
   };
   try {
-    assert.match(say("A", "A"), /> Left out: 1 text\. The same in both files\.\n\nNo changes detected/);
+    assert.match(say("A", "A"), /> Left out: 1 text\. The same in both files\.\n\nNo changes found above 0\.0001 mm\.\n/);
     const edited = say("A", "B");
     assert.match(edited, /> Left out: 1 text\. 1 text differs\.\n/);
     assert.doesNotMatch(edited, /no changes/i);
@@ -1714,7 +1714,7 @@ test("the shift of a whole model is found and named", async () => {
     const { report } = await compare(tetras(base), tetras(head), noCad);
     return [modelShift(report), ...listed({ report })];
   };
-  const whole = (d) => `Whole model moved ${d} mm. No other changes found.`;
+  const whole = (d) => `Whole model moved ${d} mm. No other changes found above 0.15 mm.`;
   assert.deepEqual(await run(model, model), [""]);
   assert.deepEqual(await run(model, move(model, 25)), [whole(25)]);
   assert.deepEqual(await run(model, [["plate", 5, 9], ...move(model.slice(1), 25)]),
@@ -2081,6 +2081,33 @@ test("a volume counts only when the mesh is closed", async () => {
   const full = cup({ lid: true });
   for (const damaged of [full.slice(1), [full[0].toReversed(), ...full.slice(1)]])
     assert.equal((await run(damaged, cup({ lid: true, height: 62 })))[0].before.volume_mm3, undefined);
+});
+
+test("a comparison without changes says what it could not see", async () => {
+  const say = async (a, b, reader = noCad, settings = defaults) => {
+    const { report } = await compare(a, b, reader, settings);
+    assert.deepEqual(report.changes, []);
+    return withoutChanges(report);
+  };
+  const step = (height) => file("a.step", JSON.stringify(cup({ lid: true, height })));
+  const reader = async () => ({
+    ReadStepFile: (bytes) => {
+      const array = JSON.parse(new TextDecoder().decode(bytes)).flat(2);
+      const mesh = { name: "Cup", attributes: { position: { array } }, index: { array: array.slice(0, array.length / 3).map((_, i) => i) } };
+      return { success: true, root: { name: "", meshes: [0], children: [] }, meshes: [mesh] };
+    },
+  });
+  assert.equal(await say(step(60), step(60), reader), "No changes found above 0.15 mm.");
+  assert.equal(await say(step(60), step(60), reader, { ...defaults, tolerance: 0.4 }), "No changes found above 0.4 mm.");
+  assert.equal((await compare(step(60), step(60.02), reader, { ...defaults, tolerance: 0.01 })).report.changes.length, 1);
+  // A difference that was seen is named instead. Drawings have a threshold of their own, robots have none.
+  assert.match(await say(step(60), step(60.02), reader), /^The surfaces differ by up to 0\.02 mm/);
+  assert.match(await say(asStl(cup({ lid: true })), asStl(cup({ lid: true, height: 60.02 }))), /^The surfaces differ by up to 0\.02 mm/);
+  assert.equal(await say(asStl(cup()), asStl(cup())), "No changes found above 0.15 mm.");
+  assert.equal(await say(dxf([line(0, 0, 9, 0)]), dxf([line(0, 0, 9.00005, 0)])), "No changes found above 0.0001 mm.");
+  const robot = file("arm.urdf", `<robot name="r"><link name="base"/></robot>`);
+  assert.equal(await say(robot, robot), "No changes found.");
+  assert.equal(noChanges({ threshold_mm: 0.15 }, "design changes"), "No design changes found above 0.15 mm");
 });
 
 test("a mesh that is no longer closed is a difference", async () => {

@@ -6,7 +6,7 @@ import { compare } from "../src/formats/compare.ts";
 import { count } from "../src/formats/remarks.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
-import { onlyRemarks } from "../src/lib/remarks.ts";
+import { noChanges, onlyRemarks } from "../src/lib/remarks.ts";
 import { modelShift } from "../src/lib/review.ts";
 import { LABEL } from "../src/types.ts";
 
@@ -56,7 +56,7 @@ try {
   const shift = modelShift(report);
   if (shift) out(shift + "\n");
   else if (!report.changes.length && !onlyRemarks(report))
-    out(/\.(stl|3mf|obj)$/i.test(next) && !report.same_triangles ? "No change found, but the file is not identical." : "No changes detected within the supported checks.");
+    out(/\.(stl|3mf|obj)$/i.test(next) && !report.same_triangles ? `${noChanges(report)}, but the file is not identical.` : noChanges(report) + ".");
   if (report.changes.length) out("| Part | Change | Before | After |\n| --- | --- | ---: | ---: |");
   for (const c of report.changes.slice(0, 30)) {
     let label = LABEL[c.category], before = "—", after = "—";
