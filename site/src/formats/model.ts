@@ -12,6 +12,7 @@ import type { Parsed } from "../approx/diff.ts";
 import { fromScene, fromGeometry } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
 import { looks } from "./look.ts";
+import { shapeIds } from "./shapes.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { Unsupported } from "./unsupported.ts";
@@ -164,9 +165,11 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
       const r = api[method](bytes, OCCT_PARAMS);
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
+      const shapes = shapeIds(r.meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
       return flatten(
         r.root,
-        r.meshes.map((m) => ({
+        r.meshes.map((m, i) => ({
+          shape: shapes[i],
           name: m.name || "",
           positions: Float32Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x)),
           index: Uint32Array.from(m.index.array),

@@ -2,6 +2,7 @@ import { maxParts } from "./limits.ts";
 import { BufferGeometry, Matrix4, Mesh, Object3D, Vector3 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Look } from "./look.ts";
+import { instanceId } from "./shapes.ts";
 import { Unsupported } from "./unsupported.ts";
 
 export function part(
@@ -11,13 +12,14 @@ export function part(
   index: ArrayLike<number> | undefined,
   matrix: Matrix4,
   scale: number,
+  object: object = positions, // the same one for every copy
 ): ParsedPart {
   const p = new Float32Array(positions);
   const v = new Vector3();
   for (let i = 0; i < p.length; i += 3) v.fromArray(p, i).applyMatrix4(matrix).multiplyScalar(scale).toArray(p, i);
   const idx = index ? Uint32Array.from(index) : Uint32Array.from({ length: p.length / 3 }, (_, i) => i);
   if (matrix.determinant() < 0) for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
-  return { name, node: name, path: [...path, name], positions: p, index: idx };
+  return { name, node: name, path: [...path, name], positions: p, index: idx, shape: instanceId(object, matrix) };
 }
 
 export function fromGeometry(g: BufferGeometry, name: string, matrix: Matrix4, scale: number, path: string[] = []) {
@@ -25,7 +27,7 @@ export function fromGeometry(g: BufferGeometry, name: string, matrix: Matrix4, s
   if (!a) throw new Error("Missing mesh vertices.");
   const p = new Float32Array(a.count * 3);
   for (let i = 0; i < a.count; i++) p.set([a.getX(i), a.getY(i), a.getZ(i)], 3 * i);
-  return part(name, path, p, g.index?.array, matrix, scale);
+  return part(name, path, p, g.index?.array, matrix, scale, g);
 }
 
 // One part that holds the triangles of all the given ones.
@@ -40,7 +42,7 @@ export function join(parts: ParsedPart[]): ParsedPart {
     for (const i of p.index) index[face++] = i + vertex / 3;
     vertex += p.positions.length;
   }
-  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []) };
+  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";") };
 }
 
 // Meshes with the same owner make one part, which takes its name and place in the tree.

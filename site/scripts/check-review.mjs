@@ -316,6 +316,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await files(combined("base"), combined("head"));
     await compare().click();
     await picker().waitFor({ state: "hidden" });
+    await p.getByText("5 design changes", { exact: true }).waitFor();
     const slider = p.locator(".revisions input");
     const pick = (name) => p.locator(".change").filter({ hasText: name }).first().click();
     const at = (value) => p.waitForFunction((v) => document.querySelector(".revisions input").value === v, value);
@@ -448,7 +449,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       await picker().waitFor({ state: "hidden" });
       await headings.first().waitFor();
       assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
-        ["Shape & properties 30", "Placement 15", "Parts & quantities 30"]);
+        ["Shape & properties 30", "Placement 15", "Parts & quantities 15"]);
       assert.ok(await inList(headings), "group out of view " + width);
     }
     const visitParts = async () => {
@@ -467,6 +468,48 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     assert.ok(opened > 0);
     await visitParts();
     assert.equal(await p.locator(".change").count(), opened);
+    const hole = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url));
+    await open();
+    await files(hole("base"), hole("head"));
+    await compare().click();
+    await p.getByText("1 design change", { exact: true }).waitFor();
+    await p.locator(".change").filter({ hasText: /2 reshaped/ }).click();
+    await p.locator(".placements").getByRole("button", { name: "2", exact: true }).click();
+    await change().filter({ hasText: "Reshaped" }).waitFor();
+    assert.equal(await p.locator(".placements [aria-pressed=true]").textContent(), "2");
+    console.log("one edit to a repeated part is one row");
+    const bearings = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c06_remove_bearing/${side}.step`, import.meta.url));
+    await open();
+    await files(bearings("base"), bearings("head"));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    const only = p.locator(".change"), copy = p.locator(".placements button");
+    const decide = async (i, decision) => {
+      await only.click();
+      if (i) await copy.nth(i).click();
+      await p.locator(".review-state select").selectOption(decision);
+      await btn("Clear selection").click();
+      return only.textContent();
+    };
+    assert.equal(await only.textContent(), "Rail bearing2 removed");
+    await only.click();
+    assert.deepEqual(await copy.allTextContents(), ["1", "2", "Quantity 8 → 6"]);
+    await btn("Clear selection").click();
+    assert.equal(await decide(1, "investigate"), "Rail bearing · Investigate2 removed");
+    assert.equal(await decide(0, "accepted"), "Rail bearing · Investigate2 removed");
+    assert.equal(await decide(1, ""), "Rail bearing · 1 of 2 accepted2 removed");
+    assert.equal(await decide(1, "accepted"), "Rail bearing · Accepted2 removed");
+    await p.getByText("1 design change · 1 reviewed", { exact: true }).waitFor();
+    await btn("Voron Tap").click();
+    await change().filter({ hasText: "Belt cover" }).waitFor();
+    await p.locator(".review-state select").selectOption("accepted");
+    await btn("Clear selection").click();
+    await p.locator(".change").filter({ hasText: "Belt cover · AcceptedAdded" }).waitFor();
+    await btn("Filter").click();
+    await p.getByLabel("Review status").selectOption("pending");
+    assert.equal(await p.locator(".change").filter({ hasText: "Accepted" }).count(), 0);
+    await btn("Reset").click();
+    console.log("removed copies, their quantity and every decision can be seen");
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
     await change().waitFor();
     assert.ok(await inList(change()));

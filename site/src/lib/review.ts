@@ -1,6 +1,7 @@
 import { fmt } from "./format.ts";
 import type { ChangeRow } from "./rows.ts";
-import type { Report, Scene, SampleInfo } from "../types.ts";
+import { normaliseName } from "../approx/diff.ts";
+import { LABEL, type Change, type Report, type Scene, type SampleInfo } from "../types.ts";
 
 export const isUncertain = (row: ChangeRow) => row.cat === "unresolved_identity" || row.cat === "geometry_inconclusive";
 
@@ -68,6 +69,56 @@ export function facts(r: ChangeRow) {
   return list;
 }
 
+// Browser comparisons have one record per part. Exact ones have definitions and instances.
+export const isPart = (r: ChangeRow, report: Report) => report.changes[r.i].level === "part";
+const withoutCounter = (name: string) => name.replace(/\s*(:\d+|\(\d+\)|<\d+>)$/, "");
+
+// The records that stand for a row: its definition, or else its placements. A quantity only counts them.
+export function copies(group: ChangeRow[], report: Report) {
+  const parts = group.filter((r) => r.cat !== "quantity_changed");
+  const definition = parts.find((r) => report.changes[r.i].level === "definition");
+  return definition ? [definition] : parts.length ? parts : group;
+}
+
+// What a closed row shows of the decisions inside it: a flag always, "Accepted" only for all copies.
+export function decisionText(group: ChangeRow[], decisions: Decisions, report: Report) {
+  if (group.some((r) => decisions[r.i] === "investigate")) return "Investigate";
+  const all = copies(group, report), accepted = all.filter((r) => decisions[r.i] === "accepted").length;
+  return accepted === all.length ? "Accepted" : accepted ? `${accepted} of ${all.length} accepted` : "";
+}
+
+// What a closed row says about all its placements.
+export function groupText(group: ChangeRow[], report: Report) {
+  const rows = copies(group, report), r = rows[0];
+  const name = displayName(r.part);
+  if (rows.length < 2) return { name, label: delta(r) };
+  if (!isPart(r, report)) return { name, label: rows.length + " " + LABEL[r.cat] };
+  const amount = r.cat !== "metadata_changed" && r.cat !== "hierarchy_changed"; // the same for every placement
+  return {
+    name: rows.every((other) => other.part === r.part) ? name : displayName(withoutCounter(r.part)),
+    label: rows.length + " " + (amount ? delta(r).toLowerCase() : LABEL[r.cat]),
+  };
+}
+
+// Different parts can have the same name and change. Those rows also show the assembly, or a
+// number when that does not tell them apart. The key is the first change of the row.
+export function tellApart(groups: ChangeRow[][], report: Report) {
+  const alike = new Map<string, ChangeRow[][]>();
+  for (const group of groups) {
+    if (!isPart(group[0], report)) continue;
+    const text = JSON.stringify(groupText(group, report));
+    if (!alike.get(text)?.push(group)) alike.set(text, [group]);
+  }
+  const result = new Map<number, string>();
+  for (const same of alike.values()) {
+    if (same.length < 2) continue;
+    const places = same.map((group) => (group.every((r) => !r.in3d || r.assembly === group[0].assembly) ? group[0].assembly : ""));
+    const distinct = places.every(Boolean) && new Set(places).size === places.length;
+    same.forEach(([r], i) => result.set(r.i, distinct ? places[i] : "#" + (i + 1)));
+  }
+  return result;
+}
+
 export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus?: string) {
   const groups = new Map<string, ChangeRow[]>();
   const definitions = new Map<string, string>();
@@ -76,6 +127,37 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
     const side = c.category === "added" ? "head" : "base";
     if (c[side]) definitions.set(side + c[side], c.category);
   }
+  // Copies of one part have the same definition in each file. Those with one edit get the key of the first.
+  const defsOf = ({ occ }: Change) =>
+    (["base", "head"] as const).map((side) => (occ[side].length ? (scene[side][occ[side][0]].def ?? null) : ""));
+  // Copies move together in one direction. Those that turned keep their own rows.
+  const together = (a: Change, b: Change) => a.category !== "position_modified" || (
+    !a.evidence?.turned && !b.evidence?.turned && [0, 1, 2].every((k) => {
+      const [from, to, start, end] = [a.before, a.after, b.before, b.after].map((point) => (point as number[])[k]);
+      return Math.abs(to - from - (end - start)) <= 0.02; // less does not count as a move
+    }));
+  const parts = new Map<string, ChangeRow[]>();
+  const keys = new Map<ChangeRow, string>();
+  // A quantity has a name and no placement. It joins the part that came or went if only one has that name.
+  const counted = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!isPart(r, report)) continue;
+    const c = report.changes[r.i], defs = defsOf(c);
+    const text = JSON.stringify([defs, normaliseName(r.part), r.cat, delta(r), r.cat === "geometry_modified" ? "" : r.detail]);
+    const firsts = parts.get(text) ?? [];
+    const first = defs.includes(null) ? undefined : firsts.find((o) => together(report.changes[o.i], c));
+    if (!first) firsts.push(r);
+    parts.set(text, firsts);
+    keys.set(r, "part" + (first ?? r).i);
+    const name = r.cat + normaliseName(r.part);
+    counted.set(name, (counted.get(name) ?? new Set()).add(keys.get(r)!));
+  }
+  const quantityKey = (r: ChangeRow) => {
+    const { before, after } = report.changes[r.i];
+    const name = normaliseName(r.name.replace(/ \(and \d+ other names?\)$/, ""));
+    const found = [...(counted.get((Number(after) > Number(before) ? "added" : "removed") + name) ?? [])];
+    return found.length === 1 ? found[0] : "row" + r.i;
+  };
   for (const r of rows) {
     const c = report.changes[r.i];
     const side = c.occ.head.length ? "head" : "base";
@@ -83,14 +165,14 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
     // Only group repeated placements of the same part definition within one assembly.
     const def = c.level === "definition" ? c[side] : occ?.def;
     const related = def && definitions.get(side + def);
-    const key =
+    const key = keys.get(r) ?? (c.level === "name" ? quantityKey(r) :
       related &&
       (r.cat === related || r.cat === "quantity_changed") &&
       (c.level === "definition" || c.occ[side].length === 1)
         ? "part:" + side + def
         : !isUncertain(r) && occ?.def && c.occ[side].length === 1
           ? JSON.stringify([side, occ.def, r.cat, r.assembly])
-          : "row" + r.i;
+          : "row" + r.i);
     const group = groups.get(key) ?? [];
     // Use the definition and its change colour even if the count arrived first.
     if (related && r.cat === related && c.level === "definition") group.unshift(r);

@@ -15,6 +15,7 @@ export interface ParsedPart {
   changedFaces?: Uint8Array;
   changedCuts?: Float32Array;
   look?: Look[]; // one for each mesh of a glTF node
+  shape?: string; // the same for all copies of a part in one file
 }
 
 export interface Parsed {
@@ -742,7 +743,7 @@ export function approximateDiff(
         if (!status[i] || rank < priority.indexOf(status[i])) status[i] = c.category;
     }
     return ps.map((p, i) => ({
-      id: String(i), name: p.label, path: p.path.join(" / "),
+      id: String(i), def: p.shape, name: p.label, path: p.path.join(" / "),
       m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s: status[i],
     }));
   };
