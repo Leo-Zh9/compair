@@ -454,6 +454,9 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await select(plate + "o rib\n" + rib, plate + added.replaceAll(/f .*/g, (f) => f.replaceAll(/\d+/g, (n) => n - 8)) +
       "o rib\n" + block(2, [0, 30, 4], [80, 4, 24]));
     assert.ok(apart(await camera(), whole) < 0.001, "turned for a faded part");
+    // The block moved from behind the rib to the front. Overlay only sketches the old one, so it is no reason either.
+    await select(plate + rib + added, plate + rib + block(2, [38, 20, 4], [4, 4, 4]));
+    assert.ok(apart(await camera(), whole) < 0.001, "turned for the faint old shape");
     // Nothing shows a block inside a closed box, so the whole part does.
     const box = block(1, [35, 35, 4], [10, 10, 10]);
     await select(plate + box, plate + box + block(2, [36, 36, 5], [8, 8, 8]));
