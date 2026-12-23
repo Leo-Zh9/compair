@@ -21,9 +21,11 @@ from OCP.BRepBuilderAPI import (
 from OCP.BRepFeat import BRepFeat_SplitShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.GC import GC_MakeArcOfCircle
+from OCP.Geom import Geom_CylindricalSurface
 from OCP.Geom2d import Geom2d_Line
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Dir2d, gp_Elips, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Dir2d, gp_Elips, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.BRepLib import BRepLib
 from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader, STEPControl_Writer
 from OCP.TopAbs import TopAbs_EDGE
@@ -624,6 +626,21 @@ def countersunk(mouth=3.2, depth=1.5, slant=0.0):
         sides.append(Geom2d_Line(p, gp_Dir2d(slant, q.Y() - p.Y())))
     BRep_Builder().UpdateEdge(seam, *sides, cone, 1e-7)
     return without_mesh(shape)
+
+
+def test_a_face_whose_outline_crosses_itself_equals_itself():
+    """Such a face is on the motor gear of Jubilee: a strip of a thread, twisted once."""
+    barrel = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
+    corners = [(math.pi, 2.5), (math.pi, 2.6), (3 * math.pi, 2.6), (3 * math.pi, 2.963), (3.38, 2.482)]
+    wire = BRepBuilderAPI_MakeWire()
+    surface = Geom_CylindricalSurface(gp_Ax3(barrel), 1.2645)
+    for (u, v), (x, y) in zip(corners, corners[1:] + corners[:1]):
+        line = Geom2d_Line(gp_Pnt2d(u, v), gp_Dir2d(x - u, y - v))
+        wire.Add(BRepBuilderAPI_MakeEdge(line, surface, 0, math.hypot(x - u, y - v)).Edge())
+    BRepLib.BuildCurves3d_s(wire.Wire())
+    face = equivalence._Faces(BRepBuilderAPI_MakeFace(surface, wire.Wire(), True).Face())
+    assert len(face.points(0))
+    assert equivalence._farthest(face, face, np.eye(4), equivalence.Budget()) <= 1e-9
 
 
 def test_an_edit_of_a_cone_that_is_not_drawn():
