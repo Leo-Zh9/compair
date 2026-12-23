@@ -126,6 +126,12 @@ esac
 	if err := os.WriteFile(filepath.Join(root, "lost.step"), []byte("lost"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"old", "new"} {
+		os.Mkdir(filepath.Join(root, name), 0o755)
+		if err := os.WriteFile(filepath.Join(root, name, "a.step"), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, c := range []struct {
 		args, want string
 		code       int
@@ -136,11 +142,15 @@ esac
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "\n- `prints/![x](y).stl`\n", 0},
 		{"reprint -stl drucke -report ../a.json HEAD~ HEAD a.step", "\n- `drucke/Gehäuse.STL`\n", 0},
 		{"reprint -stl prints HEAD~ HEAD lfs.step", "\n- `prints/![x](y).stl`\n", 0},
+		{"diff -time-limit 2s -json-output ../b.json -revisions 0123456789abc,HEAD ../old/a.step ../new/a.step", "`a.step` (0123456789) → `a.step` (HEAD)", 0},
+		{"reprint -stl prints -report ../b.json HEAD~ HEAD a.step", "| `cover` | the shape check ran out of time |", 0},
 		{"git -time-limit 2s HEAD~ HEAD b.step", "datum: reading head.step: ran out of time", 124},
 		{"git -time-limit -1s HEAD~ HEAD b.step", "ran out of time", 124},
 		{"git damaged damaged old.step lost.step", "the new file is cut off\n", 66},
 		{"git damaged damaged lost.step old.step", "the old file is cut off\n", 66},
 		{"git damaged damaged old.step pale.step", "At least one STEP file is damaged.", 0},
+		{"diff ../old/a.step ../lost.step", "the new file is cut off\n", 66},
+		{"diff ../lost.step ../old/a.step", "the old file is cut off\n", 66},
 		{"analyze ../lost.step", "lost.step: the file is cut off", 66},
 	} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestTimeLimit$")
@@ -274,12 +284,27 @@ esac
 				dir = "prints"
 			}
 			cache := t.TempDir()
-			for range 2 { // as for two STEP files in one review
+			datum := func(folder, args string) ([]byte, error) {
 				cmd := exec.Command(os.Args[0], "-test.run=^TestReprint$")
-				cmd.Dir = filepath.Join(root, repo)
-				cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -stl "+dir+" -report "+filepath.Join(root, "report.json")+" HEAD~ HEAD a.step",
+				cmd.Dir = folder
+				cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS="+args,
 					"DATUM_GEOM="+filepath.Join(root, "bin/datum-geom"), "DATUM_CACHE="+cache)
-				out, err := cmd.CombinedOutput()
+				return cmd.CombinedOutput()
+			}
+			// As for two STEP files in one review. The second one gets files and has no repository.
+			for _, files := range []bool{false, true} {
+				options, folder := " -report "+filepath.Join(root, "report.json"), filepath.Join(root, repo)
+				args := "reprint -stl " + dir + options + " HEAD~ HEAD a.step"
+				if files {
+					taken := t.TempDir()
+					if said, err := datum(folder, "prints -stl "+dir+" -out "+taken+"/prints HEAD~ HEAD"); err != nil {
+						t.Fatalf("%v\n%s", err, said)
+					}
+					write("base.step", "1000 600", 0o644)
+					write("head.step", cmp.Or(c.head["a.step"], "2000 1000"), 0o644)
+					args, folder = "reprint -prints "+taken+"/prints"+options+" "+root+"/base.step "+root+"/head.step", taken
+				}
+				out, err := datum(folder, args)
 				if err != nil {
 					t.Fatalf("%v\n%s", err, out)
 				}

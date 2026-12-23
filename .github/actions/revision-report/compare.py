@@ -6,6 +6,7 @@ exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65
 66 for a damaged file, 124 when the time ran out and 137 when the memory did. The tool writes
 datum-json/NUMBER.ATTEMPT/report.json and no other result.
 A file that fails, never ends or needs too much memory does not stop the others.
+Only this program reads the repository. The tools get the two versions of a file in datum-work, and run there.
 """
 
 import contextlib
@@ -23,8 +24,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from result_file import load
-from results import DEFAULT, FOLDER, RESULTS, STARTED, TIME_LIMIT, is_step, read_files, tells, timed_out
+from results import DEFAULT, FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, is_step, read_files, tells, timed_out
 
+WORK = FOLDER / "datum-work"
 SITE = Path(__file__).resolve().parents[3] / "site"
 # Seconds for one file. They are only there for a comparison that would never end.
 STEP_LIMIT = 1800
@@ -33,7 +35,8 @@ OTHER_LIMIT = 600
 FIRST_TRY = 180
 LATE, MEMORY = 124, 137
 NO_MEMORY = re.compile(rb"out of memory|allocation failed|cannot allocate|bad_alloc|MemoryError", re.I)
-POINTER = re.compile(rb"version https://git-lfs\..*size (\d+)\n?", re.S)
+LFS = b"version https://git-lfs.github.com/spec/v1"  # the line can end as on Windows
+POINTER = re.compile(rb"version https://git-lfs\..*size (\d+)\s*", re.S)
 
 # The pull request that sets up the review gets an example from an earlier commit. The first comment must not wait
 # long for it: a file gets this many seconds while others are left, and after so many no further file is tried.
@@ -57,6 +60,7 @@ running = set()
 threads = []
 results = {}  # the exit code and the attempt of each file that has a result
 cut = set()  # files that ran out of time, or a part of them did, and that can have more
+prints = None  # the exit code of taking the STL files out of the repository
 stopping = False
 
 
@@ -77,16 +81,16 @@ def size(rev, path):
     return (int(pointer[1]), pointer[0]) if pointer else (length, None)
 
 
-def run(command, output, log, seconds, slots, folder=None):
+def run(command, output, log, seconds, slots, folder=None, given=os.devnull):
     """Run a tool with a limit of time, its share of the memory and files of at most 2 GB. Return its exit code."""
     seconds = min(seconds, deadline - time.time())
     if seconds < 1:
         return LATE
     limited = ["bash", "-c", 'ulimit -d "$0" -f 2000000; exec "$@"', str(MEMORY_KB * slots // SLOTS), *command]
-    with open(output, "wb") as out, turn:
+    with open(given, "rb") as source, open(output, "wb") as out, turn:
         if stopping:
             return LATE
-        process = subprocess.Popen(limited, stdin=subprocess.DEVNULL, stdout=out, stderr=log, cwd=folder, start_new_session=True)
+        process = subprocess.Popen(limited, stdin=source, stdout=out, stderr=log, cwd=folder, start_new_session=True)
         running.add(process)
     try:
         code = process.wait(seconds)
@@ -141,19 +145,56 @@ class Reader:
             return self.code
 
 
+def take(rev, path, file, log, until, slots):
+    """Copy one version of a file out of Git, and out of Git LFS when it is there. Return the exit code."""
+    given = os.devnull
+    for command in (["cat-file", "blob", f"{rev}:{path}"], ["lfs", "smudge"]):
+        code = run(["git", *command], file, log, until - time.monotonic(), slots, given=given)
+        if code:
+            return code
+        with file.open("rb") as content:
+            if content.read(len(LFS)) != LFS:
+                return 0
+        given = file.rename(file.parent.with_suffix(".lfs"))
+    log.write(b"Git LFS gave a pointer instead of the file.\n")
+    return 2
+
+
+@contextlib.contextmanager
+def versions(i, name, old, new, log, until, slots):
+    """Both versions of a file, under its own name, for as long as a tool needs them. Without them the code is not 0."""
+    before, after = commits(i)
+    base, head = files = [WORK / name / side / os.path.basename(path) for side, path in (("base", old), ("head", new))]
+    try:
+        for file in files:
+            file.parent.mkdir(parents=True)
+        yield take(before, old, base, log, until, slots) or take(after, new, head, log, until, slots), base, head
+    finally:
+        shutil.rmtree(WORK / name, ignore_errors=True)  # only to have room for the next one
+
+
 def compare(reader, i, attempt, old, new, slots, longest, log):
-    report, text = RESULTS / f"{i}.{attempt}/report.json", RESULTS / f"{i}.{attempt}.md"
+    name = f"{i}.{attempt}"
+    report, text = RESULTS / name / "report.json", RESULTS / f"{name}.md"
     report.parent.mkdir()
-    if is_step(old, new):
-        # The tool stops a little earlier by itself, to report the parts that are done.
-        longest = min(STEP_LIMIT, longest)
-        seconds = max(min(longest, deadline - time.time()), 0)
-        code = run([os.environ["DATUM"], "git", "-time-limit", f"{int(seconds * 900)}ms", "-json-output", report,
-                    "-fail-on", FAIL_ON, *commits(i), old, new], text, log, longest, slots)
-    elif code := reader.install(log):
+    step = is_step(old, new)
+    until = time.monotonic() + min(STEP_LIMIT if step else OTHER_LIMIT, longest)
+    if not step and (code := reader.install(log)):
         return LATE if code == LATE else 2  # the other codes are answers of the comparison
-    else:
-        code = run(["node", SITE / "scripts/review.mjs", "--git", old, new, *commits(i), report], text, log, min(OTHER_LIMIT, longest), slots)
+    with versions(i, name, old, new, log, until, slots) as (code, base, head):
+        if code:
+            return LATE if code == LATE else 2
+        if any(path.stat().st_size > PREVIEW for path in (base, head)):
+            (RESULTS / f"{i}.large").touch()
+        longest = until - time.monotonic()
+        if step:
+            # The tool stops a little earlier by itself, to report the parts that are done.
+            seconds = max(min(longest, deadline - time.time()), 0)
+            command = [os.environ["DATUM"], "diff", "-time-limit", f"{int(seconds * 900)}ms", "-json-output", report,
+                       "-fail-on", FAIL_ON, "-revisions", ",".join(commits(i)), base, head]
+        else:
+            command = ["node", SITE / "scripts/review.mjs", base, head, old, new, report]
+        code = run(command, text, log, longest, slots, WORK / name)
     if code in (65, 66, LATE):
         return code
     if code in (0, 1):
@@ -167,11 +208,19 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
 
 
 def check_prints(i, old, new, log):
+    global prints
     code, attempt = results[i]
     if code not in (0, 1):
         return 2
-    return run([os.environ["DATUM"], "reprint", "-report", RESULTS / f"{i}.{attempt}/report.json", "-stl", STL_DIR, *commits(i), old, new],
-               RESULTS / f"{i}.reprint", log, STEP_LIMIT, SLOTS)
+    until = time.monotonic() + STEP_LIMIT
+    # The STL files are taken out once for all STEP files. These are checked one after the other.
+    if prints is None:
+        prints = run([os.environ["DATUM"], "prints", "-stl", STL_DIR, "-out", WORK / "prints", BASE, HEAD], os.devnull, log, STEP_LIMIT, SLOTS)
+    if prints:
+        return prints
+    with versions(i, f"{i}.prints", old, new, log, until, SLOTS) as (code, base, head):
+        return code or run([os.environ["DATUM"], "reprint", "-report", RESULTS / f"{i}.{attempt}/report.json", "-prints", WORK / "prints", base, head],
+                           RESULTS / f"{i}.reprint", log, until - time.monotonic(), SLOTS, WORK / f"{i}.prints")
 
 
 def finish(name, text):
@@ -317,12 +366,14 @@ def stop(number, _):
     with turn:  # a tool that starts at this moment is in the list first
         processes = list(running)
     end(processes)
+    shutil.rmtree(WORK, ignore_errors=True)  # a runner of your own keeps its files
     os._exit(128 + number)
 
 
 if __name__ == "__main__":
-    shutil.rmtree(RESULTS, ignore_errors=True)  # a job can use the Action twice
-    RESULTS.mkdir()
+    for folder in (RESULTS, WORK):
+        shutil.rmtree(folder, ignore_errors=True)  # a job can use the Action twice
+        folder.mkdir()
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:  # nohup
             signal.signal(number, stop)
@@ -334,5 +385,6 @@ if __name__ == "__main__":
     print(f"::stop-commands::{token}", file=sys.stderr, flush=True)
     (find_example if setup else compare_all)(Reader())
     print(f"\n::{token}::", file=sys.stderr, flush=True)
+    shutil.rmtree(WORK, ignore_errors=True)
     if "--report" in sys.argv:
         os.execv(sys.executable, [sys.executable, "-I", str(Path(__file__).with_name("results.py"))])

@@ -1,10 +1,11 @@
 // datum compares two revisions of a STEP assembly from the command line.
 //
-//	datum diff [-matcher combined] [-format md|json|csv] BASE.step HEAD.step
+//	datum diff BASE.step HEAD.step
 package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -25,44 +26,77 @@ import (
 )
 
 func main() {
-	if len(os.Args) >= 2 && os.Args[1] == "reprint" {
+	command := ""
+	if len(os.Args) >= 2 {
+		command = os.Args[1]
+	}
+	switch command {
+	case "diff", "git":
+		diffCmd(command, os.Args[2:])
+	case "prints":
+		printsCmd(os.Args[2:])
+	case "reprint":
 		reprintCmd(os.Args[2:])
-		return
-	}
-	if len(os.Args) >= 2 && os.Args[1] == "git" {
-		gitCmd(os.Args[2:])
-		return
-	}
-	if len(os.Args) >= 2 && os.Args[1] == "verify-incremental" {
-		verifyIncremental(os.Args[2:])
-		return
-	}
-	if len(os.Args) >= 2 && os.Args[1] == "analyze" {
+	case "analyze":
 		analyzeCmd(os.Args[2:])
-		return
-	}
-	if len(os.Args) < 2 || os.Args[1] != "diff" {
+	case "verify-incremental":
+		verifyIncremental(os.Args[2:])
+	default:
 		fmt.Fprintln(os.Stderr, `usage:
-  datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
-  datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
+  datum diff [OPTIONS] BASE.step HEAD.step
+  datum git [OPTIONS] REV1 REV2 PATH [PATH_AT_REV2]
+      [-matcher combined] [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s]
   datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
-  datum verify-incremental BASE.step HEAD.step`)
+  datum verify-incremental BASE.step HEAD.step
+In two steps, where the second one needs no repository:
+  datum prints -stl DIR -out FOLDER REV1 REV2
+  datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step`)
 		os.Exit(2)
 	}
-	fs := flag.NewFlagSet("diff", flag.ExitOnError)
+}
+
+// diffCmd compares two STEP files, or with "git" one file in two commits of the current repository. The
+// second path is then for a file that was renamed between them.
+func diffCmd(command string, args []string) {
+	fs := flag.NewFlagSet(command, flag.ExitOnError)
 	matcher := fs.String("matcher", "combined", "exact_id | name_path | geometry | combined")
 	format := fs.String("format", "md", "md | json | csv")
 	title := fs.String("title", "", "report heading")
+	revisions := fs.String("revisions", "", "commits to show after the file names, as REV1,REV2")
+	jsonOutput := fs.String("json-output", "", "also write the JSON report to this file")
 	failOn := fs.String("fail-on", "", "exit 1 if any change of these comma-separated categories is found")
-	fs.Parse(os.Args[2:])
-	if fs.NArg() != 2 {
+	limit := fs.Duration("time-limit", 0, "stop checking shapes after this long, for example 90s; 0 means no limit")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: datum diff [OPTIONS] BASE.step HEAD.step\n       datum git [OPTIONS] REV1 REV2 PATH [PATH_AT_REV2]")
+		fs.PrintDefaults()
+	}
+	fs.Parse(args)
+	until := deadline(*limit)
+	var r *diff.Report
+	var err error
+	r1, r2, _ := strings.Cut(*revisions, ",")
+	base, head := fs.Arg(0), fs.Arg(1)
+	switch {
+	case command == "diff" && fs.NArg() == 2:
+		r, err = compareFiles(base, head, *matcher, until)
+	case command == "git" && (fs.NArg() == 3 || fs.NArg() == 4):
+		r1, r2, base, head = base, head, fs.Arg(2), fs.Arg(fs.NArg()-1)
+		err = withVersions(r1, r2, base, head, func(old, now string) (err error) {
+			r, err = compareFiles(old, now, *matcher, until)
+			return err
+		})
+	default:
 		fs.Usage()
 		os.Exit(2)
 	}
-	r, err := run(fs.Arg(0), fs.Arg(1), *matcher, time.Time{})
 	if err != nil {
 		fail(err)
+	}
+	if *jsonOutput != "" {
+		if err := writeJSON(*jsonOutput, r); err != nil {
+			fail(err)
+		}
 	}
 	switch *format {
 	case "json":
@@ -72,13 +106,36 @@ func main() {
 	case "csv":
 		report.CSV(os.Stdout, r)
 	default:
-		t := *title
-		if t == "" {
-			t = fmt.Sprintf("%s → %s", report.Code(filepath.Base(fs.Arg(0))), report.Code(filepath.Base(fs.Arg(1))))
+		side := func(path, rev string) string {
+			if rev != "" {
+				rev = " (" + short(rev) + ")"
+			}
+			return report.Code(filepath.Base(path)) + rev
 		}
-		report.Markdown(os.Stdout, t, r)
+		report.Markdown(os.Stdout, cmp.Or(*title, side(base, r1)+" → "+side(head, r2)), r)
 	}
 	checkChanges(r, *failOn)
+}
+
+// compareFiles says on the standard output which file is damaged, for the Action.
+func compareFiles(base, head, matcher string, until time.Time) (*diff.Report, error) {
+	r, err := run(base, head, matcher, until)
+	if damaged := (&geomexec.Damaged{}); errors.As(err, &damaged) {
+		which := "the new file"
+		if damaged.File == base {
+			which = "the old file"
+		}
+		fmt.Println(strings.Replace(damaged.Text, "the file", which, 1))
+	}
+	return r, err
+}
+
+func writeJSON(path string, value any) error {
+	b, err := json.MarshalIndent(value, "", " ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }
 
 func checkChanges(r *diff.Report, categories string) {
@@ -236,99 +293,40 @@ func verifyIncremental(args []string) {
 	}
 }
 
-// gitCmd diffs a STEP file between two commits of the current repository. The
-// second path is for files renamed between the commits.
-func gitCmd(args []string) {
-	fs := flag.NewFlagSet("git", flag.ExitOnError)
-	failOn := fs.String("fail-on", "", "exit 1 for these comma-separated change categories")
-	format := fs.String("format", "md", "md | json | csv")
-	jsonOutput := fs.String("json-output", "", "also write the JSON report to this file")
-	limit := fs.Duration("time-limit", 0, "stop checking shapes after this long, for example 90s; 0 means no limit")
-	fs.Parse(args)
-	until := deadline(*limit)
-	if fs.NArg() < 3 || fs.NArg() > 4 {
-		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]")
-		os.Exit(2)
-	}
-	r1, r2, p1 := fs.Arg(0), fs.Arg(1), fs.Arg(2)
-	p2 := p1
-	if fs.NArg() == 4 {
-		p2 = fs.Arg(3)
-	}
+// withVersions takes a STEP file out of two commits for as long as use runs.
+func withVersions(r1, r2, p1, p2 string, use func(base, head string) error) error {
 	dir, err := os.MkdirTemp("", "datum-git-")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "datum:", err)
-		os.Exit(2)
+		return err
 	}
 	defer os.RemoveAll(dir)
-	show := func(rev, path, out string) error {
-		cmd := exec.Command("git", "show", rev+":"+path)
-		f, err := os.Create(out)
-		if err != nil {
-			return err
-		}
-		cmd.Stdout = f
-		cmd.Stderr = os.Stderr
-		err = cmd.Run()
-		closeErr := f.Close()
-		if err != nil {
-			return fmt.Errorf("git show %s:%s: %w", rev, path, err)
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		return hydrateGitLFS(out, rev, path)
-	}
 	base, head := filepath.Join(dir, "base.step"), filepath.Join(dir, "head.step")
-	if err := show(r1, p1, base); err != nil {
-		fmt.Fprintln(os.Stderr, "datum:", err)
-		os.Exit(2)
+	if err := gitShow(r1, p1, base); err != nil {
+		return err
 	}
-	if err := show(r2, p2, head); err != nil {
-		fmt.Fprintln(os.Stderr, "datum:", err)
-		os.Exit(2)
+	if err := gitShow(r2, p2, head); err != nil {
+		return err
 	}
-	r, err := run(base, head, "combined", until)
+	return use(base, head)
+}
+
+func gitShow(rev, path, out string) error {
+	f, err := os.Create(out)
 	if err != nil {
-		var damaged *geomexec.Damaged
-		if errors.As(err, &damaged) { // the Action shows this sentence
-			which := "the new file"
-			if damaged.File == base {
-				which = "the old file"
-			}
-			fmt.Println(strings.Replace(damaged.Text, "the file", which, 1))
-		}
-		fail(err)
+		return err
 	}
-	if *jsonOutput != "" {
-		f, err := os.Create(*jsonOutput)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "datum:", err)
-			os.Exit(2)
-		}
-		enc := json.NewEncoder(f)
-		enc.SetIndent("", " ")
-		if err := enc.Encode(r); err != nil {
-			f.Close()
-			fmt.Fprintln(os.Stderr, "datum:", err)
-			os.Exit(2)
-		}
-		if err := f.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "datum:", err)
-			os.Exit(2)
-		}
+	cmd := exec.Command("git", "show", rev+":"+path)
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = f, &stderr
+	err = cmd.Run()
+	closeErr := f.Close()
+	if err != nil {
+		return fmt.Errorf("git show %s:%s: %w: %s", rev, path, err, strings.TrimSpace(stderr.String()))
 	}
-	switch *format {
-	case "json":
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", " ")
-		enc.Encode(r)
-	case "csv":
-		report.CSV(os.Stdout, r)
-	default:
-		report.Markdown(os.Stdout, fmt.Sprintf("%s (%s) → %s (%s)", report.Code(filepath.Base(p1)), short(r1), report.Code(filepath.Base(p2)), short(r2)), r)
+	if closeErr != nil {
+		return closeErr
 	}
-	checkChanges(r, *failOn)
+	return hydrateGitLFS(out, rev, path)
 }
 
 const gitLFSPointer = "version https://git-lfs.github.com/spec/v1\n"

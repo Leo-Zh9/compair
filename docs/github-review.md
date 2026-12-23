@@ -81,7 +81,7 @@ A file can be sound and still be outside the [supported formats](formats.md), su
 ### When something takes too long
 
 - **One part.** While others wait, its shape check gets a quarter of the time that is left for the file. When that is not enough, it is reported as inconclusive, and the report says that its shape check ran out of time. The other parts get their normal result. The list of parts to reprint names it as not known. An inconclusive part does not fail the check unless `fail-on` contains `geometry_inconclusive`.
-- **One file.** Its comparison ends after 30 minutes for a pair of STEP files and after 10 minutes for the other formats. The report names it as not compared, with the reason. The same happens to a file that needs too much memory. A file that takes more than 3 minutes is put aside while others wait, and tried again after them. With a short limit for the whole review it gets half of the time that is left instead, and no second try.
+- **One file.** Its comparison ends after 30 minutes for a pair of STEP files and after 10 minutes for the other formats. The report names it as not compared, with the reason. The same happens to a file that needs too much memory, and to one that brings the changes in all files together above 50,000. A file that takes more than 3 minutes is put aside while others wait, and tried again after them. With a short limit for the whole review it gets half of the time that is left instead, and no second try.
 - **Many files.** They are compared from the smallest to the largest, and pairs that the Action found itself come last. Meshes, drawings and robot files run side by side, as many as the runner has processors and memory for. A pair of STEP files has the runner for itself.
 
 A part that finishes in time gets the same result on a slow runner as on a fast one. Which parts finish can differ between runs.
@@ -157,7 +157,7 @@ Each changed file has an entry under `files` with its `state`:
 | `comparison_failed` | The comparison failed, or needed too much time or memory. `reason` says which. |
 | `not_finished` | The run was stopped before this file. |
 
-`printCheck` is there when the check of the prints was not finished, and says why. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that the Action found itself. `baseCommit` is the commit where the branch left its target.
+`printCheck` is there when the check of the prints was not finished, and says why. `previewable` is `false` for a file above 100 MB, which the preview page does not open. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that the Action found itself. `baseCommit` is the commit where the branch left its target.
 
 ## Replace a script of your own
 
