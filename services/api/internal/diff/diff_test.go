@@ -775,6 +775,20 @@ func TestTheTurnOfARoundPartIsThatOfItsAxis(t *testing.T) {
 	}
 }
 
+// boxAfter is the bounding box of a box that was moved.
+func boxAfter(m graph.Mat, box [6]float64) (out [6]float64) {
+	for r := range 3 {
+		out[r] = m[r*4+3]
+		out[r+3] = out[r]
+		for c := range 3 {
+			a, b := m[r*4+c]*box[c], m[r*4+c]*box[c+3]
+			out[r] += min(a, b)
+			out[r+3] += max(a, b)
+		}
+	}
+	return out
+}
+
 // A file can hold one part and nothing else, or an assembly with only that part. Both tell the same.
 func TestTheOnlyPartOfAFile(t *testing.T) {
 	flip := graph.Mat{-1, 0, 0, 100, 0, 1, 0, 0, 0, 0, -1, 6, 0, 0, 0, 1} // turned over in place
@@ -806,6 +820,9 @@ func TestTheOnlyPartOfAFile(t *testing.T) {
 		{"written again", plate, graph.Identity, -1, 0, false, 0},
 		{"written again with rounding", plate, at(1e-6, -1e-6, 0), -1, 0, false, 0},
 		{"turned over", plate, flip, 0.5, 180, true, 0},
+		{"turned over further along", plate, at(30, 0, 0).Mul(flip), 29.5, 180, true, 0},
+		{"tilted", plate, at(50.25, 30, 0).Mul(turned(math.Pi / 180)).Mul(at(-50.25, -30, 0)), 0, 1, false, 0},
+		{"tilted about X", plate, at(0, 30, 3).Mul(graph.Mat{1, 0, 0, 0, 0, 0.8, -0.6, 0, 0, 0.6, 0.8, 0, 0, 0, 0, 1}).Mul(at(0, -30, -3)), 0, 36.869898, false, 0},
 		{"moved", plate, at(30, 0, 0), 30, 0, false, 0},
 		{"a bolt that turned about its axis", bolt, turned(0.7), -1, 0, false, 1},
 		{"a bolt that moved and turned about its axis", bolt, at(30, 0, 0).Mul(turned(math.Pi / 2)), 30, 0, false, 0},
@@ -813,6 +830,7 @@ func TestTheOnlyPartOfAFile(t *testing.T) {
 		for _, assembly := range []bool{false, true} {
 			after := c.part
 			after.Centroid = c.motion.Mul(translation(c.part.Centroid)).Translation()
+			after.BBox = boxAfter(c.motion, c.part.BBox)
 			b, h := revision(assembly, "old", c.part), revision(assembly, "new", after)
 			r, err := Compute(b, h, match.Match(b, h, match.Combined), sameShape(c.motion.RigidInverse()))
 			if err != nil {
@@ -833,6 +851,24 @@ func TestTheOnlyPartOfAFile(t *testing.T) {
 			if !assembly && (change.Level != "definition" || change.Base != "part" || change.Head != "part" || change.Name != "plate") {
 				t.Errorf("%s: %+v", c.name, change)
 			}
+		}
+	}
+
+	// Without a part as the root of both files nothing can be compared in place.
+	for _, assembly := range []bool{false, true} {
+		b, h := revision(assembly, "old", plate), revision(!assembly, "new", plate)
+		r, err := Compute(b, h, match.Match(b, h, match.Combined), sameShape(flip.RigidInverse()))
+		if err != nil || r.Counts[PositionModified] != 0 || len(r.Changes) == 0 {
+			t.Errorf("a part and an assembly, %t: %+v, %v", assembly, r, err)
+		}
+	}
+
+	if sameBox(nil, &plate) || sameBox(&plate, nil) {
+		t.Error("a part without measurements has no box to compare")
+	}
+	for by, same := range map[float64]bool{0.0025: true, 0.02: false} { // rounding, and a tilt of about 0.01 degrees
+		if other := (extraction.Props{BBox: [6]float64{30, 0, 0, 130 + by, 60, 6}}); sameBox(&plate, &other) != same {
+			t.Errorf("a box that is %g mm longer", by)
 		}
 	}
 
