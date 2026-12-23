@@ -29,7 +29,7 @@ In Datam, open **GitHub setup** and choose a comment style. Add the downloaded f
 | Standard (default) | `comment-detail: standard` | One table with up to 12 rows across three files. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
 | Full | `comment-detail: full` | One table across all files, up to the comment size limit. |
 
-Before and after values use the same units and decimal places within each row. Values from a file keep every digit that changed. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
+Before and after values use the same units within each row. Values from a file keep every digit that changed. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Positions leave out trailing zeros. In every other row both sides have the same number of decimals. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. An added or removed part is one row, with its quantity before and after. When one placement does not explain the whole difference in quantity, the placements and the quantity have their own rows. The JSON has a record for the part, for each placement and for the quantity. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 
@@ -38,6 +38,21 @@ Each posted mode shows comparison failures, policy matches and inconclusive coun
 A pull request that adds or changes the review workflow, and no file to review, gets an answer about the repository: how many files can be reviewed, by format, and how many CAD files cannot be read, such as SolidWorks parts. Below that is a real example, the review of the last commit that modified a file which can be reviewed. It shows at most three files, is marked as an example and names its commit. The numbers follow the `paths` input. `fail-on` and `stl-dir` do not apply to the example, and one that cannot be compared or runs out of time is left out.
 
 The workflow has to list its own path under `on.pull_request.paths`, as the supplied one does. When the same pull request later changes a CAD file, the review replaces this comment. In the JSON such a run has no files. Without permission to comment, the answer is in the job summary.
+
+### What to print again
+
+When STL, 3MF or OBJ files changed, the comment and the job summary start with a list by file name that you can paste into release notes. It needs no setting. **Brief** shows only the numbers.
+
+- **Print again.** The shape changed, or bodies in the file came or went.
+- **May have changed, check before printing.** No change was found, but the files are not proven to hold the same shape. The comparison measures samples and has a threshold, so it can miss a small hole in a thin sheet. Files that were not compared, inconclusive results and parts that moved or turned are here too.
+- **New** and **Removed.** Files that this pull request adds or deletes.
+- **Same shape.** Both files have the same bodies with exactly the same triangles. Every triangle is compared, none is sampled. In a 3MF everything else has to be equal as well, apart from dates and preview pictures. It includes files that were only renamed or moved to another folder.
+
+A part that you save again from the same CAD program with the same settings normally lands in **Same shape**. After a round trip through another program, or through a slicer, it lands in **May have changed**, because the numbers are rounded differently or the settings differ.
+
+Print settings such as colour or compensation are not compared. A 3MF in which only these changed lands in **May have changed**, without saying what is different.
+
+The first three groups name their files, or say how many more there are. A long list of the others is only a number.
 
 ### The job summary
 

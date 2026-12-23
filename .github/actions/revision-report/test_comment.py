@@ -64,7 +64,7 @@ class CommentTest(unittest.TestCase):
 
     def test_files_outside_the_supported_formats(self):
         other = {"fileStatus": "M", "basePath": "arm.xacro", "headPath": "arm.xacro", "state": "unsupported", "reason": "Expand Xacro."}
-        same = dict(file(), basePath="same.stl", headPath="same.stl", report={"changes": []})
+        same = dict(file(), basePath="same.stl", headPath="same.stl", report={"changes": [], "same_triangles": True})
         for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
             body = render(report(other), detail, url)
             self.assertIn("1 file · **1 not compared**", body)
@@ -76,14 +76,14 @@ class CommentTest(unittest.TestCase):
         # Real changes come first, and files without any last.
         body = render(report(same, other, file()), "standard", "url")
         self.assertLess(body.index("`arm.step`"), body.index("`arm.xacro`"))
-        self.assertLess(body.index("`arm.xacro`"), body.index("`same.stl`"))
+        self.assertLess(body.index("| `arm.xacro`"), body.index("| `same.stl`"))
 
     def test_differences_below_the_threshold(self):
         text = "The surfaces differ by up to 0.006 mm, too little to be listed as a change at the threshold of 0.15 mm."
         def stl(name, **more):
             return {"fileStatus": "M", "basePath": name, "headPath": name, "state": "analyzed", "report": {"changes": [], **more}}
         hidden = {"remarks": [{"kind": "below_threshold", "text": text, "differs": True}]}
-        same, below = stl("same.stl"), stl("small.stl", **hidden)
+        same, below = stl("same.stl", same_triangles=True), stl("small.stl", **hidden)
         for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
             body = render(report(below), detail, url)
             self.assertIn("1 file · differences below the threshold in 1 file", body)
@@ -93,7 +93,7 @@ class CommentTest(unittest.TestCase):
         body = render(report(same, below, stl("other.stl", **hidden)), "standard", "url")
         self.assertIn("3 files · differences below the threshold in 2 files\n", body)
         self.assertIn("| `same.stl` | No changes detected within supported checks |", body)
-        self.assertLess(body.rindex(text), body.index("`same.stl`"))
+        self.assertLess(body.rindex(text), body.index("| `same.stl`"))
         self.assertIn("2 files · no changes detected within supported checks\n", render(report(same, same), "standard", "url"))
         # The model moved, or only names changed.
         shift = {"translation_mm": [60, 80, 0], "rotation_deg": 0}
@@ -459,6 +459,110 @@ class CommentTest(unittest.TestCase):
                 self.assertEqual({len(re.findall(r"(?<!\\)\|", row)) for row in rows}, {3 if header == two else 5})
                 self.assertFalse("—" in "".join(rows) and header == two)
         self.assertIn(four, render(report(item(*(dict(category="added", name=f"p{i}") for i in range(12)), new)), "full", "url"))
+
+    def test_what_to_print_again(self):
+        # site/scripts/print-list.test.mjs does the same with reports on generated files.
+        def item(path, *categories, base=None, status="M", state="analyzed", **more):
+            result = {"changes": [dict(category=c, name="Mesh") for c in categories], **more}
+            return {"fileStatus": status, "basePath": base or path, "headPath": path, "state": state, "report": result}
+        def failed(path, state="comparison_failed", **more):
+            return {"fileStatus": "M", "basePath": path, "headPath": path, "state": state, **more}
+        def lines(*files, detail="standard", url="url"):
+            body = render(report(*files), detail, url)
+            table = body.find("\n| File |")
+            return [line for line in body[:table if table > 0 else None].splitlines() if line.startswith("- ")]
+        def remark(kind, differs=True):
+            return {"remarks": [{"kind": kind, "text": "Words.", "differs": differs}]}
+        again, unknown, same = "- **Print again (1)**: ", "- **May have changed, check before printing (1)**: ", "- **Same shape (1)**: "
+        proof = {"same_triangles": True}
+        for file_, want in (
+            (item("a.stl", "geometry_modified"), again), (item("a.STL", "geometry_modified", state="review_required"), again),
+            (item("a.obj", "added"), again), (item("a.3mf", "removed"), again), (item("a.3mf", "quantity_changed"), again),
+            (item("a.3mf", "geometry_modified", "geometry_inconclusive"), again),
+            (item("a.3mf", "geometry_modified", "position_modified"), again),
+            (item("a.stl", "geometry_inconclusive"), unknown), (item("a.3mf", "unresolved_identity"), unknown),
+            (failed("a.stl"), unknown), (failed("a.stl", reason="ran out of time"), unknown),
+            (failed("a.3mf", state="unsupported", reason="Export a plain 3MF model."), unknown),
+            # Only the proof says that the shape is the same, and not next to a difference.
+            (item("a.stl"), unknown), (item("a.stl", base="old/a.stl", status="R100"), unknown), (item("a.stl", same_triangles="yes"), unknown),
+            (item("a.obj", "metadata_changed"), unknown), (item("a.stl", **remark("below_threshold")), unknown),
+            (item("a.stl", "position_modified"), unknown), (item("a.stl", base="a.step", status="R60"), unknown), (dict(item("a.stl"), report={}), unknown),
+            (item("a.3mf", "position_modified", **proof), unknown), (item("a.3mf", "geometry_inconclusive", **proof), unknown),
+            (item("a.stl", **remark("left_out"), **proof), unknown), (item("a.stl", "geometry_modified", **proof), again),
+            (item("a.stl", **proof), same), (item("a.obj", "metadata_changed", "hierarchy_changed", **proof), same),
+            (item("a.stl", **remark("left_out", False), **proof), same), (item("a.stl", base="old/a.stl", status="R100", **proof), same),
+            ({"fileStatus": "A", "headPath": "a.stl", "state": "added"}, "- **New (1)**: "),
+            ({"fileStatus": "D", "basePath": "a.stl", "state": "deleted"}, "- **Removed (1)**: "),
+        ):
+            for detail, url in (("standard", "url"), ("full", "url"), ("standard", None)):
+                name = (file_.get("headPath") or file_["basePath"])
+                self.assertEqual(lines(file_, detail=detail, url=url), [f"{want}`{name}`"])
+        # Other files have no such list.
+        for path in ("a.step", "a.stl.step", "a.dxf", "a.glb", "stl"):
+            for detail in ("brief", "standard"):
+                self.assertNotIn("rint", render(report(item(path, "geometry_modified")), detail, "url"))
+
+    def test_list_and_table_agree(self):
+        def stl(name, **more):
+            return {"fileStatus": "M", "basePath": name, "headPath": name, "state": "analyzed", "report": {"changes": [], **more}}
+        same, loose = stl("same.stl", same_triangles=True), stl("loose.stl")
+        def body(*files, detail="standard"):
+            return render(report(*files), detail, "url")
+        one, two, both = body(loose), body(loose, loose), body(same, loose)
+        self.assertIn("1 file · no change found, but it is not identical\n", one)
+        self.assertIn("2 files · no change found, but 2 are not identical\n", two)
+        self.assertIn("2 files · no change found, but 1 is not identical\n", both)
+        self.assertIn("| `loose.stl` | No change found, but the file is not identical |", one)
+        # The file to look at comes before the one that is the same.
+        self.assertLess(both.index("| `loose.stl`"), both.index("| `same.stl` | No changes detected within supported checks |"))
+        self.assertIn("2 files · no change found, but 1 is not identical\n", body(same, loose, detail="brief"))
+        moved = body(stl("a.stl", registration={"translation_mm": [60, 80, 0], "rotation_deg": 0, "agreeing_occurrences": 1, "of_occurrences": 1}))
+        self.assertIn("1 file · model moved\n", moved)
+        self.assertIn("| Whole model moved 100 mm |\n|  | No other change found, but small ones can be missed |", moved)
+        failed = {"fileStatus": "M", "basePath": "a.stl", "headPath": "a.stl", "state": "comparison_failed"}
+        self.assertIn("| `a.stl` | **Comparison failed** |", body(failed))
+        # A kind of remark that is new here still counts, in every place.
+        new = {"remarks": [{"kind": "something_new", "text": "Something new differs.", "differs": True}]}
+        for name in ("a.stl", "a.dxf"):
+            for detail in ("brief", "standard", "full"):
+                text = body(stl(name, same_triangles=True, **new), detail=detail)
+                self.assertIn("1 file · other differences in 1 file\n", text)
+                self.assertEqual(f"| `{name}` | Something new differs. |" in text, detail != "brief")
+                self.assertNotIn("no change", text.lower())
+                self.assertNotIn("Same shape", text)
+
+    def test_print_list_of_many_files(self):
+        def item(path, *categories, **more):
+            return {"fileStatus": "M", "basePath": path, "headPath": path, "state": "analyzed",
+                    "report": {"changes": [dict(category=c, name="Mesh") for c in categories], "same_triangles": not categories, **more}}
+        files = [item(f"STL/part_{i:03}.stl", *(["geometry_modified"] if i % 2 else [])) for i in range(100)]
+        files += [{"fileStatus": "A", "headPath": "STL/new|[x](y).stl", "state": "added"}, item("left/latch.stl"), item("right/latch.stl", "geometry_modified")]
+        body = render(report(*files), "standard", "url")
+        start = body.index("- **Print again (51)**: ")
+        printed, *others = body[start:body.index("\n| File |")].strip().splitlines()
+        # A name is a path only where it has to be, and the list has no links.
+        self.assertEqual(printed.split(": ")[1], ", ".join([f"`part_{i:03}.stl`" for i in range(1, 100, 2)] + ["`right/latch.stl`"]))
+        self.assertEqual(others, ["- **New (1)**: `new|[x](y).stl`", "- **Same shape (51)**"])
+        self.assertLess(start, body.index("| File |"))
+        self.assertEqual(render(report(*files), "brief", "url").split("\n\n")[2],
+                         "Print again (51) · New (1) · Same shape (51)")
+        # What needs work is cut off only with a number, and the longest comment fits.
+        long = [item(f"{'ä' * 100}{i}.stl", "geometry_modified") for i in range(300)]
+        late = [{"fileStatus": "M", "basePath": f"{'ö' * 100}{i}.stl", "headPath": f"{'ö' * 100}{i}.stl", "state": "comparison_failed"} for i in range(300)]
+        rest = [item(f"{'ü' * 100}{i}.stl") for i in range(300)]
+        added = [{"fileStatus": "A", "headPath": f"{'ë' * 100}{i}.stl", "state": "added"} for i in range(300)]
+        body = render(report(*long, *late, *added, *rest), "full", "url", repo="https://github.com/owner/repo", public=True, pr="5", run="1")
+        for label, group in (("Print again", long), ("May have changed, check before printing", late), ("New", added)):
+            line = next(line for line in body.splitlines() if line.startswith(f"- **{label} (300)**: "))
+            self.assertTrue(line.endswith(f", and {300 - line.count('.stl')} more"))
+            self.assertGreater(line.count(".stl"), 5)
+        self.assertLess(len(body), 65000)
+        # The end of a long path tells two files apart.
+        deep = [f"{'folder/' * 20}{side}/latch.stl" for side in ("left", "right")]
+        listed = next(line for line in render(report(*(item(p, "geometry_modified") for p in deep)), "standard", "url").splitlines() if "Print again" in line)
+        self.assertEqual(listed, "- **Print again (2)**: " + ", ".join(f"`…{p[-119:]}`" for p in deep))
+        hostile = "a`\n- **x** <img src=x> @leo.stl"
+        self.assertIn("\n- **Print again (1)**: `a  - **x** <img src=x> @leo.stl`\n", render(report(item(hostile, "geometry_modified")), "standard", "url"))
 
     def test_example_stays_quoted(self):
         # str.splitlines() also splits at the first three, and Markdown must not see them as a new line either.

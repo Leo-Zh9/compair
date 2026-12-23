@@ -21,6 +21,7 @@ export interface ParsedPart {
 export interface Parsed {
   parts: ParsedPart[];
   images?: string[]; // the images on the parts of a glTF file
+  besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
 }
 
 export interface Tolerances {
