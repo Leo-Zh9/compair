@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -218,7 +219,7 @@ class CommentTest(unittest.TestCase):
         shifted = dict(translation_mm=192.2, rotation_deg=1, world_translation_mm=0.067, world_rotation_deg=0)
         self.assertEqual(move([-92.2, 0, 0], **shifted), ("`Washer` moved 0.067 mm", "—", "—"))
         self.assertEqual(move([103, 4, 0], translation_mm=5, world_translation_mm=5, world_rotation_deg=0)[1:],
-                         ("**100.00**, **0.00**, 0.00", "**103.00**, **4.00**, 0.00"))
+                         ("**100**, **0**, 0", "**103**, **4**, 0"))
         self.assertEqual(move([100, 0, 0], world_translation_mm=3e-6, world_rotation_deg=90)[0].split("<br>")[0],
                          "`Washer` rotated 90°")
 
@@ -498,6 +499,28 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(row(resized, resized), ("`Plate` diameter of 2 holes (mm)", "6", "7.5"))
         self.assertEqual(row(resized, added), ("`Plate` hole resized from 6 to 7.5 mm<br>new 8 mm hole", "—", "—"))
         self.assertEqual(row(), ("`Plate` Surface area (mm²)", "10.00", "12.00"))
+
+    def test_computed_values_have_no_rounding_noise(self):
+        def moved(before, after, distance):
+            return describe(dict(category="position_modified", name="Mesh", before=before, after=after,
+                                 evidence={"centroid_moved_mm": distance, "turned": False}))
+        def shape(before, after):
+            return describe(dict(category="geometry_modified", name="Plate", before=before, after=after))
+        for noise in (0, 1e-14, 1e-9, 1e-5, -1e-5):
+            with self.subTest(noise=noise):
+                self.assertEqual(moved([20 + noise, 9, 1.2 - noise], [25, 9 + noise, 1.2], 5),
+                                 ("`Mesh` moved 5 mm<br>XYZ (mm)", "**20**, 9, 1.2", "**25**, 9, 1.2"))
+                self.assertEqual(moved([noise, 9, 20], [-9, noise, 20], math.dist([0, 9], [-9, 0]))[1:], ("**0**, **9**, 20", "**-9**, **0**, 20"))
+                # Too small for the decimals: the distance is there already.
+                self.assertEqual(moved([20, 9, 1.2], [20 + noise + 0.0002, 9, 1.2], 0.0002), ("`Mesh` moved 0.0002 mm", "—", "—"))
+                same = {"area_mm2": 3808.0187, "volume_mm3": 500, "dims_mm": [1, 2, 3]}
+                near = {"area_mm2": 3808.0187 + noise, "volume_mm3": 500 + noise, "dims_mm": [1, 2 + noise, 3]}
+                self.assertEqual(shape(same, near), ("`Plate` shape changed", "—", "—"))
+                self.assertEqual(shape(same, dict(near, volume_mm3=501.5)), ("`Plate` Volume (mm³)", "500.00", "501.50"))
+                self.assertEqual(shape(same, dict(near, dims_mm=[1, 2 + noise, 3.125]))[1:], ("1.000 x 2.000 x **3.000**", "1.000 x 2.000 x **3.125**"))
+        self.assertEqual(moved([20.00000001080981, 9.00000000063248, 1.20000004768372], [-9.00000000063248, 20.0000000108, 1.2000000476], 31.0161248)[1:],
+                         ("**20**, **9**, 1.2", "**-9**, **20**, 1.2"))
+        self.assertEqual(shape({"volume_mm3": 2e12}, {"volume_mm3": 2e12 + 0.5})[1:], ("2000000000000.00", "2000000000000.50"))
 
     def test_precision_preserves_small_deltas_and_counts(self):
         mass = dict(name="motor", category="property_changed", field="mass (kg)", before="1.00001", after="1.00002")
