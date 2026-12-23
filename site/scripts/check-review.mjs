@@ -1105,11 +1105,11 @@ async function drawings() {
     await change().filter({ hasText: "Hotend fan" }).waitFor();
     console.log("a selected change is not hidden behind its own part");
     // One box per part: some grow, some move and some are left out of the new revision.
-    const boxes = (next) => {
+    const boxes = (next, grow) => {
       const lines = [];
       for (let i = 0, v = 0; i < 60; i++) {
         if (next && i >= 45) continue;
-        const [x, y, z] = [i * 40, next && i >= 30 ? i : 0, 0], size = [10 + i / 10, 12, next && i < 30 ? 9 : 6];
+        const [x, y, z] = [i * 40, next && i >= 30 ? i : 0, 0], size = [10 + i / 10, 12, next && grow && i < 30 ? (i === 20 ? 12 : 9) : 6];
         lines.push("o part_" + i);
         for (let k = 0; k < 8; k++)
           lines.push(`v ${x + size[0] * (k & 1)} ${y + size[1] * ((k >> 1) & 1)} ${z + size[2] * (k >> 2)}`);
@@ -1126,15 +1126,19 @@ async function drawings() {
     }));
     for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
       await p.setViewportSize({ width, height });
-      await open();
-      await files(...[false, true].map((next) => ({ name: next + ".obj", mimeType: "text/plain", buffer: boxes(next) })));
-      await compare().click();
-      await picker().waitFor({ state: "hidden" });
-      await headings.first().waitFor();
-      assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
-        ["Shape & properties 30", "Placement 15", "Parts & quantities 15"]);
-      assert.ok(await inList(headings), "group out of view " + width);
-      assert.equal(await change().count(), 0, "a selection hides the other groups");
+      for (const grow of [true, false]) {
+        await open();
+        await files(...[false, true].map((next) => ({ name: next + ".obj", mimeType: "text/plain", buffer: boxes(next, grow) })));
+        await compare().click();
+        await picker().waitFor({ state: "hidden" });
+        await headings.first().waitFor();
+        assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
+          [...(grow ? ["Shape & properties 30"] : []), "Placement 15", "Parts & quantities 15"]);
+        // It opens on the part that changed most. Without a reshaped part it shows the whole model and every group.
+        assert.equal(await change().count(), grow ? 1 : 0);
+        if (grow) assert.match(await change().innerText(), /part.20\b/i);
+        assert.ok(await inList(grow ? change() : headings), "out of view " + width);
+      }
     }
     const visitParts = async () => {
       await p.getByRole("tab", { name: "Parts", exact: true }).click();
@@ -1142,9 +1146,9 @@ async function drawings() {
       await headings.first().waitFor();
     };
     await headings.first().getByRole("button").click();
-    assert.equal(await p.locator(".change").count(), 30);
+    assert.equal(await p.locator(".change").count(), 15);
     await visitParts();
-    assert.equal(await p.locator(".change").count(), 30);
+    assert.equal(await p.locator(".change").count(), 15);
     await btn("Stealthburner").click();
     await change().waitFor();
     await btn("Clear selection").click();
