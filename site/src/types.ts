@@ -69,7 +69,7 @@ export interface Registration {
 
 // Something to say that is not in the list of changes.
 export interface Remark {
-  kind: "below_threshold" | "left_out";
+  kind: "below_threshold" | "left_out" | "open_mesh";
   text: string;
   differs: boolean; // a difference was found or cannot be ruled out, so no text may say "no changes"
 }

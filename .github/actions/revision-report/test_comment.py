@@ -408,6 +408,14 @@ class CommentTest(unittest.TestCase):
         listed = body.split("<details>")[1]
         self.assertIn(f"\n- and {897 - listed.count('[before]')} more\n", listed)
 
+    def test_a_mesh_that_is_no_longer_closed(self):
+        text = "1 part is no longer a closed mesh: faces are missing, turned inside out or do not meet."
+        ring = dict(file(), report={"changes": [], "remarks": [{"kind": "open_mesh", "text": text, "differs": True}]})
+        body = render(report(ring), "standard", "url")
+        self.assertIn("1 file · meshes that are no longer closed in 1 file\n", body)
+        self.assertIn(text, body)
+        self.assertNotIn("no changes", body.lower())
+
     def test_columns_without_values_are_left_out(self):
         two, four = "| File | Change |\n| --- | --- |\n", "| File | Change | Before | After |\n| --- | --- | ---: | ---: |\n"
         def item(*changes, **more):

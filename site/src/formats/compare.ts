@@ -1,7 +1,7 @@
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
-import { comparePieces, remark } from "./remarks.ts";
+import { comparePieces, count, remark } from "./remarks.ts";
 import { matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchEntities } from "./entities.ts";
@@ -39,7 +39,7 @@ function combine(parsed: Parsed) {
 
 // What the threshold hides when no shape or placement was reported: a file without a unit may be
 // drawn in metres, and a real edit is then a few thousandths of a millimetre.
-function hidden(a: Parsed, b: Parsed, { report, scene }: ReturnType<typeof approximateDiff>, tolerance: number) {
+function hidden(a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">, tolerance: number) {
   const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
   if (
     report.changes.some((c) => !["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(c.category)) ||
@@ -121,7 +121,7 @@ export async function compare(
   }
   const parsed = performance.now();
   progress("Comparing revisions…");
-  const result = approximateDiff(
+  const { opened, ...result } = approximateDiff(
     a,
     b,
     undefined,
@@ -143,6 +143,11 @@ export async function compare(
       `The surfaces differ by up to ${mm(found.gap)}, too little to be listed as a change at the threshold of ${settings.tolerance} mm.` +
       (unitless.test(head.name) ? ` The model is ${mm(found.size)} across, read as ${settings.head}. If that is not its size, change the unit setting.` : "");
     remark(result.report, { kind: "below_threshold", text, differs: true });
+  }
+  // An edit does this, but so can other rounding in an export, so it is not a change of shape.
+  if (opened && !exact) {
+    const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
+    remark(result.report, { kind: "open_mesh", text, differs: true });
   }
   const look = compareLooks(a, b, result);
   if (look) remark(result.report, look);

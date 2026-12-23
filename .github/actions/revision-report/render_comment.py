@@ -108,7 +108,8 @@ def spins(file):
     return file.get("report", {}).get("symmetric_spins") or 0
 
 
-REMARKS = {"below_threshold": "differences below the threshold", "left_out": "differences in what was left out"}
+REMARKS = {"below_threshold": "differences below the threshold", "left_out": "differences in what was left out",
+           "open_mesh": "meshes that are no longer closed"}
 
 
 def remarks(file, differs=True, kinds=REMARKS):

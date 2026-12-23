@@ -8,10 +8,11 @@ import { zipSync, strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
-import { propertyDisplay } from "../src/lib/format.ts";
+import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
-import { delta } from "../src/lib/review.ts";
+import { withoutChanges } from "../src/lib/remarks.ts";
+import { delta, facts } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 const file = (name, text) => ({
@@ -1115,6 +1116,97 @@ test("URDF defaults and the order of shapes are not changes", async () => {
   assert.deepEqual(await run(hand(...many), hand(...many.toReversed())), []);
 });
 
+// A cup of 48 segments as triangles. The corner that starts each of them can differ.
+const cup = ({ height = 60, lid = false, start = 0 } = {}) => {
+  const at = (i, r, z) => [r * Math.cos((Math.PI * i) / 24), r * Math.sin((Math.PI * i) / 24), z];
+  const triangles = Array.from({ length: 48 }, (_, i) => [
+    [at(i, 30, 0), at((i + 1) % 48, 30, 0), at((i + 1) % 48, 40, height)],
+    [at(i, 30, 0), at((i + 1) % 48, 40, height), at(i, 40, height)],
+    [[0, 0, 0], at((i + 1) % 48, 30, 0), at(i, 30, 0)],
+    ...(lid ? [[[0, 0, height], at(i, 40, height), at((i + 1) % 48, 40, height)]] : []),
+  ]).flat();
+  return triangles.map((t) => [0, 1, 2].map((k) => t[(k + start) % 3]));
+};
+const asStl = (triangles) => file("cup.stl", `solid cup\n${triangles.map((t) =>
+  `facet normal 0 0 0\nouter loop\n${t.map((v) => `vertex ${v.join(" ")}\n`).join("")}endloop\nendfacet\n`).join("")}endsolid cup\n`);
+
+const binaryStl = (triangles) => {
+  const view = new DataView(new ArrayBuffer(84 + 50 * triangles.length));
+  view.setUint32(80, triangles.length, true);
+  triangles.forEach((t, i) => t.flat().forEach((v, k) => view.setFloat32(96 + 50 * i + 4 * k, v, true)));
+  return file("part.stl", new Uint8Array(view.buffer));
+};
+
+test("a volume counts only when the mesh is closed", async () => {
+  const run = async (a, b) => (await compare(asStl(a), asStl(b), noCad)).report.changes;
+  for (const lid of [false, true])
+    for (const start of [0, 1, 2]) assert.deepEqual(await run(cup({ lid }), cup({ lid, start }).reverse()), []);
+  // An edit of an open mesh is found by its surface.
+  const [open] = await run(cup(), cup({ height: 62 }));
+  assert.equal(open.category, "geometry_modified");
+  assert.equal(open.evidence.max_sample_mm.toFixed(1), "2.0");
+  assert.deepEqual([Object.keys(open.before), Object.keys(open.after)], [["area_mm2"], ["area_mm2"]]);
+  const [closed] = await run(cup({ lid: true }), cup({ lid: true, height: 62 }));
+  assert.equal((closed.after.volume_mm3 / closed.before.volume_mm3).toFixed(3), (62 / 60).toFixed(3));
+  // The area says how much an open mesh changed when no surface does. Otherwise it is folded.
+  const said = (change) => facts(changeRows({ changes: [change] }, { base: [], head: [] })[0]).map(({ text, folded }) => [text, folded]);
+  assert.deepEqual(said({ ...open, evidence: undefined }), [[`area ${fmt(open.before.area_mm2)} → ${fmt(open.after.area_mm2)} mm²`, false]]);
+  assert.equal(said(open).at(-1)[1], true);
+  assert.equal(said({ ...closed, evidence: undefined }).at(-1)[1], true);
+  assert.deepEqual(said({ ...open, evidence: { mirrored: true } }), [["mirror image of the old shape", true]]);
+  // One triangle that is missing or turned round leaves a gap.
+  const full = cup({ lid: true });
+  for (const damaged of [full.slice(1), [full[0].toReversed(), ...full.slice(1)]])
+    assert.equal((await run(damaged, cup({ lid: true, height: 62 })))[0].before.volume_mm3, undefined);
+});
+
+test("a mesh that is no longer closed is a difference", async () => {
+  const run = async (a, b) => (await compare(a, b, noCad)).report;
+  const full = cup({ lid: true }), turned = full.map((t, i) => (i % 10 ? t : t.toReversed())), one = "1 part is no longer a closed mesh: faces are missing, turned inside out or do not meet.";
+  for (const damaged of [turned, full.slice(1)]) {
+    const report = await run(asStl(full), asStl(damaged));
+    assert.equal(report.changes.length, damaged === turned ? 0 : 1); // a missing face is also found by its surface
+    assert.deepEqual(report.remarks.filter((r) => r.kind === "open_mesh"), [{ kind: "open_mesh", text: one, differs: true }]);
+    assert.ok(withoutChanges(report).includes(one) && !withoutChanges(report).includes("No changes"));
+    assert.ok(report.notes.includes(one));
+    // It was open before, or it is closed again.
+    for (const b of [damaged, full]) assert.equal((await run(asStl(damaged), asStl(b))).remarks?.some((r) => r.kind === "open_mesh") ?? false, false);
+  }
+  // Two bodies of an OBJ file, next to a real change of a third.
+  const obj = (...bodies) => file("cups.obj", bodies.map((body, i) => `o cup_${"abc"[i]}\n` + body.map((t, j) =>
+    t.map(([x, y, z]) => `v ${x + 100 * i} ${y} ${z}\n`).join("") + "f -3 -2 -1\n").join("")).join(""));
+  const report = await run(obj(full, full, full), obj(turned, [full[0].toReversed(), ...full.slice(1)], cup({ lid: true, height: 65 })));
+  assert.deepEqual(report.changes.map((c) => c.name), ["cup_c"]);
+  assert.deepEqual(report.remarks.map((r) => r.text), ["2 parts are no longer closed meshes: faces are missing, turned inside out or do not meet."]);
+});
+
+test("the volume finds a sheet that got thicker, and says nothing about a flat one", async () => {
+  // A sheet from z = 0 up, as triangles. The first two may write their zero as -0.
+  const sheet = (thick, zero = 0) => {
+    const quads = [];
+    for (const [a, b, c, d] of [[[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
+      [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]],
+      [[1, 1, 0], [0, 1, 0], [0, 1, 1], [1, 1, 1]], [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]]]) quads.push([a, b, c], [a, c, d]);
+    return quads.map((t, i) => t.map(([x, y, z]) => [100 * x, 80 * y, z ? thick : i < 2 ? zero : 0]));
+  };
+  const run = async (a, b) => (await compare(binaryStl(a), binaryStl(b), noCad)).report.changes;
+  // 0.05 mm is below the threshold of the surfaces, but 2.5 % of the volume.
+  for (const zero of [0, -0]) {
+    const [thicker] = await run(sheet(2, zero), sheet(2.05));
+    assert.equal(thicker.category, "geometry_modified");
+    assert.deepEqual([thicker.before, thicker.after].map((v) => v.volume_mm3.toFixed(0)), ["16000", "16400"]);
+  }
+  assert.deepEqual(await run(sheet(2, -0), sheet(2)), []);
+  // Both sides of a tilted plane make a closed mesh without a volume, only with rounding.
+  const plane = (start) => {
+    const at = (i, j) => [i * 7.3, j * 5.1, i * 0.37 + j * 0.91], list = [];
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++)
+      for (const t of [[at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1), at(i, j + 1)]]) list.push(t, t.toReversed());
+    return list.map((t) => [0, 1, 2].map((k) => t[(k + start) % 3]));
+  };
+  for (const start of [0, 1, 2]) assert.deepEqual(await run(plane(0), plane(start).reverse()), []);
+});
+
 test("a difference below the threshold is not reported as no change", async () => {
   // A 300 mm plate with a 6 mm block, in the unit that scale gives. ASCII STL, one facet per triangle.
   const plate = (scale, x = 40, height = 6, note = "plate") => {
@@ -1259,7 +1351,8 @@ test("a glTF with textures is compared by its shape, and its look by what is wri
     d.meshes[0].primitives = [part({ count: 3, bufferView: 5 }), part({ count: 33, byteOffset: 12 })];
   } });
   assert.equal(await said(first(0, 2, 1), first(2, 1, 0)), same);
-  assert.equal(await said(first(0, 2, 1), first(0, 1, 2)), open);
+  const turned = "1 part is no longer a closed mesh: faces are missing, turned inside out or do not meet.true";
+  assert.equal(await said(first(0, 2, 1), first(0, 1, 2)), turned + "," + open);
 
   // Another order, defaults that are written out, rounded numbers and numbers from an exporter are no difference.
   assert.equal(await said(painted(), painted({ order: [1, 0] })), same);
