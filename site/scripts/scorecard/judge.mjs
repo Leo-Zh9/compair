@@ -1,0 +1,108 @@
+// Holds what the page said against what really changed, as far as a script can.
+const uncertain = ["unresolved_identity", "geometry_inconclusive"];
+
+export const sourceUrl = ({ repo, ...pair }, side) =>
+  `https://raw.githubusercontent.com/${repo}/${pair[side][0]}/${pair[side][1].split("/").map(encodeURIComponent).join("/")}`;
+
+export function takePart(list, part) {
+  const [number, of] = part.split("/").map(Number);
+  if (!(number >= 1 && number <= of)) throw new Error(`There is no part ${part}.`);
+  return list.filter((_, i) => i % of === number - 1);
+}
+
+// What contradicts the facts in one pair. No fault does not mean right: whether the page names the right
+// part and the right size, a person has to read. Without counts a changed pair is not judged at all.
+export function judge(pair, seen) {
+  if (seen?.answer !== "compared") return { compared: false, counts: [] };
+  const { changes, rows, clicks, colored } = seen;
+  const count = (...categories) => changes.filter((c) => categories.includes(c.category)).length;
+  const known = changes.length - count(...uncertain);
+  const warned = seen.remarks.some((r) => r.differs) && !/No changes (found|detected)/.test(seen.said);
+  // A person reads the list, not the report behind it.
+  const listed = rows > 0 && changes.length > 0;
+  const shape = count("geometry_modified", "property_changed", "added", "removed");
+  const vague = pair.changed && listed && count(...uncertain) > 0 && !(pair.reshaped ? shape : known);
+  const missed = pair.changed && !vague && !(listed ? pair.reshaped !== true || shape : warned);
+  return {
+    compared: true,
+    missed,
+    uncertain: vague,
+    alarm: pair.changed ? pair.reshaped === false && count("geometry_modified") > 0 : known > 0 || (rows > 0 && !changes.length),
+    // After at most one click. Null stands for a change that has no place in the model.
+    unseen: listed && (clicks > 1 || (colored !== null && !(colored >= 12))),
+    lost: seen.lost === true,
+    broken: seen.faults.length > 0,
+    counts: pair.changed && pair.counts && !missed && !vague ? differences(pair.counts, count) : [],
+    open: pair.changed && !pair.counts,
+  };
+}
+
+// A category that the facts do not name must not be there. Null means that its number is not known, and
+// names, quantities and assemblies may follow from another change.
+function differences(facts, count) {
+  const every = ["added", "removed", "geometry_modified", "position_modified", "property_changed", ...uncertain];
+  return [...new Set([...every, ...Object.keys(facts)])].flatMap((category) => {
+    const right = category in facts ? facts[category] : 0;
+    const found = count(category);
+    if (right === null || [right].flat().includes(found)) return [];
+    return [`${found} ${category.replaceAll("_", " ")}, not ${[right].flat().join(" or ")}`];
+  });
+}
+
+const cell = (text) => String(text).replace(/[\s<>`]+/g, " ").replace(/[\\|[\]!]/g, "\\$&").trim();
+const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
+
+// What the script finds in one run: a line for the summary with a test and the pairs that it is about.
+function summary(rows) {
+  const compared = rows.filter((r) => r.compared);
+  const share = (test, of) => `${of.filter(test).length} of ${of.length}`;
+  const times = compared.map((r) => r.seen.ms).sort((a, b) => a - b);
+  return {
+    "Changed, but shown as unchanged": share((r) => r.missed, compared.filter((r) => r.pair.changed)),
+    "Changed, and the page cannot tell": share((r) => r.uncertain, compared.filter((r) => r.pair.changed)),
+    "The same shape, but shown as changed": share((r) => r.alarm, compared.filter((r) => !r.pair.changed || r.pair.reshaped === false)),
+    "Other counts than the facts": share((r) => r.counts.length, compared.filter((r) => r.pair.changed && r.pair.counts)),
+    "Changed, but not judged: the facts have no counts": share((r) => r.open, compared.filter((r) => r.pair.changed)),
+    "Not in color after one click": share((r) => r.unseen, compared.filter((r) => r.seen.rows)),
+    "Click lost": share((r) => r.lost, compared.filter((r) => r.seen.lost !== undefined)),
+    "Script errors in the page": share((r) => r.broken, compared),
+    "Refused with a reason": share((r) => r.answer === "refused", rows),
+    "No answer": share((r) => r.answer === "none", rows),
+    "Not run, or the files could not be loaded": share((r) => r.answer === "no files", rows),
+    "Requests to other addresses": share((r) => r.seen?.requests.length, rows),
+    "Time to the result, median": times.length ? seconds(times[times.length >> 1]) : "",
+    "Time to the result, longest": times.length ? seconds(times.at(-1)) : "",
+  };
+}
+
+const found = ({ answer, counts, ...r }) => [
+  r.missed && "missed", r.uncertain && "uncertain", r.alarm && "false alarm", ...counts, r.unseen && "not in color",
+  r.lost && "click lost", r.broken && "script error", r.open && "not judged",
+  { refused: "refused", none: "no answer", "no files": "not run" }[answer],
+].filter(Boolean).join(", ") || "nothing";
+
+// One column for each run, the oldest first. The words of the page are those of the last one.
+export function table(pairs, runs) {
+  if (!pairs.length || runs.some(({ results }) => !results.size)) throw new Error("A run without results has no table.");
+  const columns = runs.map(({ results }) => pairs.map((pair) => {
+    const seen = results.get(pair.id);
+    return { pair, seen, answer: seen?.answer ?? "no files", ...judge(pair, seen) };
+  }));
+  const line = (...cells) => `| ${cells.map(cell).join(" | ")} |`;
+  const rule = (n) => "|" + " --- |".repeat(n);
+  const sums = columns.map(summary);
+  const titles = runs.map(({ where, results }) =>
+    `${where}, ${[...new Set([...results.values()].map((seen) => seen.width))].join(" and ")} px wide`);
+  return [
+    "## Known pairs", "",
+    line("Found by the script", ...titles), rule(1 + runs.length),
+    ...Object.keys(sums[0]).map((name) => line(name, ...sums.map((sum) => sum[name]))),
+    "", "Whether the page names the right part and size, a person has to read.", "",
+    line("Pair", ...titles, "The page says", "What really changed"), rule(3 + runs.length),
+    ...pairs.map((pair, i) => {
+      const { seen } = columns.at(-1)[i];
+      const said = seen?.said ?? seen?.faults.join(" ") ?? "";
+      return line(pair.id, ...columns.map((rows) => found(rows[i])), said.replace(/\s+/g, " ").slice(0, 160), pair.facts);
+    }),
+  ].join("\n") + "\n";
+}

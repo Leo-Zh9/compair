@@ -1,0 +1,116 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { judge, sourceUrl, table, takePart } from "./scorecard/judge.mjs";
+
+const pairs = JSON.parse(readFileSync(new URL("scorecard/pairs.json", import.meta.url), "utf8"));
+const page = (changes, more = {}) => ({
+  answer: "compared", said: changes.length ? "1 design change" : "No changes found.", rows: changes.length ? 1 : 0, clicks: 0,
+  colored: 500, ms: 1000, width: 1280, changes: changes.map((category) => ({ category, name: "a" })), remarks: [], faults: [],
+  requests: [], ...more,
+});
+const faults = (pair, seen) => {
+  const { counts, ...rest } = judge(pair, seen);
+  return [...Object.keys(rest).filter((name) => name !== "compared" && rest[name]), ...counts];
+};
+const reshaped = { changed: true, reshaped: true, counts: { geometry_modified: 1 } };
+const times = (n, category) => Array(n).fill(category);
+
+test("a change is missed when nothing where a person looks says so", () => {
+  const colors = { changed: true, counts: {} };
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"])), []);
+  const said = "The surfaces differ by up to 0.1 mm.";
+  const remarks = [{ kind: "below_threshold", differs: true, text: said }];
+  assert.deepEqual(faults(colors, page([], { remarks, said })), []);
+  for (const none of ["No changes found.", "No changes detected."]) {
+    assert.deepEqual(faults(colors, page([], { said: none })), ["missed"]);
+    assert.deepEqual(faults(colors, page([], { remarks, said: none + " " + said })), ["missed"]);
+    // The saved report has the change, and the list does not.
+    assert.ok(faults(reshaped, page(["geometry_modified"], { said: none, rows: 0 })).includes("missed"));
+  }
+  assert.ok(faults(reshaped, page(["position_modified", "metadata_changed"])).includes("missed"));
+});
+
+test("a page that cannot tell has not missed the change, and has not found it", () => {
+  assert.deepEqual(faults(reshaped, page(["geometry_inconclusive"])), ["uncertain"]);
+  assert.deepEqual(faults(reshaped, page(["geometry_inconclusive", "position_modified"])), ["uncertain"]);
+  assert.deepEqual(faults({ changed: false }, page(["geometry_inconclusive"])), []);
+});
+
+test("a part with the same shape is not changed", () => {
+  const same = { changed: false };
+  assert.deepEqual(faults(same, page([])), []);
+  assert.deepEqual(faults(same, page(["geometry_modified"])), ["alarm"]);
+  assert.deepEqual(faults(same, page([], { rows: 1 })), ["alarm"]); // a row that the saved report does not have
+  const moved = { changed: true, reshaped: false, counts: { position_modified: 1 } };
+  assert.deepEqual(faults(moved, page(["position_modified"])), []);
+  assert.deepEqual(faults(moved, page(["position_modified", "geometry_modified"])), ["alarm", "1 geometry modified, not 0"]);
+});
+
+test("changes that the facts do not name are faults", () => {
+  const hole = { changed: true, counts: { added: [1, 2] } };
+  assert.deepEqual(faults(hole, page(["added", "added"])), []);
+  assert.deepEqual(faults(hole, page(["added", ...times(9, "geometry_modified")])), ["9 geometry modified, not 0"]);
+  assert.deepEqual(faults(hole, page(times(3, "added"))), ["3 added, not 1 or 2"]);
+  assert.deepEqual(faults(hole, page(["added", "geometry_inconclusive"])), ["1 geometry inconclusive, not 0"]);
+  assert.deepEqual(faults(hole, page(["added", "quantity_changed", "metadata_changed"])), []); // these follow from it
+  const some = { changed: true, counts: { geometry_modified: 1, position_modified: null } };
+  assert.deepEqual(faults(some, page(["geometry_modified", ...times(20, "position_modified")])), []);
+  assert.deepEqual(faults(some, page(times(6, "geometry_modified"))), ["6 geometry modified, not 1"]);
+});
+
+test("a changed pair without counts is not judged", () => {
+  assert.deepEqual(faults({ changed: true }, page(times(1000, "property_changed"))), ["open"]);
+  assert.deepEqual(faults({ changed: true, reshaped: true }, page(times(14, "geometry_modified"))), ["open"]);
+  assert.deepEqual(faults({ changed: true }, page([])), ["missed", "open"]);
+});
+
+test("a change out of view, a lost click and a script error are faults", () => {
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"], { colored: 3 })), ["unseen"]);
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"], { colored: undefined })), ["unseen"]);
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"], { clicks: 2 })), ["unseen"]);
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"], { colored: null })), []); // no place in the model
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"], { lost: true })), ["lost"]);
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"], { lost: false })), []);
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"], { faults: ["x is not a function"] })), ["broken"]);
+});
+
+test("the table tells a refusal, no answer and a pair that did not run apart, for two runs", () => {
+  const list = ["a", "b", "c", "d", "e"].map((id) => ({ id, facts: "A | hole", ...reshaped }));
+  const refused = { answer: "refused", said: "Could not compare.", width: 1280, faults: [], requests: [] };
+  const now = new Map([
+    ["a", page(["geometry_modified"])], ["b", refused], ["c", { answer: "none", width: 1280, faults: ["Timeout <b> ![x](y)"], requests: ["POST x"] }],
+    ["e", { answer: "no files", width: 1280, faults: ["404 for x.stl"], requests: [] }],
+  ]);
+  const text = table(list, [{ where: "old", results: new Map([["a", page([], { width: 390, faults: ["x"], lost: true })], ["b", { ...refused, width: 390 }]]) }, { where: "new", results: now }]);
+  assert.match(text, /\| Found by the script \| old, 390 px wide \| new, 1280 px wide \|\n\| --- \| --- \| --- \|/);
+  assert.match(text, /Changed, but shown as unchanged \| 1 of 1 \| 0 of 1 \|/);
+  assert.match(text, /Script errors in the page \| 1 of 1 \| 0 of 1 \|/);
+  assert.match(text, /Click lost \| 1 of 1 \| 0 of 0 \|/);
+  assert.match(text, /Refused with a reason \| 1 of 5 \| 1 of 5 \|/);
+  assert.match(text, /No answer \| 0 of 5 \| 1 of 5 \|/);
+  assert.match(text, /could not be loaded \| 3 of 5 \| 2 of 5 \|/);
+  assert.match(text, /Requests to other addresses \| 0 of 5 \| 1 of 5 \|/);
+  assert.match(text, /\| a \| missed, click lost, script error \| nothing \| 1 design change \| A \\\| hole \|/);
+  assert.match(text, /\| c \| not run \| no answer \| Timeout b \\!\\\[x\\\]\(y\) \|/);
+  assert.match(text, /\| d \| not run \| not run \|/);
+  assert.throws(() => table(list, [{ where: "new", results: new Map() }]), /without results/);
+  assert.throws(() => table([], [{ where: "new", results: now }]), /without results/);
+});
+
+test("the parts hold every pair once", () => {
+  const parts = [1, 2, 3, 4, 5].map((n) => takePart(pairs, n + "/5"));
+  assert.deepEqual(parts.flat().map((p) => p.id).sort(), pairs.map((p) => p.id).sort());
+  assert.throws(() => takePart(pairs, "6/5"), /no part/);
+});
+
+test("every pair names its facts, its license and two fixed versions of a file", () => {
+  assert.equal(new Set(pairs.map((p) => p.id)).size, pairs.length);
+  for (const pair of pairs) {
+    assert.ok(pair.changed || !pair.counts && !("reshaped" in pair), pair.id);
+    assert.ok(pair.facts && pair.license && typeof pair.changed === "boolean", pair.id);
+    for (const side of ["old", "new"]) assert.match(pair[side][0], /^[0-9a-f]{40}$/, pair.id);
+    assert.notDeepEqual(pair.old, pair.new, pair.id);
+  }
+  assert.equal(sourceUrl({ repo: "a/b", old: ["c0", "d e/#1.stl"] }, "old"), "https://raw.githubusercontent.com/a/b/c0/d%20e/%231.stl");
+});
