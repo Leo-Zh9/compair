@@ -20,5 +20,12 @@ export function withoutChanges(report: Pick<Report, "remarks" | "threshold_mm">,
   return (found.length ? sentences(found) : [none, ...sentences(report.remarks ?? [])]).join(" ");
 }
 
+// What to say above a list without design changes, such as one with only a new name. The remarks that differ are
+// said there as well, unless the page already does.
+export function besideRows(report: Pick<Report, "remarks" | "threshold_mm">, said = false) {
+  const only = onlyRemarks(report);
+  return { heading: only ? "Only " + only : noChanges(report, "design changes"), text: said ? "" : sentences(differing(report)).join(" ") };
+}
+
 export const onlyRemarks = (report: Pick<Report, "remarks">) =>
   [...new Set(differing(report).map((r) => ONLY[r.kind]))].join(" and ");

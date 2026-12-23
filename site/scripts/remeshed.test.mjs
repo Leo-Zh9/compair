@@ -5,8 +5,11 @@ import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { compare } from "../src/formats/compare.ts";
+import { belowThreshold } from "../src/formats/remarks.ts";
+import { flatGap } from "../src/formats/remeshed.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { facts } from "../src/lib/review.ts";
+import { besideRows } from "../src/lib/remarks.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 // Round parts as a CAD program exports them: the corners of the flat facets lie on the curve, and
@@ -79,7 +82,7 @@ test("another export of a round part is not a change", async () => {
     for (const [from, to] of [[0.1, 0.02], [0.02, 0.1], [0.1, 0.05]]) {
       const found = await run(stl(shape(from)), stl(shape(to)));
       assert.deepEqual(found.changes, [], `${name} ${from} ${to}`);
-      assert.match(found.text, /^The surfaces differ by up to 0\.\d+ mm, too little .* That can be a small edit or another export of the same shape\./, name);
+      assert.match(found.text, /^The surfaces differ by up to 0\.\d+ mm( \(\d+ µm\))?, too little .* That can be a small edit or another export of the same shape\./, name);
       assert.ok(found.differs && +/up to ([\d.]+)/.exec(found.text)[1] <= 0.12, found.text);
     }
   }
@@ -200,7 +203,7 @@ test("each body of a file is judged on its own", async () => {
   assert.match(same.text, /another export of the same shape/);
   const one = await run(bodies(0.1), bodies(0.02, 0, 8));
   assert.deepEqual(one.changes.map((c) => c.name), ["post"]);
-  assert.match(one.text, /^The surfaces of 2 other parts differ by up to 0\.\d+ mm, .* another export of the same shape/);
+  assert.match(one.text, /^The surfaces of 2 other parts differ by up to 0\.\d+ mm \(\d+ µm\), .* another export of the same shape/);
   assert.deepEqual((await run(bodies(0.1), bodies(0.02, 0.1))).changes.map((c) => c.name), ["ring"]);
 });
 
@@ -208,7 +211,88 @@ test("a difference below the threshold is named beside a change of another part"
   const plate = (half) => bar([[-half, -20], [half, -20], [half, 20], [-half, 20]], 5);
   const found = await run(obj({ plate: plate(200), post: plate(5) }), obj({ plate: plate(200.07), post: plate(6) }));
   assert.deepEqual(found.changes.map((c) => c.name), ["post"]);
-  assert.match(found.text, /^The surfaces of 1 other part differ by up to 0\.07 mm, too little/);
+  assert.match(found.text, /^The surfaces of 1 other part differ by up to 0\.07 mm \(70 µm\), too little/);
+  // A mark on a chip that lies 0.01 mm deep moved, and so did the lid beside it.
+  const chip = (x) => [...bar([[-8, -8], [8, -8], [8, 8], [-8, 8]], 1), ...tube(1, 0.5, 0.01, 0.01).map((t) => t.map(([a, b, z]) => [a + x, b, z + 1]))];
+  const [before, after] = [obj({ chip: chip(-5), lid: plate(5) }), obj({ chip: chip(-4), lid: plate(6) })];
+  const marked = await run(before, after);
+  assert.deepEqual(marked.changes.map((c) => c.name), ["lid"]);
+  assert.equal(marked.text, "The surfaces of 1 other part differ by up to 0.01 mm (10 µm), too little to be listed as a change at the threshold of 0.15 mm. " +
+    "A surface threshold of 0.001 mm shows where.");
+  const close = await run(before, after, { tolerance: 0.001 });
+  assert.deepEqual([close.changes.map((c) => c.name).sort(), close.text], [["chip", "lid"], ""]);
+});
+
+test("a part that moved by a little more than the threshold is listed", async () => {
+  // The first move is shorter than what a new export can shift a centre, the second is far below 0.02 % of the size.
+  const post = (half, by) => bar([[by - half, -half], [by + half, -half], [by + half, half], [by - half, half]], 2 * half);
+  for (const [half, by, tolerance] of [[5, 0.01, 0.001], [5, 0.019, 0.01], [600, 0.2, 0.15]]) {
+    const other = bar([[2000, 0], [2100, 0], [2100, 100], [2000, 100]], 10);
+    const { changes, text } = await run(obj({ post: post(half, 0), other }), obj({ post: post(half, by), other }), { tolerance });
+    assert.deepEqual([changes.map((c) => [c.name, c.category]), text], [[["post", "position_modified"]], ""], `${half} ${by}`);
+    assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - by) < 0.0002 + 2e-7 * half * 200, String(changes[0].evidence.centroid_moved_mm));
+  }
+});
+
+// A STEP file with parts of one solid each: a box [corner, size] and the bumps on top of it.
+const solids = (parts) => {
+  const lines = [], add = (text) => "#" + lines.push(text), list = (names) => "(" + names.join(",") + ")", real = (v) => (Number.isInteger(v) ? v + "." : String(v));
+  const place = (at = add("CARTESIAN_POINT('',(0.,0.,0.))"), axis = [0, 0, 1], along = [1, 0, 0]) =>
+    add(`AXIS2_PLACEMENT_3D('',${at},${[axis, along].map((d) => add(`DIRECTION('',${list(d.map(real))})`))})`);
+  const units = ["LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)", "NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.)", "NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT()"].map((u) => add(`(${u})`));
+  const normals = [[0, 0, -1], [0, 0, 1], [0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0]];
+  const near = add(`UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),${units[0]},'accuracy','')`);
+  const space = add(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${near}))GLOBAL_UNIT_ASSIGNED_CONTEXT(${list(units)})REPRESENTATION_CONTEXT('',''))`);
+  const app = add("APPLICATION_CONTEXT('mechanical design')"), context = add(`PRODUCT_CONTEXT('',${app},'mechanical')`), stage = add(`PRODUCT_DEFINITION_CONTEXT('part definition',${app},'design')`);
+  for (const [name, boxes] of Object.entries(parts)) {
+    const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    const corners = boxes.map(([at, size]) => [0, 1, 2, 3, 4, 5, 6, 7].map((n) =>
+      add(`CARTESIAN_POINT('',${list([0, 1, 2].map((k) => real(+(at[k] + ((n >> k) & 1) * size[k]).toFixed(4))))})`)));
+    const bound = (kind, points, quad) => add(`${kind}('',${add(`POLY_LOOP('',${list(quad.map((n) => points[n]))})`)},.T.)`);
+    const faces = corners.flatMap((points, box) => quads.map((quad, i) => {
+      if (box && !i) return; // a bump is open where it stands on the first box
+      const stand = box || i !== 1 ? [] : corners.slice(1).map((bump) => bound("FACE_BOUND", bump, quads[0]));
+      const plane = add(`PLANE('',${place(points[quad[0]], normals[i], normals[(i + 2) % 6].map(Math.abs))})`);
+      return add(`FACE_SURFACE('',${list([bound("FACE_OUTER_BOUND", points, quad), ...stand])},${plane},.T.)`);
+    }).filter(Boolean));
+    const solid = add(`FACETED_BREP('${name}',${add(`CLOSED_SHELL('',${list(faces)})`)})`);
+    const shape = add(`FACETED_BREP_SHAPE_REPRESENTATION('',(${place()},${solid}),${space})`);
+    const product = add(`PRODUCT('${name}','${name}','',(${context}))`), version = add(`PRODUCT_DEFINITION_FORMATION('','',${product})`);
+    add(`SHAPE_DEFINITION_REPRESENTATION(${add(`PRODUCT_DEFINITION_SHAPE('','',${add(`PRODUCT_DEFINITION('design','',${version},${stage})`)})`)},${shape})`);
+  }
+  const body = lines.map((text, i) => `#${i + 1}=${text};`).join("\n");
+  return { name: "chip.step", bytes: strToU8(`ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n${body}\nENDSEC;\nEND-ISO-10303-21;\n`) };
+};
+
+test("a tiny feature that is gone from a STEP part is not without changes", async () => {
+  // A die with bumps of 0.05 mm, and a lid.
+  const bumps = [-0.4, -0.2, 0, 0.2, 0.4].flatMap((x) => [-0.2, 0, 0.2].map((y) => [[x, y, 0.75], [0.05, 0.05, 0.05]]));
+  const chip = (list, height = 2) => solids({ die: [[[-10, -10, 0], [20, 20, 0.75]], ...list], lid: [[[30, 0, 0], [24, 24, height]]] });
+  const cad = await occt(), judge = async (head, settings) => {
+    const { report } = await compare(chip(bumps), head, async () => cad, { ...defaults, ...settings });
+    return [report.changes.map((c) => c.name).join(), (report.remarks ?? []).map((r) => r.text).join(" ")];
+  };
+  const said = (gap, others = "") => `The surfaces ${others}differ by up to ${gap}, too little to be listed as a change at the threshold of 0.15 mm. A surface threshold of 0.001 mm shows where.`;
+  const gone = bumps.toSpliced(7, 1), moved = bumps.with(7, [[0.01, 0, 0.75], [0.05, 0.05, 0.05]]);
+  assert.deepEqual(await judge(chip(bumps)), ["", ""]);
+  assert.deepEqual(await judge(chip(gone)), ["", said("0.05 mm (50 µm)")]);
+  assert.deepEqual(await judge(chip(moved)), ["", said("0.01 mm (10 µm)")]);
+  assert.deepEqual(await judge(chip(gone, 3)), ["lid", said("0.05 mm (50 µm)", "of 1 other part ")]);
+  assert.deepEqual(await judge(chip(moved, 3)), ["lid", said("0.01 mm (10 µm)", "of 1 other part ")]);
+  assert.deepEqual(await judge(chip(gone), { tolerance: 0.001 }), ["die", ""]);
+  assert.deepEqual(await judge(chip(moved), { tolerance: 0.001 }), ["die", ""]);
+});
+
+test("pads that moved a little are said beside a new name of the part", async () => {
+  // As in a chip package: the outer pads moved by 0.05 mm, and the part got another name.
+  const chip = (name, y) => solids({ [name]: [[[-1.5, -1.5, 0], [3, 3, 0.9]], ...[-1.4, 1].flatMap((x) => [-y, y - 0.35].map((at) => [[x, at, 0.9], [0.4, 0.35, 0.2]]))] });
+  const cad = await occt(), { report } = await compare(chip("DFN 6 1mm", 0.95), chip("DFN 6 0.95mm", 1), async () => cad);
+  assert.deepEqual(report.changes.map((c) => [c.category, c.field]), [["metadata_changed", "name"]]);
+  // The list of a preview, and that of files whose remarks are on the page already.
+  const text = "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. A surface threshold of 0.001 mm shows where.";
+  assert.deepEqual(besideRows(report), { heading: "Only differences below the threshold", text });
+  assert.deepEqual(besideRows(report, true), { heading: "Only differences below the threshold", text: "" });
+  assert.deepEqual(besideRows({ threshold_mm: 0.15 }), { heading: "No design changes found above 0.15 mm", text: "" });
 });
 
 test("a STEP part that is hardly longer is not without changes", async () => {
@@ -228,4 +312,39 @@ test("a round part that is read in the wrong unit still gets the warning", async
   assert.match(same.text, /another export of the same shape.* read as mm\. If that is not its size, change the unit setting\.$/);
   const edited = await run(stl(shapes.spacer(0.1), 0.001), stl(shapes.spacer(0.02, 0.1), 0.001));
   assert.ok(peak(edited) > 0.00009);
+});
+
+test("only a flat face says for certain that a small gap in our own triangles is an edit", () => {
+  const part = (triangles) => ({ positions: new Float32Array(triangles.flat(2)), index: Uint32Array.from({ length: 3 * triangles.length }, (_, i) => i) });
+  const gap = (a, b, shift = [0, 0, 0]) => flatGap(part(a), part(b), shift);
+  // Another set of facets on the same round part, and a round part that grew: no certain answer. The facets
+  // are at most 0.5 rad apart, as in the triangles that we make.
+  for (const shape of [shapes.spacer, shapes.ring, shapes.ball]) {
+    assert.ok(gap(shape(0.04), shape(0.01)) < 0.001);
+    assert.ok(gap(shape(0.04), shape(0.04, 0.05)) < 0.001);
+  }
+  // A face that is 0.05 mm higher, and a round mark of 0.01 mm height that moved.
+  const block = (height) => bar([[-20, -20], [20, -20], [20, 20], [-20, 20]], height), up = (list, x, z) => list.map((t) => t.map(([a, b, c]) => [a + x, b, c + z]));
+  assert.ok(Math.abs(gap(block(5), block(5.05)) - 0.05) < 1e-5);
+  assert.ok(Math.abs(gap([...block(5), ...up(tube(1, 0.5, 0.01, 0.01), 0, 5)], [...block(5), ...up(tube(1, 0.5, 0.01, 0.01), 3, 5)]) - 0.01) < 1e-5);
+  assert.ok(gap(block(5), up(block(5), 7, 0), [7, 0, 0]) < 1e-5);
+});
+
+test("a certain edit does not hide that other parts may only be exported again", () => {
+  const said = (...gaps) => belowThreshold(gaps.map(([mm, sure]) => ({ mm, sure })), 0.15, false, true).split("0.15 mm. ")[1];
+  assert.equal(said([0.02, 0], [0.01, 0]), "That can be a small edit or another export of the same shape.");
+  assert.equal(said([0.01, 0.01]), "A surface threshold of 0.001 mm shows where.");
+  assert.equal(said([0.02, 0], [0.02, 0], [0.01, 0.01]), "A surface threshold of 0.001 mm shows where. In 2 parts it can also be another export of the same shape.");
+});
+
+test("facets that are parallel by chance are no flat faces, and an STL is not ours", async () => {
+  const part = (triangles) => ({ positions: new Float32Array(triangles.flat(2)), index: Uint32Array.from({ length: 3 * triangles.length }, (_, i) => i) });
+  // Two small plates over each other that lean by 0.3 degrees, as facets of a free-form surface can.
+  const plate = (z, degrees) => bar([[-1, -1], [1, -1], [1, 1], [-1, 1]], 0.2).map((t) => t.map(([x, y, h]) => [x, y, h + z + x * Math.tan(degrees * Math.PI / 180)]));
+  assert.ok(flatGap(part(plate(0, 0)), part(plate(0.01, 0.3)), [0, 0, 0]) < 0.001);
+  assert.ok(Math.abs(flatGap(part(plate(0, 0.3)), part(plate(0.01, 0.3)), [0, 0, 0]) - 0.01) < 1e-5);
+  // The same STEP part against a mesh of it that is 0.01 mm lower.
+  const cad = await occt(), step = solids({ block: [[[0, 0, 0], [20, 20, 5]]] });
+  const { report } = await compare(step, stl(bar([[0, 0], [20, 0], [20, 20], [0, 20]], 4.99)), async () => cad);
+  assert.match(report.remarks.map((r) => r.text).join(" "), /up to 0\.01 mm \(10 µm\), .* another export of the same shape\./);
 });

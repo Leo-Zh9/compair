@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, t
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
 import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, partName, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
-import { noChanges, withoutChanges } from "@/lib/remarks";
+import { besideRows, withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
 
@@ -13,6 +13,7 @@ export function ChangeList({
   rows,
   scene,
   report,
+  said,
   focus,
   selected,
   onSelect,
@@ -31,6 +32,7 @@ export function ChangeList({
   rows: ChangeRow[];
   scene: Scene;
   report: Report;
+  said: boolean; // whether the page already shows the remarks
   focus?: string;
   selected: number | null;
   onSelect: (i: number) => void;
@@ -236,11 +238,11 @@ export function ChangeList({
     );
   }
 
-  const shift = modelShift(report);
+  const shift = modelShift(report), beside = besideRows(report, said);
   if (!rows.length) return <p className="py-6 text-muted">{shift} {withoutChanges(report, shift ? "" : undefined)}</p>;
   return (
     <>
-      {shift && <p className="pt-3 text-xs text-muted">{shift}</p>}
+      {(shift || beside.text) && <p className="pt-3 text-xs text-muted">{[shift, beside.text].filter(Boolean).join(" ")}</p>}
       <div className="list-heading">
         <span>
           {narrowed
@@ -248,7 +250,7 @@ export function ChangeList({
             : design || verify
               ? [design && (design + (design === 1 ? " design change" : " design changes")),
                  verify && (verify + " to verify")].filter(Boolean).join(" · ")
-              : noChanges(report, "design changes")}
+              : beside.heading}
           {checked > 0 ? " · " + checked + " reviewed" : ""}
         </span>
         <button
