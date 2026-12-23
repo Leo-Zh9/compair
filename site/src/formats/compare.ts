@@ -9,13 +9,14 @@ import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
+import { OCCT_PARAMS } from "../approx/flatten.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
-import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
+import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
-import { remeshed, SLACK } from "./remeshed.ts";
+import { flatGap, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
@@ -83,23 +84,28 @@ const isShape = (c: Change) => !["metadata_changed", "hierarchy_changed", "quant
 function hidden(
   { parts: old, shift }: ReturnType<typeof approximateDiff>["compared"], b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
   tolerance: number, gaps: Map<Float32Array, number>, explained: Set<Float32Array>,
-  meshed: (a: ParsedPart, b: ParsedPart, shift: number[]) => boolean,
+  sureOf: (a: ParsedPart, b: ParsedPart, shift: number[], mm: number) => number,
 ) {
   const listed = new Set(report.changes.filter(isShape).flatMap((c) => c.occ.base));
   const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
   const box = boundsOf(b.parts);
   // Rounding in the files is no difference. A metre is the largest unit, so a thousandth of the
-  // threshold hides nothing that the threshold would show in the right unit. Beside a listed change
-  // the unit is not in doubt, and only what comes near the threshold is worth a remark.
-  const rounding = Math.max(tolerance / (listed.size ? 10 : 1000), 1e-5 * Math.max(box.min.length(), box.max.length()));
-  // The same triangles, moved by less than the threshold, were not measured yet.
-  const measure = surfaces(rounding, scene.pairs.length), found: Gap[] = [];
+  // threshold hides nothing that the threshold would show in the right unit.
+  const rounding = Math.max(tolerance / 1000, 1e-5 * Math.max(box.min.length(), box.max.length()));
+  // The same triangles, moved by less than the threshold, were not measured yet. They have no new holes,
+  // so corners and centres of the triangles say enough about small parts.
+  const measure = surfaces(rounding, scene.pairs.length, undefined, undefined, 1), found: Gap[] = [], known = new Map<string, number>();
   for (const [i, j] of scene.pairs) {
     const one = old[i], two = b.parts[j];
     if (listed.has(i) || (!shift.some(Boolean) && equal(one.positions, two.positions) && equal(one.index, two.index))) continue;
     const mm = gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift)?.max_sample_mm ?? 0;
     // Another volume or area is a difference at any size.
-    if (mm > rounding || explained.has(one.positions)) found.push({ mm, meshed: explained.has(one.positions) || meshed(one, two, shift) });
+    if (mm <= rounding && !explained.has(one.positions)) continue;
+    // Whether facets explain it is slow to find out. Copies with the same edit have the same answer.
+    const copy = [one.index.length, two.index.length, mm.toPrecision(4)].join();
+    const sure = explained.has(one.positions) ? 0 : (known.get(copy) ?? sureOf(one, two, shift, mm));
+    if (!explained.has(one.positions)) known.set(copy, sure);
+    found.push({ mm, sure });
   }
   return found;
 }
@@ -231,16 +237,24 @@ export async function compare(
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
   if (hint) remark(result.report, { kind: "check_files", text: hint, differs: false });
   const others = result.report.changes.some(isShape);
-  const meshed = (one: ParsedPart, two: ParsedPart, shift: number[]) => !!facets(one, two, shift, false)?.explained;
-  const gaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, meshed);
+  // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly and curves only
+  // to within 0.1 mm, so they can only leave a doubt about a small gap at a curve.
+  const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
+  const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
+    if (exact && mm <= 1.2 * OCCT_PARAMS.linearDeflection) {
+      const flat = flatGap(one, two, shift);
+      return flat >= 2 * finest ? flat : 0;
+    }
+    if (exact) return mm;
+    return facets(one, two, shift, false)?.explained === false ? mm : 0;
+  };
+  const gaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf);
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
-    const text = belowThreshold(gaps, settings.tolerance, others, look.apart <= CLOSE, model);
+    const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model);
     remark(result.report, { kind: "below_threshold", text, differs: true });
   }
-  // An edit does this, but so can other rounding in an export, so it is not a change of shape. The
-  // triangles of STEP, IGES and BREP files are made here and say nothing about the file.
-  const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
+  // An edit does this, but so can other rounding in an export, so it is not a change of shape.
   if (opened && !exact) {
     const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
     remark(result.report, { kind: "open_mesh", text, differs: true });
