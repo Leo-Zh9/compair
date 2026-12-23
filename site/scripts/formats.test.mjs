@@ -245,6 +245,14 @@ test("a DXF spline that did not change has no row, and one that did has one", as
     row("300 mm long", "same curve from 2 control points of degree 1 instead of 4 control points of degree 3"));
 });
 
+test("the furthest point of a DXF spline is found on a long straight piece", async () => {
+  // The new curve lacks one side of a triangle. The point of that side furthest from the other two
+  // is 346.5 mm along it, between the points that are measured first, and 321.7 mm away.
+  const [a, b, c] = [[0, 0], [900, 0], [200, 500]];
+  assert.deepEqual(await drawn([circle(90, 90), spline([a, b, c, a], { degree: 1 })], [circle(90, 90), spline([b, c, a], { degree: 1 })]),
+    [["SPLINE 30", "curve", "2299 mm long", "1399 mm long, up to 320 mm from the old curve"]]);
+});
+
 test("a DXF spline can have fit points only", async () => {
   const fit = (points, closed = 0) => ["SPLINE", 8, "0", 70, closed, 71, 3, 74, points.length, 12, 1, 22, 0, 32, 0,
     ...points.flatMap(([x, y]) => [11, x, 21, y, 31, 0])];
