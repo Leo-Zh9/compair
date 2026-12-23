@@ -27,6 +27,7 @@ export interface ChangeRow {
   notCompared?: boolean; // it moved, and nobody knows whether its shape changed too
   whole?: boolean; // the part is all there is in both files
   recolored?: boolean; // the metadata that changed is the color, not a name
+  numbers?: { count: number; lines: string[] }; // the part numbers that changed
   peak?: number; // largest sampled distance between the two surfaces, mm
   positionUnclear?: boolean; // reshaped, and nobody knows where the old shape lies on the new one
   placements: number;
@@ -72,6 +73,7 @@ function detail(c: Change): string {
     case "quantity_changed":
       return `quantity ${c.before} → ${c.after}`;
     case "metadata_changed":
+      if (c.numbers) return "";
       if (c.field === "color") return `color ${colourHex(c.before)} → ${colourHex(c.after)}`;
       return `${c.field ?? "name"}: ${c.before ?? ""} → ${c.after ?? ""}`;
     case "hierarchy_changed":
@@ -123,6 +125,10 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
     if (c.category === "metadata_changed") row.recolored = c.field === "color";
+    if (c.numbers) row.numbers = {
+      count: c.numbers.reduce((sum, { count }) => sum + count, 0),
+      lines: c.numbers.map(({ name, before, after }) => `${name}: ${before} → ${after}`),
+    };
     if (typeof c.evidence?.max_sample_mm === "number") row.peak = c.evidence.max_sample_mm;
     row.positionUnclear = !!c.evidence?.position_unclear;
     if (c.category === "geometry_modified") {

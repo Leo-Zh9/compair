@@ -48,6 +48,7 @@ export interface Change {
   after?: unknown;
   evidence?: Record<string, unknown> | null;
   occ: { base: number[]; head: number[] };
+  numbers?: { name: string; count: number; before: string; after: string }[]; // the part numbers that changed, by the name of the part
 }
 
 // What changed in one entity of a drawing, or one part of a robot.
@@ -166,7 +167,7 @@ export const LABEL: Record<Category, string> = {
   position_modified: "moved",
   quantity_changed: "quantity changed",
   property_changed: "property changed",
-  metadata_changed: "renamed or recolored",
+  metadata_changed: "renamed, renumbered or recolored",
   hierarchy_changed: "in another assembly",
   unresolved_identity: "match inconclusive",
 };
