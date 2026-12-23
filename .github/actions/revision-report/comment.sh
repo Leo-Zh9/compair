@@ -6,7 +6,7 @@ case "$COMMENT_DETAIL" in
   brief|standard|full) ;;
   *) echo "::warning::Unknown comment-detail. Using standard."; export COMMENT_DETAIL=standard ;;
 esac
-if ! body=$(python3 "$(dirname "$0")/render_comment.py"); then
+if ! body=$(python3 -I "$(dirname "$0")/render_comment.py"); then
   echo "::warning::Could not format the CAD review. See the job summary."
   exit 0
 fi
