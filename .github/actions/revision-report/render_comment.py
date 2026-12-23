@@ -221,6 +221,8 @@ def describe(change):
     evidence = evidence if isinstance(evidence, dict) else {}
     if category in UNCERTAIN:
         why = ", the shape check ran out of time" if evidence.get("timed_out") else ""
+        if evidence.get("remeshed"):
+            why = ", an export with other settings can explain the difference"
         return f"{title} · **{LABEL[category]}**{why}", "—", "—"
     if change.get("quantity"):
         return f"{title} · {category} · quantity", *map(str, change["quantity"])

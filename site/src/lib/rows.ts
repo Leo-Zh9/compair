@@ -60,6 +60,7 @@ function detail(c: Change): string {
       return "";
     }
     case "geometry_inconclusive":
+      if (ev.remeshed) return "The shape may be the same or changed. The difference can be a small edit or another export of the same shape. To be sure, export both revisions with the same settings.";
       if (ev.undrawn) return "The shape may be the same or changed. One revision has a face that could not be drawn. Check this part.";
       return "The shape may be the same or changed. The exact check could not decide. Check this part.";
     case "quantity_changed":
