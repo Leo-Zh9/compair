@@ -219,7 +219,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
       const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam").split(",").map(Number);
       const [x, y, z] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
-      return { x, y, z, distance: Math.hypot(x, y, z) };
+      return { x, y, z, distance: Math.hypot(x, y, z), side: Math.atan2(y, x), target: cam.slice(3, 6) };
     };
     const cameraDistance = async (deltaY) => {
       if (deltaY) await p.locator("canvas").evaluate((canvas, deltaY) => {
@@ -238,6 +238,69 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await btn("Fit").click();
     assert.ok(Math.abs(await cameraDistance(0) - fitDistance) < .001);
     console.log("camera stays within the fit range");
+    // The model has the keys of the one on the home page, in every view mode.
+    const viewer = p.getByRole("application", { name: /3D model, arrow keys turn, plus and minus zoom/ });
+    const close = (a, b) => Math.abs(a - b) < 0.001 * Math.max(1, Math.abs(b));
+    const mode = p.getByLabel("Comparison mode");
+    for (const [name, panes] of [["overlay", ["overlay"]], ["wipe", ["wipe"]], ["split", ["base", "head"]]]) {
+      await mode.selectOption(name);
+      await p.waitForFunction((n) => document.querySelectorAll(".viewport canvas").length === n, panes.length);
+      await btn("Fit").click();
+      await p.waitForTimeout(200);
+      for (const [i, pane] of panes.entries()) {
+        const model = viewer.nth(i);
+        const start = await camera(pane);
+        await model.press("ArrowRight");
+        const turned = await camera(pane);
+        assert.ok(close(turned.distance, start.distance) && close(turned.z, start.z));
+        assert.ok(Math.abs(Math.sin(turned.side - start.side + Math.PI / 12)) < 0.001, name + " does not turn");
+        if (panes.length > 1) assert.deepEqual(await camera(panes[1 - i]), turned);
+        await model.press("ArrowLeft");
+        await model.press("ArrowUp");
+        assert.ok((await camera(pane)).z < start.z);
+        await model.press("ArrowDown");
+        await model.press("+");
+        assert.ok(close((await camera(pane)).distance, start.distance * 0.9));
+        await model.press("-");
+        const back = await camera(pane);
+        for (const axis of ["x", "y", "z"]) assert.ok(Math.abs(back[axis] - start[axis]) < 0.001 * start.distance);
+        await model.press("ArrowRight");
+        await model.press("Home");
+        assert.ok(close((await camera(pane)).side, start.side));
+      }
+    }
+    await mode.selectOption("wipe");
+    if (await change().count()) await p.keyboard.press("Escape");
+    await p.locator(".change").first().click();
+    await p.waitForTimeout(300);
+    const chosen = await camera("wipe");
+    await mode.focus();
+    await p.keyboard.press("Tab");
+    assert.equal(await viewer.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await viewer.evaluate((el) => getComputedStyle(el).outlineStyle), "solid");
+    await p.keyboard.press("Tab");
+    assert.equal(await viewer.evaluate((el) => el === document.activeElement), false);
+    const sweep = p.locator(".revisions input");
+    const position = Number(await sweep.inputValue());
+    await sweep.press(position > 50 ? "ArrowLeft" : "ArrowRight");
+    assert.notEqual(Number(await sweep.inputValue()), position);
+    assert.deepEqual(await camera("wipe"), chosen);
+    await viewer.press("Escape");
+    assert.equal(await change().count(), 0);
+    // Taking hold of the model right after a selection, before the camera has set off, keeps it where it is.
+    await p.waitForTimeout(300);
+    const held = await camera("wipe");
+    await p.evaluate(async () => {
+      document.querySelector(".change").click();
+      await null; // React has shown the selection
+      document.querySelector(".viewport canvas").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true }));
+    });
+    await p.waitForTimeout(300);
+    assert.equal(await change().count(), 1);
+    assert.deepEqual((await camera("wipe")).target, held.target);
+    await p.keyboard.press("Escape");
+    await mode.selectOption("overlay");
+    console.log("the model turns and zooms with the keyboard");
     const combined = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c13_combined/${side}.step`, import.meta.url));
     await open();
     await files(combined("base"), combined("head"));
