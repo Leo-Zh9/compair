@@ -108,6 +108,18 @@ function rounded(a: Shape, b: Shape) {
   return old.length !== now.length || old.some((p, i) => p.some((v, k) => Math.abs(v - now[i][k]) > 0.001));
 }
 
+// The changed radii of corners in words, when they changed in one way or in two
+function radii(changes: [number, number][], rounds = 0) {
+  const kinds = new Map<string, number>();
+  for (const [a, b] of changes) {
+    const digits = a.toFixed(3) === b.toFixed(3) ? 6 : 3, kind = `${+a.toFixed(digits)} → ${+b.toFixed(digits)} mm`;
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+  }
+  if (!kinds.size || kinds.size > 2) return undefined;
+  if (kinds.size === 1 && changes.length === rounds) return "corner radius " + [...kinds.keys()][0];
+  return [...kinds].map(([kind, n]) => `${n} corner ${n === 1 ? "radius" : "radii"} ${kind}`).join(", ");
+}
+
 // One row for a pair of outlines, with every edit of a corner as its evidence. Given are the values that changed, corner
 // by corner. They are the evidence when the corners do not match. One value alone needs no such row.
 export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (EntityChange & { entities: EntityChange[] }) | undefined {
@@ -118,19 +130,22 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
   const say = (field: string, before: string, after: string, entities: EntityChange[]) =>
     ({ name, category: "property_changed" as const, field, before, after: after + flag, entities });
   const found = match(old, now, 2 * near) ?? match(old, now, 0.005);
-  const total = [old, now].map(({ points }) => points.length + " corners");
+  const total = [old, now].map(({ points }) => points.length + " corners"), rounds = old.rounds?.filter((r) => r).length;
   if (!found) {
     const sizes = (digits: number) => [was, is].map(({ width, height }) => [width, height].map((v) => +v.toFixed(digits)).join(" × "));
     const measures = sizes(3)[0] === sizes(3)[1] ? sizes(4) : sizes(3); // a small difference shows
+    const about = values.filter(({ field }) => /radius|arc/.test(field!)), both = about.every(({ field, before, after }) => /corner radius/.test(field!) && before && after);
+    const same = total[0] === total[1] && both ? radii(about.map(({ before, after }) => [+before!, +after!]), rounds) : undefined;
     const moved = apart(was.middle, is.middle),
-      far = (moved > near ? ", center moved " + mm(moved) : "") + (rounded(old, now) ? ", other arcs or radii" : "");
+      far = (moved > near ? ", center moved " + mm(moved) : "") + (rounded(old, now) ? ", " + (same ?? "other arcs or radii") : "");
     if (old.loop && now.loop && measures[0] !== measures[1] && total[0] === total[1]) return say("size (mm)", measures[0], measures[1] + far, values);
     const [before, after] = [0, 1].map((k) => total[k] + ", " + measures[k] + " mm");
     return say("outline", before, before === after ? after + (far || ", other places") : after + far, values);
   }
   const { a: left, b: right, run, shift } = found, entities: EntityChange[] = [];
   const note = (field: string, before?: string, after?: string) => entities.push({ name, category: "property_changed", field, before, after });
-  let [moved, farthest, added, removed, arcs] = [0, 0, 0, 0, 0];
+  let [added, removed, arcs] = [0, 0, 0];
+  const moves: number[] = [], turns: [number, number][] = []; // how far corners moved, and the radii that corners had and have
   const far = Math.hypot(...shift);
   const steps: [number, number][] = [];
   for (const [p, q] of [...run, [left.length, right.length]]) {
@@ -141,14 +156,14 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
   const edit = (x: Corner, y: Corner, ends: boolean) => {
     const round = !same(x, y, ends);
     if (round) arcs++;
+    if (round && x.round && y.round) turns.push([x.round, y.round]);
     if (stayed(x, y)) {
       const words = ({ round }: Corner) => (round ? "radius " + round : "sharp");
       if (round && (x.bend.sweep || y.bend.sweep)) note("arc after point " + x.number, arc(x), arc(y));
       else if (round) note("corner at point " + x.number, words(x), words(y));
       return;
     }
-    moved++;
-    farthest = Math.max(farthest, apart([x.at[0] + shift[0], x.at[1] + shift[1]], y.at));
+    moves.push(apart([x.at[0] + shift[0], x.at[1] + shift[1]], y.at));
     note(`point ${x.number} (mm)`, text(x), text(y));
   };
   let [i, j] = [0, 0];
@@ -170,14 +185,16 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
     [i, j] = [p + 1, q + 1];
   });
   if (!entities.length && !flag) return far > near ? say("center (mm)", exact(was.middle), exact(is.middle), []) : undefined;
-  if (entities.length === 1 && !moved && !added && !removed && far <= near && !flag) return { ...entities[0], entities };
+  if (entities.length === 1 && !moves.length && !added && !removed && far <= near && !flag) return { ...entities[0], entities };
   if (far > near) entities.unshift({ name, category: "property_changed", field: "whole outline (mm)", before: "0, 0", after: exact(shift) });
+  // What only another way of writing the numbers can do is not worth a word next to an edit. The details have it.
+  const large = moves.filter((d) => d >= 0.001), told = large.length || added || removed || arcs || far >= 0.001 ? large : moves;
   const said = [
     far > near && "moved " + mm(far),
-    moved && `${count(moved, "corner")} moved, up to ${mm(farthest)}`,
+    told.length && `${count(told.length, "corner")} moved, up to ${mm(told.reduce((a, b) => Math.max(a, b)))}`,
     added && count(added, "corner") + " added",
     removed && count(removed, "corner") + " removed",
-    arcs && (arcs === 1 ? "1 arc or radius" : arcs + " arcs or radii") + " changed",
+    arcs && ((turns.length === arcs && radii(turns, rounds)) || (arcs === 1 ? "1 arc or radius" : arcs + " arcs or radii") + " changed"),
   ].filter(Boolean);
   return say("outline", total[0], total[1] + (said.length ? ": " + said.join(", ") : ""), entities);
 }

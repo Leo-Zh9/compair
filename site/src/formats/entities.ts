@@ -125,10 +125,33 @@ const alike = (a: Shape, b: Shape) =>
     );
   }).length;
 
+// The points forward from s. Its complement ~s reads them backward.
+function readFrom(b: Shape, s: number): Shape {
+  const n = b.points.length,
+    at = b.points.map((_, i) => (s < 0 ? (((~s - i) % n) + n) % n : (i + s) % n));
+  return {
+    ...b,
+    points: at.map((i) => b.points[i]),
+    rounds: b.rounds && at.map((i) => b.rounds![i]),
+    // Read backward, the arc after a corner is the one that came before it.
+    bends: b.bends && at.map((i) => {
+      const { radius, sweep } = b.bends!.at(s < 0 ? i - 1 : i)!;
+      return { radius, sweep: s < 0 && sweep ? -sweep : sweep };
+    }),
+  };
+}
+
 // Shape b in the direction and from the corner that agree with most of a.
 function ordered(a: Shape, b: Shape): Shape {
   const n = b.points.length;
   if (a.points.length === n && b.points.every((p, i) => samePoint(p, a.points[i])) && alike(a, b) === n) return b;
+  // Of several ways, the one with most equal arcs, and then the one whose corners stay closer
+  const best = (ways: number[]) => {
+    const apart = centered(a, b);
+    return ways.map((s) => readFrom(b, s))
+      .map((shape) => ({ shape, arcs: alike(a, shape), far: shape.points.reduce((sum, q, i) => sum + (a.points[i] ? apart(a.points[i], q) : 0), 0) }))
+      .reduce((one, next) => (next.arcs > one.arcs || (next.arcs === one.arcs && next.far < one.far) ? next : one)).shape;
+  };
   // Where nothing agrees, the outline may have moved as a whole.
   for (const [from, to] of [[[0, 0], [0, 0]], [bounds(a.points)[0], bounds(b.points)[0]]]) {
     const places = new Map<string, number[]>();
@@ -136,7 +159,7 @@ function ordered(a: Shape, b: Shape): Shape {
       const key = cellOf([x - from[0], y - from[1]]);
       places.set(key, [...(places.get(key) ?? []), i].slice(0, 8));
     });
-    // A shift s reads the points forward from s. Its complement ~s reads them backward.
+    // How many corners agree with each way to read b
     const votes = new Map([[0, 0]]);
     const vote = (s: number) => votes.set(s, (votes.get(s) ?? 0) + 1);
     b.points.forEach(([x, y], j) => {
@@ -148,24 +171,24 @@ function ordered(a: Shape, b: Shape): Shape {
     });
     const most = Math.max(...votes.values());
     if (!most) continue;
-    const read = (s: number): Shape => {
-      const at = b.points.map((_, i) => (s < 0 ? (((~s - i) % n) + n) % n : (i + s) % n));
-      return {
-        ...b,
-        points: at.map((i) => b.points[i]),
-        rounds: b.rounds && at.map((i) => b.rounds![i]),
-        // Read backward, the arc after a corner is the one that came before it.
-        bends: b.bends && at.map((i) => {
-          const { radius, sweep } = b.bends!.at(s < 0 ? i - 1 : i)!;
-          return { radius, sweep: s < 0 && sweep ? -sweep : sweep };
-        }),
-      };
-    };
     // Two arcs that close a circle have the same corners both ways round.
-    const ways = [...votes].filter(([, count]) => count === most).slice(0, 16).map(([s]) => read(s));
-    return ways.reduce((best, next) => (alike(a, next) > alike(a, best) ? next : best));
+    return best([...votes].filter(([, count]) => count === most).slice(0, 16).map(([s]) => s));
   }
-  return b;
+  return best(closest(a, b));
+}
+
+// The distance between two corners when both outlines have the same middle
+function centered(a: Shape, b: Shape) {
+  const [[low, high], [from, to]] = [a, b].map(({ points }) => bounds(points));
+  const [x, y] = [0, 1].map((k) => (low[k] + high[k] - from[k] - to[k]) / 2);
+  return (p: Point, q: Point) => Math.hypot(p[0] - q[0] - x, p[1] - q[1] - y);
+}
+
+// Where no corner is found again, begin at the corner closest to the first one of a.
+function closest(a: Shape, b: Shape) {
+  const apart = centered(a, b);
+  const first = b.points.reduce((best, q, j) => (apart(a.points[0], q) < apart(a.points[0], b.points[best]) ? j : best), 0);
+  return b.loop ? [first, ~first] : [0, ~(b.points.length - 1)];
 }
 
 // The fields of b, written the way a writes them, so that only real differences differ.
