@@ -1278,6 +1278,82 @@ async function drawings() {
     await p.goto(table.replace("index=1", "index=0"));
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
     const first = p.url();
+    // The code comes before it is needed: the reader with the file window, the CAD kernel with a file that needs it,
+    // and the 3D view after them. A preview gets the 3D view last, because the list of changes does not need it.
+    const visit = async (url, prepare = () => {}) => {
+      const page = await browser.newPage(), asked = [];
+      page.setDefaultTimeout(18000);
+      page.on("request", (r) => asked.push(r.url()));
+      await prepare(page);
+      await page.goto(url);
+      await page.waitForTimeout(1000);
+      const scripts = () => new Set(asked.filter((url) => /\/_next\/.*\.js$/.test(url)));
+      return { page, scripts, reader: () => asked.some((url) => url.endsWith("/parse-worker.js")), kernels: () => asked.filter((url) => url.endsWith(".wasm")).length };
+    };
+    const compareIn = async (page) => {
+      for (const [i, file] of [base, head].entries()) await page.locator("input[type=file]").nth(i).setInputFiles(file);
+      await page.getByRole("button", { name: "Compare in this browser" }).click();
+      await page.locator(".viewport canvas").waitFor();
+    };
+    const local = await visit(root + "compare/?files=1"), early = local.scripts();
+    assert.deepEqual([local.reader(), local.kernels()], [true, 0]);
+    await compareIn(local.page);
+    assert.deepEqual([...local.scripts()], [...early], "the 3D code comes after the comparison");
+    assert.equal(local.kernels(), 0);
+    await local.page.getByRole("button", { name: /Compare files/ }).click();
+    await local.page.locator("input[type=file]").first().setInputFiles({ name: "part.step", mimeType: "text/plain", buffer: Buffer.from("ISO-10303-21;") });
+    await local.page.waitForTimeout(500);
+    assert.equal(local.kernels(), 1, "the CAD kernel waits for the comparison");
+    await local.page.close();
+    const hang = () => {}, githubFiles = "https://raw.githubusercontent.com/**";
+    const waiting = await visit(first, (page) => page.route(githubFiles, hang)), code = [...early].filter((url) => !waiting.scripts().has(url));
+    assert.ok(code.length > 0, "the 3D code competes with the files of a preview");
+    assert.deepEqual([waiting.reader(), waiting.kernels()], [true, 0]);
+    await waiting.page.close();
+    const step = await visit(first.replaceAll("arm.urdf", "table.step"), (page) => page.route(githubFiles, hang));
+    assert.equal(step.kernels(), 1, "the CAD kernel waits for the files of a preview");
+    await step.page.close();
+    // A page with routes has no cache, like a private window. The comparison uses the kernel that is there.
+    const once = await visit(first.replaceAll("arm.urdf", "table.step"), (page) => page.route(githubFiles, async (route) => route.fulfill({ headers: cors,
+      body: await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${route.request().url().includes(fork) ? "base" : "head"}.step`, import.meta.url)) })));
+    await once.page.locator(".change").first().waitFor();
+    assert.equal(once.kernels(), 1, "the CAD kernel is downloaded twice");
+    await once.page.close();
+    // A browser that cannot hand it over compares anyway. One without WebAssembly says that it cannot, and the page stays.
+    const parts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url)));
+    const compareParts = async (script) => {
+      const { page } = await visit(root + "compare/?files=1", (page) => page.addInitScript(script));
+      for (const [i, part] of parts.entries()) await page.locator("input[type=file]").nth(i).setInputFiles(part);
+      await page.getByRole("button", { name: "Compare in this browser" }).click();
+      return page;
+    };
+    const own = await compareParts(() => {
+      const { postMessage } = Worker.prototype;
+      Worker.prototype.postMessage = function (data, ...more) {
+        if (data.kernel) throw new DOMException("The module could not be cloned.", "DataCloneError");
+        return postMessage.call(this, data, ...more);
+      };
+    });
+    await own.locator(".change").first().waitFor();
+    await own.close();
+    const bare = await compareParts(() => {
+      delete window.WebAssembly;
+      window.Worker = class extends Worker {
+        constructor(url) { super(URL.createObjectURL(new Blob([`delete self.WebAssembly; importScripts(${JSON.stringify(new URL(url, location.href).href)});`]))); }
+      };
+    });
+    await bare.locator(".file-status").filter({ hasText: "Could not compare." }).waitFor();
+    assert.equal(await bare.getByRole("button", { name: "Compare in this browser" }).isEnabled(), true);
+    await bare.close();
+    // What could not be loaded early is loaded when it is needed.
+    const lost = await visit(root + "compare/?files=1", (page) => page.route((url) => code.includes(url.href) || url.href.includes("/vendor/"), (route) => route.abort()));
+    await lost.page.unrouteAll();
+    await compareIn(lost.page);
+    await lost.page.close();
+    const sample = await visit(root + "compare/");
+    assert.equal(sample.reader(), false);
+    await sample.page.close();
+    console.log("the code for own files and previews is loaded early");
     await p.getByRole("link", { name: "Skip to review" }).press("Enter");
     await p.waitForFunction(() => document.activeElement?.id === "result");
     await p.waitForFunction((url) => location.href === url, first);

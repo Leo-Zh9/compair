@@ -8,7 +8,7 @@ import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaults, ext, kind, validate, type Settings } from "@/formats/settings";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
-import { compareFiles, loadSample, readPair } from "@/data";
+import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
 import { seen, type Page } from "@/lib/analytics";
@@ -34,7 +34,10 @@ import { addFiles, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
 
 // three.js and the 3D view load only here, after the page is up
-const Viewer3D = dynamic(() => import("./Viewer3D"), { ssr: false });
+const loadViewer = () => import("./Viewer3D");
+const Viewer3D = dynamic(loadViewer, { ssr: false });
+// Get that code while files are chosen or compared. If it fails, the view asks again and reports it.
+const prepareViewer = () => void loadViewer().catch(console.warn);
 
 interface Result {
   report: Report;
@@ -430,7 +433,11 @@ export function CompareApp() {
     if (!setupInAddress()) seen("/compare/pull-request");
     void (async () => {
       try {
-        const [base, head] = await fetchPreview(preview, signal);
+        const download = fetchPreview(preview, signal);
+        // The list of changes comes first. The view gets its code when the files and the reader are here.
+        const { old, next } = preview.files[preview.index];
+        void Promise.allSettled([download, prepareReader([old, next])]).then(() => { if (current()) prepareViewer(); });
+        const [base, head] = await download;
         const out = await compareFiles(await readPair(base, head, signal), progress, preview.settings, signal);
         if (!current()) return;
         const view = new URLSearchParams(location.hash.slice(1));
@@ -490,6 +497,10 @@ export function CompareApp() {
       }
     }
   };
+
+  useEffect(() => {
+    if (dialog) void prepareReader([files.base?.name ?? "", files.head?.name ?? ""]).then(prepareViewer);
+  }, [dialog, files]);
 
   const add = useCallback((incoming: File[], side?: Side) => {
     setStatus(incoming.length > 2 ? "Choose just two revisions." : "");
