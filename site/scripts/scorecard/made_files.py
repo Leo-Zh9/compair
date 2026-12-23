@@ -7,7 +7,7 @@ import zipfile
 import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Transform
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
@@ -21,7 +21,7 @@ from OCP.STEPControl import STEPControl_AsIs
 from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDocStd import TDocStd_Document
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound
@@ -59,6 +59,20 @@ def together(shapes):
     for shape in shapes:
         builder.Add(whole, shape)
     return whole
+
+
+def pieces(shape):
+    solids, count = TopExp_Explorer(shape, TopAbs_SOLID), 0
+    while solids.More():
+        count += 1
+        solids.Next()
+    return count
+
+
+def mirrored(shape):
+    t = gp_Trsf()
+    t.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)))
+    return BRepBuilderAPI_Transform(shape, t, True).Shape()
 
 
 def rounded(shape, r):
@@ -259,23 +273,23 @@ def write_dae(path, meshes, order=None):
         '<scene><instance_visual_scene url="#s"/></scene></COLLADA>')
 
 
-def write_dxf(path, entities, handle=0x30, order=None, start=0):
+def write_dxf(path, entities, handle=0x30, order=None, start=0, unit=4, digits=6):
     """Entities are (type, layer, numbers), an outline has (x, y, bulge) for each corner. Start is its first corner."""
     codes = {"CIRCLE": "10 20 40", "LINE": "10 20 11 21", "ARC": "10 20 40 50 51"}
     entities = list(entities)
     if order:
         order.shuffle(entities)
-    lines = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
+    lines = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", str(unit), "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
     for i, (kind, layer, *values) in enumerate(entities):
         lines += ["0", kind, "5", "%X" % (handle + i), "8", layer]
         if kind == "LWPOLYLINE":
             corners = values[0][start:] + values[0][:start]
             lines += ["90", str(len(corners)), "70", "1"]
             for x, y, bulge in corners:
-                lines += ["10", f"{x:.6f}", "20", f"{y:.6f}"] + (["42", f"{bulge:.6f}"] if bulge else [])
+                lines += ["10", f"{x:.{digits}f}", "20", f"{y:.{digits}f}"] + (["42", f"{bulge:.{digits}f}"] if bulge else [])
         else:
             for code, value in zip(codes[kind].split(), values):
-                lines += [code, f"{value:.6f}"]
+                lines += [code, f"{value:.{digits}f}"]
     path.write_text("\n".join([*lines, "0", "ENDSEC", "0", "EOF"]) + "\n")
 
 
