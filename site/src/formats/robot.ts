@@ -62,7 +62,8 @@ function implied({ name, a }: Tag) {
 }
 
 function properties(tag: Tag, out: Map<string, string>, prefix = "") {
-  const count = new Map<string, number>();
+  const count = new Map<string, number>(),
+    last = new Map<string, string>();
   const missing = implied(tag).filter((name) => !child(tag, name)).map((name) => ({ name, a: {}, children: [] }));
   for (const t of [...tag.children, ...missing]) {
     if (
@@ -87,9 +88,7 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
       ].includes(t.name)
     )
       continue;
-    const index = (count.get(t.name) ?? 0) + 1;
-    count.set(t.name, index);
-    const label = prefix + t.name + (index > 1 ? " " + index : "");
+    const own = new Map<string, string>();
     const unlimited = t.name === "limit" && !["revolute", "prismatic"].includes(tag.a.type);
     for (const [k, v] of Object.entries({ ...(unlimited ? {} : defaults[t.name]), ...t.a })) {
       if (k === "name") continue;
@@ -117,8 +116,17 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
       const value = ["filename", "link", "joint"].includes(k)
         ? v
         : numbers(v, ["rpy", "xyz", "size", "scale"].includes(k) ? 3 : 1).join(" ");
-      out.set((t.name === "mass" ? "mass" : label + " " + k) + unit, value);
+      own.set((t.name === "mass" ? "" : " " + k) + unit, value);
     }
+    // Of several elements of a kind some programs take the first and some the last. One that repeats the element
+    // before it changes nothing for either.
+    const meaning = JSON.stringify([...own].sort());
+    if (!t.children.length && last.get(t.name) === meaning) continue;
+    last.set(t.name, meaning);
+    const index = (count.get(t.name) ?? 0) + 1;
+    count.set(t.name, index);
+    const label = prefix + t.name + (index > 1 ? " " + index : "");
+    for (const [k, v] of own) out.set((t.name === "mass" ? "mass" : label) + k, v);
     properties(t, out, label + " ");
   }
 }
@@ -164,6 +172,30 @@ export function matchShapes(a: Document, b: Document) {
       }
   }
   return b;
+}
+
+// A link has one joint at most that leads to it. So a joint with a new name between the same two links is the old one.
+export function matchJoints(a: Document, b: Document) {
+  const ends = ({ level, fields }: RecordItem) => level === "joint" && JSON.stringify([fields.get("parent link"), fields.get("child link")]);
+  const old = new Map([...a.items].map(([id, item]) => [ends(item), id]));
+  const items: Document["items"] = new Map(),
+    renamed = new Map<string, string>();
+  for (const [id, item] of b.items) {
+    const was = ends(item) && !a.items.has(id) ? old.get(ends(item)) : undefined;
+    const before = was && !b.items.has(was) ? a.items.get(was) : undefined;
+    if (before) {
+      before.fields.set("name", before.name);
+      item.fields.set("name", item.name);
+      renamed.set(before.name, item.name);
+    }
+    items.set(before ? was! : id, item);
+  }
+  // A joint that mimics it still follows the same one when it has the new name too.
+  for (const [id, { fields }] of a.items) {
+    const name = renamed.get(fields.get("mimic joint") ?? "");
+    if (name && items.get(id)?.fields.get("mimic joint") === name) fields.set("mimic joint", name);
+  }
+  return { ...b, items };
 }
 
 export function robot(text: string): Document {
