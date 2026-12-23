@@ -1207,6 +1207,38 @@ test("the volume finds a sheet that got thicker, and says nothing about a flat o
   for (const start of [0, 1, 2]) assert.deepEqual(await run(plane(0), plane(start).reverse()), []);
 });
 
+test("a vertex that no triangle uses does not count", async () => {
+  // A triangle whose corners are the vertices that order names. The other vertices are 300 away.
+  const corners = [[0, 0, 0], [40, 0, 0], [0, 40, 0]], far = [300, 0, 0];
+  const vertices = (count, order) => Array.from({ length: count }, (_, i) => corners[order.indexOf(i)] ?? far);
+  const threeMF = (count, order) => file("part.3mf", zipSync({ "3D/3dmodel.model": strToU8(
+    `<model unit="millimeter"><resources><object id="1" name="part"><mesh><vertices>${vertices(count, order).map(([x, y, z]) =>
+      `<vertex x="${x}" y="${y}" z="${z}"/>`).join("")}</vertices><triangles><triangle v1="${order[0]}" v2="${order[1]}" v3="${order[2]}"/></triangles></mesh></object></resources>` +
+    '<build><item objectid="1"/></build></model>') }));
+  const glTF = (count, order) => {
+    const data = Buffer.concat([Buffer.from(new Float32Array(vertices(count, order).flat().map((v) => v / 1000)).buffer), Buffer.from(new Uint32Array(order).buffer)]);
+    return file("part.gltf", JSON.stringify({
+      asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "part" }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+      buffers: [{ byteLength: data.length, uri: "data:application/octet-stream;base64," + data.toString("base64") }],
+      bufferViews: [{ buffer: 0, byteLength: 12 * count }, { buffer: 0, byteOffset: 12 * count, byteLength: 12 }],
+      accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count, min: [0, 0, 0], max: [1, 1, 1] }, { bufferView: 1, type: "SCALAR", componentType: 5125, count: 3 }],
+    }));
+  };
+  for (const make of [threeMF, glTF]) {
+    for (const [a, b] of [[make(3, [0, 1, 2]), make(4, [0, 1, 2])], [make(5, [0, 1, 3]), make(5, [4, 2, 1])]]) {
+      const { report, scene } = await compare(a, b, noCad);
+      assert.deepEqual([report.changes, report.remarks], [[], undefined]);
+      // The view fits what is in the scene.
+      for (const { positions, index } of scene.meshes) {
+        assert.equal(positions.length, 9);
+        assert.ok(Math.max(...positions) < 41);
+        assert.deepEqual([...index].sort(), [0, 1, 2]);
+      }
+    }
+  }
+});
+
 test("a difference below the threshold is not reported as no change", async () => {
   // A 300 mm plate with a 6 mm block, in the unit that scale gives. ASCII STL, one facet per triangle.
   const plate = (scale, x = 40, height = 6, note = "plate") => {
