@@ -14,10 +14,13 @@ export type Category =
   | "metadata_changed"
   | "unresolved_identity";
 
+export type Marks = Pick<MeshData, "changedFaces" | "changedCuts">;
+
 export interface MeshData {
   positions: Float32Array;
   changedFaces?: Uint8Array; // 1 for each triangle with a change on it
   changedCuts?: Float32Array; // the pieces of triangles that changed only in part, see formats/cuts.ts
+  outline?: () => Marks; // finds those two exactly: only worth its time where somebody looks at the part
   index: Uint16Array | Uint32Array;
 }
 

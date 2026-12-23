@@ -1,4 +1,5 @@
 import { compare } from "../src/formats/compare.ts";
+import { outlined } from "../src/formats/cuts.ts";
 import type { Reader } from "../src/formats/model.ts";
 self.onmessage = async ({ data: { base, head, settings, vendor } }) => {
   try {
@@ -11,6 +12,7 @@ self.onmessage = async ({ data: { base, head, settings, vendor } }) => {
       return cad!;
     };
     const result = await compare(base, head, load, settings, (progress) => self.postMessage({ progress }));
+    outlined(result.scene);
     const buffers = new Set(
       result.scene.meshes.flatMap((m) => [
         m.positions.buffer,

@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Vector3, Box3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import type { ParsedPart } from "../approx/diff.ts";
+import type { Marks } from "../types.ts";
 import { cut, outline } from "./cuts.ts";
 
 function bounds(p: ParsedPart) {
@@ -84,11 +85,17 @@ export function surfaces(tolerance: number, count: number) {
       right = sample(b, a, back, tolerance, budget);
     const max = Math.max(left.max, right.max);
     if (max > tolerance) {
-      const onB = outline(a, shift, left), onA = outline(b, back, right);
-      a.changedCuts = cut(a, left.faces, onA, right.tree, (at) => left.beyond(at.add(shift)), tolerance, allowance);
-      b.changedCuts = cut(b, right.faces, onB, left.tree, (at) => right.beyond(at.add(back)), tolerance, allowance);
+      let marks: Marks[] | undefined;
+      const exact = () => {
+        const onB = outline(a, shift, left), onA = outline(b, back, right);
+        const cutsA = cut(a, left.faces, onA, right.tree, (at) => left.beyond(at.add(shift)), tolerance, allowance);
+        const cutsB = cut(b, right.faces, onB, left.tree, (at) => right.beyond(at.add(back)), tolerance, allowance);
+        return [{ changedFaces: left.faces, changedCuts: cutsA }, { changedFaces: right.faces, changedCuts: cutsB }];
+      };
       a.changedFaces = left.faces;
       b.changedFaces = right.faces;
+      a.outline = () => (marks ??= exact())[0];
+      b.outline = () => (marks ??= exact())[1];
       return { max_sample_mm: max, threshold_mm: tolerance, samples: left.samples + right.samples };
     }
   };

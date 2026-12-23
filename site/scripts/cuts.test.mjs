@@ -1,9 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Path, Shape, Vector3 } from "three";
-import { surfaces } from "../src/formats/surface.ts";
-import { CUT } from "../src/formats/cuts.ts";
+import { surfaces as measured } from "../src/formats/surface.ts";
+import { outlined, CUT } from "../src/formats/cuts.ts";
 import { markedGeometry } from "../src/lib/marks.ts";
+
+// Marks both parts exactly after measuring them, as the page does.
+const exact = (a, b) => outlined({ meshes: [a, b], base: [{ g: 0 }], pairs: [[0, 0]] });
+const surfaces = (tolerance, count) => {
+  const check = measured(tolerance, count);
+  return (a, b, ...rest) => {
+    const found = check(a, b, ...rest);
+    exact(a, b);
+    return found;
+  };
+};
 
 // A 100 x 60 x 8 plate whose flat faces are as few triangles as possible, with 8 mm holes.
 function plate(...holes) {
@@ -164,4 +175,32 @@ test("many edited parts share one limit on cutting", () => {
     rows += ((before.changedCuts?.length ?? 0) + (after.changedCuts?.length ?? 0)) / CUT;
   }
   assert.ok(rows > 0 && rows < 100000, "pieces " + rows);
+});
+
+test("exact marks are only computed when somebody asks, and once for both revisions", () => {
+  const before = plate([15, 15]), after = plate([15, 15], [70, 25]);
+  assert.ok(measured(0.15, 1)(before, after, [0, 0, 0], false, false));
+  assert.ok(before.outline && !before.changedCuts && !after.changedCuts);
+  assert.equal(before.outline(), before.outline());
+  exact(before, after);
+  assert.ok(before.changedCuts.length);
+  assert.ok(structuredClone([before, after])); // the page gets them from a worker
+});
+
+test("a change little deeper than the threshold is marked to its outline", () => {
+  // A 100 x 60 x 8 block with a 20 x 20 pocket in its top, which is `deep` mm deep.
+  const block = (deep) => {
+    const ring = (x, y, w, d, z) => [[x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z]];
+    const band = (low, high) => low.map((p, i) => [p, low[(i + 1) % 4], high[(i + 1) % 4], high[i]]);
+    const bottom = ring(0, 0, 100, 60, 0), top = ring(0, 0, 100, 60, 8);
+    const rim = ring(40, 20, 20, 20, 8), floor = ring(40, 20, 20, 20, 8 - deep);
+    const quads = [bottom.toReversed(), ...band(bottom, top), ...(deep ? [...band(top, rim), ...band(rim, floor), floor] : [top])];
+    const corners = quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]);
+    return part(new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(corners.flat()), 3)));
+  };
+  for (const deep of [0.2, 0.3, 0.44]) {
+    const before = block(0), after = block(deep);
+    assert.ok(surfaces(0.15, 1)(before, after, [0, 0, 0], false, false));
+    assert.ok(Math.abs(area(marked(before)) - 400) < 1, deep + " mm marks " + area(marked(before)));
+  }
 });
