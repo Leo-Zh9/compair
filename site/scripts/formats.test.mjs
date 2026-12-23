@@ -902,6 +902,29 @@ test("a coarse round part that turned is not called mirrored", async () => {
   assert.ok(report.changes.every((c) => !c.evidence?.mirrored));
 });
 
+test("an area that agrees to within rounding is not shown as a change", async () => {
+  // The pin moves on its plate. Its corners round differently there, so the last digits of the area change.
+  const pin = (x, y, height) => blocks([[[0.1, 0.7, 0.3], [70, 50, 4]], [[x, y, 4.3], [7, 9, height]]]);
+  const old = pin(11.3, 12.7, 6), dir = mkdtempSync(join(tmpdir(), "datum-"));
+  try {
+    for (const [next, shown] of [[pin(31.9, 25.1, 6), false], [pin(11.3, 12.7, 6.5), true]]) {
+      const { report, scene } = await compare(old, next, noCad);
+      const [change] = report.changes;
+      assert.equal(change.category, "geometry_modified");
+      assert.notEqual(change.after.area_mm2, change.before.area_mm2); // the report keeps what was measured
+      assert.equal(/area/.test(changeRows(report, scene)[0].detail), shown);
+      const paths = [0, 1].map((i) => join(dir, i + ".obj"));
+      [old, next].forEach(({ bytes }, i) => writeFileSync(paths[i], bytes));
+      const text = spawnSync(process.execPath, ["--no-warnings", "scripts/review.mjs", ...paths], { encoding: "utf8" }).stdout;
+      assert.match(text, /Peak sampled difference/);
+      assert.equal(/Surface area/.test(text), shown);
+      assert.doesNotMatch(text, /\d\.\d{4}/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test("the viewer names a mirrored part", async () => {
   const bracket = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]], [[30, 2, 4], [4, 5, 3]]];
   const { report, scene } = await compare(blocks(bracket), blocks(bracket, mirror, true), noCad);

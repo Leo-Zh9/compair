@@ -21,6 +21,25 @@ func TestDimensionChanges(t *testing.T) {
 	}
 }
 
+func TestShapeDetailNamesOnlyWhatChanged(t *testing.T) {
+	props := func(volume float64, faces int) map[string]any {
+		return map[string]any{"dims_mm": [3]float64{1, 2, 3}, "volume_mm3": volume, "faces": faces}
+	}
+	for want, c := range map[string]diff.Change{
+		"replaced by its mirror image, or a feature moved to the mirrored place": {Before: props(10, 6), After: props(10, 6), Evidence: map[string]any{"mirrored": true}},
+		"shape changed":          {Before: props(10, 6), After: props(10, 6)},
+		"faces 6 → 7":            {Before: props(10, 6), After: props(10, 7)},
+		"volume 10.0 → 12.5 mm³": {Before: props(10, 6), After: props(12.5, 6)},
+		"volume 10.000 → 10.001 mm³, faces 6 → 7": {Before: props(10, 6), After: props(10.001, 7)},
+		"volume 10.0 → 9.0 mm³, faces 6 → 5":      {Before: props(10, 6), After: props(9, 5)},
+	} {
+		c.Category = diff.GeometryModified
+		if got := detail(c); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestUnfinishedShapeCheckSaysSo(t *testing.T) {
 	c := diff.Change{Category: diff.GeometryUnknown, Evidence: map[string]any{diff.TimedOut: true}}
 	if got := detail(c); !strings.Contains(got, "ran out of time") {

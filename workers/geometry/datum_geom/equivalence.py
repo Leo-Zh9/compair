@@ -407,6 +407,16 @@ def _different(a: TopoDS_Shape, pa: dict, b: TopoDS_Shape, pb: dict, ev: dict) -
     return {"state": DIFFERENT, "evidence": ev}
 
 
+def _mirrored(faces: tuple[_Faces, _Faces], pa: dict, b: TopoDS_Shape, pb: dict, budget: Budget) -> bool:
+    """Whether b is the mirror image of a, wherever it lies. That also holds for the same part
+    again when it is its own mirror image, so the caller has to rule that out."""
+    flip = np.diag([-1.0, 1.0, 1.0, 1.0])
+    image = _Faces(_moved(b, flip))
+    fa, fb = _frame(pa), _frame(pb)
+    return any(_same_surface(faces[0], image, fa @ np.diag([sx, sy, -sx * sy, 1.0]) @ np.linalg.inv(fb) @ flip, budget)[0]
+               for sx, sy in itertools.product((1.0, -1.0), repeat=2))
+
+
 def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b_brep: str) -> dict:
     ev: dict = {"tolerances": {"lin_tol_mm": limits.LIN_TOL, "prop_rel_tol": limits.PROP_REL_TOL},
                 "algo": limits.ALGO_VERSIONS["equivalence"]}
@@ -526,4 +536,12 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         if same and (entry.get("surface_deviation_mm") or math.inf) <= limits.FACE_TOL and _agree(*faces, m, budget, limits.LIN_TOL):
             ev["reason"] = "the faces agree, only an edge is a little off"
             return {"state": INCONCLUSIVE, "evidence": ev}
-    return _different(a, pa, b, pb, ev)
+    result = _different(a, pa, b, pb, ev)
+    # Where the faces agreed only the boolean failed, so the part may be the same. Such a part can also be its own image.
+    if same_topo and "holes" not in ev and not any(t.get("same_surface") for t in tried):
+        try:
+            if _mirrored(faces, pa, b, pb, budget):
+                ev["mirrored"] = True
+        except Exception as e:  # kernel exceptions; the parts still differ, only the reason is lost
+            ev["mirror_error"] = type(e).__name__
+    return result

@@ -140,6 +140,40 @@ def test_hole_moved_to_the_mirrored_place_is_a_part_turned_over(more):
         assert np.array(result["evidence"]["transform"]).reshape(4, 4) == pytest.approx(np.array(over), abs=1e-6)
 
 
+def test_mirror_image():
+    flip = np.diag([-1.0, 1, 1, 1])
+    def bracket(y, width=20):
+        return drill(BRepAlgoAPI_Fuse(box(60, 30, 8), box(8, width, 40)).Shape(), (20, y, 3))
+    def mirrored(a, b):
+        result = compare(a, part_properties(a), "a", b, part_properties(b), "b")
+        assert result["state"] == "different" and "mirror_error" not in result["evidence"]
+        return result["evidence"].get("mirrored", False)
+    image = _moved(bracket(20), flip)
+    for other in (image, placed(image, random.Random(3)), nurbs(placed(image, random.Random(4)))):
+        assert mirrored(bracket(20), other) and mirrored(other, bracket(20))
+    # An edit as well, or only an edit, is not a mirror image.
+    assert not mirrored(bracket(20), _moved(bracket(20.5), flip))
+    assert not mirrored(bracket(20), bracket(20.5))
+    # The wide bracket is symmetric but for its hole, so the hole at the mirrored place gives the mirror image.
+    assert mirrored(bracket(10, 30), bracket(20, 30))
+    # Its own mirror image is the same part.
+    assert states(bracket(15, 30), _moved(bracket(15, 30), flip)) == {"equivalent"}
+
+
+@pytest.mark.parametrize("digits", [2, 3])
+@pytest.mark.parametrize("shape", [
+    box(100, 60, 6), drill(box(108.7, 54.3, 8.1), (10.7, 10.7, 6), (98, 10.7, 6), (10.7, 43.6, 6), (98, 43.6, 6)),
+    BRepAlgoAPI_Fuse(box(60, 30, 8), box(8, 30, 40)).Shape(),
+    BRepAlgoAPI_Fuse(BRepAlgoAPI_Fuse(box(60, 30, 8), box(8, 30, 40)).Shape(), box(8, 30, 40, (52, 0, 0))).Shape(),
+])
+def test_part_that_is_its_own_image_was_not_mirrored(shape, digits):
+    # Coarse rounding can make the boolean fail for a part that is the same.
+    a = off_grid(shape)
+    b = rounded(a, digits)
+    for x, y in ((a, b), (b, a)):
+        assert "mirrored" not in compare(x, part_properties(x), "a", y, part_properties(y), "b")["evidence"]
+
+
 def test_hole_against_a_split_face():
     # Same face and edge counts, and every face of b lies on a. Only the wall of a does not lie on b.
     plate = box(300, 200, 1.5)

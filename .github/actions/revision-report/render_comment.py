@@ -157,6 +157,8 @@ def describe(change):
     if category == "geometry_modified":
         if evidence.get("holes"):
             return hole_changes(title, evidence["holes"])
+        if evidence.get("mirrored"):
+            return f"{title} replaced by its mirror image, or a feature moved to the mirrored place", "—", "—"
         label = title + " shape changed"
         if evidence.get("max_sample_mm") is not None:
             prefix = "" if change.get("name") == "Mesh" else title + " · "
