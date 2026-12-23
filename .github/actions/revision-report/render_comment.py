@@ -622,6 +622,8 @@ def render_setup(setup, example, detail, url, repo):
             commit = f"[{commit}]({repo}/commit/{example['headCommit']})"
         files, shown = setup["example"]["files"], len(example["files"])
         part = f" It shows {shown} of its {files} files." if shown < files else ""
+        if failed := setup["example"].get("failed"):
+            part += f" {failed} could not be compared."
         lines += ["", f"**Example, not a change in this pull request.** This is the review of {commit}, an earlier commit that changed such files.{part}", ""]
         # Without a pull request number there is no preview, which would show the example as a part of this one.
         review = render(example, detail, url, repo=repo, public=True)
