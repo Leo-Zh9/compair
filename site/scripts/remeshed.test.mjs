@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strToU8 } from "fflate";
 import occt from "occt-import-js";
+import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { compare } from "../src/formats/compare.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { facts } from "../src/lib/review.ts";
@@ -48,6 +49,10 @@ const arc = (radius, from, to, deviation) => {
 // A shaft with a flat at this distance from its axis, and a block with one round end.
 const flatted = (radius, flat, deviation) => bar(arc(radius, Math.acos(flat / radius), 2 * Math.PI - Math.acos(flat / radius), deviation), 40);
 const rounded = (deviation) => bar([[-60, 20], [-60, -20], ...arc(20, -Math.PI / 2, Math.PI / 2, deviation)], 10);
+const prism = (shape, depth) => {
+  const p = new ExtrudeGeometry(shape, { depth, bevelEnabled: false }).getAttribute("position").array;
+  return Array.from({ length: p.length / 9 }, (_, t) => [0, 1, 2].map((k) => [...p.slice(9 * t + 3 * k, 9 * t + 3 * k + 3)]));
+};
 const shapes = {
   spacer: (d, edit = 0, off = 0) => tube(4, 1.7 + edit, 6, d, off),
   "small bushing": (d, edit = 0, off = 0) => tube(2.5, 1.2 + edit, 3, d, off),
@@ -91,7 +96,8 @@ test("a small edit of a round part is found, also with another export", async ()
         const found = await run(stl(shape(from)), stl(shape(to, edit)));
         const said = peak(found) ?? +/up to ([\d.]+)/.exec(found.text)?.[1];
         assert.ok(said >= 0.9 * Math.abs(edit), `${name} ${from} ${to} ${edit}: ${said}`);
-        assert.doesNotMatch(found.text, /another export/, `${name} ${from} ${to} ${edit}`);
+        // An edit that is no larger than the facets cut can also be another export. It is named in any case.
+        if (Math.abs(edit) > from) assert.doesNotMatch(found.text, /another export/, `${name} ${from} ${to} ${edit}`);
       }
       assert.ok(peak(await run(stl(shape(from)), stl(shape(to, 0.2)))) > 0.15);
       if (/ring|spacer|bushing/.test(name)) assert.ok(peak(await run(stl(shape(from)), stl(shape(to, 0, 0.2)))) > 0.15);
@@ -113,6 +119,74 @@ test("a very coarse export is not called a change, and not the same either", asy
     const edited = await run(stl(ring(from)), stl(ring(to, 0.5)));
     assert.deepEqual(edited.changes.map((c) => c.category), ["geometry_modified"]);
   }
+});
+
+test("another export of a round part that is cut after it got its facets is not a change", async () => {
+  // Half a ring as OpenSCAD makes it: the cut goes through the facets, so its corners are not on the circles.
+  const arch = (n, bore, low = 1) => {
+    const above = (r) => {
+      const all = Array.from({ length: n }, (_, i) => at(r, i, n, 0));
+      const cut = all.flatMap((a, i) => {
+        const b = all[(i + 1) % n], k = (low - a[1]) / (b[1] - a[1]);
+        return [...(a[1] >= low ? [a] : []), ...(k > 0 && k < 1 ? [[a[0] + k * (b[0] - a[0]), low]] : [])];
+      });
+      return cut.sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+    };
+    const outline = [...above(6), ...above(bore).reverse()].map(([x, y]) => new Vector2(x, y));
+    return prism(new Shape(outline), 12);
+  };
+  for (const [from, to] of [[24, 200], [200, 24], [24, 64]]) {
+    const found = await run(stl(arch(from, 4.5)), stl(arch(to, 4.5)));
+    assert.deepEqual([found.changes, found.differs], [[], true], `${from} ${to}`);
+    const edited = await run(stl(arch(from, 4.5)), stl(arch(to, 4.7)));
+    assert.deepEqual(edited.changes.map((c) => c.category), ["geometry_modified"], `${from} ${to}`);
+  }
+  // Of a very coarse facet the cut leaves a narrow piece, which is as far off as the whole one was.
+  assert.deepEqual((await run(stl(arch(16, 4.5)), stl(arch(200, 4.5)))).changes, []);
+});
+
+test("a program that merged triangles did not edit the part", async () => {
+  // Two of three corners of the bore then lie in the middle of facets, and not on the circle.
+  const washer = (n, bore) => {
+    const circle = (r, n) => Array.from({ length: n }, (_, i) => new Vector2(...at(r, i, n, 0)));
+    const shape = new Shape(circle(20, 60));
+    shape.holes.push(new Path(bore(circle(10, n))));
+    return prism(shape, 2);
+  };
+  const merged = (all) => all.filter((_, i) => i % 2 === 0).map((p, i) => (i % 3 ? p.clone().lerp(all[2 * i + 1], 0.5) : p));
+  for (const pair of [[240, 48], [48, 240]]) {
+    const found = await run(...pair.map((n) => stl(washer(n, n === 48 ? merged : (all) => all))));
+    assert.deepEqual([found.changes, found.differs], [[], true]);
+  }
+});
+
+test("a part that got wider beside curves that stayed was not exported again", async () => {
+  // Two of its sides meet at 22 degrees, like coarse facets that could cut as much as it grew.
+  const block = (width) => {
+    const shape = new Shape([[0, 0], [width, 0], [width, 20], [30, 45], [0, 45]].map((p) => new Vector2(...p)));
+    for (const x of [7, 15, 23]) shape.holes.push(new Path(Array.from({ length: 32 }, (_, i) => new Vector2(...at(3, i, 32, 0, x)).add(new Vector2(0, 12)))));
+    return prism(shape, 8);
+  };
+  const found = await run(stl(block(40)), stl(block(40.3).reverse()));
+  assert.deepEqual(found.changes.map((c) => c.category), ["geometry_modified"]);
+});
+
+test("a flat that is cut deeper into a ball is an edit too", async () => {
+  // A CAD program fills the flat with narrow triangles from rim to rim, no wider there than the facets beside them.
+  const cut = (r, deviation, low) => {
+    const all = ball(r, deviation, low), cap = all.filter((t) => t[0][0] === 0 && t[0][1] === 0 && t[0][2] === low), rim = cap.map((t) => t[2]), n = rim.length;
+    const strip = [];
+    for (let i = 0, j = n - 1; i + 1 < j; ) {
+      strip.push([rim[i + 1], rim[i], rim[j]]);
+      if (++i + 1 < j) strip.push([rim[j], rim[j - 1], rim[i]]), j--;
+    }
+    return [...all.filter((t) => !cap.includes(t)), ...strip];
+  };
+  for (const [r, low, deeper] of [[25, -20, 0.4], [10, -8, 0.2]])
+    for (const deviation of [0.02, 0.05]) {
+      const found = await run(stl(cut(r, deviation, low)), stl(cut(r, deviation, low + deeper)));
+      assert.deepEqual(found.changes.map((c) => c.category), ["geometry_modified"], `${r} ${deviation}`);
+    }
 });
 
 test("a flat that is cut deeper into a shaft is an edit, not one of its facets", async () => {
@@ -197,6 +271,6 @@ test("a round part that is read in the wrong unit still gets the warning", async
   const same = await run(stl(shapes.spacer(0.1), 0.001), stl(shapes.spacer(0.02), 0.001));
   assert.deepEqual(same.changes, []);
   assert.match(same.text, /another export of the same shape.* read as mm\. If that is not its size, change the unit setting\.$/);
-  const edited = await run(stl(shapes.spacer(0.1), 0.001), stl(shapes.spacer(0.02, 0.1), 0.001));
-  assert.ok(peak(edited) > 0.00009);
+  const edited = await run(stl(shapes.spacer(0.1), 0.001), stl(shapes.spacer(0.02, 0.2), 0.001));
+  assert.ok(peak(edited) > 0.00019);
 });

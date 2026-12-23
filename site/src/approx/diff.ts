@@ -813,14 +813,16 @@ export function approximateDiff(
     const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
     const offset = boxes.length === 1 ? boxes[0] : [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]);
     const shifted = dist(shift, offset, [0, 0, 0]) > tol.posMM ? at("shift", b, offset, b.d.c.map((v, i) => v + offset[i])) : stayed();
-    if (!shifted.found) return simplest([shifted]);
+    const simple = shifted.found ? undefined : simplest([shifted]);
+    if (simple && !simple.found) return simple;
+    const { threshold_mm } = (shifted.found ?? simple?.found)!;
     const lie = (pose: Pose) => at(angleOf(pose) < TURN ? "shift" : "turn", lying(b, pose), [0, 0, 0], apply(pose, b.d.c));
     // The axes often give the turn at once. They lean a little after an edit, which can hide a small
     // one, so only a close fit counts.
     const places = [shifted];
     for (const turn of turns) {
       const place = lie(turn);
-      if (2 * place.gap <= Number(shifted.found.threshold_mm)) return place;
+      if (2 * place.gap <= Number(threshold_mm)) return place;
       places.push(place);
     }
     if (cannotTurn && !pc.isTurned) return simplest([shifted]);

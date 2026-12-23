@@ -79,6 +79,12 @@ test("a part that only moved or turned is not called edited", async () => {
   assert.equal(await run(block(30, 30, 30), block(30, 30, 30), at(50)), "moved 50");
 });
 
+test("a small insert that turned and hardly moved is not called edited", async () => {
+  // Shifted alone it fits within the threshold, but not where it was.
+  const teeth = prism(Array.from({ length: 48 }, (_, i) => [(2.5 - 0.13 * (i % 2)) * Math.cos((i * Math.PI) / 24), (2.5 - 0.13 * (i % 2)) * Math.sin((i * Math.PI) / 24)]), 4, [[0, 0, 1.25]]);
+  assert.equal(await run(teeth, teeth, at(0.1, 0, 0, 0, 0, 7.5)), "moved turned");
+});
+
 test("a part that stayed and was edited does not read as moved", async () => {
   // The hole and the boss went to where a turn of the part would have taken them.
   assert.equal(await run(plate(40, 40, 5, [[32, 20, 1.7]]), plate(40, 40, 5, [[28.5, 28.5, 1.7]])), "edited 2.5");

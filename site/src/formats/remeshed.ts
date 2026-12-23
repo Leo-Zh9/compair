@@ -5,63 +5,73 @@ import type { ParsedPart } from "../approx/diff.ts";
 import { spread } from "./spread.ts";
 
 // Exported with other settings, a round part gets other flat facets, and its volume and area change
-// without an edit. The corners of facets lie on the true surface, so in a new export every corner is
-// where the facets of the old one cut the curve short, and no further out than they can cut. After an
-// edit some corners are on the other side of a facet, or too far away.
+// without an edit. No facet is further from the curve than its angle to the next one lets it cut, so
+// in a new export no point is further off than that. A corner can lie on the curve or, where another
+// surface crosses a facet, on the facet. An edit can be smaller than the facets cut. When it moved a
+// whole curve, nearly all of its corners are then on the wrong side of the facets.
 
 const SMOOTH = Math.cos((61 * Math.PI) / 180); // a sharper edge is an edge of the part
 const SMALL = 0.05; // mm, a cut that is always possible
 const LIMIT = 200000; // triangles, a finer mesh has no facets that could explain a difference
 
-type Facet = { normal: Vector3; out: number; in: number }; // how far it can cut on either side
-
-// The facets that touch each corner. Corners are joined by place, as many formats repeat them.
-function facetsOf({ positions: p, index }: ParsedPart, noise: number) {
-  const ids = new Map<number, number>(), [one, two] = [cornerNumbers(p), cornerNumbers(p, 11)];
+// Corners are joined by place, as many formats repeat them. The number of each, and where it is first.
+function joined({ positions: p }: ParsedPart) {
+  const ids = new Map<number, number>(), [one, two] = [cornerNumbers(p), cornerNumbers(p, 11)], places: number[] = [];
   const corner = one.map((_, i) => {
     const key = (one[i] >>> 0) * 2 ** 21 + (two[i] >>> 11);
-    return ids.get(key) ?? (ids.set(key, ids.size), ids.size - 1);
+    return ids.get(key) ?? (ids.set(key, ids.size), places.push(i) - 1);
   });
-  const at = (i: number) => new Vector3().fromArray(p, 3 * i);
-  const facets: Facet[] = [], touching: Facet[][] = Array.from({ length: ids.size }, () => []);
-  const edges = new Map<number, number[]>();
-  for (let t = 0; t < index.length; t += 3) {
-    const [a, b, c] = [at(index[t]), at(index[t + 1]), at(index[t + 2])];
-    const normal = b.sub(a).cross(c.sub(a)).normalize();
-    const facet = { normal, out: 0, in: 0 };
-    facets.push(facet);
+  return { corner, places };
+}
+
+// How far the facets at each corner can cut a curve short.
+function facetsOf({ positions: p, index }: ParsedPart, corner: Int32Array, corners: number, noise: number) {
+  const count = index.length / 3, normals = new Float64Array(index.length), size = new Float64Array(count);
+  const at = (v: Vector3, i: number) => v.fromArray(p, 3 * i);
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  // The two sides of each edge, as numbers in the index. An edge with more triangles is left out.
+  const edges = new Map<number, number>(), pairs: number[] = [];
+  for (let t = 0; t < count; t++) {
+    at(a, index[3 * t]);
+    at(b, index[3 * t + 1]).sub(a).cross(at(c, index[3 * t + 2]).sub(a));
+    size[t] = b.length() / 2;
+    b.normalize().toArray(normals, 3 * t);
     for (let k = 0; k < 3; k++) {
-      const [from, to] = [corner[index[t + k]], corner[index[t + ((k + 1) % 3)]]];
-      touching[from].push(facet);
-      const key = Math.min(from, to) * ids.size + Math.max(from, to);
-      if (!edges.get(key)?.push(t + k)) edges.set(key, [t + k]);
+      const [from, to] = [corner[index[3 * t + k]], corner[index[3 * t + ((k + 1) % 3)]]];
+      const key = Math.min(from, to) * corners + Math.max(from, to), known = edges.get(key);
+      if (known === undefined) edges.set(key, 3 * t + k);
+      else if (known >= 0) edges.set(key, -1 - pairs.push(known, 3 * t + k));
+      else pairs[-known - 2] = -1;
     }
   }
   // Triangles in one plane belong together.
-  const plane = facets.map((_, t) => t);
-  const planeOf = (t: number): number => {
-    while (plane[t] !== t) t = plane[t] = plane[plane[t]];
+  const plane = Uint32Array.from({ length: count }, (_, t) => t);
+  const root = (list: Uint32Array, t: number) => {
+    while (list[t] !== t) t = list[t] = list[list[t]];
     return t;
   };
-  // Two facets of a curve that meet at an angle cut it short by at most half their width times the
-  // tangent of half that angle.
-  const bends: { facets: number[]; cuts: number[]; convex: boolean }[] = [];
-  for (const sides of edges.values()) {
-    if (sides.length !== 2) continue;
-    const [first, second] = sides.map((side) => facets[Math.floor(side / 3)].normal), cos = first.dot(second);
+  const planeOf = (t: number) => root(plane, t);
+  const bends: { facets: number[]; cuts: number[]; convex: boolean }[] = [], [first, second] = [new Vector3(), new Vector3()];
+  // How far the third corner of the triangle at this side is from the plane of another one.
+  const off = (side: number, other: Vector3) =>
+    at(c, index[side - (side % 3) + ((side + 2) % 3)]).sub(at(a, index[side])).dot(other);
+  for (let i = 0; i < pairs.length; i += 2) {
+    if (pairs[i] < 0) continue;
+    const sides = [pairs[i], pairs[i + 1]], [s, t] = sides.map((side) => Math.floor(side / 3));
+    const cos = first.fromArray(normals, 3 * s).dot(second.fromArray(normals, 3 * t));
     if (!(cos > SMOOTH)) continue;
-    const [one, two] = sides.map((side) => {
-      const t = side - (side % 3), k = side % 3;
-      const [from, to, tip] = [0, 1, 2].map((n) => at(index[t + ((k + n) % 3)]));
-      return { t: t / 3, normal: facets[t / 3].normal, from, tip, width: tip.clone().sub(from).cross(to.clone().sub(from)).length() / (to.distanceTo(from) || 1) };
-    });
-    const [off, back] = [two.tip.clone().sub(one.from).dot(one.normal), one.tip.clone().sub(two.from).dot(two.normal)];
-    if (Math.max(Math.abs(off), Math.abs(back)) <= noise / 10) plane[planeOf(one.t)] = planeOf(two.t);
+    const [x, y] = [off(sides[0], second), off(sides[1], first)];
+    if (Math.max(Math.abs(x), Math.abs(y)) <= noise / 10) plane[planeOf(s)] = planeOf(t);
     else {
-      const half = Math.sqrt(Math.max(0, 1 - cos) / (1 + cos)) / 2;
-      bends.push({ facets: [one.t, two.t], cuts: [one.width * half, two.width * half], convex: off < 0 });
+      const edge = at(b, index[3 * s + ((sides[0] + 1) % 3)]).sub(at(a, index[sides[0]])).length() || 1;
+      bends.push({ facets: [s, t], cuts: [1, 1].fill(Math.sqrt(Math.max(0, 1 - cos) / (1 + cos)) / 2 / edge), convex: y < 0 });
     }
   }
+  // Two facets of a curve that meet at an angle cut it short by at most half their width times the
+  // tangent of half that angle. The area of all triangles in the plane tells the width.
+  const area = new Float64Array(count);
+  size.forEach((one, t) => { area[planeOf(t)] += one; });
+  for (const { facets: pair, cuts } of bends) pair.forEach((t, i) => { cuts[i] *= Math.max(2 * size[t], area[planeOf(t)]); });
   // A flat that was cut into a curve is no facet of it. There the cut would be more than twice that of
   // the facet beside it, and more than twice that at their other edges. Of those edges, the largest
   // two of each plane are kept.
@@ -74,24 +84,56 @@ function facetsOf({ positions: p, index }: ParsedPart, noise: number) {
       most.set(own, list.sort((x, y) => y.cut - x.cut).slice(0, 2));
     });
   }
+  const inner = new Float64Array(count), outer = new Float64Array(count), curve = plane.slice(), whole = new Float64Array(count);
   for (const { facets: pair, cuts, convex } of bends) {
     const planes = pair.map(planeOf);
     const others = Math.min(...planes.map((own, i) => most.get(own)!.find(({ beside }) => beside !== planes[1 - i])?.cut ?? Infinity));
-    const flat = Math.max(...cuts) > 2 * Math.max(others, Math.min(...cuts));
-    pair.forEach((t, i) => { facets[t][convex ? "out" : "in"] += flat ? Math.min(cuts[i], SMALL) : cuts[i]; });
+    const cut = Math.max(...cuts), flat = cut > 2 * Math.max(others, Math.min(...cuts));
+    if (!flat) {
+      curve[root(curve, pair[0])] = root(curve, pair[1]);
+      for (const own of planes) whole[own] = Math.max(whole[own], cut);
+    }
+    // A facet that another surface cut off is narrower than it was, so it counts like the one beside it.
+    pair.forEach((t, i) => { (convex ? outer : inner)[t] += flat ? Math.min(cuts[i], SMALL) : cut; });
   }
   // A flat facet can end at a curve, which its neighbours cut.
-  const near = touching.map((list) => list.reduce((most, facet) => Math.max(most, facet.out, facet.in), 0));
-  const cut = (index: Uint32Array, triangle: number) => Math.max(...[0, 1, 2].map((k) => near[corner[index[3 * triangle + k]]]));
-  return { corner, touching, cut };
+  const cut = new Float64Array(corners);
+  index.forEach((v, i) => {
+    const t = Math.floor(i / 3);
+    cut[corner[v]] = Math.max(cut[corner[v]], inner[t], outer[t], whole[planeOf(t)]);
+  });
+  const cutAt = (i: number) => cut[corner[i]];
+  // The facets at each corner, one list after the other.
+  const start = new Uint32Array(corners + 1), touching = new Uint32Array(index.length);
+  index.forEach((v) => start[corner[v] + 1]++);
+  for (let i = 0; i < corners; i++) start[i + 1] += start[i];
+  const next = start.slice();
+  index.forEach((v, i) => { touching[next[corner[v]]++] = Math.floor(i / 3); });
+  // Which curve near facet t a point is beside, and whether it is where that curve can be.
+  const beside = (index: Uint32Array, t: number, away: Vector3) => {
+    let wrong: { curve: number; right: boolean } | undefined;
+    for (let k = 0; k < 3; k++) {
+      const c = corner[index[3 * t + k]];
+      for (let i = start[c]; i < start[c + 1]; i++) {
+        const facet = touching[i], along = away.dot(first.fromArray(normals, 3 * facet));
+        if (Math.abs(along) < 0.8 * away.length() || !(inner[facet] + outer[facet])) continue;
+        const right = Math.abs(along) <= 1.1 * (along > 0 ? outer : inner)[facet] + noise, found = { curve: root(curve, facet), right };
+        if (right) return found;
+        wrong ??= found;
+      }
+    }
+    return wrong;
+  };
+  return { beside, curveOf: (t: number) => root(curve, t), cutAt, cutOf: (index: Uint32Array, t: number) => Math.max(cutAt(index[3 * t]), cutAt(index[3 * t + 1]), cutAt(index[3 * t + 2])) };
 }
 
 function side(part: ParsedPart, noise: number) {
-  const g = new BufferGeometry(), index = part.index.slice(); // the tree sorts it
+  const g = new BufferGeometry(), index = part.index, options = { maxLeafTris: 10, indirect: true }; // leave the order of the triangles alone
   g.setAttribute("position", new BufferAttribute(part.positions, 3));
   g.setIndex(new BufferAttribute(index, 1));
   let facets: ReturnType<typeof facetsOf> | undefined; // slow to find, and an edit often shows with those of one side
-  return { part, tree: new MeshBVH(g), index, get facets() { return (facets ??= facetsOf(part, noise)); } };
+  const { corner, places } = joined(part);
+  return { part, corner, places, tree: new MeshBVH(g, options), index, get facets() { return (facets ??= facetsOf(part, corner, places.length, noise)); } };
 }
 
 // The largest distance between two surfaces, and whether other facets explain it. Without the need for
@@ -99,40 +141,49 @@ function side(part: ParsedPart, noise: number) {
 export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points: number, distance: boolean) {
   if ((a.index.length + b.index.length) / 3 > LIMIT) return;
   const shift = new Vector3().fromArray(offset);
-  const hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, moved = new Vector3(), away = new Vector3();
+  const hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, moved = new Vector3();
   // Rounding in the files is no edit.
   const reach = Math.max(...[a, b].map(({ positions: p }) => p.reduce((most, v) => Math.max(most, Math.abs(v)), 0)));
   const box = new Box3().setFromArray(a.positions).getSize(new Vector3());
   const noise = Math.min(0.002, 1e-4 * box.length()) + 2e-6 * reach;
   const [one, two] = [side(a, noise), side(b, noise)];
-  let gap = 0, explained = true, samples = 0;
+  let gap = 0, explained = true, samples = 0, kept = 1;
   for (const [from, to, step] of [[one, two, shift], [two, one, shift.clone().negate()]] as const) {
-    const { corner, touching } = to.facets;
-    const check = (point: Vector3, triangle?: number) => {
+    // Both meshes lie on the same side of the curve, so a point is at most as far away as the coarser one cuts.
+    const check = (point: Vector3, cut: () => number) => {
       if (!explained && !distance) return;
       if (!to.tree.closestPointToPoint(moved.copy(point).add(step), hit)) throw new Error("Could not measure a surface.");
       samples++;
       gap = Math.max(gap, hit.distance);
-      if (hit.distance <= noise || !explained) return;
-      // Both meshes lie on the same side of the curve, so a point is at most as far away as the coarser one cuts.
-      if (triangle !== undefined) {
-        explained = hit.distance <= 1.1 * Math.max(from.facets.cut(from.part.index, triangle), to.facets.cut(to.index, hit.faceIndex)) + noise;
-        return;
-      }
-      // A corner is on the curve, so it also has to be on the right side of the other facets.
-      away.subVectors(moved, hit.point);
-      explained = [0, 1, 2].some((k) => touching[corner[to.index[3 * hit.faceIndex + k]]].some((facet) => {
-        const along = away.dot(facet.normal);
-        return Math.abs(along) >= 0.8 * hit.distance && along <= 1.1 * facet.out + noise && along >= -1.1 * facet.in - noise;
-      }));
+      if (hit.distance > noise && explained)
+        explained = hit.distance <= 1.1 * Math.max(cut(), to.facets.cutOf(to.index, hit.faceIndex)) + noise;
     };
-    const point = new Vector3(), { positions } = from.part;
-    for (let i = 0; i < positions.length; i += 3) check(point.fromArray(positions, i));
-    spread(from.part, points, check);
+    const point = new Vector3(), corner = new Vector3(), { positions } = from.part;
+    const sides = new Map<number, { wrong: number; right: number }>(); // of the corners at each curve
+    let curved = 0, same = 0; // corners of curves, and those that the other mesh has too
+    for (const i of from.places) {
+      check(point.fromArray(positions, 3 * i), () => from.facets.cutAt(i));
+      if (!explained) continue;
+      if (from.facets.cutAt(i)) {
+        curved++;
+        if (hit.distance <= noise && [0, 1, 2].some((k) => corner.fromArray(to.part.positions, 3 * to.index[3 * hit.faceIndex + k]).distanceTo(moved) <= noise)) same++;
+      }
+      const near = hit.distance <= noise ? { curve: to.facets.curveOf(hit.faceIndex), right: true } : to.facets.beside(to.index, hit.faceIndex, moved.sub(hit.point));
+      if (!near) continue;
+      const side = sides.get(near.curve) ?? { wrong: 0, right: 0 };
+      side[near.right ? "right" : "wrong"]++;
+      sides.set(near.curve, side);
+    }
+    kept = Math.min(kept, same / (curved || Infinity));
+    if ([...sides.values()].some(({ wrong, right }) => wrong >= 6 && wrong > 10 * right)) explained = false;
+    spread(from.part, points, (at, t) => check(at, () => from.facets.cutOf(from.part.index, t)));
   }
+  // Other settings change nearly every curve. If most corners of the curves are still there, it is the
+  // same export of a part that was edited elsewhere.
+  if (kept > 0.85) explained = false;
   // The same triangles with other corners are no other facets. Something moved the corners.
   if (explained && a.index.length === b.index.length) {
-    const [p, q] = [one.facets.corner, two.facets.corner];
+    const [p, q] = [one.corner, two.corner];
     explained = a.index.some((corner, i) => p[corner] !== q[b.index[i]]);
   }
   return { gap, explained, samples };
