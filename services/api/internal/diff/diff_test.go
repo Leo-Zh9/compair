@@ -1064,3 +1064,51 @@ func TestFacesThatAreNotDrawn(t *testing.T) {
 		t.Error(r.Undrawn, r.Remarks)
 	}
 }
+
+// Parts and assemblies with the same name, some of them gone, come in the same order in every run.
+func TestTheReportIsTheSameInEveryRun(t *testing.T) {
+	model := func(without ...string) *graph.Assembly {
+		var ps []placement
+		for i := range 8 {
+			group := fmt.Sprintf("group%d", i)
+			ps = append(ps, placement{"root", group, at(0, float64(i)*90, 0)}, placement{"root", fmt.Sprintf("bracket%d", i), at(float64(i)*90, 0, 0)})
+			for _, part := range []string{"screw", "washer"} {
+				if name := fmt.Sprintf("%s%d", part, i); !slices.Contains(without, part) {
+					for j := range i + 1 { // equal names in different numbers
+						ps = append(ps, placement{group, name, at(5, 0, float64(j)*3)})
+					}
+				}
+			}
+			ps = append(ps, placement{group, fmt.Sprintf("plate%d", i), at(9, 0, 0)})
+		}
+		return assemblyOf(t, ps)
+	}
+	b, h := model(), model("screw")
+	for _, a := range []*graph.Assembly{b, h} { // an export without names of its own
+		for k, d := range a.Defs {
+			d.SourceID = "id of " + k
+			if k != "root" {
+				d.Name = strings.TrimRight(k, "01234567")
+			}
+		}
+	}
+	var want string
+	for run := range 30 {
+		r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run == 0 {
+			want = string(got)
+			if len(r.Impacted) < 8 || len(r.GeometryBOM) < 8 || !strings.Contains(want, "geometry_hash") {
+				t.Fatalf("the model does not show much: %s", want)
+			}
+		} else if string(got) != want {
+			t.Fatalf("run %d differs", run)
+		}
+	}
+}

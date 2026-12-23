@@ -2,7 +2,9 @@
 package diff
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -464,7 +466,7 @@ func impacted(h *graph.Assembly, changed map[string][]string) []Impact {
 		sort.Strings(rs)
 		out = append(out, Impact{Head: a, Name: h.Defs[a].Name, Because: rs})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	slices.SortFunc(out, func(a, b Impact) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Head, b.Head)) })
 	return out
 }
 
@@ -1095,12 +1097,12 @@ func geometryBOM(b, h *graph.Assembly, m *match.Result) []BOMLine {
 		g.name = shortest(g.name, d.Name)
 	}
 	var out []BOMLine
-	for _, g := range groups {
-		if g.base != g.hd {
+	for _, k := range slices.Sorted(maps.Keys(groups)) {
+		if g := groups[k]; g.base != g.hd {
 			out = append(out, BOMLine{Name: g.name, Kind: "part", BaseQty: g.base, HeadQty: g.hd, Delta: g.hd - g.base})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
