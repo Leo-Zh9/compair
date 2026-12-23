@@ -51,7 +51,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
       with:
         python-version: "3.12"
     - id: plan
@@ -62,7 +62,7 @@ runs:
         HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         PATHS: ${{ inputs.paths }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh" --plan
-    - uses: actions/setup-go@v6
+    - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
       if: steps.plan.outputs.exact == 'true'
       with:
         go-version: "1.27.5"
@@ -76,7 +76,7 @@ runs:
       if: steps.plan.outputs.exact == 'true'
       shell: bash
       run: |
-        python -m venv "$RUNNER_TEMP/datum-venv"
+        python -I -m venv "$RUNNER_TEMP/datum-venv"
         "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps -r "${{ github.action_path }}/workers/geometry/requirements.lock"
         "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps "${{ github.action_path }}/workers/geometry"
         cd "${{ github.action_path }}/services/api" && go build -o "$RUNNER_TEMP/datum" ./cmd/datum
@@ -98,7 +98,7 @@ runs:
     - name: Upload structured report
       id: artifact
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: datum-cad-review-${{ github.job }}-${{ strategy.job-index }}
         path: ${{ runner.temp }}/datum-report.json
