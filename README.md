@@ -44,7 +44,7 @@ Export native SolidWorks, Fusion and Onshape designs before review. External rob
 
 [See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) · [Configure the review](docs/github-review.md)
 
-Save this workflow as `.github/workflows/cad-review.yml` on your default branch. Datam updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
+Add this workflow as `.github/workflows/cad-review.yml` in a pull request. The first comment appears there: how many of your files can be reviewed, and the review of an earlier change as an example, if there is one. From then on Datam updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
 
 <details>
 <summary>Show workflow</summary>
@@ -55,6 +55,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - ".github/workflows/cad-review.yml"
       - "**/*.[sS][tT][eE][pP]"
       - "**/*.[sS][tT][pP]"
       - "**/*.[sS][tT][lL]"

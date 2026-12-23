@@ -143,7 +143,7 @@ class SelectionTest(unittest.TestCase):
         self.output.write_text("")
         env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_OUTPUT=str(self.output), GITHUB_EVENT_PATH="",
                    GITHUB_STEP_SUMMARY=str(self.tmp / "summary"), GITHUB_SERVER_URL="https://github.com",
-                   GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", BASE="HEAD~", HEAD="HEAD", PATHS=paths, FAIL_ON="") | env
+                   GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", BASE="HEAD~", HEAD="HEAD", GITHUB_WORKFLOW_REF="", PATHS=paths, FAIL_ON="") | env
         script = Path(__file__).resolve().with_name("report.sh")
         return subprocess.run(["bash", script, *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
 
@@ -474,6 +474,195 @@ esac""")
                 self.assertRegex(table, r"\| \[`a\.xacro`\]\(\S+\)" + self.BOTH + r" \| \*\*Not compared\.\*\* Expand Xacro\. \|")
                 self.assertEqual(details.count("Expand Xacro."), 1)
                 self.assertIn("**Not compared:** `a.xacro`. Expand Xacro.\n", details)
+
+    WORKFLOW = ".github/workflows/cad review.yml"
+
+    def set_up(self, history, engine="", paths="*.step *.stl *.sldprt", change=None, comment="standard", gh=None, given=None, **env):
+        """Commit the history, then a pull request with the workflow. Return the summary, the comment and the outputs."""
+        for files in history:
+            self.commit(files)
+        base = self.rev("HEAD")
+        self.commit({**history[-1], self.WORKFLOW: "on: pull_request", **(change or {})})
+        event = self.event(pull_request={"number": 5, "base": {"sha": base}}, repository={"visibility": "public"})
+        path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
+        env = dict(BASE=given or base, PATH=path, GITHUB_EVENT_PATH=event, DATUM=self.fake("datum", engine or self.HOLE), DATUM_TIME_LIMIT="12",
+                   GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge", **env)
+        (self.tmp / "summary").unlink(missing_ok=True)
+        shutil.rmtree(self.tmp / "datum-json", ignore_errors=True)
+        # Two steps, as in action.yml. The second one gets the commits from the first.
+        self.run_script(paths, "--plan", **env)
+        plan = dict(line.split("=") for line in self.output.read_text().splitlines())
+        self.assertEqual((plan["base"], plan["head"]), (self.rev(given or base), self.rev("HEAD")))
+        self.run_script("", **{**env, "BASE": plan["base"], "HEAD": plan["head"], "DATUM_PLANNED": "true"})
+        out = plan | dict(line.split("=") for line in self.output.read_text().splitlines())
+        self.fake("gh", """case "$2" in
+  */pulls/*) echo "$REPORT_HEAD" ;;
+  */comments) echo "$EXISTING" ;;
+  -X) echo "$3" > "$RUNNER_TEMP/method"; echo "${6#body=}" > "$RUNNER_TEMP/comment" ;;
+esac""")
+        for name in ("method", "comment"):
+            (self.tmp / name).unlink(missing_ok=True)
+        subprocess.run(["bash", Path(__file__).resolve().with_name("comment.sh")], check=True, env=dict(
+            os.environ, PATH=path, RUNNER_TEMP=str(self.tmp), COMMENT_DETAIL=comment, REPO="owner/repo", PR="5", GITHUB_RUN_ID="7",
+            GITHUB_SERVER_URL="https://github.com", REPO_VISIBILITY="public", REPORT_HEAD=plan["head"], EXISTING=gh or "",
+            CHANGED_FILES=out["changed-files"], REPORT_FAILED=out["failed"], STL_DIR=env.get("STL_DIR", "")))
+        posted = self.tmp / "comment"
+        return (self.tmp / "summary").read_text(), posted.read_text() if posted.exists() else None, out
+
+    def rev(self, name):
+        return subprocess.check_output(["git", "rev-parse", name], cwd=self.root, text=True).strip()
+
+    def test_setup_pull_request(self):
+        part = "CAD files/![x](y) <b>|`plate.step"
+        first = {part: "1", "b.step": "1", "print.stl": "1", "old.sldprt": "1", "x.F3D": "1", "notes.md": "1"}
+        edited = {**first, part: "2"}
+        summary, comment, out = self.set_up([first, edited, {**edited, "notes.md": "2"}], paths="*", FAIL_ON="geometry_modified", STL_DIR="prints")
+        example = self.rev("HEAD~2")
+        for text in (summary, comment):
+            self.assertIn("**Datam** · the review of CAD files is set up\n", text)
+            self.assertIn("\n3 files here can be reviewed: 2 STEP, 1 STL. A pull request that changes one of them gets a review.\n", text)
+            self.assertIn("\n2 CAD files cannot be read: 1 F3D, 1 SLDPRT. Export such files as STEP to have them reviewed.\n", text)
+            answer, review = text.split("\n**Example, not a change in this pull request.** ")
+            self.assertIn(f"This is the review of [`{example[:8]}`](https://github.com/owner/repo/commit/{example}), an earlier commit", review)
+            quoted = [line for line in review.split("## Detailed")[0].splitlines()[1:] if line]
+            self.assertTrue(all(line.startswith(">") for line in quoted))
+            self.assertIn(f"/blob/{example}/", review)
+            self.assertIn("`plate` new 8 mm hole", review)
+            self.assertIn("`![x](y) <b>\\| plate.step`", review)
+            # Nothing says that this pull request changed a file, or links the example to it.
+            self.assertNotIn("change", answer.replace("that changes one", ""))
+            self.assertNotIn("preview=1", text)
+            self.assertNotIn("print checks", text)
+            self.assertNotIn("Skipped", text)
+        self.assertTrue(comment.startswith("<!-- datum-revision-report -->\n"))
+        self.assertEqual(comment.count("<!--"), 1)
+        self.assertIn("## Detailed report of the example\n", summary)
+        self.assertEqual((self.tmp / "method").read_text(), "POST\n")
+        self.assertEqual((out["changed-files"], out["failed"], out["exact"], out["reader"]), ("0", "false", "true", "false"))
+        report = json.loads((self.tmp / "datum-report.json").read_text())
+        self.assertEqual((report["files"], report["baseCommit"], report["headCommit"]), ([], out["base"], out["head"]))
+        self.assertEqual([line for line in self.log("datum") if " reprint " in line], [])
+        self.assertIn("-fail-on  ", self.log("datum")[0])
+        # A brief comment has a brief example.
+        _, comment, _ = self.set_up([first, edited], comment="brief")
+        self.assertIn("> <img", comment)
+        self.assertNotIn("| File |", comment)
+
+    def test_setup_without_an_example(self):
+        plain = {"a.step": "1", "b.step": "1"}
+        for title, history, engine in (
+            ("never modified", [plain], ""),
+            ("only other files modified", [{**plain, "n.md": "1"}, {**plain, "n.md": "2"}], ""),
+            ("error", [plain, {**plain, "a.step": "2"}], "exit 2"),
+            ("crash", [plain, {**plain, "a.step": "2"}], "exit 1"),
+            ("no report", [plain, {**plain, "a.step": "2"}], "echo hello"),
+            ("out of time", [plain, {**plain, "a.step": "2"}], "hang"),
+            ("part out of time", [plain, {**plain, "a.step": "2"}], """echo hello
+echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence": {"timed_out": true}}]}' > "$5" """),
+            ("cannot be shown", [plain, {**plain, "a.step": "2"}], """echo hello; echo '{"changes": [{}]}' > "$5" """),
+        ):
+            with self.subTest(title):
+                summary, comment, out = self.set_up(history, engine, paths="*")
+                for text in (summary, comment):
+                    self.assertIn("2 files here can be reviewed: 2 STEP. ", text)
+                    for word in ("Example", "example", "cannot", "Detailed", "a.step", "hello"):
+                        self.assertNotIn(word, text)
+                self.assertEqual((out["changed-files"], out["failed"]), ("0", "false"))
+
+    def test_setup_example_from_a_large_commit(self):
+        names = [f"{i}.step" for i in range(5)]
+        engine = 'if [[ "$*" == *1.step ]]; then exit 2; fi; ' + self.HOLE
+        summary, comment, _ = self.set_up([{n: "1" for n in names}, {n: "2" for n in names}], engine)
+        for text in (summary, comment):
+            self.assertIn("It shows 2 of its 5 files.", text)
+            self.assertIn("[`0.step`]", text)
+            self.assertIn("[`2.step`]", text)
+            self.assertNotIn("1.step", text)
+
+    def test_setup_without_a_readable_file(self):
+        for files, paths, want in (
+            ({"a.sldprt": "1", "b.txt": "1"}, "*.step", "Datam found no file in a format that it reads."),
+            ({"a.step": "1", "b.STP": "1"}, "CAD/", "The `paths` input leaves out 2 files that Datam could read."),
+        ):
+            summary, comment, out = self.set_up([files], paths=paths)
+            for text in (summary, comment):
+                self.assertIn(f"\n**Nothing will be reviewed yet.** {want}", text)
+                self.assertNotIn("gets a review", text)
+                self.assertNotIn("matches no file", text)
+            self.assertEqual(out["failed"], "false")
+
+    def test_setup_example_is_the_last_change(self):
+        last = {"a.step": "1", "CAD/b.step": "2", "CAD/c.txt": "1"}
+        history = [{**last, "CAD/b.step": "1"}, last, {**last, "a.step": "2"}, {**last, "a.step": "2", "CAD/c.txt": "2"}]
+        for paths, name, commit in (("*", "a.step", "HEAD~2"), ("CAD/", "CAD/b.step", "HEAD~3")):
+            with self.subTest(paths=paths):
+                self.set_up(history, paths=paths)
+                example = json.loads((self.tmp / "datum-example.json").read_text())
+                self.assertEqual([f["headPath"] for f in example["files"]], [name])
+                self.assertEqual((example["baseCommit"], example["headCommit"]), (self.rev(commit + "~"), self.rev(commit)))
+        # Files that are gone are no example of what will be reviewed.
+        summary, comment, out = self.set_up([{"a.step": "1"}, {"a.step": "2"}, {"b.txt": "1"}])
+        for text in (summary, comment):
+            self.assertIn("**Nothing will be reviewed yet.**", text)
+            self.assertNotIn("Example", text)
+        self.assertEqual(out["exact"], "false")
+
+    def test_setup_in_a_long_history(self):
+        real = shutil.which("git")
+        self.fake("git", f'if [[ "$1" == log ]]; then exec sleep 300; fi; exec "{real}" "$@"')
+        start = time.monotonic()
+        summary, comment, _ = self.set_up([{"a.step": "1"}, {"a.step": "2"}])
+        self.assertLess(time.monotonic() - start, 10)
+        for text in (summary, comment):
+            self.assertIn("1 file here can be reviewed: 1 STEP.", text)
+            self.assertNotIn("Example", text)
+
+    def test_setup_that_fails(self):
+        real = shutil.which("git")
+        self.fake("git", f'if [[ "$1" == ls-tree ]]; then exit 1; fi; exec "{real}" "$@"')
+        summary, comment, out = self.set_up([{"a.step": "1"}, {"a.step": "2"}])
+        self.assertIn("no CAD files changed", summary)
+        self.assertIsNone(comment)
+        self.assertEqual((out["changed-files"], out["failed"]), ("0", "false"))
+
+    def test_edited_workflow(self):
+        history = [{"a.step": "1", self.WORKFLOW: "1"}, {"a.step": "2", self.WORKFLOW: "1"}]
+        for text in self.set_up(history)[:2]:
+            self.assertIn("**Datam** · the review workflow changed\n", text)
+            self.assertNotIn("set up", text)
+            self.assertIn("**Example", text)
+
+    def test_setup_with_another_base(self):
+        # The workflow is newer than the release that the workflow compares with. This pull request edits something else.
+        self.commit({"a.step": "1"})
+        release = self.rev("HEAD")
+        summary, comment, _ = self.set_up([{"a.step": "1", self.WORKFLOW: "1"}], given=release)
+        self.assertIn("no CAD files changed", summary)
+        self.assertIsNone(comment)
+
+    def test_setup_gives_way_to_a_review(self):
+        before = [{"a.step": "1"}, {"a.step": "2"}]
+        summary, comment, out = self.set_up(before, change={"a.step": "3"}, gh="123")
+        for text in (summary, comment):
+            self.assertIn("**Datam** · 1 file · 1 change", text)
+            self.assertNotIn("set up", text)
+        self.assertEqual((self.tmp / "method").read_text(), "PATCH\n")
+        self.assertEqual(out["changed-files"], "1")
+        # Other pull requests without a file to review stay without a comment, and so does one that removes the workflow.
+        for ref in ("owner/repo/.github/workflows/other.yml@refs/pull/5/merge", "org/rules/.github/workflows/cad review.yml@refs/heads/main", ""):
+            with self.subTest(ref=ref):
+                self.commit({"a.step": "1"})
+                base = self.rev("HEAD")
+                self.commit({"a.step": "1", self.WORKFLOW: "1"})
+                event = self.event(pull_request={"number": 5, "base": {"sha": base}})
+                self.run_script("*.step", BASE=base, GITHUB_EVENT_PATH=event, GITHUB_WORKFLOW_REF=ref)
+                self.assertEqual((self.tmp / "datum-setup.json").read_text(), "")
+                self.assertIn("no CAD files changed", (self.tmp / "summary").read_text())
+        base = self.rev("HEAD")
+        self.commit({"a.step": "1"})
+        event = self.event(pull_request={"number": 5, "base": {"sha": base}})
+        self.run_script("*.step", BASE=base, GITHUB_EVENT_PATH=event, GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge")
+        self.assertEqual((self.tmp / "datum-setup.json").read_text(), "")
 
     def test_interrupt_ends_the_comparison(self):
         for text in "12":

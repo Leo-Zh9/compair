@@ -33,6 +33,8 @@ tracked() {
 }
 files="$RUNNER_TEMP/datum-files"
 notes="$RUNNER_TEMP/datum-notes"
+setup="$RUNNER_TEMP/datum-setup.json"
+example="$RUNNER_TEMP/datum-example.json"
 if [[ "${DATUM_PLANNED:-}" != true ]]; then
   given=$BASE
   BASE=$(resolve "$BASE")
@@ -66,6 +68,24 @@ print(event.get("pull_request", {}).get("base", {}).get("sha", ""))' "$GITHUB_EV
     echo "::warning::$message" >&2
     printf '\n%s\n' "$message" >> "$notes"
   fi
+  # A pull request that adds or changes the workflow of this run, and no file to review, gets an answer about
+  # the repository instead. The files are then those of an earlier change, as an example.
+  : > "$setup"
+  : > "$example"
+  workflow=${GITHUB_WORKFLOW_REF:-}
+  workflow=${workflow%%@refs/*}
+  workflow=${workflow#"${GITHUB_REPOSITORY:-}/"}
+  # With another base the difference is not what the pull request changes.
+  if [[ -n "$target" && "$given" == "$target" && -n "$workflow" && ! -s "$files" ]]; then
+    change=$(git --literal-pathspecs diff --name-status --no-renames --diff-filter=AM "$BASE" "$HEAD" -- "$workflow")
+    if [[ -n "$change" ]]; then
+      if python3 -I "$SCRIPT_DIR/setup.py" "$FORMATS" "$BASE" "$HEAD" "${change:0:1}" "$((TIME_LIMIT / 10 + 1))" "$setup" "$files" "${specs[@]}"; then
+        : > "$notes"
+      else
+        echo "::warning::Could not describe the repository." >&2
+      fi
+    fi
+  fi
 fi
 statuses=() olds=() news=()
 exact=false
@@ -85,6 +105,14 @@ if [[ "${1:-}" == --plan ]]; then
   echo "$started" > "$RUNNER_TEMP/datum-started"
   printf 'base=%s\nhead=%s\nexact=%s\nreader=%s\n' "$BASE" "$HEAD" "$exact" "$reader" >> "$GITHUB_OUTPUT"
   exit 0
+fi
+shown_base=$BASE shown_head=$HEAD
+if [[ -s "$setup" && -s "$files" ]]; then
+  # The example never fails the check, so no policy applies to it.
+  FAIL_ON="" STL_DIR=""
+  read -r BASE HEAD < <(python3 -I -c 'import json, sys
+example = json.load(open(sys.argv[1]))["example"]
+print(example["base"], example["head"])' "$setup")
 fi
 mkdir -p "$JSON_DIR"
 : > "$JSON_META"
@@ -168,7 +196,7 @@ name() {
   printf '`%s`' "${1//[[:cntrl:]\`]/ }"
 }
 {
-  echo "## Detailed report"
+  if [[ -s "$setup" ]]; then echo "## Detailed report of the example"; else echo "## Detailed report"; fi
   echo
   echo "Compared \`${BASE:0:10}\` → \`${HEAD:0:10}\`"
   echo
@@ -187,8 +215,10 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
       record_json "$status" "$old" "" "" "deleted"
       continue ;;
   esac
-  echo >> "$OUT"
   code=${codes[$i]}
+  # An example that did not work, or not in time, is not shown. A name in the JSON cannot hold this text unescaped.
+  if [[ -s "$setup" ]] && { (( code != 0 )) || grep -Eq '"timed_out": ?true' "$JSON_DIR/$i.json"; }; then continue; fi
+  echo >> "$OUT"
   json_file="$JSON_DIR/$i.json"
   result_state=analyzed
   reason=""
@@ -232,13 +262,27 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
   record_json "$status" "$old" "$new" "$json_file" "$result_state" "$reason"
 done
 cat "$notes" >> "$OUT"
-python3 "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
+if [[ -s "$setup" ]]; then
+  if [[ ! -s "$JSON_META" ]] || ! python3 "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$example"; then
+    : > "$OUT"
+  fi
+  # The report of this pull request itself has no files.
+  n=0
+  : > "$JSON_META"
+fi
+python3 "$SCRIPT_DIR/aggregate.py" "$shown_base" "$shown_head" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
 # The summary starts like the comment, which GitHub does not let a pull request from a fork post.
 table="$RUNNER_TEMP/datum-table.md"
-if ! REPORT_FAILED=$failed python3 "$SCRIPT_DIR/render_comment.py" --summary > "$table"; then
-  echo "::warning::Could not format the table of changes. The job summary has the detailed report only." >&2
-  : > "$table"
-fi
+until REPORT_FAILED=$failed python3 "$SCRIPT_DIR/render_comment.py" --summary > "$table"; do
+  if [[ ! -s "$example" ]]; then
+    echo "::warning::Could not format the table of changes. The job summary has the detailed report only." >&2
+    : > "$table"
+    break
+  fi
+  # Try again without the example. The numbers of files stay, also in the comment.
+  : > "$example"
+  : > "$OUT"
+done
 {
   cat "$table"
   echo

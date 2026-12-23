@@ -18,7 +18,7 @@ Private repositories use **Compare local files** instead. Open **before** and **
 
 ## Choose what appears on the pull request
 
-In Datam, open **GitHub setup** and choose a comment style. Save the downloaded file as `.github/workflows/cad-review.yml` on your default branch. You can also edit the Action’s `with` section directly.
+In Datam, open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
 
 | Style | Input | Pull request |
 | --- | --- | --- |
@@ -30,6 +30,12 @@ In Datam, open **GitHub setup** and choose a comment style. Save the downloaded 
 Before and after values use the same units and decimal places within each row. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
+
+### The first comment
+
+A pull request that adds or changes the review workflow, and no file to review, gets an answer about the repository: how many files can be reviewed, by format, and how many CAD files cannot be read, such as SolidWorks parts. Below that is a real example, the review of the last commit that modified a file which can be reviewed. It shows at most three files, is marked as an example and names its commit. The numbers follow the `paths` input. `fail-on` and `stl-dir` do not apply to the example, and one that cannot be compared or runs out of time is left out.
+
+The workflow has to list its own path under `on.pull_request.paths`, as the supplied one does. When the same pull request later changes a CAD file, the review replaces this comment. In the JSON such a run has no files. Without permission to comment, the answer is in the job summary.
 
 ### The job summary
 
