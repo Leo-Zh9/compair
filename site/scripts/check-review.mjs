@@ -853,7 +853,7 @@ async function withoutWebGL() {
     await p.getByText("Showing 2 of 3 CAD files. Not shown: <b>new.step (added).").waitFor();
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
     assert.ok(p.url().includes("compare/?preview=1#repo=owner%2Frobot&pr=6&base=" + fork));
-    assert.equal(await p.locator(".source-link").getAttribute("href"), "https://github.com/owner/robot/pull/6");
+    assert.equal(await p.getByRole("link", { name: "PR #6" }).getAttribute("href"), "https://github.com/owner/robot/pull/6");
     await p.locator(".copy-view").click();
     const shared = await p.evaluate(() => navigator.clipboard.readText());
     for (const again of [() => p.reload(), () => p.goto("about:blank").then(() => p.goto(shared))]) {
@@ -872,8 +872,44 @@ async function withoutWebGL() {
       await p.getByText("owner/robot · cad/table.step").waitFor();
       assert.equal(await p.getByText("See the GitHub report for exact STEP checks.").count(), count);
       assert.equal(await p.getByRole("link", { name: "Full GitHub report" }).count(), count);
+      assert.equal(await btn("Get this on every pull request").count(), 1 - count);
     }
     console.log("a public pull request opens by its link");
+    const viewport = p.viewportSize();
+    for (const width of [1280, 390]) {
+      await p.setViewportSize({ width, height: 844 });
+      await p.goto("about:blank");
+      await p.goto(table);
+      await p.locator(".change").filter({ hasText: "plate" }).first().click();
+      await p.locator("canvas").first().press("ArrowRight");
+      await p.locator("canvas").first().press("=");
+      await p.waitForTimeout(500);
+      // The copied link holds the file, the selection and both cameras.
+      const state = async () => {
+        await p.evaluate(() => navigator.clipboard.writeText(""));
+        await p.locator(".copy-view").click();
+        await p.waitForFunction(async () => await navigator.clipboard.readText());
+        return p.evaluate(() => navigator.clipboard.readText());
+      };
+      const before = await state();
+      assert.match(before, /index=1.*baseCam=.*headCam=.*change=/);
+      const more = btn("Get this on every pull request"), open = table.replace("preview=1", "preview=1&setup=1");
+      await more.press("Enter");
+      await inSetup(open, true);
+      await btn("Copy workflow").waitFor();
+      await p.keyboard.press("Escape");
+      await inSetup(table, false);
+      assert.equal(await state(), before);
+      await more.click();
+      await inSetup(open, true);
+      await p.reload();
+      await inSetup(open, true);
+      await btn("Close").click();
+      await inSetup(table, false);
+      await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
+    }
+    await p.setViewportSize(viewport);
+    console.log("a preview leads to the setup and comes back unchanged");
     const body = await readFile(head, "utf8"), size = Buffer.byteLength(body);
     const cors = { "access-control-allow-origin": "*" };
     const stored = `https://raw.githubusercontent.com/owner/robot/${tip}/cad/arm.urdf`;
@@ -884,6 +920,7 @@ async function withoutWebGL() {
     await p.route(media, (route) => route.fulfill({ status: 404, headers: cors }));
     await btn("arm.urdf").click();
     await p.getByText("GitHub could not provide arm.urdf from Git LFS. Choose the files instead.").waitFor();
+    assert.equal(await btn("Get this on every pull request").count(), 0, "\"this\" is an error here");
     await btn("Choose files").click();
     await picker().waitFor();
     await btn("Close").click();
@@ -891,6 +928,7 @@ async function withoutWebGL() {
     await p.route(media, (route) => route.fulfill({ headers: cors, body }));
     await btn("Retry preview").click();
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
+    assert.equal(await btn("Get this on every pull request").count(), 1);
     await p.unroute(stored, pointer);
     await p.unroute(media);
     console.log("a preview reads files in Git LFS");
@@ -1071,11 +1109,16 @@ async function withoutWebGL() {
       await btn("Compare in this browser").click();
       await p.locator(".change").filter({ hasText: "mass" }).click();
       await expect("compare/own-files");
-      await p.goto("about:blank");
-      await p.goto(site + "compare/?preview=1#" + new URLSearchParams({
+      const details = "#" + new URLSearchParams({
         repo: "acme/secret-robot", pr: "4821", run: "9911", base: "a".repeat(40), head: "b".repeat(40),
         old: "secret.stl", new: "secret.stl", unit: "mm", t: "0.15",
-      }), { referer: from });
+      });
+      await p.goto(site + "compare/?preview=1&setup=1" + details, { referer: from });
+      await btn("Close").click();
+      await btn("Retry preview").waitFor();
+      await expect("setup", "https://github.com/");
+      await p.goto("about:blank");
+      await p.goto(site + "compare/?preview=1" + details, { referer: from });
       await btn("Retry preview").click();
       await btn("Retry preview").waitFor();
       await expect("compare/pull-request", "https://github.com/");

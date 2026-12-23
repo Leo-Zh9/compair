@@ -338,7 +338,8 @@ export function CompareApp() {
   // first load: the sample in the URL, or the default; ?files=1 opens the file dialog
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    if (q.has("setup") && (q.has("files") || q.has("preview"))) dropSetup(); // these open their own window or message
+    if (q.has("setup") && q.has("files")) dropSetup(); // the file window opens instead
+    else if (q.has("setup")) openSetup(setup);
     if (q.has("preview")) {
       setSampleName(null);
       try {
@@ -374,7 +375,6 @@ export function CompareApp() {
       seen("/compare/files");
     }
     if (q.has("files")) setDialog(true);
-    if (q.has("setup") && !q.has("files")) openSetup(setup);
   }, [openSample]);
 
   // Forward opens the setup window again. The sample behind it is the one in that address.
@@ -410,7 +410,7 @@ export function CompareApp() {
     setIssue(source);
     setNotice(preview.note ?? "");
     setMessage("Loading revisions from GitHub…");
-    seen("/compare/pull-request");
+    if (!setupInAddress()) seen("/compare/pull-request");
     void (async () => {
       try {
         const [base, head] = await fetchPreview(preview, signal);
@@ -1220,6 +1220,8 @@ export function CompareApp() {
             <a className="source-link" href={`https://github.com/${preview.repo}/actions/runs/${preview.run}`} target="_blank" rel="noopener noreferrer">
               Full GitHub report ↗
             </a>
+          ) : preview ? !previewError && (
+            <button className="source-link" onClick={() => openSetup(setup)}>Get this on every pull request</button>
           ) : source && (
             <a className="source-link" target="_blank" rel="noopener noreferrer" href={source}>
               {githubLink(issue)
