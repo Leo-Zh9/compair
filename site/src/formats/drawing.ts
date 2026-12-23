@@ -87,7 +87,8 @@ export function drawing(text: string, unit: Unit): Drawing {
       if (!Number.isInteger(n) || n < 2 || n > 10000) throw new Error("Invalid polyline length.");
       const corners = Array.from({ length: n }, (_, i): Point => [mm(10, i), mm(20, i)]);
       const bulges = corners.map((_, i) => (get(42, i) === undefined ? 0 : val(42, i)));
-      ({ shape, path: points } = outline(corners, bulges, !!(Number(get(70)) & 1)));
+      const flags = get(70) === undefined ? 0 : val(70);
+      ({ shape, path: points } = outline(corners, bulges, !!(flags & 1)));
     } else {
       const center: Point = [mm(10), mm(20)],
         radius = mm(40);

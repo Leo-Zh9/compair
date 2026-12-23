@@ -240,6 +240,75 @@ test("DXF entities are never paired on a guess, and equal ones are counted", asy
     [["CIRCLE 30", "removed"], ["CIRCLE 901", "added"]]);
 });
 
+test("a damaged closed flag of a DXF outline is refused", async () => {
+  const [open, ...rest] = [outline(0, ...corners), ...plate.slice(1)];
+  for (const flag of ["1x", ""]) await assert.rejects(drawn([open, ...rest], [outline(flag, ...corners), ...rest]), /invalid numeric value/);
+  // Without the flag an outline is open. Its other bits do not close it.
+  const without = open.toSpliced(open.indexOf(70), 2);
+  assert.deepEqual(await drawn([without, ...rest], [outline(128, ...corners), ...rest]), []);
+});
+
+test("shifted DXF handles do not explain an edit", async () => {
+  const [left, middle, right] = [circle(15, 30), circle(50, 10), circle(85, 30)], bar = line(40, 50, 60, 50);
+  const center = (handle, before, after) => ["CIRCLE " + handle, "center (mm)", before, after];
+  // The handle of the moved hole now belongs to a new one. The entity after it shows the shift.
+  assert.deepEqual(await drawn([plate[0], left, bar, plate[4]], [plate[0], circle(70, 50), circle(15, 31), bar, plate[4]]),
+    [center(31, "15, 30", "15, 31"), ["CIRCLE 30", "added"]]);
+  // Here only the entity before it does.
+  assert.deepEqual(await drawn([bar, left, middle, right, plate[0]], [circle(70, 50), circle(30, 50), bar, circle(15, 31), plate[0]]),
+    [center(32, "15, 30", "15, 31"), ["CIRCLE 31", "removed"], ["CIRCLE 32", "removed"], ["CIRCLE 2f", "added"], ["CIRCLE 30", "added"]]);
+  // Nothing is unchanged, and the counts differ.
+  assert.deepEqual(await drawn([left, right], [circle(50, 50), circle(15, 31), circle(85, 31)]),
+    [center(30, "15, 30", "15, 31"), center(31, "85, 30", "85, 31"), ["CIRCLE 2f", "added"]]);
+  // No entity kept its handle, and the last old one is the first new one.
+  assert.deepEqual(await drawn([left, middle, right], dxf([circle(15, 31), middle, circle(85, 31)], 0x31)),
+    [center(31, "15, 30", "15, 31"), center(33, "85, 30", "85, 31")]);
+});
+
+test("DXF handles that were kept explain long moves", async () => {
+  // Each hole lands close to where the next one was.
+  assert.deepEqual(await drawn([plate[0], circle(10, 30), circle(30, 30), circle(50, 30)], [plate[0], circle(28, 30), circle(48, 30), circle(68, 30)]),
+    [["30", "10, 30", "28, 30"], ["31", "30, 30", "48, 30"], ["32", "50, 30", "68, 30"]].map(([h, a, b]) => ["CIRCLE " + h, "center (mm)", a, b]));
+  // The line before the hole was drawn again and has a new handle.
+  const again = ([type, ...codes]) => [type, 5, "99", ...codes];
+  assert.deepEqual(await drawn([plate[0], plate[3], plate[1], plate[4]], [plate[0], again(plate[3]), circle(70, 50), plate[4]]),
+    [["CIRCLE 31", "center (mm)", "15, 30", "70, 50"]]);
+  // The outline moved as a whole and starts at another corner.
+  const moved = corners.map(([x, y]) => [x + 5, y + 7]);
+  assert.deepEqual((await drawn(plate, plate.with(0, outline(1, ...moved.slice(2), ...moved.slice(0, 2))))).map((row) => row.slice(2)),
+    corners.map(([x, y], i) => [x + ", " + y, moved[i].join(", ")]));
+});
+
+test("DXF entities without a handle to follow pair by kind, layer and size", async () => {
+  const later = (...list) => dxf(list, 0x900);
+  // Equal geometry goes to the same layer, then to the same handle, and only when it is equal.
+  const [a, b] = [circle(15, 30, 4, "a"), circle(15, 30, 4, "b")];
+  assert.deepEqual(await drawn([a, b], [b, a]), []);
+  assert.deepEqual(await drawn([a, a], dxf([a], 0x30)), [["CIRCLE 2f", "removed"]]);
+  assert.deepEqual(await drawn([circle(15, 30), circle(15.003, 30)], [circle(15.003, 30)]), [["CIRCLE 2f", "removed"]]);
+  assert.deepEqual(await drawn([arc(0, 90)], [arc(-0.0000001, 90)]), []);
+  // Further than its size, or on another layer, it may be another hole.
+  const other = [["CIRCLE 30", "removed"], ["CIRCLE 901", "added"]];
+  assert.deepEqual(await drawn([plate[0], circle(15, 30)], later(plate[0], circle(15, 50))), other);
+  assert.deepEqual(await drawn([plate[0], circle(15, 30)], later(plate[0], circle(16, 30, 4, "drill"))), other);
+  // Two holes with one center move together. Each stays with its own size.
+  assert.deepEqual(await drawn([plate[0], circle(15, 30), circle(15, 30, 8)], later(plate[0], circle(20, 30), circle(20, 30, 8))),
+    ["901", "902"].map((h) => ["CIRCLE " + h, "center (mm)", "15, 30", "20, 30"]));
+  assert.deepEqual(await drawn([plate[0], line(40, 10, 60, 10)], later(plate[0], line(63, 10, 40, 10))),
+    [["LINE 901", "point 2 (mm)", "60, 10", "63, 10"]]);
+});
+
+test("a stack of equal DXF lines takes about as long as separate ones", async () => {
+  const time = async (at) => {
+    const rows = (up) => Array.from({ length: 2000 }, (_, i) => line(at(i), up ? 0 : 10, at(i) + 10, up ? 10 : 0));
+    const start = performance.now();
+    assert.equal((await drawn(rows(true), rows(false))).length, 4000);
+    return performance.now() - start;
+  };
+  const apart = await time((i) => 20 * i), stacked = await time(() => 0);
+  assert.ok(stacked < 10 * apart, stacked + " ms against " + apart + " ms"); // it was 40 times
+});
+
 test("reads self-contained glTF and GLB, rejects external resources", async () => {
   const bin = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
   const doc = {
