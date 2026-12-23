@@ -368,6 +368,8 @@ const (
 	worldRotationRad   = 1e-5
 	// A round part whose axis turned no further only turned about it.
 	sameAxisRad = 4.4e-5
+	// Two lengths of a part. An export with 4 decimals of an inch can change one by 0.003 mm.
+	sameLengthMM = 0.01
 	// A part whose own placement did not change inherits the error of every placement
 	// above it, and a small turn grows with distance.
 	leftBehindMM  = 0.01
@@ -395,7 +397,7 @@ type edgeStats struct {
 	dt, dr       float64 // how far the centre of the parts below it moved, and how far they turned
 	inPlace      bool    // the moved parts below are where they were: the model moved away
 	cause        bool    // this placement is reported as moved
-	sameShape    bool    // the only part of its file, and the new shape is the old one turned
+	sameShape    bool    // the only part of its file, and turned so that a feature may have moved instead
 }
 
 func (st *edgeStats) evidence() map[string]any {
@@ -670,7 +672,8 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 			}
 		}
 		if own, ok := align[p.def]; ok && onePart {
-			ws.under[p.path[len(p.path)-1]].sameShape = lean > worldRotationRad && graph.RotationAngle(own, graph.Identity) > worldRotationRad
+			ws.under[p.path[len(p.path)-1]].sameShape = lean > worldRotationRad &&
+				graph.RotationAngle(own, graph.Identity) > worldRotationRad && sameBox(old, h.Defs[p.def].Props)
 		}
 	}
 	changed := func(k string) bool { return !samePlacement(b.Edges[hb[k]].Transform, h.Edges[k].Transform) }
@@ -900,6 +903,20 @@ func rotate(m graph.Mat, v [3]float64) (out [3]float64) {
 func between(a, b [3]float64) float64 {
 	cross := math.Hypot(math.Hypot(a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2]), a[0]*b[1]-a[1]*b[0])
 	return math.Atan2(cross, a[0]*b[0]+a[1]*b[1]+a[2]*b[2])
+}
+
+// sameBox says whether two shapes are equally long along each axis of their files. A part that
+// was tilted is not, so there the turn cannot be a hole that moved.
+func sameBox(a, b *extraction.Props) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	for i := range 3 {
+		if math.Abs((a.BBox[i+3]-a.BBox[i])-(b.BBox[i+3]-b.BBox[i])) > sameLengthMM {
+			return false
+		}
+	}
+	return true
 }
 
 func diag(p *extraction.Props) float64 {

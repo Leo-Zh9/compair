@@ -64,7 +64,7 @@ The angle of such a part leaves out any turn about that axis, also when it moved
 
 A file that is one part has no placement. The part then counts as placed at the origin of the file, so its move or turn is found from the alignment M. The record has level `definition` and no positions before and after. One part never counts as a shift of the whole model, also in an assembly with only that part.
 
-When the only part of a file is the same shape after a turn, two edits fit: the part was turned, or a feature moved. A plate with one hole looks the same when it is turned over and when the hole moves to the mirrored place. The change is then listed as a turn with `same_shape_after_turn` in its evidence, and the report says that it can also be a feature that moved.
+When the only part of a file is the same shape after a turn, two edits fit: the part was turned, or a feature moved. A plate with one hole looks the same when it is turned over and when the hole moves to the mirrored place. The change is then listed as a turn with `same_shape_after_turn` in its evidence, and the report says that it can also be a feature that moved. A tilted part gets neither: its bounding box has other lengths along the axes of the file (by more than 0.01 mm), and a feature that moves inside the outline does not change those. One that sticks out, such as a tab that moves to the next side, does change them, and is then listed as a turn only.
 
 ## What the controlled benchmark shows and does not
 
