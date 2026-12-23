@@ -31,6 +31,13 @@ test("a change is missed when nothing where a person looks says so", () => {
   assert.ok(faults(reshaped, page(["position_modified", "metadata_changed"])).includes("missed"));
 });
 
+test("a model that moved as a whole is said above the list", () => {
+  const said = "Whole model moved 8.268 mm · 90°. No other changes found above 0.15 mm.";
+  assert.deepEqual(faults({ changed: true, reshaped: false, counts: { position_modified: [0, 1] } }, page([], { said })), []);
+  assert.deepEqual(faults({ changed: false }, page([], { said })), ["alarm"]);
+  assert.deepEqual(faults(reshaped, page([], { said })), ["missed"]);
+});
+
 test("a page that cannot tell has not missed the change, and has not found it", () => {
   assert.deepEqual(faults(reshaped, page(["geometry_inconclusive"])), ["uncertain"]);
   assert.deepEqual(faults(reshaped, page(["geometry_inconclusive", "position_modified"])), ["uncertain"]);
@@ -96,6 +103,17 @@ test("the table tells a refusal, no answer and a pair that did not run apart, fo
   assert.match(text, /\| d \| not run \| not run \|/);
   assert.throws(() => table(list, [{ where: "new", results: new Map() }]), /without results/);
   assert.throws(() => table([], [{ where: "new", results: now }]), /without results/);
+});
+
+test("the table of a group of made pairs lists those with a finding", () => {
+  const list = ["e-stl-000", "e-stl-001"].map((id) => ({ id, facts: "Facts of " + id, ...reshaped }));
+  const results = new Map([["e-stl-000", page(["geometry_modified"])], ["e-stl-001", page([])]]);
+  const text = table(list, [{ where: "now", results }], "Edits");
+  assert.match(text, /^## Edits\n/);
+  assert.match(text, /Changed, but shown as unchanged \| 1 of 2 \|/);
+  assert.match(text, /\| e-stl-001 \| missed \|/);
+  assert.doesNotMatch(text, /Facts of e-stl-000/);
+  assert.match(table(list, [{ where: "now", results }]), /Facts of e-stl-000/);
 });
 
 test("the parts hold every pair once", () => {
