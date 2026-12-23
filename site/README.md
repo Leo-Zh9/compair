@@ -50,7 +50,7 @@ Decisions stay in browser storage for the revision pair. A later comparison can 
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A reader or worker change produces a new URL.
 
-Vercel builds `site/` on pushes to `main`. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/datum` and enforces a 28 MB size limit. Link previews use `media/preview.png`. The production canonical URL is https://datum-diff.vercel.app/.
+Vercel publishes `site/` from a chosen commit of `main`, not at every merge. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/datum` and enforces a 28 MB size limit. Link previews use `media/preview.png`. The production canonical URL is https://datum-diff.vercel.app/.
 
 The UI uses React, TypeScript, Next.js, Tailwind, React Three Fiber, drei and Three.js. Dependency versions are pinned in `package.json`.
 
