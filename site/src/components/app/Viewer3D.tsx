@@ -801,7 +801,11 @@ export default function Viewer3D(props: ViewerProps) {
     const items = model.items.filter((it) => it.overlay === (paneId === "overlay") && it.mesh.visible);
     const chosen = items.filter((it) => selSets[it.side].has(it.index));
     const partial = patches && chosen.some(patchOf);
-    const targets = new Set(partial ? chosen.filter(patchOf) : chosen);
+    const faint = (it: Item) => (it.mesh.material as MeshPhongMaterial).transparent;
+    let shown = partial ? chosen.filter(patchOf) : chosen;
+    // In Overlay the old shape is only a sketch, often inside the new one. Then the new one is what to see.
+    if (!shown.every(faint)) shown = shown.filter((it) => !faint(it));
+    const targets = new Set(shown);
     const body = (it: Item): Body => ({
       geometry: it.mesh.geometry,
       matrix: it.mesh.matrixWorld,
@@ -811,7 +815,7 @@ export default function Viewer3D(props: ViewerProps) {
       side,
       targets: [...targets].filter((it) => it.side === side).map(body),
       // faded and ghosted parts hide nothing, and neither does the change itself
-      blockers: items.filter((it) => (it.side === side || it.overlay) && !(it.mesh.material as MeshPhongMaterial).transparent &&
+      blockers: items.filter((it) => (it.side === side || it.overlay) && !faint(it) &&
         (partial || !targets.has(it))).map(body),
     })).filter((s) => s.targets.length);
     const { value } = model.wipe; // the divider can cover one revision completely
