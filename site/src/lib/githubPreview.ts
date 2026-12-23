@@ -152,6 +152,13 @@ function list(names: string[]) {
   return names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
 }
 
+// What to say above the open file. In a preview from a comment the repository has chosen the unit.
+export function previewNote({ note, run, files, settings, index }: Preview) {
+  const { old, next } = files[index];
+  const unitless = !run && [old, next].some((path) => /\.(stl|obj|brep)$/i.test(path));
+  return [note, unitless && `STL, OBJ and BREP are read in ${settings.base === "in" ? "inches" : settings.base}.`].filter(Boolean).join(" ");
+}
+
 export async function findPreview(text: string, signal: AbortSignal): Promise<Preview> {
   const { repo, pr } = pullLink(text);
   const request = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
@@ -184,7 +191,6 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
   const note = say(
     others.length ? `${showing(files.length, total)} Not shown: ${list(others)}.` : "",
     cut,
-    files.some(({ next }) => /\.(stl|obj|brep)$/i.test(next)) ? "STL, OBJ and BREP are read in mm." : "",
   );
   return { repo, pr, run: "", base, head, files, settings: defaults, index: 0, note, ...((others.length || cut) && { total }) };
 }

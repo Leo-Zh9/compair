@@ -6,8 +6,8 @@
 import dynamic from "next/dynamic";
 import { Brand } from "@/components/Brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { defaults, kind, validate, type Settings } from "@/formats/settings";
-import { fetchPreview, findPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
+import { defaults, ext, kind, validate, type Settings } from "@/formats/settings";
+import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
@@ -43,6 +43,8 @@ interface Result {
   title: string;
   file?: string; // the new revision
   notes: string[];
+  timing?: string; // for the exports only
+  formats: string[]; // the extensions of both files
   key: string;
 }
 
@@ -340,7 +342,7 @@ export function CompareApp() {
         const { scene, report } = await fetchSample(s.name);
         if (token !== loadToken.current) return;
         show(
-          { report, scene, sample: s, title: s.title, notes: (report.remarks ?? []).map((r) => r.text), key: "datum:sample:" + s.name + ":" + revision(s) },
+          { report, scene, sample: s, title: s.title, notes: (report.remarks ?? []).map((r) => r.text), formats: ["step"], key: "datum:sample:" + s.name + ":" + revision(s) },
           view,
         );
       } catch (e) {
@@ -423,7 +425,7 @@ export function CompareApp() {
     setResult(null);
     setPreviewError(false);
     setIssue(source);
-    setNotice(preview.note ?? "");
+    setNotice(previewNote(preview));
     setMessage("Loading revisions from GitHub…");
     if (!setupInAddress()) seen("/compare/pull-request");
     void (async () => {
@@ -439,7 +441,7 @@ export function CompareApp() {
         }
         const path = preview.files[preview.index];
         show({
-          report: out.report, scene: out.scene, title: head.name, file: head.name,
+          report: out.report, scene: out.scene, title: head.name, file: head.name, formats: [ext(base.name), ext(head.name)],
           key: "datum:github:" + JSON.stringify([preview.repo, preview.base, preview.head, path, preview.settings]),
           notes: [
             `${preview.repo} · ${path.old} → ${path.next}`,
@@ -449,7 +451,7 @@ export function CompareApp() {
             ...(preview.run && /\.ste?p$/i.test(head.name) ? ["See the GitHub report for exact STEP checks."] : []),
           ],
         }, view);
-        setNotice(preview.note ?? "");
+        setNotice(previewNote(preview));
       } catch (error) {
         if (!current()) return;
         setPreviewError(true);
@@ -553,10 +555,9 @@ export function CompareApp() {
           scene: out.scene,
           title,
           file: head.name,
-          notes: [
-            ...(out.report.notes ?? []),
-            `Read both files in ${fmt(out.timing.readMs / 1000)} s and compared them in ${Math.round(out.timing.diffMs)} ms, in this browser.`,
-          ],
+          notes: out.report.notes ?? [],
+          timing: `Read both files in ${fmt(out.timing.readMs / 1000)} s and compared them in ${Math.round(out.timing.diffMs)} ms, in this browser.`,
+          formats: [ext(base.name), ext(head.name)],
         },
         view ?? undefined,
       );
@@ -788,7 +789,8 @@ export function CompareApp() {
 
   const exportSummary = (format: "md" | "json") => {
     if (!result) return;
-    const { report, title, notes } = result;
+    const { report, title } = result;
+    const notes = [...result.notes, ...(result.timing ? [result.timing] : [])];
     const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
     let content = "";
     let filename = "";
@@ -799,7 +801,7 @@ export function CompareApp() {
       filename = SITE_NAME.toLowerCase() + "-review.json";
       mime = "application/json";
     } else {
-      content = markdown(result, rows, decisions, githubLink(issue), stamp);
+      content = markdown({ report, title, notes }, rows, decisions, githubLink(issue), stamp);
       filename = SITE_NAME.toLowerCase() + "-review.md";
       mime = "text/markdown";
     }
@@ -1245,7 +1247,7 @@ export function CompareApp() {
                     Flagged on the previous revision · {previous.join(", ")}. Verify each change before accepting.
                   </p>
                 )}
-                <AboutPanel report={result.report} sample={result.sample} title={result.title} notes={result.notes} />
+                <AboutPanel report={result.report} sample={result.sample} formats={result.formats} several={parts.length > 1} notes={result.notes} />
               </div>
             )}
           </div>

@@ -1,5 +1,7 @@
 // Format and comparison limits shown in the file picker and Report tab.
 
+import { browserLimits } from "@/lib/browserLimits";
+
 export function ExactLimits() {
   return (
     <ul className="prose-list">
@@ -34,27 +36,12 @@ export function ExactLimits() {
   );
 }
 
-export function BrowserLimits() {
+export function BrowserLimits({ formats }: { formats?: string[] }) {
   return (
     <ul className="prose-list">
-      <li>
-        STEP, IGES and BREP are converted to meshes. Export native CAD as STEP to retain assembly structure. Feature
-        history and constraints are excluded.
-      </li>
-      <li>
-        STL, OBJ and BREP default to millimeters. Check both units and coordinate frames before comparing different
-        formats. A single mesh loses individual part identities.
-      </li>
-      <li>Use static GLB, glTF or DAE files. A DAE must be untextured. External resources stay unopened.</li>
-      <li>
-        Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false
-        positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry.
-      </li>
-      <li>
-        URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are
-        excluded.
-      </li>
-      <li>ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place.</li>
+      {browserLimits(formats).map((text) => (
+        <li key={text}>{text}</li>
+      ))}
     </ul>
   );
 }

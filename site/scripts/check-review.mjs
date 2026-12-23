@@ -1279,6 +1279,44 @@ async function drawings() {
       [["0 0 0", "0 9 0", "9 0 0"], ["0 0 0", "9 0 0", "0 0 " + h], ["0 0 0", "0 0 " + h, "0 9 0"], ["9 0 0", "0 9 0", "0 0 " + h]]
         .map((f) => "facet normal 0 0 0\nouter loop\n" + f.map((v) => `vertex ${v}\n`).join("") + "endloop\nendfacet\n").join("") +
       "endsolid\n") });
+    // The Report tab says what the page does not say already, and only what concerns the open files.
+    const panel = p.locator("#panel-about");
+    const reported = async () => {
+      await picker().waitFor({ state: "hidden" });
+      await p.getByRole("tab", { name: "Report", exact: true }).click();
+      return (await panel.innerText()).replace(/\s+/g, " ");
+    };
+    const missed = "Mirrored parts, small reshapes and parts flipped in place can be missed.";
+    const contains = (text, yes, no) => {
+      for (const words of yes) assert.ok(text.includes(words), words + " is missing: " + text);
+      for (const words of no) assert.ok(!text.includes(words), words + " is still there: " + text);
+    };
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.goto(root + "compare/?files=1");
+    await files(pyramid(5), pyramid(8));
+    await compare().click();
+    const small = await reported();
+    contains(small, [missed, "Surface threshold 0.15 mm", "old mm", "STL, OBJ and BREP default", "Surface samples can miss small changes"],
+      ["pyramid", "records", "Compared on this device", " ms", "sub-assembly", "STEP, IGES", "3MF", "URDF compares", "DXF", "Exact STEP"]);
+    assert.ok(small.split(" ").length < 130, "the report has " + small.split(" ").length + " words");
+    const saved = p.waitForEvent("download");
+    await btn("Save Markdown ↓").click();
+    const markdown = await readFile(await (await saved).path(), "utf8");
+    assert.match(markdown, /pyramid-5\.stl → pyramid-8\.stl[^]*Read both files in [\d.]+ s and compared them in \d+ ms, in this browser\./);
+    await open();
+    await files(combined("base"), combined("head"));
+    await compare().click();
+    contains(await reported(), [missed, "a moved sub-assembly shows as each of its parts moving", "STEP, IGES", "Surface samples", "Exact STEP comparison limits"],
+      ["records", "STL, OBJ and BREP default", "3MF", "URDF compares", "DXF"]);
+    await open();
+    await files(base, head);
+    await compare().click();
+    contains(await reported(), ["at zero joint angles", "URDF compares declared properties"], [missed, "Surface samples", "STEP", "DXF"]);
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8");
+    await change().waitFor();
+    contains(await reported(), ["Five matches need review", "exact STEP pipeline", "1 placement changed", "so it is not listed", "Exact STEP comparison limits", "licensed GPL-3.0"],
+      ["Z probe carriage", "records", missed]);
+    console.log("the Report tab does not repeat the page");
     for (const [width, old, next, unit] of [[1440, base, head], [390, pyramid(5), pyramid(8), "in"]]) {
       await p.setViewportSize({ width, height: 844 });
       await p.goto(root + "compare/");
