@@ -94,6 +94,9 @@ export function surfaces(tolerance: number, count: number) {
       };
       a.changedFaces = left.faces;
       b.changedFaces = right.faces;
+      const moved = new Vector3();
+      a.beyond = (at) => left.beyond(moved.copy(at).add(shift));
+      b.beyond = (at) => right.beyond(moved.copy(at).add(back));
       a.outline = () => (marks ??= exact())[0];
       b.outline = () => (marks ??= exact())[1];
       return { max_sample_mm: max, threshold_mm: tolerance, samples: left.samples + right.samples };

@@ -1,5 +1,5 @@
 import { LABEL, PRIORITY, type Report } from "../types.ts";
-import { delta, facts, type Decisions } from "./review.ts";
+import { delta, facts, modelShift, type Decisions } from "./review.ts";
 import { onlyRemarks } from "./remarks.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
@@ -35,13 +35,15 @@ export function markdown(
       facts(r).map((f) => plain(f.text)).join("; "),
       decisions[r.i],
     ].filter(Boolean).join(" · "));
+  const shift = modelShift(report);
+  if (shift) changes.unshift(shift + "\n");
   return `# ${plain(title || "CAD comparison")}
 
 ${notes.length ? notes.map((n) => `> ${plain(n)}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
 **Generated:** ${stamp}
 
 ## Counts
-${counts.join("\n") || (only ? `_Only ${only}_` : "_No changes_")}
+${counts.join("\n") || (only ? `_Only ${only}_` : shift ? "_No other changes_" : "_No changes_")}
 
 ${source}
 
