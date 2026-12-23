@@ -688,7 +688,7 @@ esac""")
         for text in (summary, comment):
             self.assertIn(f"**{NAME}** · the review of CAD files is set up\n", text)
             self.assertIn("\n3 files here can be reviewed: 2 STEP, 1 STL. A pull request that changes one of them gets a review.\n", text)
-            self.assertIn("\n2 CAD files cannot be read: 1 F3D, 1 SLDPRT. Export such files as STEP to have them reviewed.\n", text)
+            self.assertIn("\n2 CAD files cannot be read: 1 F3D, 1 SLDPRT. Export such files as STEP, STL or DXF to have them reviewed.\n", text)
             answer, review = text.split("\n**Example, not a change in this pull request.** ")
             self.assertIn(f"This is the review of [`{example[:8]}`](https://github.com/owner/repo/commit/{example}), an earlier commit", review)
             quoted = [line for line in review.split("## Detailed")[0].splitlines()[1:] if line]

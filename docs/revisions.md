@@ -44,7 +44,7 @@ Exporter counters (`M3x25 SHCS:2`, `Bolt (3)`) are treated as no information: on
 | hierarchy_changed | instance | moved to another parent assembly |
 | unresolved_identity | definition, instance | ambiguous match, needs a person |
 
-Each record keeps the base and head references, before and after values, and the evidence. Reports come as Markdown (CLI), JSON and CSV (service), with a BOM difference and the assemblies that contain a change.
+Each record keeps the base and head references, before and after values, and the evidence. Reports come as Markdown, JSON or CSV, with a BOM difference and the assemblies that contain a change.
 
 ## Positions are judged in world space
 
