@@ -181,7 +181,7 @@ def main():
     else:
         records, details, failed = collect(enumerate(files), policy, prints)
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
-    write_report(FOLDER / "datum-report.json", base, head, records)
+    write_report(FOLDER / "compair-report.json", base, head, records)
 
     top = table(failed)
     if top is None and example.stat().st_size:
@@ -198,7 +198,7 @@ def main():
     with open(os.environ["GITHUB_STEP_SUMMARY"], "ab") as summary:
         summary.write((top or b"") + b"\n" + report)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"changed-files={len(files)}\nfailed={str(failed).lower()}\njson-report={FOLDER / 'datum-report.json'}\n")
+        output.write(f"changed-files={len(files)}\nfailed={str(failed).lower()}\njson-report={FOLDER / 'compair-report.json'}\n")
 
 
 if __name__ == "__main__":
