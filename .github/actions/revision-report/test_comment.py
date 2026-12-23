@@ -468,6 +468,14 @@ class CommentTest(unittest.TestCase):
         self.assertIn(text, body)
         self.assertNotIn("no changes", body.lower())
 
+    def test_a_model_too_large_to_find_a_small_hole(self):
+        text = "On surfaces this large, a hole of up to 5 mm could be missed."
+        floor = dict(file(), report={"changes": [], "remarks": [{"kind": "large_surface", "text": text, "differs": True}]})
+        body = render(report(floor), "standard", "url")
+        self.assertIn("1 file · surfaces too large to check closely in 1 file\n", body)
+        self.assertIn(text, body)
+        self.assertNotIn("no changes", body.lower())
+
     def test_columns_without_values_are_left_out(self):
         two, four = "| File | Change |\n| --- | --- |\n", "| File | Change | Before | After |\n| --- | --- | ---: | ---: |\n"
         def item(*changes, **more):

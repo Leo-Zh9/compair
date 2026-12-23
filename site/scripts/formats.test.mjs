@@ -6,10 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import occt from "occt-import-js";
+import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { drawing } from "../src/formats/drawing.ts";
+import { ownTriangles } from "../src/formats/spread.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
@@ -1723,6 +1725,53 @@ const binaryStl = (triangles) => {
   triangles.forEach((t, i) => t.flat().forEach((v, k) => view.setFloat32(96 + 50 * i + 4 * k, v, true)));
   return file("part.stl", new Uint8Array(view.buffer));
 };
+
+// A plate with 24-sided holes [x, y, diameter], cut into as few triangles as possible.
+const sheet = (width, depth, thick, ...holes) => {
+  const shape = new Shape([[0, 0], [width, 0], [width, depth], [0, depth]].map(([x, y]) => new Vector2(x, y)));
+  shape.holes = holes.map(([x, y, d]) => new Path().absarc(x, y, d / 2, 0, 2 * Math.PI, true));
+  const p = new ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 24 }).getAttribute("position").array;
+  return Array.from({ length: p.length / 9 }, (_, t) => [0, 1, 2].map((k) => [...p.slice(9 * t + 3 * k, 9 * t + 3 * k + 3)]));
+};
+const shuffled = (triangles) => triangles.map(([a, b, c]) => [b, c, a]).reverse();
+
+test("a small hole in a large flat face is found", async () => {
+  const run = async (a, b) => (await compare(binaryStl(a), binaryStl(b), noCad)).report;
+  const [plain, places] = [sheet(120, 120, 0.3), [[23.7, 91.3], [101.9, 77.7], [64.3, 10.1]]];
+  for (const d of [2, 3])
+    for (const [x, y] of places) {
+      const drilled = sheet(120, 120, 0.3, [x, y, d]);
+      for (const pair of [[plain, drilled], [drilled, plain], [plain, shuffled(drilled)]])
+        assert.deepEqual((await run(...pair)).changes.map((c) => c.category), ["geometry_modified"], `${d} mm at ${x}, ${y}`);
+    }
+  // A hole that only moved keeps the area.
+  assert.equal((await run(sheet(120, 120, 0.3, [50, 50, 2]), sheet(120, 120, 0.3, [57, 50, 2]))).changes.length, 1);
+  const same = await run(plain, shuffled(plain));
+  assert.deepEqual([same.changes, same.remarks], [[], undefined]);
+});
+
+test("only triangles that both files have as often are left out of the measurement", () => {
+  const mesh = (...triangles) => ({ positions: new Float32Array(triangles.flat(2)), index: Uint32Array.from({ length: 3 * triangles.length }, (_, i) => i) });
+  const [one, two] = [[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 0], [1, 0, 0], [0, 0, 1]]], turned = [one[1], one[2], one[0]];
+  assert.deepEqual(ownTriangles(mesh(one, two, one), mesh(turned)).map((own) => [...own]), [[1, 2], []]);
+  assert.deepEqual(ownTriangles(mesh(one), mesh(two)).map((own) => [...own]), [[0], [0]]);
+  assert.deepEqual(ownTriangles(mesh([[0, -0, 0], one[1], one[2]]), mesh(one)).map((own) => [...own]), [[], []]);
+});
+
+test("a report says when a model is too large to find a small hole", async () => {
+  const run = async (a, b) => (await compare(binaryStl(a), binaryStl(b), noCad)).report;
+  // The same plate, with each large face cut along its other diagonal.
+  const other = (width, depth) => sheet(width, depth, 0.3).map((t) => t.map(([x, y, z]) => [width - x, y, z]).reverse());
+  const text = "On surfaces this large, a hole of up to 5 mm could be missed.";
+  const large = await run(sheet(2000, 1000, 0.3), other(2000, 1000));
+  assert.deepEqual([large.changes, large.remarks], [[], [{ kind: "large_surface", text, differs: true }]]);
+  assert.equal(withoutChanges(large), text);
+  assert.ok(large.notes.includes(text));
+  assert.equal((await run(sheet(500, 500, 0.3), other(500, 500))).remarks, undefined);
+  // What is the same in both files needs no points, whatever its size.
+  assert.equal((await run(sheet(2000, 1000, 0.3), shuffled(sheet(2000, 1000, 0.3)))).remarks, undefined);
+  assert.equal((await run(sheet(2000, 1000, 0.3), sheet(2000, 1000, 0.3, [700, 300, 6]))).changes.length, 1);
+});
 
 test("a volume counts only when the mesh is closed", async () => {
   const run = async (a, b) => (await compare(asStl(a), asStl(b), noCad)).report.changes;

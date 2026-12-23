@@ -100,7 +100,7 @@ for (const [title, old, next, categories, group] of [
   // Without a move the surfaces are measured, at samples and with a threshold.
   ["a slightly larger hole", stl(wide), stl(plate(60, 40, [15, 5, 3.6])), [], unknown],
   ["a larger hole", stl(wide), stl(plate(60, 40, [15, 5, 4.4])), reshaped, again],
-  ["a new hole in a thin sheet", stl(body(rectangle(100, 100), 0.4)), stl(body(rectangle(100, 100), 0.4, [[20, 10, 4]])), [], unknown],
+  ["a new hole in a thin sheet", stl(body(rectangle(100, 100), 0.4)), stl(body(rectangle(100, 100), 0.4, [[20, 10, 4]])), reshaped, again],
   ["the same file", stl(wide), stl(wide), [], same],
   ["triangles in another order", stl(wide, by(100)(bolt)), stl(by(100)(bolt), wide), [], same],
   ["another name", threeMF([wide], ["plate"]), threeMF([wide], ["cover"]), ["metadata_changed"], unknown],
