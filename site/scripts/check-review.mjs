@@ -296,6 +296,7 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await at("100");
     console.log("the slider returns to the reader's position after a part of one revision");
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    assert.equal(await p.locator(".section-heading").count(), 0);
     // A small block is added behind a rib of the same part, seen from the front.
     const block = (n, [x, y, z], [a, b, c]) =>
       [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${x + (i & 1 ? a : 0)} ${y + (i & 2 ? b : 0)} ${z + (i & 4 ? c : 0)}\n`).join("") +
@@ -346,6 +347,58 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await btn("Jubilee").click();
     await change().filter({ hasText: "Hotend fan" }).waitFor();
     console.log("a selected change is not hidden behind its own part");
+    // One box per part: some grow, some move and some are left out of the new revision.
+    const boxes = (next) => {
+      const lines = [];
+      for (let i = 0, v = 0; i < 60; i++) {
+        if (next && i >= 45) continue;
+        const [x, y, z] = [i * 40, next && i >= 30 ? i : 0, 0], size = [10 + i / 10, 12, next && i < 30 ? 9 : 6];
+        lines.push("o part_" + i);
+        for (let k = 0; k < 8; k++)
+          lines.push(`v ${x + size[0] * (k & 1)} ${y + size[1] * ((k >> 1) & 1)} ${z + size[2] * (k >> 2)}`);
+        for (const face of [[1, 3, 4, 2], [5, 6, 8, 7], [1, 2, 6, 5], [3, 7, 8, 4], [1, 5, 7, 3], [2, 4, 8, 6]])
+          lines.push("f " + face.map((n) => n + v).join(" "));
+        v += 8;
+      }
+      return Buffer.from(lines.join("\n"));
+    };
+    const headings = p.locator(".section-heading");
+    const inList = (locator) => locator.evaluateAll((all) => all.every((el) => {
+      const row = el.getBoundingClientRect(), list = el.closest(".changes").getBoundingClientRect();
+      return row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+    }));
+    for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
+      await p.setViewportSize({ width, height });
+      await open();
+      await files(...[false, true].map((next) => ({ name: next + ".obj", mimeType: "text/plain", buffer: boxes(next) })));
+      await compare().click();
+      await picker().waitFor({ state: "hidden" });
+      await headings.first().waitFor();
+      assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
+        ["Shape & properties 30", "Placement 15", "Parts & quantities 30"]);
+      assert.ok(await inList(headings), "group out of view " + width);
+    }
+    const visitParts = async () => {
+      await p.getByRole("tab", { name: "Parts", exact: true }).click();
+      await p.getByRole("tab", { name: "Changes", exact: true }).click();
+      await headings.first().waitFor();
+    };
+    await headings.first().getByRole("button").click();
+    assert.equal(await p.locator(".change").count(), 30);
+    await visitParts();
+    assert.equal(await p.locator(".change").count(), 30);
+    await btn("Stealthburner").click();
+    await change().waitFor();
+    await btn("Clear selection").click();
+    const opened = await p.locator(".change").count();
+    assert.ok(opened > 0);
+    await visitParts();
+    assert.equal(await p.locator(".change").count(), opened);
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
+    await change().waitFor();
+    assert.ok(await inList(change()));
+    await p.locator("canvas").first().waitFor();
+    console.log("long lists show every group and still open the one that a link points to");
     for (const [width, height] of [
       [320, 568],
       [390, 844],

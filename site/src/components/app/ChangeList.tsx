@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
 import { delta, displayName, facts, groupsFor, isUncertain, sectionFor, sections, type Section, type Decision, type Decisions } from "@/lib/review";
+
+export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
 
 export function ChangeList({
   colors,
@@ -21,6 +23,8 @@ export function ChangeList({
   onClear,
   query,
   setQuery,
+  expanded,
+  setExpanded,
 }: {
   colors: typeof COLOR;
   rows: ChangeRow[];
@@ -37,12 +41,14 @@ export function ChangeList({
   onClear: () => void;
   query: string;
   setQuery: (q: string) => void;
+  expanded: Expanded;
+  setExpanded: Dispatch<SetStateAction<Expanded>>;
 }) {
   const [search, setSearch] = useState(!!query);
   const [review, setReview] = useState("");
   const [category, setCategory] = useState<Category | "">("");
-  const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
   const active = useRef<HTMLLIElement>(null);
+  const changes = useRef<HTMLUListElement>(null);
   const groups = useMemo(() => groupsFor(rows, scene, report, focus), [rows, scene, report, focus]);
   const filtered = groups
     .map((group) =>
@@ -86,6 +92,13 @@ export function ChangeList({
   const measured = filtered.length > 0 && filtered.every((g) => g.every((r) => r.property));
   const selectedSection = selected === null ? undefined : sectionFor(rows[selected]);
   const activeSection = groups[0] ? sectionFor(groups[0][0]) : undefined;
+  // A comparison starts with every group closed when the first one would push a heading out of view.
+  useLayoutEffect(() => {
+    const last = [...(changes.current?.querySelectorAll(".section-heading") ?? [])].at(-1);
+    if (!large || !last || expanded[activeSection!] !== undefined) return;
+    const fits = last.getBoundingClientRect().bottom <= changes.current!.getBoundingClientRect().bottom;
+    setExpanded({ ...expanded, [activeSection!]: fits || selectedSection === activeSection });
+  }, [expanded]);
   const lists = sections.map((name) => {
     const items = filtered.filter((g) => sectionFor(g[0]) === name);
     const heading = !narrowed && (large || (name === "File details" && items.length !== groups.length));
@@ -271,7 +284,7 @@ export function ChangeList({
         </div>
       )}
       {measured && <div className="measure-head"><span>Property</span><span>Before</span><span>After</span></div>}
-      <ul className="changes" aria-label="Changes">
+      <ul className="changes" aria-label="Changes" ref={changes}>
         {lists.flatMap(({ name, items, heading, open }) => [
           heading && (
             <li className="section-heading" key={name}>

@@ -26,7 +26,7 @@ import { indexParts, maskFor, updateHidden, type Part, type VisibilityAction } f
 import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
-import { ChangeList } from "./ChangeList";
+import { ChangeList, type Expanded } from "./ChangeList";
 import { FilesDialog } from "./FilesDialog";
 import { addFiles, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
@@ -153,6 +153,7 @@ export function CompareApp() {
 
   // table filters
   const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<Expanded>({});
 
   // your files
   const [dialog, setDialog] = useState(false);
@@ -208,6 +209,7 @@ export function CompareApp() {
     setRow(null);
     setPick(null);
     setQuery("");
+    setExpanded({});
     setMessage("");
     if (view && (view.has("view") || view.has("change"))) {
       const t = view.get("tab");
@@ -1064,6 +1066,8 @@ export function CompareApp() {
                 onClear={clearSelection}
                 query={query}
                 setQuery={setQuery}
+                expanded={expanded}
+                setExpanded={setExpanded}
               />
             ) : tab === "parts" ? (
               <PartsPanel
