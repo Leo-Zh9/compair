@@ -57,7 +57,7 @@ export interface ViewerProps {
   selected: Mask;
   hidden: Mask;
   selectionMargin?: number;
-  frameKey: number; // changes when the selection should be framed
+  frameKey: number; // changes when the selection should be framed, 0 for a new result
   fitKey: number; // changes when the whole model should be framed
   openOnPart: boolean; // a new model starts on the whole part with its selected change
   onOpen: (closer: boolean) => void; // it did, and a click can go closer to the change
@@ -466,10 +466,11 @@ function later(shared: Shared, run: () => void, delay = 0) {
   shared.searches.add(timer);
 }
 
-function cancelSearch({ frame, searches }: Shared) {
-  cancelAnimationFrame(frame);
-  searches.forEach((timer) => clearTimeout(timer));
-  searches.clear();
+function cancelSearch(shared: Shared) {
+  shared.due = false;
+  cancelAnimationFrame(shared.frame);
+  shared.searches.forEach((timer) => clearTimeout(timer));
+  shared.searches.clear();
 }
 
 const around = (box: Box3) => new Sphere(box.getCenter(new Vector3()), zoomFrame(box, 1, false).radius);
@@ -549,6 +550,8 @@ interface Shared {
   openOnPart: boolean;
   onOpen: (closer: boolean) => void;
   fit: (p: Pane) => void;
+  due: boolean; // a selection waits to be framed, also for a view that is not there yet
+  frameDue: () => void;
   frame: number; // the animation frame that starts a search for a view
   searches: Set<number>; // timers of the searches that have not ended
 }
@@ -692,6 +695,7 @@ function PaneScene({
       // Start with the entire assembly in view.
       frameBox(p, shared.model.bounds, shared.model.bounds, shared.framing, true, false);
     }
+    if (shared.due) later(shared, () => shared.frameDue());
     return () => {
       shared.panes.delete(id);
       pane.current = null;
@@ -878,8 +882,10 @@ export default function Viewer3D(props: ViewerProps) {
 
   const sharedRef = useRef<Shared | null>(null);
   useEffect(() => {
+    const shared = sharedRef.current!;
     applyVisibility(model, hidden);
-    for (const p of sharedRef.current?.panes.values() ?? []) p.invalidate();
+    for (const p of shared.panes.values()) p.invalidate();
+    if (!shared.hasSelection()) cancelSearch(shared); // it is hidden now, so stay here
   }, [model, hidden]);
 
   if (!sharedRef.current) {
@@ -898,6 +904,8 @@ export default function Viewer3D(props: ViewerProps) {
       openOnPart: false,
       onOpen: () => {},
       fit: () => {},
+      due: false,
+      frameDue: () => {},
       frame: 0,
       searches: new Set(),
     };
@@ -916,6 +924,16 @@ export default function Viewer3D(props: ViewerProps) {
     cancelSearch(shared);
     p.userMoved = false;
     frameBox(p, model.bounds, model.bounds, hidden.base.size || hidden.head.size ? 0.89 : shared.framing, true, true);
+  };
+  shared.frameDue = () => {
+    if (!shared.due || !(mode === "split" ? ["base", "head"] : [mode]).every((id) => shared.panes.has(id))) return;
+    shared.due = false;
+    for (const p of shared.panes.values()) {
+      if (shared.selectionBox(p.id).isEmpty()) continue;
+      frameSelection(p, shared, false, true);
+      p.userMoved = true;
+      if (linked) break;
+    }
   };
   // linked panes share one camera view, so they frame the selection on both sides
   const sidesOf = (paneId: string): Side[] =>
@@ -1008,20 +1026,15 @@ export default function Viewer3D(props: ViewerProps) {
     }
   }, [fitKey, model, linked, shared]);
 
-  const lastFrame = useRef(frameKey);
+  const lastFrame = useRef(0); // a click can come before this
   useEffect(() => {
     if (lastFrame.current === frameKey) return;
     lastFrame.current = frameKey;
+    if (!frameKey) return;
     cancelSearch(shared);
+    shared.due = true;
     // Paint the selection first: on a large model it takes a moment to find a view.
-    shared.frame = requestAnimationFrame(() => later(shared, () => {
-      for (const p of shared.panes.values()) {
-        if (shared.selectionBox(p.id).isEmpty()) continue;
-        frameSelection(p, shared, false, true);
-        p.userMoved = true;
-        if (linked) break;
-      }
-    }));
+    shared.frame = requestAnimationFrame(() => later(shared, () => shared.frameDue()));
     return () => cancelSearch(shared);
   }, [frameKey, fitKey, shared, linked]); // another selection or Fit cancels it
 

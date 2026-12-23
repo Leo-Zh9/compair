@@ -713,8 +713,9 @@ async function drawings() {
       assert.ok(near.distance < opened.distance * 0.95, "the first click does not go closer");
       await btn("Fit").click();
       assert.ok(opened.distance < (await camera("wipe")).distance / 2, "the part with the first change is not framed");
+      return near;
     };
-    await closer(() => change().click());
+    const { distance: closest } = await closer(() => change().click());
     assert.equal(await btn("X-ray").getAttribute("aria-pressed"), "true");
     await p.keyboard.press("Escape");
     assert.equal(await change().count(), 0);
@@ -761,6 +762,50 @@ async function drawings() {
     await p.getByLabel("Comparison mode").selectOption("overlay");
     await p.getByLabel("Comparison mode").selectOption("wipe");
     await at("0");
+    // A click or a key that comes before the view is not lost: while its code loads, or while it has no size yet.
+    let release;
+    const pressed = new Promise((done) => { release = done; });
+    const code = /_next\/static\/.*\.js/;
+    await p.route(code, async (route) => {
+      const response = await route.fetch();
+      if ((await response.text()).includes("arrow keys turn")) await pressed;
+      await route.fulfill({ response });
+    });
+    const resting = async () => {
+      for (let before, now = await camera("wipe"); ; before = now, now = await camera("wipe")) {
+        if (before?.distance === now.distance) return now;
+        await p.waitForTimeout(500);
+      }
+    };
+    const early = async (press) => {
+      await press();
+      assert.equal(await p.locator(".viewport canvas[data-engine]").count(), 0, "the view is there already");
+      release();
+      await p.locator(".viewport canvas[data-engine]").waitFor();
+      const near = await resting();
+      assert.equal(await change().count(), 1, "the click clears the selection");
+      await btn("Fit").click();
+      assert.ok(near.distance < (await resting()).distance * 0.95, "the selected change is not framed");
+      return near;
+    };
+    const slow = () => {
+      const { ResizeObserver } = window;
+      window.ResizeObserver = class extends ResizeObserver {
+        constructor(run) { super((...all) => setTimeout(() => run(...all), 1000)); }
+      };
+    };
+    await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100&change=0");
+    await early(() => p.locator(".change").nth(1).press("Enter"));
+    await p.unroute(code);
+    await p.evaluate(slow);
+    await btn("Stealthburner").click();
+    await early(() => p.locator(".change[aria-pressed=false]").first().click());
+    await p.goto(root + "compare/?files=1");
+    await p.evaluate(slow);
+    await files(combined("base"), combined("head"));
+    await compare().click();
+    assert.ok(Math.abs((await early(() => change().click())).distance / closest - 1) < 0.01, "the click does not go closer");
+    console.log("a click before the view is there is not lost");
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&pos=0&change=77");
     const overlap = p.locator(".related-change").filter({ hasText: "Overlaps" }).getByRole("button");
     await overlap.click();
@@ -974,6 +1019,22 @@ async function drawings() {
       assert.ok((await camera("wipe")).distance < away / 20, "the click does not go to one place " + speed);
       assert.ok((await look()).marked > 0.01, "the changed place is not in view " + speed);
     }
+    // Hide while the search goes on: the camera does not turn to the hidden part.
+    await open();
+    await files(...[[plate + rib, 2], [plate + rib + added, 3]].map(([text, n], i) => ({ name: `two-v${i + 1}.obj`, mimeType: "text/plain",
+      buffer: Buffer.from(text + "o post\n" + block(n, [0, 100, 0], [20, 20, 20])) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await btn("Clear selection").click();
+    const straight = await camera("wipe");
+    await p.locator(".change").first().evaluate(async (row) => {
+      row.click();
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 20)));
+      [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Hide").click();
+    });
+    await p.waitForTimeout(1500);
+    assert.ok(apart(await camera("wipe"), straight) < 0.001, "the camera turns to a hidden part");
+    await btn("Show all").click();
     await p.evaluate(() => { performance.now = window.now; });
     // The same rib as a part of its own is faded, so it is no reason to turn.
     await select(plate + "o rib\n" + rib, plate + added.replaceAll(/f .*/g, (f) => f.replaceAll(/\d+/g, (n) => n - 8)) +

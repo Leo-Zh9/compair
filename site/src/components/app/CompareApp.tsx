@@ -168,7 +168,7 @@ export function CompareApp() {
   const [fitKey, setFitKey] = useState(0);
   const [frameKey, setFrameKey] = useState(0);
   const [opening, setOpening] = useState(false); // on the whole part with the first change
-  const closer = useRef(false); // and one click goes closer to that change
+  const closer = useRef<boolean | null>(null); // and one click goes closer to that change, null before the view is there
   const [tab, setTab] = useState<Tab>("changes");
 
   // A change may cover several placements. Picking a mesh targets just one.
@@ -241,7 +241,8 @@ export function CompareApp() {
     setExpanded({});
     setMessage("");
     setOpening(false);
-    closer.current = false;
+    closer.current = null;
+    setFrameKey(0);
     if (view && (view.has("view") || view.has("change"))) {
       const { parts } = indexParts(r.scene);
       const single = !!onlyPart(parts);
@@ -658,7 +659,7 @@ export function CompareApp() {
   }, [row, pick, clearSelection]);
 
   const selectRow = (i: number) => {
-    if (row === i && !(opening && closer.current && !stopped)) return clearSelection();
+    if (row === i && !(opening && !stopped && (closer.current ?? (mode === "wipe" && !noView)))) return clearSelection();
     setOpening(false);
     setRow(i);
     setLarge(false);
