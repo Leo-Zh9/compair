@@ -277,6 +277,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         path.write_text(json.dumps(event))
         return str(path)
 
+    BOTH = r"<br>\[before\]\(\S+\) · \[after\]\(\S+\)"
     HOLE = """echo "engine report"
 if [[ $1 == git ]]; then
   echo '{"changes": [{"category": "geometry_modified", "name": "plate", "evidence": {"holes": [{"change": "added", "diameter_mm": 8}]}}]}' > "$5"
@@ -294,7 +295,7 @@ fi"""
                 _, text, _ = self.compare(["plate.step"], self.HOLE, GITHUB_EVENT_PATH=self.event(**event))
                 top, details = text.split("\n## Detailed report\n")
                 self.assertRegex(top, r"^<img [^>]*> \*\*Datam\*\* · 1 file · 1 change\n")
-                self.assertRegex(top, r"\| \[`plate\.step`\]\(https://github\.com/owner/repo/blob/\w{40}/plate\.step\) \| `plate` new 8 mm hole \| — \| — \|\n")
+                self.assertRegex(top, r"\| \[`plate\.step`\]\(https://github\.com/owner/repo/blob/\w{40}/plate\.step\)" + self.BOTH + r" \| `plate` new 8 mm hole \| — \| — \|\n")
                 self.assertRegex(details, r"^\nCompared `\w{10}` → `\w{10}`\n\n\nengine report\n$")
                 found = re.search(link, top) if link else None
                 self.assertEqual("/compare/" in top, bool(found))
@@ -309,8 +310,8 @@ fi"""
         _, text, _ = self.compare(["a.step", "b.step"], engine)
         table = text.split("## Detailed report")[0]
         self.assertIn("**2 failed to compare**", table)
-        self.assertRegex(table, r"\| \[`a\.step`\]\(\S+\) \| \*\*Comparison failed\*\* \|")
-        self.assertRegex(table, r"\| \[`b\.step`\]\(\S+\) \| \*\*Not compared\*\*, ran out of time \|")
+        self.assertRegex(table, r"\| \[`a\.step`\]\(\S+\)" + self.BOTH + r" \| \*\*Comparison failed\*\* \|")
+        self.assertRegex(table, r"\| \[`b\.step`\]\(\S+\)" + self.BOTH + r" \| \*\*Not compared\*\*, ran out of time \|")
 
     def test_no_changed_files(self):
         self.commit({"a.step": "1"})
@@ -336,7 +337,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
         event = self.event(pull_request={"number": 5}, repository={"visibility": "public"})
         run = self.run_script("*", DATUM=engine, GITHUB_EVENT_PATH=event)
         table, details = (self.tmp / "summary").read_text().split("\n## Detailed report\n")
-        for text, count in ((table, 6), (details, 4)):
+        for text, count in ((table, 8), (details, 4)):
             literal = re.compile(r"`[^`\n]*`")
             self.assertEqual(sum(shown in span for span in literal.findall(text)), count, text)
             rest = literal.sub("", text)
@@ -470,7 +471,7 @@ esac""")
                 self.assertEqual(file, {"fileStatus": "M", "basePath": "a.xacro", "headPath": "a.xacro",
                                         "state": "unsupported", "reason": "Expand Xacro."})
                 table, details = text.split("## Detailed report")
-                self.assertRegex(table, r"\| \[`a\.xacro`\]\(\S+\) \| \*\*Not compared\.\*\* Expand Xacro\. \|")
+                self.assertRegex(table, r"\| \[`a\.xacro`\]\(\S+\)" + self.BOTH + r" \| \*\*Not compared\.\*\* Expand Xacro\. \|")
                 self.assertEqual(details.count("Expand Xacro."), 1)
                 self.assertIn("**Not compared:** `a.xacro`. Expand Xacro.\n", details)
 

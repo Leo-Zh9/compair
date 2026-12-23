@@ -191,21 +191,30 @@ def changes(file):
     return file.get("report", {}).get("changes") or []
 
 
+def revision_link(title, file, key, report, repo):
+    """Link the file as it was at that commit. The page on GitHub has a download button, also in a private repository."""
+    escaped = quote(os.fsencode(file[key + "Path"]))
+    if not repo or len(escaped) > 1500:
+        return title
+    return f"[{title}]({repo}/blob/{report[key + 'Commit']}/{escaped})"
+
+
 def source(file, report, repo, compact=False):
     """Link the matching revision even for deleted and renamed files."""
     def side(key):
         path = file[key + "Path"]
-        title = code(path.rsplit("/", 1)[-1] if compact else path)
-        if not repo:
-            return title
-        escaped = quote(os.fsencode(path))
-        if len(escaped) > 1500:
-            return code(path)
-        return f"[{title}]({repo}/blob/{report[key + 'Commit']}/{escaped})"
+        return revision_link(code(path.rsplit("/", 1)[-1] if compact else path), file, key, report, repo)
 
     if file["fileStatus"].startswith("R"):
         return side("base") + " → " + side("head")
     return side("head" if file.get("headPath") else "base")
+
+
+def both_revisions(file, report, repo):
+    """The two compared revisions of a file. The name of a renamed file has these links already."""
+    if not (repo and file.get("basePath") and file.get("headPath")) or file["fileStatus"].startswith("R"):
+        return None
+    return " · ".join(revision_link(title, file, key, report, repo) for title, key in (("before", "base"), ("after", "head")))
 
 
 def count(n, unit):
@@ -326,6 +335,7 @@ def change_table(report, ordered, detail, repo, direct):
             title = f'[{code(name if compact else file["headPath"])}]({link} "Open 3D review")'
         else:
             title = source(file, report, repo, compact)
+        title += f"<br>{links}" if (links := both_revisions(file, report, repo)) else ""
         items = changes(file)
         shift, whole = model_shift(file)
         if shift and any(c["category"] == "position_modified" for c in items):
@@ -352,7 +362,20 @@ def change_table(report, ordered, detail, repo, direct):
             lines.append(row)
             listed += j == 0
             hidden.subtract(map(kind, group))
-    return lines, hidden, len(ordered) - listed
+    return lines, hidden, ordered[listed:]
+
+
+def file_links(files, report, repo):
+    """The files that the table of the job summary leaves out, within a size that leaves room for the full report."""
+    lines, size = [], 0
+    for file in files:
+        line = "- " + " · ".join(filter(None, (source(file, report, repo), both_revisions(file, report, repo))))
+        size += 1 + len(line.encode())
+        if size > 50000:
+            lines.append(f"- and {len(files) - len(lines)} more")
+            break
+        lines.append(line)
+    return ["<details><summary>Files that are not in the table</summary>", "", *lines, "", "</details>"]
 
 
 def render(report, detail, url, failed=False, prints=False, repo=None, *, public=False,
@@ -414,9 +437,10 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     links.append(f"[Full report]({url})")
     if artifact and artifact.startswith(f"{url}/artifacts/") and artifact.rsplit("/", 1)[1].isdigit():
         links.append(f"[JSON]({artifact})")
-    revision = code(report["headCommit"][:8])
-    if repo:
-        revision = f"[{revision}]({repo}/commit/{report['headCommit']})"
+    commits = []
+    for key in ("headCommit",) if detail == "brief" else ("baseCommit", "headCommit"):
+        commit = code(report[key][:8])
+        commits.append(f"[{commit}]({repo}/commit/{report[key]})" if repo else commit)
     brand = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
     lines = ["<!-- datum-revision-report -->"] if url else []
     lines.append(brand + " · " + " · ".join(parts))
@@ -425,13 +449,15 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if detail != "brief" and ordered:
         table, hidden, other = change_table(report, ordered, detail, repo, direct)
         lines.extend(table)
-        more = [count(n, unit) for n, unit in ((sum(hidden.values()), "more change"), (other, "more file")) if n]
+        more = [count(n, unit) for n, unit in ((sum(hidden.values()), "more change"), (len(other), "more file")) if n]
         if more:
             kinds = ", ".join(f"{hidden[k]} {words}" for k, words in KINDS.items() if hidden[k])
             where = "in the full report" if url else "in the detailed report below"
             lines.extend(["", " and ".join(more) + f" {where}{kinds and ': ' + kinds}."])
+        if other and not url:
+            lines.extend(["", *file_links(other, report, repo)])
     if url:
-        lines.extend(["", " · ".join([*links, revision])])
+        lines.extend(["", " · ".join([*links, " → ".join(commits)])])
     return "\n".join(lines)
 
 

@@ -16,7 +16,7 @@ def file(state="analyzed", category="position_modified"):
 
 
 def report(*items):
-    return {"headCommit": "abc123", "files": list(items)}
+    return {"baseCommit": "def456", "headCommit": "abc123", "files": list(items)}
 
 
 class CommentTest(unittest.TestCase):
@@ -324,6 +324,50 @@ class CommentTest(unittest.TestCase):
         body = render(data, "standard", "url", repo="https://github.com/owner/repo")
         self.assertIn("/blob/123abc/a%20%281%29.stp", body)
         self.assertIn("/blob/abc123/new%231.step", body)
+
+    def test_links_to_both_revisions(self):
+        repo, old, new = "https://github.com/owner/repo", "a" * 40, "b" * 40
+        path = "CAD files/[v2] (final)#1 100%/Träger|x.step"
+        address = "CAD%20files/%5Bv2%5D%20%28final%29%231%20100%25/Tr%C3%A4ger%7Cx.step"
+        def compared(name, **more):
+            return dict(file(), basePath=name, headPath=name, **more)
+        def show(*files, detail="standard", url="url", **more):
+            return render(dict(report(*files), baseCommit=old, headCommit=new), detail, url, repo=repo, pr="6", run="1", **more)
+        both = f"<br>[before]({repo}/blob/{old}/{address}) · [after]({repo}/blob/{new}/{address}) | "
+        for more in ({}, {"public": True}, {"detail": "full"}, {"url": None}):
+            for files in ([compared(path)], [compared(path), compared("b.step")],
+                          [dict(compared(path), state="comparison_failed", report={})]):
+                body = show(*files, **more)
+                self.assertEqual(body.count(both), 1)
+                self.assertEqual(body.count("[before]"), len(files))
+                for line in body.splitlines():
+                    if line.startswith("|"):
+                        self.assertEqual(len(re.findall(r"(?<!\\)\|", line)), 5)
+        commits = f"[`aaaaaaaa`]({repo}/commit/{old}) → [`bbbbbbbb`]({repo}/commit/{new})"
+        self.assertTrue(show(compared(path)).endswith(" · " + commits))
+        brief = show(compared(path), detail="brief")
+        self.assertTrue(brief.endswith(f"[Full report](url) · [`bbbbbbbb`]({repo}/commit/{new})"))
+        self.assertNotIn("before", brief)
+        # The name of a renamed file has both links. The others have one revision.
+        renamed = {"fileStatus": "R90", "basePath": "old.step", "headPath": "new.step", "state": "analyzed"}
+        self.assertIn(f"| [`old.step`]({repo}/blob/{old}/old.step) → [`new.step`]({repo}/blob/{new}/new.step) |", show(renamed))
+        added = {"fileStatus": "A", "headPath": "n.step", "state": "added"}
+        deleted = {"fileStatus": "D", "basePath": "o.step", "state": "deleted"}
+        self.assertIn(f"| [`n.step`]({repo}/blob/{new}/n.step) | Added |", show(added))
+        self.assertIn(f"| [`o.step`]({repo}/blob/{old}/o.step) | Deleted |", show(deleted))
+        self.assertNotIn("before", render(report(compared(path)), "standard", "url"))
+        # The job summary also links the files that the table leaves out, within a limit.
+        many = [compared(f"{i}.step") for i in range(3)]
+        body = show(*many, compared(path), renamed, deleted, url=None)
+        listed = body.split("<details>")[1]
+        self.assertEqual(listed.count("\n- "), 3)
+        self.assertIn(f"/{address}) · [before]({repo}/blob/{old}/{address}) · [after]({repo}/blob/{new}/{address})\n", listed)
+        self.assertNotIn("<details>", show(*many, compared(path)))
+        self.assertNotIn("<details>", show(*many, url=None))
+        body = show(*[compared(f"{'x' * 80}{i}.step") for i in range(900)], url=None)
+        self.assertLess(len(body.encode()), 110000)
+        listed = body.split("<details>")[1]
+        self.assertIn(f"\n- and {897 - listed.count('[before]')} more\n", listed)
 
     def test_robot_highlights(self):
         item = file()
