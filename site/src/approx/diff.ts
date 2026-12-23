@@ -410,14 +410,16 @@ function registration(groups: Kind[], tol: Tolerances) {
 // The same for a model that was turned, which no shift explains. Two parts of the same shape tell how
 // the model could have turned. That turn has to put at least 3 parts where they are now, twice as many
 // as stayed or as any other turn explains of the rest, and more than twice as many kinds as stayed.
-function turnOf(groups: Kind[], tol: Tolerances) {
+// A shift can explain the equal parts of a symmetric frame that turned, so the turn has to explain more.
+function turnOf(groups: Kind[], tol: Tolerances, shift?: number[]) {
   const kinds = groups.flatMap(([bs, hs]) => byShape(bs, hs, tol)).filter(([bs, hs]) => bs.length && hs.length)
     .sort(([a, x], [b, y]) => a.length * x.length - b.length * y.length || b[0].d.area - a[0].d.area);
   const total = kinds.reduce((sum, [bs, hs]) => sum + Math.min(bs.length, hs.length), 0);
-  const fits = (bs: Part[], hs: Part[]) =>
-    pairsAt([0, 0, 0], bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol) && !poseChange(b.d, h.d, [0, 0, 0], tol).isTurned).map(([b]) => b);
+  const fits = (bs: Part[], hs: Part[], offset = [0, 0, 0]) =>
+    pairsAt(offset, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol) && !poseChange(b.d, h.d, [0, 0, 0], tol).isTurned).map(([b]) => b);
   const still = kinds.map(([bs, hs]) => fits(bs, hs).length), stayed = still.reduce((sum, n) => sum + n, 0);
-  if (total < 3 || 2 * stayed > total) return null;
+  const shifted = shift ? kinds.reduce((sum, [bs, hs]) => sum + fits(bs, hs, shift).length, 0) : 0;
+  if (total < 3 || 2 * stayed > total || shifted === total) return null;
   const poses: Pose[] = [];
   for (const [[b], hs] of kinds) {
     for (const h of hs) {
@@ -435,7 +437,7 @@ function turnOf(groups: Kind[], tol: Tolerances) {
   // A symmetric model fits in several ways. The smallest turn says enough.
   const best = tries.reduce((x, y) => (y.n > x.n || (y.n === x.n && angleOf(y.pose) < angleOf(x.pose) - 1e-3) ? y : x));
   const next = Math.max(stayed, ...tries.map(({ went }) => went.reduce((sum, v, i) => sum + Math.max(0, v - best.went[i]), 0)));
-  if (best.n < 3 || best.n < 2 * next) return null;
+  if (best.n < 3 || best.n < 2 * next || best.n <= shifted) return null;
   let moved = 0, left = 0;
   kinds.forEach(([bs], i) => {
     const count = Math.max(1, Math.min(Math.max(best.went[i], still[i]), new Set(bs.map((b) => b.key)).size));
@@ -597,13 +599,13 @@ export function approximateDiff(
     const hs = after.get(k) ?? [];
     return k === NAMELESS ? byShape(bs, hs, tol) : k ? [[bs, hs]] : [];
   });
-  const shifted = registration(kindsOf(), tol), turn = shifted ? null : turnOf(kindsOf(), tol);
+  const shifted = registration(kindsOf(), tol), turn = turnOf(kindsOf(), tol, shifted?.t);
   if (turn) {
     // From here on the old parts are where the turned model has them.
     base = prepare({ ...baseIn, parts: baseIn.parts.map((p) => ({ ...p, positions: place(p.positions, turn.pose) })) });
     before = groupByName(base);
   }
-  const reg = shifted ?? (turn && { t: [0, 0, 0], next: turn.next });
+  const reg = turn ? { t: [0, 0, 0], next: turn.next } : shifted;
   const shift = reg?.t ?? [0, 0, 0];
   const oldOf = new Map(base.map((p, i) => [p, old[i]]));
   const stood = (p: Part) => oldOf.get(p)!.d.c;
