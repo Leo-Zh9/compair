@@ -37,7 +37,8 @@ export interface Tolerances {
 export const DEFAULT_TOL: Tolerances = { volRel: 4e-3, areaRel: 2e-3, momRel: 2.5e-3, posMM: 0.02, posRel: 2e-4, orientRel: 3e-3 };
 
 interface Desc {
-  vol: number;
+  closed: boolean;
+  vol?: number; // only when the mesh is closed: one with a gap, or a flat one, encloses nothing
   area: number;
   c: [number, number, number]; // area-weighted centroid
   I: number[]; // world inertia of the surface about c: xx yy zz xy xz yz
@@ -60,6 +61,31 @@ export function normaliseName(s: string): string {
     if (u === t) return t;
     t = u;
   }
+}
+
+// Whether every edge is used as often in one direction as in the other. The edges are not kept: each
+// adds a number made from its two ends, and takes it off again in the other direction. Ends are
+// compared by place, because many formats write the corners of each triangle on their own.
+function isClosed(positions: Float32Array, index: Uint32Array): boolean {
+  const bits = new Int32Array(positions.buffer, positions.byteOffset, positions.length);
+  const mix = (h: number, n: number) => {
+    h = Math.imul(h ^ n, 0x9e3779b1);
+    return h ^ (h >>> 15);
+  };
+  const place = (i: number) => {
+    let h = 7;
+    for (let k = 3 * i; k < 3 * i + 3; k++) h = mix(h, bits[k] === -0x80000000 ? 0 : bits[k]); // -0 is 0
+    return h;
+  };
+  let sum = 0;
+  for (let t = 0; t < index.length; t += 3) {
+    const a = place(index[t]), b = place(index[t + 1]), c = place(index[t + 2]);
+    for (const [from, to] of [[a, b], [b, c], [c, a]]) {
+      if (from < to) sum = (sum + mix(mix(7, from), to)) | 0;
+      else if (from > to) sum = (sum - mix(mix(7, to), from)) | 0;
+    }
+  }
+  return sum === 0;
 }
 
 export function describe(positions: Float32Array, index: Uint32Array): Desc {
@@ -107,8 +133,10 @@ export function describe(positions: Float32Array, index: Uint32Array): Desc {
   const tr = C[0] + C[1] + C[2];
   const I = [tr - C[0], tr - C[1], tr - C[2], -C[3], -C[4], -C[5]];
   const size = Math.hypot(maxx - minx, maxy - miny, maxz - minz) || 0;
+  const closed = isClosed(positions, index);
   return {
-    vol: Math.abs(vol),
+    closed,
+    vol: closed && Math.abs(vol) > 1e-6 * area * size ? Math.abs(vol) : undefined,
     area,
     c: [mx + ox, my + oy, mz + oz],
     I,
@@ -244,9 +272,7 @@ const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(a), Ma
 
 function sameShape(a: Desc, b: Desc, tol: Tolerances): boolean {
   if (rel(a.area, b.area) > tol.areaRel) return false;
-  // volume of open shells is meaningless; only compare when both enclose something
-  const closed = a.vol > 1e-6 * a.area * a.size && b.vol > 1e-6 * b.area * b.size;
-  if (closed && rel(a.vol, b.vol) > tol.volRel) return false;
+  if (a.vol !== undefined && b.vol !== undefined && rel(a.vol, b.vol) > tol.volRel) return false;
   const scale = Math.max(a.moments[2], b.moments[2], 1e-12);
   for (let i = 0; i < 3; i++) {
     if (Math.abs(a.moments[i] - b.moments[i]) / scale > tol.momRel) return false;
@@ -399,7 +425,7 @@ type SurfaceCheck = (
 
 export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck,
-): { report: Report; scene: Scene } {
+): { report: Report; scene: Scene; opened: number } {
   const base = prepare(baseIn), head = prepare(headIn);
   const groupBy = (field: "key" | "group", parts: Part[]) => {
     const groups = new Map<string, Part[]>();
@@ -624,11 +650,12 @@ export function approximateDiff(
       }
     }
     if (!same || sampled || reflected) {
+      const closed = b.d.vol !== undefined && h.d.vol !== undefined;
       add({
         category: "geometry_modified", name: h.label, occ,
         evidence: reflected ? { mirrored: true } : sampled, // the gap to a mirror image says nothing more
-        before: { volume_mm3: b.d.vol, area_mm2: b.d.area },
-        after: { volume_mm3: h.d.vol, area_mm2: h.d.area },
+        before: { ...(closed && { volume_mm3: b.d.vol }), area_mm2: b.d.area },
+        after: { ...(closed && { volume_mm3: h.d.vol }), area_mm2: h.d.area },
       });
     }
     if (same && !reflected && (!sampled || also)) {
@@ -769,5 +796,6 @@ export function approximateDiff(
     geometry_bom: geometryBom,
     impacted_assemblies: impactedList,
   };
-  return { report, scene };
+  const opened = pairs.filter(([b, h]) => b.d.closed && !h.d.closed).length;
+  return { report, scene, opened };
 }

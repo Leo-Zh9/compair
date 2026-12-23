@@ -22,7 +22,7 @@ These are upper bounds. Browser memory, tessellation and model structure can lim
 
 Orange patches mark sampled surface differences. Select the record to see the largest sampled distance in millimeters. Swipe to inspect the other side. The default threshold is 0.15 mm. Separate shape checks compare volume, area and moments. A part can therefore be flagged as reshaped without a localized patch. Use the threshold to screen for changes. Manufacturing tolerances require separate verification.
 
-Sampling in both directions helps find moved holes and missing features. It can miss tiny edits and confuse rotations with shape changes. A peak distance describes the surfaces at sampled points. It does not measure the exact displacement of a feature. Open meshes can give misleading volume estimates.
+Sampling in both directions helps find moved holes and missing features. It can miss tiny edits and confuse rotations with shape changes. A peak distance describes the surfaces at sampled points. It does not measure the exact displacement of a feature. A volume is only compared and shown when both meshes are closed.
 
 ## Drawings
 

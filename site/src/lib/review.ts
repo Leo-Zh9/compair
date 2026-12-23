@@ -64,7 +64,9 @@ export function facts(r: ChangeRow) {
   if (r.volBefore !== undefined && r.volAfter !== undefined) add(`${fmt(r.volBefore)} → ${fmt(r.volAfter)} mm³`);
   if (isUncertain(r)) add(r.detail);
   if (r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ")) add(`Assembly · ${r.assembly}`, true);
-  if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, true); // delta() has the quantity
+  // Where nothing else says how much a shape changed, its area does.
+  const alone = r.cat === "geometry_modified" && !r.mirrored && r.peak === undefined && r.volBefore === undefined;
+  if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, !alone); // delta() has the quantity
   if (r.facesBefore !== undefined) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
   return list;
 }
