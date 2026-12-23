@@ -217,7 +217,7 @@ export function ChangeList({
     );
   }
 
-  if (!rows.length) return <p className="py-6 text-muted">No changes detected.</p>;
+  if (!rows.length) return <p className="py-6 text-muted">{report.below_threshold ?? "No changes detected."}</p>;
   return (
     <>
       <div className="list-heading">

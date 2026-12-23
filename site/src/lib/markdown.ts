@@ -39,7 +39,7 @@ ${notes.length ? notes.map((n) => `> ${plain(n)}`).join("\n") + "\n\n" : ""}**Mo
 **Generated:** ${stamp}
 
 ## Counts
-${counts.join("\n") || "_No changes_"}
+${counts.join("\n") || (report.below_threshold ? "_Only differences below the threshold_" : "_No changes_")}
 
 ${source}
 

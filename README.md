@@ -94,6 +94,8 @@ jobs:
 
 Choose `brief`, `standard` or `full` for `comment-detail`. For a read-only review, set `comment: "false"` and remove `pull-requests: write`. The report includes the same evidence in every mode.
 
+STL and OBJ files carry no unit and are read as millimetres, so set `unit` to `cm`, `m` or `in` when yours are drawn in another one.
+
 To review only some files, set `paths`. Put each path on its own line, so that a path can contain spaces.
 
 ```yaml

@@ -77,6 +77,7 @@ export interface Report {
   geometry_bom: BOMLine[] | null;
   impacted_assemblies: Impact[];
   notes?: string[];
+  below_threshold?: string; // say this instead of "no changes": the surfaces differ by less than the threshold
 }
 
 export interface Scene {

@@ -1,3 +1,4 @@
+import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
 import { matchShapes, robot } from "./robot.ts";
@@ -8,6 +9,8 @@ import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { join } from "./parts.ts";
 import { surfaces } from "./surface.ts";
+
+const unitless = /\.(stl|obj|brep)$/i;
 
 function check(parsed: Parsed) {
   if (!parsed.parts.length) throw new Error("No supported geometry found.");
@@ -30,6 +33,27 @@ function check(parsed: Parsed) {
 
 function combine(parsed: Parsed) {
   parsed.parts = [{ ...join(parsed.parts), name: "Model", node: "Model", path: ["Model"] }];
+}
+
+// What the threshold hides when no shape or placement was reported: a file without a unit may be
+// drawn in metres, and a real edit is then a few thousandths of a millimetre.
+function hidden(a: Parsed, b: Parsed, { report, scene }: ReturnType<typeof approximateDiff>, tolerance: number) {
+  const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
+  if (
+    report.changes.some((c) => !["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(c.category)) ||
+    a.parts.every((p, i) => equal(p.positions, b.parts[i].positions) && equal(p.index, b.parts[i].index))
+  )
+    return;
+  const box = new Box3();
+  for (const p of b.parts) box.union(new Box3().setFromArray(p.positions));
+  // Rounding in the files is no difference. A metre is the largest unit, so a thousandth of the
+  // threshold hides nothing that the threshold would show in the right unit.
+  const rounding = Math.max(tolerance / 1000, 1e-5 * Math.max(box.min.length(), box.max.length()));
+  const measure = surfaces(rounding, scene.pairs.length);
+  const shift = report.registration?.translation_mm ?? [0, 0, 0];
+  const gaps = scene.pairs.map(([i, j]) => measure({ ...a.parts[i] }, { ...b.parts[j] }, shift, false, false)?.max_sample_mm ?? 0);
+  const gap = gaps.reduce((x, y) => Math.max(x, y), 0);
+  return gap ? { gap, size: box.getSize(new Vector3()).length() } : undefined;
 }
 
 export async function compare(
@@ -101,8 +125,18 @@ export async function compare(
       settings.tolerance +
       " mm. Shape and placement use separate tolerances.",
   ];
-  if ([base, head].some((f) => /\.(stl|obj|brep)$/i.test(f.name)))
+  if ([base, head].some((f) => unitless.test(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
+  // STEP, IGES and BREP have exact surfaces. Their triangles are made here, and only to within 0.1 mm.
+  const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
+  const found = exact ? undefined : hidden(a, b, result, settings.tolerance);
+  if (found) {
+    const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
+    result.report.below_threshold =
+      `The surfaces differ by up to ${mm(found.gap)}, too little to be listed as a change at the threshold of ${settings.tolerance} mm.` +
+      (unitless.test(head.name) ? ` The model is ${mm(found.size)} across, read as ${settings.head}. If that is not its size, change the unit setting.` : "");
+    result.report.notes.push(result.report.below_threshold);
+  }
   if (merged) {
     result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");
     result.report.bom = [];

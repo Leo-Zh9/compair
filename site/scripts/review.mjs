@@ -49,7 +49,7 @@ try {
   out("### " + quote(next) + "\n");
   for (const note of report.notes) out("> " + note);
   out("");
-  if (!report.changes.length) out("No changes detected within the supported checks.");
+  if (!report.changes.length && !report.below_threshold) out("No changes detected within the supported checks.");
   if (report.changes.length) out("| Part | Change | Before | After |\n| --- | --- | ---: | ---: |");
   for (const c of report.changes.slice(0, 30)) {
     let label = LABEL[c.category], before = "—", after = "—";

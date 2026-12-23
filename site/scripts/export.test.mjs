@@ -68,3 +68,9 @@ test("text from a file cannot break the Markdown", () => {
   ]);
   assert.ok(text.startsWith(`# ${flat}\n\n> ${flat}\n> Units for unitless geometry · old mm · new mm.\n`));
 });
+
+test("the export does not say that nothing changed when the threshold hides a difference", () => {
+  const text = (report) => markdown({ report: { mode: "approximate", counts: {}, changes: [], ...report }, title: "a", notes: [] }, [], {}, "", "");
+  assert.match(text({}), /_No changes_/);
+  assert.doesNotMatch(text({ below_threshold: "The surfaces differ." }), /No changes/);
+});
