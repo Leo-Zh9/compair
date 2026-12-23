@@ -39,12 +39,12 @@ export function AboutPanel({
         )}
         {reg && (
           <p className="text-muted">
-            The whole model sits {fmt(Math.hypot(...(reg.translation_mm as [number, number, number])), 0)} mm elsewhere
+            The whole {reg.drawing ? "drawing" : "model"} sits {fmt(Math.hypot(...(reg.translation_mm as [number, number, number])), 0)} mm elsewhere
             in the new file ({reg.translation_mm.map((v) => fmt(v)).join(", ")} mm
             {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}). {reg.agreeing_occurrences} of{" "}
             {reg.of_occurrences}{" "}
-            {exact ? "matched parts with known frames" : "matched parts"} moved by exactly
-            that. The viewer aligns the two exports before measuring individual moves.
+            {reg.drawing ? "matched entities" : exact ? "matched parts with known frames" : "matched parts"} moved by exactly
+            that. {reg.drawing ? "The changes are measured apart from it." : "The viewer aligns the two exports before measuring individual moves."}
           </p>
         )}
         {report.reframed_placements > 0 && (

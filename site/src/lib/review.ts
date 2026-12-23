@@ -145,9 +145,10 @@ export function modelShift({ registration: shift, changes, remarks, threshold_mm
     cat: "position_modified", movedMm: Math.hypot(...shift.translation_mm), movedDeg: shift.rotation_deg,
   } as ChangeRow).toLowerCase();
   return [
-    together === total ? `Whole model ${moved}.` : `Model ${moved} (${together} of ${total} parts agree).`,
+    together === total ? `Whole ${shift.drawing ? "drawing" : "model"} ${moved}.` : `Model ${moved} (${together} of ${total} parts agree).`,
     !changes.length && !onlyRemarks({ remarks }) && noChanges({ threshold_mm }, "other changes") + ".",
     changes.some((c) => c.category === "position_modified") && "Moves below are relative to it.",
+    shift.drawing && changes.some((c) => c.before !== undefined) && "Old places below are given after that move.",
   ].filter(Boolean).join(" ");
 }
 
