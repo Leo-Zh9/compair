@@ -6,6 +6,43 @@ import { fileURLToPath } from "node:url";
 import { SITE_NAME, SITE_TITLE } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+// Everything that the last action started is done and drawn. The page can need a frame and a timer after
+// it, as the search for a view of a selection does, and then a frame to draw the result.
+const settled = async (p) => {
+  let timer;
+  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error("the page does not draw")), 18000); });
+  await Promise.race([late, p.evaluate(async () => {
+    for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+  })]).finally(() => clearTimeout(timer));
+};
+// Before a check that something does not happen: time enough for it to happen late.
+const watched = async (p) => {
+  await settled(p);
+  await p.waitForTimeout(1000);
+};
+const copyLink = async (p) => {
+  await settled(p);
+  await p.evaluate(() => navigator.clipboard.writeText(""));
+  await p.locator(".copy-view").click();
+  return p.evaluate(async () => {
+    for (const end = Date.now() + 18000; Date.now() < end; await new Promise((done) => setTimeout(done, 50))) {
+      const text = await navigator.clipboard.readText();
+      if (text) return text;
+    }
+    throw new Error("Copy link copied nothing");
+  });
+};
+// The link when the view has come to rest: it goes on for a while after a drag, and a search for a view
+// takes breaks. A new canvas is on the page before its view, and until then a link has no camera.
+const restingLink = async (p, id, still = 0) => {
+  for (let before, since, end = Date.now() + 18000; ;) {
+    const link = await copyLink(p);
+    if (link !== before) since = Date.now();
+    else if (link.includes(id + "Cam=") && Date.now() - since >= still) return link;
+    assert.ok(Date.now() < end, "the view does not come to rest");
+    before = link;
+  }
+};
 // Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
 async function refusedWebGL() {
   const browser = await chromium.launch({
@@ -45,9 +82,9 @@ async function refusedWebGL() {
       await p.evaluate(() => { window.fault = ""; });
       if (fault === "refused") await p.getByLabel("Comparison mode").selectOption("wipe");
       else await p.getByRole("button", { name: "Stealthburner", exact: true }).click();
-      await canvas.waitFor();
+      await p.locator(".viewport canvas[data-engine]").waitFor();
       await sentence.waitFor({ state: "detached" });
-      await p.waitForTimeout(500);
+      await watched(p);
       assert.equal(await sentence.count(), 0);
       await p.close();
     }
@@ -75,7 +112,7 @@ async function withoutWebGL() {
     const review = async (tabs) => {
       const selected = p.locator(".change[aria-pressed=true]");
       await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(500); // a sample can open with its change selected
+      await settled(p); // a sample can open with its change selected
       if (!await selected.count()) await p.locator(".change").first().click();
       await selected.waitFor();
       const sentence = p.locator(".viewport [role=status]");
@@ -158,21 +195,16 @@ async function drawings() {
       await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({
         headers: { "access-control-allow-origin": "*" }, body: plate(route.request().url().includes(old) ? 10 : 15) }));
       const canvas = p.locator(".viewport canvas");
-      const link = async () => {
-        await p.waitForTimeout(300);
-        await p.locator(".copy-view").click();
-        return p.evaluate(() => navigator.clipboard.readText());
-      };
       const camera = async (id = "wipe", flat = true) => {
-        const url = new URL(await link());
+        const url = new URL(await restingLink(p, id));
         const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam").split(",").map(Number);
         const [x, y, distance] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
         assert.equal(Math.hypot(x, y) < 0.001 * distance, flat, "from straight above");
         return { distance, target: cam.slice(3, 5) };
       };
       // Where the plate is on the page, and the least width of its lines, both in CSS pixels
-      const drawn = async (view = canvas) => {
-        await p.waitForTimeout(300);
+      const drawn = async (view = canvas, id = "wipe") => {
+        await camera(id);
         const place = await view.boundingBox();
         const found = await p.evaluate(async ([png, scale]) => {
           const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
@@ -200,7 +232,7 @@ async function drawings() {
         unit: "mm", t: "0.15", index: "0", old: "plate.dxf", new: "plate.dxf" });
       await p.goto(url);
       await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(700);
+      await settled(p); // it can open with its change selected
       if (await btn("Clear selection").count()) await btn("Clear selection").click();
       await p.getByLabel("Comparison mode").selectOption("wipe");
       await btn("Fit").click();
@@ -214,7 +246,6 @@ async function drawings() {
       await p.mouse.down();
       await p.mouse.move(start.left + 130, start.bottom + 70, { steps: 5 });
       await p.mouse.up();
-      await p.waitForTimeout(700);
       const moved = await drawn();
       near(moved.left - start.left, 70, 3);
       near(moved.top - start.top, 40, 3);
@@ -222,7 +253,6 @@ async function drawings() {
       await p.mouse.move(moved.left, moved.top);
       for (let i = 0; i < 4; i++) await p.mouse.wheel(0, -100);
       await p.mouse.move(0, 0); // the name of the line under the pointer is in the view
-      await p.waitForTimeout(700);
       const zoomed = await drawn();
       near(zoomed.left, moved.left, 3);
       near(zoomed.top, moved.top, 3);
@@ -240,10 +270,9 @@ async function drawings() {
       const scale = (start.right - start.left) / 200;
       await p.mouse.click(start.left + 65 * scale + 4, start.top + 50 * scale);
       await p.locator(".change[aria-pressed=true]").waitFor();
-      await p.waitForTimeout(700);
       const { distance } = await camera();
       assert.ok(distance < 0.9 * whole.distance && distance > 0.3 * whole.distance);
-      const selected = await link();
+      const selected = await copyLink(p);
       if (await btn("Clear selection").count()) await btn("Clear selection").click();
       await btn("Fit").click();
 
@@ -251,7 +280,7 @@ async function drawings() {
         await p.getByLabel("Comparison mode").selectOption(mode);
         await p.waitForFunction((n) => document.querySelectorAll(".viewport canvas").length === n, panes.length);
         for (const [i, id] of panes.entries()) {
-          const { left, right, line, place } = await drawn(canvas.nth(i));
+          const { left, right, line, place } = await drawn(canvas.nth(i), id);
           near(right - left, place.width / 1.06, 4);
           assert.ok(line >= 1, `${mode}: a line is ${line} pixels wide`);
           await camera(id);
@@ -262,7 +291,6 @@ async function drawings() {
       await p.goto("about:blank");
       await p.goto(selected.replace(/wipeCam=[^&]*/, "wipeCam=" + encodeURIComponent("300,-200,150,100,50,0,0")));
       await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(700);
       near((await camera()).distance, Math.hypot(200, 250, 150), 1);
       assert.ok((await drawn()).right > 0);
 
@@ -444,8 +472,8 @@ async function drawings() {
     await p.goto(root);
     console.log("Homepage, workflow settings and downloads passed");
     await p.getByRole("link", { name: "Explore sample" }).click();
-    await p.locator("canvas").first().waitFor();
-    assert.ok(p.url().includes("compare/?sample=jubilee-groovemount"));
+    await p.waitForURL(/compare\/\?sample=jubilee-groovemount/);
+    await p.locator(".viewport canvas").waitFor();
     await p.getByRole("link", { name: SITE_NAME + " home" }).click();
     await p.getByRole("link", { name: "Compare files" }).click();
     await picker().waitFor();
@@ -501,7 +529,7 @@ async function drawings() {
     await p.mouse.down();
     await p.mouse.move(5, 5, { steps: 5 });
     await p.mouse.up();
-    await p.waitForTimeout(200);
+    await watched(p);
     assert.ok(await picker().isVisible(), "selecting text in a field closes the window");
     await btn("Close").click();
     assert.equal(await p.locator(".review-state select").inputValue(), "investigate");
@@ -516,7 +544,7 @@ async function drawings() {
     for (const cancel of [() => btn("Cancel comparison").click(), () => p.keyboard.press("Escape")]) {
       await btn("Cancel comparison").waitFor();
       await beside();
-      await p.waitForTimeout(200);
+      await watched(p);
       assert.ok(await btn("Comparing…").isVisible(), "a click beside the window cancels");
       await cancel();
       await picker().waitFor({ state: "hidden" });
@@ -534,7 +562,7 @@ async function drawings() {
     await btn("Try a robot arm comparison").click();
     await btn("Loading example…").waitFor();
     await beside();
-    await p.waitForTimeout(200);
+    await watched(p);
     assert.ok(await picker().isVisible(), "a click beside the window stops the example");
     await btn("Close").click();
     await p.unroute("**/examples/*");
@@ -581,7 +609,7 @@ async function drawings() {
     await btn("Jubilee").click();
     await change().filter({ hasText: "Hotend fan" }).waitFor();
     await p.locator(".revisions input").fill("50");
-    await p.waitForTimeout(180);
+    await settled(p);
     const divider = p.locator(".wipe-divider");
     await divider.waitFor();
     const point = await divider.boundingBox();
@@ -596,19 +624,22 @@ async function drawings() {
     await p.getByLabel("Comparison mode").selectOption("overlay");
     await p.waitForFunction(() => document.querySelectorAll("canvas").length === 1);
     console.log("divider and comparison modes passed");
-    const camera = async (id = "overlay") => {
-      let found;
-      // A new canvas is on the page a moment before its view is ready.
-      for (let i = 0; i < 50 && !found; i++) {
-        if (i) await p.waitForTimeout(100);
-        await p.locator(".copy-view").click();
-        const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
-        found = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam");
-      }
+    const cameraOf = (link, id) => {
+      const url = new URL(link), found = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam");
+      if (!found) return;
       const cam = found.split(",").map(Number);
       const [x, y, z] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
       return { x, y, z, distance: Math.hypot(x, y, z), side: Math.atan2(y, x), target: cam.slice(3, 6) };
     };
+    const camera = async (id = "overlay") => {
+      for (const end = Date.now() + 18000; Date.now() < end;) {
+        const found = cameraOf(await copyLink(p), id);
+        if (found) return found;
+      }
+      assert.fail("a link without a camera");
+    };
+    // After a selection, when the search for its view has ended.
+    const restingCamera = async (id = "overlay") => cameraOf(await restingLink(p, id, 500), id);
     const cameraDistance = async (deltaY) => {
       if (deltaY) await p.locator("canvas").evaluate((canvas, deltaY) => {
         for (let i = 0; i < 40; i++) {
@@ -635,7 +666,6 @@ async function drawings() {
       await mode.selectOption(name);
       await p.waitForFunction((n) => document.querySelectorAll(".viewport canvas").length === n, panes.length);
       await btn("Fit").click();
-      await p.waitForTimeout(200);
       for (const [i, pane] of panes.entries()) {
         const model = viewer.nth(i);
         const start = await camera(pane);
@@ -661,7 +691,6 @@ async function drawings() {
     await mode.selectOption("wipe");
     if (await change().count()) await p.keyboard.press("Escape");
     await p.locator(".change").first().click();
-    await p.waitForTimeout(300);
     const chosen = await camera("wipe");
     await mode.focus();
     await p.keyboard.press("Tab");
@@ -677,14 +706,13 @@ async function drawings() {
     await viewer.press("Escape");
     assert.equal(await change().count(), 0);
     // Taking hold of the model right after a selection, before the camera has set off, keeps it where it is.
-    await p.waitForTimeout(300);
     const held = await camera("wipe");
     await p.evaluate(async () => {
       document.querySelector(".change").click();
       await null; // React has shown the selection
       document.querySelector(".viewport canvas").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true }));
     });
-    await p.waitForTimeout(300);
+    await settled(p);
     assert.equal(await change().count(), 1);
     assert.deepEqual((await camera("wipe")).target, held.target);
     await p.keyboard.press("Escape");
@@ -701,12 +729,10 @@ async function drawings() {
     await isFirst();
     // The part with the change is framed first. One click on it goes closer to the change.
     const closer = async (press) => {
-      await p.waitForTimeout(500);
-      const opened = await camera("wipe");
+      const opened = await restingCamera("wipe");
       await press();
-      await p.waitForTimeout(500);
+      const near = await restingCamera("wipe");
       assert.equal(await change().count(), 1, "the first click clears the selection");
-      const near = await camera("wipe");
       assert.ok(near.distance < opened.distance * 0.95, "the first click does not go closer");
       await btn("Fit").click();
       assert.ok(opened.distance < (await camera("wipe")).distance / 2, "the part with the first change is not framed");
@@ -715,8 +741,7 @@ async function drawings() {
     assert.equal(await btn("X-ray").getAttribute("aria-pressed"), "true");
     await p.keyboard.press("Escape");
     assert.equal(await change().count(), 0);
-    await p.locator(".copy-view").click();
-    const unselected = await p.evaluate(() => navigator.clipboard.readText());
+    const unselected = await copyLink(p);
     await p.goto(unselected);
     await files(combined("base"), combined("head"));
     await compare().click();
@@ -738,7 +763,7 @@ async function drawings() {
     await pick("Leg tube");
     await at("0");
     await btn("Fit").click();
-    await p.waitForTimeout(500);
+    await settled(p);
     const view = await p.locator("canvas").boundingBox();
     await p.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
     await p.locator(".model-caption").filter({ hasText: /plate/i }).waitFor();
@@ -750,8 +775,7 @@ async function drawings() {
     await at("60");
     await p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: /Old.*leg.tube/is }).first().click();
     await at("0");
-    await p.locator(".copy-view").click();
-    const link = await p.evaluate(() => navigator.clipboard.readText());
+    const link = await copyLink(p);
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
     await pick("Leg tube");
     await slider.fill("60");
@@ -775,8 +799,7 @@ async function drawings() {
     console.log("the slider returns to the reader's position after a part of one revision");
     // Only these parts are shown, as the copied link says. None: the whole model.
     const alone = async () => {
-      await p.locator(".copy-view").click();
-      const view = new URLSearchParams(new URL(await p.evaluate(() => navigator.clipboard.readText())).hash.slice(1));
+      const view = new URLSearchParams(new URL(await copyLink(p)).hash.slice(1));
       return view.has("hide") ? "hide" : view.get("only");
     };
     const caption = (text) => p.locator(".model-caption").filter({ hasText: text }).waitFor();
@@ -790,15 +813,13 @@ async function drawings() {
     assert.notEqual(second, motor, "the other placement is not shown");
     await p.locator(".placements").getByRole("button", { name: "1", exact: true }).click();
     assert.equal(await alone(), motor);
-    await p.waitForTimeout(500);
-    const before = await camera("wipe");
+    const before = await restingCamera("wipe");
     await pick("Linear rail");
     await caption(/^moved: Linear rail$/);
     const rail = await alone();
     assert.match(rail, /^\d+$/);
     assert.notEqual(rail, motor);
-    await p.waitForTimeout(500);
-    assert.notDeepEqual(await camera("wipe"), before, "the next part is not framed");
+    assert.notDeepEqual(await restingCamera("wipe"), before, "the next part is not framed");
     await btn("Clear selection").click();
     assert.equal(await alone(), rail);
     await p.getByRole("tab", { name: "Parts", exact: true }).click();
@@ -806,7 +827,7 @@ async function drawings() {
     const twin = await alone();
     assert.match(twin, /^\d+$/);
     assert.notEqual(twin, rail);
-    await p.evaluate(() => navigator.clipboard.readText()).then((url) => p.goto(url));
+    await p.goto(await copyLink(p));
     await files(combined("base"), combined("head"));
     await compare().click();
     await picker().waitFor({ state: "hidden" });
@@ -860,13 +881,12 @@ async function drawings() {
       await compare().click();
       await picker().waitFor({ state: "hidden" });
       await change().waitFor();
-      await p.waitForTimeout(500);
-      const start = await camera("wipe");
+      const start = await restingCamera("wipe");
       for (let left = clicks; left; left--) {
         await change().click();
-        await p.waitForTimeout(500);
+        const near = await restingCamera("wipe");
         assert.equal(await change().count(), left > 1 ? 1 : 0, "a click that does nothing");
-        if (left > 1) assert.ok((await camera("wipe")).distance < start.distance * 0.95, "the click does not go closer");
+        if (left > 1) assert.ok(near.distance < start.distance * 0.95, "the click does not go closer");
       }
       return start.distance / (await camera("wipe")).distance; // cleared, so this is the whole model
     };
@@ -882,6 +902,7 @@ async function drawings() {
         .map((f) => "f " + f.split(" ").map((i) => +i + 8 * n).join(" ") + "\n").join("");
     // How much of the view is marked, the middle of what is red, and the color at one point.
     const look = async (point = [0, 0]) => {
+      await settled(p);
       const image = (await p.locator(".viewport canvas").screenshot()).toString("base64");
       return p.evaluate(async ([image, [x, y]]) => {
         const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
@@ -915,7 +936,7 @@ async function drawings() {
       await btn("Clear selection").click(); // own files open selected
       await p.getByLabel("Comparison mode").selectOption("overlay");
       await p.locator(".change").first().click();
-      await p.waitForTimeout(300);
+      await restingCamera();
       return (await look()).marked;
     };
     const plate = "o plate\n" + block(0, [0, 0, 0], [80, 80, 4]), rib = block(1, [0, 30, 4], [80, 4, 24]);
@@ -935,18 +956,15 @@ async function drawings() {
     await open();
     await compare().click();
     await picker().waitFor({ state: "hidden" });
-    await p.waitForTimeout(500);
-    const start = await camera("wipe");
+    const start = await restingCamera("wipe");
     assert.ok((await look()).marked > 0, "the first change is hidden");
     assert.ok(Math.abs(start.distance / whole.distance - 1) < 0.01, "the whole model is not framed");
     assert.ok(apart(start, whole) > 0.1);
     await p.getByLabel("Comparison mode").selectOption("overlay");
-    await p.waitForTimeout(300);
-    const kept = await camera();
+    const kept = await restingCamera();
     assert.ok(apart(kept, start) < 0.01 && Math.abs(kept.distance / start.distance - 1) < 0.01, "another mode moves the camera");
     await change().click();
-    await p.waitForTimeout(300);
-    assert.ok((await camera()).distance < start.distance / 3, "a click does not go to the change");
+    assert.ok((await restingCamera()).distance < start.distance / 3, "a click does not go to the change");
     await change().click();
     assert.equal(await change().count(), 0);
     // Two small blocks at the ends of a long plate: the click goes to one of them, near enough to see it. Also on a
@@ -964,11 +982,9 @@ async function drawings() {
         ({ name: `long-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
       await compare().click();
       await picker().waitFor({ state: "hidden" });
-      await p.waitForTimeout(1500);
-      const away = (await camera("wipe")).distance;
+      const away = (await restingCamera("wipe")).distance;
       await change().click();
-      await p.waitForTimeout(1500);
-      assert.ok((await camera("wipe")).distance < away / 20, "the click does not go to one place " + speed);
+      assert.ok((await restingCamera("wipe")).distance < away / 20, "the click does not go to one place " + speed);
       assert.ok((await look()).marked > 0.01, "the changed place is not in view " + speed);
     }
     await p.evaluate(() => { performance.now = window.now; });
@@ -987,21 +1003,18 @@ async function drawings() {
     const leg = "o leg\n" + block(1, [160, 0, 0], [40, 40, 40]);
     await select(plate + leg, plate);
     await btn("Clear selection").click();
-    await p.waitForTimeout(300);
     const { red } = await look();
     assert.ok(red, "a removed part is not red");
     await p.getByRole("tab", { name: "Parts", exact: true }).click();
     const part = (name) => p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: name }).first();
     await part("plate").click();
     await btn("Fit").click();
-    await p.waitForTimeout(300);
     const { color } = await look(red);
     assert.ok(Math.max(...color) < 60 && Math.max(...color) > 0, "a removed part is not faint: " + color);
     await p.locator(".viewport canvas").click({ position: { x: red[0], y: red[1] } });
-    await p.waitForTimeout(300);
+    await settled(p);
     assert.equal(await part("leg").getAttribute("aria-pressed"), "true", "a removed part cannot be clicked");
     await btn("Fit").click();
-    await p.waitForTimeout(300);
     const again = (await look(red)).color;
     assert.ok(again[0] > 90 && again[0] > again[1] * 1.3, "a selected removed part is not red: " + again);
     console.log("a removed part is faint in Overlay while another part is selected");
@@ -1037,6 +1050,7 @@ async function drawings() {
       await headings.first().waitFor();
       assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
         ["Shape & properties 30", "Placement 15", "Parts & quantities 15"]);
+      await settled(p);
       assert.ok(await inList(headings), "group out of view " + width);
       assert.equal(await change().count(), 0, "a selection hides the other groups");
     }
@@ -1106,6 +1120,7 @@ async function drawings() {
     console.log("removed copies, their quantity and every decision can be seen");
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
     await change().waitFor();
+    await settled(p);
     assert.ok(await inList(change()));
     await p.locator("canvas").first().waitFor();
     console.log("long lists show every group and still open the one that a link points to");
@@ -1117,7 +1132,7 @@ async function drawings() {
       [1280, 720],
     ]) {
       await p.setViewportSize({ width, height });
-      await p.waitForTimeout(200);
+      await settled(p);
       assert.equal(
         await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         true,
@@ -1180,8 +1195,7 @@ async function drawings() {
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
     assert.ok(p.url().includes("compare/?preview=1#repo=owner%2Frobot&pr=6&base=" + fork));
     assert.equal(await p.getByRole("link", { name: "PR #6" }).getAttribute("href"), "https://github.com/owner/robot/pull/6");
-    await p.locator(".copy-view").click();
-    const shared = await p.evaluate(() => navigator.clipboard.readText());
+    const shared = await copyLink(p);
     for (const again of [() => p.reload(), () => p.goto("about:blank").then(() => p.goto(shared))]) {
       await again();
       await p.locator(".change").filter({ hasText: "mass" }).waitFor();
@@ -1209,15 +1223,8 @@ async function drawings() {
       await p.locator(".change").filter({ hasText: "plate" }).first().click();
       await p.locator("canvas").first().press("ArrowRight");
       await p.locator("canvas").first().press("=");
-      await p.waitForTimeout(500);
       // The copied link holds the file, the selection and both cameras.
-      const state = async () => {
-        await p.evaluate(() => navigator.clipboard.writeText(""));
-        await p.locator(".copy-view").click();
-        await p.waitForFunction(async () => await navigator.clipboard.readText());
-        return p.evaluate(() => navigator.clipboard.readText());
-      };
-      const before = await state();
+      const before = await restingLink(p, "head");
       assert.match(before, /index=1.*baseCam=.*headCam=.*change=/);
       const more = btn("Get this on every pull request"), open = table.replace("preview=1", "preview=1&setup=1");
       await more.press("Enter");
@@ -1225,7 +1232,7 @@ async function drawings() {
       await btn("Copy workflow").waitFor();
       await p.keyboard.press("Escape");
       await inSetup(table, false);
-      assert.equal(await state(), before);
+      assert.equal(await copyLink(p), before);
       await more.click();
       await inSetup(open, true);
       await p.reload();
@@ -1312,7 +1319,7 @@ async function drawings() {
     await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100");
     await p.locator(".change").first().waitFor();
     const canvas = p.locator(".viewport canvas"), sentence = p.locator(".viewport [role=status]");
-    await p.waitForTimeout(1000);
+    await camera("wipe");
     assert.equal(await sentence.count(), 0);
     const context = (action) => canvas.first().evaluate((el, action) => {
       window.lostContext ??= el.getContext("webgl2").getExtension("WEBGL_lose_context");
@@ -1325,25 +1332,27 @@ async function drawings() {
     await btn("Clear selection").click();
     // Overlay keeps this canvas, and side by side has others.
     await p.getByLabel("Comparison mode").selectOption("overlay");
-    await p.waitForTimeout(200);
+    await watched(p);
     assert.equal(await sentence.count(), 1);
     await p.getByLabel("Comparison mode").selectOption("split");
     await sentence.waitFor({ state: "detached" });
     // Another sample has a canvas of its own.
     await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100&again");
     await p.locator(".change").first().waitFor();
-    await p.waitForTimeout(1000);
+    await camera("wipe");
     await context("loseContext");
     await sentence.waitFor();
     await btn("Stealthburner").click();
     await sentence.filter({ hasText: "stopped" }).waitFor({ state: "detached" });
-    await p.waitForTimeout(1000);
+    await camera("wipe");
+    await watched(p);
     assert.equal(await sentence.count(), 0);
     // It is drawn again when the browser gives it back, also when one of two comes first.
     for (const mode of ["wipe", "split"]) {
       await p.goto(root + `compare/?sample=jubilee-groovemount&view=${mode}&pos=100&${mode}`);
       await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(1000);
+      for (const id of mode === "split" ? ["base", "head"] : [mode]) await camera(id);
+      await settled(p);
       const views = await canvas.count(), before = [];
       for (let i = 0; i < views; i++) before.push(await canvas.nth(i).screenshot());
       const all = (action) => canvas.evaluateAll((list, action) => {
@@ -1354,7 +1363,7 @@ async function drawings() {
       await sentence.waitFor();
       await all("restoreContext");
       await sentence.waitFor({ state: "detached" });
-      await p.waitForTimeout(500);
+      await watched(p);
       for (let i = 0; i < views; i++) assert.ok(before[i].equals(await canvas.nth(i).screenshot()), mode + " is not drawn again");
     }
     console.log("a lost 3D view says so and returns");
@@ -1448,7 +1457,7 @@ async function drawings() {
       await btn("Retry preview").click();
       await btn("Retry preview").waitFor();
       await expect("compare/pull-request", "https://github.com/");
-      await p.waitForTimeout(300);
+      await watched(p);
       assert.equal(sent.length, blocked ? 0 : views.length);
       assert.ok(referrers.every((address) => address === site), "the address is in a header");
       assert.deepEqual(await context.cookies(), []);
