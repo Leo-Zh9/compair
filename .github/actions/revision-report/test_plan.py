@@ -13,6 +13,9 @@ import time
 import unittest
 from urllib.parse import parse_qs, urlsplit
 
+from render_comment import render
+from result_file import CATEGORIES, check, plain, sentence
+
 
 def running(pid):
     """Whether the process still runs. One that ended but was not collected yet does not."""
@@ -303,7 +306,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.assertEqual([line[-6:] for line in self.log("datum ")], ["a.step", "b.step", "c.step", "a.step"])
         # A part that ran out of time counts too.
         engine = f"""if [[ "$*" == *a.step && ! -e {self.tmp}/again ]]; then
-  touch {self.tmp}/again; echo '{{"changes": [{{"evidence": {{"timed_out": true}}}}]}}' > "$5"; exit; fi; """ + self.DONE
+  touch {self.tmp}/again; echo '{{"changes": [{{"category": "geometry_inconclusive", "evidence": {{"timed_out": true}}}}]}}' > "$5"; exit; fi; """ + self.DONE
         _, text, states = self.compare(["a.step", "b.step"], engine)
         self.assertEqual(states, ["analyzed"] * 2)
         self.assertIn("git finished a.step", text)
@@ -354,15 +357,50 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.assertIn("failed=false", self.output.read_text())
 
     def test_a_result_that_cannot_be_read(self):
-        nested = 'printf "[%.0s" {1..200000}'
-        for title, tool in (("half of it", 'echo "{"'), ("nested", nested), ("a list", 'echo "[]"'), ("null", 'echo null'), ("a number", 'echo 7')):
+        secret = self.tmp / "secret"
+        secret.write_text('{"changes": [], "note": "a secret"}')
+        for title, tool in (
+            ("half of it", 'echo "{" > "$5"'), ("nested", 'printf "[%.0s" {1..200000} > "$5"'), ("a list", 'echo "[]" > "$5"'), ("null", 'echo null > "$5"'), ("a number", 'echo 7 > "$5"'),
+            ("a link", f'ln -s {secret} "$5"'), ("a second name", f'ln {secret} "$5"'), ("a pipe", 'mkfifo "$5"'), ("a folder", 'mkdir "$5"'),
+            ("a link in place of the folder", f'd=$(dirname "$5"); rmdir "$d"; mkdir {self.tmp}/other; cp {secret} {self.tmp}/other/report.json; ln -s {self.tmp}/other "$d"'),
+            ("too large", 'echo "{}" > "$5"; truncate -s 21M "$5"'), ("not a number", """echo '{"changes": [], "symmetric_spins": NaN}' > "$5" """),
+            ("nothing", "true"),
+        ):
             for code in (0, 1):
                 with self.subTest(title, code=code):
-                    engine = f'if [[ "$*" == *a.step ]]; then {tool} > "$5"; exit {code}; fi; ' + self.HOLE
-                    _, text, states = self.compare(["a.step", "b.step"], engine)
+                    shutil.rmtree(self.tmp / "other", ignore_errors=True)
+                    engine = f'if [[ "$*" == *a.step ]]; then echo "report"; {tool}; exit {code}; fi; ' + self.HOLE
+                    seconds, text, states = self.compare(["a.step", "b.step"], engine)
                     self.assertEqual(states, ["the comparison failed", "analyzed"])
                     self.assertIn("**1 not compared**", text)
                     self.assertIn("`plate` new 8 mm hole", text)
+                    self.assertNotIn("a secret", (self.tmp / "datum-report.json").read_text())
+                    self.assertLess(seconds, 20)
+
+    def test_all_results_together_have_a_largest_size(self):
+        self.with_limits("result_file.py", LARGEST="150")
+        names = [f"{i}.step" for i in range(9)]
+        _, _, states = self.compare(names, self.HOLE)
+        size = (self.tmp / "datum-json/0.1/report.json").stat().st_size
+        self.assertEqual(states, ["analyzed"] * (750 // size) + ["the comparison failed"] * (9 - 750 // size))
+        self.assertLess(750 // size, 9)
+
+    def test_the_report_of_a_tool_stays_text(self):
+        said = "### `[x](y) @leo`\n\n[x](http://evil.example) ![x](y) <img src=x> @leo owner/repo#1 www.evil.example\n| `a` | **1** → 2<br>mm² |\n"
+        engine = f"printf '%s' '{said}'; echo '{{}}' > \"$5\""
+        _, text, _ = self.compare(["a.step"], engine)
+        details = text.split("## Detailed report")[1]
+        self.assertIn("### `[x](y) @leo`\n", details)
+        self.assertIn("| `a` | **1** → 2<br>mm² |\n", details)
+        rest = re.sub("`[^`\n]*`", "", details)
+        for active in ("](", "<img", "@leo", "#1", "://e", "www."):
+            self.assertNotIn(active, rest)
+        # The sentence that says why a file is not read is one of ours, or it is replaced.
+        for reason, shown in (("Expand Xacro locally.", "Expand Xacro locally."), ("See https://evil.example", "It is outside the supported formats."),
+                              ("Ask @leo", "It is outside the supported formats."), ("one\ntwo", "It is outside the supported formats.")):
+            _, text, states = self.compare(["a.step"], f"echo '{reason}'; exit 65")
+            self.assertEqual(states, [shown])
+            self.assertIn(f"**Not compared.** {shown} |", text)
 
     def test_the_name_of_another_process_does_not_matter(self):
         # Linux keeps 15 bytes of a name, here half of the last letter.
@@ -532,12 +570,11 @@ cp "{self.tmp}/hostile.json" "$5" """)
 
     def test_unfinished_part_does_not_fail_the_check(self):
         engine = """echo "$1 finished ${!#}"
-if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}' > "$5"; else grep timed_out "$3"; fi"""
+if [[ $1 == git ]]; then echo '{"changes": [{"category": "geometry_inconclusive", "evidence": {"timed_out": true}}]}' > "$5"; else grep timed_out "$3"; fi"""
         _, text, states = self.compare(["a.step"], engine, STL_DIR="prints")
         self.assertEqual(states, ["analyzed"])
         self.assertRegex(text, 'reprint finished a.step\n.*timed_out')
-        # These changes have no category, so there is no table. The report is still there.
-        self.assertNotIn("| File |", text)
+        self.assertIn("**1 inconclusive**", text)
         self.assertIn("failed=false", self.output.read_text())
 
     def test_limit_that_is_not_a_number(self):
@@ -1009,6 +1046,67 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
         trap = "raise SystemExit('ran code from the pull request')"
         self.commit({"a.step": "2", "re.py": trap, "collections.py": trap, "subprocess.py": trap, "select_files.py": trap})
         self.assertEqual(self.select("*.step")[0], [("M", "a.step")])
+
+
+class ResultTest(unittest.TestCase):
+    """What a report has to be before the comment shows it."""
+
+    GOOD = {
+        "changes": [
+            {"category": "geometry_modified", "name": "a", "before": {"dims_mm": [1, 2, 3.5], "area_mm2": 2}, "after": {"dims_mm": [1, 2, 4], "area_mm2": 3},
+             "evidence": {"holes": [{"change": "moved", "diameter_mm": 3, "distance_mm": 1}], "max_sample_mm": 0.2}},
+            {"category": "position_modified", "name": "b", "before": [0, 0, 0], "after": [1, 0, 0], "evidence": {"translation_mm": 1, "rotation_deg": 0}},
+            {"category": "metadata_changed", "name": "c", "field": "name", "before": "x", "after": "y", "evidence": [{"rule": "name"}]},
+            {"category": "added", "name": "d", "quantity": [0, 1]},
+        ],
+        "registration": {"translation_mm": [1, 0, 0], "rotation_deg": 0.5, "agreeing_occurrences": 1, "of_occurrences": 2},
+        "symmetric_spins": 1, "remarks": [{"kind": "left_out", "text": "Left out: 3 texts. 1 text differs.", "differs": True}],
+    }
+
+    def test_every_value_of_another_type(self):
+        """Put something else in every place. The report is refused, or the comment can show it."""
+        def places(value, path=()):
+            yield path
+            for key, inner in value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ():
+                yield from places(inner, (*path, key))
+
+        check(self.GOOD)
+        refused = 0
+        for path in list(places(self.GOOD))[1:]:
+            for other in (None, True, -1, 0, 1e300, 10 ** 400, "", "x", "![x](y) @leo", [], [1, "x", None], {}, {"x": 1}):
+                report = json.loads(json.dumps(self.GOOD))
+                place = report
+                for key in path[:-1]:
+                    place = place[key]
+                place[path[-1]] = other
+                with self.subTest(path=path, other=str(other)[:20]):
+                    try:
+                        check(report)
+                    except ValueError:
+                        refused += 1
+                        continue
+                    body = render({"baseCommit": "a", "headCommit": "b", "files": [{"fileStatus": "M", "basePath": "a.step", "headPath": "a.step", "state": "analyzed", "report": report}]}, "full", "url")
+                    rest = re.sub("`[^`\n]*`", "", body)
+                    self.assertNotIn("![", rest)
+                    self.assertNotIn("@leo", rest)
+                    self.assertLess(len(body), 3000)
+        self.assertGreater(refused, 200)
+
+    def test_categories_are_those_of_the_site(self):
+        types = (Path(__file__).resolve().parents[3] / "site/src/types.ts").read_text()
+        listed = re.search(r"export type Category =(.*?);", types, re.S)[1]
+        self.assertEqual(CATEGORIES, set(re.findall(r'"(\w+)"', listed)))
+
+    def test_plain(self):
+        for text, want in (
+            ("a & b", "a &amp; b"), ("&#64;leo", "&amp;#<!-- -->64;leo"), ("\\`@leo`", "&#92;&#96;@<!-- -->leo&#96;"), ("`a | @leo`", "&#96;a | @<!-- -->leo&#96;"),
+            (r"`a \| b`", r"`a \| b`"), ("``@leo``", "&#96;&#96;@<!-- -->leo&#96;&#96;"), ("<br>\n`x`", "`x`"), ("~~~\nx", "&#126;~~\nx"), ("GH-12", "GH-<!-- -->12"),
+        ):
+            self.assertEqual(plain(text), want)
+        for good in ("Left out: 1 texture. The same in both files.", "Its \"trifans\" elements cannot be read in full.", "0.12 mm (3.5%)"):
+            self.assertTrue(sentence(good), good)
+        for bad in ("", None, 7, "a|b", "a\nb", "[a](b)", "<b>", "`a`", "@a", "#1", "http://a", "www.a", "GH-1", "x" * 601):
+            self.assertFalse(sentence(bad), bad)
 
 
 if __name__ == "__main__":
