@@ -29,6 +29,10 @@ func main() {
 		reprintCmd(os.Args[2:])
 		return
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "prints" {
+		printsCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "git" {
 		gitCmd(os.Args[2:])
 		return
@@ -46,6 +50,7 @@ func main() {
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
   datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
   datum reprint -stl DIR [-report FILE] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
+  datum prints [-format md|json] [-time-limit 90s] FILE.step [FILE.step ...] FOLDER
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)
