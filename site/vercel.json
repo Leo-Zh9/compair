@@ -3,6 +3,11 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": ".next",
+  "git": {
+    "deploymentEnabled": {
+      "work/*": false
+    }
+  },
   "headers": [
     {
       "source": "/vendor/(.*)",
