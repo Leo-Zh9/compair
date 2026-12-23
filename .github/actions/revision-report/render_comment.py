@@ -332,6 +332,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     args = dict(repo=repo.removeprefix("https://github.com/"), pr=pr, run=run,
                 base=report["baseCommit"], head=report["headCommit"], unit=unit, t=tolerance)
     prefix = "https://datum-diff.vercel.app/compare/?preview=1#" + urlencode(args)
+    total = f"&total={len(files)}"
     pairs = []
     indices = {}
     for f in files:
@@ -341,7 +342,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
         if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff\ufffd]", path) for path in paths):
             continue
         pair = "&" + urlencode({"old": paths[0], "new": paths[1]})
-        if len(prefix) + sum(map(len, pairs)) + len(pair) + len("&index=2") <= 1800:
+        if len(prefix) + sum(map(len, pairs)) + len(pair) + len(total) + len("&index=2") <= 1800:
             indices[paths] = len(pairs)
             pairs.append(pair)
         if len(pairs) == 3:
@@ -349,7 +350,10 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     if not pairs:
         return None, {}
     link = prefix + "".join(pairs)
-    suffix = "" if len(files) == len(pairs) else f" · {len(pairs)} of {count(len(files), 'file')}"
+    suffix = ""
+    if len(files) > len(pairs):
+        link += total  # so that the page also says that files are missing
+        suffix = f" · {len(pairs)} of {count(len(files), 'file')}"
     # Preserve GitHub source links when the primary preview already opens the only pair.
     direct = {paths: f"{link}&index={i}" for paths, i in indices.items()} if len(pairs) > 1 else {}
     return f"**[🔗 Preview in browser]({link})**{suffix}", direct
