@@ -550,6 +550,12 @@ class CommentTest(unittest.TestCase):
                          ("**20**, **9**, 1.2", "**-9**, **20**, 1.2"))
         self.assertEqual(shape({"volume_mm3": 2e12}, {"volume_mm3": 2e12 + 0.5})[1:], ("2000000000000.00", "2000000000000.50"))
 
+    def test_mirror_image(self):
+        for before in ({"area_mm2": 3808.0187439}, {"area_mm2": 5, "volume_mm3": 2, "faces": 9, "dims_mm": [1, 2, 3]}):
+            after = dict(before, area_mm2=before["area_mm2"] + 5e-7)
+            change = dict(category="geometry_modified", name="Plate", before=before, after=after, evidence={"mirrored": True})
+            self.assertEqual(describe(change), ("`Plate` replaced by its mirror image, or a feature moved to the mirrored place", "—", "—"))
+
     def test_precision_preserves_small_deltas_and_counts(self):
         mass = dict(name="motor", category="property_changed", field="mass (kg)", before="1.00001", after="1.00002")
         self.assertEqual(describe(mass)[1:], ("1.00001", "1.00002"))

@@ -54,6 +54,10 @@ Each part pair gets 4,000 exact distance queries to a whole part; past that the 
 
 The transform that aligned the parts is kept in the evidence; position comparison uses it. A plate with a symmetric hole pattern fits in several ways, so the one with the least movement is kept: none, else a plain shift, else the smallest turn. For this the faces decide (step 4), even if the boolean only succeeded at another alignment. "None" means that no face is more than `face_tol` off and that the centre of mass is not either, so the 3 decimals of a coarse export do not count as a move, and neither does a turn so small that no face leaves its place by more than that.
 
+## Mirror images
+
+When two parts are different although their mass properties and their face and edge counts agree, no changed hole explains it, and the faces agreed at none of the alignments, one part is mirrored and compared again as in step 4, at the four alignments of the principal axes. If the faces agree, the evidence says `mirrored`, and the report says that the part was replaced by its mirror image, or a feature moved to the mirrored place: in a part that is symmetric but for one feature, both give the same shape.
+
 ## Naming changed holes
 
 When two parts are different, `holes.py` looks for the holes that explain it and records them in the evidence as added, removed, moved or resized. A hole is a full turn of concave cylindrical faces around an empty axis; coaxial faces of equal radius are one hole. Positions are compared in the part's own frame, after removing any plain translation between the two outlines.

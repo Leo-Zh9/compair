@@ -50,7 +50,7 @@ function detail(c: Change): string {
     case "geometry_modified": {
       if (ev.mirrored) return "mirror image of the old shape";
       const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;
-      if (b?.faces === undefined && b?.area_mm2 !== undefined && a?.area_mm2 !== undefined) {
+      if (b?.faces === undefined && b?.area_mm2 !== undefined && a?.area_mm2 !== undefined && fmt(b.area_mm2) !== fmt(a.area_mm2)) {
         return `area ${fmt(b.area_mm2)} → ${fmt(a.area_mm2)} mm²`;
       }
       return "";

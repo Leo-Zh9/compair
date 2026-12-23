@@ -60,12 +60,14 @@ try {
       before = quote(display.before);
       after = quote(display.after);
     } else if (c.evidence?.mirrored) {
-      label = "Replaced by its mirror image";
+      label = "Replaced by its mirror image, or a feature moved to the mirrored place";
     } else if (c.evidence?.max_sample_mm != null) {
       label = "Peak sampled difference · " + Number(c.evidence.max_sample_mm.toPrecision(4)) + " mm";
-      if (c.before?.area_mm2 !== undefined && c.after?.area_mm2 !== undefined && c.before.area_mm2 !== c.after.area_mm2) {
+      // A computed area always differs in its last digits.
+      const [old, now] = [c.before, c.after].map((side) => Number(side?.area_mm2?.toFixed(3)));
+      if (Math.abs(now - old) > 0) {
         label = "Surface area (mm²)<br>" + label;
-        ({ before, after } = measurementPair([c.before.area_mm2], [c.after.area_mm2]));
+        ({ before, after } = measurementPair([old], [now]));
       }
     } else if (c.evidence?.centroid_moved_mm != null) {
       label = "Moved " + Number(c.evidence.centroid_moved_mm.toPrecision(4)) + " mm" + (c.evidence.turned ? " · rotated" : "");

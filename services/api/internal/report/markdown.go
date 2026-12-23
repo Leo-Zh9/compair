@@ -163,16 +163,30 @@ func detail(c diff.Change) string {
 	case diff.GeometryModified:
 		b, _ := c.Before.(map[string]any)
 		a, _ := c.After.(map[string]any)
-		if b != nil && a != nil {
-			summary := fmt.Sprintf("volume %.1f → %.1f mm³, faces %v → %v", b["volume_mm3"], a["volume_mm3"], b["faces"], a["faces"])
-			oldSize, oldOK := b["dims_mm"].([3]float64)
-			newSize, newOK := a["dims_mm"].([3]float64)
-			if oldOK && newOK && oldSize != newSize {
-				return fmt.Sprintf("size %g x %g x %g → %g x %g x %g mm, %s",
-					oldSize[0], oldSize[1], oldSize[2], newSize[0], newSize[1], newSize[2], summary)
-			}
-			return summary
+		if e, ok := c.Evidence.(map[string]any); ok && e["mirrored"] == true {
+			return "replaced by its mirror image, or a feature moved to the mirrored place"
 		}
+		var changed []string
+		oldSize, oldOK := b["dims_mm"].([3]float64)
+		newSize, newOK := a["dims_mm"].([3]float64)
+		if oldOK && newOK && oldSize != newSize {
+			changed = append(changed, fmt.Sprintf("size %g x %g x %g → %g x %g x %g mm",
+				oldSize[0], oldSize[1], oldSize[2], newSize[0], newSize[1], newSize[2]))
+		}
+		// A computed volume differs in its last digits, so less than a thousandth is no change.
+		for _, format := range []string{"%.1f", "%.3f"} {
+			if before, after := fmt.Sprintf(format, b["volume_mm3"]), fmt.Sprintf(format, a["volume_mm3"]); before != after {
+				changed = append(changed, "volume "+before+" → "+after+" mm³")
+				break
+			}
+		}
+		if b["faces"] != a["faces"] {
+			changed = append(changed, fmt.Sprintf("faces %v → %v", b["faces"], a["faces"]))
+		}
+		if len(changed) == 0 {
+			return "shape changed"
+		}
+		return strings.Join(changed, ", ")
 	case diff.GeometryUnknown:
 		if c.TimedOut() {
 			return "the shape check ran out of time, so this part may or may not have changed"
