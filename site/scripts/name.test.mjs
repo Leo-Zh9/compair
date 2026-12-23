@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { OLD_SITE_URL, SITE_NAME, SITE_URL } from "../src/lib/site.ts";
 
-// Every name and address that the product has had. The repository, the command and DATUM_ settings keep theirs.
-const names = /\b(?:Dat[ua]m|Apart|Compear)\b|(?:\/\/|%2F)datum-diff/g;
+// Every name and address that the product has had. The Go module, the command and DATUM_ settings keep theirs.
+const names = /\b(?:Dat[ua]m|Apart|Compear)\b|(?:\/\/|%2F)datum-diff|Leo-Zh9\/datum(?!\/services\/api)/g;
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 function files(path) {

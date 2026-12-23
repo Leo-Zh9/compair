@@ -349,7 +349,7 @@ async function drawings() {
     await p.locator(".answers details p").waitFor();
     await p.getByRole("searchbox").fill("0.15 mm");
     await p.locator(".answers details[open] p").filter({ hasText: "threshold" }).waitFor();
-    const repo = "https://github.com/Leo-Zh9/datum";
+    const repo = "https://github.com/Leo-Zh9/compear";
     const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
     await p.getByRole("searchbox").fill(SITE_NAME + " free");
     assert.match(await p.locator(".answers details[open] p").textContent(), /MIT licensed and needs no account/);
@@ -370,7 +370,7 @@ async function drawings() {
     await p.getByRole("link", { name: "Download YAML ↓" }).click();
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
-    assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/datum@[a-f0-9]{40}/);
+    assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compear@[a-f0-9]{40}/);
     assert.deepEqual(await hrefs(p.locator(".setup .workflow-note a")), [repo + "/blob/main/docs/github-review.md", repo]);
     const detail = p.getByLabel("PR comment", { exact: false });
     assert.equal(await detail.inputValue(), "standard");

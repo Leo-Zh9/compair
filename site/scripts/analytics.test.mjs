@@ -62,7 +62,7 @@ test("a page view leaves only from the real site, once for each state", () => {
     createElement: () => ({ dataset: {} }),
   };
   try {
-    for (const href of ["http://localhost:3000/", "http://127.0.0.1:3000/", "https://leo-zh9.github.io/datum/",
+    for (const href of ["http://localhost:3000/", "http://127.0.0.1:3000/", "https://leo-zh9.github.io/compear/",
       "https://datum-git-main-leo.vercel.app/", "http://compear.vercel.app/", "https://compear.vercel.app.evil.com/", "https://datum-diff.vercel.app.evil.com/"]) {
       globalThis.location = new URL(href);
       seen("/");

@@ -1,8 +1,8 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#github-action) · [Supported formats](formats.md)
+[See the live review](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#github-action) · [Supported formats](formats.md)
 
-The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/datum/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
+The [first run](https://github.com/Leo-Zh9/compear/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compear/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
 
 ## Preview a pull request
 
