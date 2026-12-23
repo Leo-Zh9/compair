@@ -17,7 +17,8 @@ export function judge(pair, seen) {
   const { changes, rows, clicks, colored } = seen;
   const count = (...categories) => changes.filter((c) => categories.includes(c.category)).length;
   const known = changes.length - count(...uncertain);
-  const warned = seen.remarks.some((r) => r.differs) && !/No changes (found|detected)/.test(seen.said);
+  const moved = /\bmodel (moved|turned)/i.test(seen.said);
+  const warned = (moved && !pair.reshaped || seen.remarks.some((r) => r.differs)) && !/No changes (found|detected)/.test(seen.said);
   // A person reads the list, not the report behind it.
   const listed = rows > 0 && changes.length > 0;
   const shape = count("geometry_modified", "property_changed", "added", "removed");
@@ -27,7 +28,7 @@ export function judge(pair, seen) {
     compared: true,
     missed,
     uncertain: vague,
-    alarm: pair.changed ? pair.reshaped === false && count("geometry_modified") > 0 : known > 0 || (rows > 0 && !changes.length),
+    alarm: pair.changed ? pair.reshaped === false && count("geometry_modified") > 0 : known > 0 || moved || (rows > 0 && !changes.length),
     // After at most one click. Null stands for a change that has no place in the model.
     unseen: listed && (clicks > 1 || (colored !== null && !(colored >= 12))),
     lost: seen.lost === true,
@@ -82,7 +83,8 @@ const found = ({ answer, counts, ...r }) => [
 ].filter(Boolean).join(", ") || "nothing";
 
 // One column for each run, the oldest first. The words of the page are those of the last one.
-export function table(pairs, runs) {
+// A group of made pairs is long, and lists only those with a finding.
+export function table(pairs, runs, group) {
   if (!pairs.length || runs.some(({ results }) => !results.size)) throw new Error("A run without results has no table.");
   const columns = runs.map(({ results }) => pairs.map((pair) => {
     const seen = results.get(pair.id);
@@ -94,12 +96,13 @@ export function table(pairs, runs) {
   const titles = runs.map(({ where, results }) =>
     `${where}, ${[...new Set([...results.values()].map((seen) => seen.width))].join(" and ")} px wide`);
   return [
-    "## Known pairs", "",
+    "## " + (group ?? "Known pairs"), "",
     line("Found by the script", ...titles), rule(1 + runs.length),
     ...Object.keys(sums[0]).map((name) => line(name, ...sums.map((sum) => sum[name]))),
-    "", "Whether the page names the right part and size, a person has to read.", "",
+    "", group ? "Pairs without a finding are not listed." : "Whether the page names the right part and size, a person has to read.", "",
     line("Pair", ...titles, "The page says", "What really changed"), rule(3 + runs.length),
-    ...pairs.map((pair, i) => {
+    ...pairs.flatMap((pair, i) => {
+      if (group && columns.every((rows) => found(rows[i]) === "nothing")) return [];
       const { seen } = columns.at(-1)[i];
       const said = seen?.said ?? seen?.faults.join(" ") ?? "";
       return line(pair.id, ...columns.map((rows) => found(rows[i])), said.replace(/\s+/g, " ").slice(0, 160), pair.facts);

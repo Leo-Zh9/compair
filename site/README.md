@@ -25,7 +25,7 @@ The static export is in `site/out/`, currently about 20 MB. To serve it locally,
 
 With the site running, `npm run test:browser` checks the review workflow. Set `BASE` for another server and `CHROMIUM_EXECUTABLE_PATH` for an existing browser. See [development](../docs/development.md) for browser installation.
 
-`node scripts/scorecard/run.mjs OUT` compares public files with known changes in the same page and writes down what it says, with a picture. `node scripts/scorecard/table.mjs NAME OUT` holds that against `scripts/scorecard/pairs.json`, which names the source, the license and the real change of each pair. The files are downloaded for the run and are not part of this repository.
+`node scripts/scorecard/run.mjs OUT` compares public files with known changes in the same page and writes down what it says, with a picture. `node scripts/scorecard/table.mjs NAME OUT` holds that against `scripts/scorecard/pairs.json`, which names the source, the license and the real change of each pair. The files are downloaded for the run and are not part of this repository. `python scripts/scorecard/made.py FOLDER` makes 200 more pairs, of parts that were only exported another way, and both scripts take them with `--made FOLDER`. It needs the packages of `workers/geometry`.
 
 ## Comparison paths
 
