@@ -214,16 +214,20 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await p.getByLabel("Comparison mode").selectOption("overlay");
     await p.waitForFunction(() => document.querySelectorAll("canvas").length === 1);
     console.log("divider and comparison modes passed");
+    const camera = async (id = "overlay") => {
+      await p.locator(".copy-view").click();
+      const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
+      const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam").split(",").map(Number);
+      const [x, y, z] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
+      return { x, y, z, distance: Math.hypot(x, y, z) };
+    };
     const cameraDistance = async (deltaY) => {
       if (deltaY) await p.locator("canvas").evaluate((canvas, deltaY) => {
         for (let i = 0; i < 40; i++) {
           canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
         }
       }, deltaY);
-      await p.locator(".copy-view").click();
-      const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
-      const cam = url.searchParams.get("overlayCam").split(",").map(Number);
-      return Math.hypot(...cam.slice(0, 3).map((v, i) => v - cam[i + 3]));
+      return (await camera()).distance;
     };
     await btn("Fit").click();
     const fitDistance = await cameraDistance(0);
@@ -292,6 +296,56 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     await at("100");
     console.log("the slider returns to the reader's position after a part of one revision");
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    // A small block is added behind a rib of the same part, seen from the front.
+    const block = (n, [x, y, z], [a, b, c]) =>
+      [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${x + (i & 1 ? a : 0)} ${y + (i & 2 ? b : 0)} ${z + (i & 4 ? c : 0)}\n`).join("") +
+      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6"]
+        .map((f) => "f " + f.split(" ").map((i) => +i + 8 * n).join(" ") + "\n").join("");
+    // How much of the view is marked after selecting the only change between two revisions.
+    const select = async (before, after) => {
+      await open();
+      await files(...[before, after].map((text, i) =>
+        ({ name: `rib-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
+      await compare().click();
+      await picker().waitFor({ state: "hidden" });
+      await p.getByLabel("Comparison mode").selectOption("overlay");
+      await p.locator(".change").first().click();
+      await p.waitForTimeout(300);
+      const image = (await p.locator(".viewport canvas").screenshot()).toString("base64");
+      return p.evaluate(async (image) => {
+        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > data[i + 2] * 1.4 && data[i] > 60) count++;
+        return count / (data.length / 4);
+      }, image);
+    };
+    const plate = "o plate\n" + block(0, [0, 0, 0], [80, 80, 4]), rib = block(1, [0, 30, 4], [80, 4, 24]);
+    const added = block(2, [38, 38, 4], [4, 4, 4]);
+    const along = ({ x, y, z, distance }) => [x, y, z].map((v) => v / distance);
+    const apart = (a, b) => Math.hypot(...along(a).map((v, i) => v - along(b)[i]));
+    const share = await select(plate + rib, plate + rib + added);
+    assert.ok(share > 0.01, "the selected change is hidden: " + share);
+    const turned = await camera();
+    await cameraDistance(100);
+    const farthest = await cameraDistance(100);
+    await btn("Fit").click();
+    const whole = await camera();
+    assert.ok(farthest >= whole.distance, "zooming out stops before the whole part");
+    assert.ok(apart(turned, whole) > 0.1);
+    // The same rib as a part of its own is faded, so it is no reason to turn.
+    await select(plate + "o rib\n" + rib, plate + added.replaceAll(/f .*/g, (f) => f.replaceAll(/\d+/g, (n) => n - 8)) +
+      "o rib\n" + block(2, [0, 30, 4], [80, 4, 24]));
+    assert.ok(apart(await camera(), whole) < 0.001, "turned for a faded part");
+    // Nothing shows a block inside a closed box, so the whole part does.
+    const box = block(1, [35, 35, 4], [10, 10, 10]);
+    await select(plate + box, plate + box + block(2, [36, 36, 5], [8, 8, 8]));
+    assert.ok((await camera()).distance > whole.distance, "too close to a change that cannot be seen");
+    await btn("Jubilee").click();
+    await change().filter({ hasText: "Hotend fan" }).waitFor();
+    console.log("a selected change is not hidden behind its own part");
     for (const [width, height] of [
       [320, 568],
       [390, 844],
