@@ -38,6 +38,8 @@ When a drawing moved as a whole, was turned by a right angle or was mirrored, th
 
 An arc that joins two straight edges smoothly is read as a rounded corner. The corner is listed where the edges would meet, with its radius, so a new radius is one change. Any other arc in an outline is listed after the point where it starts, with its radius and angle. A positive angle runs counterclockwise. Line widths are not compared.
 
+An outline with several edits is one change, such as "28 corners: 4 corners moved, up to 10 mm". Its corners are matched along the line, whatever its first corner or direction, and the details list each one with its radius or the arc after it. The numbers of the points are those of the old file. An outline of which nothing stayed in place is listed with its size, or with the number of its corners.
+
 An old-style polyline (POLYLINE) is read as the outline that it draws. One in 3D, with a width or with a fitted curve is refused. Circles, arcs, outlines and blocks that a program mirrored to the back of the sheet are compared where one sees them. Any other direction, a height or a thickness is refused.
 
 A spline is one change, however many control points it has. The report says how far it moved as a whole, or about how far the new curve lies from the old one, which can be up to 5% too little. A curve that is only written with other control points is listed as the same curve. Where a file has fit points and no control points, the preview and the distances are approximate.
