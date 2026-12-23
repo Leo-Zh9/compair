@@ -25,7 +25,12 @@ test("a link says how many CAD files the pull request has, without their names",
   const p = parsePreview(query);
   assert.equal(p.note, "Showing 1 of 5 CAD files.");
   assert.deepEqual(parsePreview(previewParams(p)), p);
-  for (const total of ["", "0", "1", "-3", "2.5", "301", "1e9", "five", "<b>5</b>"]) {
+  for (const [total, note] of [["5+", "at least 5"], ["1+", "at least 1"], ["4500", "4500"]]) {
+    query.set("total", total);
+    assert.equal(parsePreview(query).note, `Showing 1 of ${note} CAD files.`);
+    assert.equal(previewParams(parsePreview(query)).get("total"), total);
+  }
+  for (const total of ["", "0", "1", "0+", "-3", "2.5", "10000", "1e3", "5++", "+5", "five", "<b>5</b>"]) {
     query.set("total", total);
     assert.equal(parsePreview(query).note, undefined, total);
     assert.equal(previewParams(parsePreview(query)).has("total"), false);
@@ -205,6 +210,11 @@ test("names the files of a pull request that are not shown", async (t) => {
   const { preview } = await find(t, json(pull), json(diff(edit("a.step"), edit("b.step"), removed, added)));
   const link = previewParams(preview);
   assert.equal(link.get("total"), "4");
+  const cut = async (...files) => (await find(t, json(pull), json(diff(...files, ...Array(300 - files.length).fill(edit("README.md")))))).preview;
+  const long = await cut(edit("a.step"), added);
+  assert.match(long.note, /^Showing 1 of at least 2 CAD files\. Not shown: new\.step \(added\)\. GitHub lists only the first 300 changed files\.$/);
+  assert.equal(previewParams(long).get("total"), "2+");
+  assert.equal(previewParams(await cut(edit("a.step"))).get("total"), "1+");
   assert.doesNotMatch(String(link), /gone|new\.step/);
   await assert.rejects(note(added, removed), /no CAD file with two revisions to compare: new\.step \(added\), gone\.stl \(removed\)\.$/);
   await assert.rejects(note(edit("README.md")), /changes no supported CAD file\.$/);

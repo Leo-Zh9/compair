@@ -172,7 +172,17 @@ class CommentTest(unittest.TestCase):
         self.assertIn("/blob/", private)
         for link in links:
             self.assertEqual(link.count("&old="), 3)
+            self.assertEqual(link.count("&total=6"), 1)
             self.assertLessEqual(len(link), 1800)
+        whole = render({**data, "files": data["files"][:3]}, "standard", "url", **args)
+        self.assertIn("&old=", whole)
+        self.assertNotIn("&total=", whole)
+        # One more character in each path, until the third and then the second file no longer fits.
+        for length in range(200, 420):
+            long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
+            for link in re.findall(r"https://datum-diff\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
+                self.assertIn("&total=6", link)
+                self.assertLessEqual(len(link + "&index=2"), 1800)
         brief = render(data, "brief", "url", **args)
         self.assertIn("3 of 6 files", brief)
         self.assertNotIn("| File |", brief)

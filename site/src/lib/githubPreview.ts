@@ -9,11 +9,11 @@ export type Preview = {
   files: { old: string; next: string }[];
   settings: Settings;
   index: number;
-  total?: number; // CAD files in the pull request, if there are more than these
+  total?: string; // CAD files in the pull request, if there are more than these. "5+" means at least 5
   note?: string; // names the others and is never part of a link
 };
 
-const showing = (shown: number, total: number) => `Showing ${shown} of ${total} CAD files.`;
+const showing = (shown: number, total: string) => `Showing ${shown} of ${total.replace(/(.+)\+/, "at least $1")} CAD files.`;
 
 const isSha = (sha: unknown): sha is string => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha);
 
@@ -44,8 +44,8 @@ export function parsePreview(params: URLSearchParams): Preview {
   const unit = get("unit") as Unit;
   const settings = { base: unit, head: unit, tolerance: Number(get("t")) };
   validate(settings);
-  const total = Number(get("total"));
-  const more = Number.isInteger(total) && total > files.length && total <= 300; // GitHub lists no more
+  const total = get("total");
+  const more = /^[1-9]\d{0,3}\+?$/.test(total) && parseInt(total) >= files.length + (total.endsWith("+") ? 0 : 1);
   return { repo, pr, run, base, head, files, settings, index, ...(more && { total, note: showing(files.length, total) }) };
 }
 
@@ -53,7 +53,7 @@ export function previewParams(p: Preview) {
   const params = new URLSearchParams({
     repo: p.repo, pr: p.pr, ...(p.run && { run: p.run }), base: p.base, head: p.head,
     unit: p.settings.base, t: String(p.settings.tolerance), index: String(p.index),
-    ...(p.total && { total: String(p.total) }),
+    ...(p.total && { total: p.total }),
   });
   for (const file of p.files) {
     params.append("old", file.old);
@@ -180,11 +180,11 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     throw new Error(say(others.length
       ? `This pull request has no CAD file with two revisions to compare: ${list(others)}.`
       : "This pull request changes no supported CAD file.", cut));
-  const total = files.length + others.length;
+  const total = files.length + others.length + (cut && "+");
   const note = say(
     others.length ? `${showing(files.length, total)} Not shown: ${list(others)}.` : "",
     cut,
     files.some(({ next }) => /\.(stl|obj|brep)$/i.test(next)) ? "STL, OBJ and BREP are read in mm." : "",
   );
-  return { repo, pr, run: "", base, head, files, settings: defaults, index: 0, note, ...(others.length && { total }) };
+  return { repo, pr, run: "", base, head, files, settings: defaults, index: 0, note, ...((others.length || cut) && { total }) };
 }
