@@ -1219,6 +1219,7 @@ export function CompareApp() {
                 rows={rows}
                 scene={result.scene}
                 report={result.report}
+                said={!preview && !sample}
                 selected={row}
                 focus={sample?.focus}
                 onSelect={selectRow}
