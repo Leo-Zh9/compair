@@ -28,6 +28,27 @@ manager.setURLModifier((url) => {
   throw new Unsupported("External assets are disabled. Embed the geometry in one file.");
 });
 
+// These can change the shape, place or visibility of a part, or hold other shapes of it, also when
+// the file lists them as optional.
+const shapingExtensions = [
+  "KHR_draco_mesh_compression", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod",
+];
+// These change how a part looks or describe it, or the loader reads them. The names come from the
+// file, so one that is in neither list is refused without repeating it.
+const harmlessExtensions = new Set([
+  ...["anisotropy", "clearcoat", "diffuse_roughness", "diffuse_transmission", "dispersion", "emissive_strength", "ior", "iridescence",
+    "pbrSpecularGlossiness", "retroreflection", "sheen", "specular", "transmission", "unlit", "variants", "volume"].map((name) => "KHR_materials_" + name),
+  "ADOBE_materials_clearcoat_specular", "ADOBE_materials_clearcoat_tint", "ADOBE_materials_thin_transparency",
+  "EXT_materials_bump", "NV_materials_mdl", "KHR_lights_punctual", "EXT_lights_ies", "EXT_lights_image_based",
+  "KHR_texture_basisu", "KHR_texture_transform", "EXT_texture_avif", "EXT_texture_webp", "MSFT_texture_dds",
+  "MSFT_packing_normalRoughnessMetallic", "MSFT_packing_occlusionRoughnessMetallic",
+  "KHR_xmp", "KHR_xmp_json_ld", "AGI_stk_metadata", "EXT_mesh_features", "EXT_mesh_manifold", "EXT_structural_metadata",
+  "FB_geometry_metadata", "FB_ngon_encoding", "GODOT_single_root", "GRIFFEL_bim_data", "CESIUM_primitive_outline",
+  "KHR_node_hoverability", "KHR_node_selectability",
+  "KHR_animation_pointer", // only has an effect in animations, which are refused
+  "KHR_mesh_quantization", "KHR_meshopt_compression", "EXT_meshopt_compression",
+]);
+
 export async function model({ name, bytes }: Input, unit: Unit, reader: Reader): Promise<Parsed> {
   const type = ext(name),
     scale = units[unit];
@@ -89,6 +110,13 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const json = JSON.parse(
         decoder.decode(type === "glb" ? new Uint8Array(data, 20, new DataView(data).getUint32(12, true)) : data),
       );
+      // A file can also use one without listing it. That is not valid, but it is no reason to skip it.
+      const extensions: string[] = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? []),
+        ...[json, ...(json.nodes ?? [])].flatMap((o) => Object.keys(o.extensions ?? {}))];
+      const shaping = shapingExtensions.find((name) => extensions.includes(name));
+      if (shaping) throw new Unsupported(`Export the glTF without the extension ${shaping}.`);
+      if (!extensions.every((name) => harmlessExtensions.has(name)))
+        throw new Unsupported("Export the glTF without extensions. It uses one that Datum does not know, listed under extensionsUsed in the file.");
       if (json.images?.length || json.skins?.length || json.extensionsRequired?.length || json.animations?.length)
         throw new Unsupported("Export a static, uncompressed glTF without textures or required extensions.");
       for (const a of json.accessors ?? [])

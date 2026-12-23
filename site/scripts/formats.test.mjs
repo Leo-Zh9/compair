@@ -448,7 +448,15 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.gltf", gltf({ skins: [{}] }), /static/],
       ["arm.gltf", morph, /^Export static/],
       ["arm.gltf", gltf({ buffers: [{ uri: "arm.bin" }] }), /^External assets/],
-      ["arm.glb", glb(gltf({ extensionsRequired: ["KHR_draco_mesh_compression"] })), /uncompressed/],
+      ["arm.glb", glb(gltf({ extensionsRequired: ["KHR_materials_unlit"] })), /uncompressed/],
+      // The file may call these optional. Datum would still show another shape, or another place, than the file.
+      ...["extensionsUsed", "extensionsRequired"].flatMap((list) => [
+        ...["KHR_draco_mesh_compression", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod"]
+          .map((name) => ["arm.glb", glb(gltf({ [list]: ["KHR_materials_unlit", name] })), new RegExp(`^Export the glTF without the extension ${name}\\.$`)]),
+        ["arm.gltf", gltf({ [list]: ["ACME_[link](x)"] }), /^Export the glTF without extensions\. It uses one that Datum does not know, listed under extensionsUsed in the file\.$/],
+      ]),
+      ["arm.gltf", gltf({ extensions: { CESIUM_RTC: { center: [5, 0, 0] } } }), /CESIUM_RTC/],
+      ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
       ["arm.dae", dae("image"), /^Export a static DAE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
       ["plate.dxf", dxf("ELLIPSE"), /^Unsupported DXF entity ELLIPSE\. /],
@@ -951,6 +959,11 @@ test("glTF parts keep the names in the file and one node is one part", async () 
     assert.ok(Math.abs(parts[1].positions[0] - 1000) < 1e-3 && Math.abs(parts[1].positions[1] - 20) < 1e-3);
   }
   assert.deepEqual((await named([36], [undefined, "bracket"])).map((p) => p.name), ["Rib.004", "M3 x 10", "mesh_0", "mesh_0"]);
+
+  // An extension that only changes the look is no reason to refuse a file that can be read without it.
+  const extensionsUsed = ["KHR_materials_clearcoat", "KHR_materials_pbrSpecularGlossiness", "KHR_texture_transform", "KHR_lights_punctual",
+    "ADOBE_materials_clearcoat_tint", "MSFT_packing_occlusionRoughnessMetallic", "GRIFFEL_bim_data", "KHR_node_selectability"];
+  assert.deepEqual(await run(base, gltf([bracket, bolt(0), bolt(0.053), bolt(0.133)], [36], undefined, { extensionsUsed })), []);
 
   // Of several scenes, the one to show is read. Without a choice that is the first.
   const scenes = [{ nodes: [0, 1] }, { nodes: [2] }, { nodes: [1, 2] }];
