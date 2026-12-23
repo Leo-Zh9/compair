@@ -1,0 +1,167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Path, Shape, Vector3 } from "three";
+import { surfaces } from "../src/formats/surface.ts";
+import { CUT } from "../src/formats/cuts.ts";
+import { markedGeometry } from "../src/lib/marks.ts";
+
+// A 100 x 60 x 8 plate whose flat faces are as few triangles as possible, with 8 mm holes.
+function plate(...holes) {
+  const shape = new Shape([[0, 0], [100, 0], [100, 60], [0, 60]].map(([x, y]) => new Vector3(x, y, 0)));
+  for (const [x, y] of holes) shape.holes.push(new Path().absarc(x, y, 4, 0, 2 * Math.PI, true));
+  return part(new ExtrudeGeometry(shape, { depth: 8, bevelEnabled: false, curveSegments: 40 }));
+}
+const part = (geometry) => {
+  const positions = new Float32Array(geometry.getAttribute("position").array);
+  const index = geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: positions.length / 3 }, (_, i) => i);
+  return { name: "", node: "", path: [], positions, index };
+};
+function drawn(mesh) {
+  const source = new BufferGeometry();
+  source.setAttribute("position", new BufferAttribute(mesh.positions, 3));
+  source.setIndex(new BufferAttribute(mesh.index, 1));
+  source.computeVertexNormals();
+  const { geometry, hot } = markedGeometry(source, mesh);
+  return [...hot].map((marked, i) => ({
+    marked: !!marked,
+    corners: [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(geometry.getAttribute("position"), 3 * i + k)),
+    normal: new Vector3().fromBufferAttribute(geometry.getAttribute("normal"), 3 * i),
+  }));
+}
+const area = (list) => list.reduce((sum, { corners: [a, b, c] }) => sum + b.clone().sub(a).cross(c.clone().sub(a)).length() / 2, 0);
+const marked = (mesh) => drawn(mesh).filter((t) => t.marked);
+const circle = Math.PI * 16;
+
+test("a new hole marks its outline on the old face, and all of its wall", () => {
+  const before = plate([15, 15]), after = plate([15, 15], [70, 25]);
+  assert.ok(surfaces(0.15, 1)(before, after, [0, 0, 0], false, false));
+  const old = marked(before);
+  assert.ok(Math.abs(area(old) - 2 * circle) < 0.02 * circle, "marked " + area(old));
+  for (const { corners } of old) for (const p of corners) assert.ok(Math.hypot(p.x - 70, p.y - 25) < 4.01);
+  const wall = marked(after);
+  assert.ok(Math.abs(area(wall) - 8 * Math.PI * 8) < 1, "marked " + area(wall));
+  // and the same for a hole that was filled
+  const [open, filled] = [plate([15, 15], [70, 25]), plate([15, 15])];
+  surfaces(0.15, 1)(open, filled, [0, 0, 0], false, false);
+  assert.ok(Math.abs(area(marked(filled)) - 2 * circle) < 0.02 * circle);
+});
+
+test("cutting a mesh keeps its shape, its shading and its surface closed", () => {
+  const before = plate([15, 15]);
+  const whole = drawn({ ...before, changedFaces: new Uint8Array(before.index.length / 3) });
+  surfaces(0.15, 1)(before, plate([15, 15], [70, 25]), [0, 0, 0], false, false);
+  assert.ok(before.changedCuts.length);
+  const pieces = drawn(before);
+  assert.ok(Math.abs(area(pieces) - area(whole)) < 0.01);
+  const sides = new Map();
+  const key = (p) => p.toArray().map((x) => Math.round(x * 1e3)).join();
+  for (const { corners, normal } of pieces) {
+    assert.ok(Math.abs(normal.length() - 1) < 1e-3);
+    const [a, b, c] = corners.map(key);
+    for (const [from, to] of [[a, b], [b, c], [c, a]]) {
+      sides.set(from + "/" + to, (sides.get(from + "/" + to) ?? 0) + 1);
+      sides.set(to + "/" + from, (sides.get(to + "/" + from) ?? 0) - 1);
+    }
+  }
+  assert.deepEqual([...sides].filter(([, n]) => n !== 0), []);
+});
+
+test("a small change is found on a much larger face", () => {
+  const sheet = (hole) => {
+    const shape = new Shape([[0, 0], [900, 0], [900, 500], [0, 500]].map(([x, y]) => new Vector3(x, y, 0)));
+    if (hole) shape.holes.push(new Path().absarc(610, 170, 1.5, 0, 2 * Math.PI, true));
+    return part(new ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false, curveSegments: 24 }));
+  };
+  const before = sheet(false);
+  surfaces(0.15, 1)(before, sheet(true), [0, 0, 0], false, false);
+  const size = area(marked(before));
+  assert.ok(Math.abs(size - 2 * Math.PI * 1.5 ** 2) < 0.2, "marked " + size);
+});
+
+test("a face that moved is marked in full, the faces beside it only where they changed", () => {
+  const before = part(new BoxGeometry(40, 40, 10).translate(0, 0, 5)), after = part(new BoxGeometry(40, 40, 12).translate(0, 0, 6));
+  surfaces(0.15, 1)(before, after, [0, 0, 0], false, false);
+  const top = (list) => list.filter((t) => t.normal.z > 0.9), beside = (list) => list.filter((t) => Math.abs(t.normal.z) < 0.1);
+  assert.ok(Math.abs(area(top(marked(after))) - 1600) < 0.01);
+  assert.ok(Math.abs(area(beside(marked(after))) - 4 * 40 * 2) < 0.01, "marked " + area(beside(marked(after))));
+  assert.ok(marked(after).every((t) => t.normal.z > -0.5));
+});
+
+test("holes of any size and place are marked at their true size", () => {
+  let seed = 11;
+  const random = (low, high) => low + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (high - low);
+  for (let i = 0; i < 16; i++) {
+    const [width, height, depth, r] = [random(60, 560), random(40, 340), random(1, 21), random(0.8, 9)];
+    const segments = [8, 16, 40][i % 3];
+    const holes = [];
+    while (holes.length < 2 + (i % 3)) {
+      const hole = [random(r + 1, width - r - 1), random(r + 1, height - r - 1)];
+      if (holes.every(([x, y]) => Math.hypot(hole[0] - x, hole[1] - y) > 2 * r + 1)) holes.push(hole);
+    }
+    const sheet = (list) => {
+      const shape = new Shape([[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => new Vector3(x, y, 0)));
+      for (const [x, y] of list) shape.holes.push(new Path().absarc(x, y, r, 0, 2 * Math.PI, true));
+      return part(new ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: segments }));
+    };
+    const before = sheet(holes.slice(0, 1));
+    surfaces(0.15, 1)(before, sheet(holes), [0, 0, 0], false, false);
+    const expected = (holes.length - 1) * 2 * segments * 2 * r * r * Math.sin(Math.PI / segments) / 2;
+    const ratio = area(marked(before)) / expected;
+    assert.ok(ratio > 0.97 && ratio < 1.03, `plate ${i}: ${ratio}`);
+  }
+});
+
+test("a change that no edge outlines is marked in full, not missed", () => {
+  // A square hole turned about its centre: the old and new walls cross where neither has an edge.
+  const square = (turn) => {
+    const shape = new Shape([[0, 0], [100, 0], [100, 60], [0, 60]].map(([x, y]) => new Vector3(x, y, 0)));
+    shape.holes.push(new Path([0, 3, 2, 1].map((i) => {
+      const angle = turn + (i * Math.PI) / 2;
+      return new Vector3(50 + 12 * Math.cos(angle), 30 + 12 * Math.sin(angle), 0);
+    })));
+    return part(new ExtrudeGeometry(shape, { depth: 8, bevelEnabled: false }));
+  };
+  const before = square(0.3), after = square(0.9);
+  surfaces(0.15, 1)(before, after, [0, 0, 0], false, false);
+  for (const mesh of [before, after]) {
+    const walls = drawn(mesh).filter((t) => t.corners.every((p) => Math.hypot(p.x - 50, p.y - 30) < 13) && Math.abs(t.normal.z) < 0.1);
+    assert.ok(Math.abs(area(walls) - 4 * 12 * Math.SQRT2 * 8) < 0.01);
+    assert.ok(walls.every((t) => t.marked));
+  }
+});
+
+test("a notch in a side is found where its first faces hardly differ", () => {
+  const arc = Array.from({ length: 41 }, (_, i) => [100 - 3 * Math.sin((i * Math.PI) / 40), 27 + 3 * (1 - Math.cos((i * Math.PI) / 40))]);
+  const bar = (...side) => part(new ExtrudeGeometry(
+    new Shape([[0, 0], [100, 0], ...side, [100, 60], [0, 60]].map(([x, y]) => new Vector3(x, y, 0))), { depth: 8, bevelEnabled: false }));
+  const before = bar();
+  surfaces(0.15, 1)(before, bar(...arc), [0, 0, 0], false, false);
+  const side = area(marked(before).filter((t) => t.corners.every((p) => p.x > 99.99)));
+  assert.ok(side > 6 * 8 * 0.98 && side < 6 * 8 * 1.15, "marked " + side);
+});
+
+test("a curved face that changed is marked in full", () => {
+  const rod = (r) => part(new CylinderGeometry(r, r, 60, 48));
+  const before = rod(10), after = rod(10.5);
+  surfaces(0.15, 1)(before, after, [0, 0, 0], false, false);
+  for (const mesh of [before, after]) assert.ok(drawn(mesh).filter((t) => Math.abs(t.normal.y) < 0.1).every((t) => t.marked));
+});
+
+test("revisions that did not change have no marks", () => {
+  const before = plate([15, 15]), after = plate([15, 15]);
+  assert.equal(surfaces(0.15, 1)(before, after, [0, 0, 0], false, false), undefined);
+  assert.ok(!before.changedFaces && !before.changedCuts && !after.changedFaces && !after.changedCuts);
+});
+
+test("many edited parts share one limit on cutting", () => {
+  const compare = surfaces(0.15, 5000);
+  let rows = 0;
+  for (let i = 0; i < 1500; i++) {
+    const before = part(new BoxGeometry(100, 60, 8)), after = part(new BoxGeometry(100, 60, 8 + (i % 7)));
+    const found = compare(before, after, [0, 0, 0], false, false);
+    assert.equal(!!found, i % 7 > 0);
+    if (found) assert.ok(after.changedFaces.some(Boolean));
+    rows += ((before.changedCuts?.length ?? 0) + (after.changedCuts?.length ?? 0)) / CUT;
+  }
+  assert.ok(rows > 0 && rows < 100000, "pieces " + rows);
+});

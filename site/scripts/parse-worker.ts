@@ -16,6 +16,7 @@ self.onmessage = async ({ data: { base, head, settings, vendor } }) => {
         m.positions.buffer,
         m.index.buffer,
         ...(m.changedFaces ? [m.changedFaces.buffer] : []),
+        ...(m.changedCuts ? [m.changedCuts.buffer] : []),
       ]),
     );
     self.postMessage({ result }, [...buffers]);
