@@ -199,6 +199,22 @@ func uniqueBy(a *graph.Assembly, keys []string, f func(string) string) map[strin
 	return out
 }
 
+// inOrder lists the values of by in the order of the definitions they belong to. The order of a
+// map differs from run to run, and what is matched first helps to match the rest.
+func inOrder(a *graph.Assembly, by map[string]string) []string {
+	value := map[string]string{}
+	for v, k := range by {
+		value[k] = v
+	}
+	var out []string
+	for _, k := range a.DefKeys() {
+		if v, ok := value[k]; ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func parentNames(a *graph.Assembly, k string) string {
 	var names []string
 	for _, e := range a.Parents[k] {
@@ -220,20 +236,21 @@ func (m *matcher) stage1() {
 				hb = uniqueBy(m.b, m.free(m.b, m.bh, kind), func(k string) string { return cb[k] })
 				hh = uniqueBy(m.h, m.free(m.h, m.hb, kind), func(k string) string { return ch[k] })
 			}
-			for v, bk := range hb {
+			for _, v := range inOrder(m.b, hb) {
 				if hk, ok := hh[v]; ok {
 					sig := "geometry_hash"
 					if kind == "assembly" {
 						sig = "content_hash"
 					}
-					m.accept(bk, hk, 1, sig, 1, []Evidence{{Signal: sig, Value: 1, Detail: v[:12]}})
+					m.accept(hb[v], hk, 1, sig, 1, []Evidence{{Signal: sig, Value: 1, Detail: v[:12]}})
 				}
 			}
 		}
 		if m.o.SourceIDs {
 			ib := uniqueBy(m.b, m.free(m.b, m.bh, kind), func(k string) string { return m.b.Defs[k].SourceID })
 			ih := uniqueBy(m.h, m.free(m.h, m.hb, kind), func(k string) string { return m.h.Defs[k].SourceID })
-			for id, bk := range ib {
+			for _, id := range inOrder(m.b, ib) {
+				bk := ib[id]
 				hk, ok := ih[id]
 				if !ok {
 					continue
@@ -264,7 +281,8 @@ func (m *matcher) stage1() {
 			}
 			nb := uniqueBy(m.b, m.free(m.b, m.bh, kind), key(m.b))
 			nh := uniqueBy(m.h, m.free(m.h, m.hb, kind), key(m.h))
-			for v, bk := range nb {
+			for _, v := range inOrder(m.b, nb) {
+				bk := nb[v]
 				if hk, ok := nh[v]; ok {
 					m.accept(bk, hk, 1, "name_path", 1, []Evidence{{Signal: "name_path", Value: 1, Detail: v}})
 				}
