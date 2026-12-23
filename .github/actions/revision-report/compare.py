@@ -40,7 +40,7 @@ setup = (FOLDER / "datum-setup.json").read_text(encoding="utf-8")
 example = json.loads(setup).get("example", {}) if setup else {}
 BASE, HEAD = (example.get(side) or os.environ[side.upper()] for side in ("base", "head"))
 FAIL_ON, STL_DIR = ("" if setup else os.environ.get(key, "") for key in ("FAIL_ON", "STL_DIR"))
-deadline = STARTED + (TIME_LIMIT or (DEFAULT if setup else float("inf")))
+deadline = STARTED + (min(TIME_LIMIT or DEFAULT, DEFAULT) if setup else TIME_LIMIT or float("inf"))
 
 # How many files are compared at the same time. The largest mesh that Datum accepts can need 3 GB.
 MEMORY_KB = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 1024 * 4 // 5
