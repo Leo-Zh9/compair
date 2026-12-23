@@ -10,6 +10,7 @@ import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { timeLimit } from "../src/formats/limits.ts";
+import { patience, together } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
@@ -1619,6 +1620,39 @@ test("the page says which file it reads, and that a large STEP file takes long",
 
 test("a STEP comparison may take longer the larger it is", () => {
   assert.deepEqual([timeLimit(90e6, false), timeLimit(1e6, true), timeLimit(90e6, true)], [120_000, 126_000, 660_000]);
+});
+
+test("another reader can have the new file of a STEP pair, and without its answer it is read here", async (t) => {
+  const box = (height) => ({ success: true, root: { name: "", meshes: [], children: [{ name: "box", meshes: [0], children: [] }] }, meshes: [{ name: "box",
+    attributes: { position: { array: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1].map((v, i) => 10 * v * (i % 3 === 2 ? height : 1)) } },
+    index: { array: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7] } }] });
+  const read = [], warned = t.mock.method(console, "warn", () => {});
+  const load = async () => ({ ReadStepFile: ([height]) => { read.push(height); if (height === 9) throw new Error("no"); return box(height); } });
+  const step = (height) => file("part.step", new Uint8Array([height]));
+  const run = async (old, now, second) => {
+    read.length = 0;
+    const { report } = await compare(step(old), step(now), load, defaults, undefined, second);
+    return [report.changes.map((c) => c.category), [...read]];
+  };
+  assert.deepEqual(await run(1, 2), [["geometry_modified"], [1, 2]]);
+  assert.deepEqual(await run(1, 2, async (spent) => { assert.ok(spent >= 0 && read.join() === "1"); return model(step(2), "mm", async () => ({ ReadStepFile: ([height]) => box(height) })); }),
+    [["geometry_modified"], [1]]);
+  const fails = async () => { throw new Error("out of memory"); };
+  assert.deepEqual(await run(1, 2, fails), [["geometry_modified"], [1, 2]]);
+  assert.equal(warned.mock.callCount(), 1);
+  await assert.rejects(run(1, 9, fails), /^Error: no$/);
+});
+
+test("two files are read at the same time only where that helps and there is memory for both", () => {
+  const laptop = { cores: 8, memory: 8, touch: false, touches: 0 };
+  const range = (device) => [1e6 - 1, 1e6, 6e6, 6e6 + 1, 24e6, 24e6 + 1].map((bytes) => together(bytes, { ...laptop, ...device }));
+  assert.deepEqual(range({}), [false, true, true, true, true, false]);
+  assert.deepEqual(range({ memory: undefined }), range({})); // Safari and Firefox do not say
+  assert.deepEqual(range({ touches: 10 }), range({})); // a laptop with a touch screen
+  for (const small of [{ memory: 4 }, { touch: true }, { memory: undefined, touches: 5 }]) assert.deepEqual(range(small), [false, true, true, false, false, false]);
+  assert.ok(range({ cores: 2 }).every((both) => !both));
+  // A second file that is three times as large may take three times as long, and a little more.
+  assert.ok(patience(2000, 3) > 1.5 * 6000 && patience(0, 1) >= 5000);
 });
 
 test("COLLADA honors declared units", async () => {

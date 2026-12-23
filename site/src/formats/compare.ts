@@ -132,6 +132,7 @@ export async function compare(
   reader: Reader,
   settings: Settings = defaults,
   progress = (message: string) => {},
+  second?: (spent: number) => Promise<Parsed>, // the new file, if another reader has it. How long the old one took, in ms
 ) {
   const start = performance.now();
   validate(settings);
@@ -177,7 +178,9 @@ export async function compare(
   check(a);
   a.parts.forEach(dropUnused);
   reading("new", head);
-  const b = await readable(head, () => model(head, settings.head, reader));
+  // Without an answer from the other reader, for lack of memory or for a fault in the file, it is read here.
+  const early = await second?.(performance.now() - start).catch((error) => void console.warn(error));
+  const b = early ?? (await readable(head, () => model(head, settings.head, reader)));
   check(b);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
