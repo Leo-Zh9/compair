@@ -6,6 +6,29 @@ import { fileURLToPath } from "node:url";
 import { SITE_NAME, SITE_TITLE } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+// An iPhone cannot choose a STEP file while the file field names endings.
+async function touchFiles() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const touch of [true, false]) {
+      const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: touch, hasTouch: touch });
+      p.setDefaultTimeout(18000);
+      await p.goto(root + "compare/?files=1");
+      await p.locator(".file-dialog").waitFor();
+      const accepted = await p.locator("input[type=file]").evaluateAll((all) => all.map((field) => field.accept));
+      assert.equal(accepted.length, 2);
+      for (const accept of accepted) assert.equal(accept.split(",").includes(".step"), !touch);
+      if (touch) assert.deepEqual(accepted, ["", ""]);
+      await p.locator("input[type=file]").first().setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
+      await p.getByText("notes.txt is unsupported.").waitFor();
+      await p.close();
+    }
+    console.log("a touch screen offers all files");
+  } finally {
+    await browser.close();
+  }
+}
 // Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
 async function refusedWebGL() {
   const browser = await chromium.launch({
@@ -1837,6 +1860,7 @@ async function drawings() {
   } finally {
     await browser.close();
   }
+  await touchFiles();
   await refusedWebGL();
   await withoutWebGL();
   await drawings();

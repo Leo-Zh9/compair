@@ -7,10 +7,12 @@ import { asset } from "@/lib/paths";
 import type { Side } from "@/types";
 import { BrowserLimits } from "../Limits";
 
-const accept = extensions.map((x) => "." + x).join(",");
+// Safari on iPhone and iPad ignores the endings that it has no type for, such as .step, and lets nobody choose
+// these files. So a touch screen offers all files. The dialog says when it cannot read one.
+const filter = () => (matchMedia("(pointer: fine)").matches ? extensions.map((x) => "." + x).join(",") : undefined);
 type Add = (files: File[], side?: Side) => void;
 
-function DropSlot({ side, file, add }: { side: Side; file?: File; add: Add }) {
+function DropSlot({ side, file, add, accept }: { side: Side; file?: File; add: Add; accept?: string }) {
   const id = useId();
   const [over, setOver] = useState(false);
   const label = side === "base" ? "Old revision" : "New revision";
@@ -147,6 +149,7 @@ export function FilesDialog({
   const error = pairError(files, settings);
   const message = error || status || exampleError;
   const empty = !base && !head;
+  const accept = open ? filter() : undefined;
   const pull = empty && !!link.trim();
   const ready = (pull || (base && head && !error)) && !busy && !loading;
   return (
@@ -172,8 +175,8 @@ export function FilesDialog({
         <p>Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL.</p>
         <fieldset disabled={busy || loading}>
           <div className="slots">
-            <DropSlot side="base" file={base} add={add} />
-            <DropSlot side="head" file={head} add={add} />
+            <DropSlot side="base" file={base} add={add} accept={accept} />
+            <DropSlot side="head" file={head} add={add} accept={accept} />
           </div>
           {!empty && (
             <div className="file-options">
