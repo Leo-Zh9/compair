@@ -1,7 +1,8 @@
 // Compares public files in the real page and writes down what a person sees there. It does not judge.
-//   node scripts/scorecard/run.mjs OUT [--made FOLDER] [--part 2/15] [--only R01,R42] [--phone]
+//   node scripts/scorecard/run.mjs OUT [--files] [--made FOLDER] [--part 2/15] [--only R01,R42] [--phone]
 // The pairs are in pairs.json. Their files come from their own repositories, at fixed commits.
-// With --made they are those that made.py wrote into a folder.
+// With --files each file of files.json is compared with itself. With --made the pairs are those that made.py
+// or broken.py wrote into a folder.
 // BASE is the address of the site, and CHROMIUM_EXECUTABLE_PATH an installed browser.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,18 +11,24 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { timeLimit } from "../../src/formats/limits.ts";
 import { COLOR } from "../../src/types.ts";
-import { sourceUrl, takePart, visible } from "./judge.mjs";
+import { sourceUrl, takePart, twice, visible } from "./judge.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { made: { type: "string" }, part: { type: "string", default: "1/1" }, only: { type: "string" }, phone: { type: "boolean" } },
+  options: { files: { type: "boolean" }, made: { type: "string" }, part: { type: "string", default: "1/1" }, only: { type: "string" }, phone: { type: "boolean" } },
 });
 const out = positionals[0];
 if (!out) throw new Error("Name a folder for the results.");
 mkdirSync(out, { recursive: true });
 const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
 const names = values.only?.split(",");
-const all = JSON.parse(readFileSync(values.made ? join(values.made, "pairs.json") : new URL("pairs.json", import.meta.url), "utf8"));
+const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+const here = (name) => read(new URL(name, import.meta.url));
+const own = !values.files && !values.made;
+const all = [
+  ...(own ? here("pairs.json") : []), ...(values.files ? twice(here("files.json")) : []),
+  ...(values.made ? read(join(values.made, "pairs.json")) : []),
+];
 const pairs = takePart(names ? all.filter((pair) => names.includes(pair.id)) : all, values.part);
 if (!pairs.length) throw new Error("There is no pair to open.");
 const viewport = values.phone ? { width: 390, height: 844 } : { width: 1280, height: 844 };
@@ -45,9 +52,10 @@ async function download(pair, side) {
 }
 
 async function place(pair, side, folder) {
-  const path = values.made ? pair[side] : pair[side][1];
+  const made = typeof pair[side] === "string";
+  const path = made ? pair[side] : pair[side][1];
   const file = join(folder, side + "." + path.split(".").at(-1).toLowerCase());
-  writeFileSync(file, values.made ? readFileSync(join(values.made, path)) : await download(pair, side));
+  writeFileSync(file, made ? readFileSync(join(values.made, path)) : await download(pair, side));
   return file;
 }
 
@@ -101,6 +109,13 @@ async function compare(page, files, hurried, patience) {
   await page.goto(root + "compare/?files=1");
   await page.locator(".file-dialog").waitFor();
   for (const [i, file] of files.entries()) await page.locator("input[type=file]").nth(i).setInputFiles(file);
+  // The window refuses some files before it compares them.
+  const refusal = await page.waitForFunction(() => {
+    const button = [...document.querySelectorAll(".file-dialog button")].find((b) => b.textContent.trim() === "Compare in this browser");
+    return button?.disabled ? document.querySelector(".file-status").textContent.trim() : button && "-";
+  });
+  const said = await refusal.jsonValue();
+  if (said !== "-") return { answer: "refused", said, ms: 0, clicks: 0 };
   const start = Date.now();
   await page.getByRole("button", { name: "Compare in this browser", exact: true }).click();
   const end = await page.waitForFunction(() => {

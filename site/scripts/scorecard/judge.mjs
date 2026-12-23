@@ -8,6 +8,12 @@ const hidden = (colored) => colored !== null && !(colored >= visible);
 export const sourceUrl = ({ repo, ...pair }, side) =>
   `https://raw.githubusercontent.com/${repo}/${pair[side][0]}/${pair[side][1].split("/").map(encodeURIComponent).join("/")}`;
 
+// Every public file beside itself. The page has to open it and find no change, or say why it cannot.
+export const twice = (sources) => sources.flatMap(({ repo, license, commit, files }) => files.map((path) => ({
+  id: "", group: "Public files", repo, license, changed: false, old: [commit, path], new: [commit, path],
+  facts: `The same file twice: ${repo}, ${path}`,
+}))).map((pair, i) => ({ ...pair, id: "P" + String(i + 1).padStart(3, "0") }));
+
 export function takePart(list, part) {
   const [number, of] = part.split("/").map(Number);
   if (!(number >= 1 && number <= of)) throw new Error(`There is no part ${part}.`);
@@ -44,7 +50,7 @@ export function judge(pair, seen) {
     lost: seen.lost === true,
     broken: seen.faults.length > 0,
     counts: pair.changed && pair.counts && listed && !missed && !vague ? differences(pair.counts, count) : [],
-    open: pair.changed && !pair.counts,
+    open: Boolean(pair.changed && !pair.counts && !pair.broken),
   };
 }
 

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { judge, sourceUrl, table, takePart } from "./scorecard/judge.mjs";
+import { judge, sourceUrl, table, takePart, twice } from "./scorecard/judge.mjs";
 
 const pairs = JSON.parse(readFileSync(new URL("scorecard/pairs.json", import.meta.url), "utf8"));
 const page = (changes, more = {}) => ({
@@ -144,6 +144,28 @@ test("a change that needs a click to be seen is counted apart", () => {
   const text = table(list, [{ where: "now", results }]);
   assert.match(text, /Not in color when it opens \| 3 of 5 \|/);
   assert.match(text, /Not in color after one click \| 2 of 6 \|/);
+});
+
+test("a damaged file has to be refused, or something has to be listed", () => {
+  const cut = { changed: true, broken: true };
+  assert.deepEqual(faults(cut, { answer: "refused", said: "Could not read STEP geometry." }), []);
+  assert.deepEqual(faults(cut, page(["removed"])), []);
+  assert.deepEqual(faults(cut, page([])), ["missed"]);
+});
+
+test("every public file is compared with itself, at a fixed version", () => {
+  const files = twice(JSON.parse(readFileSync(new URL("scorecard/files.json", import.meta.url), "utf8")));
+  assert.equal(files.length, 300);
+  assert.equal(new Set(files.map((pair) => sourceUrl(pair, "old"))).size, 300);
+  assert.equal(new Set(files.map((pair) => pair.id)).size, 300);
+  for (const pair of files) {
+    assert.match(pair.old[0], /^[0-9a-f]{40}$/, pair.id);
+    assert.match(pair.old[1], /\.(step|stp|iges|igs|brep|stl|obj|glb|dae|3mf|dxf|urdf)$/i, pair.id);
+    assert.ok(pair.license, pair.id);
+    assert.deepEqual(pair.old, pair.new);
+    assert.deepEqual(faults(pair, page([])), []);
+    assert.deepEqual(faults(pair, page(["geometry_modified"])), ["alarm"]);
+  }
 });
 
 test("the parts hold every pair once", () => {
