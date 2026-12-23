@@ -45,6 +45,7 @@ When STL, 3MF or OBJ files changed, the comment and the job summary start with a
 
 - **Print again.** The shape changed, or bodies in the file came or went.
 - **May have changed, check before printing.** No change was found, but the files are not proven to hold the same shape. The comparison measures samples and has a threshold, so it can miss a small hole in a thin sheet. Files that were not compared, inconclusive results and parts that moved or turned are here too.
+- **Not compared, the run was stopped.** The review ended before these files.
 - **New** and **Removed.** Files that this pull request adds or deletes.
 - **Same shape.** Both files have the same bodies with exactly the same triangles. Every triangle is compared, none is sampled. In a 3MF everything else has to be equal as well, apart from dates and preview pictures. It includes files that were only renamed or moved to another folder.
 
@@ -52,7 +53,7 @@ A part that you save again from the same CAD program with the same settings norm
 
 Print settings such as colour or compensation are not compared. A 3MF in which only these changed lands in **May have changed**, without saying what is different.
 
-The first three groups name their files, or say how many more there are. A long list of the others is only a number.
+All files are named, or a number says how many more there are. A long list of **Removed** or **Same shape** is only a number.
 
 ### The job summary
 
@@ -67,25 +68,35 @@ The Action compares the PR head with the commit where its branch left the target
 
 ## Keep builds independent
 
-The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. The five-minute job limit includes setup. Datum stops comparing after 220 seconds, counted from its first step, so that the comment appears before that limit. To allow more time for larger assemblies, raise `timeout-minutes` and set the environment variable `DATUM_TIME_LIMIT` on the job, to a whole number of seconds at least 80 below the job limit. Running the check still consumes runner time.
+The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. The five-minute job limit includes setup. A review ends after 220 seconds, counted from its first step, so that the comment appears before that limit. Large assemblies can need [more time](#give-a-review-more-time). Running the check still consumes runner time.
 
-Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. A damaged file, a comparison error or a file that ran out of time fails the check, and a job stopped by GitHub can leave no report. Neither prevents merging when the workflow is optional.
+Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub can leave no report. It does not prevent merging when the workflow is optional.
 
 On pull requests from the same repository, Datam updates its existing comment on each run. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
 
 ### Files that Datum does not read
 
-A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a GLB with an animation. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`.
-
-Such a file does not fail the check while `fail-on` is empty. With `fail-on` it does, because the policy could not be checked. To leave such files out, use the `paths` input.
+A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a GLB with an animation. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`. To leave such files out, use the `paths` input.
 
 ### When something takes too long
 
-- **One part.** It is reported as inconclusive, and the report says that its shape check ran out of time. The other parts get their normal result. The list of parts to reprint names it as not known. An inconclusive part does not fail the check unless `fail-on` contains `geometry_inconclusive`.
-- **One file.** It is reported as not compared because it ran out of time, and the check fails. Small files are compared first, and while others wait a file may use half of the time that is left.
-- **Many files.** They are compared one after another, a few seconds each. Those that do not fit in the time are reported as not compared.
+- **One part.** While others wait, its shape check gets a quarter of the time that is left for the file. When that is not enough, it is reported as inconclusive, and the report says that its shape check ran out of time. The other parts get their normal result. The list of parts to reprint names it as not known. An inconclusive part does not fail the check unless `fail-on` contains `geometry_inconclusive`.
+- **One file.** Its comparison ends after 30 minutes for a pair of STEP files and after 10 minutes for the other formats. The report names it as not compared, with the reason. The same happens to a file that needs too much memory. A file that takes more than 3 minutes is put aside while others wait, and tried again after them. With a short limit for the whole review it gets half of the time that is left instead, and no second try.
+- **Many files.** They are compared from the smallest to the largest, and pairs that Datam made itself come last. Meshes, drawings and robot files run side by side, as many as the runner has processors. A pair of STEP files has the runner for itself.
 
 A part that finishes in time gets the same result on a slow runner as on a fast one. Which parts finish can differ between runs.
+
+### Give a review more time
+
+When 220 seconds were not enough, the comment and the job summary say so near the top, also when the check is green. Change both lines of the job, because raising `timeout-minutes` alone changes nothing:
+
+```yaml
+    timeout-minutes: 60
+    env:
+      DATUM_TIME_LIMIT: 3300
+```
+
+`DATUM_TIME_LIMIT` is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
 
 ## Custom author
 
@@ -102,7 +113,7 @@ Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid runnin
 ## Tune the comparison
 
 - Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts Git pathspecs, one per line or separated by spaces. A line with spaces is read both as one path and as several, so `CAD files/` also selects a folder named `CAD`. Write `?` for a space in an exclusion, as in `:!old?parts/*`. Files in other formats are skipped, and the job summary says how many. A value that matches no file gives a warning.
-- A file that moved to another folder and was exported again is compared with the old one when it kept its name, although Git lists it as deleted and added. When several changed files have that name, their folders have to show which one became which. For files stored with Git LFS, an equal size also counts, except for STL. The comment shows both paths. Such a pair is a guess: it is compared after all others, and when that fails or the time runs out it is listed as **Not compared**. The check then stays green while `fail-on` is empty. With `fail-on` it fails, because the policy could not be checked. In the JSON its `state` is `not_compared`. For a large move, allow more time with [`DATUM_TIME_LIMIT`](#keep-builds-independent). When there is no clear match, the files stay listed as deleted and added, and the job summary says why.
+- A file that moved to another folder and was exported again is compared with the old one when it kept its name, although Git lists it as deleted and added. When several changed files have that name, their folders have to show which one became which. For files stored with Git LFS, an equal size also counts, except for STL. The comment shows both paths. For a large move, allow [more time](#give-a-review-more-time). When there is no clear match, the files stay listed as deleted and added, and the job summary says why.
 - Set `unit` for unitless files and `surface-threshold` for sampled comparisons. The defaults are millimetres and 0.15 mm. STL and OBJ files carry no unit, and robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold. When the surfaces of two meshes differ by less than the threshold and nothing else was found, the report says so and gives the size of the model as read. Exact STEP checks ignore the sampled threshold.
 - Leave `fail-on` empty for advisory use. A value such as `geometry_modified,removed` fails the check for those change categories. A difference in what was left out, such as a text in a drawing, or below the threshold is shown in the comment but matches no category. A successful run confirms the comparison completed. Engineering approval remains with the reviewer.
 
@@ -121,9 +132,24 @@ The report then answers two questions for each changed STEP part: which prints h
 - **Where it shows.** In the job summary. The comment only points to it.
 - **How files are matched.** By volume and surface area, within 2% and 3%, and not by file name. Two parts of about the same size can be mixed up. An STL only approximates curved faces, so the answer for a very small edit can be wrong. The STL files have to be in millimetres.
 
-- **Time.** Prints are checked after every file was compared, with the time that is left. A slow Git LFS store can use it up, but it never stops a comparison.
+- **Time.** Prints are checked after every file was compared. A slow Git LFS store never stops a comparison.
 
-When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so. This does not fail the check.
+When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so. When the check of a file did not finish, the comment also names the file and the reason. None of this fails the check.
+
+## The JSON report
+
+Each changed file has an entry under `files` with its `state`:
+
+| `state` | Meaning |
+| --- | --- |
+| `analyzed` | The files were compared. The result is in `report`. |
+| `review_required` | The same, and a change matches `fail-on`. |
+| `added`, `deleted` | There is only one revision. |
+| `unsupported` | Datum does not read this kind of file. `reason` says why. |
+| `comparison_failed` | The comparison failed, or needed too much time or memory. `reason` says which. |
+| `not_finished` | The run was stopped before this file. |
+
+`printCheck` is there when the check of the prints was not finished, and says why. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that Datum made itself. `baseCommit` is the commit where the branch left its target.
 
 ## Replace a script of your own
 

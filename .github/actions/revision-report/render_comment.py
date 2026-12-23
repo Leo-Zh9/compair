@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode
 
 MARK = "<!-- datum-revision-report -->"
 BRAND = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
+GUIDE = "https://github.com/Leo-Zh9/datum/blob/main/docs/github-review.md"
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
     "geometry_modified": "shape changed",
@@ -113,6 +114,8 @@ def spins(file):
     return file.get("report", {}).get("symmetric_spins") or 0
 
 
+# States without a result. A file that is not finished is one that a stopped run did not come to.
+MISSING = ("comparison_failed", "not_finished", "unsupported")
 REMARKS = {"below_threshold": "differences below the threshold", "left_out": "differences in what was left out",
            "open_mesh": "meshes that are no longer closed"}
 
@@ -133,6 +136,7 @@ def differences(files):
 PRINTS = {
     "again": "Print again",
     "unknown": "May have changed, check before printing",
+    "unfinished": "Not compared, the run was stopped",
     "new": "New",
     "removed": "Removed",
     "same": "Same shape",
@@ -150,6 +154,8 @@ def print_group(file):
         return None
     if file["state"] in ("added", "deleted"):
         return "new" if file["state"] == "added" else "removed"
+    if file["state"] == "not_finished":
+        return "unfinished"
     if "changes" not in file.get("report", {}):
         return "unknown"
     found = {c["category"] for c in changes(file)}
@@ -174,7 +180,7 @@ def print_list(files, detail):
     lines = []
     for group, head in heads.items():
         # What has to be printed or checked is listed for as long as the comment has room. The rest is a number when it is long.
-        needed = group in ("again", "unknown", "new")
+        needed = group in ("again", "unknown", "unfinished", "new")
         names, size = [], 0
         for path in groups[group]:
             name = path.rsplit("/", 1)[-1]
@@ -189,6 +195,16 @@ def print_list(files, detail):
             names = [*names, f"and {left} more"] if needed else []
         lines.append(f"- **{head}**" + (": " + ", ".join(names) if names else ""))
     return ["", *lines] if lines else []
+
+
+def unchecked_prints(files):
+    """Say which print checks are missing, so that nobody takes the missing list for nothing to print."""
+    found = [f for f in files if f.get("printCheck")]
+    if not found:
+        return []
+    names = [f"{plain_code(f['headPath'])} ({f['printCheck']})" for f in found[:5]]
+    more = f" and {len(found) - 5} more" if len(found) > 5 else ""
+    return ["", f"**Not known which prints changed.** The print check was not finished for {', '.join(names)}{more}."]
 
 
 def describe(change):
@@ -454,14 +470,14 @@ def change_table(report, ordered, detail, repo, direct):
             rows.append((f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}", "—", "—"))
         rows.extend((text, "—", "—") for text in remarks(file))
         if not items and not turned and not remarks(file) and (whole or not shift):
-            state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
+            state = {"added": "Added", "deleted": "Deleted"}.get(
                 file["state"], "No other changes detected" if rows else "No changes detected within supported checks")
-            if file["state"] not in ("comparison_failed", "added", "deleted") and print_group(file) == "unknown":
+            if file["state"] in MISSING:
+                state = f"**Not compared**, {file.get('reason', 'the comparison failed')}"
+            elif file["state"] == "analyzed" and print_group(file) == "unknown":
                 state = "No other change found, but small ones can be missed" if rows else "No change found, but the file is not identical"
             if file["state"] == "unsupported":
                 state = f"**Not compared.** {file['reason']}"
-            elif file.get("reason"):
-                state = f"**Not compared**, {file['reason']}"
             rows.append((state, "—", "—"))
         rows.extend((text, "—", "—") for text in remarks(file, differs=False))
         for j, (cells, group) in enumerate([*((cells, []) for cells in rows), *selected]):
@@ -496,18 +512,17 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     """Return the comment. Without a url it is the top of the job summary, with the full report below it."""
     files = report["files"]
     total = sum(len(changes(f)) for f in files)
-    errors = sum(f["state"] == "comparison_failed" for f in files)
+    missing = sum(f["state"] in MISSING for f in files)
     policies = sum(f["state"] == "review_required" for f in files)
     uncertain = sum(c["category"] in UNCERTAIN for f in files for c in changes(f))
     unpaired = sum(f["state"] in ("added", "deleted") for f in files)
-    unsupported = sum(f["state"] in ("unsupported", "not_compared") for f in files)
     differing = differences(files)
     loose = sum(print_group(f) == "unknown" for f in files)
 
     parts = [count(len(files), "file")]
     if total:
         parts.append(count(total, "change"))
-    elif not (errors or unpaired or unsupported):
+    elif not (missing or unpaired):
         shifts = [whole for shift, whole in map(model_shift, files) if shift]
         turned = sum(map(spins, files))
         if shifts:
@@ -523,27 +538,25 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     parts.extend(f"{words} in {count(n, 'file')}" for words, n in differing.items())
     if unpaired:
         parts.append(f"{unpaired} added or deleted without comparison")
-    if errors:
-        parts.append(f"**{errors} failed to compare**")
-    if unsupported:
-        parts.append(f"**{unsupported} not compared**")
+    if missing:
+        parts.append(f"**{missing} not compared**")
     if policies:
         parts.append(f"**Policy matched on {count(policies, 'file')}**")
     if uncertain:
         parts.append(f"**{uncertain} inconclusive**")
-    if failed and not (errors or policies):
+    if failed and not policies:
         parts.append("**Check incomplete**")
     if prints:
         parts.append("See job summary for print checks" if url else "See print checks below")
 
     def rank(file):
-        if file["state"] in ("comparison_failed", "review_required"):
+        if file["state"] in ("comparison_failed", "not_finished", "review_required"):
             return 0
         if any(c["category"] in UNCERTAIN for c in changes(file)):
             return 1
         if changes(file):
             return 2
-        return 3 if file["state"] in ("unsupported", "not_compared") or remarks(file) or print_group(file) == "unknown" else 4
+        return 3 if file["state"] == "unsupported" or remarks(file) or print_group(file) == "unknown" else 4
 
     ordered = sorted(files, key=rank)
     preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)
@@ -559,9 +572,13 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         commits.append(f"[{commit}]({repo}/commit/{report[key]})" if repo else commit)
     lines = [MARK] if url else []
     lines.append(BRAND + " · " + " · ".join(parts))
+    if limit := report.get("timeLimitSeconds"):
+        lines += ["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
+                      f"`timeout-minutes` and set `DATUM_TIME_LIMIT` in the workflow. [Example]({GUIDE}#give-a-review-more-time)"]
     if preview:
         lines.extend(["", preview])
     lines.extend(print_list(files, detail))
+    lines.extend(unchecked_prints(files))
     if detail != "brief" and ordered:
         table, hidden, other = change_table(report, ordered, detail, repo, direct)
         lines.extend(table)

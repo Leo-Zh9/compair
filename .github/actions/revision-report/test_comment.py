@@ -156,6 +156,11 @@ class CommentTest(unittest.TestCase):
         self.assertIn("| `frame.step` | **Not compared**, ran out of time |", body)
         self.assertNotIn("Comparison failed", body)
         self.assertNotIn("time", render(report(file(category="geometry_inconclusive")), "standard", "url"))
+        for detail, url in (("brief", "url"), ("standard", "url"), ("standard", None)):
+            body = render(dict(report(file()), timeLimitSeconds=90), detail, url)
+            self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set `DATUM_TIME_LIMIT` .*\]\(https://\S+#give-a-review-more-time\)\n")
+        guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
+        self.assertTrue("\n### Give a review more time\n" in guide)
 
     def test_bounded_preview(self):
         data = report(*[dict(file(), basePath="x.stp", headPath=str(i) + ".stp") for i in range(6)])
@@ -200,11 +205,28 @@ class CommentTest(unittest.TestCase):
 
     def test_exceptions_in_all_modes(self):
         data = report(file(), file(), file(), file("review_required", "geometry_inconclusive"),
-                      {"fileStatus": "M", "headPath": "broken.step", "state": "comparison_failed"})
+                      {"fileStatus": "M", "headPath": "broken.step", "state": "comparison_failed", "reason": "the comparison failed"})
         for mode in ("brief", "standard", "full"):
             body = render(data, mode, "url", True)
-            for expected in ("Policy matched", "inconclusive", "failed to compare", "[Full report]"):
+            for expected in ("Policy matched", "inconclusive", "**1 not compared**", "[Full report]"):
                 self.assertIn(expected, body)
+
+    def test_a_run_that_was_stopped(self):
+        body = render(report(file(), {"fileStatus": "M", "basePath": "a.stl", "headPath": "a.stl", "state": "not_finished", "reason": "the run was stopped"}), "standard", "url")
+        self.assertIn("2 files · 1 change · **1 not compared**\n", body)
+        self.assertIn("| `a.stl` | **Not compared**, the run was stopped |", body)
+        self.assertNotIn("identical", body)
+        self.assertNotIn("May have", body)
+
+    def test_a_print_check_that_was_not_finished(self):
+        many = [dict(file(), headPath=f"{i}\n![x](y).step", printCheck="ran out of time") for i in range(7)]
+        for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
+            body = render(report(*many, file()), detail, url, prints=True)
+            said = [line for line in body.splitlines() if "prints changed" in line]
+            self.assertEqual(len(said), 1)
+            self.assertIn("for `0 ![x](y).step` (ran out of time), ", said[0])
+            self.assertTrue(said[0].endswith(" and 2 more."))
+            self.assertNotIn("prints changed", render(report(file()), detail, url, prints=True))
 
     def test_only_additions(self):
         body = render(report({"fileStatus": "A", "headPath": "arm.step", "state": "added"}), "brief", "url")
@@ -491,6 +513,7 @@ class CommentTest(unittest.TestCase):
             (item("a.3mf", "geometry_modified", "geometry_inconclusive"), again),
             (item("a.3mf", "geometry_modified", "position_modified"), again),
             (item("a.stl", "geometry_inconclusive"), unknown), (item("a.3mf", "unresolved_identity"), unknown),
+            (failed("a.stl", state="not_finished", reason="the run was stopped"), "- **Not compared, the run was stopped (1)**: "),
             (failed("a.stl"), unknown), (failed("a.stl", reason="ran out of time"), unknown),
             (failed("a.3mf", state="unsupported", reason="Export a plain 3MF model."), unknown),
             # Only the proof says that the shape is the same, and not next to a difference.
@@ -530,7 +553,7 @@ class CommentTest(unittest.TestCase):
         self.assertIn("1 file · model moved\n", moved)
         self.assertIn("| Whole model moved 100 mm |\n|  | No other change found, but small ones can be missed |", moved)
         failed = {"fileStatus": "M", "basePath": "a.stl", "headPath": "a.stl", "state": "comparison_failed"}
-        self.assertIn("| `a.stl` | **Comparison failed** |", body(failed))
+        self.assertIn("| `a.stl` | **Not compared**, the comparison failed |", body(failed))
         # A kind of remark that is new here still counts, in every place.
         new = {"remarks": [{"kind": "something_new", "text": "Something new differs.", "differs": True}]}
         for name in ("a.stl", "a.dxf"):

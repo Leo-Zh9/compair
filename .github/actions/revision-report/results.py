@@ -1,0 +1,150 @@
+"""Put the results that are there into the JSON report and the job summary.
+
+A changed file without a result was not compared, because the run was stopped. See compare.py for the results.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+FOLDER = Path(os.environ["RUNNER_TEMP"])
+RESULTS = FOLDER / "datum-json"
+RENDER = Path(__file__).with_name("render_comment.py")
+# Workflows can stop the job after five minutes, so the review ends before that unless they set another limit.
+DEFAULT = 220
+TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or DEFAULT)
+STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
+WHY = {"124": "ran out of time", "137": "needed too much memory", "": "the run was stopped"}
+
+
+def read(path):
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def name(path):
+    """A file name as literal text on one line, whatever it contains."""
+    return "`" + re.sub(r"[\x00-\x1f\x7f`]", " ", path) + "`"
+
+
+def is_step(*paths):
+    return all(re.search(r"\.ste?p$", path, re.I) for path in paths)
+
+
+def read_files():
+    """The changed files as status, old path and new path."""
+    fields = iter(os.fsdecode((FOLDER / "datum-files").read_bytes()).split("\0")[:-1])
+    files = []
+    for status in fields:
+        old = next(fields)
+        files.append((status, old, next(fields) if status.startswith("R") else old))
+    return files
+
+
+def collect(files, policy, prints, example=False):
+    """Return the record of each file, the detailed report, and whether the check fails."""
+    records, text, failed = [], [], False
+    for i, (status, old, new) in enumerate(files):
+        record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
+        if status in ("A", "D"):
+            word, gone = ("Added", "basePath") if status == "A" else ("Deleted", "headPath")
+            text.append(f"- {word} {name(new)}\n")
+            records.append({**record, gone: None, "state": word.lower()})
+            continue
+        code, _, attempt = read(RESULTS / f"{i}.done").partition(" ")
+        details = read(RESULTS / f"{i}.{attempt}.md")
+        compared = code in ("0", "1")
+        if compared:
+            try:
+                record["report"] = json.loads(read(RESULTS / f"{i}.{attempt}.json"))
+            except (ValueError, RecursionError) as error:
+                print(f"::warning::The result of file {i + 1} could not be read ({type(error).__name__}).", file=sys.stderr)
+                code, compared = "2", False
+        # An example that did not work, or not in time, is not shown.
+        if example and (code != "0" or timed_out(record)):
+            continue
+        if compared:
+            text.append("\n" + details)
+            if code == "1":
+                record["state"], failed = "review_required", True
+                text.append("**Review required.** This revision matches the configured failure policy.\n")
+        else:
+            # That is no fault of the pull request, unless a policy had to be checked.
+            failed = failed or policy
+            record["state"] = {"65": "unsupported", "": "not_finished"}.get(code, "comparison_failed")
+            record["reason"] = details.rstrip("\n") if code == "65" else WHY.get(code, "the comparison failed")
+            text.append(f"\n**Not compared:** {name(new)}. {record['reason'][:1].upper()}{record['reason'][1:].removesuffix('.')}.\n")
+        if prints and compared and is_step(old, new):
+            # No policy is about prints, so a slow Git LFS store does not fail the check.
+            code = read(RESULTS / f"{i}.prints.done")
+            if code == "0":
+                text.append("\n" + read(RESULTS / f"{i}.reprint"))
+            else:
+                record["printCheck"] = WHY.get(code, "it failed")
+                text.append(f"\n**Print check not finished.** Reason: {record['printCheck']}.\n")
+        records.append(record)
+    return records, "".join(text), failed
+
+
+def timed_out(record):
+    """Whether a file or one of its parts ran out of time."""
+    evidence = [change.get("evidence") for change in record.get("report", {}).get("changes") or []]
+    return record.get("reason") == WHY["124"] or any(isinstance(e, dict) and e.get("timed_out") for e in evidence)
+
+
+def write_report(target, base, head, records):
+    report = {"schemaVersion": 1, "tool": "Datum CAD Review", "baseCommit": base, "headCommit": head, "files": records}
+    # A file also has a limit of its own, which has nothing to do with this one.
+    if TIME_LIMIT and (RESULTS / "review-limit").exists() and any(map(timed_out, records)):
+        report["timeLimitSeconds"] = TIME_LIMIT
+    target.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+def table(failed):
+    """The top of the job summary. It starts like the comment, which GitHub does not let a fork post."""
+    run = subprocess.run([sys.executable, "-I", RENDER, "--summary"], stdout=subprocess.PIPE,
+                         env={**os.environ, "REPORT_FAILED": str(failed).lower()})
+    return None if run.returncode else run.stdout
+
+
+def main():
+    base, head = os.environ["BASE"], os.environ["HEAD"]
+    policy, prints = bool(re.sub(r"[,\s]", "", os.environ.get("FAIL_ON", ""))), bool(os.environ.get("STL_DIR"))
+    files, notes = read_files(), read(FOLDER / "datum-notes")
+    setup, example = json.loads(read(FOLDER / "datum-setup.json") or "{}"), FOLDER / "datum-example.json"
+    example.write_text("")
+    if setup:
+        # The files are those of an earlier change, without a policy. This pull request itself has none.
+        records, details, failed = collect(files, False, False, example=True)
+        shown = setup.get("example", {})
+        if records:
+            write_report(example, shown["base"], shown["head"], records)
+            details = f"## Detailed report of the example\n\nCompared `{shown['base'][:10]}` → `{shown['head'][:10]}`\n\n" + details
+        files, records = [], []
+    else:
+        records, details, failed = collect(files, policy, prints)
+        details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
+    write_report(FOLDER / "datum-report.json", base, head, records)
+
+    top = table(failed)
+    if top is None and example.stat().st_size:
+        # Try again without the example. The numbers of files stay, also in the comment.
+        example.write_text("")
+        details, top = "", table(failed)
+    if top is None:
+        print("::warning::Could not format the table of changes. The job summary has the detailed report only.", file=sys.stderr)
+    report = os.fsencode(details)
+    if len(report) > 900_000:
+        # GitHub drops a summary of more than 1 MiB. What comes before the report is always below 110 kB.
+        report = report[:900_000].rpartition(b"\n")[0] + (
+            b"\n\n**The rest of this report is too long to show here.** The JSON file under Artifacts on this page has everything.\n")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "ab") as summary:
+        summary.write((top or b"") + b"\n" + report)
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"changed-files={len(files)}\nfailed={str(failed).lower()}\njson-report={FOLDER / 'datum-report.json'}\n")
+
+
+if __name__ == "__main__":
+    main()
