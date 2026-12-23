@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strToU8 } from "fflate";
 import occt from "occt-import-js";
+import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { compare } from "../src/formats/compare.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { facts } from "../src/lib/review.ts";
@@ -144,6 +145,34 @@ test("other facets shift the centre of a part, but it did not move", async () =>
   }
   const moved = stl(rounded(0.05).map((t) => t.map(([x, y, z]) => [x + 0.1, y, z])));
   assert.deepEqual((await run(stl(rounded(0.05)), moved)).changes.map((c) => c.category), ["position_modified"]);
+});
+
+test("flat sides that meet at a small angle are no facets of a curve", async () => {
+  const polygon = (n, r) => Array.from({ length: n }, (_, i) => new Vector2(...at(r, i, n, 0)));
+  const bevelled = (w, h, c) => [[c, 0], [w - c, 0], [w, c], [w, h - c], [w - c, h], [c, h], [0, h - c], [0, c]].map((p) => new Vector2(...p));
+  // Each with a hole of so many facets, as another export would change it.
+  const prism = (outline, x, y, facets) => {
+    const shape = new Shape(outline);
+    shape.holes.push(new Path(polygon(facets, 2.5).map((p) => p.add(new Vector2(x, y)))));
+    const p = new ExtrudeGeometry(shape, { depth: 8, bevelEnabled: false }).getAttribute("position").array;
+    return Array.from({ length: p.length / 9 }, (_, t) => [0, 1, 2].map((k) => [...p.slice(9 * t + 3 * k, 9 * t + 3 * k + 3)]));
+  };
+  const edits = {
+    ...Object.fromEntries([[5, 5.5], [5, 6], [5, 7], [2, 3]].map(([from, to]) => [`bevel ${from} to ${to}`, [(n) => prism(bevelled(40, 25, from), 20, 12, n), (n) => prism(bevelled(40, 25, to), 20, 12, n)]])),
+    ...Object.fromEntries([[8, 12, 12.6], [16, 15, 15.5], [6, 8, 8.4]].map(([sides, from, to]) => [sides + " sides", [(n) => prism(polygon(sides, from), 0, 0, n), (n) => prism(polygon(sides, to), 0, 0, n)]])),
+  };
+  for (const [name, [before, after]] of Object.entries(edits)) {
+    for (const [old, now, again] of [[24, 24, (t) => t], [24, 24, (t) => t.toReversed()], [16, 48, (t) => t], [48, 16, (t) => t.toReversed()]]) {
+      const found = await run(stl(before(old)), stl(again(after(now))));
+      assert.deepEqual(found.changes.map((c) => c.category), ["geometry_modified"], `${name}, hole ${old} to ${now}`);
+      if (old === now) continue;
+      const same = await run(stl(before(old)), stl(again(before(now)))); // the hole alone is another export
+      assert.deepEqual([same.changes, same.differs], [[], true], `${name}, unchanged, hole ${old} to ${now}`);
+    }
+  }
+  // Nothing in the directions tells that a bevel at another angle is no facet, but its size does.
+  const flat = (run) => prism([[0, 0], [40, 0], [40, 18], [40 - run, 25], [0, 25]].map((p) => new Vector2(...p)), 15, 12, 24);
+  assert.deepEqual((await run(stl(flat(7)), stl(flat(9)))).changes.map((c) => c.category), ["geometry_modified"]);
 });
 
 test("a hole through a thin sheet is an edit although every corner lies on the old sheet", async () => {
