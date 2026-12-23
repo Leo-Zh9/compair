@@ -158,13 +158,3 @@ export const LABEL: Record<Category, string> = {
   hierarchy_changed: "re-parented",
   unresolved_identity: "match inconclusive",
 };
-
-// The colours the 3D view uses, with the record categories each one stands for.
-export const LEGEND: { key: string; label: string; color: string; cats: Category[] }[] = [
-  { key: "added", label: "added", color: COLOR.added!, cats: ["added"] },
-  { key: "removed", label: "removed", color: COLOR.removed!, cats: ["removed"] },
-  { key: "reshaped", label: "reshaped", color: COLOR.geometry_modified!, cats: ["geometry_modified"] },
-  { key: "moved", label: "moved", color: COLOR.position_modified!, cats: ["position_modified"] },
-  { key: "property", label: "property", color: COLOR.property_changed!, cats: ["property_changed"] },
-  { key: "inconclusive", label: "inconclusive", color: COLOR.unresolved_identity!, cats: ["geometry_inconclusive", "unresolved_identity"] },
-];

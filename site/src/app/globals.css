@@ -213,14 +213,6 @@
     text-decoration-color: var(--color-fg);
   }
 
-  .swatch {
-    display: inline-block;
-    width: 0.625rem;
-    height: 0.625rem;
-    border-radius: 2px;
-    flex: none;
-  }
-
   /* a disclosure: one line until opened */
   .disclosure > summary {
     display: flex;
@@ -288,9 +280,6 @@
 }
 .tab-panel {
   animation: fadeSlide 180ms ease-out;
-}
-.legend-item {
-  animation: fadeIn 220ms ease-out;
 }
 
 dialog::backdrop {
