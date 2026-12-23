@@ -77,6 +77,8 @@ runs:
     - name: Install STEP tools
       if: steps.plan.outputs.exact == 'true'
       shell: bash
+      env:
+        PYTHONPATH: ""
       run: |
         python -I -m venv "$RUNNER_TEMP/datum-venv"
         "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps -r "${{ github.action_path }}/workers/geometry/requirements.lock"
