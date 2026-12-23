@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { judge, sourceUrl, table, takePart } from "./scorecard/judge.mjs";
+import { judge, sourceUrl, table, takePart, twice } from "./scorecard/judge.mjs";
 
 const pairs = JSON.parse(readFileSync(new URL("scorecard/pairs.json", import.meta.url), "utf8"));
 const page = (changes, more = {}) => ({
@@ -144,6 +144,60 @@ test("a change that needs a click to be seen is counted apart", () => {
   const text = table(list, [{ where: "now", results }]);
   assert.match(text, /Not in color when it opens \| 3 of 5 \|/);
   assert.match(text, /Not in color after one click \| 2 of 6 \|/);
+});
+
+test("a damaged file has to be refused, or something has to be listed", () => {
+  const cut = { changed: true, broken: true };
+  assert.deepEqual(faults(cut, { answer: "refused", said: "Could not read STEP geometry." }), []);
+  assert.deepEqual(faults(cut, page(["removed"])), []);
+  assert.deepEqual(faults(cut, page([])), ["missed"]);
+});
+
+test("a damaged file that opens has to be called damaged", () => {
+  const hole = { changed: true, broken: true, damaged: true };
+  assert.deepEqual(faults(hole, page(["removed"])), ["quiet"]);
+  assert.deepEqual(faults(hole, page([])), ["missed", "quiet"]);
+  const text = "The new file is damaged. Some of its parts may be missing.";
+  assert.deepEqual(faults(hole, page(["removed"], { remarks: [{ differs: false, text }] })), []);
+  assert.deepEqual(faults(hole, page(["removed"], { said: text })), []);
+  assert.deepEqual(faults(reshaped, page(["geometry_modified"])), []);
+});
+
+test("running out of time is no reason, and a refusal of a sound file has to be read", () => {
+  const refused = (said) => ({ answer: "refused", said });
+  const late = "Could not compare. Comparison timed out. Try a smaller model.";
+  assert.deepEqual(faults({ changed: true, broken: true }, refused(late)), ["late"]);
+  assert.deepEqual(faults({ changed: false, same: true }, refused(late)), ["late"]);
+  assert.deepEqual(faults({ changed: false, same: true }, refused("The file has no shape.")), []);
+  assert.deepEqual(faults(reshaped, refused("The file has no shape.")), ["refused"]);
+});
+
+test("the table counts the reasons of refusals, and does not list them again", () => {
+  const list = ["a", "b", "c", "d"].map((id, i) => ({ id, facts: "Facts of " + id, changed: false, same: true, reader: i < 2 }));
+  const refused = (said) => ({ answer: "refused", said, width: 1280, faults: [], requests: [] });
+  const results = new Map([["a", refused("No shape.")], ["b", refused("No  shape.")], ["c", refused("It is cut off.")], ["d", refused("Comparison timed out.")]]);
+  const text = table(list, [{ where: "now", results }], "Public files");
+  assert.match(text, /2 of these 4 files come from the libraries/);
+  assert.match(text, /\| No shape\. \| 2 \| a, b \|\n\| It is cut off\. \| 1 \| c \|/);
+  assert.match(text, /Refused with a reason \| 3 of 4 \|\n\| Ran out of time \| 1 of 4 \|/);
+  assert.match(text, /\| d \| ran out of time \|/);
+  assert.doesNotMatch(text, /Facts of [abc]/);
+});
+
+test("every public file is compared with itself, at a fixed version", () => {
+  const files = twice(JSON.parse(readFileSync(new URL("scorecard/files.json", import.meta.url), "utf8")));
+  assert.equal(files.length, 300);
+  assert.equal(new Set(files.map((pair) => sourceUrl(pair, "old"))).size, 300);
+  assert.equal(new Set(files.map((pair) => pair.id)).size, 300);
+  for (const pair of files) {
+    assert.match(pair.old[0], /^[0-9a-f]{40}$/, pair.id);
+    assert.match(pair.old[1], /\.(step|stp|iges|igs|brep|stl|obj|glb|dae|3mf|dxf|urdf)$/i, pair.id);
+    assert.ok(pair.license, pair.id);
+    assert.deepEqual(pair.old, pair.new);
+    assert.deepEqual(faults(pair, page([])), []);
+    assert.deepEqual(faults(pair, page(["geometry_modified"])), ["alarm"]);
+    assert.deepEqual(faults(pair, page(["geometry_inconclusive"])), ["unsure"]);
+  }
 });
 
 test("the parts hold every pair once", () => {
