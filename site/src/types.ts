@@ -45,6 +45,9 @@ export interface Change {
   occ: { base: number[]; head: number[] };
 }
 
+// What changed in one entity of a drawing, or one part of a robot.
+export type EntityChange = Pick<Change, "name" | "category" | "field" | "before" | "after">;
+
 export interface BOMLine {
   name: string;
   kind: string;

@@ -15,6 +15,8 @@ export type Place = {
   layer: string;
   name: string;
   handle: string;
+  cell: string; // the place in the grid of the outermost block
+  inner: string; // the handles of the blocks inside that one
 };
 
 const times = ([a, b, c, d, e, f]: Matrix, [u, v, w, x, y, z]: Matrix): Matrix => [
@@ -89,6 +91,8 @@ export function places(insert: Insert, outer?: Place): Place[] {
         layer,
         name: (outer?.name ?? "") + insert.name + " " + insert.handle + cell + ", ",
         handle: (outer?.handle ?? "") + insert.handle + cell + "/",
+        cell: outer ? outer.cell : cell,
+        inner: outer ? outer.inner + insert.handle + cell + "/" : "",
       });
     }
   return out;

@@ -103,7 +103,7 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       part,
       assembly,
       detail: property ? property.before + " → " + property.after : detail(c),
-      placements: Math.max(c.occ.base.length, c.occ.head.length),
+      placements: c.level === "block" ? 1 : Math.max(c.occ.base.length, c.occ.head.length),
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
     if (typeof c.evidence?.max_sample_mm === "number") row.peak = c.evidence.max_sample_mm;

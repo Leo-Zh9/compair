@@ -472,14 +472,12 @@ test("a DXF block is compared by the geometry that it places", async () => {
   const port = (r = 4) => ["PORT", [0, 0], [circle(0, 0, r), line(-9, 0, 9, 0)]];
   const same = async (a, b) => assert.deepEqual(await drawn(a, b), []);
   assert.deepEqual(await drawn(withBlocks([port()], [frame, put("Port", 50, 30)]), withBlocks([port()], [frame, put("PORT", 60, 30)])), [
-    ["PORT 30, CIRCLE 1000", "center (mm)", "50, 30", "60, 30"],
-    ["PORT 30, LINE 1001", "point 1 (mm)", "41, 30", "51, 30"],
-    ["PORT 30, LINE 1001", "point 2 (mm)", "59, 30", "69, 30"],
+    ["PORT 30", "place (mm)", "50, 30", "60, 30"],
   ]);
   // Only the definition changed. The block is placed twice.
   const two = [frame, put("PORT", 20, 30), put("PORT", 60, 30)];
   assert.deepEqual(await drawn(withBlocks([port()], two), withBlocks([port(6)], two)),
-    ["30", "31"].map((h) => ["PORT " + h + ", CIRCLE 1000", "radius (mm)", "4", "6"]));
+    [["PORT (2 places), CIRCLE 1000", "radius (mm)", "4", "6"]]);
   // Drawn directly it is the same, whatever the handles, and a block that is not placed does not count.
   await same(withBlocks([port()], [frame, put("PORT", 50, 30)]), [frame, line(41, 30, 59, 30), circle(50, 30)]);
   await same(withBlocks([port(), ["SPARE", [0, 0], [["REGION"]]]], two, 0x900), withBlocks([port()], two));
@@ -515,8 +513,102 @@ test("a DXF block is compared by the geometry that it places", async () => {
   const nested = [["HOLE", [0, 0], [circle(3, 0, 2), circle(9, 0, 2, "drill")]], ["PAIR", [0, 0], [put("HOLE", 10, 0, 50, 90)]]];
   const deep = [frame, ["INSERT", 8, "cut", 2, "PAIR", 10, 50, 20, 30, 50, 180]];
   await same(withBlocks(nested, deep), [frame, circle(40, 27, 2, "cut"), circle(40, 21, 2, "drill")]);
-  assert.deepEqual((await drawn(withBlocks(nested, deep), withBlocks(nested, [frame, deep[1].with(6, 51)]))).map((row) => row[0]),
-    ["PAIR 30, HOLE 1010, CIRCLE 1000", "PAIR 30, HOLE 1010, CIRCLE 1001"]);
+  const drill = [[nested[0][0], [0, 0], [circle(3, 0, 2), circle(9, 0, 3, "drill")]], nested[1]];
+  assert.deepEqual(await drawn(withBlocks(nested, deep), withBlocks(drill, deep)),
+    [["PAIR (1 place), HOLE 1010, CIRCLE 1001", "radius (mm)", "2", "3"]]);
+});
+
+test("a DXF block that moved, changed, came or went is one row", async () => {
+  const lid = (...list) => ["LID", [0, 0], [outline(1, [0, 0], [30, 0], [30, 20], [0, 20]), circle(5, 5, 2), circle(25, 5, 2), ...list]];
+  const at = (x, y, ...more) => put("LID", x, y, ...more), other = put("LID", 300, 300);
+  const run = (a, b, first) => drawn(withBlocks([a[0]], a[1]), withBlocks([b[0]], b[1], first));
+  const place = (h, from, to) => ["LID " + h, "place (mm)", from, to];
+  // Moved, turned, mirrored and repeated in a grid
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, at(900, 30)]]), [place(30, "50, 30", "900, 30")]);
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, at(50, 30, 50, 90)]]), [place(30, "50, 30, turned 0°", "50, 30, turned 90°")]);
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, at(50, 30, 41, -1)]]), [place(30, "50, 30, scaled 1", "50, 30, scaled -1 × 1")]);
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, at(50, 30, 70, 2, 44, 60)]]), [place(30, "50, 30, once", "50, 30, 2 × 1 every 60, 0")]);
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, at(50, 30).with(2, "cut")]]), [["LID 30", "layer", "0", "cut"]]);
+  // With other handles a short move is still one, and a long one came and went.
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [at(55, 30), frame]], 0x900), [place(900, "50, 30", "55, 30")]);
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [at(900, 30), frame]], 0x900), [["LID 30", "removed"], ["LID 900", "added"]]);
+  // A step as long as the distance between the holes puts one hole on the old place of the other.
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, at(70, 30)]]), [place(30, "50, 30", "70, 30")]);
+  // Two that touch share an edge. Only one of them moved.
+  assert.deepEqual(await run([lid(), [frame, at(50, 30), at(80, 30)]], [lid(), [frame, at(50, 90), at(80, 30)]]), [place(30, "50, 30", "50, 90")]);
+
+  // The definition changed, in every place, and one of the places moved too.
+  const edited = lid(circle(15, 10), circle(15, 15), circle(9, 15), circle(21, 15));
+  const definition = ["LID (2 places)", "definition", "3 entities", "7 entities: added CIRCLE 1003 + CIRCLE 1004 + CIRCLE 1005 and 1 more"];
+  assert.deepEqual(await run([lid(), [frame, at(50, 30), other]], [edited, [frame, at(50, 30), other]]), [definition]);
+  assert.deepEqual(await run([lid(), [frame, at(50, 30), other]], [edited, [frame, at(60, 30), other]]), [place(30, "50, 30", "60, 30"), definition]);
+  // The same name on another block is not the same block, and the same block can get another name.
+  const valve = ["LID", [0, 0], [line(0, 0, 9, 9)]];
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [valve, [frame, at(50, 30)]]), [["LID 30", "removed"], ["LID 30", "added"]]);
+  const renamed = ["*U7", ...lid().slice(1)];
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [renamed, [frame, put("*U7", 60, 30)]]), [["*U7 30", "place (mm)", "50, 30", "60, 30"]]);
+  // Drawn directly at the old place, the block did not move.
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, at(300, 30), outline(1, [50, 30], [80, 30], [80, 50], [50, 50]), circle(55, 35, 2), circle(75, 35, 2)]]),
+    [["LID 30", "added"]]);
+
+  // The other way round: the block now stands where the same was drawn directly, and nothing stands at its old place.
+  const direct = [outline(1, [50, 30], [80, 30], [80, 50], [50, 50]), circle(55, 35, 2), circle(75, 35, 2)];
+  assert.deepEqual(await run([lid(), [at(300, 30), frame, ...direct]], [lid(), [at(50, 30), frame]]), [["LID 2f", "removed"]]);
+  // Drawn directly with one hole moved, the rest of the block is still there.
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [lid(), [frame, ...direct.with(1, circle(56, 35, 2))]]), [["CIRCLE 31", "center (mm)", "55, 35", "56, 35"]]);
+  // Another block near the old one is not that block, however alike its entities are.
+  const [one, two] = [["ONE", [0, 0], [circle(0, 0)]], ["TWO", [0, 0], [circle(0, 0), circle(40, 0, 1)]]];
+  const kept = async (a, b) => (await compare(a, b, noCad)).report.changes.map((c) => [c.name, c.evidence.entities.map((e) => e.category).join()]);
+  assert.deepEqual(await kept(withBlocks([one], [frame, put("ONE", 50, 30)]), withBlocks([two], [frame, put("TWO", 51, 30)])),
+    [["ONE 30", "removed"], ["TWO 30", "added,added"]]);
+  assert.deepEqual((await drawn([frame, circle(50, 30)], withBlocks([two], [frame, put("TWO", 51, 30)]))).map((row) => row.slice(0, 2)),
+    [["CIRCLE 30", "removed"], ["TWO 30", "added"]]);
+  // A hole went, and the block moved so that another one stands in its old place.
+  const [name, base, list] = lid(), less = [name, base, list.slice(0, 2)];
+  assert.deepEqual(await run([lid(), [frame, at(50, 30)]], [less, [frame, at(70, 30)]]),
+    [place(30, "50, 30", "70, 30"), ["LID (1 place)", "definition", "3 entities", "2 entities: removed CIRCLE 1002"]]);
+  // Blocks in a block, each in a grid
+  const plates = [["HOLE", [0, 0], [circle(0, 0, 2)]], ["PLATE", [0, 0], [line(0, 0, 0, 9), put("HOLE", 5, 5, 70, 2, 44, 10)]]];
+  const grid = (x, first) => withBlocks(plates, [frame, put("PLATE", x, 200, 70, 2, 44, 300)], first);
+  assert.deepEqual(await drawn(grid(0), grid(50)), [["PLATE 30", "place (mm)", "0, 200", "50, 200"]]);
+  // Two lines with two ends, and four holes that moved by more than their size, with other handles
+  assert.deepEqual(await kept(grid(0), grid(5, 0x900)), [["PLATE 901", Array(8).fill("property_changed").join()]]);
+  // A round block looks the same when it is turned, and so does the hole in the middle of another.
+  const turned = async (...list) => (await compare(...[0, 90].map((angle) => withBlocks([["R", [0, 0], list]], [frame, put("R", 50, 30, 50, angle)])), noCad)).report.changes;
+  assert.deepEqual(await turned(circle(0, 0)), []);
+  assert.deepEqual((await turned(circle(0, 0), line(0, 0, 9, 0))).map((c) => c.occ), [{ base: [2], head: [2] }]);
+
+  // The report keeps every entity, and the drawing marks those that changed.
+  const { report, scene } = await compare(withBlocks([lid()], [frame, at(50, 30), other]), withBlocks([edited], [frame, at(60, 30), other]), noCad);
+  assert.deepEqual(report.counts, { property_changed: 2 });
+  assert.deepEqual(report.changes.map((c) => [c.level, c.occ.base.length, c.occ.head.length, c.evidence.entities.length]), [["block", 3, 3, 6], ["block", 0, 8, 4]]);
+  assert.deepEqual(report.changes[0].evidence.entities.at(-1), { name: "LID 30, CIRCLE 1002", category: "property_changed", field: "center (mm)", before: "75, 35", after: "85, 35" });
+  assert.deepEqual(scene.head.map((o) => o.s), [undefined, ...Array(3).fill("property_changed"), ...Array(3).fill(undefined), ...Array(8).fill("added")]);
+  assert.ok(changeRows(report, scene).every((row) => row.placements === 1));
+});
+
+test("a policy sees what was added to a DXF block or removed from it", () => {
+  const folder = mkdtempSync(join(tmpdir(), "datum-policy-"));
+  const holes = (...x) => [["PLATE", [0, 0], [outline(1, [0, 0], [40, 0], [40, 20], [0, 20]), ...x.map((x) => circle(x, 9, 2))]]];
+  const at = (...more) => [frame, put("PLATE", 50, 30, ...more)];
+  const grid = (n) => withBlocks(holes(9), at(70, n, 44, 50));
+  const exits = (a, b) => {
+    const paths = [a, b].map(({ bytes }, i) => {
+      writeFileSync(join(folder, i + ".dxf"), bytes);
+      return join(folder, i + ".dxf");
+    });
+    return ["added", "removed", "property_changed", "geometry_modified"].filter((policy) =>
+      spawnSync(process.execPath, ["--no-warnings", "scripts/review.mjs", ...paths], { env: { ...process.env, FAIL_ON: policy } }).status === 1);
+  };
+  try {
+    const [two, one] = [withBlocks(holes(9, 30), at()), withBlocks(holes(9), at())];
+    assert.deepEqual(exits(two, one), ["removed", "property_changed"]);
+    assert.deepEqual(exits(one, two), ["added", "property_changed"]);
+    assert.deepEqual(exits(grid(4), grid(3)), ["removed", "property_changed"]);
+    assert.deepEqual(exits(one, withBlocks(holes(9), [frame, put("PLATE", 55, 30)])), ["property_changed"]);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("a DXF block that is stretched in one direction has no circles", async () => {
