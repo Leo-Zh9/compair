@@ -840,6 +840,45 @@ async function withoutWebGL() {
     await p.goto(table.replace("index=1", "index=0"));
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
     const first = p.url();
+    // The 3D code is a script of its own. It comes while files are chosen or compared, but not before a preview has its files.
+    const visit = async (url, prepare = () => {}) => {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(18000);
+      const scripts = [];
+      page.on("request", (r) => /\/_next\/.*\.js$/.test(r.url()) && scripts.push(r.url()));
+      await prepare(page);
+      await page.goto(url);
+      await page.waitForTimeout(1000);
+      return { page, scripts };
+    };
+    const compareIn = async (page) => {
+      for (const [i, file] of [base, head].entries()) await page.locator("input[type=file]").nth(i).setInputFiles(file);
+      await page.getByRole("button", { name: "Compare in this browser" }).click();
+      await page.locator(".viewport canvas").waitFor();
+    };
+    const local = await visit(root + "compare/?files=1");
+    const early = local.scripts.length;
+    await compareIn(local.page);
+    assert.equal(local.scripts.length, early, "the 3D code is loaded after the comparison");
+    await local.page.close();
+    const hang = () => {};
+    const waiting = await visit(first, (page) => page.route("https://raw.githubusercontent.com/**", hang));
+    const code = local.scripts.filter((script) => !waiting.scripts.includes(script));
+    assert.ok(code.length > 0, "the 3D code competes with the files of a preview");
+    await waiting.page.close();
+    const comparing = await visit(first, async (page) => {
+      await page.route("**/parse-worker.js", hang);
+      await page.route("https://raw.githubusercontent.com/**", async (route) => route.fulfill({
+        headers: cors, body: await readFile(route.request().url().includes(fork) ? base : head, "utf8") }));
+    });
+    assert.ok(code.every((script) => comparing.scripts.includes(script)), "the 3D code waits for the comparison of a preview");
+    await comparing.page.close();
+    // A download that fails is tried again when the view is needed.
+    const lost = await visit(root + "compare/?files=1", (page) => page.route((url) => code.includes(url.href), (route) => route.abort()));
+    await lost.page.unrouteAll();
+    await compareIn(lost.page);
+    await lost.page.close();
+    console.log("the 3D code is loaded while files are chosen or compared");
     await p.getByRole("link", { name: "Skip to review" }).press("Enter");
     await p.waitForFunction(() => document.activeElement?.id === "result");
     await p.waitForFunction((url) => location.href === url, first);
