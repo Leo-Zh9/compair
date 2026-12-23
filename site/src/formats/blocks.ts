@@ -1,8 +1,10 @@
 // Place the geometry of DXF blocks. A block can hold other blocks.
 import type { Point } from "./entities.ts";
+import type { Long } from "./remarks.ts";
 
 // An entity as the file has it: its values by code, and its text when it is compared as written.
-export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: string; label?: string };
+// It can be placed thousands of times, so what does not depend on the place is found out once.
+export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: Long; flat?: boolean; label?: string };
 export type Block = { data: Raw["data"]; entities: Raw[]; cut?: boolean }; // cut when it has too many to keep
 const deepest = 20; // blocks inside each other
 export const blockName = (data: Raw["data"]) => (data.get(2)?.[0] ?? "").toUpperCase();
@@ -54,7 +56,7 @@ export function counter(blocks: Map<string, Block>, copies: (raw: Raw) => number
     const name = blockName(raw.data),
       block = blocks.get(name);
     if (!block) throw new Error("The drawing places a DXF block that it does not define.");
-    if (block.cut) throw new Error("Choose a drawing with at most 50,000 entities in its blocks.");
+    if (block.cut) throw new Error("Choose a drawing with at most 50,000 entities and 325,000 polyline corners in its blocks.");
     if (known.has(name) && !known.get(name)) throw new Error("A DXF block contains itself.");
     let all = known.get(name);
     if (depth + (all?.height ?? 0) > deepest) throw new Error("Choose a drawing with at most 20 blocks inside each other.");

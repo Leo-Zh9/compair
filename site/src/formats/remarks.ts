@@ -14,21 +14,32 @@ export function leftOut(counts: [noun: string, n: number][], difference: string)
   return { kind: "left_out", text: `Left out: ${list}. ${difference || "The same in both files."}`, differs: !!difference };
 }
 
-// Pieces that are left out, by noun. Each is the text that the file has for it, without its handles. In a
-// block that follows its layer and place, so that the text is kept once however often the block is placed.
-export type Pieces = Map<string, string[][]>;
+// Pieces that are left out, by noun. Each is the text that the file has for it, without its handles, and the
+// style that it uses. In a block its layer and place follow. A long text is kept and compared once, however often
+// a drawing uses it.
+export type Long = { text: string };
+export type Piece = (string | Long)[];
+export type Pieces = Map<string, Piece[]>;
 
-type Tally = { n: number; next: Map<string, Tally> };
-function tally(all: Tally, piece: string[]) {
-  return piece.reduce((at, part) => {
-    if (!at.next.has(part)) at.next.set(part, { n: 0, next: new Map() });
-    return at.next.get(part)!;
-  }, all);
-}
+type Tally = { n: number; next: Map<string | number, Tally> };
 
 export function comparePieces(base: Pieces, head: Pieces) {
   const counts: [string, number][] = [],
     differing: string[] = [];
+  const texts = new Map<string, number>(),
+    known = new Map<Long, number>();
+  const number = (long: Long) => {
+    if (!known.has(long)) {
+      if (!texts.has(long.text)) texts.set(long.text, texts.size);
+      known.set(long, texts.get(long.text)!);
+    }
+    return known.get(long)!;
+  };
+  const tally = (all: Tally, piece: Piece) => piece.reduce((at, part) => {
+    const key = typeof part === "string" ? part : number(part);
+    if (!at.next.has(key)) at.next.set(key, { n: 0, next: new Map() });
+    return at.next.get(key)!;
+  }, all);
   for (const noun of [...new Set([...base.keys(), ...head.keys()])].sort()) {
     const [old, now] = [base.get(noun) ?? [], head.get(noun) ?? []];
     const left: Tally = { n: 0, next: new Map() };
