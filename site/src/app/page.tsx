@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { SetupDialog } from "@/components/Integration";
 import { asset } from "@/lib/paths";
 import { Revision } from "@/components/Revision";
-import { DEFAULT_SAMPLE } from "@/lib/site";
+import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
 import { previewParams } from "@/lib/githubPreview";
 import "./home.css";
 
@@ -31,15 +31,18 @@ const formats = [
   ["DXF", "Compare lines, circles, arcs, splines and lightweight polylines in ASCII model space."],
 ];
 
-const answers = [
+const answers: [string, string, [string, string][]?][] = [
   ["How do I compare two revisions?", "Choose Compare files, then drop in the old and new revisions. Select a change to focus the model. Swipe between versions, view them side by side or isolate a part."],
-  ["What files can I use?", formats.map(([name, desc]) => name + " — " + desc).join("\n")],
+  ["What files can I use?", formats.map(([name, desc]) => name + " — " + desc).join("\n"), [["Format guide", DOCS_URL + "formats.md"]]],
   ["Can I use SolidWorks, Fusion or Onshape?", "Export both revisions as STEP using the same origin, units and configuration. Datam reviews the exported geometry. Feature history, mates and constraints stay in your CAD tool."],
   ["Are my files uploaded?", "Local comparisons run in your browser. Your files stay on your device. The GitHub Action runs on your workflow runner. Public preview links fetch the two revisions from GitHub."],
   ["How accurate is the comparison?", "The browser samples surfaces and can miss small edits. Its default threshold is 0.15 mm. The GitHub Action runs exact geometry checks on STEP pairs and flags inconclusive matches. Verify critical tolerances in your CAD tool."],
   ["How do I share a review?", "Copy link saves the camera, selected change and visible parts. For local comparisons, teammates need the same files. Your review decisions stay in your browser. Export Markdown or JSON from Report to share them."],
   ["Does it work with private repositories?", "Yes. Run the GitHub Action in your repository and read the report there. For a private 3D review, open the two files locally. Automatic web previews require public files."],
   ["What are the size limits?", "Local comparisons support up to 5,000 parts and 4 million triangles per 3D revision. Files can be up to 100 MB each, or about 200 MB for binary STL. Large models need a desktop with enough free memory. For a faster review, export just the affected subassembly."],
+  ["Is Datam free?", "Yes. It is open source, MIT licensed and needs no account.", [
+    ["Source", SOURCE_URL], ["Review guide", DOCS_URL + "github-review.md"], ["License", SOURCE_URL + "/blob/main/LICENSE"],
+  ]],
 ];
 
 function Arrow({ diagonal = false }) {
@@ -63,8 +66,8 @@ function Questions() {
         </label>
       </div>
       <div className="answers">
-        {hits.map(([q, a]) => <details key={q} open={!!query.trim()}>
-          <summary>{q}</summary><p>{a}</p>
+        {hits.map(([q, a, links]) => <details key={q} open={!!query.trim()}>
+          <summary>{q}</summary><p>{a}{links?.map(([name, href], i) => <Fragment key={href}>{i ? " · " : "\n"}<a href={href}>{name}</a></Fragment>)}</p>
         </details>)}
         {!hits.length && <p role="status">No matches. <button onClick={() => setQuery("")}>Clear search</button> or <a href="#contact">get in touch</a>.</p>}
       </div>
