@@ -549,6 +549,49 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       assert.equal(await p.getByRole("link", { name: "Full GitHub report" }).count(), count);
     }
     console.log("a public pull request opens by its link");
+    await p.goto(table.replace("index=1", "index=0"));
+    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
+    const first = p.url();
+    await p.getByRole("link", { name: "Skip to review" }).press("Enter");
+    await p.waitForFunction(() => document.activeElement?.id === "result");
+    await p.waitForFunction((url) => location.href === url, first);
+    await p.goto(first.replace("pr=6", "pr=7"));
+    await p.getByRole("link", { name: "PR #7" }).waitFor();
+    await p.goBack();
+    await p.getByRole("link", { name: "PR #6" }).waitFor();
+    // Two sizes of a pyramid. The saved decisions belong to the files and their units.
+    const pyramid = (h) => ({ name: `pyramid-${h}.stl`, mimeType: "text/plain", buffer: Buffer.from("solid\n" +
+      [["0 0 0", "0 9 0", "9 0 0"], ["0 0 0", "9 0 0", "0 0 " + h], ["0 0 0", "0 0 " + h, "0 9 0"], ["9 0 0", "0 9 0", "0 0 " + h]]
+        .map((f) => "facet normal 0 0 0\nouter loop\n" + f.map((v) => `vertex ${v}\n`).join("") + "endloop\nendfacet\n").join("") +
+      "endsolid\n") });
+    for (const [width, old, next, unit] of [[1440, base, head], [390, pyramid(5), pyramid(8), "in"]]) {
+      await p.setViewportSize({ width, height: 844 });
+      await p.goto(root + "compare/");
+      await change().waitFor();
+      await open();
+      await files(old, next);
+      for (const side of unit ? ["Old units", "New units"] : []) await p.getByLabel(side).selectOption(unit);
+      await compare().click();
+      const row = unit ? p.locator(".change") : mass;
+      const verdict = p.locator(".review-state select");
+      const show = async () => {
+        await picker().waitFor({ state: "hidden" });
+        await row.waitFor();
+        if (await row.getAttribute("aria-pressed") === "false") await row.click();
+      };
+      await show();
+      await verdict.selectOption("investigate");
+      await p.reload();
+      await p.getByText("Your files are no longer open. Choose both revisions again.").waitFor();
+      assert.equal(await p.locator("canvas").count(), 0);
+      assert.equal(await p.locator(".report-title h2").textContent(), "Local files");
+      await files(old, next);
+      for (const side of unit ? ["Old units", "New units"] : []) assert.equal(await p.getByLabel(side).inputValue(), unit);
+      await compare().click();
+      await show();
+      assert.equal(await verdict.inputValue(), "investigate");
+    }
+    console.log("a reload and another link never show the wrong model");
     assert.deepEqual(errors, []);
     console.log("no browser errors");
   } finally {
