@@ -46,6 +46,10 @@ View links preserve the camera, selection, visibility, comparison settings and a
 
 Decisions stay in browser storage for the revision pair. A later comparison can show part names previously flagged for investigation. Acceptance does not carry forward.
 
+## Page views
+
+`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), on the production address only. It lists every page name that can be sent. A state of the site is a page only if it has its own address in the address bar, for example a sample or a pull request. Clicks, windows and errors are not counted. Queries, fragments, file names and repository names are never sent. Of the referring address only the site is sent. No cookies are set.
+
 ## Assets and deployment
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A reader or worker change produces a new URL.
@@ -77,4 +81,4 @@ Publish only samples whose licenses allow redistribution. Public hardware sample
 
 `social/review.mp4` and `social/review.vtt` document an earlier interface and are excluded from the build. Production sources are in `scripts/demo/`. New social films should capture the current reviewer.
 
-Three.js, the React libraries, Next.js and fflate use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.
+Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.

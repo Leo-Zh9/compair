@@ -11,6 +11,7 @@ import { fetchPreview, findPreview, parsePreview, previewParams, type Preview } 
 import { compareFiles, loadSample, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
+import { seen, type Page } from "@/lib/analytics";
 import { SetupDialog } from "../Integration";
 import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
@@ -317,6 +318,7 @@ export function CompareApp() {
       setPreviewError(false);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
         setUrl("?sample=" + encodeURIComponent(s.name));
+      seen(`/compare/sample/${s.name}` as Page);
       setResult(null);
       setMessage("Loading the sample…");
       try {
@@ -368,6 +370,7 @@ export function CompareApp() {
     } else {
       setSampleName(null);
       setMessage("Choose two files to compare.");
+      seen("/compare/files");
     }
     if (q.has("files")) setDialog(true);
     if (q.has("setup") && !q.has("files")) setup.current?.showModal();
@@ -396,6 +399,7 @@ export function CompareApp() {
     setIssue(source);
     setNotice(preview.note ?? "");
     setMessage("Loading revisions from GitHub…");
+    seen("/compare/pull-request");
     void (async () => {
       try {
         const [base, head] = await fetchPreview(preview, signal);
@@ -509,6 +513,7 @@ export function CompareApp() {
       // Files cannot be kept in an address. After a reload these units bring back the decisions of the same pair.
       const units = [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
       setUrl("?files=1#" + new URLSearchParams({ units }));
+      seen("/compare/own-files");
       show(
         {
           key: ids

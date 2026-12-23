@@ -13,6 +13,8 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title,
   description,
+  // a preview or shared view has details in its address
+  referrer: "strict-origin",
   alternates: { canonical: SITE_URL },
   openGraph: {
     type: "website",
