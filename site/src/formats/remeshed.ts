@@ -11,6 +11,7 @@ import { spread } from "./spread.ts";
 
 const SMOOTH = Math.cos((61 * Math.PI) / 180); // a sharper edge is an edge of the part
 const SMALL = 0.05; // mm, a cut that is always possible
+export const SLACK = 0.02; // mm, how exactly a round part can be laid on its other facets after a move
 const LIMIT = 200000; // triangles, a finer mesh has no facets that could explain a difference
 
 type Facet = { normal: Vector3; out: number; in: number }; // how far it can cut on either side
@@ -96,7 +97,7 @@ function side(part: ParsedPart, noise: number) {
 
 // The largest distance between two surfaces, and whether other facets explain it. Without the need for
 // the distance, it stops at the first point that they do not explain.
-export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points: number, distance: boolean) {
+export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points: number, distance: boolean, slack = 0) {
   if ((a.index.length + b.index.length) / 3 > LIMIT) return;
   const shift = new Vector3().fromArray(offset);
   const hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, moved = new Vector3(), away = new Vector3();
@@ -113,17 +114,17 @@ export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points:
       if (!to.tree.closestPointToPoint(moved.copy(point).add(step), hit)) throw new Error("Could not measure a surface.");
       samples++;
       gap = Math.max(gap, hit.distance);
-      if (hit.distance <= noise || !explained) return;
+      if (hit.distance <= noise + slack || !explained) return;
       // Both meshes lie on the same side of the curve, so a point is at most as far away as the coarser one cuts.
       if (triangle !== undefined) {
-        explained = hit.distance <= 1.1 * Math.max(from.facets.cut(from.part.index, triangle), to.facets.cut(to.index, hit.faceIndex)) + noise;
+        explained = hit.distance <= 1.1 * Math.max(from.facets.cut(from.part.index, triangle), to.facets.cut(to.index, hit.faceIndex)) + noise + slack;
         return;
       }
       // A corner is on the curve, so it also has to be on the right side of the other facets.
       away.subVectors(moved, hit.point);
       explained = [0, 1, 2].some((k) => touching[corner[to.index[3 * hit.faceIndex + k]]].some((facet) => {
         const along = away.dot(facet.normal);
-        return Math.abs(along) >= 0.8 * hit.distance && along <= 1.1 * facet.out + noise && along >= -1.1 * facet.in - noise;
+        return Math.abs(along) >= 0.8 * hit.distance && along <= 1.1 * facet.out + noise + slack && along >= -1.1 * facet.in - noise - slack;
       }));
     };
     const point = new Vector3(), { positions } = from.part;

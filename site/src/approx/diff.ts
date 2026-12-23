@@ -580,7 +580,7 @@ type SurfaceCheck = (
 // Whether other triangles alone explain a difference, as after an export with other settings. "same"
 // is no change, and "unclear" may be one. Otherwise it is one, with the evidence when that says more.
 type SecondLook = (
-  a: ParsedPart, b: ParsedPart, shift: number[], sampled: Found | undefined, meanGap: number,
+  a: ParsedPart, b: ParsedPart, shift: number[], sampled: Found | undefined, meanGap: number, moved: boolean,
 ) => "same" | "unclear" | Record<string, number> | undefined;
 
 export function approximateDiff(
@@ -788,7 +788,7 @@ export function approximateDiff(
   // those that are off there must not have stayed. Nearly the same place is no other place.
   const measureEdit = (b: Part, h: Part, check: SurfaceCheck) => {
     type Points = { side: number; at: Vector3 }[];
-    type Place = Omit<Measured, "grown"> & {
+    type Place = Measured & {
       along: number[]; turned: boolean; moved: number; unclear: boolean;
       off: (list: Points) => boolean[]; share: (list: Points) => number; closely: () => Place;
     };
@@ -815,13 +815,18 @@ export function approximateDiff(
       const turned = !!pose && angleOf(pose) >= TURN;
       const moved = pose ? dist(b.d.c, apply(pose, b.d.c), shift) : dist(shift, offset, [0, 0, 0]);
       let close: Place | undefined;
-      const result = { from: one, offset, found, gap: two.gap ?? Number(found?.max_sample_mm ?? 0), marks: [one, two].map(marksOf), along: offset.map((v, i) => v - shift[i]), off, share, turned, moved, unclear: false, closely: () => (quick ? (close ??= measure(offset, false, pose)) : result) };
+      const result = { from: one, offset, found, gap: two.gap ?? Number(found?.max_sample_mm ?? 0), grown: two.grown, marks: [one, two].map(marksOf), along: offset.map((v, i) => v - shift[i]), off, share, turned, moved, unclear: false, closely: () => (quick ? (close ??= measure(offset, false, pose)) : result) };
       return result;
     };
     const shifts = boxShifts(b, h, shift).filter((t) => dist(shift, t, [0, 0, 0]) > tol.posMM);
     const apart = boxGap(b, h, shift), stay = measure(shift, apart > 1 && shifts.some((t) => 2 * boxGap(b, h, t) <= apart)); // in mm
     const places = shifts.filter((t) => 2 * boxGap(b, h, t) <= stay.gap && stay.share(points(t.map((v, i) => v - shift[i]))) > 0.5)
       .map((t) => measure(t, true));
+    // Other facets leave a round part a little smaller on some sides, but its centre stays.
+    if (places.length) {
+      const middle = measure([0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), true).closely();
+      if (!middle.found && !middle.grown?.()) return middle;
+    }
     const least = Math.min(...places.map((p) => p.share(points(p.along))));
     const best = places.filter((p) => p.share(points(p.along)) <= least + 0.02).sort((x, y) => x.moved - y.moved)[0];
     const better = (now: Place, before: Place, list: Points) => {
@@ -834,13 +839,17 @@ export function approximateDiff(
     const left = shifted.share(points());
     // Small features turned with a round part leave most of it as it was. Then the turn has to explain
     // nearly all of the difference, and it only can if the sizes are nearly the same.
-    const alone = left <= 0.3, close = (x: number, y: number) => rel(x, y) < 0.02;
-    if (alone && !(shifted.found && close(b.d.area, h.d.area) && b.d.moments.every((v, i) => close(v, h.d.moments[i])))) return shifted.closely();
+    const alone = left <= 0.3, close = (x: number, y: number) => rel(x, y) < 0.05;
+    const alike = close(b.d.area, h.d.area) && b.d.moments.every((v, i) => close(v, h.d.moments[i]));
+    if (alone && !(shifted.found && alike)) return shifted.closely();
     // A place only a little beside the other one can be a middle way that brings more within the threshold.
     const pose = lays(bodyOf(b), bodyOf(h)), near = 4 * Number(shifted.found?.threshold_mm ?? 0);
     const other = pose && points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near);
     const laid = other && measure([0, 0, 0], true, pose);
-    if (alone) return laid && laid.closely().gap <= 0.25 * shifted.closely().gap ? laid.closely() : shifted.closely();
+    const rival = alone ? shifted : best;
+    const ratio = shifted === stay ? 0.125 : 0.25; // a part that stayed was more likely edited
+    if (laid && rival && alike && laid.closely().gap <= ratio * rival.closely().gap) return laid.closely();
+    if (alone) return shifted.closely();
     if (laid && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
     // Two shapes that lie beside each other and fit nowhere: how far apart they are is no size of an edit.
     const from = corners(b), to = corners(h);
@@ -946,7 +955,7 @@ export function approximateDiff(
     let meshed: "same" | "unclear" | undefined;
     if (look && !reflected && where && (!same || sampled)) {
       // Two volumes cannot differ by more than the area times the distance between the surfaces.
-      const seen = look(where.from, h, where.offset, sampled, closed ? Math.abs(b.d.vol! - h.d.vol!) / Math.max(b.d.area, h.d.area) : 0);
+      const seen = look(where.from, h, where.offset, sampled, closed ? Math.abs(b.d.vol! - h.d.vol!) / Math.max(b.d.area, h.d.area) : 0, where.from.positions !== b.positions || where.offset !== shift);
       if (seen === "same" || seen === "unclear") meshed = seen;
       else sampled = seen ?? sampled;
     }
@@ -962,7 +971,7 @@ export function approximateDiff(
       });
     }
     // The centre and the axes of a round part depend on its facets. It only moved if they do not explain that.
-    if (look && same && !reflected && !sampled && (pc.isMoved || turned) && boxGap(b, h, shift) <= FACET_GAP && look(b, h, shift, undefined, 0) === "same") {
+    if (look && same && !reflected && !sampled && (pc.isMoved || turned) && boxGap(b, h, shift) <= FACET_GAP && look(b, h, shift, undefined, 0, false) === "same") {
       pc.isMoved = turned = false;
     }
     const placed = also || (same && !reflected && !sampled && (pc.isMoved || turned));
