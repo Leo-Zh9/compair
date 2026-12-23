@@ -171,6 +171,10 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 				add(Change{Category: MetadataChanged, Level: "definition", Base: dm.Base, Head: dm.Head,
 					Name: dh.Name, Field: "color", Before: db.Color, After: dh.Color})
 			}
+			if st := world.under[inFile]; st != nil && st.cause {
+				add(Change{Category: PositionModified, Level: "definition", Base: dm.Base, Head: dm.Head,
+					Name: dh.Name, Evidence: st.evidence()})
+			}
 		}
 	}
 
@@ -212,14 +216,9 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 			}
 			if st.cause {
 				before, after := withoutNoise(eb.Transform.Translation(), eh.Transform.Translation())
-				evidence := map[string]any{
-					"world_translation_mm": round6(st.dt),
-					"world_rotation_deg":   round6(turn(st.dr)),
-					"translation_mm":       round6(graph.TranslationDistance(eb.Transform, eh.Transform)),
-					"rotation_deg":         round6(graph.RotationAngle(eb.Transform, eh.Transform) * 180 / math.Pi)}
-				if st.inPlace { // only the rest of the model moved
-					evidence["stayed_in_place"] = true
-				}
+				evidence := st.evidence()
+				evidence["translation_mm"] = round6(graph.TranslationDistance(eb.Transform, eh.Transform))
+				evidence["rotation_deg"] = round6(graph.RotationAngle(eb.Transform, eh.Transform) * 180 / math.Pi)
 				add(Change{Category: PositionModified, Level: "instance", Base: em.Base, Head: em.Head,
 					Name: edgeName(h, eh), Before: before, After: after, Evidence: evidence})
 				changedHead[eh.Parent] = append(changedHead[eh.Parent], "instance moved")
@@ -396,6 +395,18 @@ type edgeStats struct {
 	dt, dr       float64 // how far the centre of the parts below it moved, and how far they turned
 	inPlace      bool    // the moved parts below are where they were: the model moved away
 	cause        bool    // this placement is reported as moved
+	sameShape    bool    // the only part of its file, and the new shape is the old one turned
+}
+
+func (st *edgeStats) evidence() map[string]any {
+	out := map[string]any{"world_translation_mm": round6(st.dt), "world_rotation_deg": round6(turn(st.dr))}
+	if st.inPlace { // only the rest of the model moved
+		out["stayed_in_place"] = true
+	}
+	if st.sameShape { // a feature that moved to the mirrored place looks the same
+		out["same_shape_after_turn"] = true
+	}
+	return out
 }
 
 type worldState struct {
@@ -403,6 +414,16 @@ type worldState struct {
 	spins        int
 	under        map[string]*edgeStats // head edge key -> part occurrences below it
 	reoriginated map[string]bool       // head part def whose geometry sits elsewhere in its own frame
+}
+
+// inFile is the placement that worldMoves gives to a part that is a whole file.
+const inFile = "(file)"
+
+// placed puts such a part into an assembly, at the origin of the file.
+func placed(a *graph.Assembly) *graph.Assembly {
+	e := &graph.Edge{Key: inFile, Parent: inFile, Child: a.Root, Transform: graph.Identity}
+	return &graph.Assembly{Root: inFile, Edges: map[string]*graph.Edge{inFile: e}, Children: map[string][]*graph.Edge{inFile: {e}},
+		Defs: map[string]*extraction.Definition{inFile: {Key: inFile, Kind: "assembly"}, a.Root: a.Defs[a.Root]}}
 }
 
 // worldMoves compares every matched part occurrence in world space. A head part's
@@ -416,6 +437,10 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		if e.Status == "matched" {
 			hb[e.Head] = e.Base
 		}
+	}
+	if b.Defs[b.Root].Kind == "part" && h.Defs[h.Root].Kind == "part" {
+		b, h = placed(b), placed(h)
+		hb[inFile] = inFile
 	}
 	align := map[string]graph.Mat{} // head def -> M^-1
 	for bk, hk := range m.DefMap {
@@ -450,6 +475,15 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 	for _, o := range bo {
 		byID[o.ID()] = o
 	}
+	count := func(a *graph.Assembly, all []graph.Occurrence) (parts int) {
+		for _, o := range all {
+			if a.Defs[o.Def].Kind == "part" {
+				parts++
+			}
+		}
+		return parts
+	}
+	onePart := count(b, bo) == 1 && count(h, ho) == 1
 	type pair struct {
 		path      []string
 		base, eff graph.Mat
@@ -634,6 +668,9 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 				st.inPlace = st.inPlace && inPlace
 				st.moved++
 			}
+		}
+		if own, ok := align[p.def]; ok && onePart {
+			ws.under[p.path[len(p.path)-1]].sameShape = lean > worldRotationRad && graph.RotationAngle(own, graph.Identity) > worldRotationRad
 		}
 	}
 	changed := func(k string) bool { return !samePlacement(b.Edges[hb[k]].Transform, h.Edges[k].Transform) }

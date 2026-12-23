@@ -181,6 +181,19 @@ class CommentTest(unittest.TestCase):
         item["report"].update(symmetric_spins=2, changes=file()["report"]["changes"])
         self.assertIn("| 2 parts only turned about their own axes | — | — |", render(report(item), "standard", "url"))
 
+    def test_the_only_part_of_a_file(self):
+        def move(**evidence):
+            item = file()
+            item["report"]["changes"] = [dict(category="position_modified", level="definition", base="d0", head="d0",
+                                              name="plate", evidence=evidence)]
+            return render(report(item), "standard", "url")
+        self.assertIn("| `plate` moved 30 mm | — | — |", move(world_translation_mm=30, world_rotation_deg=0))
+        turned = dict(world_translation_mm=0.507, world_rotation_deg=180)
+        self.assertIn("| `plate` moved 0.507 mm · rotated 180° | — | — |", move(**turned))
+        self.assertIn("| `plate` moved 0.507 mm at its centre · rotated 180°<br>The shape is the same after this turn. It can also mean "
+                      "that a hole or other feature moved, for example to the mirrored place | — | — |",
+                      move(**turned, same_shape_after_turn=True))
+
     def test_names_and_colours_come_last(self):
         item = file()
         item["report"]["changes"] = [dict(category="metadata_changed", name=f"M{i}", field="name", before="a", after="b") for i in range(14)]

@@ -145,3 +145,28 @@ func TestNamesFromTheFileStayText(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestTheOnlyPartTurnedOver(t *testing.T) {
+	evidence := map[string]any{"world_translation_mm": 0.507, "world_rotation_deg": 180.0}
+	r := &diff.Report{Changes: []diff.Change{{Category: diff.PositionModified, Level: "definition", Name: "plate", Evidence: evidence}}}
+	const note = "turned 180.000° (in world space). The shape is the same after this turn. It can also mean that a hole or other feature moved, for example to the mirrored place |"
+	for _, same := range []bool{false, true} {
+		if same {
+			evidence["same_shape_after_turn"] = true
+		}
+		var out strings.Builder
+		if Markdown(&out, "base → head", r); strings.Contains(out.String(), note) != same ||
+			!strings.Contains(out.String(), map[bool]string{false: "| `plate` | moved 0.507 mm, turned", true: "| `plate` | moved 0.507 mm at its centre, turned"}[same]) {
+			t.Error(out.String())
+		}
+	}
+	var out strings.Builder
+	if err := CSV(&out, r); err != nil || !strings.Contains(out.String(), `position_modified,definition,plate,,,"moved 0.507 mm at its centre, turned 180.000°"`) {
+		t.Error(out.String(), err)
+	}
+	r.Changes[0].Before, r.Changes[0].After = [3]float64{0, 0, 0}, [3]float64{30, 0, 0}
+	out.Reset()
+	if err := CSV(&out, r); err != nil || !strings.Contains(out.String(), "plate,,[0 0 0],[30 0 0]") {
+		t.Error(out.String(), err)
+	}
+}
