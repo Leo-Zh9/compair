@@ -56,16 +56,18 @@ function* parts(one: Component, depth = 0): Generator<Component> {
 
 // The CAD kernel puts all solids below a component of the top assembly into one list, and leaves out the
 // name of a part that has several. The file has the parts in the same order. They only get their names
-// when all faces of the list add up part by part, and every name that the kernel gives fits.
+// when all faces of the list add up part by part, and every name that the kernel gives fits. The bodies
+// of one part also get the same number.
 export function nameSolids(bytes: Uint8Array, root: OcctNode, meshes: CadMesh[]) {
   const nameless = (i: number) => GENERIC.test(unbroken(meshes[i].name).trim());
   const wanted = (node: OcctNode): boolean => (node.meshes.length > 1 && node.meshes.some(nameless)) || node.children.some(wanted);
   if (!wanted(root)) return;
+  let count = 0;
   const walk = (nodes: OcctNode[], found: Component[]) => {
     if (nodes.length !== found.length || nodes.some((node, i) => unbroken(node.name) !== found[i].name)) return;
     nodes.forEach((node, i) => {
       if (node.children.length) return walk(node.children, found[i].children);
-      const names: string[] = [];
+      const names: string[] = [], numbers: number[] = [];
       for (const part of parts(found[i])) {
         const from = names.length;
         for (let left = part.faces; left > 0; ) {
@@ -74,9 +76,13 @@ export function nameSolids(bytes: Uint8Array, root: OcctNode, meshes: CadMesh[])
           if (left < 0) return;
           names.push(part.name);
         }
+        numbers.push(...Array(names.length - from).fill(names.length > from + 1 ? ++count : undefined));
         if (node.meshes.slice(from, names.length).some((i) => !nameless(i) && unbroken(meshes[i].name) !== part.name)) return;
       }
-      if (names.length === node.meshes.length) node.meshes.forEach((i, at) => nameless(i) && (meshes[i].name = names[at]));
+      if (names.length === node.meshes.length) node.meshes.forEach((i, at) => {
+        if (nameless(i)) meshes[i].name = names[at];
+        meshes[i].partOf = numbers[at];
+      });
     });
   };
   walk(root.children, components(bytes));
