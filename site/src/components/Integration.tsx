@@ -69,7 +69,7 @@ function Integration() {
     <section id="github-action">
       <h2>Review CAD in GitHub</h2>
       <p>
-        Add this file in a pull request, at the path below. {detail === "quiet" ? "The first report appears in the Actions tab." : "The first comment appears there."}
+        Add this workflow file in a pull request, at the path below. {detail === "quiet" ? "The first report appears in the Actions tab." : "The first comment appears there."}
       </p>
       <label className="workflow-detail">
         PR comment
