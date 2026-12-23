@@ -1068,5 +1068,38 @@
     "license": "GPL-3.0",
     "old": ["558dd71f4f14349ac824decbf674dd90ecb8cd8c", "Mods/mvieleers/my_doomcube/STL/Grey-2.3mf"],
     "new": ["af5bda4e797cf198575927fcdf3a56d9b076e9d3", "Mods/mvieleers/my_doomcube/STL/Grey-2.3mf"]
+  },
+  {
+    "id": "R103",
+    "facts": "The pin 1 mark, a round pocket 0.01 mm deep with a radius of 0.5 mm, moved from (-13.122, 13.122) to (-12.322, 12.322). The other 166 faces are the same.",
+    "changed": true,
+    "reshaped": true,
+    "counts": { "geometry_modified": 1 },
+    "repo": "KiCad/kicad-packages3D",
+    "license": "CC-BY-SA-4.0",
+    "old": ["bba1c9e83d0670b4b89dbaf5abca7c3c6c12dc5b", "Housings_BGA.3dshapes/BGA-1023_32x32_33.0x33.0mm_Pitch1.0mm.step"],
+    "new": ["20b8712c036f258b7a9f437ad7f48be20653c75f", "Housings_BGA.3dshapes/BGA-1023_32x32_33.0x33.0mm_Pitch1.0mm.step"]
+  },
+  {
+    "id": "R104",
+    "facts": "The 4 outer pads moved by 0.05 mm along y, from ±0.95 to ±1.0. The other pads and the body are the same.",
+    "changed": true,
+    "reshaped": true,
+    "counts": { "geometry_modified": 1 },
+    "repo": "KiCad/kicad-packages3D",
+    "license": "CC-BY-SA-4.0",
+    "old": ["1585e8236570d959f02c843be3a804030350c51c", "Package_DFN_QFN.3dshapes/DFN-6-1EP_3x3mm_P0.95mm_EP1.7x2.6mm.step"],
+    "new": ["5dde3dd953d485d36493940920d88f7bf7d1efe6", "Package_DFN_QFN.3dshapes/DFN-6-1EP_3x3mm_P0.95mm_EP1.7x2.6mm.step"]
+  },
+  {
+    "id": "R105",
+    "facts": "The pin 1 mark, a round pocket 0.01 mm deep, went from 0.15 to 0.25 mm in radius, and its center from (-2.6, 2.6) to (-2.4, 2.4). The rest is the same.",
+    "changed": true,
+    "reshaped": true,
+    "counts": { "geometry_modified": 1 },
+    "repo": "KiCad/kicad-packages3D",
+    "license": "CC-BY-SA-4.0",
+    "old": ["733d07c59458d543e3fb1b8b2545fae3cdc2b4a6", "Housings_DFN_QFN.3dshapes/QFN-28-1EP_6x6mm_Pitch0.65mm.step"],
+    "new": ["90495f1029e9f4b3b71717e2049d2ec4824d4b09", "Housings_DFN_QFN.3dshapes/QFN-28-1EP_6x6mm_Pitch0.65mm.step"]
   }
 ]
