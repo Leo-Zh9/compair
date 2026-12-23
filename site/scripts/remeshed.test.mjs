@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { byName, perPart } from "../src/formats/remarks.ts";
 import { partsOf } from "../src/lib/remarks.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { facts } from "../src/lib/review.ts";
@@ -210,6 +211,12 @@ test("the parts behind the count have names, the largest difference first and no
   assert.equal(await said(16), "Parts: 4 × screw_a up to 0.06 mm, post 14 0.058 mm, post 13 0.056 mm, post 12 0.054 mm, post 11 0.052 mm, post 9 0.048 mm, " +
     "post 8 0.046 mm, post 7 0.044 mm, post 6 0.042 mm, post 4 0.038 mm, post 3 0.036 mm, post 2 0.034 mm and 1 more");
   assert.equal(await said(1), ""); // the only part
+});
+
+test("the bodies of one part count once, with the largest difference", () => {
+  const gaps = perPart([{ mm: 0.02, meshed: false, name: "lid", partOf: 1 }, { mm: 0.05, meshed: true, name: "lid", partOf: 1 }, { mm: 0.01, meshed: true, name: "lid" }]);
+  assert.deepEqual(byName(gaps), [{ name: "lid", count: 2, mm: 0.05 }]);
+  assert.ok(gaps.every((gap) => !gap.meshed)); // other facets do not explain all of it
 });
 
 test("a part that moved by a little more than the threshold is listed", async () => {

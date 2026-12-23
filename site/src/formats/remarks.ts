@@ -10,7 +10,7 @@ export function remark(report: Report, found: Remark) {
 export const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
 // The largest distance between the surfaces of a part, and whether other triangles alone explain it.
-export type Gap = { mm: number; meshed: boolean; name: string };
+export type Gap = { mm: number; meshed: boolean; name: string; partOf?: number };
 export const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
 const small = (n: number) => mm(n) + (n < 0.1 ? ` (${Number((1000 * n).toPrecision(2))} µm)` : "");
 
@@ -27,9 +27,16 @@ export function belowThreshold(gaps: Gap[], tolerance: number, others: boolean, 
   ].filter(Boolean).join(" ");
 }
 
+// Of the bodies of one part, only the one with the largest difference counts.
+export function perPart(gaps: Gap[]) {
+  const meshed = gaps.every((gap) => gap.meshed), parts = new Map<number | Gap, Gap>();
+  for (const gap of [...gaps].sort((a, b) => b.mm - a.mm)) if (!parts.has(gap.partOf ?? gap)) parts.set(gap.partOf ?? gap, { ...gap, meshed });
+  return [...parts.values()];
+}
+
 export function byName(gaps: Gap[]) {
   const parts = new Map<string, { name: string; count: number; mm: number }>();
-  for (const { name, mm } of [...gaps].sort((a, b) => b.mm - a.mm))
+  for (const { name, mm } of gaps)
     if (!parts.has(name)) parts.set(name, { name, count: 1, mm });
     else parts.get(name)!.count++;
   return [...parts.values()];

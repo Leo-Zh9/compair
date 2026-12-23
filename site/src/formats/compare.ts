@@ -4,7 +4,7 @@ import { recolored } from "./colors.ts";
 import { compareHelpers } from "./helpers.ts";
 import { doubt } from "./doubts.ts";
 import { records } from "./records.ts";
-import { belowThreshold, byName, comparePieces, count, remark, type Gap } from "./remarks.ts";
+import { belowThreshold, byName, comparePieces, perPart, count, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
@@ -101,7 +101,7 @@ function hidden(
     // Another volume or area is a difference at any size. Whether facets explain a gap is slow to find
     // out, and one that they do not explain settles it for the whole model.
     if (mm > rounding || explained.has(one.positions))
-      found.push({ name: two.unnamed ? "" : scene.head[j].name, mm, meshed: found.at(-1)?.meshed !== false && (explained.has(one.positions) || meshed(one, two, shift)) });
+      found.push({ name: two.unnamed ? "" : scene.head[j].name, partOf: two.partOf, mm, meshed: found.at(-1)?.meshed !== false && (explained.has(one.positions) || meshed(one, two, shift)) });
   }
   return found;
 }
@@ -234,7 +234,7 @@ export async function compare(
   if (hint) remark(result.report, { kind: "check_files", text: hint, differs: false });
   const others = result.report.changes.some(isShape);
   const meshed = (one: ParsedPart, two: ParsedPart, shift: number[]) => !!facets(one, two, shift, false)?.explained;
-  const gaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, meshed);
+  const gaps = perPart(hidden(compared, b, result, settings.tolerance, look.gaps, explained, meshed));
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
     const text = belowThreshold(gaps, settings.tolerance, others, look.apart <= CLOSE, model);

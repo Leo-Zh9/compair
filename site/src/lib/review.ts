@@ -55,7 +55,7 @@ export function delta(row: ChangeRow) {
     case "quantity_changed":
       return row.detail.replace("quantity", "Quantity");
     default:
-      return row.cat === "added" ? "Added" : "Removed";
+      return row.body ? "Body " + row.cat : row.cat === "added" ? "Added" : "Removed";
   }
 }
 
@@ -106,12 +106,19 @@ export function decisionText(group: ChangeRow[], decisions: Decisions, report: R
   return accepted === all.length ? "Accepted" : accepted ? `${accepted} of ${all.length} accepted` : "";
 }
 
+// Whether these are bodies of one and the same part, apart from the row with its quantity.
+export function ofOnePart(rows: ChangeRow[]) {
+  const [first, ...others] = rows.filter((r) => r.cat !== "quantity_changed");
+  return !!first?.body && others.every((r) => r.body?.of === first.body!.of);
+}
+
 // What a closed row says about all its placements.
 export function groupText(group: ChangeRow[], report: Report) {
   const rows = copies(group, report), r = rows[0];
   const name = displayName(r.part);
   if (rows.length < 2) return { name, label: delta(r) };
   if (!isPart(r, report)) return { name, label: rows.length + " " + LABEL[r.cat] };
+  if (r.body) return { name, label: ofOnePart(rows) && rows.length === r.body.count ? delta({ ...r, body: undefined }) : `${rows.length} bodies ${r.cat}` };
   return {
     name: rows.every((other) => other.part === r.part) ? name : displayName(withoutCounter(r.part)),
     label: rows.length + " " + delta(r).toLowerCase(), // the same for every placement
@@ -180,9 +187,11 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
   for (const r of rows) {
     if (!isPart(r, report)) continue;
     const c = report.changes[r.i], defs = defsOf(c);
-    const text = JSON.stringify([defs, normaliseName(r.part), r.cat, delta(r), r.cat === "geometry_modified" ? "" : r.detail]);
+    // Several bodies of a part that came or went are one row.
+    const several = !!r.body && rows.some((o) => o !== r && o.cat === r.cat && o.body?.of === r.body!.of);
+    const text = JSON.stringify(several ? [r.body!.of, r.cat] : [defs, normaliseName(r.part), r.cat, delta(r), r.cat === "geometry_modified" ? "" : r.detail]);
     const firsts = parts.get(text) ?? [];
-    const first = defs.includes(null) ? undefined : firsts.find((o) => together(report.changes[o.i], c));
+    const first = defs.includes(null) && !several ? undefined : firsts.find((o) => together(report.changes[o.i], c));
     if (!first) firsts.push(r);
     parts.set(text, firsts);
     keys.set(r, "part" + (first ?? r).i);
