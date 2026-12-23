@@ -1041,6 +1041,25 @@ test("an ASCII STL that is cut off is refused, unless it ends after a whole face
   assert.deepEqual(read, breaks);
 });
 
+test("the coordinates of a point have at most three decimals, more only to show a change", () => {
+  const pair = (before, after) => { const { before: a, after: b } = propertyDisplay("center (mm)", before, after); return [a, b]; };
+  assert.deepEqual(pair("176, 240.392304845", "196, 228.392304845"), ["176.000, 240.392", "196.000, 228.392"]);
+  assert.deepEqual(pair("170, 230", "190, 218"), ["170, 230", "190, 218"]);
+  assert.deepEqual(pair("1, 2.00001", "1, 2.00002"), ["1.00000, 2.00001", "1.00000, 2.00002"]);
+  assert.deepEqual(pair(undefined, "1.23456, 2"), ["—", "1.235, 2.000"]);
+  assert.deepEqual(pair("left, right", "1, 2"), ["left, right", "1, 2"]);
+  // Zero has no sign, and a small move across it is still a move.
+  assert.deepEqual(pair("0, 20", "-0.0004, 20"), ["0.0000, 20.0000", "-0.0004, 20.0000"]);
+  assert.deepEqual(pair("-0.0004, 20", "-0.0004, 25"), ["0.000, 20.000", "0.000, 25.000"]);
+  assert.equal(propertyDisplay("mass (kg)", "-0.0001", "1").before, "0.000");
+  const arc = propertyDisplay("arc (°)", "0 – 90.123456789", "0 – 180");
+  assert.deepEqual([arc.before, arc.after], ["0.000 – 90.123", "0.000 – 180.000"]);
+  // 360° and 0° are one direction, so a small turn across them needs its decimals too.
+  const turned = propertyDisplay("arc (°)", "359.9996 – 449.9996", "0.0004 – 90.0004");
+  assert.deepEqual([turned.before, turned.after], ["359.9996 – 449.9996", "0.0004 – 90.0004"]);
+  assert.equal(propertyDisplay("arc (°)", "360 – 450", "0 – 80").before, "360 – 450");
+});
+
 test("binary STL reads vertices directly, honors units and ignores attribute bytes", async () => {
   const bytes = new Uint8Array(84 + 50);
   const view = new DataView(bytes.buffer);

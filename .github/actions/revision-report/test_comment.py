@@ -696,6 +696,20 @@ class CommentTest(unittest.TestCase):
     def test_precision_preserves_small_deltas_and_counts(self):
         mass = dict(name="motor", category="property_changed", field="mass (kg)", before="1.00001", after="1.00002")
         self.assertEqual(describe(mass)[1:], ("1.00001", "1.00002"))
+        center = dict(name="CIRCLE 5f", category="property_changed", field="center (mm)",
+                      before="176, 240.392304845", after="196, 240.392304845")
+        self.assertEqual(describe(center)[1:], ("**176.000**, 240.392", "**196.000**, 240.392"))
+        self.assertEqual(describe(center | dict(before="1, 2.00001", after="1, 2.00002"))[1:],
+                         ("1.00000, **2.00001**", "1.00000, **2.00002**"))
+        for before, after, shown in [
+                ("170, 230", "190, 230", ("**170**, 230", "**190**, 230")),  # whole numbers stay as they are
+                ("0, 20", "-0.0004, 20", ("**0.0000**, 20.0000", "**-0.0004**, 20.0000")),
+                ("-0.0004, 20", "-0.0004, 25", ("0.000, **20.000**", "0.000, **25.000**"))]:
+            self.assertEqual(describe(center | dict(before=before, after=after))[1:], shown)
+        arc = center | dict(field="arc (°)", before="0 – 90.123456789", after="0 – 180")
+        self.assertEqual(describe(arc)[1:], ("0.000 – **90.123**", "0.000 – **180.000**"))
+        self.assertEqual(describe(arc | dict(before="359.9996 – 449.9996", after="0.0004 – 90.0004"))[1:],
+                         ("**359.9996** – **449.9996**", "**0.0004** – **90.0004**"))
         self.assertEqual(describe(dict(name="bolt", category="quantity_changed", before=0, after=4))[1:], ("0", "4"))
 
     def test_pipes_and_missing_fields(self):

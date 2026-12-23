@@ -54,7 +54,8 @@ def measurements(before, after, *, scale=1, separator="", minimum=2, computed=Fa
             return None
     digits = max([minimum] + [min(3, -x.normalize().as_tuple().exponent) for side in values for x in side])
     pairs = list(zip(*values))
-    while digits < 16 and any(a != b and round(a, digits) == round(b, digits) for a, b in pairs):
+    turn = Decimal(360 if separator == " – " else "Infinity")  # an arc that starts at 360° starts at 0°
+    while digits < 16 and any((a - b) % turn and not (round(a, digits) - round(b, digits)) % turn for a, b in pairs):
         digits += 1
     scientific = not computed and any(x and (abs(x) < Decimal("1e-12") or abs(x) >= Decimal("1e12"))
                      for side in values for x in side) or digits == 16
@@ -62,7 +63,7 @@ def measurements(before, after, *, scale=1, separator="", minimum=2, computed=Fa
     def cell(side):
         parts = []
         for i, x in enumerate(side):
-            n = f"{x:.16e}" if scientific else f"{x:.{digits}f}"
+            n = f"{x:.16e}" if scientific else f"{round(x, digits) + 0:.{digits}f}"  # no minus before a zero
             changed = len(side) > 1 and i < len(pairs) and pairs[i][0] != pairs[i][1]
             parts.append(f"**{n}**" if changed else n)
         return separator.join(parts) or "—"
@@ -237,8 +238,9 @@ def describe(change):
         label = {"limit upper": "upper limit", "limit lower": "lower limit",
                  "mass": "mass", "quantity": "quantity"}.get(label) or code(label)
         if unit or category == "quantity_changed":
-            sides = [[v] if v is not None else None for v in (before, after)]
-            pair = measurements(*sides, minimum=2 if unit else 0)
+            between = " – " if unit == "°" else ", "  # a point has two numbers, and so has an arc
+            sides = [str(v).split(between) if v is not None else None for v in (before, after)]
+            pair = measurements(*sides, separator=between, minimum=2 if unit and all(len(side or []) < 2 for side in sides) else 0)
             if unit:
                 label += f" ({unit})"
             if pair:
