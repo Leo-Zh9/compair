@@ -1,7 +1,6 @@
 import { maxTriangles, standardBytes } from "./limits.ts";
 import { LoadingManager, Matrix4, type Object3D } from "three";
 import { SaxesParser } from "saxes";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
@@ -9,7 +8,8 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { DOMParser, Node } from "linkedom/worker";
 import { flatten, OCCT_PARAMS, type OcctNode } from "../approx/flatten.ts";
 import type { Parsed } from "../approx/diff.ts";
-import { fromScene, fromGeometry } from "./parts.ts";
+import { asciiStl } from "./asciiStl.ts";
+import { fromScene, part } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
 import { looks } from "./look.ts";
 import { shapeIds } from "./shapes.ts";
@@ -88,7 +88,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
       if (!/^\s*solid/i.test(decoder.decode(bytes.subarray(0, 100))))
         throw new Error("Invalid STL triangle count.");
-      return { parts: [fromGeometry(new STLLoader().parse(raw()), "Mesh", new Matrix4(), scale)] };
+      return { parts: [part("Mesh", [], asciiStl(decoder.decode(bytes)), undefined, new Matrix4(), scale)] };
     }
     case "dae": {
       const text = decoder.decode(bytes);

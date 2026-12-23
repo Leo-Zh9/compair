@@ -804,6 +804,80 @@ test("box dimensions use millimetres and preserve axis order and distinguish coo
   assert.equal(propertyDisplay("axis xyz", a, b).after, b);
 });
 
+test("every body of an ASCII STL is read, or the file is refused", async () => {
+  const facet = (z) => `facet normal 0 0 1\nouter loop\nvertex 0 0 ${z}\nvertex 1.e+00 0 ${z}\nvertex 0 +.5 ${z}\nendloop\nendfacet\n`;
+  const body = (name, z) => `solid ${name}\n${facet(z)}${facet(z + 1)}endsolid ${name}\n`;
+  const read = async (text) => (await model(file("part.stl", text), "mm", noCad)).parts;
+  const corners = (...levels) => levels.flatMap((z) => [0, 0, z, 1, 0, z, 0, 0.5, z]);
+  const two = body("a", 0) + body("b", 5);
+  for (const text of [
+    two,
+    two.replace("endsolid b\n", ""),
+    two.replace("endsolid a\n", ""),
+    two.replace("solid b\n", ""),
+    two.replaceAll(/(end)?solid.*\n/g, "").replace(/^/, "solid\n"),
+    body("a", 0) + body("b", 5).toUpperCase(),
+    two.toUpperCase(),
+    two.replaceAll("\n", "\r\n"),
+    two.replaceAll("\n", "\r"),
+    two.replaceAll("\n", "\n\t  "),
+    two.replaceAll("\n", " "),
+    body("endsolid", 0) + body("solid facet vertex 1 2 mount", 5),
+  ]) {
+    const parts = await read(text);
+    assert.equal(parts.length, 1);
+    assert.deepEqual([...parts[0].positions], corners(0, 1, 5, 6), text);
+    assert.deepEqual([...parts[0].index], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  }
+  const changed = await compare(file("a.stl", body("a", 0)), file("a.stl", two.replace("endsolid b\n", "")), noCad);
+  assert.notEqual(changed.report.changes.length, 0);
+  assert.deepEqual([...(await model(file("part.stl", body("a", 0)), "in", noCad)).parts[0].positions],
+    [...Float32Array.from(corners(0, 1), (v) => v * 25.4)]);
+
+  const second = body("b", 5);
+  for (const broken of [
+    second.replace("vertex 0 0 5", "vertex 0,0 0,0 5,0"),
+    second.replace("vertex 0 0 5", "vertex 0 0, 5"),
+    second.replace("vertex 0 0 5", "vertex 0 0"),
+    second.replace("vertex 0 0 5", "vertex 0 0 nan"),
+    second.replace("vertex 0 0 5", "vertex 0 0 1.0D+01"),
+    second.replace("vertex 0 0 5", "vertex0 0 5"),
+    second.replace("vertex 0 0 5\n", ""),
+    second.replace("vertex 0 0 5\n", "vertex 0 0 5\nvertex 9 9 5\n"),
+    second.replace("endsolid", "vertex 9 9\nendsolid"),
+    second.replace("endsolid", "vertex 9 9 5\nendsolid"),
+    second.replace("endfacet\n", ""),
+    second.replace("endfacet\nendsolid b\n", ""),
+    second.replace("facet normal 0 0 1\n", ""),
+    second.replace("facet normal 0 0 1\nouter loop\n", "vertex 9 9 5\n"),
+    second.replaceAll("normal 0 0 1", "").replaceAll("\n", " "),
+    second.replace("endloop\nendfacet\nfacet normal 0 0 1\nouter loop\n", ""),
+    second.replaceAll(/vertex.*\n/g, ""),
+    second.replaceAll(/.*facet.*\n/g, ""),
+    second.slice(0, second.lastIndexOf("vertex")),
+    second.slice(0, second.lastIndexOf("vertex") + 8),
+  ]) await assert.rejects(read(body("a", 0) + broken), /ASCII STL is cut off or has a facet that cannot be read/, broken);
+  await assert.rejects(compare(file("a.stl", body("a", 0)), file("a.stl", "solid a\nendsolid a\n"), noCad), /Invalid vertices/);
+});
+
+test("an ASCII STL that is cut off is refused, unless it ends after a whole facet", async () => {
+  const facet = (z) => `  facet normal 0 0 1\n    outer loop\n      vertex 0 0 ${z}\n      vertex 12.5 0 ${z}\n      vertex 0 27.5 ${z}\n    endloop\n  endfacet\n`;
+  const text = `solid cut\n${[0, 1, 2].map(facet).join("")}endsolid cut\n`, last = text.lastIndexOf("endsolid");
+  const read = [];
+  for (let end = 20; end <= text.length; end++) {
+    const parsed = await model(file("part.stl", text.slice(0, end)), "mm", noCad).catch((error) => assert.match(error.message, /cut off|Incomplete/));
+    if (!parsed) continue;
+    // What is read ends in 27.5 and has every facet before the cut.
+    const { positions } = parsed.parts[0];
+    assert.equal(positions.length, 9 * (text.slice(0, end).match(/endfacet/g)?.length ?? 0));
+    if (positions.length) assert.equal(positions.at(-2), 27.5);
+    if (positions.length && end < last + "endsolid".length) read.push(end);
+  }
+  // After the line break, and after the spaces of the next line.
+  const breaks = [...text.matchAll(/endfacet\n( *)/g)].flatMap((m) => Array.from({ length: m[1].length + 1 }, (_, i) => m.index + 9 + i));
+  assert.deepEqual(read, breaks);
+});
+
 test("binary STL reads vertices directly, honors units and ignores attribute bytes", async () => {
   const bytes = new Uint8Array(84 + 50);
   const view = new DataView(bytes.buffer);
