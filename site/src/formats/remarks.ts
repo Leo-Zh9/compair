@@ -14,21 +14,30 @@ export function leftOut(counts: [noun: string, n: number][], difference: string)
   return { kind: "left_out", text: `Left out: ${list}. ${difference || "The same in both files."}`, differs: !!difference };
 }
 
-// Pieces that are left out, by noun. Each is the text that the file has for it, without its handles.
-export type Pieces = Map<string, string[]>;
+// Pieces that are left out, by noun. Each is the text that the file has for it, without its handles. In a
+// block that follows its layer and place, so that the text is kept once however often the block is placed.
+export type Pieces = Map<string, string[][]>;
+
+type Tally = { n: number; next: Map<string, Tally> };
+function tally(all: Tally, piece: string[]) {
+  return piece.reduce((at, part) => {
+    if (!at.next.has(part)) at.next.set(part, { n: 0, next: new Map() });
+    return at.next.get(part)!;
+  }, all);
+}
 
 export function comparePieces(base: Pieces, head: Pieces) {
   const counts: [string, number][] = [],
     differing: string[] = [];
   for (const noun of [...new Set([...base.keys(), ...head.keys()])].sort()) {
     const [old, now] = [base.get(noun) ?? [], head.get(noun) ?? []];
-    const left = new Map<string, number>();
-    for (const piece of old) left.set(piece, (left.get(piece) ?? 0) + 1);
+    const left: Tally = { n: 0, next: new Map() };
+    for (const piece of old) tally(left, piece).n++;
     let same = 0;
     for (const piece of now) {
-      const n = left.get(piece) ?? 0;
-      if (!n) continue;
-      left.set(piece, n - 1);
+      const found = tally(left, piece);
+      if (!found.n) continue;
+      found.n--;
       same++;
     }
     // A piece that was edited is one difference, not one removed and one added.

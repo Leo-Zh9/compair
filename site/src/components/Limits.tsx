@@ -54,7 +54,7 @@ export function BrowserLimits() {
         URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are
         excluded.
       </li>
-      <li>ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted.</li>
+      <li>ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place.</li>
     </ul>
   );
 }

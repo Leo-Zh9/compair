@@ -1,6 +1,7 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
 import { describe, type Drawing, type Point, type Shape } from "./entities.ts";
+import { blockName, counter, placed, places, turned, type Block, type Place, type Raw } from "./blocks.ts";
 import { maxParts } from "./limits.ts";
 import { fitted, spline } from "./spline.ts";
 import { outline, trace, turn } from "./outline.ts";
@@ -10,7 +11,7 @@ import { Unsupported } from "./unsupported.ts";
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
   ("3DFACE 3DSOLID ACAD_PROXY_ENTITY ACAD_TABLE ATTDEF ATTRIB BODY DGNUNDERLAY DWFUNDERLAY ELLIPSE HELIX " +
-    "IMAGE INSERT LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POINT POLYLINE RAY REGION SEQEND " +
+    "IMAGE LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POINT POLYLINE RAY REGION SEQEND " +
     "SHAPE SOLID SUN SURFACE TOLERANCE TRACE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
 );
 // Left out of the comparison of shapes, and compared as they are written.
@@ -64,10 +65,15 @@ export function drawing(text: string, unit: Unit): Drawing {
     type = "",
     data = new Map<number, string[]>(),
     seenEnd = false,
+    drawn = false,
+    block: Block | undefined,
     segments = 0,
+    work = 0,
+    held = 0, // entities in blocks
     refused: Unsupported | undefined;
   const items: Drawing["items"] = new Map(),
     left: Drawing["left"] = new Map(),
+    blocks = new Map<string, Block>(),
     styles = new Map<string, string>(); // a dimension takes its tolerance and scale from its style
   let written: string[] = []; // the entity as the file has it
   // Every number of a refused entity must be sound. The others are checked where they are used.
@@ -79,19 +85,35 @@ export function drawing(text: string, unit: Unit): Drawing {
     refused ??= new Unsupported(reason);
   }
   const styleName = (code: number) => (data.get(code)?.[0] ?? "").toUpperCase();
-  function entity() {
-    if (!type) return;
+  const grid = (code: number) => {
+    const n = data.has(code) ? numbers(data.get(code)![0], 1)[0] : 1;
+    if (!Number.isInteger(n) || n < 0) throw new Error("Invalid DXF block.");
+    return n || 1;
+  };
+  const count = counter(blocks, (raw) => {
+    data = raw.data;
+    return grid(70) * grid(71);
+  });
+  // Read one entity. Inside a block, at says where the block puts it and index is its place there.
+  function entity(raw: Raw, at?: Place, index = items.size) {
+    ({ type, data, written } = raw);
     const noun = annotations.get(type);
     if (noun) {
-      sound();
-      const style = ["DIMENSION", "LEADER"].includes(type) ? styles.get(styleName(3) || "STANDARD") : ""; // the default of the format
+      if (raw.text === undefined) {
+        sound();
+        const style = ["DIMENSION", "LEADER"].includes(type) ? styles.get(styleName(3) || "STANDARD") : ""; // the default of the format
+        raw.text = [type, ...written, style].join("\n");
+      }
       if (!left.has(noun)) left.set(noun, []);
-      left.get(noun)!.push([type, ...written, style].join("\n"));
+      // A thousandth of a millimeter is no move. The offset keeps round numbers off the edges.
+      const place = at?.matrix.map((v, i) => Math.floor(v * (i < 4 ? 1e6 : 1e3) + 0.37)).join();
+      left.get(noun)!.push(at ? [raw.text, at.layer, place!] : [raw.text]);
       return;
     }
-    if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "SPLINE"].includes(type)) {
+    if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type)) {
       if (!known.has(type)) throw new Error("Unknown DXF entity.");
-      return refuse("Unsupported DXF entity " + type + ". Export lines, arcs, circles, splines or lightweight polylines.");
+      const what = ["ATTRIB", "ATTDEF"].includes(type) ? "block attributes" : "DXF entity " + type;
+      return refuse("Unsupported " + what + ". Export lines, arcs, circles, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
     const val = (k: number, i = 0) => numbers(get(k, i), 1)[0];
@@ -100,32 +122,46 @@ export function drawing(text: string, unit: Unit): Drawing {
       return Math.abs(v) < 1e-9 ? 0 : v; // exporters write 0 as 1e-15
     };
     // In a spline 42 is a tolerance, and its normal changes nothing because its points are never mirrored.
-    const flat = { LWPOLYLINE: [210, 220], SPLINE: [32, 33] }[type] ?? [42, 210, 220];
+    const flat = { LWPOLYLINE: [210, 220], SPLINE: [32, 33], INSERT: [210, 220] }[type] ?? [42, 210, 220];
     if (
       [30, 31, 38, 39, 67, ...flat].some((k) => data.get(k)?.some((_, i) => mm(k, i) !== 0)) ||
       (type !== "SPLINE" && get(230) && val(230) !== 1)
     )
       refuse("Use flat DXF model space. The file has a " + type + " outside it.");
-    const handle = get(5) ?? "#" + (items.size + 1);
+    const own = get(5) ?? "#" + (index + 1),
+      handle = (at?.handle ?? "") + own;
+    let layer = get(8) ?? "0";
+    // The format allows 255 characters, and each entity of a block repeats these.
+    if ([own, layer, type === "INSERT" ? get(2) : ""].some((name) => name && name.length > 500)) throw new Error("A DXF name is too long.");
+    if (at && layer === "0") layer = at.layer; // such an entity is on the layer of its block
+    if (type === "INSERT") return insert(own, layer, at);
     if (items.has(handle)) throw new Error("Duplicate DXF handle.");
     if (items.size >= maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
-    const name = type + " " + handle;
-    const layer = get(8) ?? "0";
+    const name = (at?.name ?? "") + type + " " + own;
+    const put = (p: Point) => (at ? placed(at, p) : p),
+      scaled = at?.scale ?? 1;
+    const round = () => {
+      if (!scaled) refuse("A block is stretched in one direction. That makes an ellipse of its " + type + ".");
+    };
     let shape: Shape, points: Point[];
     if (type === "LINE") {
-      points = [[mm(10), mm(20)], [mm(11), mm(21)]];
+      points = [put([mm(10), mm(20)]), put([mm(11), mm(21)])];
       shape = { kind: type, points };
     } else if (type === "LWPOLYLINE") {
       const n = val(90);
       if (!Number.isInteger(n) || n < 2 || n > 10000) throw new Error("Invalid polyline length.");
-      const corners = Array.from({ length: n }, (_, i): Point => [mm(10, i), mm(20, i)]);
-      const bulges = corners.map((_, i) => (get(42, i) === undefined ? 0 : val(42, i)));
+      const corners = Array.from({ length: n }, (_, i) => put([mm(10, i), mm(20, i)]));
+      const bulges = corners.map((_, i) => (get(42, i) === undefined ? 0 : val(42, i) * (at?.mirrored ? -1 : 1)));
+      if (bulges.some((b) => b)) round();
       const flags = get(70) === undefined ? 0 : val(70);
       ({ shape, path: points } = outline(corners, bulges, !!(flags & 1)));
     } else if (type === "SPLINE") {
       const all = <T>(k: number, read: (k: number, i: number) => T) => (data.get(k) ?? []).map((_, i) => read(k, i));
-      const place = (k: number, i: number): Point => [mm(k, i), mm(k + 10, i)];
-      const direction = (k: number, i: number): Point => [val(k, i), val(k + 10, i)];
+      const place = (k: number, i: number) => put([mm(k, i), mm(k + 10, i)]);
+      const direction = (k: number, i: number): Point => {
+        const d: Point = [val(k, i), val(k + 10, i)];
+        return at ? turned(at, d) : d;
+      };
       const control = all(10, place);
       if (Math.max(control.length, data.get(11)?.length ?? 0) > 10000) throw new Error("Invalid DXF spline.");
       const flags = get(70) === undefined ? 0 : val(70);
@@ -134,11 +170,19 @@ export function drawing(text: string, unit: Unit): Drawing {
         : fitted(all(11, place), !!(flags & 1), [12, 13].map((k) => all(k, direction)[0] ?? [0, 0]));
       points = shape.curve!.path;
     } else {
-      const center: Point = [mm(10), mm(20)],
-        radius = mm(40);
+      round();
+      const center = put([mm(10), mm(20)]),
+        radius = at ? +(mm(40) * scaled).toPrecision(12) : mm(40);
       shape = { kind: type, points: [center], radius };
       if (type === "ARC") {
-        shape.start = +turn(val(50)).toPrecision(12);
+        let start = val(50);
+        if (at) {
+          // A mirrored arc starts where the drawn one ends.
+          const from = ((at.mirrored ? val(51) : start) * Math.PI) / 180,
+            [x, y] = turned(at, [Math.cos(from), Math.sin(from)]);
+          start = +((Math.atan2(y, x) * 180) / Math.PI).toPrecision(12);
+        }
+        shape.start = +turn(start).toPrecision(12);
         shape.span = +turn(val(51) - val(50)).toPrecision(12) || 360;
       }
       points = trace({ center, radius, start: shape.start ?? 0, sweep: shape.span ?? 360 });
@@ -156,12 +200,48 @@ export function drawing(text: string, unit: Unit): Drawing {
       shape,
     });
   }
+  function insert(own: string, layer: string, outer?: Place) {
+    const raw = { type, data, written },
+      definition = blocks.get(blockName(data));
+    // Count first, because a small file can place a block a million times.
+    const { shapes, steps } = count(raw, (type) => annotations.has(type));
+    if (!outer) work += steps;
+    if (items.size + shapes > maxParts || work > 10 * maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
+    const read = (from: Raw["data"], code: number, otherwise = 0) =>
+      from.has(code) ? numbers(from.get(code)![0], 1)[0] : otherwise;
+    const base = definition!.data;
+    if (read(base, 70) & 60) return refuse("A block of the drawing is in another file.");
+    if (Math.abs(read(base, 30) * scale) > 1e-9) return refuse("Use flat DXF model space. The file has a block outside it.");
+    data = raw.data;
+    const across = [read(data, 41, 1), read(data, 42, 1)] as Point;
+    if (!across[0] || !across[1]) throw new Error("Invalid DXF block.");
+    const inside = places({
+      at: [read(data, 10) * scale, read(data, 20) * scale],
+      base: [read(base, 10) * scale, read(base, 20) * scale],
+      scale: across,
+      angle: read(data, 50),
+      columns: grid(70),
+      rows: grid(71),
+      gap: [read(data, 44) * scale, read(data, 45) * scale],
+      layer,
+      name: data.get(2)![0],
+      handle: own,
+    }, outer);
+    for (const at of inside) definition!.entities.forEach((raw, i) => entity(raw, at, i));
+  }
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]),
       value = lines[i + 1]?.trim();
     if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF.");
     if (code === 0) {
-      if (section === "ENTITIES") entity();
+      const raw = { type, data, written };
+      if (type && section === "ENTITIES") {
+        drawn = true;
+        entity(raw);
+      }
+      else if (type === "BLOCK") blocks.set(blockName(data), (block = { data, entities: [] }));
+      else if (type === "ENDBLK") block = undefined;
+      else if (type && section === "BLOCKS") block?.entities.push(raw);
       else if (type === "DIMSTYLE") styles.set(styleName(2), written.join("\n"));
       data = new Map();
       written = [];
@@ -169,7 +249,8 @@ export function drawing(text: string, unit: Unit): Drawing {
       if (value === "SECTION") section = lines[i + 3]?.trim();
       else if (value === "ENDSEC") section = "";
       else if (value === "EOF") seenEnd = true;
-      else if (section === "ENTITIES" || (section === "TABLES" && value === "DIMSTYLE")) type = value;
+      else if (section === "BLOCKS" && block && value !== "ENDBLK" && ++held > 10 * maxParts) block.cut = true;
+      else if (section === "ENTITIES" || section === "BLOCKS" || (section === "TABLES" && value === "DIMSTYLE")) type = value;
     } else if (section === "HEADER" && code === 9 && value === "$INSUNITS") {
       const id = Number(lines[i + 3]);
       const factor = new Map([
@@ -197,9 +278,10 @@ export function drawing(text: string, unit: Unit): Drawing {
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.
-  if (!seenEnd || section || !(refused || items.size || left.size)) throw new Error("Incomplete or empty DXF.");
+  if (!seenEnd || section || !drawn) throw new Error("Incomplete or empty DXF.");
   if (refused) throw refused;
-  if (!items.size) throw new Unsupported("The drawing has only texts, dimensions, leaders or filled areas.");
+  if (!items.size)
+    throw new Unsupported("The drawing has " + (left.size ? "only texts, dimensions, leaders or filled areas." : "no shapes."));
   return {
     items,
     left,

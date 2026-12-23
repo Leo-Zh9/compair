@@ -116,7 +116,7 @@ test("DXF compares circle radii in millimeters and rejects unsupported entities"
       ["radius (mm)", "50.8"],
     ],
   );
-  await assert.rejects(compare(dxf(1), dxf(1, "INSERT"), noCad), /Unsupported DXF/);
+  await assert.rejects(compare(dxf(1), dxf(1, "REGION"), noCad), /Unsupported DXF/);
 });
 
 // Entities are lists of DXF codes and values. Handles count up from first unless one is given.
@@ -271,7 +271,7 @@ test("DXF limits and refusals name their reason", async () => {
   const many = (n) => dxf(Array.from({ length: n }, (_, i) => circle(10 * (i % 100), 10 * Math.floor(i / 100), 3)));
   assert.deepEqual(await drawn(many(5000), many(5000)), []);
   await assert.rejects(drawn(many(5001), many(1)), /at most 5,000 entities/);
-  await assert.rejects(drawn([["INSERT"]], plate), /Unsupported DXF entity INSERT/);
+  await assert.rejects(drawn([["REGION"]], plate), /Unsupported DXF entity REGION/);
   await assert.rejects(drawn([[...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
   await assert.rejects(drawn([[...spline(wave), 30, 5]], plate), /The file has a SPLINE outside it/);
   await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /Invalid DXF spline/);
@@ -410,7 +410,7 @@ test("DXF texts, dimensions, leaders and filled areas are left out, counted and 
   // A drawing without any shape, a damaged number and any other type are still refused.
   await assert.rejects(run([text("A")], plate), /only texts, dimensions, leaders or filled areas/);
   await assert.rejects(run([...plate, text("A", 50, "1x")], plate), /invalid numeric value/);
-  for (const type of ["INSERT", "MULTILEADER", "TOLERANCE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
+  for (const type of ["REGION", "MULTILEADER", "TOLERANCE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
   await assert.rejects(run([...plate, ["NEWTEXT"]], plate), /Unknown DXF entity/);
 });
 
@@ -455,6 +455,141 @@ test("a tolerance in the style of a DXF dimension is noticed", async () => {
     assert.equal(await differs(styled("0.1", entity), styled("0.01", entity)), false);
     assert.equal(await differs(styled("0.1", entity), styled("0.1", entity, "10", "0.01")), true);
   }
+});
+
+// Blocks are [name, base point, entities, more codes of the header]. An entity inside keeps its own handle.
+const withBlocks = (blocks, entities, first) => {
+  const own = (list, start) => list.flatMap(([type, ...codes], i) => ["0", type, 5, (start + i).toString(16), ...codes]);
+  const section = blocks.flatMap(([name, [x, y], list, ...more], i) =>
+    ["0", "BLOCK", 8, "0", 2, name, ...more, 70, 0, 10, x, 20, y, 30, 0, ...own(list, 0x1000 + 16 * i), "0", "ENDBLK", 8, "0"]);
+  const { name, bytes } = dxf(entities, first);
+  return file(name, ["0", "SECTION", "2", "BLOCKS", ...section, "0", "ENDSEC", new TextDecoder().decode(bytes)].join("\n"));
+};
+const put = (name, x, y, ...more) => ["INSERT", 8, "0", 2, name, 10, x, 20, y, 30, 0, ...more];
+const frame = outline(1, ...corners);
+
+test("a DXF block is compared by the geometry that it places", async () => {
+  const port = (r = 4) => ["PORT", [0, 0], [circle(0, 0, r), line(-9, 0, 9, 0)]];
+  const same = async (a, b) => assert.deepEqual(await drawn(a, b), []);
+  assert.deepEqual(await drawn(withBlocks([port()], [frame, put("Port", 50, 30)]), withBlocks([port()], [frame, put("PORT", 60, 30)])), [
+    ["PORT 30, CIRCLE 1000", "center (mm)", "50, 30", "60, 30"],
+    ["PORT 30, LINE 1001", "point 1 (mm)", "41, 30", "51, 30"],
+    ["PORT 30, LINE 1001", "point 2 (mm)", "59, 30", "69, 30"],
+  ]);
+  // Only the definition changed. The block is placed twice.
+  const two = [frame, put("PORT", 20, 30), put("PORT", 60, 30)];
+  assert.deepEqual(await drawn(withBlocks([port()], two), withBlocks([port(6)], two)),
+    ["30", "31"].map((h) => ["PORT " + h + ", CIRCLE 1000", "radius (mm)", "4", "6"]));
+  // Drawn directly it is the same, whatever the handles, and a block that is not placed does not count.
+  await same(withBlocks([port()], [frame, put("PORT", 50, 30)]), [frame, line(41, 30, 59, 30), circle(50, 30)]);
+  await same(withBlocks([port(), ["SPARE", [0, 0], [["REGION"]]]], two, 0x900), withBlocks([port()], two));
+
+  // One of each shape. The base point lands on the insertion point.
+  const half = Math.tan(Math.PI / 4);
+  const all = ["ALL", [1, 2], [line(1, 2, 11, 2), circle(5, 6, 2), ["ARC", 8, "0", 10, 1, 20, 2, 40, 3, 50, 0, 51, 90],
+    bent(0, [1, 2, half], [5, 2], [5, 8]), spline([[1, 2], [4, 9], [8, 2], [11, 4]])]];
+  const placed = (...more) => withBlocks([all], [frame, put("ALL", 50, 30, ...more)]);
+  const arcAt = (x, y, r, start, end) => ["ARC", 8, "0", 10, x, 20, y, 40, r, 50, start, 51, end];
+  await same(placed(), [frame, line(50, 30, 60, 30), circle(54, 34, 2), arcAt(50, 30, 3, 0, 90),
+    bent(0, [50, 30, half], [54, 30], [54, 36]), spline([[50, 30], [53, 37], [57, 30], [60, 32]])]);
+  await same(placed(50, 90, 41, 2, 42, 2), [frame, line(50, 30, 50, 50), circle(42, 38, 4), arcAt(50, 30, 6, 90, 180),
+    bent(0, [50, 30, half], [50, 38], [38, 38]), spline([[50, 30], [36, 36], [50, 44], [46, 50]])]);
+  await same(placed(41, -1), [frame, line(50, 30, 40, 30), circle(46, 34, 2), arcAt(50, 30, 3, 90, 180),
+    bent(0, [50, 30, -half], [46, 30], [46, 36]), spline([[50, 30], [47, 37], [43, 30], [40, 32]])]);
+  // A block inside a mirrored one: its arc and the arc in its outline turn the other way.
+  const inner = ["INNER", [0, 0], [["ARC", 8, "0", 10, 0, 20, 0, 40, 3, 50, 0, 51, 90], bent(0, [0, 0, half], [4, 0], [4, 6])]];
+  await same(withBlocks([inner, ["OUTER", [0, 0], [put("INNER", 10, 0)]]], [frame, put("OUTER", 50, 30, 41, -1)]),
+    [frame, arcAt(40, 30, 3, 90, 180), bent(0, [40, 30, -half], [36, 30], [36, 36])]);
+  // In a drawing in inches, the base point and the steps of a grid are inches too.
+  const inches = await compare(withBlocks([["HOLE", [1, 2], [circle(1, 2)]]], [put("HOLE", 3, 4, 70, 2, 44, 5)]), dxf([circle(76.2, 101.6, 101.6), circle(203.2, 101.6, 101.6)]), noCad, { ...defaults, base: "in" });
+  assert.deepEqual(inches.report.changes, []);
+  // A grid is turned with the block, but its steps are not scaled.
+  const holes = (...points) => points.map(([x, y]) => circle(x, y, 8));
+  await same(withBlocks([port()], [put("PORT", 50, 30, 41, 2, 42, 2, 50, 90, 70, 2, 71, 2, 44, 20, 45, 10)]),
+    [...holes([50, 30], [50, 50], [40, 30], [40, 50]), ...[[50, 30], [50, 50], [40, 30], [40, 50]].map(([x, y]) => line(x, y - 18, x, y + 18))]);
+  await same(withBlocks([port()], [put("PORT", 50, 30, 70, 0, 71, 0)]), [circle(50, 30), line(41, 30, 59, 30)]);
+  // The directions at the ends of a curve through fit points turn too.
+  const fit = (u, v, ...points) => ["SPLINE", 8, "0", 70, 0, 71, 3, 74, points.length, 12, u, 22, v, ...points.flatMap(([x, y]) => [11, x, 21, y])];
+  await same(withBlocks([["FIT", [0, 0], [fit(1, 0, [0, 0], [9, 4], [12, 1])]]], [put("FIT", 50, 30, 50, 90)]), [fit(0, 1, [50, 30], [46, 39], [49, 42])]);
+  // Blocks in blocks. Layer 0 inside a block is the layer that it is placed on.
+  const nested = [["HOLE", [0, 0], [circle(3, 0, 2), circle(9, 0, 2, "drill")]], ["PAIR", [0, 0], [put("HOLE", 10, 0, 50, 90)]]];
+  const deep = [frame, ["INSERT", 8, "cut", 2, "PAIR", 10, 50, 20, 30, 50, 180]];
+  await same(withBlocks(nested, deep), [frame, circle(40, 27, 2, "cut"), circle(40, 21, 2, "drill")]);
+  assert.deepEqual((await drawn(withBlocks(nested, deep), withBlocks(nested, [frame, deep[1].with(6, 51)]))).map((row) => row[0]),
+    ["PAIR 30, HOLE 1010, CIRCLE 1000", "PAIR 30, HOLE 1010, CIRCLE 1001"]);
+});
+
+test("a DXF block that is stretched in one direction has no circles", async () => {
+  const wide = (...list) => withBlocks([["WIDE", [0, 0], list]], [frame, put("WIDE", 50, 30, 41, 2, 42, 1)]);
+  const flat = [line(0, 0, 5, 5), outline(1, [0, 0], [4, 0], [4, 3]), spline([[0, 0], [4, 9], [8, 2], [11, 4]])];
+  assert.deepEqual(await drawn(wide(...flat),
+    [frame, line(50, 30, 60, 35), outline(1, [50, 30], [58, 30], [58, 33]), spline([[50, 30], [58, 39], [66, 32], [72, 34]])]), []);
+  for (const round of [circle(0, 0), arc(0, 90), bent(1, [0, 0, 1], [4, 0], [4, 3])])
+    await assert.rejects(drawn(wide(round), plate), new RegExp("makes an ellipse of its " + round[0]));
+  // Turned by 45 degrees inside it, both sides grow alike and the right angle between them goes.
+  const askew = withBlocks([["HOLE", [0, 0], [circle(0, 0)]], ["WIDE", [0, 0], [put("HOLE", 0, 0, 50, 45)]]], [frame, put("WIDE", 50, 30, 41, 2)]);
+  await assert.rejects(drawn(askew, plate), /makes an ellipse of its CIRCLE/);
+});
+
+test("texts in a DXF block are left out with it, and a move of the block shows", async () => {
+  const label = [["LABEL", [0, 0], [text("M6")]]];
+  const at = (x, blocks = label) => withBlocks(blocks, [frame, put("LABEL", x, 30)]);
+  const said = async (a, b) => {
+    const { changes, remarks } = (await compare(a, b, noCad)).report;
+    return [changes.length, remarks[0].text];
+  };
+  assert.deepEqual(await said(at(50), withBlocks(label, [put("LABEL", 50, 30), frame], 0x900)), [0, "Left out: 1 text. The same in both files."]);
+  assert.deepEqual(await said(at(50), at(60)), [0, "Left out: 1 text. 1 text differs."]);
+  for (const x of [50.0000001, 49.9999999]) assert.deepEqual(await said(at(50), at(x)), [0, "Left out: 1 text. The same in both files."]);
+  assert.deepEqual(await said(at(50), at(50.01)), [0, "Left out: 1 text. 1 text differs."]);
+  // A long text that is placed many times is kept once: 24,000 copies of this one do not fit in memory.
+  const story = [["LABEL", [0, 0], [text("word ".repeat(20_000))]]];
+  const often = () => withBlocks(story, [frame, ...Array(24_000).fill(put("LABEL", 0, 0))]);
+  assert.deepEqual(await said(often(), often()), [0, "Left out: 24000 texts. The same in both files."]);
+  assert.deepEqual(await said(at(50), at(50, [["LABEL", [0, 0], [text("M8")]]])), [0, "Left out: 1 text. 1 text differs."]);
+});
+
+test("a DXF block that cannot be placed is refused before it is expanded", async () => {
+  const hole = ["HOLE", [0, 0], [circle(0, 0)]];
+  const refuses = (blocks, entities, reason) => assert.rejects(drawn(withBlocks(blocks, entities), plate), reason);
+  await refuses([], [frame, put("GONE", 0, 0)], /does not define/);
+  await refuses([["A", [0, 0], [put("B", 0, 0)]], ["B", [0, 0], [put("A", 0, 0)]]], [frame, put("A", 0, 0)], /contains itself/);
+  await refuses([[...hole, 70, 4]], [frame, put("HOLE", 0, 0)], /in another file/);
+  await refuses([hole], [frame, put("HOLE", 0, 0, 41, 0)], /Invalid DXF block/);
+  await refuses([hole], [frame, put("HOLE", 0, 0, 67, 1)], /has a INSERT outside it/);
+  await refuses([hole], [frame, put("HOLE", 0, 0, 230, -1)], /has a INSERT outside it/);
+  await refuses([["A", [0, 0], [["REGION"]]]], [frame, put("A", 0, 0)], /Unsupported DXF entity REGION/);
+  await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /has no shapes/);
+  await refuses([[...hole, 30, 5]], [frame, put("HOLE", 0, 0)], /has a block outside it/);
+  for (const n of [1.5, -2, "x"]) await refuses([hole], [frame, put("HOLE", 0, 0, 70, n)], /Invalid DXF block|invalid numeric/);
+  // 71 by 71 holes are too many, and 70 by 71 are not. The first is not even read.
+  await refuses([["HOLE", [0, 0], [circle(0, 0, "x")]]], [put("HOLE", 0, 0, 70, 71, 71, 71, 44, 9, 45, 9)], /at most 5,000 entities/);
+  assert.deepEqual(await drawn(...[0, 0].map(() => withBlocks([hole], [put("HOLE", 0, 0, 70, 70, 71, 71, 44, 9, 45, 9)]))), []);
+  // Ten in ten in ten and so on, with circles, texts or nothing at the end.
+  for (const end of [[circle(0, 0)], [text("A")], []]) {
+    const tower = Array.from({ length: 12 }, (_, i) => ["B" + i, [0, 0], i ? Array(10).fill(put("B" + (i - 1), 0, 0)) : end]);
+    const start = performance.now();
+    await refuses(tower, [frame, put("B11", 0, 0)], /at most 5,000 entities/);
+    assert.ok(performance.now() - start < 2000);
+  }
+  // Blocks inside each other: 20 are read, and 2,000 do not overflow the stack.
+  const chain = (n) => Array.from({ length: n }, (_, i) => ["B" + i, [0, 0], [i ? put("B" + (i - 1), 1, 0) : circle(0, 0)]]);
+  const inside = (n) => withBlocks(chain(n), [frame, put("B" + (n - 1), 0, 0)]);
+  assert.deepEqual(await drawn(inside(20), inside(20)), []);
+  for (const n of [21, 2000]) await assert.rejects(drawn(inside(n), plate), /at most 20 blocks inside each other/);
+  // The other way round, the shallow blocks are counted first.
+  await refuses(chain(21), [frame, ...chain(21).map((_, i) => put("B" + i, 0, 0))], /at most 20 blocks inside each other/);
+  // Each entity repeats these names.
+  const long = "x".repeat(501);
+  await refuses([[long, [0, 0], [circle(0, 0)]]], [frame, put(long, 0, 0)], /name is too long/);
+  await refuses([hole], [frame, put("HOLE", 0, 0).with(2, long)], /name is too long/);
+  // More entities than a drawing can place are not kept, and matter only where the block is placed.
+  const many = [["MANY", [0, 0], Array(50_001).fill(text("A"))]];
+  await refuses(many, [frame, put("MANY", 0, 0)], /at most 50,000 entities in its blocks/);
+  assert.deepEqual(await drawn(withBlocks(many, [frame]), [frame]), []);
+  await refuses([["TAG", [0, 0], [circle(0, 0), ["ATTDEF"]]]], [frame, put("TAG", 0, 0)], /^Error: Unsupported block attributes/);
+  const texts = [["T", [0, 0], Array(500).fill(text("A"))]];
+  await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 5,000 entities/);
 });
 
 test("a stack of equal DXF lines takes about as long as separate ones", async () => {

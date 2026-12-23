@@ -1,0 +1,95 @@
+// Place the geometry of DXF blocks. A block can hold other blocks.
+import type { Point } from "./entities.ts";
+
+// An entity as the file has it: its values by code, and its text when it is compared as written.
+export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: string };
+export type Block = { data: Raw["data"]; entities: Raw[]; cut?: boolean }; // cut when it has too many to keep
+const deepest = 20; // blocks inside each other
+export const blockName = (data: Raw["data"]) => (data.get(2)?.[0] ?? "").toUpperCase();
+
+type Matrix = [number, number, number, number, number, number]; // x' = a x + c y + e, y' = b x + d y + f
+export type Place = {
+  matrix: Matrix;
+  scale: number; // of lengths, or 0 where it depends on the direction and a circle becomes an ellipse
+  mirrored: boolean;
+  layer: string;
+  name: string;
+  handle: string;
+};
+
+const times = ([a, b, c, d, e, f]: Matrix, [u, v, w, x, y, z]: Matrix): Matrix => [
+  a * u + c * v, b * u + d * v, a * w + c * x, b * w + d * x, a * y + c * z + e, b * y + d * z + f,
+];
+const tidy = (v: number) => (Math.abs(v) < 1e-9 ? 0 : +v.toPrecision(12));
+export const placed = ({ matrix: [a, b, c, d, e, f] }: Place, [x, y]: Point): Point =>
+  [tidy(a * x + c * y + e), tidy(b * x + d * y + f)];
+export const turned = ({ matrix: [a, b, c, d] }: Place, [x, y]: Point): Point => [tidy(a * x + c * y), tidy(b * x + d * y)];
+
+// How many shapes one INSERT places, and how many steps that takes.
+export function counter(blocks: Map<string, Block>, copies: (raw: Raw) => number) {
+  type Count = { shapes: number; steps: number; height: number };
+  const known = new Map<string, Count | undefined>();
+  return function count(raw: Raw, left: (type: string) => boolean, depth = 1): Count {
+    const name = blockName(raw.data),
+      block = blocks.get(name);
+    if (!block) throw new Error("The drawing places a DXF block that it does not define.");
+    if (block.cut) throw new Error("Choose a drawing with at most 50,000 entities in its blocks.");
+    if (known.has(name) && !known.get(name)) throw new Error("A DXF block contains itself.");
+    let all = known.get(name);
+    if (depth + (all?.height ?? 0) > deepest) throw new Error("Choose a drawing with at most 20 blocks inside each other.");
+    if (!all) {
+      known.set(name, undefined);
+      all = { shapes: 0, steps: 1, height: 0 };
+      for (const entity of block.entities) {
+        const more = entity.type === "INSERT" ? count(entity, left, depth + 1) : { shapes: left(entity.type) ? 0 : 1, steps: 1, height: -1 };
+        all.shapes += more.shapes;
+        all.steps += more.steps;
+        all.height = Math.max(all.height, more.height + 1);
+      }
+      known.set(name, all);
+    }
+    const n = copies(raw);
+    return { shapes: n * all.shapes, steps: n * all.steps, height: all.height };
+  };
+}
+
+export type Insert = {
+  at: Point; // the insertion point
+  base: Point; // the point of the block that lands on it
+  scale: Point;
+  angle: number;
+  columns: number;
+  rows: number;
+  gap: Point;
+  layer: string;
+  name: string;
+  handle: string;
+};
+
+// Where one INSERT puts its block, once for each cell of its grid.
+export function places(insert: Insert, outer?: Place): Place[] {
+  const { at, base, scale: [sx, sy], angle, columns, rows, gap, layer } = insert;
+  const cos = Math.cos((angle * Math.PI) / 180),
+    sin = Math.sin((angle * Math.PI) / 180);
+  const out: Place[] = [];
+  for (let row = 0; row < rows; row++)
+    for (let column = 0; column < columns; column++) {
+      const [x, y] = [column * gap[0], row * gap[1]]; // the grid is turned with the block, not scaled
+      let matrix: Matrix = [cos * sx, sin * sx, -sin * sy, cos * sy, at[0] + cos * x - sin * y, at[1] + sin * x + cos * y];
+      matrix = times(matrix, [1, 0, 0, 1, -base[0], -base[1]]);
+      if (outer) matrix = times(outer.matrix, matrix);
+      const [a, b, c, d] = matrix,
+        size = Math.hypot(a, b);
+      const even = Math.abs(size - Math.hypot(c, d)) <= 1e-9 * size && Math.abs(a * c + b * d) <= 1e-9 * size * size;
+      const cell = columns * rows > 1 ? " (" + (column + 1) + ", " + (row + 1) + ")" : "";
+      out.push({
+        matrix,
+        scale: even ? size : 0,
+        mirrored: a * d - b * c < 0,
+        layer,
+        name: (outer?.name ?? "") + insert.name + " " + insert.handle + cell + ", ",
+        handle: (outer?.handle ?? "") + insert.handle + cell + "/",
+      });
+    }
+  return out;
+}
