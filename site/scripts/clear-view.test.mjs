@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Box3, BoxGeometry, CylinderGeometry, Matrix4, PlaneGeometry, Sphere, Vector3 } from "three";
 import { advance, arc, clearView as search, spots } from "../src/lib/clearView.ts";
 
-const clearView = (...args) => advance(search(...args), Infinity).value;
+const clearView = (...args) => advance(search(...args), Infinity).value?.direction ?? null;
 
 const body = (geometry, [x, y, z] = [0, 0, 0], hot) => ({ geometry, matrix: new Matrix4().makeTranslation(x, y, z), hot });
 const box = (size, at) => body(new BoxGeometry(...size), at);
@@ -93,7 +93,7 @@ test("a very fine mesh keeps its view too, and does not hold up the page", () =>
   }
   assert.ok(longest < 300, "a step takes " + longest);
   assert.ok(taken > 50, "steps " + taken);
-  assert.deepEqual(found.value, clearView(subject, new Sphere(new Vector3(), 70), 300, below));
+  assert.deepEqual(found.value.direction, clearView(subject, new Sphere(new Vector3(), 70), 300, below));
 });
 
 test("marks in two places are two spots, the larger one first", () => {

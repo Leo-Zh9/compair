@@ -1172,6 +1172,32 @@ async function drawings() {
       await btn("Fit").click();
       assert.ok(near < (await camera("wipe")).distance / 20, "the click does not go to one place " + speed);
     }
+    // A slot of 0.1 mm moved by 0.5 mm. Only a thin line of it is seen from outside, so the click shows a piece of it.
+    const slot = (x) => "o plate\n" + block(0, [0, 0, 0], [60, 60, 2]) + block(1, [0, 0, 2], [x, 60, 1]) + block(2, [x + 0.1, 0, 2], [59.9 - x, 60, 1]);
+    await open();
+    await files(...[30, 30.5].map((x, i) => ({ name: `slot-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(slot(x)) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.waitForTimeout(1500);
+    await change().click();
+    await p.waitForTimeout(1500);
+    const inSlot = (await look()).marked;
+    assert.ok(inSlot > 0.003 && inSlot < 0.1, "the slot is not in color, or seen from inside the plate: " + inSlot);
+    // From above, from below and from a side.
+    const pane = await p.locator(".viewport canvas").boundingBox();
+    for (const [dx, dy] of [[0, 200], [0, -260], [330, -200]]) {
+      await change().click();
+      await btn("Fit").click();
+      const [x, y] = [pane.x + (pane.width - dx) / 2, pane.y + (pane.height - dy) / 2];
+      await p.mouse.move(x, y);
+      await p.mouse.down();
+      await p.mouse.move(x + dx, y + dy, { steps: 5 });
+      await p.mouse.up();
+      await p.locator(".change").first().click();
+      await p.waitForTimeout(1500);
+      const { marked } = await look();
+      assert.ok(marked > 0.001 && marked < 0.1, `the slot is not in color after a turn by ${dx}, ${dy}: ${marked}`);
+    }
     // Hide while the search goes on: the camera does not turn to the hidden part.
     await open();
     await files(...[[plate + rib, 2], [plate + rib + added, 3]].map(([text, n], i) => ({ name: `two-v${i + 1}.obj`, mimeType: "text/plain",

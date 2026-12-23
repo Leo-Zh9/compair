@@ -53,18 +53,25 @@ function spread(bodies: Body[]) {
       }
     }
   };
-  let total = 0, seen = 0, taken = 0;
+  let total = 0;
   visit((area) => (total += area));
-  const points: { at: Vector3; normal: Vector3 }[] = [];
-  if (total) visit((area, within) => {
-    seen += area;
-    for (; taken < POINTS && (taken + 0.5) * total < seen * POINTS; taken++) {
-      let u = (taken * 0.7549) % 1, v = (taken * 0.5698) % 1;
-      if (u + v > 1) [u, v] = [1 - u, 1 - v];
-      const at = a.clone().addScaledVector(b, u).addScaledVector(c, v);
-      if (!within || within.containsPoint(at)) points.push({ at, normal: normal.clone() });
-    }
-  });
+  const choose = (count: number) => {
+    let seen = 0, taken = 0;
+    const points: { at: Vector3; normal: Vector3 }[] = [];
+    visit((area, within) => {
+      seen += area;
+      for (; taken < count && (taken + 0.5) * total < seen * count; taken++) {
+        let u = (taken * 0.7549) % 1, v = (taken * 0.5698) % 1;
+        if (u + v > 1) [u, v] = [1 - u, 1 - v];
+        const at = a.clone().addScaledVector(b, u).addScaledVector(c, v);
+        if (!within || within.containsPoint(at)) points.push({ at, normal: normal.clone() });
+      }
+    });
+    return points;
+  };
+  let points = total ? choose(POINTS) : [];
+  // Of a long triangle, few points lie in a small box. Then more of them are needed.
+  for (let count = 4 * POINTS; total && points.length < POINTS / 2 && count <= 256 * POINTS; count *= 4) points = choose(count);
   return points;
 }
 
@@ -137,9 +144,10 @@ export function arc(from: Vector3, to: Vector3, t: number) {
 }
 
 // The direction closest to `current` from which a camera at `distance` shows the subjects.
-// `current` is kept if it shows them already, `enough` of their surface. Null if they cannot be seen from any side. The search
+// `current` is kept if it shows them already, `enough` of their surface. Otherwise half of the best is fine, or
+// `enough` of it if that is more. Null if they cannot be seen from any side. The search
 // yields every few milliseconds, because on a slow computer or a fine mesh it can take seconds.
-export function* clearView(subjects: Subject[], { center, radius }: Sphere, distance: number, current: Vector3, enough = SHOWN): Generator<void, Vector3 | null> {
+export function* clearView(subjects: Subject[], { center, radius }: Sphere, distance: number, current: Vector3, enough = SHOWN): Generator<void, { direction: Vector3; share: number } | null> {
   const views = subjects.filter((s) => s.blockers.length).map(({ targets, blockers }) => ({
     points: spread(targets),
     blockers: blockers.map((body) => {
@@ -147,7 +155,7 @@ export function* clearView(subjects: Subject[], { center, radius }: Sphere, dist
       return { body, around: body.geometry.boundingSphere!.clone().applyMatrix4(body.matrix) };
     }),
   })).filter((s) => s.points.length);
-  if (!views.length) return current;
+  if (!views.length) return { direction: current, share: 1 };
   const eye = new Vector3(), line = new Vector3(), foot = new Vector3();
   // The share of the changed surface that the camera sees from one side.
   function* shown({ points, blockers }: (typeof views)[number], direction: Vector3) {
@@ -177,13 +185,14 @@ export function* clearView(subjects: Subject[], { center, radius }: Sphere, dist
   for (const direction of options) {
     for (const [i, view] of views.entries()) all[i].push(yield* shown(view, direction));
     // Most views are fine as they are.
-    if (direction === current && all.every(([share]) => share >= enough)) return current;
+    if (direction === current && all.every(([share]) => share >= enough)) return { direction, share: Math.min(...all.map(([share]) => share)) };
   }
   const scores = all.filter((s) => Math.max(...s) > HIDDEN);
   if (!scores.length) return null;
   const worst = scores[0].map((_, i) => Math.min(...scores.map((s) => s[i])));
   const best = Math.max(...worst);
-  return best > HIDDEN ? options[worst.findIndex((s) => s >= best / 2)] : null;
+  const i = worst.findIndex((s) => s >= best * Math.max(0.5, enough));
+  return best > HIDDEN ? { direction: options[i], share: worst[i] } : null;
 }
 
 // Runs a search for some milliseconds. Undefined if it needs more.
