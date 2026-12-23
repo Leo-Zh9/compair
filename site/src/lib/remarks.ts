@@ -10,8 +10,12 @@ const ONLY = {
 const differing = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter((r) => r.differs);
 const sentences = (remarks: Remark[]) => remarks.map((r) => r.text);
 
+// Smaller edits can be there, so the threshold belongs to every sentence that says nothing was found.
+export const noChanges = ({ threshold_mm }: Pick<Report, "threshold_mm">, what = "changes") =>
+  `No ${what} found` + (threshold_mm ? ` above ${threshold_mm} mm` : "");
+
 // What to say when a report lists no changes. A remark that differs stands in place of "no changes".
-export function withoutChanges(report: Pick<Report, "remarks">, none = "No changes found.") {
+export function withoutChanges(report: Pick<Report, "remarks" | "threshold_mm">, none = noChanges(report) + ".") {
   const found = differing(report);
   return (found.length ? sentences(found) : [none, ...sentences(report.remarks ?? [])]).join(" ");
 }

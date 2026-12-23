@@ -22,7 +22,7 @@ test("a change is missed when nothing where a person looks says so", () => {
   const said = "The surfaces differ by up to 0.1 mm.";
   const remarks = [{ kind: "below_threshold", differs: true, text: said }];
   assert.deepEqual(faults(colors, page([], { remarks, said })), []);
-  for (const none of ["No changes found.", "No changes detected."]) {
+  for (const none of ["No changes found.", "No changes found above 0.15 mm.", "No changes detected."]) {
     assert.deepEqual(faults(colors, page([], { said: none })), ["missed"]);
     assert.deepEqual(faults(colors, page([], { remarks, said: none + " " + said })), ["missed"]);
     // The saved report has the change, and the list does not.
