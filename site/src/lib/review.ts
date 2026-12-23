@@ -50,6 +50,7 @@ export function delta(row: ChangeRow) {
     case "property_changed":
       return "Property changed";
     case "metadata_changed":
+      if (row.numbers) return row.numbers.count + " changed";
       return row.recolored ? "Recolored" : "Renamed";
     case "quantity_changed":
       return row.detail.replace("quantity", "Quantity");
@@ -82,6 +83,7 @@ export function facts(r: ChangeRow) {
   // Where nothing else says how much a shape changed, its area does. A mirror image is not the only explanation.
   const needed = r.cat === "geometry_modified" && (r.mirrored || (r.peak === undefined && r.volBefore === undefined));
   if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, !needed, r.mirrored); // delta() has the quantity
+  for (const line of r.numbers?.lines ?? []) add(line, true);
   if (r.facesBefore !== undefined) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
   return list;
 }

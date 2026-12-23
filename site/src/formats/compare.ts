@@ -9,6 +9,7 @@ import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
+import { changedNumbers } from "./partNumbers.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
@@ -232,6 +233,11 @@ export async function compare(
   if (opened && !exact) {
     const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
     remark(result.report, { kind: "open_mesh", text, differs: true });
+  }
+  const numbers = [base, head].every((f) => /\.ste?p$/i.test(f.name)) && changedNumbers(base.bytes, head.bytes);
+  if (numbers) {
+    result.report.changes.push({ level: "file", ...numbers });
+    result.report.counts.metadata_changed = (result.report.counts.metadata_changed ?? 0) + 1;
   }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {
