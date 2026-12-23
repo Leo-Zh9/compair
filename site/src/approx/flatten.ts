@@ -15,6 +15,7 @@ export interface OcctMesh {
   index: Uint32Array;
   shape?: string;
   undrawn: number;
+  faces?: number;
   painted: Painted;
 }
 
@@ -41,6 +42,7 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
         index: m.index,
         shape: m.shape,
         undrawn: m.undrawn,
+        faces: m.faces,
         painted: m.painted,
       });
     }

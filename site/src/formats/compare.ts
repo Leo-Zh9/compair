@@ -9,7 +9,7 @@ import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
-import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
+import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { model, type Input, type Reader } from "./model.ts";
@@ -17,6 +17,7 @@ import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGap, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
+import { exactFaces } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
@@ -216,7 +217,7 @@ export async function compare(
     left -= (one.index.length + two.index.length) / 3;
     return left < 0 ? undefined : remeshed(one, two, shift, points, distance, slack);
   };
-  const lookAgain: Parameters<typeof approximateDiff>[4] = (one, two, shift, sampled, meanGap, moved) => {
+  const lookAtFacets = (...[one, two, shift, sampled, meanGap, moved]: Parameters<SecondLook>) => {
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
@@ -224,6 +225,14 @@ export async function compare(
     if (sampled || found.gap > Math.min(settings.tolerance, across([one]) / 20)) return "unclear";
     explained.add(one.positions);
     return "same";
+  };
+  // The triangles of a STEP file are made here. Before they call a part changed, the exact faces in both files count.
+  const faces = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? exactFaces(base.bytes, head.bytes) : undefined;
+  const lookAgain: SecondLook = (one, two, shift, ...rest) => {
+    const seen = lookAtFacets(one, two, shift, ...rest), exact = seen === "same" ? undefined : faces?.(one, two, shift);
+    if (exact === undefined) return seen;
+    look.gaps.set(one.positions, 0);
+    return { exact };
   };
   const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
   result.report.threshold_mm = settings.tolerance;

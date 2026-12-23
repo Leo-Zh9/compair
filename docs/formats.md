@@ -32,6 +32,8 @@ A part with other colors is listed in STEP, IGES and DAE, with the colors by the
 
 A hint says when two files are probably not two versions of one part. One file is 10, 25.4 or 1,000 times as large, or two units apart in another way: check the units. On the site, a link then compares again in the unit that fits. Two single parts share almost no surface: check that you chose the right files. The changes are listed all the same.
 
+The browser makes the triangles of a STEP file itself, and across a thread they can be off by half a millimetre. When both files are STEP, it therefore looks up the exact faces of a part in both files before it lists the part as reshaped. The part is unchanged only when every face has the same kind and the same numbers, within 0.001 mm for points, and the same edges and corners. If a part cannot be found for certain, for example one that is only round, the triangles decide as in other formats.
+
 ## Drawings
 
 Entities with equal geometry match first, whatever their handle, order, direction, start corner or angle notation. Coordinates that differ by 0.0001 mm or less count as equal. Handles then explain edits where the unchanged entities around them kept theirs. The rest match only when they share a type and layer, are clearly nearest to each other and moved by no more than their own size. Anything else is listed as removed and added, so keep handles stable to see a long move as one change.

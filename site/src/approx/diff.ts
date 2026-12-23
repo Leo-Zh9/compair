@@ -28,6 +28,7 @@ export interface ParsedPart {
   painted?: Painted; // in a format whose colors are read
   shape?: string; // the same for all copies of a part in one file
   undrawn?: number; // faces that the CAD kernel could not make triangles for
+  faces?: number; // of a part from an exact format
 }
 
 export interface Parsed {
@@ -638,10 +639,11 @@ type SurfaceCheck = (
 ) => Record<string, number> | undefined;
 
 // Whether other triangles alone explain a difference, as after an export with other settings. "same"
-// is no change, and "unclear" may be one. Otherwise it is one, with the evidence when that says more.
-type SecondLook = (
+// is no change, and "unclear" may be one. "exact" is none either: the files have the same faces, here
+// or elsewhere, turned by so many radians. Otherwise it is one, with the evidence when that says more.
+export type SecondLook = (
   a: ParsedPart, b: ParsedPart, shift: number[], sampled: Found | undefined, meanGap: number, moved: boolean,
-) => "same" | "unclear" | Record<string, number> | undefined;
+) => "same" | "unclear" | { exact: "here" | number } | Record<string, number> | undefined;
 
 // The old part of a pair where it lies on the new one without a turn of its own, or undefined when no such place was
 // found. Many parts fit after several turns, so a turn does not say which face became which.
@@ -1042,7 +1044,13 @@ export function approximateDiff(
       // Two volumes cannot differ by more than the area times the distance between the surfaces.
       const seen = look(where.from, h, where.offset, sampled, closed ? Math.abs(b.d.vol! - h.d.vol!) / Math.max(b.d.area, h.d.area) : 0, where.from.positions !== b.positions || where.offset !== shift);
       if (seen === "same" || seen === "unclear") meshed = seen;
-      else sampled = seen ?? sampled;
+      else if (seen && "exact" in seen) {
+        [meshed, sampled, gap] = ["same", undefined, 0];
+        for (const part of [b, h]) Object.assign(part, { changedFaces: undefined, outline: undefined });
+        const by = seen.exact as "here" | number;
+        if (by !== "here" && (by >= TURN || pc.isMoved)) also = { turned: by >= TURN, moved: pc.isMoved ? pc.moved : 0 };
+        else if (!also) pc.isMoved = turned = false;
+      } else sampled = seen ?? sampled;
     }
     if ((!same && meshed !== "same") || sampled || reflected) {
       // A face that only one of the two shows is no difference between them.
