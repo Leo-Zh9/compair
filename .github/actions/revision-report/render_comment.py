@@ -218,11 +218,12 @@ def source(file, report, repo, compact=False):
     return side("head" if file.get("headPath") else "base")
 
 
-def both_revisions(file, report, repo):
-    """The two compared revisions of a file. The name of a renamed file has these links already."""
+def other_revisions(file, report, repo, named=False):
+    """Link the compared revisions of a file. The name can link the new one already, and a renamed file links both."""
     if not (repo and file.get("basePath") and file.get("headPath")) or file["fileStatus"].startswith("R"):
-        return None
-    return " · ".join(revision_link(title, file, key, report, repo) for title, key in (("before", "base"), ("after", "head")))
+        return ""
+    links = [revision_link(title, file, key, report, repo) for title, key in (("before", "base"), ("after", "head"))]
+    return " · ".join(link for link in links[:1 if named else 2] if link.startswith("["))
 
 
 def count(n, unit):
@@ -264,7 +265,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     return f"**[🔗 Preview in browser]({link})**{suffix}", direct
 
 
-TABLE = ["| File | Change | Before | After |", "| --- | --- | ---: | ---: |"]
+COLUMNS = (("File", "---"), ("Change", "---"), ("Before", "---:"), ("After", "---:"))
 
 
 ORDER = ["geometry_modified", "added", "removed", "position_modified", "quantity_changed", "hierarchy_changed"]
@@ -325,12 +326,16 @@ def select_rows(files, limit):
     return [[row for j, row in enumerate(rows) if (j, i, kind(row[1][0])) in chosen] for i, rows in enumerate(found)]
 
 
+def table_row(cells):
+    return "| " + " | ".join(cells) + " |"
+
+
 def change_table(report, ordered, detail, repo, direct):
     # Reserve space for the preview and report links. Share the row budget across files.
     files = ordered if detail == "full" else ordered[:3]
     names = [(f.get("headPath") or f["basePath"]).rsplit("/", 1)[-1] for f in files]
     frequencies = Counter(names)
-    lines = ["", *TABLE]
+    table = []
     budget = 52000
     listed = 0
     hidden = Counter(kind(c) for f in ordered for c in changes(f))
@@ -343,7 +348,8 @@ def change_table(report, ordered, detail, repo, direct):
             title = f'[{code(name if compact else file["headPath"])}]({link} "Open 3D review")'
         else:
             title = source(file, report, repo, compact)
-        title += f"<br>{links}" if (links := both_revisions(file, report, repo)) else ""
+        if links := other_revisions(file, report, repo, named=not link):
+            title += "<br>" + links
         items = changes(file)
         shift, whole = model_shift(file)
         if shift and any(c["category"] == "position_modified" for c in items):
@@ -363,21 +369,24 @@ def change_table(report, ordered, detail, repo, direct):
                 state = f"**Not compared**, {file['reason']}"
             rows.append((state, "—", "—"))
         for j, (cells, group) in enumerate([*((cells, []) for cells in rows), *selected]):
-            row = f"| {title if j == 0 else ''} | " + " | ".join(cells) + " |"
-            budget -= 1 + len(row.encode())
+            row = (title if j == 0 else "", *cells)
+            budget -= 1 + len(table_row(row).encode())
             if budget < 0:
                 break
-            lines.append(row)
+            table.append(row)
             listed += j == 0
             hidden.subtract(map(kind, group))
-    return lines, hidden, ordered[listed:]
+    # Without any value before or after, those two columns would only take the space of the others on a phone.
+    width = 4 if any(cell != "—" for row in table for cell in row[2:]) else 2
+    lines = [table_row(row[:width]) for row in (*zip(*COLUMNS), *table)]
+    return ["", *lines], hidden, ordered[listed:]
 
 
 def file_links(files, report, repo):
     """The files that the table of the job summary leaves out, within a size that leaves room for the full report."""
     lines, size = [], 0
     for file in files:
-        line = "- " + " · ".join(filter(None, (source(file, report, repo), both_revisions(file, report, repo))))
+        line = "- " + " · ".join(filter(None, (source(file, report, repo), other_revisions(file, report, repo, named=True))))
         size += 1 + len(line.encode())
         if size > 50000:
             lines.append(f"- and {len(files) - len(lines)} more")
