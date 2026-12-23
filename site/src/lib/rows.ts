@@ -48,6 +48,8 @@ function commonPrefix(paths: string[]) {
   return out.join(" / ");
 }
 
+const once = new Set(["block", "joint", "link"]); // drawn in several pieces, but there only once
+
 function detail(c: Change): string {
   const ev = (c.evidence ?? {}) as Record<string, unknown>;
   switch (c.category) {
@@ -112,7 +114,7 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
       file: unnamed ? file : undefined,
       assembly,
       detail: property ? property.before + " → " + property.after : detail(c),
-      placements: c.level === "block" ? 1 : Math.max(c.occ.base.length, c.occ.head.length),
+      placements: once.has(c.level) ? 1 : Math.max(c.occ.base.length, c.occ.head.length),
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
     if (c.category === "metadata_changed") row.recolored = c.field === "color";
