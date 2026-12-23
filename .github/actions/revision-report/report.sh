@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The scripts run with -I, and the STEP tools without the variables that Python reads.
+unset "${!PYTHON@}"
 OUT="$RUNNER_TEMP/datum-report.md"
 JSON_DIR="$RUNNER_TEMP/datum-json"
 JSON_META="$RUNNER_TEMP/datum-json-meta"
@@ -31,6 +33,13 @@ tracked() {
   empty=$(git hash-object -t tree /dev/null)
   ! git diff --quiet "$empty" "$HEAD" -- "$@" || ! git diff --quiet "$empty" "$BASE" -- "$@"
 }
+# The tip of the target branch, in a pull request.
+target=""
+if [[ -f "${GITHUB_EVENT_PATH:-}" ]]; then
+  target=$(python3 -I -c 'import json, sys
+event = json.load(open(sys.argv[1]))
+print(event.get("pull_request", {}).get("base", {}).get("sha", ""))' "$GITHUB_EVENT_PATH")
+fi
 files="$RUNNER_TEMP/datum-files"
 notes="$RUNNER_TEMP/datum-notes"
 setup="$RUNNER_TEMP/datum-setup.json"
@@ -41,13 +50,6 @@ if [[ "${DATUM_PLANNED:-}" != true ]]; then
   HEAD=$(resolve "$HEAD")
   # A pull request's base is the tip of its target branch. Compare from where the branch left it,
   # or changes merged there since would show up here in reverse. Any other base was chosen by the user.
-  target=""
-  if [[ -f "${GITHUB_EVENT_PATH:-}" ]]; then
-    # -I: the working directory belongs to the pull request, so no module may load from it.
-    target=$(python3 -I -c 'import json, sys
-event = json.load(open(sys.argv[1]))
-print(event.get("pull_request", {}).get("base", {}).get("sha", ""))' "$GITHUB_EVENT_PATH")
-  fi
   if [[ -n "$target" && "$given" == "$target" ]]; then
     if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
       echo "::warning::This checkout is shallow, so the comparison may start from the wrong commit. Check out with fetch-depth: 0." >&2
@@ -111,6 +113,24 @@ if [[ -s "$setup" && -s "$files" ]]; then
   read -r BASE HEAD < <(python3 -I -c 'import json, sys
 example = json.load(open(sys.argv[1]))["example"]
 print(example["base"], example["head"])' "$setup")
+fi
+# In a pull request Git LFS uses the address of the target branch, or else the one that belongs to the remote.
+# A setting in Git's own configuration comes first anyway.
+if [[ -n "$target" ]] && ! git config --get lfs.url > /dev/null; then
+  trusted=$BASE
+  if git cat-file -e "$target^{commit}"; then trusted=$target; fi
+  setting() {
+    [[ -n "$(git ls-tree "$trusted" .lfsconfig)" ]] && git config --blob "$trusted:.lfsconfig" --get "$1"
+  }
+  if ! address=$(setting lfs.url || git config --get remote.origin.lfsurl || setting remote.origin.lfsurl); then
+    address=$(git remote get-url origin || echo "${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY")
+    if [[ "$address" =~ ^https?:// ]]; then
+      address=${address%/}
+      address=${address%.git}.git/info/lfs
+    fi
+  fi
+  n=${GIT_CONFIG_COUNT:-0}
+  export "GIT_CONFIG_KEY_$n=lfs.url" "GIT_CONFIG_VALUE_$n=$address" GIT_CONFIG_COUNT=$((n + 1))
 fi
 mkdir -p "$JSON_DIR"
 : > "$JSON_META"
@@ -268,17 +288,17 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
 done
 cat "$notes" >> "$OUT"
 if [[ -s "$setup" ]]; then
-  if [[ ! -s "$JSON_META" ]] || ! python3 "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$example"; then
+  if [[ ! -s "$JSON_META" ]] || ! python3 -I "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$example"; then
     : > "$OUT"
   fi
   # The report of this pull request itself has no files.
   n=0
   : > "$JSON_META"
 fi
-python3 "$SCRIPT_DIR/aggregate.py" "$shown_base" "$shown_head" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
+python3 -I "$SCRIPT_DIR/aggregate.py" "$shown_base" "$shown_head" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
 # The summary starts like the comment, which GitHub does not let a pull request from a fork post.
 table="$RUNNER_TEMP/datum-table.md"
-until REPORT_FAILED=$failed python3 "$SCRIPT_DIR/render_comment.py" --summary > "$table"; do
+until REPORT_FAILED=$failed python3 -I "$SCRIPT_DIR/render_comment.py" --summary > "$table"; do
   if [[ ! -s "$example" ]]; then
     echo "::warning::Could not format the table of changes. The job summary has the detailed report only." >&2
     : > "$table"

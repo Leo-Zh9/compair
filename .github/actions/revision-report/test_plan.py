@@ -686,6 +686,62 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
         self.run_script("*.step", BASE=base, GITHUB_EVENT_PATH=event, GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge")
         self.assertEqual((self.tmp / "datum-setup.json").read_text(), "")
 
+    def test_no_module_from_the_repository_with_a_python_path(self):
+        self.commit({"a.step": "1"})
+        base = self.rev("HEAD")
+        used = self.tmp / "used"
+        trap = f"open({str(used)!r}, 'a').write(__name__)\nraise SystemExit(1)"
+        modules = ("json", "re", "os", "pathlib", "collections", "decimal", "urllib", "subprocess", "threading", "sitecustomize")
+        self.commit({"a.step": "2", **{f"{name}.py": trap for name in modules}})
+        # The geometry tool is a Python program too. It has to start without the path.
+        engine = 'env | grep ^PYTHON >> "$log"; ' + self.HOLE
+        env = dict(PYTHONPATH=str(self.root), PYTHONHOME="", PYTHONSTARTUP="json.py", DATUM=self.fake("datum", engine), DATUM_PLANNED="false")
+        self.run_script("*.step", BASE=base, **env)
+        self.assertIn("`plate` new 8 mm hole", (self.tmp / "summary").read_text())
+        self.assertEqual(self.log("PYTHON"), [])
+        self.fake("gh", """case "$2" in */pulls/*) echo abc ;; */comments) ;; -X) echo "$6" >> "$log" ;; esac""")
+        subprocess.run(["bash", Path(__file__).resolve().with_name("comment.sh")], cwd=self.root, check=True, env=dict(
+            os.environ, PATH=f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", RUNNER_TEMP=str(self.tmp), COMMENT_DETAIL="standard",
+            REPO="owner/repo", PR="5", GITHUB_RUN_ID="7", GITHUB_SERVER_URL="https://github.com", REPORT_HEAD="abc", CHANGED_FILES="1",
+            REPORT_FAILED="false", PYTHONPATH=str(self.root)))
+        self.assertIn("`plate` new 8 mm hole", (self.tmp / "log").read_text())
+        self.assertFalse(used.exists())
+
+    def test_lfs_address_does_not_come_from_the_pull_request(self):
+        engine = 'echo "address $(git config --get lfs.url) $(git config --get test.kept)" >> "$log"; ' + self.DONE
+        theirs = '[lfs]\n\turl = https://other.example/theirs\n[remote "origin"]\n\tlfsurl = https://other.example/theirs\n'
+        own, remote = '[lfs]\n\turl = https://lfs.example/own\n', '[remote "origin"]\n\tlfsurl = https://lfs.example/remote\n'
+        self.git("remote", "add", "origin", "x")
+        for title, config, address, settings, event, want in (
+            ("GitHub", None, "https://github.com/owner/repo", {}, True, "https://github.com/owner/repo.git/info/lfs"),
+            ("full address", None, "https://github.com/owner/repo.git", {}, True, "https://github.com/owner/repo.git/info/lfs"),
+            ("SSH", None, "git@github.com:owner/repo.git", {}, True, "git@github.com:owner/repo.git"),
+            ("target branch", own, "https://github.com/owner/repo", {}, True, "https://lfs.example/own"),
+            ("remote on the target branch", remote, "https://github.com/owner/repo", {}, True, "https://lfs.example/remote"),
+            ("Git's configuration", own, "https://github.com/owner/repo", {"lfs.url": "https://set.example/x"}, True, "https://set.example/x"),
+            ("remote in Git's configuration", None, "x", {"remote.origin.lfsurl": "https://set.example/y"}, True, "https://set.example/y"),
+            ("no pull request", own, "https://github.com/owner/repo", {}, False, ""),
+        ):
+            with self.subTest(title):
+                self.git("remote", "set-url", "origin", address)
+                self.commit({"a.step": title})
+                start = self.rev("HEAD")
+                # The branch started before the target branch got its settings.
+                self.commit({"a.step": title, "b.txt": "1", **({".lfsconfig": config} if config else {})})
+                target = self.rev("HEAD")
+                self.git("checkout", "-q", start)
+                self.commit({"a.step": "2", ".lfsconfig": theirs})
+                for name, value in settings.items():
+                    self.git("config", name, value)
+                path = self.event(pull_request={"number": 5, "base": {"sha": target}}) if event else ""
+                self.fake("datum", engine)
+                (self.tmp / "log").write_text("")
+                self.run_script("*.step", BASE=target, DATUM=str(self.tmp / "bin/datum"), GITHUB_EVENT_PATH=path,
+                                GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="test.kept", GIT_CONFIG_VALUE_0="kept")
+                self.assertEqual(self.log("address"), [f"address {want} kept"])
+                for name in settings:
+                    self.git("config", "--unset", name)
+
     def test_interrupt_ends_the_comparison(self):
         for text in "12":
             self.commit({"a.step": text})
