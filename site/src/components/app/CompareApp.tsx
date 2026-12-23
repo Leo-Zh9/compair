@@ -290,7 +290,7 @@ export function CompareApp() {
         setScrollKey((k) => k + 1);
       }
     }
-    // your files open on the part with their first change
+    // your files and pull requests open on the part with their first change
     const first = r.sample ? undefined : firstChange(changeRows(r.report, r.scene), r.scene, r.report);
     if (first !== undefined) {
       setOpening(true);
@@ -439,10 +439,7 @@ export function CompareApp() {
         if (!current()) return;
         const view = new URLSearchParams(location.hash.slice(1));
         view.set("source", source);
-        if (!view.has("view")) {
-          view.set("view", "split");
-          view.set("solid", "1");
-        }
+        if (view.has("change") && !view.has("view")) view.set("view", "wipe");
         const path = preview.files[preview.index];
         show({
           report: out.report, scene: out.scene, title: head.name, file: head.name, formats: [ext(base.name), ext(head.name)],
