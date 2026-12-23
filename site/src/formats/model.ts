@@ -122,7 +122,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const shaping = shapingExtensions.find((name) => extensions.includes(name));
       if (shaping) throw new Unsupported(`Export the glTF without the extension ${shaping}.`);
       if (!extensions.every((name) => harmlessExtensions.has(name)))
-        throw new Unsupported("Export the glTF without extensions. It uses one that Datum does not know, listed under extensionsUsed in the file.");
+        throw new Unsupported("Export the glTF without extensions. It uses one that is not supported, listed under extensionsUsed in the file.");
       if (json.skins?.length) throw new Unsupported("Export the glTF without skins.");
       if (json.animations?.length) throw new Unsupported("Export the glTF without animations.");
       for (const a of json.accessors ?? [])

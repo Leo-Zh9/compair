@@ -1,12 +1,12 @@
-# Datam
+# Compear
 
 See what changed between two engineering revisions.
 
-Compare CAD exports, 3D meshes, robot descriptions and basic drawings. Inspect changed parts in the browser or get a report on a GitHub pull request.
+Review CAD exports, 3D meshes, robot descriptions and basic drawings. Inspect changed parts in the browser or get a report on a GitHub pull request.
 
-[Open Datam](https://datum-diff.vercel.app/) · [Compare files](https://datum-diff.vercel.app/compare/?files=1) · [Formats and limits](docs/formats.md) · [Documentation](docs/README.md)
+[Open the site](https://compear.vercel.app/) · [Compare files](https://compear.vercel.app/compare/?files=1) · [Formats and limits](docs/formats.md) · [Documentation](docs/README.md)
 
-![Datam comparing a Jubilee extruder revision](docs/screenshots/review.png)
+![A changed Jubilee extruder in Compear](docs/screenshots/review.png)
 
 ## Review a change
 
@@ -44,7 +44,7 @@ Export native SolidWorks, Fusion and Onshape designs before review. External rob
 
 [See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) · [Configure the review](docs/github-review.md)
 
-Add this workflow as `.github/workflows/cad-review.yml` in a pull request. The first comment appears there: how many of your files can be reviewed, and the review of an earlier change as an example, if there is one. From then on Datam updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
+Add this workflow as `.github/workflows/cad-review.yml` in a pull request. The first comment appears there: how many of your files can be reviewed, and the review of an earlier change as an example, if there is one. From then on the workflow updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
 
 <details>
 <summary>Show workflow</summary>
@@ -92,6 +92,8 @@ jobs:
 ```
 
 </details>
+
+The repository and the command are still called `datum`.
 
 Choose `brief`, `standard` or `full` for `comment-detail`. For a read-only review, set `comment: "false"` and remove `pull-requests: write`. The report includes the same evidence in every mode.
 

@@ -899,11 +899,11 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.gltf", gltf({ animations: [{}] }), /without animations/],
       ["arm.gltf", morph, /without morph targets/],
       ["arm.gltf", gltf({ buffers: [{ uri: "arm.bin" }] }), /^External assets/],
-      // The file may call these optional. Datum would still show another shape, or another place, than the file.
+      // The file may call these optional. The page would still show another shape, or another place, than the file.
       ...["extensionsUsed", "extensionsRequired"].flatMap((list) => [
         ...["KHR_draco_mesh_compression", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod"]
           .map((name) => ["arm.glb", glb(gltf({ [list]: ["KHR_materials_unlit", name] })), new RegExp(`^Export the glTF without the extension ${name}\\.$`)]),
-        ["arm.gltf", gltf({ [list]: ["ACME_[link](x)"] }), /^Export the glTF without extensions\. It uses one that Datum does not know, listed under extensionsUsed in the file\.$/],
+        ["arm.gltf", gltf({ [list]: ["ACME_[link](x)"] }), /^Export the glTF without extensions\. It uses one that is not supported, listed under extensionsUsed in the file\.$/],
       ]),
       ["arm.gltf", gltf({ extensions: { CESIUM_RTC: { center: [5, 0, 0] } } }), /CESIUM_RTC/],
       ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
@@ -963,7 +963,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       await fails(part, part, text);
     }
     await fails(file("plate.dxf", cut(dxf("LINE", ...flat))), file("plate.dxf", binary));
-    // A field that Datum does not use may hold anything.
+    // A field that is not used may hold anything.
     const line = file("plate.dxf", dxf("LINE", ...flat, "62", "", "48", "1D5"));
     assert.deepEqual((await compare(line, line, noCad)).report.changes, []);
 
@@ -976,11 +976,11 @@ test("tells a file outside the supported formats from a damaged one", async () =
     for (const [old, next] of [[macros, damaged], [damaged, macros], [good, damaged]]) {
       const { status, stdout, stderr } = review(old, next);
       assert.deepEqual([status, stdout], [2, ""]);
-      assert.match(stderr, /^Datum could not compare files/);
+      assert.match(stderr, /^The files could not be compared\. /);
     }
     // The file chooses its entity types, so an unknown one is not repeated.
     const hostile = file("plate.dxf", dxf("![x](https://example.com)"));
-    assert.deepEqual(review(hostile, hostile), { status: 2, stdout: "", stderr: "Datum could not compare files. Unknown DXF entity.\n" });
+    assert.deepEqual(review(hostile, hostile), { status: 2, stdout: "", stderr: "The files could not be compared. Unknown DXF entity.\n" });
     const drawing = file("plate.dxf", binary), torn = file("plate.dxf", binary.slice(0, 20));
     assert.deepEqual([review(drawing, drawing), review(drawing, torn), review(torn, drawing)].map((r) => r.status), [65, 2, 2]);
   } finally {

@@ -37,9 +37,9 @@ def main(samples_path, manifest_path, out_dir, index_path):
             root = Path(__file__).resolve().parents[2]
             for side in ("base", "head"):
                 shutil.copyfile(root / p[side]["path"], d / (side + ".step"))
-            notice += "Designed demonstration by Datum. Source STEP files are base.step and head.step in this directory. The generator is examples/gantry-review/generate.py in the source repository.\n"
+            notice += "Designed for this demonstration. Source STEP files are base.step and head.step in this directory. The generator is examples/gantry-review/generate.py in the source repository.\n"
         else:
-            notice += "Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for the Datum viewer.\n"
+            notice += "Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for this viewer.\n"
             for side in ("base", "head"):
                 ref = p[side]
                 url = f"https://raw.githubusercontent.com/{p['repo']}/{ref['commit']}/{quote(ref['path'])}"

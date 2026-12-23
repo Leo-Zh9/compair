@@ -1,7 +1,7 @@
 [
  {
   "name": "gantry-review",
-  "project": "Datum demo",
+  "project": "Demo assembly",
   "title": "Gantry · R1 to R2",
   "summary": "A designed demo with a 26 mm opening, a new cable guide, a 70 mm carriage move and one removed support.",
   "hook": "A new opening, added hardware, a moved carriage and a removed support.",
@@ -27,7 +27,7 @@
    "quantity_changed": 4,
    "removed": 1
   },
-  "bytes": 294826
+  "bytes": 294829
  },
  {
   "name": "doomcube-frame",
@@ -56,7 +56,7 @@
    "quantity_changed": 27,
    "removed": 26
   },
-  "bytes": 1267223
+  "bytes": 1267218
  },
  {
   "name": "stealthburner-cw2",
@@ -83,7 +83,7 @@
    "metadata_changed": 52,
    "position_modified": 15
   },
-  "bytes": 1775735
+  "bytes": 1775730
  },
  {
   "name": "jubilee-groovemount",
@@ -110,7 +110,7 @@
    "metadata_changed": 1,
    "position_modified": 8
   },
-  "bytes": 3772151
+  "bytes": 3772146
  },
  {
   "name": "stealthchanger-sb-backplate",
@@ -136,7 +136,7 @@
    "geometry_modified": 1,
    "metadata_changed": 1
   },
-  "bytes": 388208
+  "bytes": 388203
  },
  {
   "name": "voron-tap-r6-r8",
@@ -168,6 +168,6 @@
    "removed": 41,
    "unresolved_identity": 5
   },
-  "bytes": 2277710
+  "bytes": 2277705
  }
 ]

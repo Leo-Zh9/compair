@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { SITE_NAME, SITE_TITLE } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
 // Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
@@ -320,7 +321,7 @@ async function drawings() {
       head = fixture("arm-v2.urdf");
     await p.goto(root);
     await p.getByRole("heading", { level: 1 }).waitFor();
-    assert.equal(await p.title(), "Datam");
+    assert.equal(await p.title(), SITE_TITLE);
     assert.equal(await p.locator(".studio").count(), 0);
     const model = p.locator(".drawing[data-ready] canvas");
     await model.waitFor();
@@ -350,7 +351,7 @@ async function drawings() {
     await p.locator(".answers details[open] p").filter({ hasText: "threshold" }).waitFor();
     const repo = "https://github.com/Leo-Zh9/datum";
     const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
-    await p.getByRole("searchbox").fill("Datam free");
+    await p.getByRole("searchbox").fill(SITE_NAME + " free");
     assert.match(await p.locator(".answers details[open] p").textContent(), /MIT licensed and needs no account/);
     assert.match(await p.locator(".answers details[open] p").textContent(), /occt-import-js with Open CASCADE/);
     const links = await hrefs(p.locator(".answers a")), reader = links.pop();
@@ -445,7 +446,7 @@ async function drawings() {
     await p.getByRole("link", { name: "Explore sample" }).click();
     await p.locator("canvas").first().waitFor();
     assert.ok(p.url().includes("compare/?sample=jubilee-groovemount"));
-    await p.getByRole("link", { name: "Datam home" }).click();
+    await p.getByRole("link", { name: SITE_NAME + " home" }).click();
     await p.getByRole("link", { name: "Compare files" }).click();
     await picker().waitFor();
     await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);
@@ -1359,7 +1360,7 @@ async function drawings() {
     console.log("a lost 3D view says so and returns");
 
     // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
-    const site = "https://datum-diff.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
+    const site = "https://compear.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
     const script = `(() => {
       let edit, first = true;
       window.va = (type, value) => {

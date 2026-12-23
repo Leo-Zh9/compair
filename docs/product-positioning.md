@@ -1,10 +1,10 @@
-# Datum product story
+# Product story
 
 ## Position
 
 Review CAD changes before merge.
 
-Datum helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
+Compear helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
 
 Start with small hardware teams that already put STEP exports in GitHub and review design changes in pull requests. The user is a mechanical engineer or hardware lead checking whether an assembly change is ready to build or order. The browser and Action also accept neutral CAD, common meshes, robot descriptions and basic DXF. The Go CLI and workbench provide exact STEP checks. Native CAD requires exports. See the [format guide](formats.md) for supported subsets. Direct vendor and PDM/PLM integrations require further work.
 
@@ -12,7 +12,7 @@ Public examples show STEP, OpenSCAD and CadQuery files moving through GitHub PRs
 
 ## Reasons to choose it
 
-| Team question | Datum's answer | Evidence to show |
+| Team question | Answer | Evidence to show |
 |---|---|---|
 | What actually changed? | An assembly-aware comparison of geometry, placements and quantities. | A real frame revision with added crossbars, moved fittings and revised fasteners. |
 | Is this a real edit or export noise? | Matching and registration account for some renumbering, part frame changes and whole-model moves. | A real re-export case with its evidence and remaining uncertainty. |
@@ -21,7 +21,7 @@ Public examples show STEP, OpenSCAD and CadQuery files moving through GitHub PRs
 
 Visual comparison already exists in other CAD products. Onshape documents comparisons between versions, workspaces and history points, including colour-coded geometry differences. The proposed differentiation is the combination of neutral STEP input, assembly semantics and Git-based review. Exclusivity and competitive superiority have not been established.
 
-Onshape is the natural choice when its own CAD and PDM workflow is the source of record. Duro is a close adjacent alternative: its public PLM page describes revision comparison, ECO approvals and Git-style workflows. OpenBOM covers CAD integrations, BOMs, revision control and change management. Datum should win the narrower case where STEP exports already live in GitHub and engineers want geometry-aware reports on the pull request. Public product pages do not establish whether Duro or OpenBOM provide the same GitHub-native STEP check; compare them directly with design partners before making that claim.
+Onshape is the natural choice when its own CAD and PDM workflow is the source of record. Duro is a close adjacent alternative: its public PLM page describes revision comparison, ECO approvals and Git-style workflows. OpenBOM covers CAD integrations, BOMs, revision control and change management. Compear should win the narrower case where STEP exports already live in GitHub and engineers want geometry-aware reports on the pull request. Public product pages do not establish whether Duro or OpenBOM provide the same GitHub-native STEP check; test them side by side with design partners before making that claim.
 
 Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Document/compare.htm), [Onshape supported formats](https://cad.onshape.com/help/Content/translation.htm), [Onshape PDM](https://www.onshape.com/en/features/data-management), [Duro PLM](https://durolabs.co/product-lifecycle-management/), [OpenBOM product tour](https://www.openbom.com/product-tour).
 
@@ -42,7 +42,7 @@ Choose extensions around recurring review tasks. Preserve one comparison report 
 ## Adoption
 
 1. Try a precomputed public sample, then compare two supported revisions in the browser. No account is needed. Precomputed samples use the full geometry pipeline; local browser comparisons use an approximate mesh diff and can miss small edits or mirror changes.
-2. For a team already using GitHub, add one workflow file with full history and Git LFS enabled. Datum reads LFS objects from both revisions, runs on the GitHub Actions runner, posts a report on same-repository pull requests and attaches a structured JSON report to the run. CAD files are not uploaded to Datum. Start in report-only mode; an administrator can add a merge rule later.
+2. For a team already using GitHub, add one workflow file with full history and Git LFS enabled. The Action reads LFS objects from both revisions, runs on the GitHub Actions runner, posts a report on same-repository pull requests and attaches a structured JSON report to the run. CAD files are not uploaded to a server of the project. Start in report-only mode; an administrator can add a merge rule later.
 3. For other automation, use the Node command for Markdown reports, the Action JSON artifact, or the Go CLI for exact STEP checks and JSON/CSV reports. Exact CLI installation requires Go and Python geometry dependencies.
 
 The GitHub Action installs the exact STEP dependencies and builds the CLI on a runner. Non-STEP files also use the Node comparison engine. Measure repeated clean runs before advertising setup or execution times. A cold run still has dependency setup time; cache or prebuilt binaries can reduce it after usage data shows this matters.
@@ -73,4 +73,4 @@ Use an original, sparse electronic track around 116 BPM, with a deep bass line, 
 
 The existing 38-second film remains under `site/social/` and is excluded from the website build. It shows an earlier interface. A replacement should follow one review decision using current captures and a clearly visible geometry change.
 
-The site is deployed at https://datum-diff.vercel.app/. The earlier v0.4.0 release covers STEP review, Git LFS and JSON artifacts. Main contains the multi-format implementation and the README pins a tested commit. A multi-format release and its Marketplace listing require separate publication. The v0.4.0 clean-run evidence remains at https://github.com/Leo-Zh9/datum/actions/runs/49982393396.
+The site is deployed at https://compear.vercel.app/. The earlier v0.4.0 release covers STEP review, Git LFS and JSON artifacts. Main contains the multi-format implementation and the README pins a tested commit. A multi-format release and its Marketplace listing require separate publication. The v0.4.0 clean-run evidence remains at https://github.com/Leo-Zh9/datum/actions/runs/49982393396.

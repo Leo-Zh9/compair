@@ -200,7 +200,7 @@ func (r *Runner) runLines(stdin []byte, patience func() time.Duration, read func
 	}
 	if err != nil {
 		if cmd.ProcessState == nil { // it never started
-			err = fmt.Errorf("run \"make setup\" in the Datum checkout, or set DATUM_GEOM to the datum-geom executable: %w", err)
+			err = fmt.Errorf("run \"make setup\" in the datum checkout, or set DATUM_GEOM to the datum-geom executable: %w", err)
 		}
 		return append(out, stderr.Bytes()...), err
 	}

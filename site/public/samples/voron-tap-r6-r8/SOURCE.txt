@@ -1,7 +1,7 @@
 Voron Tap
 License: GPL-3.0 (see LICENSE.txt)
 
-Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for the Datum viewer.
+Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for this viewer.
 
 base: https://raw.githubusercontent.com/VoronDesign/Voron-Tap/4e5b82b6069f24fce575a351cf02519537f83a10/CAD/VORON_Tap_r6.step
 

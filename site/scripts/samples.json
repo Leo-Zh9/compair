@@ -1,7 +1,7 @@
 [
   {
     "name": "gantry-review",
-    "project": "Datum demo",
+    "project": "Demo assembly",
     "title": "Gantry \u00b7 R1 to R2",
     "summary": "A designed demo with a 26 mm opening, a new cable guide, a 70 mm carriage move and one removed support.",
     "hook": "A new opening, added hardware, a moved carriage and a removed support.",

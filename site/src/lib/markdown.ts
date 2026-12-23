@@ -51,6 +51,6 @@ ${source}
 ${changes.join("\n") || "_None_"}
 
 ---
-Reviewed in ${SITE_NAME}.
+Reviewed with ${SITE_NAME}.
 `;
 }

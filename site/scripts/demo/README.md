@@ -31,7 +31,7 @@ Original X clips reviewed through Screen Studio's embedded gallery at https://sc
 - Supabase, SQL translation — https://twitter.com/supabase/status/1881805265214820406
 - Stripe, settlement settings — https://twitter.com/stripe/status/2001632237390123288
 
-The references informed framing and pacing. Their footage and sound are absent from the Datum video.
+The references informed framing and pacing. Their footage and sound are absent from the video.
 
 ## UI regression checks
 
