@@ -1,6 +1,7 @@
 // Compare two drawings. A block that moved, came or went is one change, and so is an edit of its definition.
 import type { Joined, Document, RecordItem } from "./records.ts";
 import type { EntityChange } from "../types.ts";
+import { outlineChange } from "./corners.ts";
 import { count } from "./remarks.ts";
 import { bounds, fieldsLike, marks, pairEqual, pairRest, Pairs, type Drawing, type Entity, type Point } from "./entities.ts";
 
@@ -211,5 +212,18 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   }
   for (const [list, category] of [[gone, "removed"], [come, "added"]] as const)
     for (const p of list) joined.push({ name: title(p), category, ids: p.members.map(id) });
+  // An outline is one row, unless one value says it all or its block does.
+  const spoken = new Set(joined.flatMap(({ ids }) => ids));
+  for (const [key, a] of base.items) {
+    const b = pairs.get(a);
+    if (!b || spoken.has(key)) continue;
+    const { fields } = items.get(key)!,
+      changed = [...new Set([...a.fields.keys(), ...fields.keys()])].filter((field) => a.fields.get(field) !== fields.get(field));
+    const row = outlineChange(a, b, changed.filter((field) => field !== "layer")
+      .map((field) => ({ name: b.name, category: "property_changed", field, before: a.fields.get(field), after: fields.get(field) })));
+    if (!row) continue;
+    joined.push({ ...row, ids: [key] });
+    if (changed.includes("layer")) joined.push({ name: b.name, category: "property_changed", field: "layer", before: a.layer, after: b.layer, ids: [key], entities: [] });
+  }
   return { items, notes: head.notes, joined };
 }

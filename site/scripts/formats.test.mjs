@@ -13,6 +13,9 @@ import { timeLimit } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
+import { outlineChange } from "../src/formats/corners.ts";
+import { describe, fieldsLike } from "../src/formats/entities.ts";
+import { outline as readOutline } from "../src/formats/outline.ts";
 import { ownTriangles } from "../src/formats/spread.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
@@ -472,14 +475,13 @@ test("DXF arcs that do not round a corner keep their radius, side and angle", as
   const slot = (bulge) => [bent(1, [10, 10], [30, 10, bulge], [30, 20], [10, 20, bulge])];
   assert.deepEqual(await drawn(slot(1), [bent(1, [30, 20], [10, 20, 1], [10, 10], [30, 10, 1])]), []);
   assert.deepEqual(await drawn([slot(1)[0].with(-1, 0.5)], slot(1)), [
-    ["LWPOLYLINE 2f", "arc after point 4 radius (mm)", "6.25", "5"],
-    ["LWPOLYLINE 2f", "arc after point 4 (°)", "106.260205", "180"],
+    ["LWPOLYLINE 2f", "arc after point 4", "radius 6.25, 106.260205°", "radius 5, 180°"],
   ]);
   assert.deepEqual(await drawn(slot(1), slot(-1)), [
-    ["LWPOLYLINE 2f", "arc after point 2 (°)", "180", "-180"], ["LWPOLYLINE 2f", "arc after point 4 (°)", "180", "-180"],
+    ["LWPOLYLINE 2f", "outline", "4 corners", "4 corners: 2 arcs or radii changed"],
   ]);
   // A straight edge that becomes an arc, and back.
-  const arched = [["LWPOLYLINE 2f", "arc after point 2 radius (mm)", undefined, "5"], ["LWPOLYLINE 2f", "arc after point 2 (°)", undefined, "180"]];
+  const arched = [["LWPOLYLINE 2f", "arc after point 2", "straight", "radius 5, 180°"]];
   const box = (bulge) => [bent(1, [10, 10], [30, 10, bulge], [30, 20], [10, 20])];
   assert.deepEqual(await drawn(box(0), box(1)), arched);
   assert.deepEqual(await drawn(box(1), box(0)), arched.map(([name, field, was, now]) => [name, field, now, was]));
@@ -695,8 +697,113 @@ test("DXF handles that were kept explain long moves", async () => {
     [["CIRCLE 31", "center (mm)", "15, 30", "70, 50"]]);
   // The outline moved as a whole and starts at another corner.
   const moved = corners.map(([x, y]) => [x + 5, y + 7]);
-  assert.deepEqual((await drawn(plate, plate.with(0, outline(1, ...moved.slice(2), ...moved.slice(0, 2))))).map((row) => row.slice(2)),
-    corners.map(([x, y], i) => [x + ", " + y, moved[i].join(", ")]));
+  assert.deepEqual(await drawn(plate, plate.with(0, outline(1, ...moved.slice(2), ...moved.slice(0, 2)))), [["LWPOLYLINE 2f", "center (mm)", "50, 30", "55, 37"]]);
+});
+
+test("a DXF outline is one row, and a notch does not renumber the corners after it", async () => {
+  const holes = plate.slice(1), run = async (a, b) => (await compare(dxf([a, ...holes]), dxf([b, ...holes]), noCad)).report.changes;
+  const row = async (a, b) => (await run(a, b)).map((c) => [c.field, c.before, c.after]);
+  // A comb with a tooth every 10 mm, and a notch in the edge at its left
+  const comb = [[0, 0], [0, 40], ...[10, 20, 30, 40, 50].flatMap((x, i) => [[x, 40], [x, 50 + i], [x + 5, 50 + i], [x + 5, 40]]), [70, 40], [70, 0]];
+  const notch = [[0, 0], [0, 15], [6, 15], [6, 22], [0, 22], ...comb.slice(1)];
+  const ways = (list) => [list, [...list.slice(9), ...list.slice(0, 9)], [...list.slice(5), ...list.slice(0, 5)].reverse()];
+  for (const list of ways(notch)) assert.deepEqual(await row(outline(1, ...comb), outline(1, ...list)), [["outline", "24 corners", "28 corners: 4 corners added"]]);
+  for (const list of ways(comb)) assert.deepEqual(await row(outline(1, ...notch), outline(1, ...list)), [["outline", "28 corners", "24 corners: 4 corners removed"]]);
+  // The notch moves along the edge.
+  const lower = notch.map((p, i) => (i > 0 && i < 5 ? [p[0], p[1] - 10] : p));
+  for (const list of ways(lower)) assert.deepEqual(await row(outline(1, ...notch), outline(1, ...list)), [["outline", "28 corners", "28 corners: 4 corners moved, up to 10 mm"]]);
+  const [change] = await run(outline(1, ...notch), outline(1, ...lower));
+  assert.deepEqual(change.evidence.entities.map((e) => [e.field, e.before, e.after]), [["point 2 (mm)", "0, 15", "0, 5"], ["point 3 (mm)", "6, 15", "6, 5"], ["point 4 (mm)", "6, 22", "6, 12"], ["point 5 (mm)", "0, 22", "0, 12"]]);
+  assert.deepEqual([change.occ.base.length, change.occ.head.length], [1, 1]);
+  // One edit keeps the row that says it all, and another layer is a row of its own.
+  assert.deepEqual(await row(outline(1, ...comb), outline(1, ...comb.with(3, [10, 53]))), [["point 4 (mm)", "10, 50", "10, 53"]]);
+  assert.deepEqual((await row(outline(1, ...notch), outline(1, ...lower).with(2, "cut"))).map(([field]) => field), ["outline", "layer"]);
+  // A slot has a size, also when nothing of it stayed.
+  const slot = (x, y, w, h) => outline(1, [x, y], [x + w, y], [x + w, y + h], [x, y + h]);
+  assert.deepEqual(await row(slot(10, 10, 32.25, 21.5), slot(8, 14, 42.5, 6.25)), [["size (mm)", "32.25 × 21.5", "42.5 × 6.25, center moved 4.786 mm"]]);
+  // Nothing says which tooth became which: no corner is said to have moved.
+  const gear = (n, r) => outline(1, ...Array.from({ length: 2 * n }, (_, i) => [50 + (r + (i % 2) * 3) * Math.cos((i * Math.PI) / n), 30 + (r + (i % 2) * 3) * Math.sin((i * Math.PI) / n)]));
+  assert.deepEqual(await row(gear(12, 20), gear(14, 21)), [["outline", "24 corners, 44.433 × 44.433 mm", "28 corners, 46.797 × 48 mm"]]);
+  // A slot whose round ends became flat, corners with another radius, and a difference that three decimals hide
+  const ends = (bulge, y) => bent(1, [10, 10], [40, 10, bulge], [40, y], [10, y, bulge]);
+  assert.deepEqual(await row(ends(1, 20), ends(0, 24)), [["outline", "4 corners", "4 corners: 2 corners moved, up to 4 mm, 2 arcs or radii changed"]]);
+  assert.deepEqual(await row(ends(1, 20), bent(1, [9, 8], [41, 8], [41, 22], [9, 22])), [["size (mm)", "40 × 10", "32 × 14, other arcs or radii"]]);
+  const tiny = (d) => outline(1, [10 - d, 10 - d], [40 + d, 10 - d], [40 + d, 24 + d], [10 - d, 24 + d]);
+  assert.deepEqual(await row(tiny(0), tiny(0.0006)), [["outline", "4 corners", "4 corners: 4 corners moved, up to 0.000849 mm"]]);
+  // A line that enters and leaves a slot at one place has two corners there.
+  const keyhole = (x) => outline(1, [0, 0], [100, 0], [100, 60], [x, 60], [x, 30], [x + 4, 30], [x, 30], [x, 60], [0, 60]);
+  assert.deepEqual(await row(keyhole(50), keyhole(55)), [["outline", "9 corners", "9 corners: 5 corners moved, up to 5 mm"]]);
+  assert.deepEqual(await row(keyhole(50), outline(1, ...corners)), [["outline", "9 corners", "4 corners: 5 corners removed"]]);
+  assert.deepEqual(await row(outline(1, ...comb), outline(0, ...comb.with(3, [10, 53]))), [["outline", "24 corners", "24 corners: 1 corner moved, up to 3 mm, now open"]]);
+});
+
+test("the row of a DXF outline and its details hold every edit", async () => {
+  let seed = 7;
+  const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648 * n, whole = (n) => Math.floor(random(n));
+  const layer = "0", close = (a, b) => Math.abs(a - b) < 5e-4;
+  const entity = (list) => {
+    const { shape } = readOutline(list.map(([x, y]) => [x, y]), list.map(([, , bulge = 0]) => bulge), true);
+    return { name: "P", handle: "1", layer, shape, fields: describe(layer, shape), parts: [] };
+  };
+  const cornersOf = ({ points, rounds, bends }) => points.map((p, i) => [...p, rounds[i], bends[i].radius, bends[i].sweep]);
+  const around = (list) => list.flatMap((_, i) => {
+    const turned = [...list.slice(i), ...list.slice(0, i)], back = turned.toReversed();
+    return [turned, back.map((c, k) => [...c.slice(0, 3), back[(k + 1) % back.length][3], -back[(k + 1) % back.length][4]])];
+  });
+  const read = (words) => {
+    const [x, y, ...rest] = words.split(", "), more = rest.join(", ");
+    return [+x, +y, ...arcOf(more.replace("then an arc of ", ""))];
+  };
+  const arcOf = (words) => {
+    const [, radius, sweep] = /^radius ([\d.]+), (-?[\d.]+)°$/.exec(words) ?? [];
+    return radius ? [0, +radius, +sweep] : [+(/radius ([\d.]+)/.exec(words)?.[1] ?? 0), 0, 0];
+  };
+  const seen = { corners: 0, values: 0 };
+  for (let n = 0; n < 400; n++) {
+    const size = 4 + whole(14), bulge = () => (whole(3) ? 0 : [0.4, -0.3, 1][whole(3)]);
+    const fix = (v) => Math.round(v * 1e4) / 1e4;
+    const old = Array.from({ length: size }, (_, i) => [50 + (20 + random(9)) * Math.cos(i * 6.283 / size), 50 + (20 + random(9)) * Math.sin(i * 6.283 / size)].map(fix).concat(bulge()));
+    const often = [2, 5, 9][n % 3]; // from hardly anything that stayed to a few edits
+    let now = old.flatMap(([x, y, b]) => {
+      if (whole(often)) return [[x, y, b]];
+      const kind = whole(5);
+      return kind === 0 ? [] : kind === 1 ? [[x, y, bulge()]] : kind === 2 ? [[x, y, b], [fix(x * 0.9), fix(y * 0.95), bulge()]] : [[fix(x + 2), fix(y - 1), kind === 3 ? b : bulge()]];
+    });
+    if (now.length < 3) continue;
+    if (whole(2)) now = now.map(([x, y, b]) => [x + 3, y - 4, b]);
+    const start = whole(now.length);
+    now = [...now.slice(start), ...now.slice(0, start)];
+    if (whole(2)) now = now.toReversed().map(([x, y], i, all) => [x, y, -all[(i + 1) % all.length][2] || 0]);
+    const [a, b] = [entity(old), entity(now)], fields = fieldsLike(a, b);
+    const values = [...new Set([...a.fields.keys(), ...fields.keys()])].filter((f) => a.fields.get(f) !== fields.get(f))
+      .map((field) => ({ name: "P", category: "property_changed", field, before: a.fields.get(field), after: fields.get(field) }));
+    const row = outlineChange(a, b, values);
+    if (!row) continue;
+    if (row.entities.length && row.entities.every((e) => values.includes(e))) {
+      seen.values++; // the same list as before, with nothing left out
+      assert.equal(row.entities.length, values.length);
+      continue;
+    }
+    // Put the details into the old outline. That gives the new one.
+    seen.corners++;
+    let list = cornersOf(a.shape).map((corner, i) => [{ number: i + 1, corner }]);
+    const slot = (field) => list[+/point (\d+)/.exec(field)[1] - 1];
+    const middle = ({ extents: [low, high] }) => [0, 1].map((k) => (low[k] + high[k]) / 2);
+    const shift = row.field === "center (mm)" ? middle(b.shape).map((v, k) => v - middle(a.shape)[k]) : (row.entities.find((e) => e.field === "whole outline (mm)")?.after ?? "0, 0").split(", ").map(Number);
+    for (const one of list) for (const k of [0, 1]) one[0].corner[k] += shift[k];
+    for (const { field, before, after } of row.entities) {
+      if (/^point/.test(field)) {
+        assert.ok(cornersOf(a.shape)[+/\d+/.exec(field)[0] - 1].every((v, k) => close(v, read(before)[k])), "the old values are those of the old file");
+        slot(field)[0].corner = after && read(after);
+      } else if (/^new after/.test(field)) slot(field).push({ corner: read(after) });
+      else if (/^(arc|corner) /.test(field)) slot(field)[0].corner = [...slot(field)[0].corner.slice(0, 2), ...arcOf(after)];
+    }
+    const built = list.flat().map(({ corner }) => corner).filter(Boolean), want = cornersOf(b.shape);
+    // The radius of an arc follows from its ends and its angle.
+    const equal = (p, q) => [0, 1, 2, 4].every((k) => close(p[k], q[k]));
+    assert.ok(built.length === want.length && around(want).some((way) => way.every((p, i) => equal(p, built[i]))), JSON.stringify({ old, now, row }));
+  }
+  assert.ok(seen.corners > 150 && seen.values > 30, JSON.stringify(seen));
 });
 
 test("DXF entities without a handle to follow pair by kind, layer and size", async () => {
@@ -834,6 +941,10 @@ test("a drawing moved as a whole only when enough of it says so, and in the simp
   // The border and the holes moved together, but the plate between them kept two corners where they were.
   const inside = (to, end) => [...lay(to, some(12)), outline(1, [5, 5], [end, 5], [end, 58], [5, 58])], near = ([x, y]) => [x + 2, y + 1];
   assert.equal((await run(inside(same, 95), inside(near, 98)))[0], "listed");
+  // A round plate became larger, and its holes moved together with its center.
+  const round = (to, r) => [circle(...to([50, 30]), r), ...some(12).map(([x, y, q]) => circle(...to([30 + x / 3, 15 + y / 2]), q / 3))];
+  assert.equal((await run(round(same, 40), round(near, 43)))[0], "listed");
+  assert.deepEqual(await run(round(same, 40), round(near, 40)), ["moved", 0]);
   // A pattern looks the same when it is turned or mirrored. That is only said when it explains all, or clearly more.
   const pattern = [10, 30, 50, 70, 90].flatMap((x) => [10, 20, 30, 40, 50].map((y) => [x, y, 2]));
   assert.deepEqual(await run(lay(same, pattern), lay(far, pattern)), ["moved", 0]);
