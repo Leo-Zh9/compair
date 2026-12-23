@@ -31,6 +31,8 @@ D2_QUANTILES = 32
 # Face comparison: a point of one part's face that is further (mm) than this from the
 # other part is a difference. The same distance counts as the same placement elsewhere.
 FACE_TOL = 1e-3
+# Volumes that differ by less than this fraction are the same number, give or take rounding.
+SAME_VOLUME = 1e-9
 # An alignment is refined until the faces meet this closely (mm), if they do at all.
 # Booleans on free-form faces 2e-6 mm apart can run for minutes; on exact ones they do not.
 FACE_EXACT = 1e-9
@@ -53,6 +55,6 @@ ALGO_VERSIONS = {
     "extract": "2",
     "part_props": "2",
     "mesh": "1",
-    "equivalence": "8",
+    "equivalence": "9",
     "interference": "2",
 }
