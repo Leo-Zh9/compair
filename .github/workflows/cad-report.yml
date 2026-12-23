@@ -4,15 +4,16 @@ on:
     inputs:
       base_ref:
         description: Base commit for the installation check
-        default: ac9be38c70cecd436e5081443adf00c5a748d4b1
+        default: eafaae95b8683f4c4f6de52fd16fd4733c3cc0c1
         required: true
       head_ref:
         description: Head commit for the installation check
-        default: 19c7362fa550c45f3ebdcbda27351e46f4d9b8eb
+        default: 3bc2b97023d2e77eac808e07f5aa520f11a2f36c
         required: true
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - ".github/workflows/cad-report.yml"
       - "**/*.[sS][tT][eE][pP]"
       - "**/*.[sS][tT][pP]"
       - "**/*.[sS][tT][lL]"
@@ -53,7 +54,7 @@ jobs:
           client-id: ${{ vars.DATUM_APP_CLIENT_ID }}
           private-key: ${{ secrets.DATUM_APP_PRIVATE_KEY }}
           permission-pull-requests: write
-      - uses: Leo-Zh9/datum@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
+      - uses: Leo-Zh9/datum@b095e0a2be16c1d450d199c217a1ea1d19f94ab2
         with:
           base: ${{ inputs.base_ref || github.event.pull_request.base.sha }}
           head: ${{ inputs.head_ref || github.event.pull_request.head.sha }}
