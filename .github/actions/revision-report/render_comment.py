@@ -11,7 +11,10 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 MARK = "<!-- datum-revision-report -->"
-BRAND = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
+# What readers see, the same as in site/src/lib/site.ts. site/scripts/name.test.mjs finds the rest.
+NAME = "Compear"
+SITE = "https://compear.vercel.app/"
+BRAND = f'<img src="{SITE}icon.svg" width="22" height="22" alt=""> **{NAME}**'
 GUIDE = "https://github.com/Leo-Zh9/datum/blob/main/docs/github-review.md"
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
@@ -349,7 +352,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
         return None, {}
     args = dict(repo=repo.removeprefix("https://github.com/"), pr=pr, run=run,
                 base=report["baseCommit"], head=report["headCommit"], unit=unit, t=tolerance)
-    prefix = "https://datum-diff.vercel.app/compare/?preview=1#" + urlencode(args)
+    prefix = SITE + "compare/?preview=1#" + urlencode(args)
     total = f"&total={len(files)}"
     pairs = []
     indices = {}
@@ -564,7 +567,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)
     links = []
     if not public:
-        preview = "**[🔗 Compare local files](https://datum-diff.vercel.app/compare/?files=1)**"
+        preview = f"**[🔗 Compare local files]({SITE}compare/?files=1)**"
     links.append(f"[Full report]({url})")
     if artifact and artifact.startswith(f"{url}/artifacts/") and artifact.rsplit("/", 1)[1].isdigit():
         links.append(f"[JSON]({artifact})")
@@ -608,9 +611,9 @@ def render_setup(setup, example, detail, url, repo):
         lines.append(f"{count(reviewed, 'file')} here can be reviewed: {formats(setup['reviewed'])}. "
                      "A pull request that changes one of them gets a review.")
     elif setup["leftOut"]:
-        lines.append(f"**Nothing will be reviewed yet.** The `paths` input leaves out {count(setup['leftOut'], 'file')} that Datam could read.")
+        lines.append(f"**Nothing will be reviewed yet.** The `paths` input leaves out {count(setup['leftOut'], 'file')} that could be read.")
     else:
-        lines.append("**Nothing will be reviewed yet.** Datam found no file in a format that it reads. Export a model as STEP or STL to start.")
+        lines.append("**Nothing will be reviewed yet.** No file has a format that can be read. Export a model as STEP or STL to start.")
     if other:
         lines += ["", f"{count(other, 'CAD file')} cannot be read: {formats(setup['other'])}. Export such files as STEP to have them reviewed."]
     if example:

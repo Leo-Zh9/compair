@@ -6,7 +6,7 @@ The [first run](https://github.com/Leo-Zh9/datum/actions/runs/50253537196) on PR
 
 ## Preview a pull request
 
-Without the workflow, open **Compare files** in Datam and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
+Without the workflow, open [Compare files](https://compear.vercel.app/compare/?files=1) and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
 
 Choose **🔗 Preview in browser** to compare revisions side by side. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Below the filename, **before** opens the old revision on GitHub, at the commit that was compared. The filename opens the new one, or **after** does when the filename opens a preview. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 
@@ -20,7 +20,7 @@ Private repositories use **Compare local files** instead. In the comment, open t
 
 ## Choose what appears on the pull request
 
-In Datam, open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
+On the [homepage](https://compear.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
 
 | Style | Input | Pull request |
 | --- | --- | --- |
@@ -72,9 +72,9 @@ The supplied workflow skips drafts, starts when a matching PR is ready for revie
 
 Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub can leave no report. It does not prevent merging when the workflow is optional.
 
-On pull requests from the same repository, Datam updates its existing comment on each run. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
+On pull requests from the same repository, the Action updates its existing comment on each run. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
 
-### Files that Datum does not read
+### Files that cannot be read
 
 A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a GLB with an animation. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`. To leave such files out, use the `paths` input.
 
@@ -82,7 +82,7 @@ A file can be sound and still be outside the [supported formats](formats.md), su
 
 - **One part.** While others wait, its shape check gets a quarter of the time that is left for the file. When that is not enough, it is reported as inconclusive, and the report says that its shape check ran out of time. The other parts get their normal result. The list of parts to reprint names it as not known. An inconclusive part does not fail the check unless `fail-on` contains `geometry_inconclusive`.
 - **One file.** Its comparison ends after 30 minutes for a pair of STEP files and after 10 minutes for the other formats. The report names it as not compared, with the reason. The same happens to a file that needs too much memory. A file that takes more than 3 minutes is put aside while others wait, and tried again after them. With a short limit for the whole review it gets half of the time that is left instead, and no second try.
-- **Many files.** They are compared from the smallest to the largest, and pairs that Datam made itself come last. Meshes, drawings and robot files run side by side, as many as the runner has processors. A pair of STEP files has the runner for itself.
+- **Many files.** They are compared from the smallest to the largest, and pairs that the Action found itself come last. Meshes, drawings and robot files run side by side, as many as the runner has processors. A pair of STEP files has the runner for itself.
 
 A part that finishes in time gets the same result on a slow runner as on a fast one. Which parts finish can differ between runs.
 
@@ -102,10 +102,10 @@ When 220 seconds were not enough, the comment and the job summary say so near th
 
 By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Datam%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fdatum-diff.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compear%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompear.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
 2. Upload a square logo in the app settings. Install the app on the target repository only.
 3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `DATUM_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `DATUM_APP_CLIENT_ID` after the key is in place. Never commit the key.
-4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [Datam’s workflow](../.github/workflows/cad-report.yml). This repository already has those steps. The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
+4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [the workflow of this repository](../.github/workflows/cad-report.yml). The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
 5. Run a same-repository pull request review. The app slug determines the author. Remove the Client ID variable to return to the default author.
 
 Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid running PR scripts with access to secrets. The default workflow uses the built-in token when the app is unconfigured.
@@ -145,11 +145,11 @@ Each changed file has an entry under `files` with its `state`:
 | `analyzed` | The files were compared. The result is in `report`. |
 | `review_required` | The same, and a change matches `fail-on`. |
 | `added`, `deleted` | There is only one revision. |
-| `unsupported` | Datum does not read this kind of file. `reason` says why. |
+| `unsupported` | This kind of file cannot be read. `reason` says why. |
 | `comparison_failed` | The comparison failed, or needed too much time or memory. `reason` says which. |
 | `not_finished` | The run was stopped before this file. |
 
-`printCheck` is there when the check of the prints was not finished, and says why. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that Datum made itself. `baseCommit` is the commit where the branch left its target.
+`printCheck` is there when the check of the prints was not finished, and says why. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that the Action found itself. `baseCommit` is the commit where the branch left its target.
 
 ## Replace a script of your own
 
@@ -160,9 +160,9 @@ These inputs take over what such a script usually does:
 - `fail-on` fails the check for the changes you name.
 - `stl-dir` lists the prints that changed and the STL files that disagree with their STEP file.
 
-Both can run side by side. Datam writes only its own comment, job summary and JSON artifact. Remove the script once both agree on your files.
+Both can run side by side. The Action writes only its own comment, job summary and JSON artifact. Remove the script once both agree on your files.
 
-## Remove Datam
+## Remove the review
 
 Delete `.github/workflows/cad-review.yml` from every branch that receives pull requests. GitHub runs the workflow from the merge of a pull request with its target branch.
 

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from render_comment import code, describe, render, render_setup
+from render_comment import NAME, code, describe, render, render_setup
 
 
 def file(state="analyzed", category="position_modified"):
@@ -29,7 +29,7 @@ class CommentTest(unittest.TestCase):
         args = dict(repo=repo, pr="6", run="1", artifact=url + "/artifacts/123")
         for mode in ("brief", "standard", "full"):
             body = render(data, mode, url, public=True, **args)
-            for expected in ("**Datam**", "[🔗 Preview in browser]", "old=arm+v1.step", "new=arm%232.step",
+            for expected in (f"**{NAME}**", "[🔗 Preview in browser]", "old=arm+v1.step", "new=arm%232.step",
                              "[JSON]", "base=" + data["baseCommit"], "head=" + data["headCommit"]):
                 self.assertIn(expected, body)
             private = render(data, mode, url, **args)
@@ -44,7 +44,7 @@ class CommentTest(unittest.TestCase):
         # The page asks for both numbers. A push has no pull request.
         for numbers in (dict(run="1"), dict(pr="6"), dict(pr="0", run="1")):
             body = render(data, "standard", None, **numbers, **args)
-            self.assertNotIn("datum-diff.vercel.app/compare", body)
+            self.assertNotIn("compear.vercel.app/compare", body)
             self.assertIn(f"[`arm.step`](https://github.com/owner/repo/blob/{'b' * 40}/arm.step)", body)
         # One name that the page refuses must not take the link from the other files.
         data["files"][0].update(basePath="\ufffd.step", headPath="\ufffd.step")
@@ -167,7 +167,7 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        links = re.findall(r"https://datum-diff\.vercel\.app/compare/[^ )]+", body)
+        links = re.findall(r"https://compear\.vercel\.app/compare/[^ )]+", body)
         self.assertEqual(len(links), 4)
         for i, link in enumerate(links[1:]):
             self.assertEqual(link, links[0] + f"&index={i}")
@@ -185,7 +185,7 @@ class CommentTest(unittest.TestCase):
         # One more character in each path, until the third and then the second file no longer fits.
         for length in range(200, 420):
             long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
-            for link in re.findall(r"https://datum-diff\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
+            for link in re.findall(r"https://compear\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
                 self.assertIn("&total=6", link)
                 self.assertLessEqual(len(link + "&index=2"), 1800)
         brief = render(data, "brief", "url", **args)
@@ -764,6 +764,34 @@ esac
             self.assertIn("github-actions[bot]", queries[0])
             self.assertIn("datum-cad-review[bot]", queries[-1])
             self.assertNotIn("github-actions[bot]", queries[-1])
+
+    def test_comment_with_an_earlier_name_is_updated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "datum-report.json").write_text(json.dumps(report(file())))
+            gh = root / "gh"
+            # The filter of the script runs on real comments.
+            gh.write_text("""#!/bin/bash
+case "$2" in
+  */pulls/*) echo abc123 ;;
+  */comments) jq -r "$5" "$RUNNER_TEMP/comments" ;;
+  -X) echo "$3 $4" >> "$RUNNER_TEMP/posted"; printf %s "${6#body=}" > "$RUNNER_TEMP/body" ;;
+esac
+""")
+            gh.chmod(0o700)
+            marker = "<!-- datum-revision-report -->"
+            def said(number, body, login="github-actions[bot]"):
+                return {"id": number, "user": {"login": login}, "body": body}
+            for old in ("An earlier name", NAME):
+                (root / "comments").write_text(json.dumps([said(1, f"**{old}** without the marker"), said(2, f"> {marker} quoted"),
+                    said(3, marker + "\nby somebody else", "somebody"), said(4, f"{marker}\n<img src=x> **{old}** · 1 file"), said(5, "Later.")]))
+                (root / "posted").unlink(missing_ok=True)
+                subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True, env=dict(
+                    PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false", REPORT_HEAD="abc123",
+                    CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo", PR="5", GITHUB_RUN_ID="1"))
+                self.assertEqual((root / "posted").read_text(), "PATCH repos/owner/repo/issues/comments/4\n", old)
+                body = (root / "body").read_text()
+                self.assertTrue(body.startswith(marker + "\n") and f"**{NAME}** · 1 file" in body)
 
 
 if __name__ == "__main__":

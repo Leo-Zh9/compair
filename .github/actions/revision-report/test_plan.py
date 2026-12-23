@@ -13,7 +13,7 @@ import time
 import unittest
 from urllib.parse import parse_qs, urlsplit
 
-from render_comment import render
+from render_comment import NAME, render
 from result_file import CATEGORIES, check, plain, sentence
 
 
@@ -220,7 +220,7 @@ class SelectionTest(unittest.TestCase):
             self.commit({name: text for name in files})
         chosen, notes, _ = self.select(".")
         self.assertEqual({name for _, name in chosen}, set(files[:-3]))
-        self.assertIn("Skipped 3 changed files that Datum cannot read.", notes)
+        self.assertIn("Skipped 3 changed files in formats that cannot be read.", notes)
 
     def test_mixed_folder(self):
         body = "".join(f"line {i}\n" for i in range(50))
@@ -234,7 +234,7 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("compared CAD/a.step", report)
         self.assertIn("- Added `CAD/draft.step`", report)
         self.assertIn("- Deleted `CAD/export.step`", report)
-        self.assertIn("Skipped 3 changed files that Datum cannot read.", report)
+        self.assertIn("Skipped 3 changed files in formats that cannot be read.", report)
         self.assertNotIn("README", report)
         self.assertNotIn("failed", report)
         self.assertIn("changed-files=3\nfailed=false\n", self.output.read_text())
@@ -444,14 +444,14 @@ fi"""
         fork = {"number": 5, "base": {"sha": "0"}, "head": {"repo": {"full_name": "someone/fork"}}}
         public, private = {"visibility": "public"}, {"visibility": "private"}
         for event, link in (
-            (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://datum-diff\S+)\)\*\*"),
+            (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://compear\S+)\)\*\*"),
             (dict(pull_request=fork, repository=private), r"\*\*\[🔗 Compare local files\]\(\S+/compare/\?files=1\)\*\*"),
             (dict(repository=public), None),
         ):
             with self.subTest(event=event):
                 _, text, _ = self.compare(["plate.step"], self.HOLE, GITHUB_EVENT_PATH=self.event(**event))
                 top, details = text.split("\n## Detailed report\n")
-                self.assertRegex(top, r"^<img [^>]*> \*\*Datam\*\* · 1 file · 1 change\n")
+                self.assertRegex(top, r"^<img [^>]*> \*\*" + NAME + r"\*\* · 1 file · 1 change\n")
                 self.assertRegex(top, r"\| \[`plate\.step`\]\(https://github\.com/owner/repo/blob/\w{40}/plate\.step\)" + self.BEFORE + r" \| `plate` new 8 mm hole \|\n")
                 self.assertRegex(details, r"^\nCompared `\w{10}` → `\w{10}`\n\n\nengine report\n$")
                 found = re.search(link, top) if link else None
@@ -500,7 +500,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             rest = literal.sub("", text)
             self.assertNotIn("::", rest)
             self.assertNotIn("![", rest)
-            self.assertEqual(rest.count("<img"), rest.count('<img src="https://datum-diff.vercel.app/icon.svg"'))
+            self.assertEqual(rest.count("<img"), rest.count('<img src="https://compear.vercel.app/icon.svg"'))
             links = re.findall(r"\]\(([^) ]*)", rest)
             # One file is late, and the sentence about that has a fixed link.
             guide = "https://github.com/Leo-Zh9/datum/blob/main/docs/github-review.md#give-a-review-more-time"
@@ -508,7 +508,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             for target in links:
                 if target == guide:
                     continue
-                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|datum-diff\.vercel\.app/compare)/")
+                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|compear\.vercel\.app/compare)/")
             for row in re.findall(r"^\|.*", text, re.M):
                 self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
         # GitHub reads commands from the log. It ignores them between these two lines.
@@ -686,7 +686,7 @@ esac""")
         summary, comment, out = self.set_up([first, edited, {**edited, "notes.md": "2"}], paths="*", FAIL_ON="geometry_modified", STL_DIR="prints")
         example = self.rev("HEAD~2")
         for text in (summary, comment):
-            self.assertIn("**Datam** · the review of CAD files is set up\n", text)
+            self.assertIn(f"**{NAME}** · the review of CAD files is set up\n", text)
             self.assertIn("\n3 files here can be reviewed: 2 STEP, 1 STL. A pull request that changes one of them gets a review.\n", text)
             self.assertIn("\n2 CAD files cannot be read: 1 F3D, 1 SLDPRT. Export such files as STEP to have them reviewed.\n", text)
             answer, review = text.split("\n**Example, not a change in this pull request.** ")
@@ -760,8 +760,8 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
 
     def test_setup_without_a_readable_file(self):
         for files, paths, want in (
-            ({"a.sldprt": "1", "b.txt": "1"}, "*.step", "Datam found no file in a format that it reads."),
-            ({"a.step": "1", "b.STP": "1"}, "CAD/", "The `paths` input leaves out 2 files that Datam could read."),
+            ({"a.sldprt": "1", "b.txt": "1"}, "*.step", "No file has a format that can be read."),
+            ({"a.step": "1", "b.STP": "1"}, "CAD/", "The `paths` input leaves out 2 files that could be read."),
         ):
             summary, comment, out = self.set_up([files], paths=paths)
             for text in (summary, comment):
@@ -808,7 +808,7 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
     def test_edited_workflow(self):
         history = [{"a.step": "1", self.WORKFLOW: "1"}, {"a.step": "2", self.WORKFLOW: "1"}]
         for text in self.set_up(history)[:2]:
-            self.assertIn("**Datam** · the review workflow changed\n", text)
+            self.assertIn(f"**{NAME}** · the review workflow changed\n", text)
             self.assertNotIn("set up", text)
             self.assertIn("**Example", text)
 
@@ -824,7 +824,7 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
         before = [{"a.step": "1"}, {"a.step": "2"}]
         summary, comment, out = self.set_up(before, change={"a.step": "3"}, gh="123")
         for text in (summary, comment):
-            self.assertIn("**Datam** · 1 file · 1 change", text)
+            self.assertIn(f"**{NAME}** · 1 file · 1 change", text)
             self.assertNotIn("set up", text)
         self.assertEqual((self.tmp / "method").read_text(), "PATCH\n")
         self.assertEqual(out["changed-files"], "1")

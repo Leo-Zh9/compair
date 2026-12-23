@@ -3,7 +3,7 @@ set -euo pipefail
 # The scripts run with -I, and the STEP tools without the variables that Python reads.
 unset "${!PYTHON@}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-# The formats Datum reads. Keep the default of the paths input in action.yml the same.
+# The formats that can be read. Keep the default of the paths input in action.yml the same.
 FORMATS="step stp iges igs brep stl obj 3mf gltf glb dae urdf xacro dxf"
 # Seconds for the whole review, or 0 for no limit. The clock starts in the --plan step.
 if [[ ! "${DATUM_TIME_LIMIT:-0}" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then

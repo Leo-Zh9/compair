@@ -10,7 +10,7 @@ from collections import Counter
 from threading import Timer
 
 SAME = {"STP": "STEP", "IGS": "IGES"}
-# CAD formats that Datum does not read. Extensions that other programs use as well, such as asm, are left out.
+# CAD formats that cannot be read. Extensions that other programs use as well, such as asm, are left out.
 OTHER = ("sldprt sldasm slddrw ipt iam idw f3d f3z catpart catproduct catdrawing prt psm 3dm fcstd scad skp dwg "
          "x_t x_b jt").split()
 SECONDS = 20  # to look for an example in a long history
