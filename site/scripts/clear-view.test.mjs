@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BoxGeometry, CylinderGeometry, Matrix4, PlaneGeometry, Sphere, Vector3 } from "three";
-import { arc, clearView as search } from "../src/lib/clearView.ts";
+import { advance, arc, clearView as search, spots } from "../src/lib/clearView.ts";
 
-// Without the time limit, so that a slow machine gives the same answers.
-const clearView = (...args) => search(...args, Infinity);
+const clearView = (...args) => advance(search(...args), Infinity).value;
 
 const body = (geometry, [x, y, z] = [0, 0, 0], hot) => ({ geometry, matrix: new Matrix4().makeTranslation(x, y, z), hot });
 const box = (size, at) => body(new BoxGeometry(...size), at);
@@ -75,10 +74,42 @@ test("a very fine mesh keeps its view too, and does not hold up the page", () =>
   assert.equal(clearView(subject, new Sphere(new Vector3(), 70), 300, from), from);
   const below = from.clone().negate();
   assert.ok(clearView(subject, new Sphere(new Vector3(), 70), 300, below).z > 0);
-  const start = performance.now();
-  search(subject, new Sphere(new Vector3(), 70), 300, below);
-  assert.ok(performance.now() - start < 500);
-  assert.equal(search([{ targets: [boss()], blockers: [floor, rib] }], spot, 5, from, 0), undefined); // when time is up
+  // The page is free after each step, and the steps lead to the same answer.
+  const steps = search(subject, new Sphere(new Vector3(), 70), 300, below);
+  let longest = 0, taken = 0, found;
+  while (!found) {
+    const start = performance.now();
+    found = advance(steps, 0);
+    longest = Math.max(longest, performance.now() - start);
+    taken++;
+  }
+  assert.ok(longest < 300, "a step takes " + longest);
+  assert.ok(taken > 50, "steps " + taken);
+  assert.deepEqual(found.value, clearView(subject, new Sphere(new Vector3(), 70), 300, below));
+});
+
+test("marks in two places are two spots, the larger one first", () => {
+  // A long plate of 200 x 20 squares, marked in a corner of 2 x 2 and in the opposite one of 3 x 3.
+  const plate = new PlaneGeometry(200, 20, 200, 20);
+  const hot = Uint8Array.from({ length: plate.index.count / 3 }, (_, i) => {
+    const x = Math.floor(i / 2) % 200, y = Math.floor(i / 400);
+    return (x < 2 && y < 2) || (x > 196 && y > 16) ? 1 : 0;
+  });
+  const found = spots(body(plate, undefined, hot));
+  assert.deepEqual(found.map(({ area }) => Math.round(area)), [9, 4]);
+  assert.deepEqual(found[0].box.min.toArray(), [97, -10, 0]);
+  assert.deepEqual(found[1].box.max.toArray(), [-98, 10, 0]);
+  assert.deepEqual(spots(body(plate)), []);
+  // Only the marks of one place count for its view.
+  const wall = box([1, 40, 40], [80, 0, 0]);
+  const [right] = found, at = new Sphere(right.box.getCenter(new Vector3()), 3);
+  const see = (within) => clearView([{ targets: [{ ...body(plate, undefined, hot), within }], blockers: [wall] }], at, 60, new Vector3(-0.9, 0, 0.44).normalize());
+  assert.ok(see(right.box).x > -0.9);
+});
+
+test("one mark across many cells is one spot", () => {
+  const strip = new PlaneGeometry(200, 1, 1, 1); // two long triangles
+  assert.equal(spots(body(strip, undefined, new Uint8Array([1, 1]))).length, 1);
 });
 
 test("the camera goes round its target, not through it", () => {

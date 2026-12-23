@@ -6,6 +6,7 @@ export interface Body {
   geometry: BufferGeometry;
   matrix: Matrix4;
   hot?: Uint8Array;
+  within?: Box3; // of the marked triangles, only those that start in here
 }
 
 // Things drawn together: what the reader wants to see, and what can stand in front of it.
@@ -19,7 +20,6 @@ const SHOWN = 0.05; // of the changed surface, as the camera sees it
 const HIDDEN = 0.002;
 
 const SAMPLE = 100000; // triangles, to choose the points from
-const TIME = 100; // ms. The search runs while the page waits, so it gives up rather than take long.
 
 // Directions spread evenly over a sphere. Straight up and down are left out: orbit controls cannot turn there.
 const directions = Array.from({ length: 60 }, (_, i) => {
@@ -35,12 +35,13 @@ function spread(bodies: Body[]) {
   const count = bodies.reduce((n, { geometry }) => n + corners(geometry) / 3, 0);
   const step = 3 * Math.ceil(count / SAMPLE); // a part of a very fine mesh tells as much
   const visit = (use: (area: number) => void) => {
-    for (const { geometry, matrix, hot } of bodies) {
+    for (const { geometry, matrix, hot, within } of bodies) {
       const { array } = geometry.getAttribute("position"), index = geometry.index?.array;
       const side = Math.sign(matrix.determinant()); // a mirrored placement turns its triangles over
       for (let i = 0, n = corners(geometry); i < n; i += step) {
         if (hot && !hot[i / 3]) continue;
         a.fromArray(array, 3 * (index ? index[i] : i)).applyMatrix4(matrix);
+        if (within && !within.containsPoint(a)) continue;
         b.fromArray(array, 3 * (index ? index[i + 1] : i + 1)).applyMatrix4(matrix).sub(a);
         c.fromArray(array, 3 * (index ? index[i + 2] : i + 2)).applyMatrix4(matrix).sub(a);
         const length = normal.crossVectors(b, c).length();
@@ -72,8 +73,8 @@ interface Dot {
 
 // Removes the dots that a body hides, seen by a camera at the origin that looks along z. They are
 // sorted by u, so each triangle meets only the few in its reach. `between` holds all there is from
-// the camera to the dots. False when time is up.
-function hide(dots: Dot[], { geometry, matrix, hot }: Body, camera: Matrix4, between: Box3, slack: number, end: number) {
+// the camera to the dots.
+function* hide(dots: Dot[], { geometry, matrix, hot }: Body, camera: Matrix4, between: Box3, slack: number) {
   const { array } = geometry.getAttribute("position"), index = geometry.index?.array;
   const m = new Matrix4().multiplyMatrices(camera, matrix).elements;
   const { min, max } = between.clone().applyMatrix4(matrix.clone().invert());
@@ -83,7 +84,7 @@ function hide(dots: Dot[], { geometry, matrix, hot }: Body, camera: Matrix4, bet
   for (let k = dots.length - 1; k >= 0; k--) first[Math.floor((dots[k].u - low) * scale)] = k;
   for (let c = 255; c >= 0; c--) first[c] = Math.min(first[c], first[c + 1]);
   for (let i = 0, n = corners(geometry); i < n; i += 3) {
-    if (i % 49152 === 0 && performance.now() > end) return false;
+    if (i % 49152 === 0) yield;
     if (hot?.[i / 3]) continue;
     const a = 3 * (index ? index[i] : i), b = 3 * (index ? index[i + 1] : i + 1), c = 3 * (index ? index[i + 2] : i + 2);
     if (array[a] > max.x && array[b] > max.x && array[c] > max.x) continue;
@@ -119,7 +120,6 @@ function hide(dots: Dot[], { geometry, matrix, hot }: Body, camera: Matrix4, bet
       if (at > 0 && at < depth - slack) dots[k].weight = 0;
     }
   }
-  return true;
 }
 
 // A camera's way from one place to another around its target, `t` from 0 to 1. A straight line would
@@ -133,10 +133,9 @@ export function arc(from: Vector3, to: Vector3, t: number) {
 }
 
 // The direction closest to `current` from which a camera at `distance` shows the subjects.
-// `current` is kept if it shows them already. Null if they cannot be seen from any side, undefined
-// if that would take too long to find out.
-export function clearView(subjects: Subject[], { center, radius }: Sphere, distance: number, current: Vector3, time = TIME) {
-  const end = performance.now() + time;
+// `current` is kept if it shows them already. Null if they cannot be seen from any side. The search
+// yields every few milliseconds, because on a slow computer or a fine mesh it can take seconds.
+export function* clearView(subjects: Subject[], { center, radius }: Sphere, distance: number, current: Vector3): Generator<void, Vector3 | null> {
   const views = subjects.filter((s) => s.blockers.length).map(({ targets, blockers }) => ({
     points: spread(targets),
     blockers: blockers.map((body) => {
@@ -146,8 +145,8 @@ export function clearView(subjects: Subject[], { center, radius }: Sphere, dista
   })).filter((s) => s.points.length);
   if (!views.length) return current;
   const eye = new Vector3(), line = new Vector3(), foot = new Vector3();
-  // The share of the changed surface that the camera sees from one side. Undefined when time is up.
-  function shown({ points, blockers }: (typeof views)[number], direction: Vector3) {
+  // The share of the changed surface that the camera sees from one side.
+  function* shown({ points, blockers }: (typeof views)[number], direction: Vector3) {
     eye.copy(center).addScaledVector(direction, distance);
     const camera = new Matrix4().lookAt(eye, center, new Vector3(0, 0, 1)).setPosition(eye).invert();
     camera.premultiply(new Matrix4().makeScale(1, 1, -1)); // look along z
@@ -164,25 +163,78 @@ export function clearView(subjects: Subject[], { center, radius }: Sphere, dista
       // Only what is near the line from the camera to the change can be in the way.
       const along = MathUtils.clamp(line.subVectors(around.center, center).dot(direction), 0, distance);
       if (foot.copy(center).addScaledVector(direction, along).distanceTo(around.center) > around.radius + radius) continue;
-      if (!hide(dots, body, camera, between, radius * 0.001, end)) return undefined;
+      yield* hide(dots, body, camera, between, radius * 0.001);
     }
     return dots.reduce((sum, { weight }) => sum + weight, 0) / points.length;
   }
 
-  // The nearest sides come first, so stopping early still leaves the best ones to choose from.
   const options = [current, ...[...directions].sort((a, b) => b.dot(current) - a.dot(current))];
   const all: number[][] = views.map(() => []);
-  let count = 0;
   for (const direction of options) {
-    const seen = views.map((s) => shown(s, direction));
-    if (seen.includes(undefined)) break;
-    seen.forEach((share, i) => all[i].push(share!));
+    for (const [i, view] of views.entries()) all[i].push(yield* shown(view, direction));
     // Most views are fine as they are.
-    if (!count++ && all.every(([share]) => share >= SHOWN)) return current;
+    if (direction === current && all.every(([share]) => share >= SHOWN)) return current;
   }
   const scores = all.filter((s) => Math.max(...s) > HIDDEN);
-  if (!scores.length) return count < options.length ? undefined : null;
+  if (!scores.length) return null;
   const worst = scores[0].map((_, i) => Math.min(...scores.map((s) => s[i])));
   const best = Math.max(...worst);
   return best > HIDDEN ? options[worst.findIndex((s) => s >= best / 2)] : null;
+}
+
+// Runs a search for some milliseconds. Undefined if it needs more.
+export function advance<T>(search: Generator<void, T>, time: number) {
+  const end = performance.now() + time;
+  while (true) {
+    const { done, value } = search.next();
+    if (done) return { value: value as T };
+    if (performance.now() > end) return undefined;
+  }
+}
+
+// The separate places where triangles are marked, the largest first.
+export function spots({ geometry, hot }: Body) {
+  if (!hot) return [];
+  const cached = geometry.userData.spots as { box: Box3; area: number }[] | undefined;
+  if (cached) return cached;
+  const { array } = geometry.getAttribute("position"), index = geometry.index?.array;
+  const marked: number[] = [];
+  hot.forEach((on, i) => on && marked.push(i));
+  const step = Math.ceil(marked.length / SAMPLE);
+  const corner = (face: number, k: number) => new Vector3().fromArray(array, 3 * (index ? index[3 * face + k] : 3 * face + k));
+  const region = new Box3();
+  const triangles = marked.filter((_, i) => i % step === 0).map((face) => [0, 1, 2].map((k) => corner(face, k)));
+  for (const triangle of triangles) for (const at of triangle) region.expandByPoint(at);
+  // What meets in one of 32 x 32 x 32 cells, or in two cells side by side, belongs together.
+  const size = region.getSize(new Vector3()).length() / 32 || 1;
+  const parent = new Map<number, number>();
+  const root = (cell: number): number => {
+    let at = cell;
+    while (parent.get(at) !== at) at = parent.get(at)!;
+    parent.set(cell, at);
+    return at;
+  };
+  const cellOf = (at: Vector3) => {
+    const [x, y, z] = at.clone().sub(region.min).divideScalar(size).toArray().map(Math.floor);
+    const cell = x + 1 + 64 * (y + 1 + 64 * (z + 1));
+    if (!parent.has(cell)) parent.set(cell, cell);
+    return cell;
+  };
+  for (const triangle of triangles) {
+    const [a, b, c] = triangle.map(cellOf);
+    parent.set(root(b), root(a));
+    parent.set(root(c), root(a));
+  }
+  for (const cell of [...parent.keys()])
+    for (const x of [-1, 0, 1]) for (const y of [-64, 0, 64]) for (const z of [-4096, 0, 4096])
+      if (parent.has(cell + x + y + z)) parent.set(root(cell + x + y + z), root(cell));
+  const found = new Map<number, { box: Box3; area: number }>();
+  for (const triangle of triangles) {
+    const [a, b, c] = triangle, key = root(cellOf(a));
+    const spot = found.get(key) ?? { box: new Box3(), area: 0 };
+    for (const at of triangle) spot.box.expandByPoint(at);
+    spot.area += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+    found.set(key, spot);
+  }
+  return (geometry.userData.spots = [...found.values()].sort((a, b) => b.area - a.area));
 }
