@@ -2317,7 +2317,33 @@ test("a glTF with textures is compared by its shape, and its look by what is wri
   };
   const same = "The same in both files.false", differs = "The material or texture of 1 part differs.true";
   const open = "Where colours and textures sit on 1 part was not compared.true";
-  for (const other of [{ image: "blue" }, { colour: [1, 0, 0, 1] }, { names: ["oak", "steel"] },
+  // The same picture packed in another way is another file too, and nobody unpacks it.
+  const packed = "The image files of 1 part differ, and may still show the same.true";
+  assert.equal(await said(painted(), painted({ image: "blue" })), packed);
+  assert.equal(await said(painted(), painted({ image: "blue", colour: [1, 0, 0, 1] })), differs);
+  assert.equal(await said(painted(), painted({ image: "blue", wide: 2 })), differs); // the place of the picture too
+  // Two materials with a picture each. When a picture went elsewhere, more than its file changed.
+  const two = ({ wood = "red", steel = "gray", edit } = {}) => painted({ image: wood, bin: [Buffer.from(steel.padEnd(16))], edit: (d) => {
+    d.images[1].bufferView = 5;
+    d.materials[1].pbrMetallicRoughness.baseColorTexture = { index: 1 };
+    edit?.(d);
+  } });
+  const again = { wood: "red again", steel: "gray again" }, both = differs.replace("1 part differs", "2 parts differs");
+  const swap = (list, key) => { [list[0][key], list[1][key]] = [list[1][key], list[0][key]]; };
+  const meshes = (d) => swap(d.meshes.map((m) => m.primitives[0]), "material");
+  assert.equal(await said(two(), two(again)), packed.replace("1 part", "2 parts"));
+  assert.equal(await said(two(), two({ ...again, wood: "red" })), packed);
+  assert.equal(await said(two(), two({ edit: (d) => swap(d.textures, "source") })), both);
+  assert.equal(await said(two(), two({ edit: (d) => { d.textures[0].source = 1; } })), differs); // the picture of the other
+  assert.equal(await said(two(), two({ edit: meshes })), both);
+  assert.equal(await said(two(), two({ ...again, edit: meshes })), both);
+  const bumps = (index) => (d) => {
+    d.materials[0].normalTexture = { index: 1 - index };
+    d.materials[0].pbrMetallicRoughness.baseColorTexture.index = index;
+  };
+  assert.equal(await said(two({ edit: bumps(0) }), two({ edit: bumps(1) })), differs);
+  assert.equal(await said(two({ edit: bumps(0) }), two({ ...again, edit: bumps(0) })), packed.replace("1 part", "2 parts"));
+  for (const other of [{ colour: [1, 0, 0, 1] }, { names: ["oak", "steel"] },
     { edit: (d) => { d.materials[0].pbrMetallicRoughness.baseColorTexture.extensions = { KHR_texture_transform: { scale: [2, 2] } }; } },
     { edit: (d) => { d.materials[0].extensions = { KHR_materials_unlit: {} }; } },
     { edit: (d) => { d.materials[0].extensions = { KHR_materials_ior: { ior: 1.4 } }; } },
@@ -2396,7 +2422,7 @@ test("a glTF with textures is compared by its shape, and its look by what is wri
   assert.equal(await said(painted({ uri: "data:image/svg+xml,%3Csvg/%3E" }), painted({ uri: "data:image/svg+xml,%3Csvg/%3E" })), same);
   // The fallback of a WebP image, and a material that is only described in the list of its extension.
   const webp = (image) => painted({ image, edit: (d) => { d.textures[0] = { source: 0, extensions: { EXT_texture_webp: { source: 1 } } }; } });
-  assert.equal(await said(webp("red"), webp("blue")), differs);
+  assert.equal(await said(webp("red"), webp("blue")), packed);
   const listed = (name) => painted({ edit: (d) => {
     d.extensions = { NV_materials_mdl: { functionCalls: [{ functionName: name }] } };
     d.materials[0].extensions = { NV_materials_mdl: { functionCall: 0 } };
