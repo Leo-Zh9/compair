@@ -9,7 +9,7 @@ import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
-import { model } from "../src/formats/model.ts";
+import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
 import { ownTriangles } from "../src/formats/spread.ts";
@@ -1321,6 +1321,38 @@ test("a damaged file never shows the words of a library", async () => {
     await assert.rejects(compare(part, part, noCad), (error) => error instanceof Unsupported && error.message === "Export the file as glTF 2.0. It holds glTF 1.0.");
   const crash = async () => ({ ReadStepFile: () => { throw new WebAssembly.RuntimeError("null function or function signature mismatch"); } });
   await assert.rejects(compare(file("a.step", "x"), file("a.step", "x"), crash), /^Error: This STEP file cannot be read\./);
+});
+
+test("a large CAD file gets a kernel of its own, and one without room says so", async () => {
+  const box = { success: true, root: { name: "", meshes: [], children: [{ name: "box", meshes: [0], children: [] }] }, meshes: [{ name: "box",
+    attributes: { position: { array: [0, 0, 0, 9, 0, 0, 0, 9, 0, 0, 0, 9] } }, index: { array: [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3] } }] };
+  const none = { success: true, root: { name: "", meshes: [], children: [] }, meshes: [] };
+  const run = async (length, result) => {
+    let kernels = 0;
+    const load = freshWhenFull(async () => { kernels++; const kernel = { HEAP8: { length: 1e8 }, ReadStepFile: () => { kernel.HEAP8 = { length }; return result; } }; return kernel; });
+    const part = file("part.step", "x");
+    const said = await compare(part, part, load).then(({ report }) => report.changes.length, (error) => error.message);
+    return [kernels, said];
+  };
+  assert.deepEqual(await run(5e8, box), [1, 0]);
+  assert.deepEqual(await run(2 ** 31 - 65536, box), [2, 0]);
+  assert.match((await run(2 ** 31 - 65536, none))[1], /^This STEP file needs more memory than a browser gives to it\./);
+  assert.match((await run(2 ** 31, { success: false }))[1], /needs more memory/);
+  // The room can also run out later, while it makes the triangles: of every part, or of some.
+  const bare = { ...box.meshes[0], index: { array: [] } }, out = 2 ** 31 - 65536;
+  assert.match((await run(out, { ...box, meshes: [bare] }))[1], /needs more memory/);
+  const said = async (length, meshes) => {
+    const root = { name: "", meshes: meshes.map((_, i) => i), children: [] }, part = file("part.step", "x");
+    const { report } = await compare(part, part, async () => ({ HEAP8: { length }, ReadStepFile: () => ({ success: true, root, meshes }) }));
+    return report.remarks?.map((r) => r.text) ?? [];
+  };
+  const open = { ...box.meshes[0], index: { array: [0, 2, 1, 0, 1, 3, 1, 2, 3] }, brep_faces: [[0, 0], [1, 1], [2, 2], [3, 2]].map(([first, last]) => ({ first, last, color: null })) };
+  for (const short of [bare, open]) {
+    assert.ok((await said(out, [box.meshes[0], short])).some((text) => /^Faces or whole parts are missing, because/.test(text)));
+    assert.ok(!(await said(1e8, [box.meshes[0], short])).some((text) => /memory/.test(text)));
+  }
+  assert.deepEqual(await said(out, box.meshes), []);
+  assert.equal((await run(1e8, none))[1], "No supported geometry found.");
 });
 
 test("COLLADA honors declared units", async () => {
