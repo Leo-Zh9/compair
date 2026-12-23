@@ -1306,6 +1306,25 @@ async function drawings() {
     await btn("table.step").click();
     await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
     const table = p.url();
+    // The link of the comment opens on the first change. A link with a view or a change of its own keeps them.
+    const opens = async (own, view) => {
+      await p.goto("about:blank");
+      await p.goto(table + own);
+      await p.locator(".viewport canvas[data-engine]").first().waitFor();
+      await p.waitForTimeout(1000);
+      assert.equal(await mode.inputValue(), view, "the view of a preview " + own);
+      const selected = await p.locator(".change").evaluateAll((rows) => rows.flatMap((row, i) => row.ariaPressed === "true" ? [i] : []));
+      const { distance } = await camera(view === "split" ? "head" : view);
+      await btn("Fit").click();
+      return { selected, near: distance / (await camera(view === "split" ? "head" : view)).distance };
+    };
+    const comment = await opens("", "wipe");
+    assert.deepEqual(comment.selected, [0]);
+    assert.ok(comment.near < 1.001, "farther away than the whole model");
+    assert.deepEqual((await opens("&view=split", "split")).selected, []);
+    const last = await opens("&change=1", "wipe");
+    assert.equal(last.selected.length, 1);
+    assert.ok(last.near < 0.95, "a preview does not show the change of its link");
     for (const [run, count] of [["", 0], ["&run=5", 1]]) {
       await p.goto("about:blank");
       await p.goto(table + run);
@@ -1322,7 +1341,8 @@ async function drawings() {
       await p.setViewportSize({ width, height: 844 });
       await p.goto("about:blank");
       await p.goto(table);
-      await p.locator(".change").filter({ hasText: "plate" }).first().click();
+      await change().filter({ hasText: "plate" }).waitFor();
+      await mode.selectOption("split");
       await p.locator("canvas").first().press("ArrowRight");
       await p.locator("canvas").first().press("=");
       await p.waitForTimeout(500);
