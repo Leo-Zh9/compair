@@ -6,13 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import occt from "occt-import-js";
+import { approximateDiff } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { withoutChanges } from "../src/lib/remarks.ts";
-import { delta, facts } from "../src/lib/review.ts";
+import { outlined } from "../src/formats/cuts.ts";
+import { surfaces } from "../src/formats/surface.ts";
+import { delta, facts, modelShift } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 const file = (name, text) => ({
@@ -1144,6 +1147,18 @@ test("one more part does not change the parts that the exporter numbered after i
   assert.deepEqual((await compare(unnamed(shapes, 1), unnamed(shapes, 9), noCad)).report.counts, {});
 });
 
+test("the parts list counts parts that nobody named by shape, not by number", async () => {
+  const run = async (a, b) => (await compare(tetras(a), tetras(b), noCad)).report.bom
+    .filter((line) => line.delta).map((line) => `${line.name} ${line.base_qty} to ${line.head_qty}`);
+  const bodies = [["Body1", 0, 5], ["Body2", 40, 4], ["Body3", 80, 3]];
+  const more = [["Body1", 200, 1], ["Body2", 0, 5], ["Body3", 40, 4], ["Body4", 80, 3]];
+  assert.deepEqual(await run(bodies, more), ["Body1 0 to 1"]);
+  assert.deepEqual(await run(more, bodies), ["Body1 1 to 0"]);
+  assert.deepEqual(await run(bodies, bodies.map(([, ...at], i) => ["Body" + (i + 5), ...at])), []);
+  // The third body was replaced by another one with its number.
+  assert.deepEqual(await run([...bodies, ["Body4", 120, 2]], [...bodies.slice(0, 2), ["Body3", 300, 9]]), ["Body4 1 to 0"]);
+});
+
 test("names that changed in place are renames", async () => {
   const run = async (a, b) => listed(await compare(tetras(a), tetras(b), noCad));
   assert.deepEqual(await run([["lid", 0, 5], ["base", 40, 3]], [["base", 0, 5], ["lid", 40, 3]]), ["base metadata_changed", "lid metadata_changed"]);
@@ -1224,7 +1239,7 @@ test("left- and right-hand parts are paired by hand", async () => {
   const L = (name, x, y = 0, extra) => [name, x, y, false, extra], R = (name, x, y = 0, extra) => [name, x, y, true, extra];
   assert.deepEqual(await run([L("b", 0), R("b", 100)], [L("b", 60), R("b", 155)]), [55, 60]);
   assert.deepEqual(await run([L("left", 0), R("right", 100)], [L("lh", 95), R("rh", 140)]), [40, 95]);
-  assert.deepEqual(await run([L("b", 0), R("b", 100)], [L("b", 60), R("b", 155, 0, [[[20, 10, 4], [6, 6, 8]]])]), [60, "geometry_modified"]);
+  assert.deepEqual(await run([L("b", 0), R("b", 100)], [L("b", 60), R("b", 155, 0, [[[20, 10, 4], [6, 6, 8]]])]), [55, 60, "geometry_modified"]);
   assert.deepEqual(await run([L("b", 0), R("b", 40, 26)], [L("b", 5, 14)]), [15, "removed"]);
   assert.deepEqual(await run([L("b", 0)], [L("b", 0, -20), R("b", 40, 4)]), [20, "added"]);
   assert.deepEqual(await run([L("b", 0)], [R("b", 50)]), ["mirrored"]);
@@ -1310,12 +1325,118 @@ test("an edit is not mistaken for a move", async () => {
       category === "geometry_modified" ? `edited ${e.max_sample_mm.toFixed(1)}` : `moved ${e.centroid_moved_mm.toFixed(0)}${e.turned ? " turned" : ""}`);
   };
   assert.deepEqual(await run(plate(60, 30)), ["edited 10.0"]);
-  assert.deepEqual(await run(plate(60, 30), shift), ["edited 9.7", "moved 25"]);
+  assert.deepEqual(await run(plate(60, 30), shift), ["edited 10.0", "moved 25"]);
   assert.deepEqual(await run(plate(60, 30), turn), ["edited 9.7", "moved 21 turned"]);
   assert.deepEqual(await run(plate(60, 20, 12.3), shift), ["edited 0.4", "moved 25"]);
   assert.deepEqual(await run(plate(60, 20)), []);
   assert.deepEqual(await run(plate(60, 20), shift), ["moved 25"]);
   assert.deepEqual(await run(plate(60, 20), turn), ["moved 21 turned"]);
+});
+
+test("a part that was edited and moved keeps the two apart", async () => {
+  const plate = (x = 0, length = 120) => [[[x, 0, 0], [length, 80, 6]], [[20, 10, 6], [12, 12, 12]], [[70, 50, 6], [8, 20, 30]]];
+  const boss = [[45, 30, 6], [25, 25, 9]], shift = ([x, y, z]) => [x + 30, y - 20, z];
+  const run = async (head, place) => {
+    const { report, scene } = await compare(blocks(plate()), blocks(head, place), noCad);
+    return changeRows(report, scene).map(delta);
+  };
+  const added = [...plate(), boss];
+  assert.deepEqual(await run(added), ["Reshaped · up to 9 mm"]);
+  assert.deepEqual(await run(added, shift), ["Reshaped · up to 9 mm", "Whole model moved 36.056 mm"]);
+  assert.deepEqual(await run(plate(), shift), ["Whole model moved 36.056 mm"]);
+  // The edit is marked as in place, also along a line through a large triangle.
+  const wider = [plate()[0], [[20, 10, 6], [16, 12, 12]], plate()[2]];
+  const marks = async (place) => {
+    const { scene } = await compare(blocks(plate()), blocks(wider, place), noCad);
+    outlined(scene);
+    return scene.meshes.map(({ changedFaces, changedCuts }) => [changedFaces, changedCuts?.length]);
+  };
+  assert.ok((await marks()).some(([, cuts]) => cuts));
+  assert.deepEqual(await marks(shift), await marks());
+  // One end or both ends moved, or the plate slid under parts that stayed: that is no move.
+  for (const [x, length] of [[0, 150], [-30, 150], [-20, 155], [30, 120]])
+    assert.equal((await run(plate(x, length))).length, 1);
+  // One end grew, so the two ends went 20 and 30 mm. The rest of the part tells which is right.
+  assert.deepEqual(await run(plate(-10, 130), shift), ["Reshaped · up to 10 mm", "Whole model moved 36.056 mm"]);
+  // It grew at the bottom, which says nothing about the move along the other axes.
+  assert.deepEqual(await run([[[0, 0, -4], [120, 80, 10]], ...plate().slice(1)], shift), ["Reshaped · up to 4 mm", "Whole model moved 36.056 mm"]);
+  // The plate slid under two thin studs that stayed.
+  const studs = [[[40, 30, 6], [4, 4, 20]], [[80, 50, 6], [4, 4, 22]]], slab = (x) => [[[x, 0, 0], [120, 80, 6]], ...studs];
+  assert.deepEqual((await compare(blocks(slab(0)), blocks(slab(20)), noCad)).report.counts, { geometry_modified: 1 });
+  // Both ends moved out, so either may be right. A drift below the threshold is not clear either.
+  for (const [x, length] of [[-10, 140], [-10, 132]]) assert.equal((await run(plate(x, length), shift)).length, 1);
+  assert.deepEqual(await run(added, ([x, y, z]) => [x + 0.1, y, z]), ["Reshaped · up to 9 mm"]);
+});
+
+test("an edit in place is measured once", async () => {
+  const slab = (x, length) => [[x, 0, 0], [length, 80, 6]], boss = (height) => [[20, 10, 6], [12, 12, height]];
+  const calls = async (base, head) => {
+    let count = 0;
+    const check = surfaces(0.15, 1);
+    approximateDiff(await model(blocks(base), "mm", noCad), await model(blocks(head), "mm", noCad), undefined,
+      (...args) => { count++; return check(...args); });
+    return count;
+  };
+  assert.equal(await calls([slab(0, 120)], [slab(-10, 140)]), 1); // the box fits nowhere better
+  assert.equal(await calls([slab(0, 120), boss(40)], [slab(0.1, 120), boss(40), [[70, 40, 6], [20, 20, 30]]]), 1); // it hardly moved
+});
+
+test("the shift of a whole model is found and named", async () => {
+  const model = [["plate", 0, 9], ["lid", 100, 7], ["pin", 200], ["pin", 230], ["pin", 270]];
+  const move = (list, d) => list.map(([name, x, s]) => [name, x + d, s]);
+  const run = async (base, head) => {
+    const { report } = await compare(tetras(base), tetras(head), noCad);
+    return [modelShift(report), ...listed({ report })];
+  };
+  const whole = (d) => `Whole model moved ${d} mm. No other changes detected.`;
+  assert.deepEqual(await run(model, model), [""]);
+  assert.deepEqual(await run(model, move(model, 25)), [whole(25)]);
+  assert.deepEqual(await run(model, [["plate", 5, 9], ...move(model.slice(1), 25)]),
+    ["Model moved 25 mm (4 of 5 parts agree). Moves below are relative to it.", "plate position_modified"]);
+  const bodies = model.map(([, x, s], i) => ["Body" + (i + 1), x, s]);
+  const more = [["Body1", 400, 4], ...move(bodies, 25).map(([, x, s], i) => ["Body" + (i + 2), x, s])];
+  assert.deepEqual(await run(bodies, more), ["Whole model moved 25 mm.", "Body1 added"]);
+  // An edited part counts by where its centre went.
+  const [base, ...others] = model, frame = ["frame", 400, 5];
+  assert.match((await run([...model, frame], [["plate", 0, 9.3], ...move([...others, frame], 25)]))[0], /^Model moved 25 mm \(5 of 6 parts agree\)/);
+  assert.equal((await run([...model, frame], [["plate", 25, 9.3], ...move([...others, frame], 25)]))[0], "Whole model moved 25 mm.");
+  // Half of the kinds of part stayed: the screws and the lid moved, and not the model.
+  assert.equal((await run([...model, frame], [base, ...move(others, 25), frame]))[0], "");
+  assert.equal((await run(model, [["plate", 0, 9.3], ...move(others, 25)]))[0], "");
+  // Three parts moved and ten equal bolts stayed.
+  const bolts = Array.from({ length: 10 }, (_, i) => ["bolt", 500 + 20 * i]), three = [base, ["lid", 100, 7], frame];
+  assert.deepEqual(await run([...three, ...bolts], [...move(three, 25), ...bolts]), ["", ...three.map(([name]) => name + " position_modified")]);
+  // Nor is it a shift if one of the bolts was deleted, added or edited too.
+  for (const [now, ...said] of [[bolts.slice(1), "bolt removed"], [[...bolts, ["bolt", 900]], "bolt added"],
+    [[["bolt", 500, 1.1], ...bolts.slice(1)], "bolt geometry_modified"]])
+    assert.deepEqual((await run([...three, ...bolts], [...move(three, 25), ...now])).sort(),
+      ["", ...three.map(([name]) => name + " position_modified"), ...said].sort());
+  // A part that the model left behind counts, also when a copy of it came.
+  assert.deepEqual(await run([...model, frame], [...move(model, 25), frame, ["frame", 700, 5]]),
+    ["Model moved 25 mm (5 of 6 parts agree). Moves below are relative to it.", "frame position_modified", "frame added"]);
+  // Equal bodies without a name are one kind each. Copies of a named part are not.
+  const equal = (name) => [0, 40, 90, 150].map((x, i) => [name(i), x]);
+  assert.equal((await run(equal((i) => "Body" + i), move(equal((i) => "Body" + i), 25)))[0], whole(25));
+  assert.equal((await run(equal(() => "pin"), move(equal(() => "pin"), 25)))[0], "");
+  // The pins went 10, 20, 30 and 40 mm. Their average says nothing.
+  assert.equal((await run([base, ["lid", 100, 7], ...equal(() => "pin")],
+    [...move([base, ["lid", 100, 7]], 25), ...equal(() => "pin").map(([name, x], i) => [name, x + 10 * (i + 1)])]))[0], "");
+  // A difference that only the threshold hides is said after the shift.
+  const hidden = await compare(tetras(model), tetras([["plate", 25, 9.004], ...move(others, 25)]), noCad);
+  assert.equal(modelShift(hidden.report), "Whole model moved 25 mm.");
+  assert.match(withoutChanges(hidden.report, ""), /^The surfaces differ by up to 0\.01\d* mm, too little to be listed/);
+  // Pins that moved, parts that moved apart and parts that were only nudged are no shift.
+  assert.equal((await run(model, [...model.slice(0, 2), ...move(model.slice(2), 25)]))[0], "");
+  assert.equal((await run(model, model.map(([name, x, s], i) => [name, x + 10 * (i + 1), s])))[0], "");
+  const parts = ["a", "b", "c", "d", "e", "f"].map((name, i) => [name, 50 * i, i + 2]);
+  assert.equal((await run(parts, parts.map(([name, x, s], i) => [name, x + 0.03 * (i % 2), s])))[0], "");
+  assert.equal((await run(parts, parts.map(([name, x, s], i) => [name, x + (i < 5 ? 0.04 : 0), s])))[0], "");
+  assert.equal((await run(parts, parts.map(([name, x, s], i) => [name, x + (i < 3 ? 25 : i < 5 ? 40 : 60 * i), s])))[0], "");
+  // The shift is the one most parts have, although the first is a little off and many went elsewhere.
+  assert.deepEqual(await run(parts, parts.map(([name, x, s], i) => [name, x + (i ? 25 : 25.024), s])),
+    ["Model moved 25 mm (5 of 6 parts agree). Moves below are relative to it.", "a position_modified"]);
+  const many = Array.from({ length: 150 }, (_, i) => ["part " + String.fromCharCode(97 + i / 26, 97 + i % 26), 20 * i]);
+  assert.match((await run(many, many.map(([name, x], i) => [name, x + (i < 60 ? 3 * i + 1 : 1000)])))[0], /^Model moved 1000 mm \(90 of 150/);
 });
 
 test("a part without axes of its own is not called edited when it turned and moved", async () => {
@@ -1893,7 +2014,58 @@ test("faces that the CAD kernel cannot draw are counted and are no difference", 
   assert.deepEqual(said(one), [["geometry_inconclusive"], [{ name: "gear", base: 0, head: 2 }], ["The 3D view leaves out 2 faces of 1 part that could not be drawn."]]);
   assert.equal(one.scene.head[0].s, "geometry_inconclusive");
   assert.match(changeRows(one.report, one.scene)[0].detail, /One revision has a face that could not be drawn/);
+  // Whichever faces are missing, a part that stayed is not called moved. One that moved still is.
+  for (let faces = 1; faces < 63; faces++) {
+    const missing = sides.flatMap((_, i) => (faces & (1 << i) ? [i] : []));
+    for (const pair of [[{}, { missing }], [{ missing }, {}]]) {
+      const kinds = said(await review([pair[0]], [pair[1]]))[0];
+      assert.ok(!kinds.includes("position_modified"), "without " + missing);
+    }
+  }
+  const away = await review([{}], [{ missing: [4], x: 50 }]);
+  assert.deepEqual(said(away)[0], ["geometry_inconclusive", "position_modified"]);
+  assert.equal(away.report.changes[1].evidence.centroid_moved_mm, 50);
   // Nobody can see a slit of 0.03 mm.
   assert.deepEqual(said(await review([{ slit: 0.03 }], [{ slit: 0.03 }])), [[], undefined, undefined]);
   assert.equal(said(await review([{ slit: 0.3 }], [{ slit: 0.3 }]))[1][0].head, 1);
+});
+
+test("exact marks change no row, so the comment and the site say the same", async () => {
+  let cad;
+  const read = async (path) => model(file(path), "mm", () => (cad ??= occt()));
+  const pairs = [];
+  for (const name of ["c04_resize_rail", "c05_add_hole", "c08_move_carriage", "c13_combined", "c15_mirror_bracket", "c16_hole_shift"])
+    pairs.push(["base", "head"].map((side) => () => read(`../fixtures/controlled/${name}/${side}.step`)));
+  const plate = (extra = []) => [[[0, 0, 0], [120, 80, 6]], [[20, 10, 6], [12, 12, 12]], [[70, 50, 6], [8, 20, 30]], ...extra];
+  const notch = [[[45, 30, 6], [25, 25, 9]]];
+  for (const place of [undefined, ([x, y, z]) => [x + 30, y - 20, z], ([x, y, z]) => [x, y, z + 1]])
+    pairs.push([() => model(blocks(plate()), "mm", noCad), () => model(blocks(plate(notch), place), "mm", noCad)]);
+  // A sensor of the Tap sample, whose large triangles are only off in part where it was.
+  const sample = (name) => readFileSync("public/samples/voron-tap-r6-r8/" + name);
+  const scene = JSON.parse(sample("scene.json")), bin = new Uint8Array(sample("geometry.bin")).buffer;
+  const sensor = (side) => () => {
+    const { g, m } = scene[side].find((o) => o.path.endsWith("OPB990P51Z v1 (1):1 / SOLID")), { po, v, io, i, u16 } = scene.meshes[g];
+    const local = new Float32Array(bin, po, 3 * v), at = (k, axis) => m[4 * axis] * local[k] + m[4 * axis + 1] * local[k + 1] + m[4 * axis + 2] * local[k + 2] + m[4 * axis + 3];
+    return { parts: [{ name: "sensor", node: "", path: [], positions: local.map((_, k) => at(k - (k % 3), k % 3)), index: Uint32Array.from(u16 ? new Uint16Array(bin, io, i) : new Uint32Array(bin, io, i)) }] };
+  };
+  // It rose by 1 mm and was trimmed by 0.5 mm.
+  const { changes } = approximateDiff(sensor("base")(), sensor("head")(), undefined, surfaces(0.15, 1)).report;
+  assert.deepEqual(changes.map(({ evidence: e }) => Number((e.max_sample_mm ?? e.centroid_moved_mm).toFixed(2))), [0.5, 1]);
+  pairs.push([sensor("base"), sensor("head")]);
+  let marked = 0;
+  for (const [base, head] of pairs) {
+    const [plain, eager] = [surfaces(0.15, 1), surfaces(0.15, 1)];
+    // Marks as early as possible: every place that is tried gets them at once.
+    const check = (a, b, ...rest) => {
+      const found = eager(a, b, ...rest);
+      if (found && a.outline) {
+        for (const part of [a, b]) Object.assign(part, part.outline());
+        marked++;
+      }
+      return found;
+    };
+    const run = async (surface) => approximateDiff(await base(), await head(), undefined, surface).report;
+    assert.deepEqual(await run(check), await run(plain));
+  }
+  assert.ok(marked > pairs.length);
 });

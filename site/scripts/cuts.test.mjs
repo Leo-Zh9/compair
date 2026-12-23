@@ -184,7 +184,7 @@ test("exact marks are only computed when somebody asks, and once for both revisi
   assert.equal(before.outline(), before.outline());
   exact(before, after);
   assert.ok(before.changedCuts.length);
-  assert.ok(structuredClone([before, after])); // the page gets them from a worker
+  assert.ok(structuredClone({ ...before, beyond: undefined })); // the page gets it from a worker
 });
 
 test("a change little deeper than the threshold is marked to its outline", () => {

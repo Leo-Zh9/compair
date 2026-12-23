@@ -7,6 +7,7 @@ import { count } from "../src/formats/remarks.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
 import { onlyRemarks } from "../src/lib/remarks.ts";
+import { modelShift } from "../src/lib/review.ts";
 import { LABEL } from "../src/types.ts";
 
 const args = process.argv.slice(2);
@@ -52,7 +53,9 @@ try {
   for (const note of report.notes) out("> " + note);
   for (const { name, base, head } of report.undrawn ?? []) out("> Not drawn: " + count(Math.max(base, head), "face") + " of " + quote(name));
   out("");
-  if (!report.changes.length && !onlyRemarks(report))
+  const shift = modelShift(report);
+  if (shift) out(shift + "\n");
+  else if (!report.changes.length && !onlyRemarks(report))
     out(/\.(stl|3mf|obj)$/i.test(next) && !report.same_triangles ? "No change found, but the file is not identical." : "No changes detected within the supported checks.");
   if (report.changes.length) out("| Part | Change | Before | After |\n| --- | --- | ---: | ---: |");
   for (const c of report.changes.slice(0, 30)) {

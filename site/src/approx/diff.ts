@@ -3,6 +3,8 @@
 // checks. The optional surface callback samples matched meshes in both directions.
 // Importers apply placement transforms and convert coordinates to millimeters.
 
+import type { Vector3 } from "three";
+import { areaOf, spread } from "../formats/spread.ts";
 import type { Look } from "../formats/look.ts";
 import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
@@ -14,6 +16,7 @@ export interface ParsedPart {
   index: Uint32Array;
   changedFaces?: Uint8Array;
   outline?: () => Marks;
+  beyond?: (at: Vector3) => boolean; // whether a point of it is off the other revision
   look?: Look[]; // one for each mesh of a glTF node
   shape?: string; // the same for all copies of a part in one file
   undrawn?: number; // faces that the CAD kernel could not make triangles for
@@ -244,19 +247,31 @@ function orient(a: Frame, b: Frame): { turns: Signs[]; mirror: Signs; opposite: 
   };
 }
 
+function corners(p: Part) {
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.positions.length; i++) {
+    const v = p.positions[i], k = i % 3;
+    if (v < low[k]) low[k] = v;
+    if (v > high[k]) high[k] = v;
+  }
+  return [...low, ...high];
+}
+
 // How far apart the corners of two bounding boxes are, with a moved by offset.
 function boxGap(a: Part, b: Part, offset: number[]): number {
-  const corners = (p: Part) => {
-    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < p.positions.length; i++) {
-      const v = p.positions[i], k = i % 3;
-      if (v < low[k]) low[k] = v;
-      if (v > high[k]) high[k] = v;
-    }
-    return [...low, ...high];
-  };
   const from = corners(a), to = corners(b);
   return Math.max(...from.map((v, i) => Math.abs(v + offset[i % 3] - to[i])));
+}
+
+// The shifts that put a side of a's box on the same side of b's, for each axis: one if the box
+// kept its size or a side stayed, two if either side may tell.
+function boxShifts(a: Part, b: Part, shift: number[]) {
+  const from = corners(a), to = corners(b);
+  return [0, 1, 2].reduce<number[][]>((all, i) => {
+    const [near, far] = [to[i] - from[i], to[i + 3] - from[i + 3]].sort((x, y) => Math.abs(x - shift[i]) - Math.abs(y - shift[i]));
+    const two = Math.abs(near - far) > 1e-3 && Math.abs(near - shift[i]) > 1e-3;
+    return all.flatMap((t) => (two ? [near, far] : [near]).map((v) => [...t, v]));
+  }, [[]]);
 }
 
 // A copy of a, placed on b with the given flips of their principal axes.
@@ -315,28 +330,77 @@ function prepare(parsed: Parsed): Part[] {
   });
 }
 
-// The exporter may move the whole model. Take the centroid shift that the most
-// uniquely named, same-shape parts agree on, when it is held by at least 3 parts
-// and twice the next group (the same rule `datum diff` uses for its registration).
-// Translation only: a rotated model is not recovered here.
-function registration(bk: Map<string, Part[]>, hk: Map<string, Part[]>, tol: Tolerances) {
-  const groups = new Map<string, { t: number[]; n: number }>();
-  let total = 0;
-  for (const [k, bs] of bk) {
-    const hs = hk.get(k);
-    if (!k || bs.length !== 1 || !hs || hs.length !== 1) continue;
-    if (!sameShape(bs[0].d, hs[0].d, tol)) continue;
-    total++;
-    const t = [0, 1, 2].map((i) => hs[0].d.c[i] - bs[0].d.c[i]);
-    const key = t.map((v) => Math.round(v / 0.05)).join(",");
-    const g = groups.get(key);
-    if (g) g.n++;
-    else groups.set(key, { t, n: 1 });
+type Kind = [base: Part[], head: Part[]];
+
+// Parts without a name, grouped by shape.
+function byShape(bs: Part[], hs: Part[], tol: Tolerances) {
+  const head = new Set(hs), groups: Kind[] = [];
+  let first: Part | undefined;
+  for (const p of [...bs, ...hs].sort((x, y) => x.d.area - y.d.area)) {
+    if (!first || !sameShape(first.d, p.d, tol)) {
+      first = p;
+      groups.push([[], []]);
+    }
+    groups.at(-1)![head.has(p) ? 1 : 0].push(p);
   }
-  const sorted = [...groups.values()].sort((a, b) => b.n - a.n);
-  const best = sorted[0], next = sorted[1]?.n ?? 0;
-  if (!best || best.n < 3 || best.n < 2 * next || Math.hypot(...best.t) <= tol.posMM) return null;
-  return { t: best.t, agreeing: best.n, next, of: total };
+  return groups;
+}
+
+const AGREE = 0.05; // mm between the shifts of parts that moved together
+const TRIES = 50;
+
+// The exporter may move the whole model. Take the shift that most parts of unchanged shape agree
+// on, by the rules of `datum diff` (docs/revisions.md): held by at least 3 parts and twice the
+// next group, and by more than twice as many kinds of part as stayed where they were. Copies
+// count as far as one shift explains them. If none does, those that stayed count against it. Copies of
+// one part alone are no model. A rotated model is not recovered here.
+function registration(groups: Kind[], tol: Tolerances) {
+  const zero = [0, 0, 0];
+  const together = (t: number[], bs: Part[], hs: Part[]) => pairsAt(t, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)).length;
+  type Vote = { t: number[]; n: number; rounded: string };
+  const votes: Vote[] = [], popular = new Map<string, number>();
+  for (const [bs, hs] of groups) {
+    if (!bs.length || !hs.length) continue;
+    let t = [0, 1, 2].map((i) => bs.reduce((sum, b) => sum - b.d.c[i], 0) / bs.length + hs.reduce((sum, h) => sum + h.d.c[i], 0) / hs.length);
+    let n = bs.length === hs.length ? together(t, bs, hs) : 0;
+    if (!n) [t, n] = [zero, together(zero, bs, hs)]; // they went different ways: only those that stayed say something
+    if (!n) continue;
+    const rounded = t.map((v) => Math.round(v / AGREE)).join();
+    votes.push({ t, n, rounded });
+    popular.set(rounded, (popular.get(rounded) ?? 0) + n);
+  }
+  // Rounding can split parts that moved together, so it only says whom to try first.
+  votes.sort((a, b) => popular.get(b.rounded)! - popular.get(a.rounded)!);
+  const size = (list: Vote[]) => list.reduce((sum, v) => sum + v.n, 0);
+  const largest = (left: Vote[]) => {
+    let group: Vote[] = [];
+    for (let i = 0; i < TRIES && size(left) > size(group); i++) {
+      const near = (v: Vote) => dist(left[0].t, v.t, zero) <= AGREE;
+      const found = left.filter(near), rest = left.filter((v) => !near(v));
+      if (size(found) > size(group)) group = found;
+      left = rest;
+    }
+    return group;
+  };
+  const group = largest(votes), chosen = new Set(group);
+  const next = size(largest(votes.filter((v) => !chosen.has(v))));
+  if (size(group) < 3 || size(group) < 2 * next) return null;
+  // The one in the middle: an outlier would make the others look moved.
+  const spread = ({ t }: Vote) => group.reduce((sum, v) => sum + v.n * dist(t, v.t, zero), 0);
+  const { t } = group.slice(0, TRIES).map((v) => ({ t: v.t, off: spread(v) })).reduce((a, b) => (b.off < a.off ? b : a));
+  // The parts must have moved further than they are apart. Otherwise some were only nudged.
+  if (Math.hypot(...t) <= Math.max(tol.posMM, 2 * group.reduce((most, v) => Math.max(most, dist(t, v.t, zero)), 0))) return null;
+  // Screws can move on their own, however many there are. That is no shift of the model.
+  let moved = 0, stayed = 0;
+  for (const [bs, hs] of groups) {
+    if (!bs.length || !hs.length) continue;
+    const went = together(t, bs, hs), still = together(zero, bs, hs);
+    const from = bs[0].d.c, to = hs[0].d.c;
+    const kinds = Math.max(1, Math.min(Math.max(went, still), new Set(bs.map((b) => b.key)).size)); // each number is a kind of its own
+    if (went > still) moved += kinds;
+    else if (still || (bs.length === 1 && hs.length === 1 && !sameShape(bs[0].d, hs[0].d, tol) && 2 * dist(from, to, zero) < dist(from, to, t))) stayed += kinds;
+  }
+  return moved > 1 && moved > 2 * stayed ? { t, next } : null;
 }
 
 function greedyPairs(bs: Part[], hs: Part[], cost: (b: Part, h: Part) => number | null) {
@@ -421,6 +485,17 @@ function pairsAt(offset: number[], bs: Part[], hs: Part[], tol: Tolerances, alik
   return out;
 }
 
+const EDIT_POINTS = 1000; // for each revision of an edited part
+
+function normalOf({ positions: p, index }: ParsedPart, t: number) {
+  const [a, b, c] = [3 * index[3 * t], 3 * index[3 * t + 1], 3 * index[3 * t + 2]];
+  const u = [0, 1, 2].map((i) => p[b + i] - p[a + i]), v = [0, 1, 2].map((i) => p[c + i] - p[a + i]);
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  return n.map((x) => x / (Math.hypot(...n) || 1));
+}
+
+const marksOf = ({ changedFaces, outline }: ParsedPart) => ({ changedFaces, outline });
+
 type SurfaceCheck = (
   a: ParsedPart, b: ParsedPart, shift: number[], moved: boolean, turned: boolean,
 ) => Record<string, number> | undefined;
@@ -429,17 +504,20 @@ export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck,
 ): { report: Report; scene: Scene; opened: number } {
   const base = prepare(baseIn), head = prepare(headIn);
-  const groupBy = (field: "key" | "group", parts: Part[]) => {
+  const groupByName = (parts: Part[]) => {
     const groups = new Map<string, Part[]>();
     for (const p of parts) {
-      const list = groups.get(p[field]) ?? [];
+      const list = groups.get(p.group) ?? [];
       list.push(p);
-      groups.set(p[field], list);
+      groups.set(p.group, list);
     }
     return groups;
   };
-  const before = groupBy("group", base), after = groupBy("group", head);
-  const reg = registration(groupBy("key", base), groupBy("key", head), tol);
+  const before = groupByName(base), after = groupByName(head);
+  const reg = registration([...before].flatMap(([k, bs]): Kind[] => {
+    const hs = after.get(k) ?? [];
+    return k === NAMELESS ? byShape(bs, hs, tol) : k ? [[bs, hs]] : [];
+  }), tol);
   const shift = reg?.t ?? [0, 0, 0];
 
   // 1. same normalised name: copies that stayed put, then copies that moved with
@@ -482,6 +560,7 @@ export function approximateDiff(
     const hs = after.get(k);
     if (!k || !hs) continue;
     take(pairsAt(shift, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)));
+    if (reg) take(pairsAt([0, 0, 0], free(bs), free(hs), tol, alike)); // left behind by the model
     named.push([bs, hs]);
   }
   // The same shape in the same place under another name was renamed, if no part of the other
@@ -597,23 +676,76 @@ export function approximateDiff(
     return entry.replaced;
   };
 
+  // Measures an edited part where it went, if that is clear, and otherwise where it was. Only the
+  // surface across the move can tell, from points spread evenly over it. A new place is only tried if
+  // most of them were off, and if the boxes there are at least twice as close as the surfaces were. At
+  // every other place, more than twice as many must be off as at the new one. Those that are off there
+  // must not have stayed.
+  const measureEdit = (b: Part, h: Part, check: SurfaceCheck) => {
+    const measure = (offset: number[]) => {
+      const one = { ...b }, two = { ...h };
+      const found = check(one, two, offset, false, false);
+      let off: boolean[] | undefined;
+      return {
+        offset, found, marks: [one, two].map(marksOf), along: offset.map((v, i) => v - shift[i]),
+        off: () => (off ??= points().map(({ side, at }) => [one, two][side].beyond?.(at) ?? false)),
+      };
+    };
+    type Place = ReturnType<typeof measure>;
+    const spots: { side: number; at: Vector3; normal: number[]; area: number }[] = [];
+    const points = () => {
+      if (!spots.length) [b, h].forEach((part, side) => {
+        const area = areaOf(part) / EDIT_POINTS;
+        spread(part, EDIT_POINTS, (at, t) => spots.push({ side, at: at.clone(), normal: normalOf(part, t), area }));
+      });
+      return spots;
+    };
+    const share = (move: number[], counts: (i: number) => boolean) => {
+      let some = 0, all = 0;
+      points().forEach(({ normal, area }, i) => {
+        const across = area * Math.abs(normal[0] * move[0] + normal[1] * move[1] + normal[2] * move[2]);
+        all += across;
+        if (counts(i)) some += across;
+      });
+      return some / (all || 1);
+    };
+    const misfit = (place: Place, move: number[]) => { const off = place.off(); return share(move, (i) => off[i]); };
+    const stay = measure(shift);
+    const places = boxShifts(b, h, shift).filter((t) => dist(shift, t, [0, 0, 0]) > tol.posMM &&
+      2 * boxGap(b, h, t) <= (stay.found?.max_sample_mm ?? 0) && misfit(stay, t.map((v, i) => v - shift[i])) > 0.5)
+      .map(measure).map((place) => ({ place, off: misfit(place, place.along) })).sort((x, y) => x.off - y.off);
+    if (!places.length) return stay;
+    const [{ place, off }, ...rest] = places;
+    if ([stay, ...rest.map((other) => other.place)].some((other) => misfit(other, place.along) <= 2 * off)) return stay;
+    const [now, before] = [place.off(), stay.off()];
+    return share(place.along, (i) => now[i] && !before[i]) > 0.1 * off ? stay : place;
+  };
+
   const unclear = new Set([...base, ...head].filter((p) => !paired.has(p)).map((p) => p.key));
   for (const [b, h] of pairs) if (!sameShape(b.d, h.d, tol)) unclear.add(b.key).add(h.key);
 
+  let agreeing = 0; // pairs that moved with the model
   for (const [b, h] of pairs) {
     const occ = { base: [bi.get(b)!], head: [hi.get(h)!] };
     const same = sameShape(b.d, h.d, tol);
     const pc = poseChange(b.d, h.d, shift, tol);
-    let sampled = surface?.(b, h, shift, same && pc.isMoved, same && pc.isTurned);
+    let sampled: Record<string, number> | undefined;
     let reflected = false;
-    let also: { turned: boolean } | undefined; // the move of a part that was edited too
+    let also: { turned: boolean; offset: number[] } | undefined; // the move of a part that was edited too
+    if (surface && !same) {
+      const { found, marks, offset } = measureEdit(b, h, surface);
+      sampled = found;
+      Object.assign(b, marks[0]);
+      Object.assign(h, marks[1]);
+      if (offset !== shift) also = { turned: false, offset };
+    } else sampled = surface?.(b, h, shift, pc.isMoved, pc.isTurned);
     if (surface && same && (sampled || pc.isMoved || pc.isTurned)) {
       const fb = frame(b), fh = frame(h);
       // The check marks the faces that differ, so it gets copies until one result is chosen.
       const measure = (from: Part, offset: number[]) => {
         const one = { ...from }, two = { ...h };
         const found = surface(one, two, offset, false, false);
-        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, marks: [one, two].map(({ changedFaces, outline }) => ({ changedFaces, outline })) };
+        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, offset, marks: [one, two].map(marksOf) };
       };
       const way = fb && fh && orient(fb, fh);
       const otherHand = opposite(b, h);
@@ -626,7 +758,8 @@ export function approximateDiff(
       if (way && !sampled && !reflected && (!otherHand || handReplaced(b))) {
         // An edit can shift the centre or the axes of a part that stayed where it was. The part
         // only moved if the old shape fits the new one after a shift or a turn.
-        const shifted = () => ({ from: b, offset: [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), limit: 0 });
+        const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
+        const shifted = () => ({ from: b, offset: boxes.length === 1 ? boxes[0] : [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), limit: 0 });
         const turned = way.turns.map((s) => () =>
           ({ from: placeOn(b, h, fb, fh, s), offset: [0, 0, 0], limit: pc.isTurned ? FACET_GAP : 0 }));
         let best: ReturnType<typeof measure> | undefined, moved = false;
@@ -662,14 +795,15 @@ export function approximateDiff(
         after: { ...(closed && { volume_mm3: h.d.vol }), area_mm2: h.d.area },
       });
     }
-    if (same && !reflected && (!sampled || also)) {
-      if (pc.isMoved || pc.isTurned) {
-        add({
-          category: "position_modified", name: h.label, occ,
-          before: b.d.c, after: h.d.c,
-          evidence: { centroid_moved_mm: pc.moved, turned: also ? also.turned : pc.isTurned },
-        });
-      }
+    const placed = also || (same && !reflected && !sampled && (pc.isMoved || pc.isTurned));
+    // An edited part went along with the model if its centre is nearer to there than to where it was.
+    if (!placed && (same || dist(b.d.c, h.d.c, shift) <= dist(b.d.c, h.d.c, [0, 0, 0]))) agreeing++;
+    if (placed) {
+      add({
+        category: "position_modified", name: h.label, occ,
+        before: b.d.c, after: h.d.c,
+        evidence: { centroid_moved_mm: also && !also.turned ? dist(shift, also.offset, [0, 0, 0]) : pc.moved, turned: also ? also.turned : pc.isTurned },
+      });
     }
     const want = parentMap.get(parentOf(b));
     if (want !== undefined && want !== parentOf(h)) {
@@ -792,7 +926,10 @@ export function approximateDiff(
   };
   const report: Report = {
     mode: "approximate",
-    registration: reg ? { translation_mm: reg.t, rotation_deg: 0, agreeing_occurrences: reg.agreeing, next_largest_group: reg.next, of_occurrences: reg.of } : null,
+    registration: reg && {
+      translation_mm: reg.t, rotation_deg: 0, next_largest_group: reg.next,
+      agreeing_occurrences: agreeing, of_occurrences: pairs.length,
+    },
     reframed_placements: 0,
     symmetric_spins: 0,
     counts,

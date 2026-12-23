@@ -1,3 +1,4 @@
+import { onlyRemarks } from "./remarks.ts";
 import { fmt } from "./format.ts";
 import type { ChangeRow } from "./rows.ts";
 import { normaliseName } from "../approx/diff.ts";
@@ -32,8 +33,8 @@ export function delta(row: ChangeRow) {
   switch (row.cat) {
     case "position_modified":
       return !movedMm && (row.movedDeg || row.turned)
-        ? "Turned" + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
-        : "Moved" + (move.length ? " " + move.join(" · ") : "");
+        ? (row.whole ? "Whole model turned" : "Turned") + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
+        : (row.whole ? "Whole model moved" : "Moved") + (move.length ? " " + move.join(" · ") : "");
     case "geometry_modified":
       return row.mirrored ? "Mirrored" : "Reshaped" + (row.peak ? " · up to " + sampled(row.peak) : "");
     case "geometry_inconclusive":
@@ -119,6 +120,20 @@ export function tellApart(groups: ChangeRow[][], report: Report) {
     same.forEach(([r], i) => result.set(r.i, distinct ? places[i] : "#" + (i + 1)));
   }
   return result;
+}
+
+// A shift that the parts of the model share, in the words of the pull request comment.
+export function modelShift({ registration: shift, changes, remarks }: Report) {
+  if (!shift) return "";
+  const { agreeing_occurrences: together, of_occurrences: total } = shift;
+  const moved = delta({
+    cat: "position_modified", movedMm: Math.hypot(...shift.translation_mm), movedDeg: shift.rotation_deg,
+  } as ChangeRow).toLowerCase();
+  return [
+    together === total ? `Whole model ${moved}.` : `Model ${moved} (${together} of ${total} parts agree).`,
+    !changes.length && !onlyRemarks({ remarks }) && "No other changes detected.",
+    changes.some((c) => c.category === "position_modified") && "Moves below are relative to it.",
+  ].filter(Boolean).join(" ");
 }
 
 export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus?: string) {

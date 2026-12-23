@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
+import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
@@ -235,9 +235,11 @@ export function ChangeList({
     );
   }
 
-  if (!rows.length) return <p className="py-6 text-muted">{withoutChanges(report)}</p>;
+  const shift = modelShift(report);
+  if (!rows.length) return <p className="py-6 text-muted">{shift} {withoutChanges(report, shift ? "" : undefined)}</p>;
   return (
     <>
+      {shift && <p className="pt-3 text-xs text-muted">{shift}</p>}
       <div className="list-heading">
         <span>
           {narrowed

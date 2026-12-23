@@ -46,7 +46,7 @@ export function AboutPanel({
             in the new file ({reg.translation_mm.map((v) => fmt(v)).join(", ")} mm
             {reg.rotation_deg ? `, turned ${fmt(reg.rotation_deg)}°` : ""}). {reg.agreeing_occurrences} of{" "}
             {reg.of_occurrences}{" "}
-            {exact ? "matched parts with known frames" : "uniquely named parts with unchanged shape"} moved by exactly
+            {exact ? "matched parts with known frames" : "matched parts"} moved by exactly
             that. The viewer aligns the two exports before measuring individual moves.
           </p>
         )}
