@@ -94,6 +94,7 @@ export interface Report {
   impacted_assemblies: Impact[];
   notes?: string[];
   remarks?: Remark[];
+  threshold_mm?: number; // shapes that differ by less are not listed. Exact and robot comparisons have none
   same_triangles?: true; // both print files have the same bodies with the same triangles, compared one by one
   undrawn?: { name: string; base: number; head: number }[]; // parts with faces that could not be drawn
 }
