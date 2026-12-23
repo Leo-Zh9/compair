@@ -1,6 +1,7 @@
 import { BrowserLimits, ExactLimits } from "@/components/Limits";
 import { fmt } from "@/lib/format";
-import { noChanges, onlyRemarks } from "@/lib/remarks";
+import { noChanges, onlyRemarks, partsOf } from "@/lib/remarks";
+import { displayName } from "@/lib/review";
 import { asset } from "@/lib/paths";
 import { short } from "@/lib/samples";
 import { kind } from "@/formats/settings";
@@ -61,8 +62,8 @@ export function AboutPanel({
           </p>
         )}
         {notes.map((n) => (
-          <p key={n} className="text-muted">
-            {n}
+          <p key={n} className="wrap-anywhere text-muted">
+            {n} {partsOf(report, n, displayName)}
           </p>
         ))}
         {!exact && formats.some((x) => kind("." + x) === "model") && (

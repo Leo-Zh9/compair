@@ -142,3 +142,9 @@ test("the limits are those of the open formats", () => {
   assert.deepEqual(firstWords(["dxf", "dxf"]), ["ASCII"]);
   for (const format of extensions) assert.ok(browserLimits([format]).length, format);
 });
+
+test("the export names the parts behind a count, whatever they are called", () => {
+  const remarks = [{ kind: "below_threshold", text: "Small.", differs: true, parts: [{ name: "a`<b>@me", count: 2, mm: 0.1234 }, { name: "", count: 1, mm: 0 }] }];
+  const text = markdown({ report: { mode: "approximate", counts: {}, changes: [], remarks }, title: "a", notes: ["Small.", "Other."] }, [], {}, "", "now");
+  assert.match(text, /\n> Small\. Parts: 2 × `` a`<b>@me `` up to 0\.12 mm, `Unnamed part`\n> Other\.\n/);
+});

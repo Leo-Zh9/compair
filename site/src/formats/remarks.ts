@@ -10,8 +10,8 @@ export function remark(report: Report, found: Remark) {
 export const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
 // The largest distance between the surfaces of a part, and whether other triangles alone explain it.
-export type Gap = { mm: number; meshed: boolean };
-const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
+export type Gap = { mm: number; meshed: boolean; name: string };
+export const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
 const small = (n: number) => mm(n) + (n < 0.1 ? ` (${Number((1000 * n).toPrecision(2))} µm)` : "");
 
 // Parts that differ by less than the threshold. Beside other changes the sentence counts them. The
@@ -25,6 +25,14 @@ export function belowThreshold(gaps: Gap[], tolerance: number, others: boolean, 
     explained && "That can be a small edit or another export of the same shape.",
     model && `The model is ${mm(model.size)} across, read as ${model.unit}. If that is not its size, change the unit setting.`,
   ].filter(Boolean).join(" ");
+}
+
+export function byName(gaps: Gap[]) {
+  const parts = new Map<string, { name: string; count: number; mm: number }>();
+  for (const { name, mm } of [...gaps].sort((a, b) => b.mm - a.mm))
+    if (!parts.has(name)) parts.set(name, { name, count: 1, mm });
+    else parts.get(name)!.count++;
+  return [...parts.values()];
 }
 
 // What a file holds and the comparison leaves out. The difference is a sentence, or empty when there is none.

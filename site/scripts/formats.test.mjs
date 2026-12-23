@@ -18,7 +18,7 @@ import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { markdown } from "../src/lib/markdown.ts";
-import { noChanges, withoutChanges } from "../src/lib/remarks.ts";
+import { noChanges, partsOf, withoutChanges } from "../src/lib/remarks.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import { surfaces } from "../src/formats/surface.ts";
 import { delta, facts, modelShift, partName, SAME_AFTER_TURN } from "../src/lib/review.ts";
@@ -2506,7 +2506,9 @@ test("a difference below the threshold is not reported as no change", async () =
   let cad;
   const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
   const text = "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
-  assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "below_threshold", text, differs: true }]]);
+  assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "below_threshold", text, differs: true, parts: report.remarks[0].parts }]]);
+  assert.equal(partsOf(report, text, (name) => name), "Parts: 4 × foot_pad up to 0.05 mm, 2 × motor_mount up to 0.049 mm, 4 × leg_tube up to 0.049 mm, base_plate 0.021 mm, " +
+    "12 × m5_screw up to 0.018 mm, 2 × carriage_plate up to 0.018 mm, 2 × linear_rail up to 0.016 mm, 8 × m3_screw up to 0.012 mm");
 });
 
 // A plate and a bolt as a glTF with materials, in metres. The image stands for any file: nothing decodes it.

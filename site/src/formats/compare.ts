@@ -4,7 +4,7 @@ import { recolored } from "./colors.ts";
 import { compareHelpers } from "./helpers.ts";
 import { doubt } from "./doubts.ts";
 import { records } from "./records.ts";
-import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
+import { belowThreshold, byName, comparePieces, count, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
@@ -101,7 +101,7 @@ function hidden(
     // Another volume or area is a difference at any size. Whether facets explain a gap is slow to find
     // out, and one that they do not explain settles it for the whole model.
     if (mm > rounding || explained.has(one.positions))
-      found.push({ mm, meshed: found.at(-1)?.meshed !== false && (explained.has(one.positions) || meshed(one, two, shift)) });
+      found.push({ name: two.unnamed ? "" : scene.head[j].name, mm, meshed: found.at(-1)?.meshed !== false && (explained.has(one.positions) || meshed(one, two, shift)) });
   }
   return found;
 }
@@ -238,7 +238,8 @@ export async function compare(
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
     const text = belowThreshold(gaps, settings.tolerance, others, look.apart <= CLOSE, model);
-    remark(result.report, { kind: "below_threshold", text, differs: true });
+    const parts = pairs > 1 && gaps.some((gap) => gap.name) && { parts: byName(gaps) };
+    remark(result.report, { kind: "below_threshold", text, differs: true, ...parts });
   }
   // An edit does this, but so can other rounding in an export, so it is not a change of shape. The
   // triangles of STEP, IGES and BREP files are made here and say nothing about the file.

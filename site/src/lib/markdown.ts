@@ -1,6 +1,6 @@
 import { LABEL, PRIORITY, type Report } from "../types.ts";
 import { delta, facts, modelShift, SAMPLED, type Decisions } from "./review.ts";
-import { noChanges, onlyRemarks } from "./remarks.ts";
+import { noChanges, onlyRemarks, partsOf } from "./remarks.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
 
@@ -39,7 +39,7 @@ export function markdown(
   if (shift) changes.unshift(shift + "\n");
   return `# ${plain(title || "CAD comparison")}
 
-${notes.length ? notes.map((n) => `> ${plain(n)}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
+${notes.length ? notes.map((n) => [plain(n), partsOf(report, n, code)].filter(Boolean)).map((said) => `> ${said.join(" ")}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
 **Generated:** ${stamp}
 
 ## Counts
