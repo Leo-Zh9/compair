@@ -31,6 +31,9 @@ D2_QUANTILES = 32
 # Face comparison: a point of one part's face that is further (mm) than this from the
 # other part is a difference. The same distance counts as the same placement elsewhere.
 FACE_TOL = 1e-3
+# The largest miss (mm) between a face and its own edges that is believed. A file can lead to
+# any tolerance, even 1 mm. This is the accuracy that many STEP files declare.
+OUTLINE_MAX = 0.01
 # Volumes that differ by less than this fraction are the same number, give or take rounding.
 SAME_VOLUME = 1e-9
 # An alignment is refined until the faces meet this closely (mm), if they do at all.
@@ -55,6 +58,6 @@ ALGO_VERSIONS = {
     "extract": "2",
     "part_props": "2",
     "mesh": "1",
-    "equivalence": "9",
+    "equivalence": "10",
     "interference": "2",
 }

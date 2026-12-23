@@ -41,7 +41,7 @@ Result is `equivalent`, `different` or `inconclusive`, with the evidence.
 4. Surface comparison, for each candidate, when face and edge counts agree: up to about 24 points inside every face of each part, measured to the other part. The alignment is refined on the face centres unless it is already exact, and the best one is kept, because booleans on faces that miss each other by a millionth of a millimetre can run for minutes. A point more than `face_tol` away means the parts differ at this alignment, and the boolean is skipped.
 5. Boolean common for the alignments that are left: symmetric difference `V_a + V_b − 2·V_common`. Equivalent when it is below a skin tolerance (`lin_tol × mean area`) and step 4 passed. Inconclusive when step 4 could not run, for example because the counts differ.
 6. Booleans on coincident or nearly coincident faces can fail without an error: no overlap at all, or an overlap larger than the part. If step 4 passed and the boolean finds a difference or an impossible overlap, a finer surface comparison decides: up to 400 triangulation nodes per side, one closest-point rigid refinement (Kabsch), then the largest exact point-to-shape distance in both directions. Equivalent if it is at most `lin_tol`. An impossible overlap that this does not settle makes the result inconclusive.
-7. Otherwise: different, if the candidate list was complete and no kernel call failed; inconclusive if it was not. A distance from step 4 does not decide alone: when the volumes are equal to 1e-9, every face has its counterpart in the same place and the overlap is the whole part, the result is inconclusive. The same goes for parts whose faces agree to `lin_tol` in step 4 and only miss it in step 6 by less than `face_tol`: the kernel keeps some edges that far off their faces.
+7. Otherwise: different, if the candidate list was complete and no kernel call failed; inconclusive if it was not. A distance from step 4 does not decide alone: when the volumes are equal to 1e-9, every face has its counterpart in the same place and the overlap is the whole part, the result is inconclusive. The same goes for parts whose faces agree to `lin_tol` in step 4 and only miss it in step 6 by less than `face_tol`: the kernel keeps some edges that far off their faces. It also goes for points that lie on the surface of their face but just past its outline, by no more than the tolerance that the kernel recorded for its edges and never more than `outline_max`: most STEP files hold only the edges, and the kernel works out the outline itself.
 
 What it can miss or get wrong:
 
@@ -81,6 +81,7 @@ Not named: parts with more than 1,000 faces, holes at the top of a dome, holes s
 | `vol_abs_tol` | 1e-3 mm³ | a boolean common below this is contact, not interference |
 | `gprop_eps` | 1e-6 | adaptive integration accuracy |
 | `face_tol` | 1e-3 mm | a point of one part that lies on the other |
+| `outline_max` | 0.01 mm | the largest miss between a face and its own edges that is believed |
 | surface samples | 400 per side | finer surface comparison |
 | equivalence budget | 4,000 distance queries per part pair (300 s wall-clock safety net) | longer checks become inconclusive |
 | `hole_tol` | 1e-3 mm | same axis, end, radius or face centre when naming holes |

@@ -14,7 +14,7 @@ import math
 import time
 
 import numpy as np
-from OCP.BRep import BRep_Builder
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
@@ -22,9 +22,10 @@ from OCP.Bnd import Bnd_OBB
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Trsf
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_FACE, TopAbs_IN
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape
 
@@ -98,7 +99,6 @@ def _surface_points(shape: TopoDS_Shape, cap: int) -> list:
     """Points that lie exactly on the shape's faces (triangulation nodes). At most
     `cap` points: an even share per face, at least one per face while the face
     count allows; on parts with more faces than `cap`, every k-th face."""
-    from OCP.BRep import BRep_Tool
     from OCP.TopLoc import TopLoc_Location
 
     BRepMesh_IncrementalMesh(shape, limits.MESH_LINEAR_DEFLECTION, False, limits.MESH_ANGULAR_DEFLECTION, True)
@@ -203,7 +203,6 @@ def _inner_points(face) -> np.ndarray:
     """Points exactly on the face, inside its outline and never all on one line, taken from its mesh.
     Triangulation nodes will not do: those of a hole wall all sit on the rims, which
     also lie on the flat faces of a part whose hole is somewhere else."""
-    from OCP.BRep import BRep_Tool
     from OCP.IntTools import IntTools_FClass2d
     from OCP.TopLoc import TopLoc_Location
 
@@ -234,9 +233,24 @@ def _nearest(a: _Faces, b: _Faces, m: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return index, np.array([row[i] for row, i in zip(d, index)])
 
 
-def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget) -> float | None:
+def _past_the_outline(p: gp_Pnt, face, off: float) -> bool:
+    """Whether a point that is off this far from the face lies on its surface, and past its outline
+    by no more than the kernel allows there. STEP files often hold only the edges in space. The
+    kernel works out the outline on the surface itself, and keeps how far that misses the edge."""
+    allowed, exp = 0.0, TopExp_Explorer(face, TopAbs_EDGE)
+    while exp.More():
+        allowed = max(allowed, BRep_Tool.Tolerance_s(TopoDS.Edge(exp.Current())))
+        exp.Next()
+    if off > min(allowed, limits.OUTLINE_MAX):
+        return False
+    on = GeomAPI_ProjectPointOnSurf(p, BRep_Tool.Surface_s(face))
+    return on.NbPoints() > 0 and on.LowerDistance() <= limits.FACE_TOL
+
+
+def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, outlines: bool = True) -> float | None:
     """Largest distance from the sampled points of a's faces, moved by m, to the surface
-    of b. Stops at the first one above FACE_TOL. None when it could not be measured."""
+    of b. Stops at the first one above FACE_TOL. None when it could not be measured.
+    Without outlines, points just past the outline of a face do not count."""
     index, gap = _nearest(a, b, np.linalg.inv(m))
     worst = 0.0
     for i in np.argsort(-gap):  # a face that moved shows up first
@@ -250,6 +264,8 @@ def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget) -> float | No
                 pairs, off = _closest(p, b.skin, budget=budget)
             if pairs is None or time.monotonic() > budget.deadline:
                 return None
+            if off > limits.FACE_TOL and not outlines and _past_the_outline(p[0], b.faces[index[i]], off):
+                continue
             worst = max(worst, off)
             if worst > limits.FACE_TOL:
                 return worst
@@ -294,8 +310,9 @@ def _angle(m: np.ndarray) -> float:
     return math.atan2(np.linalg.norm(axis), np.trace(m[:3, :3]) - 1)
 
 
-def _agree(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, tol: float = limits.FACE_TOL) -> bool:
-    return all((off := _farthest(*pair, budget)) is not None and off <= tol
+def _agree(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, tol: float = limits.FACE_TOL,
+           outlines: bool = True) -> bool:
+    return all((off := _farthest(*pair, budget, outlines)) is not None and off <= tol
                for pair in ((b, a, m), (a, b, np.linalg.inv(m))))
 
 
@@ -501,6 +518,9 @@ def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         same, m = known.get(entry["alignment"], (None, None))
         if same is False and abs(va - vb) <= limits.SAME_VOLUME * va and _fills(*faces, a, b, m, va):
             ev["reason"] = "a face seems to be off, but the parts take up exactly the same space"
+            return {"state": INCONCLUSIVE, "evidence": ev}
+        if same is False and _agree(*faces, m, budget, outlines=False):
+            ev["reason"] = "the surfaces agree, only the outline of a face is a little off"
             return {"state": INCONCLUSIVE, "evidence": ev}
         # The kernel keeps some edges a little off their faces, and the finer comparison looks at those too.
         if same and (entry.get("surface_deviation_mm") or math.inf) <= limits.FACE_TOL and _agree(*faces, m, budget, limits.LIN_TOL):

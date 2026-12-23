@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from OCP.BRep import BRep_Builder
+from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
@@ -20,10 +21,14 @@ from OCP.BRepBuilderAPI import (
 from OCP.BRepFeat import BRepFeat_SplitShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.GC import GC_MakeArcOfCircle
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Vec
+from OCP.Geom2d import Geom2d_Line
+from OCP.GeomAbs import GeomAbs_Cylinder
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Dir2d, gp_Elips, gp_Pnt, gp_Pnt2d, gp_Vec
 from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader, STEPControl_Writer
-from OCP.TopoDS import TopoDS_Compound
+from OCP.TopAbs import TopAbs_EDGE
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS, TopoDS_Compound
 from test_holes import UP, box, cut, drill, rod
 
 from datum_geom import equivalence
@@ -363,3 +368,67 @@ def test_an_edge_that_is_a_little_off_is_no_edit(monkeypatch):
     assert states(plate, drill(box(100, 60, 6.0005), (20, 20, 8))) == {"different"}
     monkeypatch.setattr(equivalence, "surface_deviation", lambda a, b, m, budget: (0.002, m))
     assert states(plate, moved(plate, 0)) == {"different"}
+
+
+def set_tolerance(shape, tolerance):
+    exp = TopExp_Explorer(shape, TopAbs_EDGE)
+    while exp.More():
+        BRep_Builder().UpdateEdge(TopoDS.Edge(exp.Current()), tolerance)
+        exp.Next()
+    return shape
+
+
+def rimmed_block(radius=15.0, height=0.03, missing=0.0, recorded=0.009, length=60.0):
+    """A block with a thin piece of a disc on it. The outline of the rim misses its upper edge by missing."""
+    shape = BRepAlgoAPI_Fuse(box(length, 40, 20), rod(2 * radius, height, (20, 5, 20), UP, math.pi / 3)).Shape()
+    if missing:
+        face = rim(shape)
+        surface, exp = BRep_Tool.Surface_s(face), TopExp_Explorer(face, TopAbs_EDGE)
+        while exp.More():
+            edge = TopoDS.Edge(exp.Current())
+            curve = BRepAdaptor_Curve(edge)
+            first, last = curve.FirstParameter(), curve.LastParameter()
+            if all(abs(curve.Value(t).Z() - 20 - height) < 1e-7 for t in (first, last)):
+                outline = BRep_Tool.CurveOnSurface_s(edge, face, 0.0, 0.0)
+                p, q = (np.array([v.X(), v.Y()]) for v in (outline.Value(first), outline.Value(last)))
+                up = 1 if surface.Value(p[0], p[1] + 1).Z() > surface.Value(*p).Z() else -1
+                p, along = p - (0, up * missing), (q - p) / (last - first)
+                line = Geom2d_Line(gp_Pnt2d(*map(float, p - first * along)), gp_Dir2d(*map(float, along)))
+                BRep_Builder().UpdateEdge(edge, line, face, recorded)
+            exp.Next()
+    return shape
+
+
+def rim(shape):
+    return next(f for f in equivalence._Faces(shape).faces if BRepAdaptor_Surface(f).GetType() == GeomAbs_Cylinder)
+
+
+@pytest.mark.parametrize("height, missing, recorded, state", [
+    (0.03, 0.008, 0.009, "inconclusive"),
+    (0.03, 0.008, 1, "inconclusive"),
+    (0.2, 0.1, 1, "different"),  # points 0.04 mm past the outline: more than is believed
+    (0.03, 0.008, 1e-7, "different"),  # nothing is recorded that explains it
+])
+def test_an_outline_that_misses_its_edge(height, missing, recorded, state):
+    # Surfaces and edges are the same. The length keeps the volumes from being equal to the last digit.
+    a, b = rimmed_block(height=height), rimmed_block(height=height, missing=missing, recorded=recorded, length=60.000001)
+    assert states(a, b) == {state}
+
+
+@pytest.mark.parametrize("by", [0.008, 0.012])
+def test_an_edit_shows_whatever_tolerance_is_recorded(by):
+    # A wall that moves leaves its surface, a little less or a little more than the cap.
+    disc, plate = rimmed_block(), drill(box(100, 60, 6), (20, 20, 8))
+    pairs = [(disc, rimmed_block(15 + by)), (disc, rimmed_block(height=0.03 + by)),
+             (plate, drill(box(100, 60, 6), (20 + by, 20, 8))), (plate, drill(box(100, 60, 6), (20, 20, 8 + 2 * by))),
+             (plate, drill(box(100 + by, 60, 6), (20, 20, 8)))]
+    for a, b in pairs:
+        assert states(set_tolerance(a, 1), set_tolerance(b, 1)) == {"different"}
+
+
+def test_only_a_known_miss_on_the_surface_excuses_a_point():
+    face = rim(rimmed_block(missing=0.008))
+    on, beside = gp_Pnt(35, 5, 20.027), gp_Pnt(35.002, 5, 20.027)
+    assert equivalence._past_the_outline(on, face, 0.005)
+    assert not equivalence._past_the_outline(beside, face, 0.005)
+    assert not equivalence._past_the_outline(on, face, 0.0095)  # further than recorded
