@@ -4,12 +4,12 @@
 // Importers apply placement transforms and convert coordinates to millimeters.
 
 import type { Vector3 } from "three";
-import { areaOf, spread } from "../formats/spread.ts";
+import { areaOf, ownTriangles, spread } from "../formats/spread.ts";
 import type { Painted } from "../formats/colors.ts";
 import { angleOf, apply, layer, place, sameMesh, type Body, type Pose } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
 import type { Helpers } from "../formats/helpers.ts";
-import { cornerNumbers, mix } from "./corners.ts";
+import { bodiesOf, cornerNumbers, mix } from "./corners.ts";
 import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
 export interface ParsedPart {
@@ -276,6 +276,28 @@ function reach(a: Part, pose: Pose, shift: number[]) {
     const corner = [0, 1, 2].map((i) => box[i + 3 * ((n >> i) & 1)]);
     return dist(corner, apply(pose, corner), shift);
   }));
+}
+
+// Whether a part can have moved to this place as a whole. When one of several bodies moved, a slight turn
+// takes that one along and hardly moves the others, and it hides in round bodies. A half turn can swap two
+// equal ones. But then other bodies still are where they were, or the surfaces do not quite agree.
+function carried(a: Part, b: Part, pose: Pose, gap: number, shift: number[]) {
+  const box = corners(a), size = dist(box.slice(0, 3), box.slice(3), [0, 0, 0]), slight = angleOf(pose) <= 10 * TURN;
+  if (angleOf(pose) * size <= DEFAULT_TOL.posMM) return true;
+  const bodies = bodiesOf(a), one = bodies.every((body) => body === bodies[0]);
+  const own = shift.some(Boolean) ? null : ownTriangles(a, b)[0]; // the triangles that are not where they were
+  if (own && slight && own.length < 0.95 * bodies.length) return false;
+  if (slight) return one || gap <= 0.02 * reach(a, pose, shift);
+  if (one || !own) return true;
+  // Bodies that are where they were, although the turn takes them elsewhere. Some fall on others by chance, but
+  // not most of the model.
+  const stayed = new Map<number, number[]>(), moved = new Set(own.map((t) => bodies[t]));
+  bodies.forEach((body, t) => { if (!moved.has(body)) (stayed.get(body) ?? stayed.set(body, []).get(body)!).push(t); });
+  const left = [...stayed.values()].filter((list) => {
+    const centre = [0, 1, 2].map((i) => list.reduce((sum, t) => sum + [0, 1, 2].reduce((all, k) => all + a.positions[3 * a.index[3 * t + k] + i], 0), 0) / (3 * list.length));
+    return dist(centre, apply(pose, centre), shift) > DEFAULT_TOL.posMM;
+  });
+  return areaOf(a, Uint32Array.from(left.flat())) < 0.45 * a.d.area;
 }
 
 // Whether two parts are equally long along each axis. If not, a turn cannot be a hole that moved.
@@ -892,9 +914,9 @@ export function approximateDiff(
     const rival = alone ? shifted : best;
     // A part that stayed was more likely edited.
     const least = rival && (shifted === stay ? 0.125 : 0.25) * rival.closely().gap;
-    if (laid && least && alike && laid.gap <= least && laid.closely().gap <= least) return laid.closely();
+    if (laid && least && alike && laid.gap <= least && laid.closely().gap <= least && carried(b, h, pose, laid.closely().gap, shift)) return laid.closely();
     if (alone) return shifted.closely();
-    if (laid && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
+    if (laid && carried(b, h, pose, laid.closely().gap, shift) && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
     // Two shapes that lie beside each other and fit nowhere: how far apart they are is no size of an edit.
     const from = corners(b), to = corners(h);
     return { ...shifted.closely(), unclear: shifted === stay && [0, 1, 2].some((i) => from[i] + shift[i] > to[i + 3] || to[i] > from[i + 3] + shift[i]) };
@@ -945,7 +967,7 @@ export function approximateDiff(
     // A place that fits has to explain most of the difference as well. A shift that takes no corner further
     // than the threshold is none: a long part that turns a little gets a larger box, which looks like growth.
     // If the surfaces are further apart than that where the part was, it is not the shift but an edit.
-    const fits = (place: Place): Place =>
+    const fits = (place: Place): Place => !carried(b, h, place.pose!, place.gap, shift) ? simplest([shifted]) :
       place.kind === "shift" && !pc.isMoved && !pc.isTurned && reach(b, place.pose!, shift) <= Number(shifted.found!.threshold_mm)
         ? (measureAt(check, b, h, shift, false).found ? stayed().closely() : { ...place, kind: "stay", moved: 0 }) : simplest([place]);
     // The axes often give the turn at once. They lean a little after an edit, which can hide a small
@@ -960,7 +982,7 @@ export function approximateDiff(
     const pose = lays(bodyOf(b), bodyOf(h));
     if (!pose) return turns.length || !(pc.isMoved || pc.isTurned) ? simplest([shifted, ...rest.map((place) => place())]) : { ...shifted, found: undefined, marks: [{}, {}], compared: false };
     const laid = lie(pose);
-    return laid.found ? simplest([shifted, laid]) : fits(laid);
+    return laid.found && carried(b, h, pose, laid.gap, shift) ? simplest([shifted, laid]) : fits(laid);
   };
 
   const unclear = new Set([...base, ...head].filter((p) => !paired.has(p)).map((p) => p.key));

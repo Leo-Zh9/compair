@@ -286,3 +286,31 @@ test("a step that is a little deeper is an edit, not a move", async () => {
     assert.deepEqual(changes.map((c) => c.category), ["geometry_modified"], `shaft ${longer}`);
   }
 });
+
+test("one of several bodies in an STL that moved is an edit, not a move of the whole model", async () => {
+  // Two spacers far apart. A turn by 0.2° leaves the near one where it is and takes the far one along.
+  const spacer = (n, x, y) => prism(ring(9, n), 40, [[0, 0, 5]], n / 4).translate(x, y, 0);
+  const small = (x) => new CylinderGeometry(4, 4, 30, 48).translate(x, 0, 15);
+  const stl = (bodies) => {
+    const { positions } = mesh(bodies), view = new DataView(new ArrayBuffer(84 + (50 * positions.length) / 9));
+    view.setUint32(80, positions.length / 9, true);
+    positions.forEach((v, i) => view.setFloat32(96 + 50 * Math.floor(i / 9) + 4 * (i % 9), v, true));
+    return { name: "spacers.stl", bytes: new Uint8Array(view.buffer) };
+  };
+  const said = async (old, now) => (await compare(stl(old), stl(now), noCad)).report.changes.map((c) => c.category).join();
+  for (const by of [0.16, 0.3, 0.8, 2]) {
+    assert.equal(await said([spacer(48, 0, 0), spacer(48, 140, 0)], [spacer(48, 0, 0), spacer(48, 140, by)]), "geometry_modified", `spacer ${by}`);
+    assert.equal(await said([small(0), small(80), small(160)], [small(0), small(80), small(160).translate(0, by, 0)]), "geometry_modified", `pin ${by}`);
+  }
+  assert.equal(await said([small(0), small(80)], [small(0), small(82)]), "geometry_modified", "two equal pins");
+  assert.equal(await said([spacer(48, 0, 0), spacer(48, 140, 0)], [spacer(64, 0, 0), spacer(64, 140, 0.3)]), "geometry_modified", "exported again");
+  // The pair that the scorecard missed: the second body moved by 0.3 mm.
+  const pair = (by) => [new CylinderGeometry(4.1, 4.1, 126.6, 96).rotateX(Math.PI / 2).translate(0, 17, 63.8), prism(ring(14.9, 72), 45.3, [[0, 0, 7]]).translate(150, 15.5 + by, 1.9)];
+  assert.equal(await said(pair(0), pair(0.3)), "geometry_modified", "e-stl-010");
+  // All of them went along.
+  for (const place of [at(0, 0.3), at(0, 0, 0, 0, 0, 0.2), at(3, 1, 0, 0, 0, 0.4), at(0, 0, 0, 0, 0, 30)])
+    assert.equal(await said([spacer(48, 0, 0), spacer(48, 140, 0)], [spacer(48, 0, 0), spacer(48, 140, 0)].map((body) => body.applyMatrix4(place))), "position_modified");
+  // A half turn brings four equal feet back to where feet were.
+  const table = [plate(100, 60, 5, [[80, 20, 4]]).translate(-50, -30, 40), ...[[-40, -20], [40, -20], [-40, 20], [40, 20]].map(([x, y]) => block(6, 6, 40, x - 3, y - 3))];
+  assert.equal(await said(table, table.map((body) => body.clone().applyMatrix4(at(0, 0, 0, 0, 0, 180)))), "position_modified", "table");
+});

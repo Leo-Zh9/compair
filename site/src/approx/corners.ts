@@ -5,6 +5,21 @@ export const mix = (h: number, n: number) => {
   return h ^ (h >>> 15);
 };
 
+// The body that each triangle belongs to, by the number of one of its corners. An STL often has several
+// bodies in one mesh.
+export function bodiesOf({ positions, index }: { positions: Float32Array; index: Uint32Array }) {
+  const [one, two] = [cornerNumbers(positions), cornerNumbers(positions, 11)], ids = new Map<number, number>(), next: number[] = [];
+  const body = (i: number) => {
+    const key = (one[i] >>> 0) * 2 ** 21 + (two[i] >>> 11);
+    let n = ids.get(key);
+    if (n === undefined) ids.set(key, (n = next.push(next.length) - 1));
+    while (next[n] !== n) n = next[n] = next[next[n]];
+    return n;
+  };
+  for (let t = 0; t < index.length; t += 3) for (const k of [1, 2]) next[body(index[t])] = body(index[t + k]);
+  return Array.from({ length: index.length / 3 }, (_, t) => body(index[3 * t]));
+}
+
 export function cornerNumbers(positions: Float32Array, seed = 7) {
   const bits = new Int32Array(positions.buffer, positions.byteOffset, positions.length);
   const numbers = new Int32Array(positions.length / 3);
