@@ -19,15 +19,16 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_NurbsConvert,
 )
 from OCP.BRepFeat import BRepFeat_SplitShape
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.Geom2d import Geom2d_Line
-from OCP.GeomAbs import GeomAbs_Cylinder
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Dir2d, gp_Elips, gp_Pnt, gp_Pnt2d, gp_Vec
 from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader, STEPControl_Writer
 from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from test_holes import UP, box, cut, drill, rod
 
@@ -391,6 +392,13 @@ def test_a_distance_alone_does_not_decide(monkeypatch):
     assert states(plate, moved(plate, 30)) == {"inconclusive"}
     for x, d in ((20.01, 8), (20, 8.01), (60, 8)):
         assert states(plate, drill(box(100, 60, 6), (x, 20, d))) == {"different"}
+    # Two holes that swapped their sizes: the volume and the centre of every face stay the same.
+    swapped = [drill(box(100, 60, 6), (20, 20, d), (70, 35, 16.004 - d)) for d in (8, 8.004)]
+    assert states(*swapped) == {"different"}
+    # The kernel can get the overlap wrong. A face that is somewhere else is an edit all the same.
+    monkeypatch.setattr(equivalence, "_volume", lambda shape: part_properties(plate)["volume"])
+    monkeypatch.setattr(equivalence, "surface_deviation", lambda *args: (0.04, np.eye(4)))
+    assert states(plate, drill(box(100, 60, 6), (20.01, 20, 8))) == {"different"}
 
 
 def test_an_edge_that_is_a_little_off_is_no_edit(monkeypatch):
@@ -598,3 +606,34 @@ def test_the_surfaces_are_compared_in_both_directions():
     # Every point of the plate is near the one with the post, but not the reverse.
     plate, post = box(40, 30, 5.005), BRepAlgoAPI_Fuse(box(40, 30, 5), box(3, 3, 9)).Shape()
     assert equivalence.surface_deviation(post, plate, np.eye(4), equivalence.Budget(), 0.01)[0] > 1
+
+
+def countersunk(mouth=3.2, depth=1.5, slant=0.0):
+    """A plate with a countersunk hole. In some STEP files the seam of the cone slants by a rounding
+    error, and then the kernel draws no triangles on it."""
+    shape = cut(drill(box(100, 60, 6), (30, 25, 3.4)),
+                BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(30, 25, 6), gp_Dir(0, 0, -1)), mouth, 1.7, depth).Shape())
+    cone = next(f for f in equivalence._Faces(shape).faces if BRepAdaptor_Surface(f).GetType() == GeomAbs_Cone)
+    exp = TopExp_Explorer(cone, TopAbs_EDGE)
+    while not BRep_Tool.IsClosed_s(TopoDS.Edge(exp.Current()), cone):
+        exp.Next()
+    seam, sides = TopoDS.Edge(exp.Current()), []
+    for side in (seam, TopoDS.Edge(seam.Reversed())):
+        line = BRep_Tool.CurveOnSurface_s(side, cone, 0.0, 0.0)
+        p, q = line.Value(0), line.Value(1)
+        sides.append(Geom2d_Line(p, gp_Dir2d(slant, q.Y() - p.Y())))
+    BRep_Builder().UpdateEdge(seam, *sides, cone, 1e-7)
+    return without_mesh(shape)
+
+
+def test_an_edit_of_a_cone_that_is_not_drawn():
+    slanted = countersunk(slant=1e-14)
+    faces = equivalence._Faces(slanted).faces
+    cone = next(f for f in faces if BRepAdaptor_Surface(f).GetType() == GeomAbs_Cone)
+    # When this fails, the kernel draws the cone by itself.
+    assert BRep_Tool.Triangulation_s(cone, TopLoc_Location()) is None
+    points = equivalence._inner_points(cone)
+    assert np.linalg.matrix_rank(points - points.mean(axis=0), tol=0.1) == 3  # all around, at several heights
+    assert states(slanted, countersunk()) == states(slanted, moved(countersunk(slant=1e-14), 30)) == {"equivalent"}
+    for edited in ((3.205, 1.5), (3.22, 1.5), (3.2, 1.52), (3.3, 1.5)):
+        assert states(slanted, countersunk(*edited, slant=1e-14)) == {"different"}

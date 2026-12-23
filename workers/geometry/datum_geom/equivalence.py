@@ -203,23 +203,30 @@ class _Faces:
 def _inner_points(face) -> np.ndarray:
     """Points exactly on the face, inside its outline and never all on one line, taken from its mesh.
     Triangulation nodes will not do: those of a hole wall all sit on the rims, which
-    also lie on the flat faces of a part whose hole is somewhere else."""
+    also lie on the flat faces of a part whose hole is somewhere else. The kernel draws no mesh
+    for some whole cones, such as countersinks. Their points are spread over the surface."""
     from OCP.IntTools import IntTools_FClass2d
     from OCP.TopLoc import TopLoc_Location
 
-    tri = BRep_Tool.Triangulation_s(face, TopLoc_Location())
-    if tri is None or not tri.HasUVNodes():
-        return np.zeros((0, 3))
     surface, outline = BRepAdaptor_Surface(face), IntTools_FClass2d(face, limits.LIN_TOL)
-    n, out = tri.NbTriangles(), []
-    for i in range(1, n + 1, max(1, n // limits.FACE_TRIANGLES)):
-        t = tri.Triangle(i)
-        corners = np.array([[q.X(), q.Y()] for q in (tri.UVNode(t.Value(k)) for k in (1, 2, 3))])
-        for u, v in 0.1 * corners.sum(axis=0) + 0.7 * corners:
-            if outline.Perform(gp_Pnt2d(u, v)) == TopAbs_IN:  # triangles reach into round holes a little
-                p = surface.Value(u, v)
-                out.append([p.X(), p.Y(), p.Z()])
-    return np.array(out).reshape(-1, 3)
+
+    def inside(spots) -> np.ndarray:  # triangles reach into round holes a little
+        on = [surface.Value(u, v) for u, v in spots if outline.Perform(gp_Pnt2d(u, v)) == TopAbs_IN]
+        return np.array([[p.X(), p.Y(), p.Z()] for p in on]).reshape(-1, 3)
+
+    tri, spots = BRep_Tool.Triangulation_s(face, TopLoc_Location()), []
+    if tri is not None and tri.HasUVNodes():
+        n = tri.NbTriangles()
+        for i in range(1, n + 1, max(1, n // limits.FACE_TRIANGLES)):
+            t = tri.Triangle(i)
+            corners = np.array([[q.X(), q.Y()] for q in (tri.UVNode(t.Value(k)) for k in (1, 2, 3))])
+            spots.extend(0.1 * corners.sum(axis=0) + 0.7 * corners)
+    points = inside(spots)
+    if len(points):
+        return points
+    ends = ((surface.FirstUParameter(), surface.LastUParameter()), (surface.FirstVParameter(), surface.LastVParameter()))
+    steps = (np.arange(limits.FACE_GRID) + 0.5) / limits.FACE_GRID
+    return inside((u, v) for u in np.interp(steps, (0, 1), ends[0]) for v in np.interp(steps, (0, 1), ends[1]))
 
 
 def _apply(m: np.ndarray, points: np.ndarray) -> np.ndarray:

@@ -48,6 +48,8 @@ ROUNDING_MAX = 0.003
 FACE_EXACT = 1e-9
 # Triangles per face that give three points each (up to twice as many on some meshes).
 FACE_TRIANGLES = 4
+# Points in each direction on a face that has no usable triangles.
+FACE_GRID = 4
 # Naming changed holes. Axes, ends, radii and face centres closer than this (mm) are the same.
 HOLE_TOL = 1e-3
 # Remaining faces must agree in area to this fraction.
@@ -65,6 +67,6 @@ ALGO_VERSIONS = {
     "extract": "4",
     "part_props": "4",
     "mesh": "3",
-    "equivalence": "13",
+    "equivalence": "14",
     "interference": "2",
 }
