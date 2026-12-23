@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { code, markdown } from "../src/lib/markdown.ts";
 import { withoutChanges } from "../src/lib/remarks.ts";
-import { delta, facts } from "../src/lib/review.ts";
+import { delta, facts, modelShift } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 const occ = { base: [0], head: [0] };
@@ -52,6 +52,16 @@ test("an undecided change says what is open and asks for a check", () => {
     "- **Shape inconclusive** · `Screw` · The shape may be the same or changed. The exact check could not decide. Check this part.",
     "- **Match inconclusive** · `Pin` · This may be the same part or another one. Several parts fit. Check which part it is.",
   ]);
+});
+
+test("the Markdown export names a shift of the whole model", () => {
+  const registration = { translation_mm: [100, 50, 0], rotation_deg: 0, agreeing_occurrences: 8, of_occurrences: 8 };
+  const text = markdown({ report: { mode: "approximate", registration, counts: {}, changes: [] }, title: "", notes: [] }, [], {}, "", "");
+  assert.match(text, /## Changes\nWhole model moved 111\.803 mm\. No other changes detected\.\n/);
+  // What only the threshold hides stands in place of "no other changes". The list shows it after the shift.
+  const said = (differs) => modelShift({ registration, changes: [], remarks: [{ kind: "below_threshold", text: "The surfaces differ.", differs }] });
+  assert.equal(said(true), "Whole model moved 111.803 mm.");
+  assert.equal(said(false), "Whole model moved 111.803 mm. No other changes detected.");
 });
 
 test("every line of the export says what the list says", () => {

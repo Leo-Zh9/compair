@@ -20,6 +20,7 @@ export interface ChangeRow {
   movedDeg?: number;
   mirrored?: boolean; // the new shape is the old one's mirror image
   turned?: boolean; // approximate mode knows only that it turned
+  whole?: boolean; // the part is all there is in both files
   peak?: number; // largest sampled distance between the two surfaces, mm
   placements: number;
   detail: string;
@@ -117,6 +118,7 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       row.facesAfter = a?.faces;
     }
     if (c.category === "position_modified") {
+      row.whole = scene.base.length === 1 && scene.head.length === 1;
       const ev = (c.evidence ?? {}) as Record<string, unknown>;
       if (typeof ev.world_translation_mm === "number") {
         row.movedMm = ev.world_translation_mm;
