@@ -14,6 +14,9 @@ inputs:
   surface-threshold:
     description: Threshold in mm for sampled surface checks. Does not affect exact STEP checks.
     default: "0.15"
+  time-limit:
+    description: Seconds for the whole review, or 0 for no limit. Keep it at least five minutes below timeout-minutes. The default is 220 seconds.
+    default: ""
   base:
     description: Base commit. Defaults to the pull request's base.
     default: ""
@@ -61,6 +64,7 @@ runs:
         BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
         HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         PATHS: ${{ inputs.paths }}
+        TIME_LIMIT: ${{ inputs.time-limit }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh" --plan
     - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
       if: steps.plan.outputs.exact == 'true'
@@ -96,6 +100,7 @@ runs:
         BASE: ${{ steps.plan.outputs.base }}
         HEAD: ${{ steps.plan.outputs.head }}
         DATUM_PLANNED: "true"
+        TIME_LIMIT: ${{ inputs.time-limit }}
         FAIL_ON: ${{ inputs.fail-on }}
         STL_DIR: ${{ inputs.stl-dir }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
@@ -104,8 +109,8 @@ runs:
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
-        name: datum-cad-review-${{ github.job }}-${{ strategy.job-index }}
-        path: ${{ runner.temp }}/datum-report.json
+        name: compear-cad-review-${{ github.job }}-${{ strategy.job-index }}
+        path: ${{ runner.temp }}/compear-report.json
         if-no-files-found: warn
         retention-days: 14
     - name: Comment on the pull request

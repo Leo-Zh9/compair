@@ -272,7 +272,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         seconds = time.monotonic() - start
         for line in self.log("pid "):
             self.assertFalse(running(int(line.split()[1])))
-        files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+        files = json.loads((self.tmp / "compear-report.json").read_text())["files"]
         self.assertEqual([f["headPath"] for f in files], sorted(names))
         return seconds, (self.tmp / "summary").read_text(), [f.get("reason") or f["state"] for f in files]
 
@@ -365,7 +365,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.assertEqual(states, ["analyzed"] * 3)
         link = parse_qs(urlsplit(re.search(r"Preview in browser\]\((\S+)\)", text)[1]).fragment)
         self.assertEqual((link["new"], link["total"]), (["a.step", "c.step"], ["3"]))
-        files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+        files = json.loads((self.tmp / "compear-report.json").read_text())["files"]
         self.assertEqual([f.get("previewable") for f in files], [None, False, None])
 
     def test_a_result_that_cannot_be_read(self):
@@ -386,7 +386,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                     self.assertEqual(states, ["the comparison failed", "analyzed"])
                     self.assertIn("**1 not compared**", text)
                     self.assertIn("`plate` new 8 mm hole", text)
-                    self.assertNotIn("a secret", (self.tmp / "datum-report.json").read_text())
+                    self.assertNotIn("a secret", (self.tmp / "compear-report.json").read_text())
                     self.assertLess(seconds, 20)
 
     def test_all_results_together_have_a_largest_size(self):
@@ -644,12 +644,31 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         for text in "12":
             self.commit({"a.step": text})
         for limit in ("90s", "2.5", "090", "00", "-5", "abc", " 60", "9999999"):
-            for planned in ("false", "true"):
-                with self.subTest(limit=limit, planned=planned):
+            for planned, name, given in (("false", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit}),
+                                         ("true", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit, "TIME_LIMIT": ""}),
+                                         ("true", "time-limit", {"DATUM_TIME_LIMIT": "60", "TIME_LIMIT": limit})):
+                with self.subTest(limit=limit, planned=planned, name=name):
                     with self.assertRaises(subprocess.CalledProcessError) as stopped:
-                        self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_TIME_LIMIT=limit, DATUM_PLANNED=planned)
-                    self.assertIn("::error::DATUM_TIME_LIMIT must be a whole number of seconds", stopped.exception.stderr)
+                        self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_PLANNED=planned, **given)
+                    self.assertIn(f"::error::{name} must be a whole number of seconds", stopped.exception.stderr)
                     self.assertEqual((self.output.read_text(), (self.tmp / "summary").exists()), ("", False))
+
+    def test_the_input_comes_before_the_variable(self):
+        for text in "12":
+            self.commit({"a.step": text})
+        engine = self.fake("datum", self.DONE)
+        # The Action gives an empty text when the input is not set. The engine gets the time that is left for the file.
+        for given, seconds in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), "[89]\\d\\d"), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), "5\\d\\d"),
+                               (dict(TIME_LIMIT="600"), "5\\d\\d"), (dict(TIME_LIMIT=""), "[12]\\d\\d")):
+            with self.subTest(**given):
+                (self.tmp / "log").unlink(missing_ok=True)
+                self.run_script("*.step", DATUM=engine, DATUM_PLANNED="false", **given)
+                self.assertRegex(self.log("datum ")[0], rf"-time-limit {seconds}\d{{3}}ms ")
+        # Both steps that read it get it.
+        action = (Path(__file__).resolve().parents[3] / "action.yml").read_text()
+        steps = [step for step in action.split("\n    - ") if "/report.sh" in step]
+        self.assertEqual([step.count("TIME_LIMIT: ${{ inputs.time-limit }}") for step in steps], [1, 1])
+        self.assertIn("/compear-report.json", action)
 
     def test_setup_takes_from_the_same_time(self):
         for text in "12":
@@ -660,7 +679,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
             clock = self.tmp / "datum-started"
             clock.write_text(str(int(clock.read_text()) - seconds))
             self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true")
-            file = json.loads((self.tmp / "datum-report.json").read_text())["files"][0]
+            file = json.loads((self.tmp / "compear-report.json").read_text())["files"][0]
             self.assertEqual((file["state"], file.get("reason")), (state, self.LATE if seconds else None))
         self.assertEqual(len(self.log("datum")), 1)
 
@@ -698,7 +717,7 @@ esac""")
             with self.subTest(names=names, policy=policy):
                 _, text, _ = self.compare(names, "", PATH=path, FAIL_ON=policy)
                 self.assertIn(f"failed={failed}\n", self.output.read_text())
-                file = json.loads((self.tmp / "datum-report.json").read_text())["files"][0]
+                file = json.loads((self.tmp / "compear-report.json").read_text())["files"][0]
                 self.assertEqual(file, {"fileStatus": "M", "basePath": "a.xacro", "headPath": "a.xacro",
                                         "state": "unsupported", "reason": "Expand Xacro."})
                 table, details = text.split("## Detailed report")
@@ -769,7 +788,7 @@ esac""")
         self.assertIn("## Detailed report of the example\n", summary)
         self.assertEqual((self.tmp / "method").read_text(), "POST\n")
         self.assertEqual((out["changed-files"], out["failed"], out["exact"], out["reader"]), ("0", "false", "true", "false"))
-        report = json.loads((self.tmp / "datum-report.json").read_text())
+        report = json.loads((self.tmp / "compear-report.json").read_text())
         self.assertEqual((report["files"], report["baseCommit"], report["headCommit"]), ([], out["base"], out["head"]))
         self.assertEqual([line for line in self.log("datum") if " reprint " in line], [])
         self.assertIn("-fail-on  ", self.log("datum")[0])
@@ -1087,13 +1106,13 @@ esac"""
             self.assertFalse(running(int(self.log("pid ")[0].split()[1])))
             self.assertFalse((self.tmp / "datum-work").exists())
             # What was finished can still be reported.
-            self.assertFalse((self.tmp / "datum-report.json").exists())
+            self.assertFalse((self.tmp / "compear-report.json").exists())
             subprocess.run(["python3", "-I", script.with_name("results.py")], cwd=self.root, check=True, env=env | dict(
                 GITHUB_REPOSITORY="owner/repo", GITHUB_SERVER_URL="https://github.com", GITHUB_STEP_SUMMARY=str(self.tmp / "summary"),
                 GITHUB_OUTPUT=str(self.tmp / "output")))
-            files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+            files = json.loads((self.tmp / "compear-report.json").read_text())["files"]
             self.assertEqual([(f["state"], f.get("reason")) for f in files], [("analyzed", None), ("not_finished", "the run was stopped")])
-            (self.tmp / "datum-report.json").unlink()
+            (self.tmp / "compear-report.json").unlink()
 
     def test_renamed_and_edited_lfs_files(self):
         def pointer(content, size):
