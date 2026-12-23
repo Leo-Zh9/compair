@@ -15,7 +15,7 @@ import { changedNumbers } from "./partNumbers.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
-import { remeshed } from "./remeshed.ts";
+import { remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
@@ -207,12 +207,12 @@ export async function compare(
   // Whether facets explain a difference takes long to find out, so there is a limit for the whole model.
   const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Float32Array>();
   let left = 1000000; // triangles
-  const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean) => {
+  const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean, slack = 0) => {
     left -= (one.index.length + two.index.length) / 3;
-    return left < 0 ? undefined : remeshed(one, two, shift, points, distance);
+    return left < 0 ? undefined : remeshed(one, two, shift, points, distance, slack);
   };
-  const lookAgain: Parameters<typeof approximateDiff>[4] = (one, two, shift, sampled, meanGap) => {
-    const found = facets(one, two, shift, !sampled);
+  const lookAgain: Parameters<typeof approximateDiff>[4] = (one, two, shift, sampled, meanGap, moved) => {
+    const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
     // The threshold says nothing about a part that is hardly larger than it.
