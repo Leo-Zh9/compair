@@ -43,6 +43,15 @@ type GeomResult struct {
 // TimedOut is set in the evidence of an inconclusive result when the check did not finish.
 const TimedOut = "timed_out"
 
+// Rounding is set in the evidence of an inconclusive result when the shapes agree to within the
+// rounding of their files. It says how far apart that is, in mm.
+const Rounding = "rounding_mm"
+
+// aligned says whether the check found how the two shapes lie on each other.
+func (g GeomResult) aligned() bool {
+	return g.State == "equivalent" || g.Evidence[Rounding] != nil
+}
+
 type Change struct {
 	Category string         `json:"category"`
 	Level    string         `json:"level"` // definition | instance
@@ -560,7 +569,7 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 			continue
 		}
 		g, ok := geo[GeomPair{db.Geometry, dh.Geometry}]
-		if !ok || g.State != "equivalent" {
+		if !ok || !g.aligned() {
 			continue
 		}
 		raw, ok := g.Evidence["transform"].([]any)
@@ -605,7 +614,7 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 	for bk, hk := range m.DefMap {
 		db, dh := b.Defs[bk], h.Defs[hk]
 		if dh.Kind == "part" && db.Geometry != dh.Geometry {
-			if g, ok := geo[GeomPair{db.Geometry, dh.Geometry}]; !ok || g.State != "equivalent" {
+			if g, ok := geo[GeomPair{db.Geometry, dh.Geometry}]; !ok || !g.aligned() {
 				modified[hk] = true
 			}
 		}

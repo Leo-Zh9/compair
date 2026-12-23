@@ -162,6 +162,13 @@ class CommentTest(unittest.TestCase):
         guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
         self.assertTrue("\n### Give a review more time\n" in guide)
 
+    def test_rounded_files(self):
+        part = file(category="geometry_inconclusive")
+        self.assertNotIn("rounding", render(report(part), "standard", "url"))
+        part["report"]["changes"][0]["evidence"] = {"rounding_mm": 0.0022997}
+        self.assertIn("`Joint` · **inconclusive geometry**, same shape to within the rounding of the files (0.0023 mm) |",
+                      render(report(part), "standard", "url"))
+
     def test_bounded_preview(self):
         data = report(*[dict(file(), basePath="x.stp", headPath=str(i) + ".stp") for i in range(6)])
         data.update(baseCommit="a" * 40, headCommit="b" * 40)

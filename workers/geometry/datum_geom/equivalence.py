@@ -25,9 +25,10 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Trsf
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN
-from OCP.TopExp import TopExp_Explorer
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_VERTEX
+from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as MapOfShapes
 
 from . import limits
 from .holes import changed_holes
@@ -247,41 +248,43 @@ def _past_the_outline(p: gp_Pnt, face, off: float) -> bool:
     return on.NbPoints() > 0 and on.LowerDistance() <= limits.FACE_TOL
 
 
-def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, outlines: bool = True) -> float | None:
+def _farthest(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, tol: float = limits.FACE_TOL,
+              outlines: bool = True) -> float | None:
     """Largest distance from the sampled points of a's faces, moved by m, to the surface
-    of b. Stops at the first one above FACE_TOL. None when it could not be measured.
+    of b. Stops at the first one above tol. None when it could not be measured.
     Without outlines, points just past the outline of a face do not count."""
     index, gap = _nearest(a, b, np.linalg.inv(m))
     worst = 0.0
     for i in np.argsort(-gap):  # a face that moved shows up first
-        if not len(a.points(i)) and gap[i] > limits.FACE_TOL:
+        if not len(a.points(i)) and gap[i] > tol:
             return None
         for p in _apply(m, a.points(i)):
             p = [gp_Pnt(*map(float, p))]
             # The face with the closest centre is nearly always the right one, and quick to measure.
             pairs, off = _closest(p, b.faces[index[i]])
-            if pairs is None or off > limits.FACE_TOL:
+            if pairs is None or off > tol:
                 pairs, off = _closest(p, b.skin, budget=budget)
             if pairs is None or time.monotonic() > budget.deadline:
                 return None
-            if off > limits.FACE_TOL and not outlines and _past_the_outline(p[0], b.faces[index[i]], off):
+            if off > tol and not outlines and _past_the_outline(p[0], b.faces[index[i]], off):
                 continue
             worst = max(worst, off)
-            if worst > limits.FACE_TOL:
+            if worst > tol:
                 return worst
     return worst
 
 
-def _same_surface(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, turn: bool = True) -> tuple[bool | None, np.ndarray]:
+def _same_surface(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, turn: bool = True,
+                  tol: float = limits.FACE_TOL) -> tuple[bool | None, np.ndarray]:
     """Whether b, moved by m, has the same surface as a, and the alignment that shows it
     best: m, or m refined on the face centres. The second refinement leaves out the worse
     half of the centres, since the kernel misplaces those of some free-form faces.
     Without turn the refinement only shifts."""
-    result, least, best, fit = False, limits.FACE_TOL, m, m
+    result, least, best, fit = False, tol, m, m
     for closest in (1.0, 0.5, None):
-        off = _farthest(b, a, fit, budget)
+        off = _farthest(b, a, fit, budget, tol)
         if off is not None and off <= least:
-            back = _farthest(a, b, np.linalg.inv(fit), budget)
+            back = _farthest(a, b, np.linalg.inv(fit), budget, tol)
             off = None if back is None else max(off, back)
         if off is None:
             result = result or None
@@ -312,23 +315,23 @@ def _angle(m: np.ndarray) -> float:
 
 def _agree(a: _Faces, b: _Faces, m: np.ndarray, budget: Budget, tol: float = limits.FACE_TOL,
            outlines: bool = True) -> bool:
-    return all((off := _farthest(*pair, budget, outlines)) is not None and off <= tol
+    return all((off := _farthest(*pair, budget, tol, outlines)) is not None and off <= tol
                for pair in ((b, a, m), (a, b, np.linalg.inv(m))))
 
 
 def _least_movement(a: _Faces, b: _Faces, shift: np.ndarray, cands: list, known: dict, name: str, m: np.ndarray,
-                    budget: Budget) -> tuple[str, np.ndarray]:
+                    budget: Budget, tol: float = limits.FACE_TOL) -> tuple[str, np.ndarray]:
     """The alignment to report for parts that name and m showed to be equal. Several fit a part
     with any symmetry, and a boolean can fail at the one where nothing moved. The faces decide:
     no movement, else a shift, else the smallest turn. No movement means that no face is off by
-    more than FACE_TOL and that the part as a whole is not either."""
+    more than tol and that the part as a whole is not either."""
     # The refinement turns a part by many degrees if that makes it fit, so look at identity itself.
     found, fit = known.get("identity", (False, m))
-    still = bool(found) and (np.array_equal(fit, np.eye(4)) or _agree(a, b, np.eye(4), budget))
-    if still and np.linalg.norm(shift) <= limits.FACE_TOL:
+    still = bool(found) and (np.array_equal(fit, np.eye(4)) or _agree(a, b, np.eye(4), budget, tol))
+    if still and np.linalg.norm(shift) <= tol:
         return "identity", np.eye(4)
-    same, moved = _same_surface(a, b, _shift(shift), budget, turn=False)
-    if same and not (still and np.linalg.norm(moved[:3, 3]) <= limits.FACE_TOL):
+    same, moved = _same_surface(a, b, _shift(shift), budget, turn=False, tol=tol)
+    if same and not (still and np.linalg.norm(moved[:3, 3]) <= tol):
         return "shift", moved
     if still:
         return "identity", np.eye(4)
@@ -338,7 +341,7 @@ def _least_movement(a: _Faces, b: _Faces, shift: np.ndarray, cands: list, known:
         if _angle(fit) >= _angle(m) - 1e-6:
             break
         if other not in known:
-            same, fit = _same_surface(a, b, fit, budget)
+            same, fit = _same_surface(a, b, fit, budget, tol=tol)
             if same and _angle(fit) < _angle(m):
                 return other, fit
     return name, m
@@ -353,7 +356,7 @@ def _fills(a: _Faces, b: _Faces, shape_a: TopoDS_Shape, shape_b: TopoDS_Shape, m
     return op.IsDone() and abs(_volume(op.Shape()) - volume) <= limits.SAME_VOLUME * volume
 
 
-def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, budget: Budget):
+def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, budget: Budget, tol: float = limits.LIN_TOL):
     """Aligns b onto a with m, refines the alignment once with a closest-point rigid
     fit, then returns (largest distance from sampled surface points of either shape
     to the other, refined transform). Distances are exact point-to-shape distances;
@@ -366,10 +369,10 @@ def surface_deviation(a: TopoDS_Shape, b: TopoDS_Shape, m: np.ndarray, budget: B
         return worst, m  # wrong alignment, or out of time
     m = _kabsch(pairs) @ m
     moved = _moved(b, m)
-    _, d1 = _closest(_surface_points(moved, limits.SURFACE_SAMPLES), a, stop_above=limits.LIN_TOL, budget=budget)
-    if d1 > limits.LIN_TOL:
+    _, d1 = _closest(_surface_points(moved, limits.SURFACE_SAMPLES), a, stop_above=tol, budget=budget)
+    if d1 > tol:
         return d1, m
-    _, d2 = _closest(_surface_points(a, limits.SURFACE_SAMPLES), moved, stop_above=limits.LIN_TOL, budget=budget)
+    _, d2 = _closest(_surface_points(a, limits.SURFACE_SAMPLES), moved, stop_above=tol, budget=budget)
     return max(d1, d2), m
 
 
@@ -417,7 +420,70 @@ def _mirrored(faces: tuple[_Faces, _Faces], pa: dict, b: TopoDS_Shape, pb: dict,
                for sx, sy in itertools.product((1.0, -1.0), repeat=2))
 
 
+def written_step(shape: TopoDS_Shape) -> float:
+    """The step (mm) between the coordinates that the exporter could write, or 0 when nothing shows
+    that it rounded them. The kernel keeps the numbers of the file, so all corners of a rounded
+    part lie on a grid of whole decimals, in mm or in inches. A part designed in round numbers
+    does too, but then on a coarse grid, or with few numbers that need the last decimal. A last
+    decimal of 5 says nothing: 1/16 inch is 0.0625."""
+    corners = MapOfShapes()
+    TopExp.MapShapes_s(shape, TopAbs_VERTEX, corners)
+    points = [BRep_Tool.Pnt_s(TopoDS.Vertex(corners.FindKey(i))) for i in range(1, corners.Extent() + 1)]
+    values = np.array([[p.X(), p.Y(), p.Z()] for p in points])
+    for step in sorted((unit * 10.0 ** -d for unit in (1.0, 25.4) for d in range(6)), reverse=True):
+        n = np.unique(np.round(np.abs(values) / step, 6))
+        n = n[n > 0]
+        if len(n) and np.abs(n - np.round(n)).max() <= 1e-5:
+            uneven = np.count_nonzero(np.round(n) % 5)
+            return step if step <= limits.ROUNDING_MAX and uneven >= 2 and 3 * uneven >= len(n) else 0.0
+    return 0.0
+
+
+def _within_rounding(a: TopoDS_Shape, pa: dict, b: TopoDS_Shape, pb: dict) -> dict | None:
+    """Evidence that rounding in the files explains all that differs, or None. Such parts may
+    be the same or differ by a tiny edit, and nobody can tell which."""
+    steps = [written_step(a), written_step(b)]
+    # Rounding moves a point by half a step along each axis at most.
+    tol = limits.LIN_TOL + sum(steps) * math.sqrt(3) / 2
+    if not any(steps):
+        return None
+    if abs(pa["volume"] - pb["volume"]) > tol * max(pa["area"], pb["area"]):
+        return None
+    faces, budget, known = (_Faces(a), _Faces(b)), Budget(), {}
+    cands, _ = _alignments(pa, pb, a, b)
+    if _agree(*faces, np.eye(4), budget, 4 * tol):
+        # Rounded alike, the same part gets the same numbers, and a small shift or a half turn that
+        # makes the parts fit would only hide an edit.
+        if steps[0] == steps[1] or not _agree(*faces, np.eye(4), budget, tol):
+            return None
+    for name, m in cands:
+        same, m = known[name] = _same_surface(*faces, m, budget, tol=tol)
+        if same:
+            shift = np.subtract(pa["centroid"], pb["centroid"])
+            name, m = _least_movement(*faces, shift, cands, known, name, m, budget, tol)
+            if surface_deviation(a, b, m, budget, tol)[0] <= tol:
+                return {"rounding_mm": tol, "alignment": name, "transform": [float(x) for x in m.reshape(-1)],
+                        "reason": "the shapes agree to within the rounding of the files"}
+    return None
+
+
 def compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b_brep: str) -> dict:
+    result = _compare(a, pa, a_brep, b, pb, b_brep)
+    # Rounding can also look like a small move of a part that is the same.
+    if result["state"] != EQUIVALENT or result["evidence"].get("alignment", "identity") != "identity":
+        try:
+            rounding = _within_rounding(a, pa, b, pb)
+        except Exception as e:  # kernel exceptions; the exact result stands
+            result["evidence"]["rounding_error"] = type(e).__name__
+            rounding = None
+        if rounding and (result["state"] != EQUIVALENT or rounding["alignment"] == "identity"):
+            for name in ("holes", "mirrored"):  # what rounding explains has no name
+                result["evidence"].pop(name, None)
+            result = {"state": INCONCLUSIVE, "evidence": {**result["evidence"], **rounding}}
+    return result
+
+
+def _compare(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b_brep: str) -> dict:
     ev: dict = {"tolerances": {"lin_tol_mm": limits.LIN_TOL, "prop_rel_tol": limits.PROP_REL_TOL},
                 "algo": limits.ALGO_VERSIONS["equivalence"]}
     if a_brep == b_brep:

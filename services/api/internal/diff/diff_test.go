@@ -1112,3 +1112,31 @@ func TestTheReportIsTheSameInEveryRun(t *testing.T) {
 		}
 	}
 }
+
+// inRounding cannot tell the shapes apart from rounded ones, but knows how they lie on each other.
+type inRounding graph.Mat
+
+func (m inRounding) Compare(pairs []GeomPair) (map[GeomPair]GeomResult, error) {
+	out, err := sameShape(m).Compare(pairs)
+	for p, g := range out {
+		g.State, g.Evidence[Rounding] = "inconclusive", 0.0023
+		out[p] = g
+	}
+	return out, err
+}
+
+func TestShapesThatAgreeToWithinRounding(t *testing.T) {
+	base := []placement{{"root", "a", graph.Identity}, {"root", "b", at(50, 0, 0)}}
+	head := []placement{{"root", "a!", graph.Identity}, {"root", "b", at(50, 0, 0)}}
+	flip := graph.Mat{-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1}
+	b, h := assemblyOf(t, base), assemblyOf(t, head)
+	for _, c := range []struct {
+		eq    Equivalence
+		moves int
+	}{{inRounding(graph.Identity), 0}, {inRounding(flip), 1}} {
+		r, err := Compute(b, h, match.Match(b, h, match.Combined), c.eq)
+		if err != nil || r.Counts[GeometryUnknown] != 1 || r.Counts[PositionModified] != c.moves || len(r.Changes) != 1+c.moves {
+			t.Errorf("%+v, %v", r, err)
+		}
+	}
+}

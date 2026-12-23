@@ -48,11 +48,14 @@ Result is `equivalent`, `different` or `inconclusive`, with the evidence.
 5. Boolean common for the alignments that are left: symmetric difference `V_a + V_b − 2·V_common`. Equivalent when it is below a skin tolerance (`lin_tol × mean area`) and step 4 passed. Inconclusive when step 4 could not run, for example because the counts differ.
 6. Booleans on coincident or nearly coincident faces can fail without an error: no overlap at all, or an overlap larger than the part. If step 4 passed and the boolean finds a difference or an impossible overlap, a finer surface comparison decides: up to 400 triangulation nodes per side, one closest-point rigid refinement (Kabsch), then the largest exact point-to-shape distance in both directions. Equivalent if it is at most `lin_tol`. An impossible overlap that this does not settle makes the result inconclusive.
 7. Otherwise: different, if the candidate list was complete and no kernel call failed; inconclusive if it was not. A distance from step 4 does not decide alone: when the volumes are equal to 1e-9, every face has its counterpart in the same place and the overlap is the whole part, the result is inconclusive. The same goes for parts whose faces agree to `lin_tol` in step 4 and only miss it in step 6 by less than `face_tol`: the kernel keeps some edges that far off their faces. It also goes for points that lie on the surface of their face but just past its outline, by no more than the tolerance that the kernel recorded for its edges and never more than `outline_max`: most STEP files hold only the edges, and the kernel works out the outline itself.
+8. If the result is not equivalent, look at the rounding of the files. The kernel keeps the numbers as they were written, so in a file with 3 decimals all corners of a part lie on a grid of 0.001 mm. A grid counts as rounding when its step is at most `rounding_max`, at least two of the different coordinates and at least a third of them need the last decimal for something else than a 5 (1/16 inch is 0.0625). When the shapes agree to within half a step in every direction, plus `lin_tol`, the result is inconclusive with `rounding_mm` in the evidence: they may be the same, or differ by an edit too small for the file. A part that stayed in its place has to agree there. Two files with the same step are not excused then, since the same part gives the same numbers. The tolerances of steps 1 to 7 do not change.
 
 What it can miss or get wrong:
 
 - Differences of about `face_tol` or less, such as a hole moved by 0.001 mm.
 - A local change inside one face, such as a small dent in a free-form surface, when it falls between the sampled points and either changes less volume than the skin tolerance or makes the boolean fail.
+- Rounding coarser than `rounding_max`, or on a part with fewer than two such coordinates, as on many plain pins: read as different.
+- An edit so small that the rounded file has the old shape again, to within `lin_tol`: nothing in the file shows it.
 - Square and round parts: the candidate list is not complete, so a real difference is often reported as inconclusive.
 - Free-form copies of some curved holes: the kernel can misjudge their volume or moments by more than 1e-3, and step 2 then says different.
 
@@ -92,6 +95,7 @@ Not named: parts with more than 1,000 faces, holes at the top of a dome, holes s
 | `gprop_eps` | 1e-6 | adaptive integration accuracy |
 | `face_tol` | 1e-3 mm | a point of one part that lies on the other |
 | `outline_max` | 0.01 mm | the largest miss between a face and its own edges that is believed |
+| `rounding_max` | 0.003 mm | the coarsest step taken for rounding: 3 decimals of a mm, 4 of an inch |
 | surface samples | 400 per side | finer surface comparison |
 | equivalence budget | 4,000 distance queries per part pair (300 s wall-clock safety net) | longer checks become inconclusive |
 | `hole_tol` | 1e-3 mm | same axis, end, radius or face centre when naming holes |

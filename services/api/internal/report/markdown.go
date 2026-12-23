@@ -205,6 +205,9 @@ func detail(c diff.Change) string {
 		if c.TimedOut() {
 			return "the shape check ran out of time, so this part may or may not have changed"
 		}
+		if e, ok := c.Evidence.(map[string]any); ok && e[diff.Rounding] != nil {
+			return fmt.Sprintf("same shape to within the rounding of the files (%.2g mm), so a smaller edit would not show", e[diff.Rounding])
+		}
 		return "geometry differs in the file but the exact check could not decide"
 	case diff.MetadataChanged, diff.HierarchyChanged:
 		return fmt.Sprintf("%s: %s → %s", orDefault(c.Field, "parent"), Code(fmtAny(c.Before)), Code(fmtAny(c.After)))
