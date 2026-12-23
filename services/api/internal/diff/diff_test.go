@@ -303,6 +303,122 @@ func TestInconclusiveRecordsStayApart(t *testing.T) {
 	}
 }
 
+// Equal parts have the same name, so only their places tell which is which.
+func TestEqualPartsKeepTheirPlaces(t *testing.T) {
+	degrees := func(a float64) graph.Mat { return turned(a * math.Pi / 180) }
+	// The part "arm" lies 100 mm away from its origin.
+	offset := func(d *extraction.Definition) {
+		if d.Key == "arm" {
+			d.Props.Centroid, d.Props.Volume, d.Props.Solids = [3]float64{100, 0, 0}, 1, 1
+		}
+	}
+	row := func(name string, x ...float64) (out []placement) {
+		for i, x := range x {
+			n := name
+			if i > 0 {
+				n += fmt.Sprintf("#%d", i+1)
+			}
+			out = append(out, placement{"root", n, at(x, 0, 0)})
+		}
+		return out
+	}
+	// Four screws in a rail. The origin of the rail is moved, and nothing in the model is.
+	rail := func(origin float64) []placement {
+		ps := row("screw", -origin, 10-origin, 20-origin, 30-origin)
+		for i := range ps {
+			ps[i].parent = "rail"
+		}
+		return append(ps, placement{"root", "rail", at(origin, 0, 0)})
+	}
+	// Two equal parts, 20 mm apart, each turned about the centre of an arm.
+	arms := func(name string, a, b float64, more ...placement) []placement {
+		return append(more, placement{"root", name, degrees(a).Mul(at(-100, 0, 0))},
+			placement{"root", name + "#2", at(0, 0, 20).Mul(degrees(b)).Mul(at(-100, 0, 0))})
+	}
+	inWheel := placement{"wheel", "arm", graph.Identity}
+	for _, c := range []struct {
+		name       string
+		base, head []placement
+		want       []string
+	}{
+		{"two bearings that turned on their shaft", // as in the Stealthburner extruder
+			[]placement{{"root", "pin", at(0, 0, -28.6).Mul(degrees(21.8))}, {"root", "pin#2", at(0, 0, -54.2).Mul(degrees(60.9))}},
+			[]placement{{"root", "pin", at(0, 0, -28.6).Mul(degrees(109.7))}, {"root", "pin#2", at(0, 0, -54.2).Mul(degrees(-34.4))}}, []string{}},
+		{"two brackets that turned in place",
+			[]placement{{"root", "bracket", degrees(0)}, {"root", "bracket#2", at(0, 0, 20).Mul(degrees(90))}},
+			[]placement{{"root", "bracket", degrees(90)}, {"root", "bracket#2", at(0, 0, 20).Mul(degrees(0))}},
+			[]string{"bracket 0.000 mm 90.000°", "bracket#2 0.000 mm 90.000°"}},
+		{"two arms that turned about their centres, far from the origin",
+			arms("arm", 0, 90), arms("arm", 90, 0), []string{"arm 0.000 mm 90.000°", "arm#2 0.000 mm 90.000°"}},
+		{"two sub-assemblies that did the same",
+			arms("wheel", 0, 90, inWheel), arms("wheel", 90, 0, inWheel), []string{"wheel 0.000 mm 90.000°", "wheel#2 0.000 mm 90.000°"}},
+		{"one of three screws moved far", row("screw", 0, 10, 20), row("screw", 0, 10, 320), []string{"screw#3 300.000 mm 0.000°"}},
+		{"a rail with another origin", rail(0), rail(10), []string{}},
+		{"two bars that cross in one point, saved in another order",
+			[]placement{{"root", "bar", degrees(0)}, {"root", "bar#2", degrees(90)}},
+			[]placement{{"root", "bar#2", degrees(90)}, {"root", "bar", degrees(0)}}, []string{}},
+		{"two screws with names of their own that changed places",
+			[]placement{{"root", "screw", at(0, 0, 0)}, {"root", "screw#left", at(50, 0, 0)}},
+			[]placement{{"root", "screw", at(50, 0, 0)}, {"root", "screw#left", at(0, 0, 0)}},
+			[]string{"screw 50.000 mm 0.000°", "screw#left 50.000 mm 0.000°"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, got := moves(t, c.base, c.head, offset); !slices.Equal(got, c.want) {
+				t.Errorf("%q", got)
+			}
+		})
+	}
+}
+
+// The old one is where it was, so there is no doubt which one is new.
+func TestANewPartBesideAnEqualOneThatTurned(t *testing.T) {
+	b := assemblyOf(t, []placement{{"root", "nut", graph.Identity}})
+	h := assemblyOf(t, []placement{{"root", "nut#2", at(0, 0, 20)}, {"root", "nut", turned(1)}})
+	r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := shown(r); !slices.Equal(got, []string{"added instance root / nut#2 (nut) 1 2", "position_modified instance root / nut (nut)"}) {
+		t.Errorf("%q", got)
+	}
+}
+
+// Some exporters save every copy of a part as a part of its own, with a running number.
+func TestEqualPartsSavedOneByOneKeepTheirPlaces(t *testing.T) {
+	row := func(names string, x ...float64) (out []placement) {
+		for i, name := range strings.Fields(names) {
+			out = append(out, placement{"root", name, at(x[i], 0, 0)})
+		}
+		return append(out, placement{"root", "plate", at(0, 50, 0)})
+	}
+	equal := func(d *extraction.Definition) {
+		if d.SourceID = "id of " + d.Name; d.Name != "plate" {
+			d.Geometry = "one shape for all"
+		}
+	}
+	for _, c := range []struct {
+		name       string
+		base, head []placement
+		want       []string
+	}{
+		{"the first of three is gone and the others got new numbers",
+			row("screw_1 screw_2 screw_3", 0, 10, 20), row("screw_1 screw_2", 10, 20),
+			[]string{"metadata_changed definition screw_1", "metadata_changed definition screw_2",
+				"metadata_changed instance screw_1", "metadata_changed instance screw_2", "removed definition screw_1 1 0"}},
+		{"two with names of their own changed places",
+			row("left right", 0, 10), row("left right", 10, 0), []string{"position_modified instance root / left (left)", "position_modified instance root / right (right)"}},
+	} {
+		b, h := assemblyOf(t, c.base, equal), assemblyOf(t, c.head, equal)
+		r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := shown(r); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
 func TestPartsLeftBehind(t *testing.T) {
 	// Eight parts under the root and a sub-assembly with a nested one below it.
 	model := func() []placement {
