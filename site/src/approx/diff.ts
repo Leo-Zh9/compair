@@ -706,6 +706,7 @@ export function approximateDiff(
       // fit; only parts that stayed roughly in place are paired then.
       if (!sameCount && (d > 0.5 * Math.max(b.d.size, h.d.size) || opposite(b, h))) return null;
       if (alike(b, h)) return d / scale;
+      if (!sameCount && !similar(b, h)) return null; // a body was split, or several became one
       const guess = b.group === NAMELESS && near(b, h) === null; // the number is all that is left
       if (guess && b.key !== h.key) return null;
       return d / scale + (opposite(b, h) ? 2e6 : 1e6) + (guess ? 2e6 : 0);
