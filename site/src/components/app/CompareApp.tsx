@@ -274,6 +274,8 @@ export function CompareApp() {
         setRow(change);
         setScrollKey((k) => k + 1);
       }
+      // without a camera the link opens on what it selects
+      if (!Object.keys(cameras.current).length) setFrameKey((k) => k + 1);
       return;
     }
     // a sample can name the change worth looking at first
