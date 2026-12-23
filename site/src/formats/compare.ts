@@ -76,13 +76,13 @@ const isShape = (c: Change) => !["metadata_changed", "hierarchy_changed", "quant
 // What the threshold hides in the parts that are not listed: a file without a unit may be drawn in
 // metres, and a real edit is then a few thousandths of a millimetre.
 function hidden(
-  a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
+  { parts: old, shift }: ReturnType<typeof approximateDiff>["compared"], b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
   tolerance: number, gaps: Map<Float32Array, number>, explained: Set<Float32Array>,
   meshed: (a: ParsedPart, b: ParsedPart, shift: number[]) => boolean,
 ) {
   const listed = new Set(report.changes.filter(isShape).flatMap((c) => c.occ.base));
   const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
-  const box = boundsOf(b.parts), shift = report.registration?.translation_mm ?? [0, 0, 0];
+  const box = boundsOf(b.parts);
   // Rounding in the files is no difference. A metre is the largest unit, so a thousandth of the
   // threshold hides nothing that the threshold would show in the right unit. Beside a listed change
   // the unit is not in doubt, and only what comes near the threshold is worth a remark.
@@ -90,7 +90,7 @@ function hidden(
   // The same triangles, moved by less than the threshold, were not measured yet.
   const measure = surfaces(rounding, scene.pairs.length), found: Gap[] = [];
   for (const [i, j] of scene.pairs) {
-    const one = a.parts[i], two = b.parts[j];
+    const one = old[i], two = b.parts[j];
     if (listed.has(i) || (!shift.some(Boolean) && equal(one.positions, two.positions) && equal(one.index, two.index))) continue;
     const mm = gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift)?.max_sample_mm ?? 0;
     // Another volume or area is a difference at any size.
@@ -208,7 +208,7 @@ export async function compare(
     explained.add(one.positions);
     return "same";
   };
-  const { opened, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
+  const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
   result.report.threshold_mm = settings.tolerance;
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +
@@ -220,7 +220,7 @@ export async function compare(
   if (hint) remark(result.report, { kind: "check_files", text: hint, differs: false });
   const others = result.report.changes.some(isShape);
   const meshed = (one: ParsedPart, two: ParsedPart, shift: number[]) => !!facets(one, two, shift, false)?.explained;
-  const gaps = hidden(a, b, result, settings.tolerance, look.gaps, explained, meshed);
+  const gaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, meshed);
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
     const text = belowThreshold(gaps, settings.tolerance, others, look.apart <= CLOSE, model);

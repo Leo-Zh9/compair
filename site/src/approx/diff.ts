@@ -5,7 +5,7 @@
 
 import type { Vector3 } from "three";
 import { spread } from "../formats/spread.ts";
-import { angleOf, apply, layer, place, type Body, type Pose } from "./lay.ts";
+import { angleOf, apply, layer, place, sameMesh, type Body, type Pose } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
 import type { Pieces } from "../formats/remarks.ts";
 import { cornerNumbers, mix } from "./corners.ts";
@@ -357,7 +357,7 @@ const TRIES = 50;
 // on, by the rules of `datum diff` (docs/revisions.md): held by at least 3 parts and twice the
 // next group, and by more than twice as many kinds of part as stayed where they were. Copies
 // count as far as one shift explains them. If none does, those that stayed count against it. Copies of
-// one part alone are no model. A rotated model is not recovered here.
+// one part alone are no model.
 function registration(groups: Kind[], tol: Tolerances) {
   const zero = [0, 0, 0];
   const together = (t: number[], bs: Part[], hs: Part[]) => pairsAt(t, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)).length;
@@ -405,6 +405,52 @@ function registration(groups: Kind[], tol: Tolerances) {
     else if (still || (bs.length === 1 && hs.length === 1 && !sameShape(bs[0].d, hs[0].d, tol) && 2 * dist(from, to, zero) < dist(from, to, t))) stayed += kinds;
   }
   return moved > 1 && moved > 2 * stayed ? { t, next } : null;
+}
+
+// The same for a model that was turned, which no shift explains. Two parts of the same shape tell how
+// the model could have turned. That turn has to put at least 3 parts where they are now, twice as many
+// as stayed or as any other turn explains of the rest, and more than twice as many kinds as stayed.
+function turnOf(groups: Kind[], tol: Tolerances) {
+  const kinds = groups.flatMap(([bs, hs]) => byShape(bs, hs, tol)).filter(([bs, hs]) => bs.length && hs.length)
+    .sort(([a, x], [b, y]) => a.length * x.length - b.length * y.length || b[0].d.area - a[0].d.area);
+  const total = kinds.reduce((sum, [bs, hs]) => sum + Math.min(bs.length, hs.length), 0);
+  const fits = (bs: Part[], hs: Part[]) =>
+    pairsAt([0, 0, 0], bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol) && !poseChange(b.d, h.d, [0, 0, 0], tol).isTurned).map(([b]) => b);
+  const still = kinds.map(([bs, hs]) => fits(bs, hs).length), stayed = still.reduce((sum, n) => sum + n, 0);
+  if (total < 3 || 2 * stayed > total) return null;
+  const poses: Pose[] = [];
+  for (const [[b], hs] of kinds) {
+    for (const h of hs) {
+      if (poses.length >= TRIES) break;
+      const same = sameMesh(b, h), fb = frameOf(b), fh = frameOf(h);
+      if (same && same.gap < 1e-3) poses.push(same.pose);
+      else if (fb && fh) poses.push(...orient(fb, fh).turns.map((s) => turnTo(b, h, fb, fh, s)));
+    }
+  }
+  const tries = poses.filter((pose) => angleOf(pose) >= TURN).map((pose) => {
+    const went = kinds.map(([bs, hs]) => fits(bs.map((b) => turned(b, pose)), hs).length);
+    return { pose, went, n: went.reduce((sum, v) => sum + v, 0) };
+  });
+  if (!tries.length) return null;
+  // A symmetric model fits in several ways. The smallest turn says enough.
+  const best = tries.reduce((x, y) => (y.n > x.n || (y.n === x.n && angleOf(y.pose) < angleOf(x.pose) - 1e-3) ? y : x));
+  const next = Math.max(stayed, ...tries.map(({ went }) => went.reduce((sum, v, i) => sum + Math.max(0, v - best.went[i]), 0)));
+  if (best.n < 3 || best.n < 2 * next) return null;
+  let moved = 0, left = 0;
+  kinds.forEach(([bs], i) => {
+    const count = Math.max(1, Math.min(Math.max(best.went[i], still[i]), new Set(bs.map((b) => b.key)).size));
+    if (best.went[i] > still[i]) moved += count;
+    else if (still[i] > best.went[i]) left += count;
+  });
+  return moved > 1 && moved > 2 * left ? { pose: best.pose, next } : null;
+}
+
+// Where a part is after a turn, without its triangles.
+function turned(part: Part, pose: Pose): Part {
+  const [xx, yy, zz, xy, xz, yz] = part.d.I, m = [[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]], { r } = pose;
+  const at = (i: number, j: number) => r[i].reduce((sum, a, k) => sum + a * r[j].reduce((inner, b, l) => inner + b * m[k][l], 0), 0);
+  const c = apply(pose, part.d.c) as Desc["c"];
+  return { ...part, d: { ...part.d, c, I: [at(0, 0), at(1, 1), at(2, 2), at(0, 1), at(0, 2), at(1, 2)] } };
 }
 
 function greedyPairs(bs: Part[], hs: Part[], cost: (b: Part, h: Part) => number | null) {
@@ -533,8 +579,9 @@ type SecondLook = (
 
 export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck, look?: SecondLook,
-): { report: Report; scene: Scene; opened: number } {
-  const base = prepare(baseIn), head = prepare(headIn);
+): { report: Report; scene: Scene; opened: number; compared: { parts: ParsedPart[]; shift: number[] } } {
+  let base = prepare(baseIn);
+  const old = base, head = prepare(headIn);
   const groupByName = (parts: Part[]) => {
     const groups = new Map<string, Part[]>();
     for (const p of parts) {
@@ -544,12 +591,22 @@ export function approximateDiff(
     }
     return groups;
   };
-  const before = groupByName(base), after = groupByName(head);
-  const reg = registration([...before].flatMap(([k, bs]): Kind[] => {
+  let before = groupByName(base);
+  const after = groupByName(head);
+  const kindsOf = () => [...before].flatMap(([k, bs]): Kind[] => {
     const hs = after.get(k) ?? [];
     return k === NAMELESS ? byShape(bs, hs, tol) : k ? [[bs, hs]] : [];
-  }), tol);
+  });
+  const shifted = registration(kindsOf(), tol), turn = shifted ? null : turnOf(kindsOf(), tol);
+  if (turn) {
+    // From here on the old parts are where the turned model has them.
+    base = prepare({ ...baseIn, parts: baseIn.parts.map((p) => ({ ...p, positions: place(p.positions, turn.pose) })) });
+    before = groupByName(base);
+  }
+  const reg = shifted ?? (turn && { t: [0, 0, 0], next: turn.next });
   const shift = reg?.t ?? [0, 0, 0];
+  const oldOf = new Map(base.map((p, i) => [p, old[i]]));
+  const stood = (p: Part) => oldOf.get(p)!.d.c;
 
   // 1. same normalised name: copies that stayed put, then copies that moved with
   // something else, then same shape first and nearest position
@@ -591,7 +648,10 @@ export function approximateDiff(
     const hs = after.get(k);
     if (!k || !hs) continue;
     take(pairsAt(shift, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)));
-    if (reg) take(pairsAt([0, 0, 0], free(bs), free(hs), tol, alike)); // left behind by the model
+    if (reg) { // left behind by the model
+      const at = new Map(free(bs).map((b) => [oldOf.get(b)!, b]));
+      take(pairsAt([0, 0, 0], [...at.keys()], free(hs), tol, alike).map(([b, h]) => [at.get(b)!, h]));
+    }
     named.push([bs, hs]);
   }
   // The same shape in the same place under another name was renamed, if no part of the other
@@ -901,11 +961,11 @@ export function approximateDiff(
     }
     const placed = also || (same && !reflected && !sampled && (pc.isMoved || turned));
     // An edited part went along with the model if its centre is nearer to there than to where it was.
-    if (!placed && (same || dist(b.d.c, h.d.c, shift) <= dist(b.d.c, h.d.c, [0, 0, 0]))) agreeing++;
+    if (!placed && (same || dist(b.d.c, h.d.c, shift) <= dist(stood(b), h.d.c, [0, 0, 0]))) agreeing++;
     if (placed) {
       add({
         category: "position_modified", name: h.label, occ,
-        before: b.d.c, after: h.d.c,
+        before: stood(b), after: h.d.c,
         evidence: {
           centroid_moved_mm: also ? also.moved : pc.isMoved ? pc.moved : 0,
           turned: also ? also.turned : turned,
@@ -1025,11 +1085,12 @@ export function approximateDiff(
   };
 
   const meshes: MeshData[] = [...base, ...head].map((p) => ({
-    positions: p.positions, index: p.index, changedFaces: p.changedFaces, outline: p.outline,
+    positions: (oldOf.get(p) ?? p).positions, index: p.index, changedFaces: p.changedFaces, outline: p.outline,
   }));
   const scene: Scene = {
     pairs: pairs.map(([b, h]) => [bi.get(b)!, hi.get(h)!]),
-    registration: reg ? [1, 0, 0, reg.t[0], 0, 1, 0, reg.t[1], 0, 0, 1, reg.t[2]] : null,
+    registration: turn ? turn.pose.r.flatMap((row, i) => [...row, turn.pose.t[i]])
+      : reg && [1, 0, 0, reg.t[0], 0, 1, 0, reg.t[1], 0, 0, 1, reg.t[2]],
     meshes,
     base: sceneSide(base, "base", 0),
     head: sceneSide(head, "head", base.length),
@@ -1037,7 +1098,9 @@ export function approximateDiff(
   const report: Report = {
     mode: "approximate",
     registration: reg && {
-      translation_mm: reg.t, rotation_deg: 0, next_largest_group: reg.next,
+      // For a turn, how far the middle of the model went. The origin can be far from it.
+      translation_mm: turn ? middleOf(base).map((v, i) => v - middleOf(old)[i]) : reg.t,
+      rotation_deg: turn ? (angleOf(turn.pose) * 180) / Math.PI : 0, next_largest_group: reg.next,
       agreeing_occurrences: agreeing, of_occurrences: pairs.length,
     },
     reframed_placements: 0,
@@ -1049,5 +1112,10 @@ export function approximateDiff(
     impacted_assemblies: impactedList,
   };
   const opened = pairs.filter(([b, h]) => b.d.closed && !h.d.closed).length;
-  return { report, scene, opened };
+  return { report, scene, opened, compared: { parts: base, shift } };
+}
+
+function middleOf(parts: Part[]) {
+  const area = parts.reduce((sum, { d }) => sum + d.area, 0);
+  return [0, 1, 2].map((i) => parts.reduce((sum, { d }) => sum + (d.area * d.c[i]) / area, 0));
 }
