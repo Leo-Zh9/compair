@@ -5,6 +5,11 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+// Everything that the last action started is done and drawn. The page can need a frame and a timer after
+// it, as the search for a view of a selection does, and then a frame to draw the result.
+const settled = (p) => p.evaluate(async () => {
+  for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+});
 // Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
 async function refusedWebGL() {
   const browser = await chromium.launch({
@@ -44,9 +49,9 @@ async function refusedWebGL() {
       await p.evaluate(() => { window.fault = ""; });
       if (fault === "refused") await p.getByLabel("Comparison mode").selectOption("wipe");
       else await p.getByRole("button", { name: "Stealthburner", exact: true }).click();
-      await canvas.waitFor();
+      await p.locator(".viewport canvas[data-engine]").waitFor();
       await sentence.waitFor({ state: "detached" });
-      await p.waitForTimeout(500);
+      await settled(p);
       assert.equal(await sentence.count(), 0);
       await p.close();
     }
@@ -74,7 +79,7 @@ async function withoutWebGL() {
     const review = async (tabs) => {
       const selected = p.locator(".change[aria-pressed=true]");
       await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(500); // a sample can open with its change selected
+      await settled(p); // a sample can open with its change selected
       if (!await selected.count()) await p.locator(".change").first().click();
       await selected.waitFor();
       const sentence = p.locator(".viewport [role=status]");
@@ -232,8 +237,8 @@ async function withoutWebGL() {
     await btn("Close").click();
     console.log("Homepage, workflow settings and downloads passed");
     await p.getByRole("link", { name: "Explore sample" }).click();
-    await p.locator("canvas").first().waitFor();
-    assert.ok(p.url().includes("compare/?sample=jubilee-groovemount"));
+    await p.waitForURL(/compare\/\?sample=jubilee-groovemount/);
+    await p.locator(".viewport canvas").waitFor();
     await p.getByRole("link", { name: "Datam home" }).click();
     await p.getByRole("link", { name: "Compare files" }).click();
     await picker().waitFor();
@@ -289,7 +294,7 @@ async function withoutWebGL() {
     await p.mouse.down();
     await p.mouse.move(5, 5, { steps: 5 });
     await p.mouse.up();
-    await p.waitForTimeout(200);
+    await settled(p);
     assert.ok(await picker().isVisible(), "selecting text in a field closes the window");
     await btn("Close").click();
     assert.equal(await p.locator(".review-state select").inputValue(), "investigate");
@@ -304,7 +309,7 @@ async function withoutWebGL() {
     for (const cancel of [() => btn("Cancel comparison").click(), () => p.keyboard.press("Escape")]) {
       await btn("Cancel comparison").waitFor();
       await beside();
-      await p.waitForTimeout(200);
+      await settled(p);
       assert.ok(await btn("Comparing…").isVisible(), "a click beside the window cancels");
       await cancel();
       await picker().waitFor({ state: "hidden" });
@@ -322,7 +327,7 @@ async function withoutWebGL() {
     await btn("Try a robot arm comparison").click();
     await btn("Loading example…").waitFor();
     await beside();
-    await p.waitForTimeout(200);
+    await settled(p);
     assert.ok(await picker().isVisible(), "a click beside the window stops the example");
     await btn("Close").click();
     await p.unroute("**/examples/*");
@@ -369,7 +374,7 @@ async function withoutWebGL() {
     await btn("Jubilee").click();
     await change().filter({ hasText: "Hotend fan" }).waitFor();
     await p.locator(".revisions input").fill("50");
-    await p.waitForTimeout(180);
+    await settled(p);
     const divider = p.locator(".wipe-divider");
     await divider.waitFor();
     const point = await divider.boundingBox();
@@ -384,13 +389,18 @@ async function withoutWebGL() {
     await p.getByLabel("Comparison mode").selectOption("overlay");
     await p.waitForFunction(() => document.querySelectorAll("canvas").length === 1);
     console.log("divider and comparison modes passed");
+    const copyLink = async () => {
+      await settled(p);
+      await p.evaluate(() => navigator.clipboard.writeText(""));
+      await p.locator(".copy-view").click();
+      return (await p.waitForFunction(() => navigator.clipboard.readText())).jsonValue();
+    };
     const camera = async (id = "overlay") => {
       let found;
-      // A new canvas is on the page a moment before its view is ready.
-      for (let i = 0; i < 50 && !found; i++) {
-        if (i) await p.waitForTimeout(100);
-        await p.locator(".copy-view").click();
-        const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
+      // A new canvas is on the page before its view. Until then a link has no camera.
+      for (const end = Date.now() + 18000; !found;) {
+        assert.ok(Date.now() < end, "a link without a camera");
+        const url = new URL(await copyLink());
         found = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam");
       }
       const cam = found.split(",").map(Number);
@@ -423,7 +433,6 @@ async function withoutWebGL() {
       await mode.selectOption(name);
       await p.waitForFunction((n) => document.querySelectorAll(".viewport canvas").length === n, panes.length);
       await btn("Fit").click();
-      await p.waitForTimeout(200);
       for (const [i, pane] of panes.entries()) {
         const model = viewer.nth(i);
         const start = await camera(pane);
@@ -449,7 +458,6 @@ async function withoutWebGL() {
     await mode.selectOption("wipe");
     if (await change().count()) await p.keyboard.press("Escape");
     await p.locator(".change").first().click();
-    await p.waitForTimeout(300);
     const chosen = await camera("wipe");
     await mode.focus();
     await p.keyboard.press("Tab");
@@ -465,14 +473,13 @@ async function withoutWebGL() {
     await viewer.press("Escape");
     assert.equal(await change().count(), 0);
     // Taking hold of the model right after a selection, before the camera has set off, keeps it where it is.
-    await p.waitForTimeout(300);
     const held = await camera("wipe");
     await p.evaluate(async () => {
       document.querySelector(".change").click();
       await null; // React has shown the selection
       document.querySelector(".viewport canvas").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true }));
     });
-    await p.waitForTimeout(300);
+    await settled(p);
     assert.equal(await change().count(), 1);
     assert.deepEqual((await camera("wipe")).target, held.target);
     await p.keyboard.press("Escape");
@@ -501,7 +508,7 @@ async function withoutWebGL() {
     await pick("Leg tube");
     await at("0");
     await btn("Fit").click();
-    await p.waitForTimeout(500);
+    await settled(p);
     const view = await p.locator("canvas").boundingBox();
     await p.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
     await change().filter({ hasText: "Nema17 motor" }).waitFor();
@@ -513,8 +520,7 @@ async function withoutWebGL() {
     await at("60");
     await p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: /Old.*leg.tube/is }).first().click();
     await at("0");
-    await p.locator(".copy-view").click();
-    const link = await p.evaluate(() => navigator.clipboard.readText());
+    const link = await copyLink();
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
     await pick("Leg tube");
     await slider.fill("60");
@@ -545,6 +551,7 @@ async function withoutWebGL() {
         .map((f) => "f " + f.split(" ").map((i) => +i + 8 * n).join(" ") + "\n").join("");
     // How much of the view is marked, the middle of what is red, and the color at one point.
     const look = async (point = [0, 0]) => {
+      await settled(p);
       const image = (await p.locator(".viewport canvas").screenshot()).toString("base64");
       return p.evaluate(async ([image, [x, y]]) => {
         const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
@@ -577,7 +584,6 @@ async function withoutWebGL() {
       await picker().waitFor({ state: "hidden" });
       await p.getByLabel("Comparison mode").selectOption("overlay");
       await p.locator(".change").first().click();
-      await p.waitForTimeout(300);
       return (await look()).marked;
     };
     const plate = "o plate\n" + block(0, [0, 0, 0], [80, 80, 4]), rib = block(1, [0, 30, 4], [80, 4, 24]);
@@ -608,21 +614,18 @@ async function withoutWebGL() {
     const leg = "o leg\n" + block(1, [160, 0, 0], [40, 40, 40]);
     await select(plate + leg, plate);
     await btn("Clear selection").click();
-    await p.waitForTimeout(300);
     const { red } = await look();
     assert.ok(red, "a removed part is not red");
     await p.getByRole("tab", { name: "Parts", exact: true }).click();
     const part = (name) => p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: name }).first();
     await part("plate").click();
     await btn("Fit").click();
-    await p.waitForTimeout(300);
     const { color } = await look(red);
     assert.ok(Math.max(...color) < 60 && Math.max(...color) > 0, "a removed part is not faint: " + color);
     await p.locator(".viewport canvas").click({ position: { x: red[0], y: red[1] } });
-    await p.waitForTimeout(300);
+    await settled(p);
     assert.equal(await part("leg").getAttribute("aria-pressed"), "true", "a removed part cannot be clicked");
     await btn("Fit").click();
-    await p.waitForTimeout(300);
     const again = (await look(red)).color;
     assert.ok(again[0] > 90 && again[0] > again[1] * 1.3, "a selected removed part is not red: " + again);
     console.log("a removed part is faint in Overlay while another part is selected");
@@ -658,6 +661,7 @@ async function withoutWebGL() {
       await headings.first().waitFor();
       assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
         ["Shape & properties 30", "Placement 15", "Parts & quantities 15"]);
+      await settled(p);
       assert.ok(await inList(headings), "group out of view " + width);
     }
     const visitParts = async () => {
@@ -720,6 +724,7 @@ async function withoutWebGL() {
     console.log("removed copies, their quantity and every decision can be seen");
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
     await change().waitFor();
+    await settled(p);
     assert.ok(await inList(change()));
     await p.locator("canvas").first().waitFor();
     console.log("long lists show every group and still open the one that a link points to");
@@ -731,7 +736,7 @@ async function withoutWebGL() {
       [1280, 720],
     ]) {
       await p.setViewportSize({ width, height });
-      await p.waitForTimeout(200);
+      await settled(p);
       assert.equal(
         await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         true,
@@ -888,7 +893,7 @@ async function withoutWebGL() {
     await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100");
     await p.locator(".change").first().waitFor();
     const canvas = p.locator(".viewport canvas"), sentence = p.locator(".viewport [role=status]");
-    await p.waitForTimeout(1000);
+    await camera("wipe");
     assert.equal(await sentence.count(), 0);
     const context = (action) => canvas.first().evaluate((el, action) => {
       window.lostContext ??= el.getContext("webgl2").getExtension("WEBGL_lose_context");
@@ -901,25 +906,26 @@ async function withoutWebGL() {
     await btn("Clear selection").click();
     // Overlay keeps this canvas, and side by side has others.
     await p.getByLabel("Comparison mode").selectOption("overlay");
-    await p.waitForTimeout(200);
+    await settled(p);
     assert.equal(await sentence.count(), 1);
     await p.getByLabel("Comparison mode").selectOption("split");
     await sentence.waitFor({ state: "detached" });
     // Another sample has a canvas of its own.
     await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100&again");
     await p.locator(".change").first().waitFor();
-    await p.waitForTimeout(1000);
+    await camera("wipe");
     await context("loseContext");
     await sentence.waitFor();
     await btn("Stealthburner").click();
     await sentence.filter({ hasText: "stopped" }).waitFor({ state: "detached" });
-    await p.waitForTimeout(1000);
+    await camera("wipe");
     assert.equal(await sentence.count(), 0);
     // It is drawn again when the browser gives it back, also when one of two comes first.
     for (const mode of ["wipe", "split"]) {
       await p.goto(root + `compare/?sample=jubilee-groovemount&view=${mode}&pos=100&${mode}`);
       await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(1000);
+      for (const id of mode === "split" ? ["base", "head"] : [mode]) await camera(id);
+      await settled(p);
       const views = await canvas.count(), before = [];
       for (let i = 0; i < views; i++) before.push(await canvas.nth(i).screenshot());
       const all = (action) => canvas.evaluateAll((list, action) => {
@@ -930,7 +936,7 @@ async function withoutWebGL() {
       await sentence.waitFor();
       await all("restoreContext");
       await sentence.waitFor({ state: "detached" });
-      await p.waitForTimeout(500);
+      await settled(p);
       for (let i = 0; i < views; i++) assert.ok(before[i].equals(await canvas.nth(i).screenshot()), mode + " is not drawn again");
     }
     console.log("a lost 3D view says so and returns");
