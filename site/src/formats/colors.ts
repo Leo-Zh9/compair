@@ -1,4 +1,5 @@
-import { Color, type Material, type Mesh } from "three";
+import { BufferAttribute, BufferGeometry, Color, Matrix4, Vector3, type Material, type Mesh } from "three";
+import { MeshBVH } from "three-mesh-bvh";
 import type { Parsed, ParsedPart } from "../approx/diff.ts";
 import type { Change, Scene } from "../types.ts";
 
@@ -19,32 +20,62 @@ export function materials({ material, geometry }: Mesh): Painted {
   return geometry.groups.map(({ materialIndex = 0, count }) => ({ color: color(material[materialIndex]), indices: count }));
 }
 
-// For each color its share of the surface, and its centre in the size of the part.
-function spread({ positions, index, painted = [] }: ParsedPart) {
-  const sums = new Map<string, number[]>(), all = [0, 0, 0, 0];
-  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
-  const p = new Float64Array(9);
-  let at = 0;
-  for (const { color, indices } of painted) {
-    const sum = sums.get(color) ?? [0, 0, 0, 0];
-    sums.set(color, sum);
-    for (const end = at + indices; at < end; at += 3) {
-      for (let i = 0; i < 9; i++) {
-        p[i] = positions[3 * index[at + Math.floor(i / 3)] + (i % 3)];
-        low[i % 3] = Math.min(low[i % 3], p[i]);
-        high[i % 3] = Math.max(high[i % 3], p[i]);
-      }
-      const [ux, uy, uz, vx, vy, vz] = [p[3] - p[0], p[4] - p[1], p[5] - p[2], p[6] - p[0], p[7] - p[1], p[8] - p[2]];
-      const area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
-      for (const total of [sum, all]) {
-        total[0] += area;
-        for (let i = 0; i < 3; i++) total[1 + i] += (area * (p[i] + p[3 + i] + p[6 + i])) / 3;
-      }
+// How much of the surface each color covers.
+function areas({ positions, index }: ParsedPart, colors: string[]) {
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()], sums = new Map<string, number>();
+  const each = colors.map((color, t) => {
+    [a, b, c].forEach((v, k) => v.fromArray(positions, 3 * index[3 * t + k]));
+    const area = b.sub(a).cross(c.sub(a)).length() / 2;
+    sums.set(color, (sums.get(color) ?? 0) + area);
+    return area;
+  });
+  return { each, sums };
+}
+
+// A point this close to the other surface is on it. The coordinates of a file are exact to far less, and a mark on
+// a chip can lie only 0.01 mm deep.
+const ON = 0.002; // mm
+
+// Whether a surface has other colors where the other one has a face at the same place. A face that moved with its
+// color, or that an edit made, has no such counterpart. A face counts when most of it lies on the other surface and
+// most of that in another color. When the surfaces are the same all over, 1% of them is enough.
+function otherPlaces(part: ParsedPart, colors: string[], area: number[], other: ParsedPart, theirs: string[]) {
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(other.positions, 3));
+  g.setIndex(new BufferAttribute(other.index, 1));
+  const options = { maxLeafTris: 10, indirect: true }; // leave the order of the triangles alone
+  const tree = new MeshBVH(g, options);
+  const { positions, index } = part, at = new Vector3(), corner = new Vector3(), near = new Vector3();
+  const step = Math.ceil(colors.length / 100000); // of a very fine mesh some triangles of each face are enough
+  let start = 0, all = 0, found = 0, wrong = 0, moved = false;
+  for (const { indices } of part.painted!) {
+    let whole = 0, on = 0, off = 0;
+    const end = start + indices / 3;
+    for (let t = start; t < end; t += step) {
+      at.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) at.add(corner.fromArray(positions, 3 * index[3 * t + k]));
+      at.divideScalar(3);
+      let touches = false;
+      const same = tree.shapecast({
+        intersectsBounds: (box) => box.distanceToPoint(at) <= ON,
+        intersectsTriangle: (triangle, i) => {
+          triangle.closestPointToPoint(at, near);
+          if (near.distanceTo(at) > ON) return false;
+          touches = true;
+          return theirs[i] === colors[t]; // of two faces that touch, one with this color will do
+        },
+      });
+      whole += area[t];
+      if (touches) on += area[t];
+      if (touches && !same) off += area[t];
     }
+    start = end;
+    moved ||= on > whole / 2 && off > on / 2;
+    all += whole;
+    found += on;
+    wrong += off;
   }
-  const size = Math.hypot(...high.map((v, i) => v - low[i])) || 1, whole = all[0] || 1;
-  return new Map([...sums].map(([color, sum]) =>
-    [color, { share: sum[0] / whole, centre: [1, 2, 3].map((i) => (sum[i] / (sum[0] || 1) - all[i] / whole) / size) }]));
+  return moved || (found > 0.999 * all && wrong > 0.01 * all);
 }
 
 // Another program can round a color to the next step of 255. That is no other color. So shades that lie one step
@@ -73,29 +104,40 @@ const written = (colors: Iterable<string>) => {
   return list.length > 4 ? `${list.length} colors` : list.join(", ");
 };
 
-// The parts that have other colors now. Where the shape changed, its colors cover other shares, and a turned part
-// has them in another direction, so less is compared there.
+// The parts that have other colors now, or the same ones on other faces. The latter is only looked for where the
+// part stayed in place and is not listed with another shape.
 export function recolored(a: Parsed, b: Parsed, scene: Scene, changes: Change[]) {
-  const listed = (category: string) => new Set(changes.filter((c) => c.category === category).flatMap((c) => c.occ.head));
-  const reshaped = listed("geometry_modified"), unclear = listed("geometry_inconclusive"), moved = listed("position_modified");
+  const elsewhere = new Set(changes.filter(({ category }) => ["geometry_modified", "geometry_inconclusive", "position_modified"].includes(category)).flatMap((c) => c.occ.head));
   const found: Omit<Change, "level">[] = [];
   for (const [i, j] of scene.pairs) {
     const [old, now] = [a.parts[i], b.parts[j]];
     if (!old.painted || !now.painted) continue;
     const family = families([...old.painted, ...now.painted].map((p) => p.color));
-    const [was, is] = [old, now].map((part) => spread({ ...part, painted: part.painted!.map((p) => ({ ...p, color: family.get(p.color)! })) }));
-    const other = was.size !== is.size || [...was.keys()].some((color) => !is.has(color));
-    const elsewhere = !other && was.size > 1 && !reshaped.has(j) && !unclear.has(j) && [...was].some(([color, { share, centre }]) =>
-      Math.abs(share - is.get(color)!.share) > 0.01 || (!moved.has(j) && centre.some((v, n) => Math.abs(v - is.get(color)!.centre[n]) > 0.01)));
-    if (!other && !elsewhere) continue;
-    const by = (sides: typeof was, { painted = [] }: ParsedPart) => {
+    const [before, after] = [old, now].map((part) => {
+      const colors = part.painted!.flatMap(({ color, indices }) => Array<string>(indices / 3).fill(family.get(color)!));
+      return { colors, ...areas(part, colors) };
+    });
+    const other = before.sums.size !== after.sums.size || [...before.sums.keys()].some((color) => !after.sums.has(color));
+    const placed = scene.registration ? { ...old, positions: shifted(old.positions, scene.registration) } : old;
+    const moved = !other && before.sums.size > 1 && !elsewhere.has(j) &&
+      (otherPlaces(now, after.colors, after.each, placed, before.colors) || otherPlaces(placed, before.colors, before.each, now, after.colors));
+    if (!other && !moved) continue;
+    const by = ({ sums }: typeof before, { painted = [] }: ParsedPart) => {
       const own = new Map(painted.map((p) => p.color).sort().reverse().map((color) => [family.get(color)!, color])); // as this file has it
-      return written([...sides].sort(([, x], [, y]) => y.share - x.share).map(([color]) => own.get(color)!));
+      return written([...sums].sort(([, x], [, y]) => y - x).map(([color]) => own.get(color)!));
     };
     found.push({
       category: "metadata_changed", name: scene.head[j].name, field: "color", occ: { base: [i], head: [j] },
-      before: by(was, old), after: by(is, now) + (elsewhere ? " on other faces" : ""),
+      before: by(before, old), after: by(after, now) + (moved ? " on other faces" : ""),
     });
   }
   return found;
+}
+
+// Where the points of the old model are in the new one, when the whole model moved.
+function shifted(positions: Float32Array, matrix: number[]) {
+  const m = new Matrix4().set(...([...matrix, 0, 0, 0, 1] as Parameters<Matrix4["set"]>)), v = new Vector3();
+  const moved = new Float32Array(positions.length);
+  for (let i = 0; i < positions.length; i += 3) v.fromArray(positions, i).applyMatrix4(m).toArray(moved, i);
+  return moved;
 }
