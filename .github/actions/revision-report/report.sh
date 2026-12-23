@@ -90,14 +90,12 @@ fi
 statuses=() olds=() news=()
 exact=false
 reader=false
-waiting=0
 # A rename has two paths. NUL separators also preserve spaces, tabs and non-ASCII names.
 while IFS= read -r -d '' status && IFS= read -r -d '' old; do
   new=$old
   if [[ "$status" == R* ]]; then IFS= read -r -d '' new; fi
   statuses+=("$status") olds+=("$old") news+=("$new")
   if [[ "$status" == [AD] ]]; then continue; fi
-  waiting=$((waiting + 1))
   if step_pair "$old" "$new"; then exact=true; else reader=true; fi
 done < "$files"
 # Use the same immutable revisions and path list for setup and comparison.
@@ -137,7 +135,7 @@ within_limit() {
 }
 SITE="$(cd "$SCRIPT_DIR/../../../site" && pwd)"
 reader_ready=false
-codes=() reprints=()
+codes=() reprints=() prints=""
 # Compare file number $1 within the limit.
 compare() {
   local old=${olds[$1]} new=${news[$1]} result="$JSON_DIR/$1" code=0
@@ -146,11 +144,7 @@ compare() {
     # The tool stops a little earlier by itself, to report the parts that are done.
     within_limit "$DATUM" git -time-limit "$((limit * 900))ms" -json-output "$result.json" -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" > "$result.md" || code=$?
     reprints[$1]=$code
-    if (( code < 2 )) && [[ -n "${STL_DIR:-}" ]]; then
-      reprints[$1]=0
-      set_limit "$limit"
-      within_limit "$DATUM" reprint -report "$result.json" -stl "$STL_DIR" "$BASE" "$HEAD" "$old" "$new" > "$result.reprint" || reprints[$1]=$?
-    fi
+    if (( code < 2 )) && [[ -n "${STL_DIR:-}" ]]; then prints+=" $1"; fi
   else
     # Install from the Action's lockfile, outside the pull request's working tree.
     if [[ "$reader_ready" == false && -n "${GITHUB_ACTION_PATH:-}" ]]; then
@@ -165,6 +159,23 @@ compare() {
   fi
   codes[$1]=$code
 }
+# Look up the prints of file number $1 within the limit.
+check_prints() {
+  reprints[$1]=0
+  within_limit "$DATUM" reprint -report "$JSON_DIR/$1.json" -stl "$STL_DIR" "$BASE" "$HEAD" "${olds[$1]}" "${news[$1]}" > "$JSON_DIR/$1.reprint" || reprints[$1]=$?
+}
+# Run $1 for each of the file numbers after it. A file gets half of the time that is left while others wait,
+# so that a slow one cannot use it up. One that is stopped is not tried again: it had at least as much as is left.
+in_turn() {
+  local work=$1 waiting
+  shift
+  for ((waiting = $#; waiting > 0; waiting--)); do
+    set_limit
+    if (( waiting > 1 )); then limit=$((limit / 2)); fi
+    "$work" "$1"
+    shift
+  done
+}
 # The size in bytes of a file in the head revision. Git LFS keeps a pointer that names the size.
 size() {
   local bytes pointer
@@ -178,17 +189,13 @@ size() {
 # The tools can print a file name in an error, and a line that starts with :: is a command to GitHub.
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 echo "::stop-commands::$token" >&2
-# Small files come first, and a file gets half of the time that is left while others wait, so that a slow
-# one cannot use it up. One that is stopped is not tried again: it had at least as much as is left.
+# Small files come first. The prints get the time that is left when every file was compared: loading them from
+# a slow Git LFS store must not stop a comparison.
 order=$(for ((i = 0; i < ${#statuses[@]}; i++)); do
   if [[ "${statuses[$i]}" != [AD] ]]; then echo "$(size "${news[$i]}") $i"; fi
 done | sort -k1,1n -k2,2n | cut -d' ' -f2)
-for i in $order; do
-  set_limit
-  if (( waiting > 1 )); then limit=$((limit / 2)); fi
-  waiting=$((waiting - 1))
-  compare "$i"
-done
+in_turn compare $order # not quoted: these are lists of numbers
+in_turn check_prints $prints
 printf '\n::%s::\n' "$token" >&2
 
 # Show a file name as literal text on one line, whatever it contains.
@@ -250,13 +257,11 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
     code=${reprints[$i]}
     if (( code == 0 )); then
       cat "$JSON_DIR/$i.reprint" >> "$OUT"
+    elif (( code == 124 )); then
+      echo "**Reprint check not finished.** It ran out of time." >> "$OUT"
     else
       failed=true
-      if (( code == 124 )); then
-        echo "**Reprint check not finished.** It ran out of time." >> "$OUT"
-      else
-        echo "**Reprint check failed.** See the job log." >> "$OUT"
-      fi
+      echo "**Reprint check failed.** See the job log." >> "$OUT"
     fi
   fi
   record_json "$status" "$old" "$new" "$json_file" "$result_state" "$reason"

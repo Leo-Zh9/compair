@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -10,10 +11,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
+	"github.com/Leo-Zh9/datum/services/api/internal/geomexec"
 	"github.com/Leo-Zh9/datum/services/api/internal/graph"
 	"github.com/Leo-Zh9/datum/services/api/internal/report"
 	"github.com/Leo-Zh9/datum/services/api/internal/stl"
@@ -27,8 +30,97 @@ const (
 )
 
 type stlFile struct {
-	Path  string
-	Shape *stl.Shape
+	Path, blob string
+	Shape      *stl.Shape // nil when the file could not be read
+	err        error
+}
+
+var errOutside = errors.New("outside the repository")
+
+// gitNames runs a git command that lists names. They end with a zero byte, because Git otherwise
+// puts quotes around names with letters such as ü, and they no longer end in .stl.
+func gitNames(args ...string) ([]string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
+	if exit := (&exec.ExitError{}); errors.As(err, &exit) {
+		if strings.Contains(string(exit.Stderr), "is outside repository") {
+			return nil, errOutside
+		}
+		return nil, fmt.Errorf("git %s: %s", args[0], strings.TrimSpace(string(exit.Stderr)))
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), err
+}
+
+func listSTL(rev, dir string) (found []*stlFile, err error) {
+	entries, err := gitNames("ls-tree", "-r", "-z", rev, "--", dir)
+	for _, e := range entries { // MODE TYPE BLOB<tab>PATH
+		about, path, _ := strings.Cut(e, "\t")
+		if strings.EqualFold(filepath.Ext(path), ".stl") {
+			found = append(found, &stlFile{Path: path, blob: about[strings.LastIndex(about, " ")+1:]})
+		}
+	}
+	return found, err
+}
+
+// measureSTL reads the files, several at a time because Git LFS may have to load each one. The shapes
+// are kept in the cache, so that the next STEP file in the same review does not read them again.
+func measureSTL(rev string, found []*stlFile, tmp string) {
+	cache := filepath.Join(geomexec.New().CacheDir, "stl-1")
+	var wait sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for i, f := range found {
+		wait.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			kept := filepath.Join(cache, f.blob+".json")
+			if b, err := os.ReadFile(kept); err == nil && json.Unmarshal(b, &f.Shape) == nil && f.Shape != nil {
+				return
+			}
+			f.Shape = nil
+			file := filepath.Join(tmp, fmt.Sprintf("%d.stl", i))
+			defer os.Remove(file)
+			if f.err = gitShow(rev, f.Path, file); f.err != nil {
+				return
+			}
+			shape, err := stl.Read(file)
+			if err == nil && shape.Triangles == 0 {
+				err = errors.New("no triangles")
+			}
+			if err != nil {
+				f.err = fmt.Errorf("%s: %w", f.Path, err)
+				return
+			}
+			f.Shape = shape
+			if err := keep(kept, shape); err != nil {
+				fmt.Fprintln(os.Stderr, "datum: could not keep a shape for later:", err)
+			}
+		})
+	}
+	wait.Wait()
+}
+
+func keep(path string, shape *stl.Shape) error {
+	b, err := json.Marshal(shape)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // gone already when it was renamed
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // reprintCmd answers "which printed parts do I need to make again?" between two
@@ -54,6 +146,23 @@ func reprintCmd(args []string) {
 	if fs.NArg() == 4 {
 		p2 = fs.Arg(3)
 	}
+	fmt.Printf("## Reprint list: %s → %s\n\n", short(r1), short(r2))
+	found, err := listSTL(r2, *dir)
+	if errors.Is(err, errOutside) {
+		fmt.Printf("**No prints checked.** %s is not a folder in the repository.\n", report.Code(*dir))
+		return
+	}
+	die(err)
+	if len(found) == 0 {
+		before, err := listSTL(r1, *dir)
+		die(err)
+		hint := "Check the name of the folder."
+		if len(before) > 0 {
+			hint = fmt.Sprintf("It had %d in %s.", len(before), short(r1))
+		}
+		fmt.Printf("**No prints checked.** %s holds no STL file in %s. %s\n", report.Code(*dir), short(r2), hint)
+		return
+	}
 	tmp, err := os.MkdirTemp("", "datum-reprint-")
 	die(err)
 	defer os.RemoveAll(tmp)
@@ -69,38 +178,37 @@ func reprintCmd(args []string) {
 	rep, ab, ah, err := runGraphs(base, head, "combined", time.Time{}, done)
 	die(err)
 
+	measureSTL(r2, found, tmp)
 	stls := map[string]*stlFile{}
-	for _, rev := range []string{r2, r1} {
-		out, err := exec.Command("git", "ls-tree", "-r", "--name-only", rev, "--", *dir).Output()
-		die(err)
-		for _, p := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			if !strings.EqualFold(filepath.Ext(p), ".stl") {
-				continue
-			}
-			key := rev + ":" + p
-			f := filepath.Join(tmp, fmt.Sprintf("%d.stl", len(stls)))
-			if gitShow(rev, p, f) != nil {
-				continue
-			}
-			sh, err := stl.Read(f)
-			if err != nil {
-				continue
-			}
-			stls[key] = &stlFile{Path: p, Shape: sh}
+	var unread []string
+	for _, f := range found {
+		if f.Shape != nil {
+			stls[f.Path] = f
+			continue
 		}
+		if len(unread) == 0 { // the others mostly fail for the same reason
+			fmt.Fprintln(os.Stderr, "datum:", f.err)
+		}
+		unread = append(unread, f.Path)
+	}
+	if len(stls) == 0 {
+		fmt.Printf("**No prints checked.** None of the STL files in %s could be read (%d). They are damaged, or Git LFS could not load them.\n",
+			report.Code(*dir), len(unread))
+		return
 	}
 	changedInGit := map[string]bool{}
-	out, _ := exec.Command("git", "diff", "--name-only", "-M", r1, r2, "--", *dir).Output()
-	for _, p := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	names, err := gitNames("diff", "-z", "--name-only", "-M", r1, r2, "--", *dir)
+	die(err)
+	for _, p := range names {
 		changedInGit[p] = true
 	}
-	matchAt := func(rev string, p *extraction.Props) []string {
+	for _, p := range unread {
+		delete(changedInGit, p) // whether it fits a part is not known
+	}
+	match := func(p *extraction.Props) []string {
 		var hits []string
-		for k, f := range stls {
-			if !strings.HasPrefix(k, rev+":") || p == nil {
-				continue
-			}
-			if rel(f.Shape.Volume, p.Volume) <= stlVolumeTol && rel(f.Shape.Area, p.Area) <= stlAreaTol {
+		for _, f := range stls {
+			if p != nil && rel(f.Shape.Volume, p.Volume) <= stlVolumeTol && rel(f.Shape.Area, p.Area) <= stlAreaTol {
 				hits = append(hits, f.Path)
 			}
 		}
@@ -116,12 +224,6 @@ func reprintCmd(args []string) {
 		}
 		return rel(f.Shape.Volume, p.Volume) + rel(f.Shape.Area, p.Area)
 	}
-	byPath := map[string]*stlFile{}
-	for k, f := range stls {
-		if strings.HasPrefix(k, r2+":") {
-			byPath[f.Path] = f
-		}
-	}
 	type line struct{ part, why, stls string }
 	files := func(paths []string) string {
 		quoted := make([]string, len(paths))
@@ -134,7 +236,7 @@ func reprintCmd(args []string) {
 	explained := map[string]bool{}
 	for _, c := range rep.Changes {
 		if c.TimedOut() {
-			hits := matchAt(r2, ah.Defs[c.Head].Props)
+			hits := match(ah.Defs[c.Head].Props)
 			for _, p := range hits {
 				explained[p] = true
 			}
@@ -153,15 +255,15 @@ func reprintCmd(args []string) {
 			why = "shape changed"
 		}
 		name := fmt.Sprintf("%s (×%d)", report.Code(d.Name), q[c.Head])
-		now := matchAt(r2, d.Props)
+		now := match(d.Props)
 		// Keep only the closest STL (to either shape), and exact ties such as mirrored pairs.
 		if len(now) > 1 {
 			best := math.Inf(1)
 			score := map[string]float64{}
 			for _, p := range now {
-				e := errTo(byPath[p], d.Props)
+				e := errTo(stls[p], d.Props)
 				if c.Category == diff.GeometryModified {
-					e = math.Min(e, errTo(byPath[p], ab.Defs[c.Base].Props))
+					e = math.Min(e, errTo(stls[p], ab.Defs[c.Base].Props))
 				}
 				score[p] = e
 				best = math.Min(best, e)
@@ -188,7 +290,7 @@ func reprintCmd(args []string) {
 				reprint = append(reprint, line{name, why, files(changed)})
 			}
 			for _, p := range same {
-				f := byPath[p]
+				f := stls[p]
 				eNew := errTo(f, d.Props)
 				eOld := math.Inf(1)
 				if c.Category == diff.GeometryModified {
@@ -205,7 +307,10 @@ func reprintCmd(args []string) {
 			continue
 		}
 		if c.Category == diff.GeometryModified {
-			if old := matchAt(r1, ab.Defs[c.Base].Props); len(old) > 0 {
+			if old := match(ab.Defs[c.Base].Props); len(old) > 0 {
+				for _, p := range old {
+					explained[p] = true
+				}
 				stale = append(stale, line{name, "STEP changed, but this STL still has the old shape", files(old)})
 				continue
 			}
@@ -220,9 +325,18 @@ func reprintCmd(args []string) {
 	}
 	sort.Strings(unexplained)
 
-	fmt.Printf("## Reprint list: %s → %s\n\n", short(r1), short(r2))
 	fmt.Printf("STL files in `%s` are tied to STEP parts by shape (volume within %.0f%%, surface area within %.0f%%), not by file name. Mirror-image parts match each other.\n\n",
 		*dir, stlVolumeTol*100, stlAreaTol*100)
+	missing := "not printed, or the STL is missing"
+	if n := len(unread); n > 0 {
+		more := ""
+		if n > 10 {
+			more = fmt.Sprintf(" and %d more", n-10)
+		}
+		fmt.Printf("**%d of %d STL files could not be read.** They are damaged, or Git LFS could not load them: %s%s.\n\n",
+			n, len(found), files(unread[:min(n, 10)]), more)
+		missing += ", or it could not be read"
+	}
 	table := func(title string, ls []line, col string) {
 		if len(ls) == 0 {
 			return
@@ -236,7 +350,7 @@ func reprintCmd(args []string) {
 	table("Reprint (the STL changed and so did the part)", reprint, "STL")
 	table("No reprint: the STEP caught up with an STL that did not change (the old STEP disagreed with the STL)", caughtUp, "STL, unchanged")
 	table("STL looks out of date: the part changed in the STEP, the STL still has the old shape", stale, "STL")
-	table("Changed parts with no matching STL (not printed, or the STL is missing)", noSTL, "STL")
+	table("Changed parts with no matching STL ("+missing+")", noSTL, "STL")
 	table("Not known (the part may or may not have changed)", unknown, "STL")
 	if len(unexplained) > 0 {
 		fmt.Printf("**STL files changed in git with no matching part change in the STEP** (re-exported only, or the STEP was not updated)\n\n")
@@ -258,7 +372,10 @@ func gitShow(rev, path, out string) error {
 	}
 	defer f.Close()
 	cmd.Stdout = f
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+	return hydrateGitLFS(out, rev, path)
 }
 
 func rel(a, b float64) float64 {
