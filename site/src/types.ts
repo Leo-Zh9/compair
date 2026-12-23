@@ -33,6 +33,7 @@ export interface Occurrence {
   m: number[];
   g: number; // mesh index, -1 if none
   s?: Category; // highest-priority change touching this occurrence
+  undrawn?: number; // faces that could not be drawn, so the part has holes that it does not have
 }
 
 export interface Change {
@@ -93,6 +94,7 @@ export interface Report {
   notes?: string[];
   remarks?: Remark[];
   same_triangles?: true; // both print files have the same bodies with the same triangles, compared one by one
+  undrawn?: { name: string; base: number; head: number }[]; // parts with faces that could not be drawn
 }
 
 export interface Scene {

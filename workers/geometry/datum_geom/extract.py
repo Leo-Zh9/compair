@@ -29,14 +29,13 @@ def extract(step_path: str, out_dir: str, with_meshes: bool = True) -> dict:
         if d.kind == "part":
             item["geometry"] = d.brep_sha256
             if d.brep_sha256 not in seen:
-                props = part_properties(d.shape)
-                seen[d.brep_sha256] = props
+                mesh = triangulate(d.shape)
+                seen[d.brep_sha256] = part_properties(d.shape, mesh)
                 brep_path = os.path.join(out_dir, "geom", f"{d.brep_sha256}.brep")
                 BinTools.Write_s(d.shape, brep_path, False, False, BinTools_FormatVersion.BinTools_FormatVersion_CURRENT)
                 if with_meshes:
-                    v, t, _ = triangulate(d.shape)
                     with open(os.path.join(out_dir, "mesh", f"{d.brep_sha256}.glb"), "wb") as f:
-                        f.write(glb_bytes(v, t, d.color))
+                        f.write(glb_bytes(*mesh[:2], d.color))
             item["props"] = seen[d.brep_sha256]
         defs.append(item)
 

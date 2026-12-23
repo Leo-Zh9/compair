@@ -113,9 +113,10 @@ def d2_quantiles(verts: np.ndarray, tris: np.ndarray, seed: int = 7) -> list[flo
     return [round(float(q), 6) for q in qs]
 
 
-def part_properties(shape: TopoDS_Shape) -> dict:
+def part_properties(shape: TopoDS_Shape, mesh: tuple | None = None) -> dict:
+    """The mesh is that of `triangulate`, if it is there already."""
     mp = mass_props(shape)
-    verts, tris, _ = triangulate(shape)
+    verts, tris, undrawn = mesh or triangulate(shape)
     box = bbox(shape)
     return {
         **mp,
@@ -124,6 +125,7 @@ def part_properties(shape: TopoDS_Shape) -> dict:
         "solids": count(shape, TopAbs_SOLID),
         "shells": count(shape, TopAbs_SHELL),
         "faces": count(shape, TopAbs_FACE),
+        "undrawn_faces": undrawn,
         "edges": count(shape, TopAbs_EDGE),
         "vertices": count(shape, TopAbs_VERTEX),
         "surface_types": surface_types(shape),

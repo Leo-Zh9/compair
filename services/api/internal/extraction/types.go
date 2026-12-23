@@ -17,6 +17,7 @@ type Props struct {
 	Dims             [3]float64     `json:"dims"`
 	Solids           int            `json:"solids"`
 	Faces            int            `json:"faces"`
+	UndrawnFaces     int            `json:"undrawn_faces"` // left out of the mesh, so it has a hole there
 	Edges            int            `json:"edges"`
 	Vertices         int            `json:"vertices"`
 	SurfaceTypes     map[string]int `json:"surface_types"`

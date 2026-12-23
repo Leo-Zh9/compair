@@ -189,3 +189,19 @@ func TestTheOnlyPartTurnedOver(t *testing.T) {
 		t.Error(out.String(), err)
 	}
 }
+
+func TestFacesThatAreNotDrawn(t *testing.T) {
+	r := &diff.Report{Remarks: []diff.Remark{{Kind: "left_out", Text: "The 3D view leaves out 12 faces."}}}
+	for range 12 {
+		r.Undrawn = append(r.Undrawn, diff.Undrawn{Name: "gear <b>|", Base: 1, Head: 2})
+	}
+	for _, changes := range [][]diff.Change{nil, {{Category: diff.Added, Name: "bolt"}}} {
+		r.Changes = changes
+		var out strings.Builder
+		Markdown(&out, "base → head", r)
+		want := "\n\nThe 3D view leaves out 12 faces.\n\n- `gear <b>\\|`: 2\n"
+		if got := out.String(); !strings.Contains(got, want) || strings.Count(got, "gear") != 10 || !strings.HasSuffix(got, "\n- and 2 more\n") {
+			t.Error(got)
+		}
+	}
+}

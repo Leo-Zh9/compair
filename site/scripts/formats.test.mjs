@@ -1789,3 +1789,43 @@ test("only the images that a glTF uses are read, and each one once", async () =>
   assert.equal(images.length, 1); // the same bytes
   await assert.rejects(model(shared(60), "mm", noCad), /images in the glTF are larger than 100 MB/);
 });
+
+test("faces that the CAD kernel cannot draw are counted and are no difference", async () => {
+  // A box of six faces. Some can be without triangles, and one can have a slit from corner to corner.
+  const corners = [[0, 0, 0], [30, 0, 0], [30, 20, 0], [0, 20, 0], [0, 0, 10], [30, 0, 10], [30, 20, 10], [0, 20, 10]];
+  const sides = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const box = ({ missing = [], slit = 0, width = 30, x = 0 }) => {
+    const array = [], brep_faces = [];
+    sides.forEach((side, i) => {
+      const [a, b, c, d] = side.map((n) => corners[n].map((v, k) => (k ? v : x + (v * width) / 30)));
+      const middle = a.map((v, k) => (v + c[k]) / 2 + (k === 2 ? slit : 0));
+      const drawn = missing.includes(i) ? [] : i === 2 && slit ? [a, b, c, a, middle, d, middle, c, d] : [a, b, c, a, c, d];
+      const first = array.length / 9;
+      array.push(...drawn.flat());
+      brep_faces.push({ first, last: array.length / 9 - 1 });
+    });
+    if (slit) brep_faces.push({ first: array.length / 9, last: array.length / 9 - 1 });
+    return { name: "gear", attributes: { position: { array } }, index: { array: Array.from({ length: array.length / 3 }, (_, i) => i) }, brep_faces };
+  };
+  const review = async (...revisions) => {
+    const reader = () => ({ ReadStepFile: ([n]) => ({ success: true, root: { name: "", meshes: revisions[n].map((_, i) => i), children: [] }, meshes: revisions[n].map(box) }) });
+    return compare(file("a.step", new Uint8Array([0])), file("b.step", new Uint8Array([1])), reader);
+  };
+  const said = ({ report }) => [report.changes.map((c) => c.category), report.undrawn, report.remarks?.map((r) => r.text)];
+  assert.deepEqual(said(await review([{}], [{}])), [[], undefined, undefined]);
+  const both = await review([{ missing: [4] }], [{ missing: [4] }]);
+  assert.deepEqual(said(both), [[], [{ name: "gear", base: 1, head: 1 }], ["The 3D view leaves out 1 face of 1 part that could not be drawn."]]);
+  assert.deepEqual([both.report.remarks[0].differs, both.scene.head[0].undrawn], [false, 1]);
+  assert.deepEqual(said(await review([{ missing: [4] }], [{ missing: [4], width: 40 }]))[0], ["geometry_modified"]);
+  // Copies of a part are one part.
+  const copies = [{ missing: [4] }, { missing: [4], x: 100 }, { missing: [3], x: 200 }];
+  assert.deepEqual(said(await review(copies, copies))[2], ["The 3D view leaves out 2 faces of 2 parts that could not be drawn."]);
+  // Only one revision has the hole. What else differs cannot be told.
+  const one = await review([{}], [{ missing: [0, 1] }]);
+  assert.deepEqual(said(one), [["geometry_inconclusive"], [{ name: "gear", base: 0, head: 2 }], ["The 3D view leaves out 2 faces of 1 part that could not be drawn."]]);
+  assert.equal(one.scene.head[0].s, "geometry_inconclusive");
+  assert.match(changeRows(one.report, one.scene)[0].detail, /One revision has a face that could not be drawn/);
+  // Nobody can see a slit of 0.03 mm.
+  assert.deepEqual(said(await review([{ slit: 0.03 }], [{ slit: 0.03 }])), [[], undefined, undefined]);
+  assert.equal(said(await review([{ slit: 0.3 }], [{ slit: 0.3 }]))[1][0].head, 1);
+});

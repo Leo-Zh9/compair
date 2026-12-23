@@ -323,7 +323,7 @@ export function CompareApp() {
         const { scene, report } = await fetchSample(s.name);
         if (token !== loadToken.current) return;
         show(
-          { report, scene, sample: s, title: s.title, notes: [], key: "datum:sample:" + s.name + ":" + revision(s) },
+          { report, scene, sample: s, title: s.title, notes: (report.remarks ?? []).map((r) => r.text), key: "datum:sample:" + s.name + ":" + revision(s) },
           view,
         );
       } catch (e) {
@@ -657,11 +657,12 @@ export function CompareApp() {
     (side: Side, index: number): string => {
       if (!result) return "";
       const i = changeAt(side, index);
-      if (i !== null)
-        return `${LABEL[result.report.changes[i].category]}: ${displayName(rows[i]?.part ?? result.report.changes[i].name)}`;
       const o = result.scene[side][index];
+      const undrawn = notDrawn(o?.undrawn);
+      if (i !== null)
+        return `${LABEL[result.report.changes[i].category]}: ${displayName(rows[i]?.part ?? result.report.changes[i].name)}${undrawn}`;
       const path = o?.name || o?.path || "";
-      return `${side === "base" ? "old" : "new"}: ${path.split(" / ").pop()} (unchanged)`;
+      return `${side === "base" ? "old" : "new"}: ${path.split(" / ").pop()} (unchanged)${undrawn}`;
     },
     [result, rows, changeAt],
   );
@@ -671,7 +672,8 @@ export function CompareApp() {
     if (row !== null) {
       const c = result.report.changes[row];
       const n = c.occ.base.length + c.occ.head.length;
-      return `${LABEL[c.category]}: ${displayName(rows[row]?.part ?? c.name)}${n ? "" : " (not shown in 3D)"}`;
+      const undrawn = Math.max(0, ...(["base", "head"] as const).flatMap((side) => c.occ[side].map((i) => result.scene[side][i]?.undrawn ?? 0)));
+      return `${LABEL[c.category]}: ${displayName(rows[row]?.part ?? c.name)}${n ? notDrawn(undrawn) : " (not shown in 3D)"}`;
     }
     if (pick !== null) {
       const p = parts[pick];
@@ -1243,6 +1245,8 @@ export function CompareApp() {
     </div>
   );
 }
+
+const notDrawn = (faces = 0) => (faces ? ` · ${faces} face${faces === 1 ? "" : "s"} not drawn` : "");
 
 // The line under the 3D view: the selected part, and the part under the mouse as a fainter hint.
 function Caption({

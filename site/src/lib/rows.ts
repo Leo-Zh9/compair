@@ -56,6 +56,7 @@ function detail(c: Change): string {
       return "";
     }
     case "geometry_inconclusive":
+      if (ev.undrawn) return "The shape may be the same or changed. One revision has a face that could not be drawn. Check this part.";
       return "The shape may be the same or changed. The exact check could not decide. Check this part.";
     case "quantity_changed":
       return `quantity ${c.before} → ${c.after}`;

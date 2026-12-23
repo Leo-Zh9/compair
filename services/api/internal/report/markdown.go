@@ -20,6 +20,20 @@ var order = []string{diff.Added, diff.Removed, diff.GeometryModified, diff.Geome
 
 func Markdown(w io.Writer, title string, r *diff.Report) {
 	fmt.Fprintf(w, "## %s\n\n", title) // the caller escapes the file names in it
+	changes(w, r)
+	for _, remark := range r.Remarks {
+		fmt.Fprintf(w, "\n%s\n\n", remark.Text)
+	}
+	for i, u := range r.Undrawn {
+		if i == 10 {
+			fmt.Fprintf(w, "- and %d more\n", len(r.Undrawn)-i)
+			break
+		}
+		fmt.Fprintf(w, "- %s: %d\n", Code(u.Name), max(u.Base, u.Head))
+	}
+}
+
+func changes(w io.Writer, r *diff.Report) {
 	shift := ""
 	if g := r.Registration; g != nil {
 		at := g.TranslationMM
