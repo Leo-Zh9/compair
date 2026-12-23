@@ -129,8 +129,8 @@ function backward({ points, curve, ...rest }: Shape): Shape {
 
 // How far the furthest point of one curve is from the other curve.
 function stray({ at, times }: Curve, to: Curve) {
-  const [low, high] = bounds(to.path);
-  const axis = high[0] - low[0] > high[1] - low[1] ? 0 : 1;
+  const [[west, south], [east, north]] = bounds(to.path);
+  const axis = east - west > north - south ? 0 : 1;
   const edges = to.path.slice(1).map((q, i) => {
     const p = to.path[i],
       along = minus(q, p);
@@ -195,20 +195,63 @@ function stray({ at, times }: Curve, to: Curve) {
     }
     return exact;
   };
-  const samples = [around(at(0))];
+  const samples = [{ t: 0, ...around(at(0)) }];
   for (let i = 1; i < times.length; i++)
-    for (let k = 1; k <= 8; k++) samples.push(around(at(times[i - 1] + ((times[i] - times[i - 1]) * k) / 8)));
-  samples.sort((a, b) => b.best - a.best);
-  let most = 0;
-  for (const sample of samples) {
+    for (let k = 1; k <= 8; k++) {
+      const t = times[i - 1] + ((times[i] - times[i - 1]) * k) / 8;
+      samples.push({ t, ...around(at(t)) });
+    }
+  let most = 0,
+    peak = 0;
+  const measure = (sample: { t: number } & ReturnType<typeof around>) => {
+    const d = away(sample);
+    if (d > most) [most, peak] = [d, sample.t];
+    return d;
+  };
+  for (const sample of [...samples].sort((a, b) => b.best - a.best)) {
     if (sample.best <= most) break;
-    most = Math.max(most, away(sample));
+    measure(sample);
+  }
+  // Between two points the distance grows by no more than the curve is long. Halve the pieces that could hold
+  // a point further away. On long straight pieces the samples are far apart.
+  type End = { t: number; from: Point; best: number };
+  const piece = (a: End, b: End) => ({ a, b, bound: (a.best + b.best + 1.02 * length(minus(b.from, a.from))) / 2 });
+  const pieces = samples.slice(1).map((b, i) => piece(samples[i], b));
+  for (let i = 0; i < 24; i++) {
+    const open = pieces.reduce((far, next, k) => (next.bound > pieces[far].bound ? k : far), 0),
+      { a, b, bound } = pieces[open];
+    if (bound <= 1.05 * most) break;
+    const t = (a.t + b.t) / 2,
+      middle = { t, ...around(at(t)) };
+    if (middle.best > most) middle.best = measure(middle);
+    pieces[open] = piece(a, middle);
+    pieces.push(piece(middle, b));
+  }
+  // Then close in on the furthest point itself.
+  const all = pieces.flatMap(({ a, b }) => [a.t, b.t]);
+  let low = all.reduce((x, t) => (t < peak ? Math.max(x, t) : x), 0),
+    high = all.reduce((x, t) => (t > peak ? Math.min(x, t) : x), 1);
+  for (let k = 0; k < 6; k++) {
+    const [u, v] = [low + (high - low) / 3, high - (high - low) / 3];
+    const [du, dv] = [u, v].map((t) => measure({ t, ...around(at(t)) }));
+    if (du > dv) high = v;
+    else low = u;
   }
   return most;
 }
 
-// What became of old curve a, or the words that describe it when nothing did.
+// Entities are compared to find their pair, and the pair is described after that.
+const compared = new WeakMap<Shape, { b: Shape; words: string }>();
 export function curveLike(a: Shape, b: Shape) {
+  const last = compared.get(a);
+  if (last?.b === b) return last.words;
+  const words = became(a, b);
+  compared.set(a, { b, words });
+  return words;
+}
+
+// What became of old curve a, or the words that describe it when nothing did.
+function became(a: Shape, b: Shape) {
   const old = a.curve!,
     now = b.curve!,
     text = describeCurve(a);
