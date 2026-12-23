@@ -38,6 +38,9 @@ function areas({ positions, index }: ParsedPart, colors: string[]) {
 // a chip can lie only 0.01 mm deep.
 const ON = 0.002; // mm
 
+// Looking for the face that a triangle lies on is slow. This many triangles of both files take a few seconds.
+const SLOW = 500000;
+
 type Colored = Pick<ParsedPart, "positions" | "index" | "painted"> & { colors: string[]; each: number[] };
 
 // Which face of the other surface each face lies on, and whether it has another color there. "wrong" is the part of
@@ -89,8 +92,9 @@ function facing(part: Colored, other: Colored, reach: number) {
 
 // Whether the same colors are on other faces. An edit below the threshold can move a face with its color, or make a
 // face, and that is no change of color. So either the other surface has to be at the very same place, or two faces
-// have to lie on each other for the most part, each on the other, within the threshold.
-function otherFaces(old: Colored, now: Colored, reach: number) {
+// have to lie on each other for the most part, each on the other, within the threshold. `search` says whether there
+// is time to look for the faces. Undefined if there is none.
+function otherFaces(old: Colored, now: Colored, reach: number, search: (triangles: number) => boolean) {
   const same = (a: ArrayLike<number>, b: ArrayLike<number>, by: number) => a.length === b.length && Array.prototype.every.call(a, (v, i) => Math.abs(v - b[i]) <= by);
   // The same triangles say themselves which became which, also when they lie a little beside each other.
   if (same(old.index, now.index, 0) && same(old.positions, now.positions, reach)) {
@@ -106,6 +110,7 @@ function otherFaces(old: Colored, now: Colored, reach: number) {
     });
     return wrong > 0.01 * sum(now.each) || faces.some(Boolean);
   }
+  if (!search(old.colors.length + now.colors.length)) return undefined;
   const [there, here] = [facing(old, now, reach), facing(now, old, reach)];
   return [there, here].some(({ faces, wrong }) => wrong || faces.some((face) => face.recolored)) ||
     here.faces.some(({ on, away }, i) => away && on >= 0 && there.faces[on].on === i);
@@ -138,11 +143,17 @@ const written = (colors: Iterable<string>) => {
 };
 
 // The parts that have other colors now, or the same ones on other faces. "open" counts those where the latter was not
-// compared: another shape has other faces, and of a part that turned only the share of each color is known.
+// compared: another shape has other faces, of a part that turned only the share of each color is known, and in a large
+// model there is no time for all.
 export function recolored(a: Parsed, b: Parsed, scene: Scene, changes: Change[], laid: (Laid | undefined)[], threshold: number) {
   const reshaped = new Set(changes.filter(({ category }) => category === "geometry_modified" || category === "geometry_inconclusive").flatMap((c) => c.occ.head));
   const found: Omit<Change, "level">[] = [];
-  let open = 0;
+  let open = 0, left = SLOW;
+  const search = (triangles: number) => {
+    if (triangles > left) return false; // a smaller part can still fit
+    left -= triangles;
+    return true;
+  };
   scene.pairs.forEach(([i, j], n) => {
     const [old, now] = [a.parts[i], b.parts[j]], place = laid[n];
     if (!old.painted || !now.painted) return;
@@ -154,9 +165,9 @@ export function recolored(a: Parsed, b: Parsed, scene: Scene, changes: Change[],
     const other = before.sums.size !== after.sums.size || [...before.sums.keys()].some((color) => !after.sums.has(color));
     const several = !other && before.sums.size > 1, comparable = several && !reshaped.has(j);
     const moved = comparable && (place
-      ? otherFaces({ ...old, ...before, positions: place.from.positions.map((v, k) => v + place.offset[k % 3]) }, { ...now, ...after }, threshold)
+      ? otherFaces({ ...old, ...before, positions: place.from.positions.map((v, k) => v + place.offset[k % 3]) }, { ...now, ...after }, threshold, search)
       : [...before.sums].some(([color, area]) => Math.abs(area / sum(before.each) - after.sums.get(color)! / sum(after.each)) > 0.01));
-    if (several && !moved && !(comparable && place)) open++;
+    if (several && !moved && !(comparable && place && moved === false)) open++;
     if (!other && !moved) return;
     const by = ({ sums }: typeof before, { painted = [] }: ParsedPart) => {
       const own = new Map(painted.map((p) => p.color).sort().reverse().map((color) => [family.get(color)!, color])); // as this file has it

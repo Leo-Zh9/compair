@@ -9,6 +9,7 @@ import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
+import { recolored } from "../src/formats/colors.ts";
 import { timeLimit } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
@@ -2876,7 +2877,7 @@ test("a part with other colors is listed, and where colors are not read that is 
     return { name, color, attributes: { position: { array } }, index: { array: Array.from({ length: 6 * faces.length }, (_, i) => i) },
       brep_faces: ranges ?? order.map((n, i) => ({ first: 2 * i, last: 2 * i + 1, color: colors[n] ?? null })) };
   };
-  const read = ([n], revisions) => ({ success: true, root: { name: "", meshes: revisions[n].map((_, i) => i), children: [] }, meshes: revisions[n].map(box) });
+  const read = ([n], revisions) => ({ success: true, root: { name: "", meshes: revisions[n].map((_, i) => i), children: [] }, meshes: revisions[n].map((part) => part.mesh ?? box(part)) });
   const review = async (old, now, names = ["a.step", "b.stp"]) => {
     const reader = () => ({ ReadStepFile: (bytes) => read(bytes, [old, now]), ReadIgesFile: (bytes) => read(bytes, [old, now]) });
     const { report } = await compare(...names.map((name, i) => file(name, new Uint8Array([i]))), reader);
@@ -2933,17 +2934,30 @@ test("a part with other colors is listed, and where colors are not read that is 
   }
   // A box fits after several turns, so nobody can say which side became which. A color on a larger face is found.
   const turned = "Whether the same colors are on other faces of 1 part was not compared.", side = [, , , gray];
+  // Beside a list of changes, that is a detail for the Report tab.
   for (const [now, found, said] of [[top, [], [turned]], [side, ["#ff0000, #bcbcbc on other faces"], []]]) {
     const result = await whole([{ color: red, colors: bottom }], [{ color: red, colors: now, map: turn }]);
     assert.deepEqual(colors(result), [found, true]);
-    assert.deepEqual((result.report.remarks ?? []).map((x) => x.text), said);
+    assert.deepEqual([result.report.remarks, result.report.notes.filter((text) => /colors/.test(text))], [undefined, said]);
   }
+  // A drum with an oval base, its side gray, drawn with other triangles after it turned. The share of a color is then a
+  // little different, and that is no change of color.
+  const drum = (n, map = (at) => at) => {
+    const rim = (i, z) => map([30 * Math.cos((2 * Math.PI * i) / n), 20 * Math.sin((2 * Math.PI * i) / n), z]);
+    const round = Array.from({ length: n }, (_, i) => i), triangles = [
+      ...round.flatMap((i) => [[rim(i, 0), rim(i + 1, 0), rim(i + 1, 12)], [rim(i, 0), rim(i + 1, 12), rim(i, 12)]]),
+      ...round.map((i) => [map([0, 0, 12]), rim(i, 12), rim(i + 1, 12)]), ...round.map((i) => [map([0, 0, 0]), rim(i + 1, 0), rim(i, 0)])];
+    return { mesh: { name: "drum", attributes: { position: { array: triangles.flat(2) } }, index: { array: Array.from({ length: 12 * n }, (_, i) => i) },
+      brep_faces: [[0, 2, gray], [2, 3, red], [3, 4, red]].map(([from, to, color]) => ({ first: from * n, last: to * n - 1, color })) } };
+  };
+  const { report: finer } = await whole([drum(48)], [drum(64, turn)]);
+  assert.deepEqual(finer.changes.map((c) => [c.category, c.field]), [["position_modified", undefined]]);
   // The mark moved within the part, and the part moved as well.
   assert.deepEqual(colors(await whole(marked(4), [{ ...marked(4.8)[0], x: 50, mark: { x: 54.8 } }])), [[], true]);
   // Another shape has other faces, so the places are not compared there, and that is said.
   const { report: wide } = await whole([{ color: red, colors: bottom }], [{ color: red, colors: top, width: 60 }]);
   assert.deepEqual(colors({ report: wide }), [[], true]);
-  assert.deepEqual(wide.remarks.map((x) => [x.text, x.differs]), [["Whether the same colors are on other faces of 1 part was not compared.", false]]);
+  assert.deepEqual([wide.remarks, wide.notes.at(-1)], [undefined, turned]);
   // Written in another way, rounded by another program, or in a part that moved or grew: the same colors.
   assert.deepEqual(await review([{ color: red }], [{ colors: sides.map(() => red) }]), none);
   assert.deepEqual(await review([{ color: gray }], [{ color: gray.map((v) => v + 0.007) }]), none);
@@ -2990,6 +3004,36 @@ test("a part with other colors is listed, and where colors are not read that is 
   const plate = (use) => file("plate.obj", `v 0 0 0\nv 1 0 0\nv 0 1 0\n${use}f 1 2 3\n`);
   assert.deepEqual(await says(plate("usemtl red\n"), plate("usemtl blue\n")), [["Colors and materials were not compared.", false]]);
   assert.equal(await says(plate("usemtl red\n"), plate("usemtl red \n# new\n")), undefined);
+});
+
+test("a search for the faces of swapped colors ends after 500,000 triangles, and that is said", async () => {
+  // A strip of n triangles, half of them red. Reversed, no triangle has its number any more.
+  const strip = (n, colors, reversed) => {
+    const triangles = Array.from({ length: n }, (_, i) => [i, 0, 0, i + 1, 0, 0, i, 1, 0]);
+    const painted = colors.map((color) => ({ color, indices: (3 * n) / 2 }));
+    if (reversed) [triangles, painted].forEach((list) => list.reverse());
+    return { positions: Float32Array.from(triangles.flat()), index: Uint32Array.from({ length: 3 * n }, (_, i) => i), painted };
+  };
+  const colors = ["#ff0000", "#808080"], swapped = ["#808080", "#ff0000"];
+  const review = (...pairs) => {
+    const scene = { pairs: pairs.map((_, i) => [i, i]), head: pairs.map((_, i) => ({ name: "strip " + i })) };
+    const laid = pairs.map(([from]) => ({ from, offset: [0, 0, 0] }));
+    const { found, open } = recolored({ parts: pairs.map(([old]) => old) }, { parts: pairs.map(([, now]) => now) }, scene, [], laid, 0.15);
+    return [found.map((c) => c.name), open];
+  };
+  const pair = (n, reversed) => [strip(n, colors), strip(n, swapped, reversed)];
+  assert.deepEqual(review(pair(260000, true)), [[], 1]);
+  assert.deepEqual(review(pair(200000, true), pair(60000, true), pair(1000, true)), [["strip 0", "strip 2"], 1]);
+  assert.deepEqual(review(pair(260000, false)), [["strip 0"], 0]); // the same triangles need no search
+  // The page says so at once where nothing else is listed.
+  const reader = () => ({ ReadStepFile: ([reversed]) => {
+    const { positions, index } = strip(260000, colors, reversed), faces = [[1, 0, 0], [0.5, 0.5, 0.5]];
+    if (reversed) faces.reverse();
+    return { success: true, root: { name: "", meshes: [0], children: [] }, meshes: [{ name: "strip", attributes: { position: { array: positions } }, index: { array: index },
+      brep_faces: faces.map((color, i) => ({ first: 130000 * i, last: 130000 * i + 129999, color })) }] };
+  } });
+  const { report } = await compare(file("a.step", new Uint8Array([0])), file("b.step", new Uint8Array([1])), reader);
+  assert.deepEqual([report.changes, report.remarks.map((x) => [x.text, x.differs])], [[], [["Whether the same colors are on other faces of 1 part was not compared.", false]]]);
 });
 
 test("faces that the CAD kernel cannot draw are counted and are no difference", async () => {
