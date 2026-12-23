@@ -11,8 +11,10 @@ import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { surfaces } from "./surface.ts";
+import { sameTriangles } from "./triangles.ts";
 
-const unitless = /\.(stl|obj|brep)$/i;
+const unitless = /\.(stl|obj|brep)$/i,
+  printed = /\.(stl|3mf|obj)$/i;
 
 function check(parsed: Parsed) {
   if (!parsed.parts.length) throw new Error("No supported geometry found.");
@@ -122,6 +124,7 @@ export async function compare(
   const b = await model(head, settings.head, reader);
   check(b);
   b.parts.forEach(dropUnused);
+  const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
   const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
   if (merged) {
     if (a.parts.length > 1) combine(a);
@@ -171,6 +174,7 @@ export async function compare(
   }
   const look = compareLooks(a, b, result);
   if (look) remark(result.report, look);
+  if (unchanged) result.report.same_triangles = true;
   if (merged) {
     result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");
     result.report.bom = [];

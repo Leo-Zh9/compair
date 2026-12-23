@@ -50,7 +50,8 @@ try {
   out("### " + quote(next) + "\n");
   for (const note of report.notes) out("> " + note);
   out("");
-  if (!report.changes.length && !onlyRemarks(report)) out("No changes detected within the supported checks.");
+  if (!report.changes.length && !onlyRemarks(report))
+    out(/\.(stl|3mf|obj)$/i.test(next) && !report.same_triangles ? "No change found, but the file is not identical." : "No changes detected within the supported checks.");
   if (report.changes.length) out("| Part | Change | Before | After |\n| --- | --- | ---: | ---: |");
   for (const c of report.changes.slice(0, 30)) {
     let label = LABEL[c.category], before = "—", after = "—";

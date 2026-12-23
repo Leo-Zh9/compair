@@ -16,13 +16,14 @@ function damaged(): never {
 }
 
 const limit = 100 * 1024 * 1024;
+const isModel = /^3d\/.*\.model$/i;
 function unzip(bytes: Uint8Array) {
   let size = 0;
   let files: Record<string, Uint8Array> = {};
   try {
     files = unzipSync(bytes, {
       filter(file) {
-        if (!/^3d\/.*\.model$/i.test(file.name)) return false;
+        if (!isModel.test(file.name)) return false;
         size += file.originalSize;
         return size <= limit;
       },
@@ -32,6 +33,47 @@ function unzip(bytes: Uint8Array) {
   }
   if (size > limit) throw new Error("Use a 3MF model under 100 MB uncompressed.");
   return Object.values(files);
+}
+
+// Everything in the file but its triangles, pictures and dates, as text. Two files hold the same prints
+// only when this is equal too. Null when it is not known.
+//
+// Slicer settings, painted triangles and extensions refer to triangles and vertices by their number, and
+// can cut a body away or add to it. A file with any of these keeps its triangles in the text as well.
+const pictures = /^(?:metadata|thumbnails?|auxiliaries)\/.*\.(?:png|jpe?g|webp)$/i;
+const packaging = /^\[content_types\]\.xml$|(?:^|\/)_rels\//i;
+const dates = /<metadata name="(?:Creation|Modification)Date"[^<>]*>[^<]*<\/metadata>\s*/g;
+const plain = /<vertex(?:\s+[xyz]="[^"<>]*"){3}\s*\/>\s*|<triangle(?:\s+v[123]="[^"<>]*"){3}\s*\/>\s*/g;
+const core = new Set(["model", "metadata", "metadatagroup", "resources", "basematerials", "base", "object", "mesh",
+  "vertices", "triangles", "components", "component", "build", "item"]);
+
+function besides(bytes: Uint8Array) {
+  const latin1 = new TextDecoder("latin1"); // one character for each byte
+  let size = 0,
+    files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes, {
+      filter: (file) => !pictures.test(file.name) && (size += file.originalSize) <= 2 * limit,
+    });
+  } catch {
+    return null;
+  }
+  if (size > 2 * limit) return null;
+  let numbered = false;
+  const whole: string[] = [],
+    rest: string[] = [];
+  for (const [name, data] of Object.entries(files)) {
+    let text = latin1.decode(data),
+      left = text;
+    if (isModel.test(name)) {
+      text = text.replace(dates, "");
+      left = text.replace(plain, "");
+      for (const [, tag] of left.matchAll(/<\/?([\w:.-]+)/g)) if (!core.has(tag)) numbered = true;
+    } else if (!packaging.test(name)) numbered = true;
+    whole.push(name, String(text.length), text);
+    rest.push(name, String(left.length), left);
+  }
+  return (numbered ? whole : rest).join("\n");
 }
 
 function read(model: Uint8Array) {
@@ -115,5 +157,5 @@ export function threeMF(bytes: Uint8Array) {
     for (const child of o.refs) visit(child, transform, [...path, o.name]);
   }
   for (const item of build) visit(item, new Matrix4(), []);
-  return { parts };
+  return { parts, besides: besides(bytes) };
 }

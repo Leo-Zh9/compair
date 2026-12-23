@@ -92,6 +92,7 @@ export interface Report {
   impacted_assemblies: Impact[];
   notes?: string[];
   remarks?: Remark[];
+  same_triangles?: true; // both print files have the same bodies with the same triangles, compared one by one
 }
 
 export interface Scene {

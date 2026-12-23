@@ -22,12 +22,17 @@ LABEL = {
 }
 
 
-def code(value):
+def plain_code(value):
+    """A name as literal text outside a table."""
     clean = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029`]", " ", str(value)).strip()
-    # GitHub splits tables on pipes even inside inline code.
     clean = clean.encode("utf-8", "replace").decode()
     clean = clean[:117] + "…" if len(clean) > 120 else clean or "—"
-    return "`" + clean.replace("|", r"\|") + "`"
+    return "`" + clean + "`"
+
+
+def code(value):
+    # GitHub splits tables on pipes even inside inline code.
+    return plain_code(value).replace("|", r"\|")
 
 
 NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d{1,3})?")
@@ -112,9 +117,78 @@ REMARKS = {"below_threshold": "differences below the threshold", "left_out": "di
            "open_mesh": "meshes that are no longer closed"}
 
 
-def remarks(file, differs=True, kinds=REMARKS):
+def remarks(file, differs=True):
     """Sentences for what is not in the list of changes. A file with one that differs is not unchanged."""
-    return [r["text"] for r in file.get("report", {}).get("remarks") or [] if r["differs"] is differs and r["kind"] in kinds]
+    return [r["text"] for r in file.get("report", {}).get("remarks") or [] if r["differs"] is differs]
+
+
+def differences(files):
+    """How many files have a remark of each kind that differs, by the words for it."""
+    kinds = Counter(words for f in files for words in {REMARKS.get(r["kind"], "other differences")
+                                                       for r in f.get("report", {}).get("remarks") or [] if r["differs"]})
+    return {words: kinds[words] for words in (*REMARKS.values(), "other differences") if kinds[words]}
+
+
+# The print files by what to do with them. The words stand for themselves when the list is copied elsewhere.
+PRINTS = {
+    "again": "Print again",
+    "unknown": "May have changed, check before printing",
+    "new": "New",
+    "removed": "Removed",
+    "same": "Same shape",
+}
+
+
+def is_print(path):
+    return re.search(r"\.(stl|3mf|obj)$", path, re.I) is not None
+
+
+def print_group(file):
+    """What a changed STL, 3MF or OBJ file means for its prints, or None for another file."""
+    old, new = file.get("basePath"), file.get("headPath")
+    if not is_print(new or old):
+        return None
+    if file["state"] in ("added", "deleted"):
+        return "new" if file["state"] == "added" else "removed"
+    if "changes" not in file.get("report", {}):
+        return "unknown"
+    found = {c["category"] for c in changes(file)}
+    names = {"hierarchy_changed", "metadata_changed"}
+    if found - UNCERTAIN - names - {"position_modified"}:
+        return "again"
+    # The list of changes comes from samples and has a threshold, so a file without one is no proof. This is.
+    same = file["report"].get("same_triangles") is True and found <= names
+    return "same" if same and not any(r["differs"] for r in file["report"].get("remarks") or []) else "unknown"
+
+
+def print_list(files, detail):
+    """Say which prints to make again, as Markdown without links or tables."""
+    groups = {}
+    for file in files:
+        if group := print_group(file):
+            groups.setdefault(group, []).append(file.get("headPath") or file["basePath"])
+    heads = {group: f"{PRINTS[group]} ({len(groups[group])})" for group in PRINTS if group in groups}
+    if detail == "brief":
+        return ["", " · ".join(heads.values())] if heads else []
+    last = Counter(path.rsplit("/", 1)[-1] for paths in groups.values() for path in paths)
+    lines = []
+    for group, head in heads.items():
+        # What has to be printed or checked is listed for as long as the comment has room. The rest is a number when it is long.
+        needed = group in ("again", "unknown", "new")
+        names, size = [], 0
+        for path in groups[group]:
+            name = path.rsplit("/", 1)[-1]
+            name = name if last[name] == 1 else path
+            name = plain_code(name if len(name) <= 120 else "…" + name[-119:])  # the end tells two files apart
+            size += len(name.encode()) + 2
+            if size > (2500 if needed else 200):
+                break
+            names.append(name)
+        left = len(groups[group]) - len(names)
+        if left:
+            names = [*names, f"and {left} more"] if needed else []
+        lines.append(f"- **{head}**" + (": " + ", ".join(names) if names else ""))
+    return ["", *lines] if lines else []
 
 
 def describe(change):
@@ -378,6 +452,8 @@ def change_table(report, ordered, detail, repo, direct):
         if not items and not turned and not remarks(file) and (whole or not shift):
             state = {"added": "Added", "deleted": "Deleted", "comparison_failed": "**Comparison failed**"}.get(
                 file["state"], "No other changes detected" if rows else "No changes detected within supported checks")
+            if file["state"] not in ("comparison_failed", "added", "deleted") and print_group(file) == "unknown":
+                state = "No other change found, but small ones can be missed" if rows else "No change found, but the file is not identical"
             if file["state"] == "unsupported":
                 state = f"**Not compared.** {file['reason']}"
             elif file.get("reason"):
@@ -421,7 +497,8 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     uncertain = sum(c["category"] in UNCERTAIN for f in files for c in changes(f))
     unpaired = sum(f["state"] in ("added", "deleted") for f in files)
     unsupported = sum(f["state"] in ("unsupported", "not_compared") for f in files)
-    differing = {words: sum(bool(remarks(f, kinds=[kind])) for f in files) for kind, words in REMARKS.items()}
+    differing = differences(files)
+    loose = sum(print_group(f) == "unknown" for f in files)
 
     parts = [count(len(files), "file")]
     if total:
@@ -431,12 +508,15 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         turned = sum(map(spins, files))
         if shifts:
             who = count(len(shifts), "model") if len(files) > 1 else "model"
-            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not turned and not any(differing.values()) else " moved"))
-        elif not turned and not any(differing.values()):
+            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not (turned or differing or loose) else " moved"))
+        elif loose and not (turned or differing):
+            which = "it is" if len(files) == 1 else f"{loose} {'is' if loose == 1 else 'are'}"
+            parts.append(f"no change found, but {which} not identical")
+        elif not (turned or differing):
             parts.append("no changes detected within supported checks" if files else "no CAD files changed")
         if turned:
             parts.append(f"{count(turned, 'part')} turned")
-    parts.extend(f"{words} in {count(n, 'file')}" for words, n in differing.items() if n)
+    parts.extend(f"{words} in {count(n, 'file')}" for words, n in differing.items())
     if unpaired:
         parts.append(f"{unpaired} added or deleted without comparison")
     if errors:
@@ -459,7 +539,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
             return 1
         if changes(file):
             return 2
-        return 3 if file["state"] in ("unsupported", "not_compared") or remarks(file) else 4
+        return 3 if file["state"] in ("unsupported", "not_compared") or remarks(file) or print_group(file) == "unknown" else 4
 
     ordered = sorted(files, key=rank)
     preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)
@@ -477,6 +557,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     lines.append(BRAND + " · " + " · ".join(parts))
     if preview:
         lines.extend(["", preview])
+    lines.extend(print_list(files, detail))
     if detail != "brief" and ordered:
         table, hidden, other = change_table(report, ordered, detail, repo, direct)
         lines.extend(table)
