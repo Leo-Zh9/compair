@@ -1583,6 +1583,10 @@ test("a large CAD file gets a kernel of its own, and one without room says so", 
   assert.deepEqual(await run(2 ** 31 - 65536, box), [2, 0]);
   assert.match((await run(2 ** 31 - 65536, none))[1], /^This STEP file needs more memory than a browser gives to it\./);
   assert.match((await run(2 ** 31, { success: false }))[1], /needs more memory/);
+  // The Action reads IGES with the same kernel, so it is no way out there.
+  const iges = file("part.igs", "x"), told = (part, method) => compare(part, part, async () => ({ HEAP8: { length: 2 ** 31 }, [method]: () => none })).catch((error) => error.message);
+  assert.match(await told(file("part.step", "x"), "ReadStepFile"), /both revisions, or try the GitHub Action\.$/);
+  assert.match(await told(iges, "ReadIgesFile"), /^This IGS file needs more memory .* both revisions\.$/);
   // The room can also run out later, while it makes the triangles: of every part, or of some.
   const bare = { ...box.meshes[0], index: { array: [] } }, out = 2 ** 31 - 65536;
   assert.match((await run(out, { ...box, meshes: [bare] }))[1], /needs more memory/);

@@ -187,7 +187,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       // Without room it says that all is well and gives no shapes, or shapes without triangles, or it fails.
       const full = size(api) >= 2 ** 31 - 65536;
       if (full && !r?.meshes?.some((m) => m.index.array.length))
-        throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions, or let the GitHub Action compare it.`);
+        throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions${/^ste?p$/.test(type) ? ", or try the GitHub Action" : ""}.`);
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
       if (method === "ReadStepFile") nameSolids(bytes, r.root, r.meshes);
       const { root, meshes } = joinFaces(r.root, r.meshes);

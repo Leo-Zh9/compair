@@ -690,7 +690,7 @@ def render_setup(setup, example, detail, url, repo):
     else:
         lines.append("**Nothing will be reviewed yet.** No file has a format that can be read. Export a model as STEP or STL to start.")
     if other:
-        lines += ["", f"{count(other, 'CAD file')} cannot be read: {formats(setup['other'])}. Export such files as STEP to have them reviewed."]
+        lines += ["", f"{count(other, 'CAD file')} cannot be read: {formats(setup['other'])}. Export such files as STEP, STL or DXF to have them reviewed."]
     if example:
         commit = code(example["headCommit"][:8])
         if repo:
