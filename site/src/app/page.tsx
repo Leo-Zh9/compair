@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { SetupDialog } from "@/components/Integration";
+import { seen } from "@/lib/analytics";
 import { asset, VENDOR } from "@/lib/paths";
 import { Revision } from "@/components/Revision";
 import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
@@ -36,6 +37,7 @@ const answers: [string, string, [string, string][]?][] = [
   ["What files can I use?", formats.map(([name, desc]) => name + " — " + desc).join("\n"), [["Format guide", DOCS_URL + "formats.md"]]],
   ["Can I use SolidWorks, Fusion or Onshape?", "Export both revisions as STEP using the same origin, units and configuration. Datam reviews the exported geometry. Feature history, mates and constraints stay in your CAD tool."],
   ["Are my files uploaded?", "Local comparisons run in your browser. Your files stay on your device. The GitHub Action runs on your workflow runner. Public preview links fetch the two revisions from GitHub."],
+  ["What do you measure?", "Anonymous page views, counted by Vercel: the page you open, the site that sent you, your approximate location, browser and device. An anonymous code, new every day, tells visitors apart. No cookies. Never your files, their names or the repository in a preview link."],
   ["How accurate is the comparison?", "The browser samples surfaces and can miss small edits. Its default threshold is 0.15 mm. The GitHub Action runs exact geometry checks on STEP pairs and flags inconclusive matches. Verify critical tolerances in your CAD tool."],
   ["How do I share a review?", "Copy link saves the camera, selected change and visible parts. For local comparisons, teammates need the same files. Your review decisions stay in your browser. Export Markdown or JSON from Report to share them."],
   ["Does it work with private repositories?", "Yes. Run the GitHub Action in your repository and read the report there. For a private 3D review, open the two files locally. Automatic web previews require public files."],
@@ -84,7 +86,10 @@ export default function Home() {
     // Preserve existing root links, including private view state in the fragment.
     if (["sample", "view", "change", "files", "preview"].some(key => params.has(key))) {
       location.replace(viewer + location.search + location.hash);
-    } else if (params.has("setup")) setup.current?.showModal();
+    } else {
+      seen(params.has("setup") ? "/setup" : "/");
+      if (params.has("setup")) setup.current?.showModal();
+    }
     if (location.hash === "#formats" && formatsPanel.current) formatsPanel.current.open = true;
   }, []);
   return (

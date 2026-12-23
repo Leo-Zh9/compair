@@ -148,6 +148,11 @@ async function withoutWebGL() {
     const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
+    p.on("request", (request) => {
+      const { protocol, origin, hostname, pathname } = new URL(request.url());
+      const known = origin === new URL(root).origin || ["api.github.com", "raw.githubusercontent.com", "media.githubusercontent.com"].includes(hostname);
+      if (protocol.startsWith("http") && (!known || pathname.includes("insights"))) errors.push(request.url());
+    });
     p.setDefaultTimeout(18000);
     const btn = (name) => p.getByRole("button", { name, exact: true });
     const compare = () => btn("Compare in this browser");
@@ -881,7 +886,7 @@ async function withoutWebGL() {
     }
     console.log("a reload and another link never show the wrong model");
     assert.deepEqual(errors, []);
-    console.log("no browser errors");
+    console.log("no browser errors and no request to an unknown site");
 
     // The graphics context goes away and comes back. The camera does not move.
     await p.setViewportSize({ width: 1440, height: 900 });
@@ -934,6 +939,97 @@ async function withoutWebGL() {
       for (let i = 0; i < views; i++) assert.ok(before[i].equals(await canvas.nth(i).screenshot()), mode + " is not drawn again");
     }
     console.log("a lost 3D view says so and returns");
+
+    // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
+    const site = "https://datum-diff.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
+    const script = `(() => {
+      let edit, first = true;
+      window.va = (type, value) => {
+        if (type === "beforeSend") return (edit = value);
+        const url = new URL(location.href);
+        url.pathname = value.path;
+        const event = edit({ type, url: url.href });
+        const from = document.referrer, own = from.includes(location.host);
+        if (event) fetch("/_vercel/insights/view", { method: "POST",
+          body: JSON.stringify([event, value.route, ...(first && !own ? [from] : [])]) });
+        first = false;
+      };
+      window.vaq.forEach((call) => window.va(...call));
+    })()`;
+    for (const blocked of [false, true]) {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+      const sent = [], referrers = [];
+      await context.route("**/*", async (route) => {
+        const request = route.request(), url = request.url();
+        if (url.startsWith(rawFiles)) return route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" } });
+        if (!url.startsWith(site)) return url.startsWith("http") ? (errors.push(url), route.abort()) : route.continue();
+        const path = url.slice(site.length);
+        if (path === "_vercel/insights/script.js")
+          return blocked ? route.abort("blockedbyclient") : route.fulfill({ contentType: "text/javascript", body: script });
+        if (path === "_vercel/insights/view") {
+          sent.push(JSON.parse(request.postData()));
+          referrers.push((await request.allHeaders()).referer);
+          return route.fulfill({ body: "OK" });
+        }
+        return route.fulfill({ response: await route.fetch({ url: root + path }) });
+      });
+      const p = await context.newPage();
+      p.setDefaultTimeout(18000);
+      p.on("pageerror", (e) => errors.push(e.message));
+      const btn = (name) => p.getByRole("button", { name, exact: true });
+      const views = [], from = "https://github.com/acme/secret-robot/pull/4821";
+      const expect = async (name, ...first) => {
+        views.push([{ type: "pageview", url: site + name }, "/" + name, ...first]);
+        if (blocked) return;
+        for (let i = 0; i < 100 && sent.length < views.length; i++) await p.waitForTimeout(50);
+        assert.deepEqual(sent, views);
+      };
+      const choose = async (...names) => {
+        for (const [i, name] of names.entries()) await p.locator("input[type=file]").nth(i).setInputFiles(
+          name.startsWith("/") ? name : { name, mimeType: "text/plain", buffer: Buffer.from("# secret") });
+      };
+      await p.goto(site + "?repo=acme/secret-robot", { referer: from });
+      await expect("", "https://github.com/");
+      await btn("GitHub setup").click();
+      await btn("Close").click();
+      await p.goto(site + "?setup=1");
+      await btn("Close").click();
+      await expect("setup", "");
+      await p.goto(site + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79&hide=3", { referer: from });
+      await p.locator(".change[aria-pressed=true]").waitFor();
+      for (const name of ["Parts", "Report", "Changes"]) await p.getByRole("tab", { name, exact: true }).click();
+      await expect("compare/sample/voron-tap-r6-r8", "https://github.com/");
+      await btn("Jubilee").click();
+      await p.locator(".change[aria-pressed=true]").filter({ hasText: "Hotend fan" }).waitFor();
+      await expect("compare/sample/jubilee-groovemount");
+      await p.goto(site + "compare/?files=1#source=https://github.com/acme/secret-robot/pull/4821", { referer: from });
+      await expect("compare/files", "https://github.com/");
+      await choose("secret.sldprt");
+      await p.getByText(/is unsupported/).waitFor();
+      await choose("secret-old.obj", "secret-new.obj");
+      await btn("Compare in this browser").click();
+      await p.getByText(/Could not compare/).waitFor();
+      await choose(base, head);
+      await btn("Compare in this browser").click();
+      await p.locator(".change").filter({ hasText: "mass" }).click();
+      await expect("compare/own-files");
+      await p.goto("about:blank");
+      await p.goto(site + "compare/?preview=1#" + new URLSearchParams({
+        repo: "acme/secret-robot", pr: "4821", run: "9911", base: "a".repeat(40), head: "b".repeat(40),
+        old: "secret.stl", new: "secret.stl", unit: "mm", t: "0.15",
+      }), { referer: from });
+      await btn("Retry preview").click();
+      await btn("Retry preview").waitFor();
+      await expect("compare/pull-request", "https://github.com/");
+      await p.waitForTimeout(300);
+      assert.equal(sent.length, blocked ? 0 : views.length);
+      assert.ok(referrers.every((address) => address === site), "the address is in a header");
+      assert.deepEqual(await context.cookies(), []);
+      assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), []);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    console.log("page views hold only page names, and the site works without the script");
   } finally {
     await browser.close();
   }

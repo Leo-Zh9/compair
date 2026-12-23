@@ -25,7 +25,7 @@ Impeccable's `distill` and `critique` guidance shaped the current layout: remove
 
 1. Watch whether visitors compare their files or copy the GitHub workflow; keep the first screen focused on the stronger path.
 2. Ask hardware and robotics teams already reviewing engineering files in GitHub to try the workflow. Use their setup questions and review tasks to choose the next change.
-3. Use observed setup and review friction to prioritize changes. The current reviewer does not include visitor analytics.
+3. Use observed setup and review friction to prioritize changes. The site counts page views without cookies or file details.
 
 ## STEP scope
 
