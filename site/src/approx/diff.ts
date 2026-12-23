@@ -8,7 +8,7 @@ import { areaOf, spread } from "../formats/spread.ts";
 import type { Painted } from "../formats/colors.ts";
 import { angleOf, apply, layer, place, sameMesh, type Body, type Pose } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
-import type { Pieces } from "../formats/remarks.ts";
+import type { Helpers } from "../formats/helpers.ts";
 import { cornerNumbers, mix } from "./corners.ts";
 import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
@@ -33,7 +33,8 @@ export interface ParsedPart {
 export interface Parsed {
   parts: ParsedPart[];
   images?: string[]; // the images on the parts of a glTF file
-  left?: Pieces; // the volumes of a 3MF project that are no bodies
+  helpers?: Helpers; // the volumes of a slicer project that are no bodies
+  warning?: string; // what could not be read, for the reader of the report
   unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
 }

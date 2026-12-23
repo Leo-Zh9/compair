@@ -3,7 +3,7 @@ import { SaxesParser } from "saxes";
 import { Matrix4 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import { numbers, part } from "./parts.ts";
-import type { Pieces } from "./remarks.ts";
+import type { Helpers } from "./helpers.ts";
 import { Unsupported } from "./unsupported.ts";
 
 type Ref = { id: string; m: Matrix4; path?: string };
@@ -156,48 +156,88 @@ function start(rels: Uint8Array | undefined) {
   return "/" + target.replace(/^\//, "").toLowerCase();
 }
 
-// Bambu Studio and OrcaSlicer keep the names of the parts beside the models, and which of them are no bodies:
-// what the slicer cuts away, and boxes that hold settings or steer the supports. The same file has the path of
-// the source on the computer of its author, which must not go anywhere.
-const helpers = new Map(Object.entries({
+// The slicers keep the names of the parts beside the models, and which of them are no bodies: what is cut away, and
+// boxes that hold settings or steer the supports. In Bambu Studio and OrcaSlicer each part is an object. PrusaSlicer
+// puts all of them into one mesh and says which triangles belong to which. The same file has the path of the source
+// on the computer of its author, which must not go anywhere.
+const purposes = new Map(Object.entries({
   negative_part: "negative part", modifier_part: "modifier", support_blocker: "support blocker", support_enforcer: "support enforcer",
+  NegativeVolume: "negative part", ParameterModifier: "modifier", SupportBlocker: "support blocker", SupportEnforcer: "support enforcer",
 }));
+type Volume = { first: number; last: number; name?: string; help?: string };
 function settings(config: Uint8Array | undefined) {
   const names = new Map<string, string>(), // by the number of an object, or of an object and its part
-    helps = new Map<string, string>();
-  if (!config) return { names, helps };
+    helps = new Map<string, string>(),
+    volumes = new Map<string, Volume[]>();
+  if (!config) return { names, helps, volumes };
   let object = "",
-    inside = "";
+    inside = "",
+    volume: Volume | undefined;
   const parser = new SaxesParser();
   parser.on("error", damaged);
   parser.on("opentag", ({ name, attributes: a }) => {
-    if (name === "object") object = inside = a.id;
+    if (name === "volume") {
+      volume = { first: Number(a.firstid), last: Number(a.lastid) };
+      volumes.set(object, [...(volumes.get(object) ?? []), volume]);
+    } else if (volume) {
+      if (a.key === "name") volume.name = a.value;
+      if (a.key === "volume_type") volume.help = purposes.get(a.value);
+      if (a.key === "modifier" && a.value === "1") volume.help ??= "modifier"; // before there were kinds
+    } else if (name === "object") object = inside = a.id;
     else if (name === "part") {
       inside = object + "/" + a.id;
-      const help = helpers.get(a.subtype);
+      const help = purposes.get(a.subtype);
       if (help) helps.set(inside, help);
     } else if (name === "metadata" && a.key === "name" && a.value) names.set(inside, a.value);
   });
   parser.on("closetag", ({ name }) => {
+    if (name === "volume") volume = undefined;
     if (name === "part") inside = object;
     if (name === "object") inside = "";
   });
   parser.write(new TextDecoder().decode(config)).close();
-  return { names, helps };
+  return { names, helps, volumes };
+}
+
+// Some triangles of a mesh, with only the vertices that they use.
+function piece({ p, index }: Object3MF, { first, last }: Volume) {
+  const numbers = new Map<number, number>(),
+    positions: number[] = [];
+  const own = index.slice(3 * first, 3 * last + 3).map((i) => {
+    if (!numbers.has(i)) {
+      numbers.set(i, numbers.size);
+      positions.push(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
+    }
+    return numbers.get(i)!;
+  });
+  return { p: positions, index: own };
 }
 
 export function threeMF(bytes: Uint8Array) {
   const models = new Map([...unzip(bytes, isModel)].map(([name, data]) => [name, read(data)]));
   if (!models.size) throw new Error("Missing 3MF model.");
-  const beside = unzip(bytes, /^_rels\/\.rels$|^metadata\/model_settings\.config$/i);
-  const { names, helps } = settings(beside.get("/metadata/model_settings.config"));
+  const beside = unzip(bytes, /^_rels\/\.rels$|^metadata\/(?:model_settings|slic3r_pe_model)\.config$/i);
+  let slicer = settings(undefined),
+    warning: string | undefined;
+  try {
+    slicer = settings(beside.get("/metadata/model_settings.config") ?? beside.get("/metadata/slic3r_pe_model.config"));
+  } catch {
+    warning = "The slicer settings in the 3MF are damaged. Names are missing, and negative parts and modifiers count as bodies.";
+  }
+  const { names, helps, volumes } = slicer;
   // Everything was read to its end first, so that a damaged file is reported as damaged.
   for (const { refused } of models.values()) if (refused) throw new Unsupported(refused);
   const root = models.size > 1 ? models.get(start(beside.get("/_rels/.rels"))) : [...models.values()][0];
   if (!root) throw new Unsupported("Use one self-contained 3MF model.");
   const { build, scale } = root;
   const parts: ParsedPart[] = [],
-    left: Pieces = new Map();
+    helpers: Helpers = new Map(),
+    meshes = new Map<Object3MF, (Partial<Volume> & { p: number[]; index: number[] })[]>(); // once for all copies
+  // PrusaSlicer writes the second copy of an object as one of its own, which only points to the first.
+  const first = (id: string) => {
+    const o = root.objects.get(id), [only, ...more] = o?.refs ?? [];
+    return o && !o.index.length && only && !more.length && only.path === undefined && !names.has(id) && volumes.has(only.id) ? only : undefined;
+  };
   let size = 0,
     visits = 0;
   function visit(ref: Ref, from: Model3MF, world: Matrix4, path: string[], copy: number, top?: string, inside = new Matrix4()) {
@@ -208,28 +248,37 @@ export function threeMF(bytes: Uint8Array) {
       throw new Error("Invalid or deeply nested 3MF assembly. Export the parts as STL.");
     if (at.scale !== scale) throw new Unsupported("The 3MF mixes units. Export the parts as STL.");
     const transform = world.clone().multiply(ref.m),
+      within = top === undefined ? inside : inside.clone().multiply(ref.m), // in its object
       number = top === undefined ? ref.id : top + "/" + ref.id,
-      name = names.get(number) ?? o.name,
-      help = helps.get(number);
+      name = names.get(number) ?? o.name;
     if (o.index.length) {
       size += o.p.length + o.index.length;
       if (size > 24000000) throw new Error("3MF assembly is too large.");
-      if (help) {
-        // The object that it belongs to counts, and where it is in there, but not where the object stands on the plate.
-        const { positions, index } = part(name, [], o.p, o.index, inside.clone().multiply(ref.m), scale);
-        const text = new TextDecoder("latin1");
-        left.set(help, [...(left.get(help) ?? []), [path.join("\n"), String(copy), text.decode(positions), text.decode(index)]]);
-      } else parts.push({ ...part(name, path, o.p, o.index, transform, scale), unnamed: o.unnamed && !names.has(number) });
+      const listed = (top === undefined && volumes.get(ref.id)) || [];
+      // Another program can have changed the mesh and left the list of its volumes as it was.
+      const fits = listed.length && listed.every(({ first, last }, i) => first === (i ? listed[i - 1].last + 1 : 0) && last >= first) &&
+        3 * listed.at(-1)!.last + 3 === o.index.length;
+      if (!meshes.has(o)) meshes.set(o, fits ? listed.map((volume) => ({ ...piece(o, volume), ...volume })) : [{ p: o.p, index: o.index }]);
+      for (const { p, index, help = helps.get(number), name: own } of meshes.get(o)!) {
+        const parents = fits ? [...path, name] : path;
+        if (help) {
+          // The object that it belongs to counts, and where it is in there, but not where the object stands on the plate.
+          const helper = { ...part(name, [], p, index, within, scale), owner: [...parents, copy].join("\n") };
+          if (!helpers.get(help)?.push(helper)) helpers.set(help, [helper]);
+        } else parts.push({ ...part(own || name, parents, p, index, transform, scale), unnamed: o.unnamed && !own && !names.has(number) });
+      }
     }
-    for (const child of o.refs) visit(child, at, transform, [...path, name], copy, top ?? ref.id, top === undefined ? inside : inside.clone().multiply(ref.m));
+    for (const child of o.refs) visit(child, at, transform, [...path, name], copy, top ?? ref.id, within);
   }
   const copies = new Map<string, number>(); // how many objects of a name there were before, as in two cubes
   for (const item of build) {
-    const name = names.get(item.id) ?? "",
+    const copied = first(item.id),
+      name = names.get(copied?.id ?? item.id) ?? "",
       copy = copies.get(name) ?? 0;
     copies.set(name, copy + 1);
-    visit(item, root, new Matrix4(), [], copy);
+    if (copied) visit(copied, root, item.m, [], copy);
+    else visit(item, root, new Matrix4(), [], copy);
   }
   const text = besides(bytes);
-  return { parts, left, besides: text, unread: { what: "Colors, materials and slicer settings", text } };
+  return { parts, helpers, warning, besides: text, unread: { what: "Colors, materials and slicer settings", text } };
 }
