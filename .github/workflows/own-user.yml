@@ -1,0 +1,17 @@
+name: Check the separate user
+on:
+  push:
+    branches: [settings/own-user]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -I .github/actions/revision-report/probe.py
