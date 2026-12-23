@@ -1,13 +1,18 @@
 import { compare } from "../src/formats/compare.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import type { Reader } from "../src/formats/model.ts";
-self.onmessage = async ({ data: { base, head, settings, vendor } }) => {
+self.onmessage = async ({ data: { base, head, settings, vendor, kernel } }) => {
   try {
     let cad: ReturnType<Reader> | undefined;
     const load = () => {
       if (!cad) {
         importScripts(vendor + "occt-import-js.js");
-        cad = self.occtimportjs({ locateFile: (file: string) => vendor + file });
+        // The page has the kernel already, unless its download failed.
+        cad = new Promise((resolve, reject) => {
+          const instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) =>
+            void WebAssembly.instantiate(kernel as WebAssembly.Module, imports).then(done, reject);
+          self.occtimportjs({ locateFile: (file: string) => vendor + file, ...(kernel && { instantiateWasm }) }).then(resolve, reject);
+        });
       }
       return cad!;
     };

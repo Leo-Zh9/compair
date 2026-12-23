@@ -40,6 +40,24 @@ export async function loadSample(name: string): Promise<{ scene: Scene; report: 
   return { scene, report: { mode: "exact", ...reportJson } };
 }
 
+const asked = new Map<string, Promise<unknown>>();
+let kernel: Promise<WebAssembly.Module | undefined> | undefined;
+const needsKernel = (names: string[]) => names.some((name) => /\.(ste?p|ige?s|brep)$/i.test(name));
+// Get the code of the reader before it is needed: its worker, and the CAD kernel (3 MB) for files that need it.
+// A download that fails counts as finished. The comparison asks again and says so.
+export function prepareReader(names: string[]) {
+  const files = ["parse-worker.js"];
+  if (needsKernel(names)) {
+    files.push("occt-import-js.js");
+    // Kept here, because a private window does not keep so large a file in its cache.
+    // Some browsers have no WebAssembly, or none that compiles a download. The comparison says so.
+    kernel ??= (async () => WebAssembly.compileStreaming(fetch(VENDOR + "occt-import-js.wasm")))().catch((error) => void console.warn(error));
+  }
+  for (const file of files)
+    if (!asked.has(file)) asked.set(file, fetch(VENDOR + file).then((r) => r.arrayBuffer()).then(() => {}).catch(console.warn));
+  return Promise.all([...files.map((file) => asked.get(file)), kernel]);
+}
+
 export async function readPair(base: File, head: File, signal: AbortSignal) {
   const error = sizeError(base) || sizeError(head);
   if (error) throw new Error(error);
@@ -75,10 +93,16 @@ export async function compareFiles(
         resolve(data.result);
       };
       worker.onerror = (e) => done(e.message || "Could not start the reader.");
-      worker.postMessage({ base, head, settings, vendor: new URL(VENDOR, location.href).href }, [
-        base.bytes.buffer,
-        head.bytes.buffer,
-      ]);
+      const send = (kernel?: WebAssembly.Module) =>
+        worker.postMessage({ base, head, settings, vendor: new URL(VENDOR, location.href).href, kernel }, [
+          base.bytes.buffer,
+          head.bytes.buffer,
+        ]);
+      // Without the kernel the worker gets its own.
+      Promise.resolve(needsKernel([base.name, head.name]) ? kernel : undefined).then(send).catch((error) => {
+        console.warn(error);
+        send();
+      }).catch((error) => done((error as Error).message));
     },
   );
 }
