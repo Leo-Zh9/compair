@@ -1,6 +1,6 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
-import { describe, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
+import { bounds, describe, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
 import { blockName, counter, placed, places, turned, type Block, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts } from "./limits.ts";
 import { fitted, spline } from "./spline.ts";
@@ -66,6 +66,7 @@ export function drawing(text: string, unit: Unit): Drawing {
     data = new Map<number, string[]>(),
     seenEnd = false,
     drawn = false,
+    unitless = true, // the file does not state its unit
     block: Block | undefined,
     segments = 0,
     work = 0,
@@ -203,6 +204,7 @@ export function drawing(text: string, unit: Unit): Drawing {
       handle,
       layer,
       shape,
+      box: bounds(points),
       cell: at?.cell,
       local: at && at.inner + own,
     };
@@ -297,6 +299,7 @@ export function drawing(text: string, unit: Unit): Drawing {
       ]).get(id);
       if (!factor) throw new Error("Unsupported DXF units.");
       scale = factor;
+      unitless = id === 0;
     } else if (type) {
       if (!data.has(code)) data.set(code, []);
       const list = data.get(code)!;
@@ -321,6 +324,7 @@ export function drawing(text: string, unit: Unit): Drawing {
     left,
     order,
     definitions,
+    unitless,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
       ...([...items.values()].some(({ shape }) => shape.curve?.ends)

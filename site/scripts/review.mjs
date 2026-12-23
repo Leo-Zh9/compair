@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { contents } from "../src/formats/contents.ts";
 import { count } from "../src/formats/remarks.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
@@ -28,19 +29,27 @@ function read(name, rev) {
   }
   return { name, bytes: new Uint8Array(buf) };
 }
-try {
+// Libraries may log input strings. Keep diagnostics out of Markdown and workflow commands.
+console.log = console.info = console.warn = console.error = () => {};
+const unit = process.env.DATUM_UNIT || "mm";
+const headUnit = process.env.DATUM_HEAD_UNIT || unit;
+let cad;
+const reader = () => (cad ??= occt());
+async function describe([path, rev, json]) {
+  if (!path || (rev && !json)) throw new Error("Expected a path, or a path, a revision and a file for the JSON.");
+  const found = JSON.stringify(await contents(read(path, rev), reader, headUnit));
+  if (json) writeFileSync(json, found);
+  else out(found);
+}
+async function review() {
   const [old, next, base, head, json] = git ? args.slice(1) : args;
   if (!old || !next || (git && (!base || !head || !json))) throw new Error("Expected two revision paths.");
-  // Libraries may log input strings. Keep diagnostics out of Markdown and workflow commands.
-  console.log = console.info = console.warn = console.error = () => {};
-  const unit = process.env.DATUM_UNIT || "mm";
   const settings = {
     base: process.env.DATUM_BASE_UNIT || unit,
-    head: process.env.DATUM_HEAD_UNIT || unit,
+    head: headUnit,
     tolerance: Number(process.env.DATUM_THRESHOLD || 0.15),
   };
-  let cad;
-  const run = (a, b) => compare(a, b, () => (cad ??= occt()), settings);
+  const run = (a, b) => compare(a, b, reader, settings);
   const files = [read(old, base), read(next, head)];
   const { report } = await run(...files).catch(async (error) => {
     // The old file is read first. A damaged new file must fail even when the old one is unsupported.
@@ -81,13 +90,17 @@ try {
   // A change of a block stands for those of its entities. A hole that went from it is a removal too.
   const found = new Set(report.changes.flatMap((c) => [c.category, ...(c.evidence?.entities ?? []).map((e) => e.category)]));
   if ((process.env.FAIL_ON ?? "").split(",").some((c) => found.has(c.trim()))) process.exitCode = 1;
+}
+const describing = args[0] === "--describe";
+try {
+  await (describing ? describe(args.slice(1)) : review());
 } catch (error) {
   if (error instanceof Unsupported) {
     out(error.message);
     process.exitCode = 65; // Node.js itself uses the low numbers
   } else {
     process.stderr.write(
-      "Datum could not compare files. " +
+      `Datum could not ${describing ? "read the file" : "compare files"}. ` +
         String(error.message)
           .replace(/[\r\n:]/g, " ")
           .slice(0, 400) +

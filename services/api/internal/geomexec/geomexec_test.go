@@ -81,7 +81,7 @@ func TestMissingToolSaysHowToFixIt(t *testing.T) {
 
 // fakeWorker stands in for datum-geom. Pairs whose base starts with "hang" never finish and
 // start a child process of their own, "slow" ones take 1.5 seconds. "extract" hangs, or
-// ends and leaves its child running.
+// ends and leaves its child running. "describe" does what the file says.
 func fakeWorker(t *testing.T) (bin, log string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -90,6 +90,8 @@ func fakeWorker(t *testing.T) (bin, log string) {
 hang() { sleep 300 & echo "pid $!" >> "` + log + `"; wait; }
 case $1 in
 version) echo '{}'; exit ;;
+describe) if grep -q hang "$2"; then hang; fi; if grep -q damaged "$2"; then echo "not a STEP file" >&2; exit 1; fi
+  echo "a message from the kernel"; echo '{"size_mm": [120.0, 80.5, 40], "parts": 12, "name": "secret"}'; exit ;;
 extract) if grep -q child "$2"; then sleep 300 & echo "pid $!" >> "` + log + `"; exit 0; fi; hang ;;
 esac
 { cat; echo; } | tr '{' '\n' | sed -n 's/.*"base":"\([^"]*\)","head":"\([^"]*\)".*/\1 \2/p' | while read -r base head; do
@@ -282,4 +284,24 @@ func TestInterruptEndsTheWorker(t *testing.T) {
 		}
 		noneLeft(t, log)
 	}
+}
+
+func TestDescribe(t *testing.T) {
+	bin, log := fakeWorker(t)
+	for _, c := range []struct{ text, want, problem string }{
+		{"a bracket", `{"size_mm":[120,80.5,40],"parts":12}`, ""}, // numbers only, whatever the worker says
+		{"damaged", "", "describe a.step: exit status 1: not a STEP file"},
+		{"hang", "", "reading a.step: ran out of time"},
+	} {
+		file := filepath.Join(t.TempDir(), "a.step")
+		if err := os.WriteFile(file, []byte(c.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := &Runner{Bin: bin, Deadline: time.Now().Add(2 * time.Second)}
+		out, err := r.Describe(file)
+		if string(out) != c.want || (err == nil) != (c.problem == "") || err != nil && err.Error() != c.problem {
+			t.Errorf("%s: %q, %v", c.text, out, err)
+		}
+	}
+	noneLeft(t, log)
 }

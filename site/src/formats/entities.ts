@@ -23,6 +23,7 @@ export type Entity = RecordItem & {
   handle: string;
   layer: string;
   shape: Shape;
+  box: [Point, Point];
   cell?: string; // for an entity of a block: its place in the grid of the block
   local?: string; // and its handle in the definition
 };
@@ -30,6 +31,7 @@ export type Drawing = {
   items: Map<string, Entity>;
   notes: string[];
   left: Pieces;
+  unitless: boolean;
   order: (Entity | Placement)[]; // what the drawing holds itself, as in the file
   definitions: Map<string, Entity[]>; // the entities of each block that is placed, where the block has them
 };

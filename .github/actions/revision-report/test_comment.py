@@ -4,9 +4,11 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
+from added import words
 from render_comment import code, describe, render, render_setup
 
 
@@ -709,6 +711,51 @@ esac
             self.assertIn("github-actions[bot]", queries[0])
             self.assertIn("datum-cad-review[bot]", queries[-1])
             self.assertNotIn("github-actions[bot]", queries[-1])
+
+
+class AddedTest(unittest.TestCase):
+    def test_words(self):
+        for added, want in (
+            ({"size_mm": [120, 80.04, 40], "parts": 12}, "120 × 80 × 40 mm · 12 parts"),
+            ({"size_mm": [1234.56, 99.96, 0.0004], "parts": 1}, "1234.6 × 100 × 0.0004 mm · 1 part"),
+            ({"size_mm": [0.42, 0.3, 0], "mm_per_unit": 1}, "0.42 × 0.3 × 0 mm, read as mm"),
+            ({"size_mm": [420, 300, 10], "mm_per_unit": 1000.0}, "420 × 300 × 10 mm, read as m"),
+            ({"size_mm": [25.4, 12.7], "mm_per_unit": 25.4, "entities": 1}, "25.4 × 12.7 mm, read as in · 1 entity"),
+            ({"size_mm": [210, 148], "entities": 153}, "210 × 148 mm · 153 entities"),
+            ({"links": 7, "joints": 6, "moving_joints": 6}, "7 links · 6 joints"),
+            ({"links": 7, "joints": 6, "moving_joints": 5}, "7 links · 6 joints, 5 moving"),
+            ({"links": 2, "joints": 1, "moving_joints": 0}, "2 links · 1 joint, none moving"),
+            ({"links": 1, "joints": 0, "moving_joints": 0}, "1 link · 0 joints"),
+            ({}, ""),
+        ):
+            with self.subTest(want):
+                self.assertEqual(words(added), want)
+
+
+class CopiesTest(unittest.TestCase):
+    def test_copies(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args], cwd=folder, check=True)
+
+            files = {"old/bracket.step": "bracket", "z.step": "bracket", "new/a [1].step": "bracket", "Träger.step": "beam", "copy.step": "beam",
+                     "alone.step": "alone", "deep/one.stl": "same", "deep/two.stl": "same"}
+            for name, text in files.items():
+                path = Path(folder, name)
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text)
+            Path(os.fsdecode(os.path.join(os.fsencode(folder), b"\xff.step"))).write_text("beam")
+            Path(folder, "link.step").symlink_to("bracket") # its content as an object is the text "bracket"
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-qm", "Files")
+            added = ["new/a [1].step", "copy.step", "alone.step", "deep/two.stl", "deep/one.stl", "gone.step", "link.step", "\udcff.step"]
+            script = Path(__file__).resolve().with_name("copies.py")
+            run = subprocess.run([sys.executable, "-I", script, "HEAD"], cwd=Path(folder, "deep"), check=True, stdout=subprocess.PIPE,
+                                 input=b"".join(os.fsencode(path) + b"\0" for path in added))
+            # Of two added files with the same content, the second one is the copy.
+            self.assertEqual(json.loads(run.stdout), {"new/a [1].step": "old/bracket.step", "copy.step": "Träger.step", "deep/two.stl": "deep/one.stl",
+                                                      "\udcff.step": "Träger.step"})
 
 
 if __name__ == "__main__":

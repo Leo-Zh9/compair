@@ -6,14 +6,14 @@ import { matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
-import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
+import { defaults, ext, kind, validate, type Settings, type Unit } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { surfaces } from "./surface.ts";
 import { sameTriangles } from "./triangles.ts";
 
-const unitless = /\.(stl|obj|brep)$/i,
+export const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
 
 function check(parsed: Parsed) {
@@ -87,6 +87,27 @@ function notDrawn({ base, head, pairs }: ReturnType<typeof approximateDiff>["sce
   return [...found.values()];
 }
 
+// Refuse a file that cannot be read before reading it.
+export function accept(file: Input) {
+  if (!file.bytes.length) throw new Error("Choose non-empty files.");
+  const error = sizeError({ name: file.name, size: file.bytes.length });
+  if (error) throw new Error(error);
+  if (new TextDecoder().decode(file.bytes.subarray(0, 50)).startsWith("version https://git-lfs.github.com/"))
+    throw new Error("Resolve the Git LFS pointer before comparing.");
+}
+
+export function textOf(file: Input) {
+  if (kind(file.name) === "drawing") refuseBinary(file.bytes);
+  return new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
+}
+
+export async function solids(file: Input, unit: Unit, reader: Reader) {
+  const parsed = await model(file, unit, reader);
+  check(parsed);
+  parsed.parts.forEach(dropUnused);
+  return parsed;
+}
+
 export async function compare(
   base: Input,
   head: Input,
@@ -98,21 +119,12 @@ export async function compare(
   validate(settings);
   const family = kind(base.name);
   if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions or two drawings.");
-  for (const file of [base, head]) {
-    if (!file.bytes.length) throw new Error("Choose non-empty files.");
-    const error = sizeError({ name: file.name, size: file.bytes.length });
-    if (error) throw new Error(error);
-    if (new TextDecoder().decode(file.bytes.subarray(0, 50)).startsWith("version https://git-lfs.github.com/"))
-      throw new Error("Resolve the Git LFS pointer before comparing.");
-  }
+  accept(base);
+  accept(head);
   if (family !== "model") {
     const run = <T>(read: (text: string, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
-      const text = (file: Input) => {
-        if (family === "drawing") refuseBinary(file.bytes);
-        return new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
-      };
-      const a = read(text(base), "base"),
-        b = read(text(head), "head");
+      const a = read(textOf(base), "base"),
+        b = read(textOf(head), "head");
       const parsed = performance.now();
       return { ...diff(a, b), timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
@@ -127,12 +139,8 @@ export async function compare(
       },
     );
   }
-  const a = await model(base, settings.base, reader);
-  check(a);
-  a.parts.forEach(dropUnused);
-  const b = await model(head, settings.head, reader);
-  check(b);
-  b.parts.forEach(dropUnused);
+  const a = await solids(base, settings.base, reader);
+  const b = await solids(head, settings.head, reader);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
   const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
   if (merged) {

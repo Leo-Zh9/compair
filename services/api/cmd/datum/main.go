@@ -33,6 +33,10 @@ func main() {
 		gitCmd(os.Args[2:])
 		return
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "describe" {
+		describeCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "verify-incremental" {
 		verifyIncremental(os.Args[2:])
 		return
@@ -46,6 +50,7 @@ func main() {
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
   datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
   datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]
+  datum describe [-json-output FILE] [-time-limit 90s] FILE.step | REV PATH
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)

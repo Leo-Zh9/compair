@@ -51,6 +51,16 @@ services/api/bin/datum reprint -stl STLs BASE HEAD CAD/assembly.step
 
 `reprint` matches released STL files to STEP parts and reports which prints need updating. `-report FILE` reuses the JSON report that `datum git` wrote for the same files with `-json-output`. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md).
 
+`datum describe FILE.step` prints the size of one file and its number of parts as JSON, for a file that has no other revision. `node site/scripts/review.mjs --describe FILE` does the same for every other format. With a revision, both read the file from Git: `datum describe -json-output FILE REV PATH` and `review.mjs --describe PATH REV FILE`.
+
+| Field | Meaning |
+| --- | --- |
+| `size_mm` | Width, depth and height, along the axes of the file. A drawing has two numbers, and its texts and dimensions do not count for them. |
+| `mm_per_unit` | Only when the file does not state its unit: the unit it was read in, from the `unit` settings. |
+| `parts` | The parts as they are placed, so a screw that is used eight times counts eight times. An STL has no such number. |
+| `entities` | Everything in a drawing. A block counts with what is in it, each time it is placed. |
+| `links`, `joints`, `moving_joints` | For a robot. It has no size, because its meshes are in other files. |
+
 ## Full workbench
 
 Docker Compose starts PostgreSQL, Kafka, object storage, the Go API, workers, migrations, the web workbench and Prometheus.

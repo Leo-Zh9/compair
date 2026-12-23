@@ -137,6 +137,26 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 	return e, dir, err
 }
 
+// Describe returns the size of a STEP file and its number of parts, as JSON. That takes far less time than an
+// extraction, and nothing is kept.
+func (r *Runner) Describe(step string) ([]byte, error) {
+	out, err := r.run(nil, "describe", step)
+	if errors.Is(err, ErrTime) {
+		return nil, fmt.Errorf("reading %s: %w", filepath.Base(step), err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("describe %s: %w: %s", filepath.Base(step), err, lastLine(out))
+	}
+	var found struct {
+		Size  []float64 `json:"size_mm"`
+		Parts int       `json:"parts"`
+	}
+	if err := json.Unmarshal([]byte(lastLine(out)), &found); err != nil {
+		return nil, fmt.Errorf("describe %s: %w", filepath.Base(step), err)
+	}
+	return json.Marshal(found)
+}
+
 func (r *Runner) run(stdin []byte, args ...string) ([]byte, error) {
 	return r.runLines(stdin, r.left, func([]byte) bool { return false }, args...)
 }

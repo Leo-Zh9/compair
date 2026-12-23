@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { contents } from "../src/formats/contents.ts";
 import { model } from "../src/formats/model.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
@@ -19,6 +20,7 @@ const file = (name, text) => ({
   name,
   bytes: typeof text === "string" ? strToU8(text) : (text ?? new Uint8Array(readFileSync(name))),
 });
+const decode = ({ bytes }) => new TextDecoder().decode(bytes);
 const noCad = () => {
   throw new Error("Unexpected CAD reader");
 };
@@ -1828,4 +1830,60 @@ test("faces that the CAD kernel cannot draw are counted and are no difference", 
   // Nobody can see a slit of 0.03 mm.
   assert.deepEqual(said(await review([{ slit: 0.03 }], [{ slit: 0.03 }])), [[], undefined, undefined]);
   assert.equal(said(await review([{ slit: 0.3 }], [{ slit: 0.3 }]))[1][0].head, 1);
+});
+
+test("what is in one file is told in numbers", async () => {
+  const cuboid = blocks([[[5, 5, 5], [120, 80, 40]]]);
+  assert.deepEqual(await contents(cuboid, noCad), { size_mm: [120, 80, 40], mm_per_unit: 1, parts: 1 });
+  assert.deepEqual(await contents(cuboid, noCad, "in"), { size_mm: [3048, 2032, 1016], mm_per_unit: 25.4, parts: 1 });
+  await assert.rejects(contents(cuboid, noCad, "ft"), /valid unit/);
+  // An STL does not say how many parts it holds. A glTF does, and it is always in metres.
+  assert.deepEqual(await contents(stl, noCad), { size_mm: [1, 1, 0], mm_per_unit: 1 });
+  assert.deepEqual(await contents(painted(), noCad, "in"), { size_mm: [60, 40, 28], parts: 2 });
+  // A point that no triangle uses is not part of the size.
+  const stray = file("a.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 900 900 900\nf 1 2 3\n");
+  assert.deepEqual((await contents(stray, noCad)).size_mm, [1, 1, 0]);
+
+  // The width of the drawn line and the texts do not count for the size, but every entity counts.
+  const plate = [line(0, 0, 210, 0), ["ARC", 8, "0", 10, 0, 20, 0, 40, 148, 50, 0, 51, 90], ["TEXT", 8, "0", 10, 900, 20, 900, 40, 3, 1, "Rev B"]];
+  assert.deepEqual(await contents(dxf(plate), noCad), { size_mm: [210, 148], mm_per_unit: 1, entities: 3 });
+  const inches = (id) => file("a.dxf", ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", id, "0", "ENDSEC", ""].join("\n") + decode(dxf([line(0, 0, 2, 1)])));
+  assert.deepEqual(await contents(inches(1), noCad), { size_mm: [50.8, 25.4], entities: 1 });
+  assert.deepEqual(await contents(inches(0), noCad, "cm"), { size_mm: [20, 10], mm_per_unit: 10, entities: 1 });
+
+  const arm = file("arm.urdf", '<robot name="a"><link name="base"/><link name="arm"/><link name="tool"/>' +
+    '<joint name="turn" type="continuous"><parent link="base"/><child link="arm"/></joint><joint name="mount" type="fixed"><parent link="arm"/><child link="tool"/></joint></robot>');
+  assert.deepEqual(await contents(arm, noCad), { links: 3, joints: 2, moving_joints: 1 });
+  await assert.rejects(contents(file("a.stl", "version https://git-lfs.github.com/spec/v1\n"), noCad), /Git LFS/);
+
+  let cad;
+  const step = file("../fixtures/controlled/c13_combined/head.step");
+  assert.deepEqual(await contents(step, () => (cad ??= occt())), { size_mm: [400, 300, 225], parts: 44 }); // as datum describe
+});
+
+test("review.mjs describes one file from a path or from Git", () => {
+  const folder = mkdtempSync(join(tmpdir(), "datum-"));
+  try {
+    const script = join(import.meta.dirname, "review.mjs");
+    const run = (args, env = {}) => spawnSync(process.execPath, ["--no-warnings", script, "--describe", ...args], { cwd: folder, encoding: "utf8", env: { ...process.env, ...env } });
+    const git = (...args) => assert.equal(spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { cwd: folder }).status, 0);
+    writeFileSync(join(folder, "a [1].obj"), decode(triangle(2)));
+    writeFileSync(join(folder, "broken.obj"), "v 0 0 0\n");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "Files");
+    rmSync(join(folder, "a [1].obj"));
+    const want = { size_mm: [50.8, 50.8, 0], mm_per_unit: 25.4, parts: 1 };
+    const { status, stdout, stderr } = run(["a [1].obj", "HEAD", "out.json"], { DATUM_UNIT: "mm", DATUM_HEAD_UNIT: "in" });
+    assert.deepEqual([status, stdout, stderr, JSON.parse(readFileSync(join(folder, "out.json"), "utf8"))], [0, "", "", want]);
+    writeFileSync(join(folder, "b.obj"), decode(triangle(2)));
+    assert.deepEqual(JSON.parse(run(["b.obj"], { DATUM_UNIT: "in" }).stdout), want);
+    for (const args of [["broken.obj"], ["gone.obj", "HEAD", "gone.json"], ["b.obj", "HEAD"], []]) {
+      const { status, stdout, stderr } = run(args);
+      assert.deepEqual([status, stdout], [2, ""], args.join());
+      assert.match(stderr, /^Datum could not read the file\. /m);
+    }
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });

@@ -61,7 +61,7 @@ function twins(base: Drawing["definitions"], head: Drawing["definitions"]) {
 function asEntity({ handle, layer, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
   const points: Point[] = [[e, f], [e + a * reach, f + b * reach], [e + c * reach, f + d * reach]];
   const fields = new Map(points.map((p, i) => ["point " + (i + 1) + " (mm)", p.join(", ")]));
-  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points } };
+  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points }, box: bounds(points) };
 }
 function reach(list: Entity[]) {
   const [low, high] = bounds(list.flatMap(({ shape }) => marks(shape)));

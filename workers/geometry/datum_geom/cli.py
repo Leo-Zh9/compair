@@ -3,6 +3,7 @@
 datum-geom extract FILE.step OUT_DIR       extraction.json + geom/*.brep + mesh/*.glb
 datum-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
 datum-geom interfere REQUEST.json          narrow-phase checks for placed pairs
+datum-geom describe FILE.step              size and number of parts
 datum-geom worker                          claim jobs from PostgreSQL
 
 Batch commands read a JSON request and print a JSON response on stdout. equivalence
@@ -122,6 +123,7 @@ def main(argv=None):
     e.add_argument("step")
     e.add_argument("out")
     e.add_argument("--no-meshes", action="store_true")
+    sub.add_parser("describe").add_argument("step")
     for name in ("equivalence", "interfere", "parts"):
         p = sub.add_parser(name)
         p.add_argument("request", help="JSON request file, or - for stdin")
@@ -147,6 +149,11 @@ def main(argv=None):
             sys.exit(2)
         json.dump({"definitions": len(doc["definitions"]), "instances": len(doc["instances"]),
                    "timing_s": doc["timing_s"]}, sys.stdout)
+        return
+    if args.cmd == "describe":
+        from .describe import describe
+
+        json.dump(describe(args.step), sys.stdout)
         return
     if args.cmd == "worker":
         from .worker import run
