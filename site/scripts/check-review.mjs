@@ -161,14 +161,35 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       route.fulfill({ contentType: "text/javascript", body: "self.onmessage=()=>{}" }),
     );
     await compare().click();
-    await btn("Cancel comparison").waitFor();
+    const beside = () => p.mouse.click(5, 5);
+    for (const cancel of [() => btn("Cancel comparison").click(), () => p.keyboard.press("Escape")]) {
+      await btn("Cancel comparison").waitFor();
+      await beside();
+      await p.waitForTimeout(200);
+      assert.ok(await btn("Comparing…").isVisible(), "a click beside the window cancels");
+      await cancel();
+      await picker().waitFor({ state: "hidden" });
+      assert.equal(await p.locator(".report-title h2").textContent(), previousTitle);
+      await open();
+      assert.equal(await compare().isEnabled(), true);
+      await compare().click();
+    }
     await btn("Cancel comparison").click();
-    await picker().waitFor({ state: "hidden" });
-    assert.equal(await p.locator(".report-title h2").textContent(), previousTitle);
     await p.unroute("**/parse-worker.js");
     await open();
-    assert.equal(await compare().isEnabled(), true);
+    await btn("Remove old revision").click();
+    await btn("Remove new revision").click();
+    await p.route("**/examples/*", () => {}); // never answers
+    await btn("Try a robot arm comparison").click();
+    await btn("Loading example…").waitFor();
+    await beside();
+    await p.waitForTimeout(200);
+    assert.ok(await picker().isVisible(), "a click beside the window stops the example");
     await btn("Close").click();
+    await p.unroute("**/examples/*");
+    await open();
+    await beside();
+    await picker().waitFor({ state: "hidden" });
     console.log("cancelled comparisons preserve the current review");
     await btn("Voron Tap").click();
     await p.getByText("66 design changes · 5 to verify").waitFor();
