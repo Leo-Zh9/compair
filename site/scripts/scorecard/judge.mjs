@@ -16,19 +16,23 @@ export function judge(pair, seen) {
   if (seen?.answer !== "compared") return { compared: false, counts: [] };
   const { changes, rows, clicks, colored } = seen;
   const count = (...categories) => changes.filter((c) => categories.includes(c.category)).length;
-  const known = changes.length - count(...uncertain);
+  const known = changes.filter((c) => !uncertain.includes(c.category));
+  // The facts of made pairs name the part, if its file does.
+  const right = pair.parts ? known.filter(({ name }) => pair.parts.some((part) => plain(name).includes(plain(part)))) : known;
   const moved = /\bmodel (moved|turned)/i.test(seen.said);
   const warned = (moved && !pair.reshaped || seen.remarks.some((r) => r.differs)) && !/No changes (found|detected)/.test(seen.said);
   // A person reads the list, not the report behind it.
   const listed = rows > 0 && changes.length > 0;
-  const shape = count("geometry_modified", "property_changed", "added", "removed");
-  const vague = pair.changed && listed && count(...uncertain) > 0 && !(pair.reshaped ? shape : known);
-  const missed = pair.changed && !vague && !(listed ? pair.reshaped !== true || shape : warned);
+  const shape = right.filter((c) => ["geometry_modified", "property_changed", "added", "removed"].includes(c.category));
+  const found = (pair.reshaped ? shape : right).length > 0;
+  const vague = pair.changed && listed && count(...uncertain) > 0 && !found;
+  const missed = pair.changed && !vague && !(listed ? found : warned);
   return {
     compared: true,
     missed,
     uncertain: vague,
-    alarm: pair.changed ? pair.reshaped === false && count("geometry_modified") > 0 : known > 0 || moved || (rows > 0 && !changes.length),
+    alarm: pair.changed ? pair.reshaped === false && count("geometry_modified") > 0 : known.length > 0 || moved || (rows > 0 && !changes.length),
+    wrongPart: known.length > right.length,
     // After at most one click. Null stands for a change that has no place in the model.
     unseen: listed && (clicks > 1 || (colored !== null && !(colored >= 12))),
     lost: seen.lost === true,
@@ -37,6 +41,8 @@ export function judge(pair, seen) {
     open: pair.changed && !pair.counts,
   };
 }
+
+const plain = (name) => String(name).toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // A category that the facts do not name must not be there. Null means that its number is not known, and
 // names, quantities and assemblies may follow from another change.
@@ -62,6 +68,7 @@ function summary(rows) {
     "Changed, but shown as unchanged": share((r) => r.missed, compared.filter((r) => r.pair.changed)),
     "Changed, and the page cannot tell": share((r) => r.uncertain, compared.filter((r) => r.pair.changed)),
     "The same shape, but shown as changed": share((r) => r.alarm, compared.filter((r) => !r.pair.changed || r.pair.reshaped === false)),
+    "Changed, and a part is listed that did not change": share((r) => r.wrongPart, compared.filter((r) => r.pair.parts)),
     "Other counts than the facts": share((r) => r.counts.length, compared.filter((r) => r.pair.changed && r.pair.counts)),
     "Changed, but not judged: the facts have no counts": share((r) => r.open, compared.filter((r) => r.pair.changed)),
     "Not in color after one click": share((r) => r.unseen, compared.filter((r) => r.seen.rows)),
@@ -77,7 +84,7 @@ function summary(rows) {
 }
 
 const found = ({ answer, counts, ...r }) => [
-  r.missed && "missed", r.uncertain && "uncertain", r.alarm && "false alarm", ...counts, r.unseen && "not in color",
+  r.missed && "missed", r.uncertain && "uncertain", r.alarm && "false alarm", r.wrongPart && "other part", ...counts, r.unseen && "not in color",
   r.lost && "click lost", r.broken && "script error", r.open && "not judged",
   { refused: "refused", none: "no answer", "no files": "not run" }[answer],
 ].filter(Boolean).join(", ") || "nothing";

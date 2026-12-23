@@ -38,6 +38,15 @@ test("a model that moved as a whole is said above the list", () => {
   assert.deepEqual(faults(reshaped, page([], { said })), ["missed"]);
 });
 
+test("the change has to be on the part that changed", () => {
+  const bore = { ...reshaped, parts: ["gear_1"] };
+  const on = (...names) => page(names.map(() => "geometry_modified"), { changes: names.map((name) => ({ category: "geometry_modified", name })) });
+  assert.deepEqual(faults(bore, on("Gear 1")), []);
+  assert.deepEqual(faults(bore, on("plate_2")), ["missed", "wrongPart"]);
+  assert.deepEqual(faults(bore, on("gear_1", "plate_2")), ["wrongPart", "2 geometry modified, not 1"]);
+  assert.deepEqual(faults({ changed: true, reshaped: false, counts: { position_modified: 1 }, parts: ["gear_1"] }, on("plate_2")), ["missed", "alarm", "wrongPart"]);
+});
+
 test("a page that cannot tell has not missed the change, and has not found it", () => {
   assert.deepEqual(faults(reshaped, page(["geometry_inconclusive"])), ["uncertain"]);
   assert.deepEqual(faults(reshaped, page(["geometry_inconclusive", "position_modified"])), ["uncertain"]);
