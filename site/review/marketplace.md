@@ -12,7 +12,7 @@ The Action compares CAD exports, meshes, robot descriptions and basic DXF drawin
 - A job summary and downloadable JSON report retained for 14 days.
 - Report-only defaults with optional failure categories.
 
-The [format guide](../../docs/formats.md) describes supported subsets and limits. The [README workflow](../../README.md#github-action) pins the tested multi-format implementation.
+The [format guide](../../docs/formats.md) describes supported subsets and limits. The [README workflow](../../README.md#on-pull-requests) pins the tested multi-format implementation.
 
 ## Published versions
 

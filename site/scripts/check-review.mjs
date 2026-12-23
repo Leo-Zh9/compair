@@ -380,7 +380,7 @@ async function drawings() {
     for (const mode of ["quiet", "brief", "full", "standard"]) {
       await detail.selectOption(mode);
       const yaml = await p.locator("pre code").textContent();
-      assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 5"));
+      assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 60\n    env:\n      DATUM_TIME_LIMIT: 3300\n"));
       assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
       assert.equal(await p.getByText("Write access is only for this comment.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));

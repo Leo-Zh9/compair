@@ -33,7 +33,9 @@ permissions:
 jobs:
   cad-review:
     if: github.event.pull_request.draft == false
-    timeout-minutes: 5
+    timeout-minutes: 60
+    env:
+      DATUM_TIME_LIMIT: 3300
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
