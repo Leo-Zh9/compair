@@ -29,6 +29,8 @@ function sample(src: ParsedPart, target: ParsedPart, shift: Vector3, tolerance: 
     if (d === undefined || !Number.isFinite(d)) throw new Error("Could not measure a surface.");
     return d;
   }
+  // Marking a change only needs to know whether a point is off, and then the search can stop early.
+  const beyond = (point: Vector3) => (tree.closestPointToPoint(point, hit, tolerance, 1.001 * tolerance)?.distance ?? Infinity) > tolerance;
   function check() {
     const d = distance(v.add(shift));
     samples++;
@@ -56,7 +58,7 @@ function sample(src: ParsedPart, target: ParsedPart, shift: Vector3, tolerance: 
   for (let i = 0; i < index.length; i += 3) {
     if (hot[index[i]] + hot[index[i + 1]] + hot[index[i + 2]] === 3) faces[i / 3] = 1;
   }
-  return { max, samples, faces, loose, hot, tree, distance };
+  return { max, samples, faces, loose, hot, tree, beyond };
 }
 
 export function surfaces(tolerance: number, count: number) {
@@ -83,8 +85,8 @@ export function surfaces(tolerance: number, count: number) {
     const max = Math.max(left.max, right.max);
     if (max > tolerance) {
       const onB = outline(a, shift, left), onA = outline(b, back, right);
-      a.changedCuts = cut(a, left.faces, onA, right.tree, (at) => left.distance(at.add(shift)), tolerance, allowance);
-      b.changedCuts = cut(b, right.faces, onB, left.tree, (at) => right.distance(at.add(back)), tolerance, allowance);
+      a.changedCuts = cut(a, left.faces, onA, right.tree, (at) => left.beyond(at.add(shift)), tolerance, allowance);
+      b.changedCuts = cut(b, right.faces, onB, left.tree, (at) => right.beyond(at.add(back)), tolerance, allowance);
       a.changedFaces = left.faces;
       b.changedFaces = right.faces;
       return { max_sample_mm: max, threshold_mm: tolerance, samples: left.samples + right.samples };
