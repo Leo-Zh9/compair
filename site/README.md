@@ -78,11 +78,18 @@ Run these commands from the repository root.
 3. Run `make samples`, or `site/scripts/build-samples.sh <name>` for one. It fetches the source files and writes geometry, occurrence metadata, change reports, source notices and licenses.
 4. Choose featured samples in `site/src/lib/samples.ts`. Set the default in `site/src/lib/site.ts`.
 
-A Go test makes every report again and fails when the engine now says something else. Then run `make samples` and correct the numbers in `site/scripts/samples.json` and on the homepage. The test needs no CAD kernel: `services/api/internal/sample/testdata` keeps what the kernel answered about the parts of each sample, under the licence of its design (`SOURCE.txt` beside the sample). Every file names the versions of the algorithms that made it: `gzip -cd NAME.json.gz | head -c 100`. The kernel is asked again only when its algorithms changed, which can take an hour for all samples.
+A Go test makes every report except that of the demo gantry again and fails when the engine now says something else. Then renew them:
+
+1. Run `make samples`. If it was stopped, start it again: it goes on where it was.
+2. On a `work/` branch, take back the gantry with `git checkout site/public/samples/gantry-review` and do not add `gantry-review.json.gz`. The check of the pull request refuses its part names, so a person brings it in.
+3. Read what changed in the reports. Correct the texts in `site/scripts/samples.json`, then run the command for the index below. It copies them.
+4. Correct what repeats a number: `src/components/Revision.tsx` on the homepage, `review/demo.md`, `scripts/check-review.mjs`, `scripts/visibility.test.mjs` and the picture `docs/screenshots/review.png`.
+
+The test needs no CAD kernel: `services/api/internal/sample/testdata` keeps what the kernel answered about the parts of each sample, under the licence of its design (`SOURCE.txt` beside the sample). Every file names the versions of the algorithms that made it: `gzip -cd NAME.json.gz | head -c 100`. The kernel is asked again only when its algorithms changed, which can take an hour for all samples.
 
 The packer composes occurrence transforms and writes shared meshes into `geometry.bin`. `scene.json` links occurrences to meshes. `report.json` maps changes to their affected occurrences. `src/sample-index.json` supplies sample copy and source attribution.
 
-To remove a sample, remove its configuration and directory, update the featured list if needed, then regenerate the index.
+To remove a sample, remove its configuration, its directory and its file in `testdata`, update the featured list if needed, then regenerate the index.
 
 ```sh
 python3 site/scripts/build_index.py site/scripts/samples.json datasets/manifest.json site/public/samples site/src/sample-index.json
