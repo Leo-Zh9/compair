@@ -250,7 +250,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         (self.tmp / "summary").unlink(missing_ok=True)
         shutil.rmtree(self.tmp / "datum-json", ignore_errors=True)
         start = time.monotonic()
-        self.run_script(paths, DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT=str(limit), **env)
+        self.errors = self.run_script(paths, DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT=str(limit), **env).stderr
         seconds = time.monotonic() - start
         for line in self.log("pid "):
             self.assertFalse(running(int(line.split()[1])))
@@ -271,6 +271,25 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.assertEqual(re.findall("(?:git|reprint) finished .*", text),
                          [f"{command} finished {name}" for name in ("a.step", "c.step") for command in ("git", "reprint")])
         self.assertIn("failed=true", self.output.read_text())
+
+    def test_says_how_to_get_more_time(self):
+        late_part = """if [[ $1 == git ]]; then echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence": {"timed_out": true}}]}' > "$5"; exit ${CODE:-0}; fi"""
+        late_print = "if [[ $1 == reprint ]]; then exit 124; fi; " + self.DONE
+        for title, engine, env, failed, late in (
+            ("a file", "exit 124", {}, "true", True),
+            ("a part, and the check is green", late_part, {}, "false", True),
+            ("a part, and the policy matches", late_part, {"CODE": "1", "FAIL_ON": "geometry_inconclusive"}, "true", True),
+            ("a print check", late_print, {"STL_DIR": "prints"}, "false", True),
+            ("nothing", self.DONE, {"STL_DIR": "prints"}, "false", False),
+            ("a name that looks like it", """if [[ $1 == git ]]; then echo '{"changes": [{"category": "added", "name": "\\"timed_out\\": true"}]}' > "$5"; fi""", {}, "false", False),
+            ("a file that failed", "exit 2", {}, "true", False),
+        ):
+            with self.subTest(title):
+                _, text, _ = self.compare(["a.step"], engine, limit=30, **env)
+                self.assertIn(f"failed={failed}\n", self.output.read_text())
+                self.assertEqual(text.split("## Detailed report")[0].count("**The time limit of 30 seconds was not enough"), int(late))
+                self.assertEqual("::warning::The time limit of 30 seconds was not enough." in self.errors, late)
+                self.assertEqual(json.loads((self.tmp / "datum-report.json").read_text()).get("timeLimitSeconds"), 30 if late else None)
 
     def event(self, **event):
         path = self.tmp / "event.json"
@@ -344,7 +363,13 @@ cp "{self.tmp}/hostile.json" "$5" """)
             self.assertNotIn("::", rest)
             self.assertNotIn("![", rest)
             self.assertEqual(rest.count("<img"), rest.count('<img src="https://datum-diff.vercel.app/icon.svg"'))
-            for target in re.findall(r"\]\(([^) ]*)", rest):
+            links = re.findall(r"\]\(([^) ]*)", rest)
+            # One file is late, and the sentence about that has a fixed link.
+            guide = "https://github.com/Leo-Zh9/datum/blob/main/docs/github-review.md#give-a-review-more-time"
+            self.assertEqual(links.count(guide), int(text is table))
+            for target in links:
+                if target == guide:
+                    continue
                 self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|datum-diff\.vercel\.app/compare)/")
             for row in re.findall(r"^\|.*", text, re.M):
                 self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
@@ -352,7 +377,8 @@ cp "{self.tmp}/hostile.json" "$5" """)
         token = re.search(r"^::stop-commands::(\w{32})$", run.stderr, re.M)
         ignored, after = run.stderr[token.end():].split(f"\n::{token[1]}::\n")
         self.assertIn("\n::error::x\n", ignored)
-        self.assertNotIn("::", run.stderr[:token.start()] + after + run.stdout)
+        self.assertNotIn("::", run.stderr[:token.start()] + run.stdout)
+        self.assertRegex(after, r"\A::warning::The time limit of 220 seconds was not enough\. [^\n:]*\n\Z")
 
     def test_long_report_stays_within_the_limit_of_github(self):
         engine = self.DONE + '; for ((i = 0; i < 9000; i++)); do echo "| ä $i ' + "ö" * 100 + ' |"; done'

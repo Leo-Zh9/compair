@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode
 
 MARK = "<!-- datum-revision-report -->"
 BRAND = '<img src="https://datum-diff.vercel.app/icon.svg" width="22" height="22" alt=""> **Datam**'
+GUIDE = "https://github.com/Leo-Zh9/datum/blob/main/docs/github-review.md"
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
     "geometry_modified": "shape changed",
@@ -470,6 +471,9 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         commits.append(f"[{commit}]({repo}/commit/{report[key]})" if repo else commit)
     lines = [MARK] if url else []
     lines.append(BRAND + " · " + " · ".join(parts))
+    if limit := report.get("timeLimitSeconds"):
+        lines.extend(["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
+                          f"`timeout-minutes` and set `DATUM_TIME_LIMIT` in the workflow. [Example]({GUIDE}#give-a-review-more-time)"])
     if preview:
         lines.extend(["", preview])
     if detail != "brief" and ordered:

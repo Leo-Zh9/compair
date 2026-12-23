@@ -234,11 +234,16 @@ name() {
 } > "$OUT"
 n=${#statuses[@]}
 failed=false
+late=() # the limit, when a file, a part or a print check ran out of time
 policy=${FAIL_ON//[,[:space:]]/}
 # The check fails when a comparison is missing. A pair made by select_files.py is a guess, and without it the
 # files were only listed as deleted and added, so it fails the check only when a policy had to be checked.
 incomplete() {
   if [[ "$status" != R || -n "$policy" ]]; then failed=true; fi
+}
+# Whether a part ran out of time. A name in the JSON cannot hold this text unescaped.
+timed_out() {
+  grep -Eq '"timed_out": ?true' "$1"
 }
 for ((i = 0; i < ${#statuses[@]}; i++)); do
   status=${statuses[$i]} old=${olds[$i]} new=${news[$i]}
@@ -253,10 +258,11 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
       continue ;;
   esac
   code=${codes[$i]}
-  # An example that did not work, or not in time, is not shown. A name in the JSON cannot hold this text unescaped.
-  if [[ -s "$setup" ]] && { (( code != 0 )) || grep -Eq '"timed_out": ?true' "$JSON_DIR/$i.json"; }; then continue; fi
+  # An example that did not work, or not in time, is not shown.
+  if [[ -s "$setup" ]] && { (( code != 0 )) || timed_out "$JSON_DIR/$i.json"; }; then continue; fi
   echo >> "$OUT"
   json_file="$JSON_DIR/$i.json"
+  if (( code == 124 )) || { (( code < 2 )) && timed_out "$json_file"; }; then late=("$TIME_LIMIT"); fi
   result_state=analyzed
   reason=""
   if (( code != 124 && code != 65 )); then cat "$JSON_DIR/$i.md" >> "$OUT"; fi
@@ -292,6 +298,7 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
     if (( code == 0 )); then
       cat "$JSON_DIR/$i.reprint" >> "$OUT"
     elif (( code == 124 )); then
+      late=("$TIME_LIMIT")
       echo "**Reprint check not finished.** It ran out of time." >> "$OUT"
     else
       incomplete
@@ -309,7 +316,10 @@ if [[ -s "$setup" ]]; then
   n=0
   : > "$JSON_META"
 fi
-python3 -I "$SCRIPT_DIR/aggregate.py" "$shown_base" "$shown_head" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
+python3 -I "$SCRIPT_DIR/aggregate.py" "$shown_base" "$shown_head" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json" ${late[@]+"${late[@]}"}
+if (( ${#late[@]} )); then
+  echo "::warning::The time limit of $TIME_LIMIT seconds was not enough. For more time, raise timeout-minutes and set DATUM_TIME_LIMIT in the workflow." >&2
+fi
 # The summary starts like the comment, which GitHub does not let a pull request from a fork post.
 table="$RUNNER_TEMP/datum-table.md"
 until REPORT_FAILED=$failed python3 -I "$SCRIPT_DIR/render_comment.py" --summary > "$table"; do

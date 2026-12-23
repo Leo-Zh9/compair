@@ -156,6 +156,14 @@ class CommentTest(unittest.TestCase):
         self.assertIn("| `frame.step` | **Not compared**, ran out of time |", body)
         self.assertNotIn("Comparison failed", body)
         self.assertNotIn("time", render(report(file(category="geometry_inconclusive")), "standard", "url"))
+        # What helps is said once, near the top, in every style.
+        data = dict(report(file()), timeLimitSeconds=220)
+        for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
+            top = [line for line in render(data, detail, url).removeprefix("<!-- datum-revision-report -->\n").splitlines() if line]
+            self.assertRegex(top[1], r"^\*\*The time limit of 220 seconds was not .*`timeout-minutes` and set `DATUM_TIME_LIMIT` .*\]\(https://\S+#give-a-review-more-time\)$")
+            self.assertNotIn("time limit", "".join([top[0], *top[2:], render(report(file()), detail, url)]))
+        guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
+        self.assertIn("\n### Give a review more time\n", guide)
 
     def test_bounded_preview(self):
         data = report(*[dict(file(), basePath="x.stp", headPath=str(i) + ".stp") for i in range(6)])
