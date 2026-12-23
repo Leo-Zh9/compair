@@ -1,6 +1,6 @@
 import { LABEL, PRIORITY, type Report } from "../types.ts";
 import { delta, facts, modelShift, SAMPLED, type Decisions } from "./review.ts";
-import { noChanges, onlyRemarks } from "./remarks.ts";
+import { noChanges, onlyRemarks, partsOf } from "./remarks.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
 
@@ -17,6 +17,13 @@ export function code(text: string) {
 
 // Other text can quote a file too. It only needs a code span when Markdown could act on it.
 const plain = (text: string) => (/^[\p{L}\p{N} .,:;()+'"%°²³·→—=-]*$/u.test(text) ? text : code(text));
+
+function names(report: Report, sentence: string) {
+  const parts = partsOf(report, sentence);
+  if (!parts) return "";
+  const listed = parts.listed.map(({ name, count, size }) => [count + code(name), size].filter(Boolean).join(" "));
+  return ` Parts: ${listed.join(", ")}${parts.more ? ` and ${parts.more} more` : ""}.`;
+}
 
 // The exported review: one line per change, with everything the list says about it.
 export function markdown(
@@ -39,7 +46,7 @@ export function markdown(
   if (shift) changes.unshift(shift + "\n");
   return `# ${plain(title || "CAD comparison")}
 
-${notes.length ? notes.map((n) => `> ${plain(n)}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
+${notes.length ? notes.map((n) => `> ${plain(n)}${names(report, n)}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
 **Generated:** ${stamp}
 
 ## Counts
