@@ -396,6 +396,28 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.assertIn("**Reprint check not finished.**", text)
         self.assertLess(seconds, 9)
 
+    def test_prints_never_cost_a_comparison(self):
+        """A Git LFS store that hangs makes every print check hang. The files are compared all the same."""
+        names = ["a.step", "b.step", "c.step"]
+        engine = 'if [[ $1 == reprint ]]; then hang; fi; ' + self.DONE
+        seconds, text, states = self.compare(names, engine, limit=6, STL_DIR="prints")
+        self.assertLess(seconds, 9)
+        self.assertEqual(states, ["analyzed"] * 3)
+        self.assertEqual(text.count("**Reprint check not finished.** It ran out of time."), 3)
+        self.assertIn("failed=false", self.output.read_text())
+        order = [line.split()[1] for line in self.log("datum ")]
+        self.assertEqual(order[:3], ["git"] * 3)
+        self.assertNotIn("git", order[3:])
+        # Any other failure needs a look.
+        self.compare(names, 'if [[ $1 == reprint ]]; then exit 2; fi; ' + self.DONE, STL_DIR="prints")
+        self.assertIn("failed=true", self.output.read_text())
+
+    def test_prints_are_only_mentioned_when_they_were_checked(self):
+        self.fake("node", 'echo "{}" > "${!#}"')
+        for name, mentioned in (("a.step", True), ("a.STP", True), ("a.stl", False)):
+            _, text, _ = self.compare([name], self.DONE, STL_DIR="prints", PATH=f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}")
+            self.assertEqual("See print checks below" in text, mentioned, name)
+
     def test_unfinished_part_does_not_fail_the_check(self):
         engine = """echo "$1 finished ${!#}"
 if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}' > "$5"; else grep timed_out "$3"; fi"""

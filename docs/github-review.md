@@ -89,6 +89,25 @@ Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid runnin
 - Set `unit` for unitless files and `surface-threshold` for sampled comparisons. The defaults are millimetres and 0.15 mm. STL and OBJ files carry no unit, and robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold. When the surfaces of two meshes differ by less than the threshold and nothing else was found, the report says so and gives the size of the model as read. Exact STEP checks ignore the sampled threshold.
 - Leave `fail-on` empty for advisory use. A value such as `geometry_modified,removed` fails the check for those change categories. A successful run confirms the comparison completed. Engineering approval remains with the reviewer.
 
+## Check prints against the STEP files
+
+Many projects keep STL files for printing beside the STEP design. Set `stl-dir` to the folder that holds them:
+
+```yaml
+        with:
+          stl-dir: prints
+```
+
+The report then answers two questions for each changed STEP part: which prints have to be made again, and which STL files still have the old shape. It also lists changed parts without an STL file, and STL files that changed although no part did.
+
+- **When it runs.** Only for STEP files that the pull request modified or renamed. A pull request that changes nothing but STL files gets no print check.
+- **Where it shows.** In the job summary. The comment only points to it.
+- **How files are matched.** By volume and surface area, within 2% and 3%, and not by file name. Two parts of about the same size can be mixed up. An STL only approximates curved faces, so the answer for a very small edit can be wrong. The STL files have to be in millimetres.
+
+- **Time.** Prints are checked after every file was compared, with the time that is left. A slow Git LFS store can use it up, but it never stops a comparison.
+
+When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so. This does not fail the check.
+
 ## Proposed extensions
 
 The current comment describes the entire pull request. A future comparison against the previous successful run could distinguish new findings from those already reviewed. That requires stable evidence across revisions, file hashes and matching settings. An absent finding alone cannot establish approval.
@@ -96,12 +115,11 @@ The current comment describes the entire pull request. A future comparison again
 | Priority | Expansion | Review task it helps | Existing foundation | Boundary |
 | --- | --- | --- | --- | --- |
 | 1 | Follow-up reports on a pull request | Find what changed since the previous review | One comment and structured JSON reports | No automatic carry-over of acceptance |
-| 2 | Check released meshes against CAD | Catch a stale print export before a release | Exact `reprint` command and `stl-dir` Action input | Pair by evidence and expose uncertain matches |
-| 3 | Release-to-release report | Summarize the engineering changes that ship | Explicit base/head inputs and JSON/Markdown output | A reusable workflow with the same report |
-| 4 | Robot descriptions with their mesh revisions | Review physical properties and shape changes together | URDF property comparison and model readers | Resolve repository-local assets without executing raw Xacro |
+| 2 | Release-to-release report | Summarize the engineering changes that ship | Explicit base/head inputs and JSON/Markdown output | A reusable workflow with the same report |
+| 3 | Robot descriptions with their mesh revisions | Review physical properties and shape changes together | URDF property comparison and model readers | Resolve repository-local assets without executing raw Xacro |
 | Later | One vendor export connector | Reduce repeated manual export work | Existing neutral-format readers | Pick a vendor from repeated customer requests |
 
-The second option is largely a documentation and workflow improvement because the engine already exists. The third can begin as a workflow example. The fourth needs dependency tracking and reliable mapping between links and mesh files, so it carries more implementation work.
+The second can begin as a workflow example. The third needs dependency tracking and reliable mapping between links and mesh files, so it carries more implementation work.
 
 ## Keep the interface small
 

@@ -189,6 +189,12 @@ def describe(change):
     return title + " · " + LABEL.get(category, category.replace("_", " ")), "—", "—"
 
 
+def prints_checked(file):
+    """Whether report.sh looked for the prints of this file. It does so for a STEP file that it compared."""
+    return (file["state"] in ("analyzed", "review_required")
+            and all(re.search(r"\.ste?p$", file.get(side) or "", re.I) for side in ("basePath", "headPath")))
+
+
 def changes(file):
     return file.get("report", {}).get("changes") or []
 
@@ -515,7 +521,7 @@ if __name__ == "__main__":
         print(render_setup(setup, example, os.environ["COMMENT_DETAIL"], link, "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ)))
         sys.exit()
     print(render(data, os.environ["COMMENT_DETAIL"], link, os.environ["REPORT_FAILED"] == "true",
-                 bool(os.getenv("STL_DIR")), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
+                 bool(os.getenv("STL_DIR")) and any(map(prints_checked, data["files"])), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
                  public=os.getenv("REPO_VISIBILITY") == "public", pr=os.environ["PR"], run=os.environ["GITHUB_RUN_ID"],
                  unit=os.getenv("DATUM_UNIT", "mm"), tolerance=os.getenv("DATUM_THRESHOLD", "0.15"),
                  artifact=os.getenv("ARTIFACT_URL", "")))

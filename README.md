@@ -106,6 +106,15 @@ To review only some files, set `paths`. Put each path on its own line, so that a
             fixtures/*.step
 ```
 
+If you keep STL files for printing beside the STEP files, set `stl-dir` to their folder.
+
+```yaml
+        with:
+          stl-dir: prints
+```
+
+The job summary then lists which prints changed and which STL files still have the old shape. [How the print check works](docs/github-review.md#check-prints-against-the-step-files).
+
 **🔗 Preview in browser** opens public revisions side by side. Switch files, inspect a change and copy the view to a teammate. Private repositories use GitHub reports and local file selection. [Set up a custom GitHub App author](docs/github-review.md#custom-author).
 
 ## Run locally

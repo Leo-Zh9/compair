@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,8 +78,19 @@ esac
 	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Git LFS may be missing here. Every pointer stands for a file that holds "old".
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeGit := "#!/bin/sh\nif [ \"$1\" = lfs ]; then cat > /dev/null; printf old; else exec '" + realGit + "' \"$@\"; fi\n"
+	if err := os.WriteFile(filepath.Join(root, "git"), []byte(fakeGit), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 	repo := filepath.Join(root, "repo")
 	os.MkdirAll(filepath.Join(repo, "prints"), 0o755)
+	os.MkdirAll(filepath.Join(repo, "drucke"), 0o755)
 	git := func(args ...string) {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
 		cmd.Dir = repo
@@ -85,9 +99,12 @@ esac
 		}
 	}
 	git("init", "-q")
-	for _, shapes := range [][2]string{{"old", "old"}, {"new", "stuck"}} {
-		for i, name := range []string{"a.step", "b.step", "prints/![x](y).stl"} {
-			if err := os.WriteFile(filepath.Join(repo, name), []byte(shapes[i%2]), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "lfs.step"), []byte(gitLFSPointer+"oid sha256:0\nsize 3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, texts := range [][3]string{{"old", "old", box(1, 1, 1)}, {"new", "stuck", box(9, 9, 9)}} {
+		for i, name := range []string{"a.step", "b.step", "prints/![x](y).stl", "drucke/Gehäuse.STL"} {
+			if err := os.WriteFile(filepath.Join(repo, name), []byte(texts[min(i, 2)]), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -102,6 +119,8 @@ esac
 		{"git -time-limit 2s -json-output ../a.json HEAD~ HEAD a.step", "ran out of time", 0},
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "| `cover` | the shape check ran out of time |", 0},
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "\n- `prints/![x](y).stl`\n", 0},
+		{"reprint -stl drucke -report ../a.json HEAD~ HEAD a.step", "\n- `drucke/Gehäuse.STL`\n", 0},
+		{"reprint -stl prints HEAD~ HEAD lfs.step", "\n- `prints/![x](y).stl`\n", 0},
 		{"git -time-limit 2s HEAD~ HEAD b.step", "datum: reading head.step: ran out of time", 124},
 		{"git -time-limit -1s HEAD~ HEAD b.step", "ran out of time", 124},
 	} {
@@ -115,5 +134,136 @@ esac
 		if code := cmd.ProcessState.ExitCode(); code != c.code || !strings.Contains(string(out), c.want) {
 			t.Errorf("%s: exit %d\n%s", c.args, code, out)
 		}
+	}
+}
+
+// box is a binary STL.
+func box(a, b, c float32) string {
+	corner := func(i int) [3]float32 {
+		return [3]float32{a * float32(i>>2&1), b * float32(i>>1&1), c * float32(i&1)}
+	}
+	out := bytes.NewBuffer(make([]byte, 80))
+	binary.Write(out, binary.LittleEndian, uint32(12))
+	for _, q := range [][4]int{{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}} {
+		for _, t := range [][3]int{{q[0], q[1], q[2]}, {q[0], q[2], q[3]}} {
+			out.Write(make([]byte, 12))
+			binary.Write(out, binary.LittleEndian, [3][3]float32{corner(t[0]), corner(t[1]), corner(t[2])})
+			out.Write(make([]byte, 2))
+		}
+	}
+	return out.String()
+}
+
+func TestReprint(t *testing.T) {
+	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" { // the command under test
+		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+		main()
+		return
+	}
+	root := t.TempDir()
+	write := func(name, text string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The store has one file, "sha256:old". The log tells how often a file was asked for.
+	write("bin/git", `#!/bin/sh
+if [ "$1" != lfs ]; then exec '`+realGit+`' "$@"; fi
+echo load >> '`+root+`/log'
+if grep -q sha256:old; then cat '`+root+`/store'; else echo "object does not exist" >&2; exit 2; fi
+`, 0o755)
+	write("store", box(10, 10, 10), 0o644)
+	// A STEP file holds the volume and the area of its only part.
+	write("bin/datum-geom", `#!/bin/sh
+case $1 in
+version) echo '{}' ;;
+extract) printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}}]}' $(cat "$2") > "$3/extraction.json" ;;
+esac
+`, 0o755)
+	write("report.json", `{"changes":[{"category":"geometry_modified","level":"definition","name":"cover","base":"d1","head":"d1"}]}`, 0o644)
+	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old, now := box(10, 10, 10), box(10, 10, 20)
+	lfs := func(id string) string { return gitLFSPointer + "oid sha256:" + id + "\nsize 684\n" }
+	type files map[string]string
+	const stale, reprint, none = "**STL looks out of date", "**Reprint (the STL changed", "**Changed parts with no matching STL (not printed, or the STL is missing"
+	for i, c := range []struct {
+		name         string
+		before, head files
+		dir          string
+		want, not    []string
+		loads        int
+	}{
+		{"unchanged", files{"a.stl": old}, files{"a.stl": old}, "", []string{stale, "| `prints/a.stl` |"}, []string{"could not be read"}, 0},
+		{"updated", files{"a.stl": old}, files{"a.stl": now}, "", []string{reprint, "| `prints/a.stl` |"}, []string{stale}, 0},
+		{"replaced by something else", files{"a.stl": old}, files{"a.stl": box(1, 2, 3)}, "", []string{none + ")**", "\n- `prints/a.stl`\n"}, []string{stale}, 0},
+		{"damaged", files{"a.stl": old, "b.stl": box(1, 2, 3)}, files{"a.stl": "solid", "b.stl": box(1, 2, 3)}, "",
+			[]string{"**1 of 2 STL files could not be read.**", "Git LFS could not load them: `prints/a.stl`.", none + ", or it could not be read)**"}, []string{stale, "\n- `prints/a.stl`"}, 0},
+		{"in Git LFS", files{"a.stl": lfs("old"), "b.stl": lfs("old")}, files{"a.stl": lfs("old"), "b.stl": box(1, 2, 3)}, "", []string{stale}, []string{"could not be read"}, 1},
+		{"gone from the store", files{"a.stl": lfs("gone")}, files{"a.stl": lfs("gone")}, "", []string{"**No prints checked.** None of the STL files in `prints` could be read (1).", "object does not exist"}, []string{none, stale}, 2},
+		{"folder deleted", files{"a.stl": old}, files{}, "", []string{"`prints` holds no STL file in HEAD. It had 1 in HEAD~."}, []string{"Check the name"}, 0},
+		{"no such folder", files{"a.stl": old}, files{"a.stl": old}, "nope", []string{"`nope` holds no STL file in HEAD. Check the name of the folder."}, nil, 0},
+		{"outside", files{"a.stl": old}, files{"a.stl": old}, "../prints", []string{"**No prints checked.** `../prints` is not a folder in the repository."}, nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repo := filepath.Join("repos", fmt.Sprint(i))
+			git := func(args ...string) {
+				t.Helper()
+				cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
+				cmd.Dir = filepath.Join(root, repo)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			for n, prints := range []files{c.before, c.head} {
+				write(repo+"/a.step", []string{"1000 600", "2000 1000"}[n], 0o644)
+				if n == 0 {
+					git("init", "-q")
+				}
+				os.RemoveAll(filepath.Join(root, repo, "prints"))
+				for name, text := range prints {
+					write(repo+"/prints/"+name, text, 0o644)
+				}
+				git("add", "-A")
+				git("commit", "-qm", "Next")
+			}
+			write("log", "", 0o644)
+			dir := c.dir
+			if dir == "" {
+				dir = "prints"
+			}
+			cache := t.TempDir()
+			for range 2 { // as for two STEP files in one review
+				cmd := exec.Command(os.Args[0], "-test.run=^TestReprint$")
+				cmd.Dir = filepath.Join(root, repo)
+				cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -stl "+dir+" -report "+filepath.Join(root, "report.json")+" HEAD~ HEAD a.step",
+					"DATUM_GEOM="+filepath.Join(root, "bin/datum-geom"), "DATUM_CACHE="+cache)
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				for _, want := range c.want {
+					if !strings.Contains(string(out), want) {
+						t.Errorf("no %q in\n%s", want, out)
+					}
+				}
+				for _, not := range c.not {
+					if strings.Contains(string(out), not) {
+						t.Errorf("%q in\n%s", not, out)
+					}
+				}
+			}
+			log, err := os.ReadFile(filepath.Join(root, "log"))
+			if loads := strings.Count(string(log), "load"); err != nil || loads != c.loads {
+				t.Errorf("asked Git LFS %d times, want %d", loads, c.loads)
+			}
+		})
 	}
 }
