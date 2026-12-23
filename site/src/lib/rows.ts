@@ -1,7 +1,7 @@
 // Table rows derived from a report: one per change record, with the numbers split
 // into columns so they can be sorted.
 
-import { LABEL, PRIORITY } from "../types.ts";
+import { PRIORITY } from "../types.ts";
 import type { Category, Change, Report, Scene } from "../types.ts";
 import { colourHex, fmt, propertyDisplay } from "./format.ts";
 
@@ -128,5 +128,3 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
     return row;
   });
 }
-
-export const catLabel = (c: Category) => LABEL[c];

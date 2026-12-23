@@ -67,7 +67,10 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
     const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
     await p.getByRole("searchbox").fill("Datam free");
     assert.match(await p.locator(".answers details[open] p").textContent(), /MIT licensed and needs no account/);
-    assert.deepEqual(await hrefs(p.locator(".answers a")), [repo, repo + "/blob/main/docs/github-review.md", repo + "/blob/main/LICENSE"]);
+    assert.match(await p.locator(".answers details[open] p").textContent(), /occt-import-js with Open CASCADE/);
+    const links = await hrefs(p.locator(".answers a")), reader = links.pop();
+    assert.deepEqual(links, [repo, repo + "/blob/main/docs/github-review.md", repo + "/blob/main/LICENSE"]);
+    assert.match(await (await p.request.get(reader)).text(), /LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1/);
     await p.getByRole("searchbox").fill("What files");
     assert.deepEqual(await hrefs(p.locator(".answers a")), [repo + "/blob/main/docs/formats.md"]);
     await p.getByRole("searchbox").fill("nomatch");

@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { SetupDialog } from "@/components/Integration";
-import { asset } from "@/lib/paths";
+import { asset, VENDOR } from "@/lib/paths";
 import { Revision } from "@/components/Revision";
 import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
 import { previewParams } from "@/lib/githubPreview";
@@ -40,8 +40,9 @@ const answers: [string, string, [string, string][]?][] = [
   ["How do I share a review?", "Copy link saves the camera, selected change and visible parts. For local comparisons, teammates need the same files. Your review decisions stay in your browser. Export Markdown or JSON from Report to share them."],
   ["Does it work with private repositories?", "Yes. Run the GitHub Action in your repository and read the report there. For a private 3D review, open the two files locally. Automatic web previews require public files."],
   ["What are the size limits?", "Local comparisons support up to 5,000 parts and 4 million triangles per 3D revision. Files can be up to 100 MB each, or about 200 MB for binary STL. Large models need a desktop with enough free memory. For a faster review, export just the affected subassembly."],
-  ["Is Datam free?", "Yes. It is open source, MIT licensed and needs no account.", [
+  ["Is Datam free?", "Yes. It is open source, MIT licensed and needs no account. The STEP reader, occt-import-js with Open CASCADE, is licensed under LGPL-2.1.", [
     ["Source", SOURCE_URL], ["Review guide", DOCS_URL + "github-review.md"], ["License", SOURCE_URL + "/blob/main/LICENSE"],
+    ["STEP reader license", VENDOR + "license.occt.txt"],
   ]],
 ];
 
