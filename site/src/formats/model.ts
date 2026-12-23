@@ -24,6 +24,16 @@ type CadResult = {
   root: OcctNode;
   meshes: CadMesh[];
 };
+// The CAD kernel can use 2 GB and does not give memory back. After a large file the next one gets a new kernel.
+export function freshWhenFull(start: Reader): Reader {
+  let kernel: ReturnType<Reader> | undefined;
+  return async () => {
+    if (kernel && size(await kernel) > 1e9) kernel = undefined;
+    return (kernel ??= start());
+  };
+}
+const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length ?? 0;
+
 export type Reader = () => Promise<Record<string, (bytes: Uint8Array, options: typeof OCCT_PARAMS) => CadResult>>;
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
@@ -171,6 +181,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const method =
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
       const r = api[method](bytes, OCCT_PARAMS);
+      // Without room it says that all is well and gives no shapes, or fails.
+      if (!r?.meshes?.length && size(api) >= 2 ** 31 - 65536)
+        throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions, or let the GitHub Action compare it.`);
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
       const { root, meshes } = joinFaces(r.root, r.meshes);
       const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));

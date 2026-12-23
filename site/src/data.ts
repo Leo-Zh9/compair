@@ -1,6 +1,6 @@
 // Load public samples or compare local files in a cancellable browser worker.
 
-import { sizeError } from "./formats/limits.ts";
+import { sizeError, timeLimit } from "./formats/limits.ts";
 import { defaults, type Settings } from "./formats/settings.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
 import type { MeshData, Report, Scene } from "./types.ts";
@@ -77,7 +77,7 @@ export async function compareFiles(
   return new Promise<{ report: Report; scene: Scene; timing: { readMs: number; diffMs: number } }>(
     (resolve, reject) => {
       const worker = new Worker(VENDOR + "parse-worker.js");
-      const timer = setTimeout(() => done("Comparison timed out. Try a smaller model."), 120000);
+      const timer = setTimeout(() => done("Comparison timed out. Try a smaller model."), timeLimit(base.bytes.length + head.bytes.length, needsKernel([base.name, head.name])));
       const cancel = () => done("Comparison cancelled.");
       signal?.addEventListener("abort", cancel, { once: true });
       function done(error?: string) {
