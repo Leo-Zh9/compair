@@ -40,6 +40,9 @@ FACE_TOL = 1e-3
 OUTLINE_MAX = 0.01
 # Volumes that differ by less than this fraction are the same number, give or take rounding.
 SAME_VOLUME = 1e-9
+# The coarsest rounding (mm) that is taken for one: 3 decimals of a millimetre, 4 of an inch.
+# A file on a coarser grid is more likely a part designed in round numbers.
+ROUNDING_MAX = 0.003
 # An alignment is refined until the faces meet this closely (mm), if they do at all.
 # Booleans on free-form faces 2e-6 mm apart can run for minutes; on exact ones they do not.
 FACE_EXACT = 1e-9
@@ -62,6 +65,6 @@ ALGO_VERSIONS = {
     "extract": "4",
     "part_props": "4",
     "mesh": "3",
-    "equivalence": "11",
+    "equivalence": "13",
     "interference": "2",
 }

@@ -279,9 +279,9 @@ def alignment(a, b):
 
 def rounded(shape, digits, unit="MM"):
     """The shape after a STEP export with this many decimals."""
+    writer = STEPControl_Writer()  # the first one resets the unit
     Interface_Static.SetCVal_s("write.step.unit", unit)
     try:
-        writer = STEPControl_Writer()
         writer.Transfer(shape, STEPControl_AsIs)
     finally:
         Interface_Static.SetCVal_s("write.step.unit", "MM")
@@ -466,3 +466,135 @@ def test_only_a_known_miss_on_the_surface_excuses_a_point():
     assert equivalence._past_the_outline(on, face, 0.005)
     assert not equivalence._past_the_outline(beside, face, 0.005)
     assert not equivalence._past_the_outline(on, face, 0.0095)  # further than recorded
+
+
+COARSE = [(4, "INCH"), (3, "MM")]
+
+
+def uneven_plate(x=23.4567, more=0.0):
+    """A plate whose sizes are not round numbers. more makes it thicker."""
+    return moved(drill(box(97.4171985, 60.5192362, 6.558244 + more), (x, 20.1234, 8)), 1.23456789, -7.654321, 3.3333333)
+
+
+def check(a, b):
+    result = compare(a, part_properties(a), "a", b, part_properties(b), "b")
+    return result["state"], result["evidence"]
+
+
+@pytest.mark.parametrize("digits, unit", COARSE)
+@pytest.mark.parametrize("place", [lambda shape: shape, off_grid])
+def test_rounding_alone_is_not_a_change(digits, unit, place):
+    plate, mirrored = place(uneven_plate()), place(uneven_plate(97.4171985 - 23.4567))
+    for a, b in ((plate, rounded(plate, digits, unit)), (rounded(plate, digits, unit), plate)):
+        state, evidence = check(a, b)
+        assert state != "different" and np.array_equal(np.reshape(evidence["transform"], (4, 4)), np.eye(4))
+        assert (state == "inconclusive") == ("rounding_mm" in evidence)
+    state, evidence = check(plate, rounded(mirrored, digits, unit))  # the plate turned over
+    turn = math.degrees(equivalence._angle(np.reshape(evidence["transform"], (4, 4))))
+    assert state != "different" and turn == pytest.approx(180, abs=0.01)
+
+
+@pytest.mark.parametrize("digits, unit", COARSE)
+def test_an_edit_that_rounding_can_hide_is_never_called_unchanged(digits, unit):
+    plate = off_grid(uneven_plate())
+    assert check(plate, rounded(off_grid(uneven_plate(more=0.0007)), digits, unit))[0] == "inconclusive"
+    for edited in (uneven_plate(23.4667), uneven_plate(more=0.01)):
+        assert states(plate, rounded(off_grid(edited), digits, unit)) == {"different"}
+
+
+def test_small_edits_of_exact_files_are_still_found():
+    # The same sizes as before files with few decimals were looked at.
+    for place in (lambda shape: shape, off_grid):
+        for edited in (uneven_plate(23.4587), uneven_plate(more=0.0005)):
+            assert states(place(uneven_plate()), place(edited)) == {"different"}
+    # Two files with the same decimals show an edit of the size of one step.
+    a, b, c = (rounded(uneven_plate(more=more), 3) for more in (0, 0.001, 0.002))
+    assert [equivalence.written_step(shape) for shape in (a, b, c)] == [0.001] * 3
+    assert states(a, b) == states(a, c) == {"different"}
+
+
+def test_an_edit_in_place_is_not_excused_by_a_turn_or_a_shift():
+    # Turned over, or moved by half the edit, the two parts agree better than in place.
+    a, b = (off_grid(drill(box(97.4171985, 60.5192362, 6.558244), (x, 30.2596181, 8), (83.2171985, 30.2596181, 8)))
+            for x in (14.2, 14.205))
+    assert states(rounded(a, 4, "INCH"), rounded(b, 4, "INCH")) == {"different"}
+    a, b = (BRepAlgoAPI_Fuse(uneven_plate(), box(20.123, 15.457, 20.789, (50.123 + x, 0, 5))).Shape() for x in (0, 0.0012))
+    assert states(a, rounded(b, 3)) == states(off_grid(a), rounded(off_grid(b), 3)) == {"different"}
+    thicker = off_grid(uneven_plate(more=0.0035))
+    assert states(off_grid(uneven_plate()), rounded(thicker, 4, "INCH")) == {"different"}
+
+
+@pytest.mark.parametrize("size, unit, step", [
+    ((100, 60, 6.5, 20.25), 1, 0),
+    ((3.1875, 2.0625, 0.4375, 0.8125), 25.4, 0),  # sixteenths of an inch have 4 decimals
+    ((4.3, 2.7, 0.3, 0.9), 25.4, 0),
+    ((22.13, 60.27, 6.41, 9.93), 1, 0),  # designed with 2 decimals
+    ((100.013, 60, 6.5, 20.25), 1, 0),
+    ((97.4171985, 60.5192362, 6.558244, 23.4567), 1, 0),
+    ((97.417, 60.519, 6.558, 23.457), 1, 0.001),
+    ((3.8353, 2.3826, 0.2582, 0.9234), 25.4, 0.00254),
+])
+def test_rounding_is_seen_in_the_numbers(size, unit, step):
+    length, width, height, x = (v * unit for v in size)
+    assert equivalence.written_step(box(length, width, height, (x, 2 * x, 0))) == pytest.approx(step)
+
+
+def test_a_hole_that_rounding_moved_is_not_named():
+    # The outline is on the grid of the file, the hole lies half a step beside it.
+    length, width, height, x, y, d = (25.4 * inch for inch in (3.8353, 2.3826, 0.2582, 0.92345, 0.71235, 0.3152))
+    plate = drill(box(length, width, height), (x, y, d))
+    state, evidence = check(plate, rounded(plate, 4, "INCH"))
+    assert state == "inconclusive" and "rounding_mm" in evidence and "holes" not in evidence
+
+
+def test_an_edit_that_adds_a_face_is_not_rounding():
+    plate = off_grid(uneven_plate())
+    assert states(plate, rounded(off_grid(drill(uneven_plate(), (60, 30, 4))), 3)) == {"different"}
+
+
+def test_a_kernel_failure_leaves_the_exact_result(monkeypatch):
+    def fail(shape):
+        raise RuntimeError("kernel")
+    monkeypatch.setattr(equivalence, "written_step", fail)
+    state, evidence = check(uneven_plate(), uneven_plate(30))
+    assert state == "different" and evidence["rounding_error"] == "RuntimeError"
+
+
+def test_rounding_does_not_look_like_a_small_move():
+    # In whole steps this part sits 0.0015 mm off, and then every face fits.
+    shape = box(25.4, 50.8, 12.7, (1.23456789, 7.654321, 3.3333333))
+    state, evidence = check(shape, moved(shape, 0.0009, 0.0009, 0.0009))
+    assert state == "equivalent" and evidence["alignment"] == "shift"  # exact files: a real move
+    state, evidence = check(shape, rounded(moved(shape, 0.0009, 0.0009, 0.0009), 4, "INCH"))
+    assert (state, evidence["alignment"]) == ("inconclusive", "identity")
+
+
+def test_two_fine_sizes_among_many_round_ones_are_no_rounding():
+    steps = [box(200, 10 * i, 5 + 3.5 * i) for i in range(1, 9)]
+    for step in steps[1:]:
+        steps[0] = BRepAlgoAPI_Fuse(steps[0], step).Shape()
+    assert equivalence.written_step(cut(steps[0], box(22.013, 8.007, 100))) == 0
+    assert equivalence.written_step(box(22.013, 60.5, 6.25)) == 0
+
+
+def test_a_part_that_moved_in_a_rounded_file_is_equivalent():
+    shape = box(30.123, 20.457, 6.789, (1.234, 5.678, 9.013))
+    assert equivalence.written_step(shape) == 0.001
+    state, evidence = check(moved(shape, 30), rounded(shape, 3))
+    assert (state, evidence["alignment"]) == ("equivalent", "shift")
+
+
+def test_samples_alone_do_not_excuse_a_difference(monkeypatch):
+    plate = off_grid(uneven_plate())
+    coarse = rounded(plate, 3)
+    a, b = part_properties(plate), part_properties(coarse)
+    assert equivalence._within_rounding(plate, a, coarse, b)
+    assert not equivalence._within_rounding(plate, a, coarse, {**b, "volume": b["volume"] + 30})
+    monkeypatch.setattr(equivalence, "surface_deviation", lambda *args: (float("inf"), np.eye(4)))
+    assert not equivalence._within_rounding(plate, a, coarse, b)
+
+
+def test_the_surfaces_are_compared_in_both_directions():
+    # Every point of the plate is near the one with the post, but not the reverse.
+    plate, post = box(40, 30, 5.005), BRepAlgoAPI_Fuse(box(40, 30, 5), box(3, 3, 9)).Shape()
+    assert equivalence.surface_deviation(post, plate, np.eye(4), equivalence.Budget(), 0.01)[0] > 1
