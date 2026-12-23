@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds site/public/samples/ with the real pipeline:
-#   1. datum diff -format json on each pinned revision pair
-#   2. the extraction and meshes that run left in the cache, packed for the browser
-# Needs the STEP pairs fetched (datasets/fetch.py -> .data/datasets) and `make setup`.
-# Usage: site/scripts/build-samples.sh [name ...]   (default: every sample in samples.json)
+#   1. the STEP files of each pinned revision pair, fetched once into .data/datasets
+#   2. the report of `datum diff`. What the geometry kernel answered is kept in
+#      services/api/internal/sample/testdata, so it is asked again only when its algorithms changed
+#   3. the extraction and meshes that run left in the cache, packed for the browser
+# Needs `make setup`. Usage: make samples, or site/scripts/build-samples.sh [name ...]
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -11,7 +12,7 @@ repo="$(cd "$here/../.." && pwd)"
 out="$repo/site/public/samples"
 export DATUM_GEOM="${DATUM_GEOM:-$repo/workers/geometry/.venv/bin/datum-geom}"
 export DATUM_CACHE="${DATUM_CACHE:-$repo/.data/cache}"
-datum="$repo/services/api/bin/datum"
+records="$repo/services/api/internal/sample/testdata"
 data="${DATUM_DATASETS:-$repo/.data/datasets}"
 
 # Same key the Go runner uses: first 12 hex of sha256(last line of `datum-geom version`).
@@ -24,7 +25,7 @@ fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$out"
+mkdir -p "$out" "$records"
 
 for n in "${names[@]}"; do
   base="$data/$n/base.step"
@@ -33,10 +34,10 @@ for n in "${names[@]}"; do
     base="$repo/examples/gantry-review/base.step"
     head="$repo/examples/gantry-review/head.step"
   fi
-  [ -f "$base" ] && [ -f "$head" ] || { echo "missing $base or $head (run datasets/fetch.py)" >&2; exit 1; }
-  echo "== $n: datum diff (can take several minutes)" >&2
-  # exit code 1 only means changes were found with -fail-on; we do not pass it
-  "$datum" diff -format json "$base" "$head" > "$tmp/$n.json"
+  [ -f "$base" ] && [ -f "$head" ] || python3 -I "$repo/datasets/fetch.py" "$n" >&2
+  echo "== $n (can take many minutes when the geometry algorithms changed)" >&2
+  "$repo/services/api/bin/sample-report" "$base" "$head" "$records/$n.json.gz" \
+    "$repo/workers/geometry/datum_geom/limits.py" > "$tmp/$n.json"
   bsum="$(shasum -a 256 "$base" | cut -d' ' -f1)"
   hsum="$(shasum -a 256 "$head" | cut -d' ' -f1)"
   rm -rf "${out:?}/$n"
