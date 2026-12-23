@@ -13,6 +13,7 @@ SAME = {"STP": "STEP", "IGS": "IGES"}
 # CAD formats that Datum does not read. Extensions that other programs use as well, such as asm, are left out.
 OTHER = ("sldprt sldasm slddrw ipt iam idw f3d f3z catpart catproduct catdrawing prt psm 3dm fcstd scad skp dwg "
          "x_t x_b jt").split()
+SECONDS = 20  # to look for an example in a long history
 MOST = 3  # files in the example, as many as the standard comment shows
 
 
@@ -33,12 +34,12 @@ def fields(stream):
         yield from whole
 
 
-def last_change(base, formats, specs, seconds):
+def last_change(base, formats, specs):
     """The last commit up to base that modified a readable file, and those files."""
     command = ["git", "log", "-z", "--format=%x01%H", "--name-only", "--no-renames", "--diff-filter=M", base, "--", *specs]
     commit, files = None, []
     with subprocess.Popen(command, stdout=subprocess.PIPE) as log:
-        timer = Timer(seconds, log.kill)  # a long history without such a commit
+        timer = Timer(SECONDS, log.kill)  # a long history without such a commit
         timer.start()
         for field in fields(log.stdout):
             if field.startswith(b"\x01"):
@@ -53,7 +54,7 @@ def last_change(base, formats, specs, seconds):
 
 
 def main():
-    formats, base, head, status, seconds, output, chosen, *specs = sys.argv[1:]
+    formats, base, head, status, output, chosen, *specs = sys.argv[1:]
     formats = formats.split()
 
     def git(*args):
@@ -65,7 +66,7 @@ def main():
     reviewed = by_format(git("diff", "--name-only", "-z", "--no-renames", empty, head, "--", *specs), formats)
     setup = {"new": status == "A", "reviewed": reviewed, "leftOut": sum(by_format(everything, formats).values()) - sum(reviewed.values()),
              "other": by_format(everything, OTHER)}
-    commit, files = last_change(base, formats, specs, int(seconds)) if reviewed else (None, [])
+    commit, files = last_change(base, formats, specs) if reviewed else (None, [])
     if files:
         parent = subprocess.run(["git", "rev-parse", f"{commit}^"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
         setup["example"] = {"base": parent, "head": commit, "files": len(files)}

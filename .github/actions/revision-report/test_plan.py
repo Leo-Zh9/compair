@@ -119,6 +119,7 @@ class SelectionTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name)
+        self.scripts = Path(__file__).resolve().parent
         self.root = self.tmp / "repo"
         self.root.mkdir()
         self.git("init", "-q")
@@ -144,8 +145,19 @@ class SelectionTest(unittest.TestCase):
         env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_OUTPUT=str(self.output), GITHUB_EVENT_PATH="",
                    GITHUB_STEP_SUMMARY=str(self.tmp / "summary"), GITHUB_SERVER_URL="https://github.com",
                    GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", BASE="HEAD~", HEAD="HEAD", GITHUB_WORKFLOW_REF="", PATHS=paths, FAIL_ON="") | env
-        script = Path(__file__).resolve().with_name("report.sh")
-        return subprocess.run(["bash", script, *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
+        return subprocess.run(["bash", self.scripts / "report.sh", *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
+
+    def with_limits(self, script="compare.py", **values):
+        """Use a copy of the scripts with other limits in one of them."""
+        self.scripts = self.tmp / "action/.github/actions/revision-report"
+        shutil.copytree(Path(__file__).resolve().parent, self.scripts, dirs_exist_ok=True)
+        (self.tmp / "action/site").mkdir(exist_ok=True)
+        compare = self.scripts / script
+        text = compare.read_text()
+        for name, value in values.items():
+            self.assertIn(f"\n{name} = ", text)
+            text = re.sub(rf"\n{name} = .*", f"\n{name} = {value}", text)
+        compare.write_text(text)
 
     def select(self, paths):
         """Return the selected files, the notes and whether there was a warning."""
@@ -242,13 +254,16 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
     def log(self, start):
         return [line for line in (self.tmp / "log").read_text().splitlines() if line.startswith(start)]
 
-    def compare(self, names, engine, limit=12, paths="*", **env):
+    def tools(self):
+        """The PATH with the replaced tools first."""
+        return f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
+
+    def compare(self, names, engine, limit=0, paths="*", **env):
         """Compare files that all changed, and return the seconds it took, the summary and the state of each file."""
         for text in "12":
             self.commit({name: (names[name] if isinstance(names, dict) else "%s") % text for name in names})
         (self.tmp / "log").unlink(missing_ok=True)
         (self.tmp / "summary").unlink(missing_ok=True)
-        shutil.rmtree(self.tmp / "datum-json", ignore_errors=True)
         start = time.monotonic()
         self.run_script(paths, DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT=str(limit), **env)
         seconds = time.monotonic() - start
@@ -261,16 +276,120 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
     LATE = "ran out of time"
     DONE = 'echo "$1 finished ${!#}"; if [[ $1 == git ]]; then echo "{}" > "$5"; fi'
 
-    def test_one_file_hangs(self):
+    def test_a_file_that_never_ends_does_not_stop_the_others(self):
+        self.with_limits(FIRST_TRY="1", STEP_LIMIT="2", OTHER_LIMIT="2")
+        self.fake("node", 'if [[ "$*" == *b.stl* ]]; then hang; fi; echo "{}" > "${!#}"; echo "node finished ${4}"')
         engine = 'if [[ "$1 $*" == "git "*b.step ]]; then hang; fi; ' + self.DONE
-        seconds, text, states = self.compare(["a.step", "b.step", "c.step"], engine, STL_DIR="prints")
-        self.assertLess(seconds, 14)
-        self.assertEqual(states, ["analyzed", self.LATE, "analyzed"])
-        self.assertIn("**Not compared.** The time ran out before `b.step` was finished.", text)
-        self.assertEqual(text.count("**Reprint check not finished.**"), 1)
-        self.assertEqual(re.findall("(?:git|reprint) finished .*", text),
-                         [f"{command} finished {name}" for name in ("a.step", "c.step") for command in ("git", "reprint")])
-        self.assertIn("failed=true", self.output.read_text())
+        for policy, failed in (("", "false"), (" ,\t", "false"), ("removed", "true")):
+            with self.subTest(policy=policy):
+                _, text, states = self.compare(["a.step", "b.step", "b.stl", "c.step", "c.stl"], engine, STL_DIR="prints", PATH=self.tools(), FAIL_ON=policy)
+                self.assertEqual(states, ["analyzed", self.LATE, self.LATE, "analyzed", "analyzed"])
+                table, details = text.split("## Detailed report")
+                self.assertIn(" · **2 not compared**", table)
+                self.assertEqual("**Check incomplete**" in table, failed == "true")
+                self.assertNotIn("DATUM_TIME_LIMIT", table)
+                for name in ("b.step", "b.stl"):
+                    self.assertRegex(table, rf"\| \[`{re.escape(name)}`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, ran out of time \|")
+                    self.assertIn(f"**Not compared:** `{name}`. Ran out of time.", details)
+                self.assertEqual(re.findall("(?:git|reprint|node) finished .*", text),
+                                 ["git finished a.step", "reprint finished a.step", "git finished c.step", "reprint finished c.step", "node finished c.stl"])
+                self.assertIn(f"failed={failed}\n", self.output.read_text())
+
+    def test_a_slow_file_waits_until_the_others_are_done(self):
+        self.with_limits(FIRST_TRY="1")
+        engine = 'if [[ "$*" == *a.step ]]; then sleep 2; fi; ' + self.DONE
+        _, _, states = self.compare(["a.step", "b.step", "c.step"], engine)
+        self.assertEqual(states, ["analyzed"] * 3)
+        self.assertEqual([line[-6:] for line in self.log("datum ")], ["a.step", "b.step", "c.step", "a.step"])
+        # A part that ran out of time counts too.
+        engine = f"""if [[ "$*" == *a.step && ! -e {self.tmp}/again ]]; then
+  touch {self.tmp}/again; echo '{{"changes": [{{"evidence": {{"timed_out": true}}}}]}}' > "$5"; exit; fi; """ + self.DONE
+        _, text, states = self.compare(["a.step", "b.step"], engine)
+        self.assertEqual(states, ["analyzed"] * 2)
+        self.assertIn("git finished a.step", text)
+        # With little time for the whole review there is no second try, and the first gets half of it.
+        engine = 'if [[ "$*" == *a.step ]]; then hang; fi; ' + self.DONE
+        self.with_limits(FIRST_TRY="4")
+        _, _, states = self.compare(["a.step", "b.step"], engine, limit=8)
+        self.assertEqual(states, [self.LATE, "analyzed"])
+        self.assertEqual(len(self.log("datum ")), 2)
+
+    def test_a_second_try_never_loses_what_the_first_one_found(self):
+        self.with_limits(FIRST_TRY="1")
+        found = '{"changes": [{"category": "geometry_modified", "name": "plate"}, {"category": "geometry_inconclusive", "name": "rib", "evidence": {"timed_out": true}}]}'
+        for second in ("exit 2", "kill -9 $$", "echo half > $5; exit 1", "echo '{}' > $5.x; exit 65"):
+            with self.subTest(second):
+                (self.tmp / "again").unlink(missing_ok=True)
+                engine = f"""if [[ "$*" == *a.step && ! -e {self.tmp}/again ]]; then
+  touch {self.tmp}/again; echo '{found}' > "$5"; echo "first report"; exit; fi; if [[ "$*" == *a.step ]]; then echo "second report"; {second}; fi; """ + self.DONE
+                _, text, states = self.compare(["a.step", "b.step"], engine, STL_DIR="prints")
+                self.assertEqual(states, ["analyzed"] * 2)
+                self.assertIn("`plate` shape changed", text)
+                self.assertIn("first report", text)
+                self.assertNotIn("second report", text)
+                self.assertEqual(len([line for line in self.log("datum git") if line.endswith("a.step")]), 2)
+
+    def test_a_result_with_other_evidence(self):
+        # The exact check gives a renamed part a list of candidates, and a part without a shape a sentence.
+        for evidence in ('[{"rule": "name", "score": 1}]', '"no exact geometry check was run"', "null", "7"):
+            with self.subTest(evidence):
+                engine = f"""echo '{{"changes": [{{"category": "metadata_changed", "name": "a", "field": "name", "before": "a", "after": "b", "evidence": {evidence}}}]}}' > "$5" """
+                _, text, states = self.compare(["a.step", "b.step"], engine, FAIL_ON="removed")
+                self.assertEqual(states, ["analyzed"] * 2)
+                self.assertIn("2 files · 2 changes\n", text)
+                self.assertIn("failed=false", self.output.read_text())
+
+    def test_a_tool_that_is_killed_leaves_nothing_behind(self):
+        # The worker of datum is in a group of its own.
+        engine = 'if [[ "$*" == *a.step ]]; then set -m; sleep 300 & echo "pid $!" >> "$log"; kill -9 $$; fi; ' + self.DONE
+        _, _, states = self.compare(["a.step", "b.step"], engine)
+        self.assertEqual(states, ["the comparison failed", "analyzed"])
+        self.assertEqual(len(self.log("pid ")), 1)
+
+    def test_a_file_that_needs_too_much_memory(self):
+        self.with_limits(MEMORY_KB="400000")
+        self.fake("node", """if [[ "$*" == *b.stl* ]]; then exec python3 -c 'b = [bytes(range(256)) * 400_000 for _ in range(9)]'; fi; echo "{}" > "${!#}" """)
+        _, _, states = self.compare(["a.stl", "b.stl", "c.stl"], "", PATH=self.tools())
+        self.assertEqual(states, ["analyzed", "needed too much memory", "analyzed"])
+        self.assertIn("failed=false", self.output.read_text())
+
+    def test_a_result_that_cannot_be_read(self):
+        nested = 'printf "[%.0s" {1..200000}'
+        for title, tool in (("half of it", 'echo "{"'), ("nested", nested), ("a list", 'echo "[]"'), ("null", 'echo null'), ("a number", 'echo 7')):
+            for code in (0, 1):
+                with self.subTest(title, code=code):
+                    engine = f'if [[ "$*" == *a.step ]]; then {tool} > "$5"; exit {code}; fi; ' + self.HOLE
+                    _, text, states = self.compare(["a.step", "b.step"], engine)
+                    self.assertEqual(states, ["the comparison failed", "analyzed"])
+                    self.assertIn("**1 not compared**", text)
+                    self.assertIn("`plate` new 8 mm hole", text)
+
+    def test_the_name_of_another_process_does_not_matter(self):
+        # Linux keeps 15 bytes of a name, here half of the last letter.
+        other = self.tmp / ("a" * 14 + "ü")
+        shutil.copy(shutil.which("sleep"), other)
+        process = subprocess.Popen([other, "60"])
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        self.assertEqual(self.compare(["a.step"], self.DONE)[2], ["analyzed"])
+
+    def test_small_files_come_first_and_side_by_side(self):
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:%s" + "0" * 63 + "\nsize 90000\n"
+        names = {"1.stl": pointer, "2.step": "%s" + "x" * 5000, "3.stl": "%s" + "x" * 3000, "4.stl": "%s" + "x" * 2000, "5.stl": "%s"}
+        self.with_limits(SLOTS="2")
+        self.fake("node", 'echo "begin $3" >> "$log"; sleep 1; echo "end $3" >> "$log"; echo "{}" > "${!#}"')
+        # The helper checks that the report keeps the order of the names.
+        _, _, states = self.compare(names, 'echo "begin ${!#}" >> "$log"; sleep 1; echo "end ${!#}" >> "$log"; ' + self.DONE, PATH=self.tools())
+        self.assertEqual(states, ["analyzed"] * 5)
+        steps = [line.split() for line in (self.tmp / "log").read_text().splitlines() if re.match("begin|end", line)]
+        started = [name for what, name in steps if what == "begin"]
+        self.assertEqual((set(started[:2]), started[2:]), ({"5.stl", "4.stl"}, ["3.stl", "2.step", "1.stl"]))
+        now, most = set(), 0
+        for what, name in steps:
+            (now.add if what == "begin" else now.remove)(name)
+            most = max(most, len(now))
+            self.assertTrue(len(now) == 1 or "2.step" not in now)
+        self.assertEqual(most, 2)
 
     def event(self, **event):
         path = self.tmp / "event.json"
@@ -309,8 +428,8 @@ fi"""
         engine = 'case "$*" in *a.step) exit 2 ;; *b.step) exit 124 ;; esac; ' + self.DONE
         _, text, _ = self.compare(["a.step", "b.step"], engine)
         table = text.split("## Detailed report")[0]
-        self.assertIn("**2 failed to compare**", table)
-        self.assertRegex(table, r"\| \[`a\.step`\]\(\S+\)" + self.BEFORE + r" \| \*\*Comparison failed\*\* \|")
+        self.assertIn("**2 not compared**", table)
+        self.assertRegex(table, r"\| \[`a\.step`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, the comparison failed \|")
         self.assertRegex(table, r"\| \[`b\.step`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, ran out of time \|")
 
     def test_no_changed_files(self):
@@ -344,7 +463,13 @@ cp "{self.tmp}/hostile.json" "$5" """)
             self.assertNotIn("::", rest)
             self.assertNotIn("![", rest)
             self.assertEqual(rest.count("<img"), rest.count('<img src="https://datum-diff.vercel.app/icon.svg"'))
-            for target in re.findall(r"\]\(([^) ]*)", rest):
+            links = re.findall(r"\]\(([^) ]*)", rest)
+            # One file is late, and the sentence about that has a fixed link.
+            guide = "https://github.com/Leo-Zh9/datum/blob/main/docs/github-review.md#give-a-review-more-time"
+            self.assertEqual(links.count(guide), int(text is table))
+            for target in links:
+                if target == guide:
+                    continue
                 self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|datum-diff\.vercel\.app/compare)/")
             for row in re.findall(r"^\|.*", text, re.M):
                 self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
@@ -363,54 +488,41 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.assertRegex(lines[-3], r"^\| ä \d+ ö{100} \|$")
         self.assertIn("too long to show here", lines[-1])
 
-    def test_large_files_come_last(self):
-        # Only the last file may use more than half of the time.
-        engine = 'if [[ "$*" == *a.step ]]; then sleep 7; fi; ' + self.DONE
-        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:%s" + "0" * 63 + "\nsize 90000\n"
-        for large in ("%s" + "x" * 9000, pointer):
-            with self.subTest(large[:20]):
-                _, text, states = self.compare({"a.step": large, "b.step": "%s" + "x" * 2000}, engine)
-                self.assertEqual(states, ["analyzed", "analyzed"])
-                self.assertLess(text.index("finished a.step"), text.index("finished b.step"))
-
-    def test_several_medium_files(self):
-        _, _, states = self.compare(["a.step", "b.step", "c.step"], "if [[ $1 == git ]]; then sleep 3; fi; " + self.DONE, limit=14)
-        self.assertEqual(states, ["analyzed"] * 3)
-
     def test_submodule_with_the_name_of_a_model(self):
         for commit in "12":
             self.git("update-index", "--add", "--cacheinfo", f"160000,{commit * 40},a.step")
             self.git("commit", "-qm", "Next")
         self.run_script("*.step", DATUM=self.fake("datum", "exit 2"))
-        self.assertIn("**Comparison failed** for `a.step`", (self.tmp / "summary").read_text())
+        self.assertIn("**Not compared:** `a.step`. The comparison failed.", (self.tmp / "summary").read_text())
 
-    def test_single_file_gets_all_the_time(self):
-        engine = 'if [[ $1 == git ]]; then sleep 5; fi; ' + self.DONE
-        _, text, states = self.compare(["a.step"], engine, limit=9, STL_DIR="prints")
-        self.assertEqual(states, ["analyzed"])
-        self.assertIn("reprint finished a.step", text)
-        # The print check gets what is left of it.
-        engine = 'if [[ $1 == git ]]; then sleep 4; else hang; fi; ' + self.DONE
-        seconds, text, states = self.compare(["a.step"], engine, limit=7, STL_DIR="prints")
-        self.assertEqual(states, ["analyzed"])
-        self.assertIn("**Reprint check not finished.**", text)
+    def test_time_limit_for_the_whole_review(self):
+        engine = 'if [[ "$*" == *b.step ]]; then hang; fi; ' + self.DONE
+        seconds, text, states = self.compare(["a.step", "b.step", "c.step"], engine, limit=6)
         self.assertLess(seconds, 9)
+        self.assertEqual(states, ["analyzed", self.LATE, "analyzed"])
+        self.assertIn("**The time limit of 6 seconds was not enough", text)
+        self.assertIn("failed=false", self.output.read_text())
+        self.assertRegex(self.log("datum ")[0], r"-time-limit [12]\d{3}ms ")
+        # A limit that was enough is not mentioned.
+        for limit, own in (("", r"1[89]\d{4}"), (0, "1620000")):
+            _, text, _ = self.compare(["a.step"], self.DONE, limit=limit)
+            self.assertNotIn("time limit", text)
+            self.assertRegex(self.log("datum ")[0], f"-time-limit {own}ms ")
 
     def test_prints_never_cost_a_comparison(self):
         """A Git LFS store that hangs makes every print check hang. The files are compared all the same."""
         names = ["a.step", "b.step", "c.step"]
-        engine = 'if [[ $1 == reprint ]]; then hang; fi; ' + self.DONE
-        seconds, text, states = self.compare(names, engine, limit=6, STL_DIR="prints")
-        self.assertLess(seconds, 9)
-        self.assertEqual(states, ["analyzed"] * 3)
-        self.assertEqual(text.count("**Reprint check not finished.** It ran out of time."), 3)
-        self.assertIn("failed=false", self.output.read_text())
-        order = [line.split()[1] for line in self.log("datum ")]
-        self.assertEqual(order[:3], ["git"] * 3)
-        self.assertNotIn("git", order[3:])
-        # Any other failure needs a look.
-        self.compare(names, 'if [[ $1 == reprint ]]; then exit 2; fi; ' + self.DONE, STL_DIR="prints")
-        self.assertIn("failed=true", self.output.read_text())
+        self.with_limits(STEP_LIMIT="2")
+        for engine, reason in (("hang", "ran out of time"), ("exit 2", "it failed")):
+            engine = f'if [[ $1 == reprint ]]; then {engine}; fi; ' + self.DONE
+            for policy in ("", "removed"):
+                _, text, states = self.compare(names, engine, STL_DIR="prints", FAIL_ON=policy)
+                self.assertEqual(states, ["analyzed"] * 3)
+                self.assertEqual(text.count(f"**Print check not finished.** Reason: {reason}."), 3)
+                self.assertIn(f"\n**Not known which prints changed.** The print check was not finished for `a.step` ({reason}), `b.step` ({reason}), `c.step` ({reason}).\n",
+                              text.split("## Detailed report")[0])
+                self.assertIn("failed=false", self.output.read_text())
+                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["git"] * 3 + ["reprint"] * 3)
 
     def test_prints_are_only_mentioned_when_they_were_checked(self):
         self.fake("node", 'echo "{}" > "${!#}"')
@@ -428,15 +540,10 @@ if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}'
         self.assertNotIn("| File |", text)
         self.assertIn("failed=false", self.output.read_text())
 
-    def test_tool_always_has_a_limit(self):
-        self.compare(["a.step"], self.DONE, limit=1)
-        for line in self.log("datum "):
-            self.assertRegex(line, r"-time-limit [1-9]\d*ms ")
-
     def test_limit_that_is_not_a_number(self):
         for text in "12":
             self.commit({"a.step": text})
-        for limit in ("90s", "2.5", "090", "0", "-5", "abc", " 60", "9999999"):
+        for limit in ("90s", "2.5", "090", "00", "-5", "abc", " 60", "9999999"):
             for planned in ("false", "true"):
                 with self.subTest(limit=limit, planned=planned):
                     with self.assertRaises(subprocess.CalledProcessError) as stopped:
@@ -459,19 +566,20 @@ if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}'
 
     def test_reader_installation(self):
         path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
-        # The installation and the comparison together stay within the limit.
+        self.with_limits(OTHER_LIMIT="2")
         for npm, node, names, installed, want in (
             ("", 'echo "{}" > "${!#}"', ["a.stl", "b.stl"], 1, "analyzed"),
-            ("exit 1", "", ["a.stl", "b.stl"], 2, "comparison_failed"),
-            ("exit 65", "", ["a.stl"], 1, "comparison_failed"),
-            ("sleep 3", "hang", ["a.stl"], 1, self.LATE),
+            ("exit 1", "", ["a.stl", "b.stl"], 1, "the comparison failed"),
+            ("exit 65", "", ["a.stl"], 1, "the comparison failed"),
+            ("hang", "", ["a.stl", "b.stl"], 1, self.LATE),
+            # A tool that breaks can end with the number that stands for a policy that matched.
+            ("", "exit 1", ["a.stl"], 1, "the comparison failed"),
         ):
             with self.subTest(npm=npm):
                 self.fake("npm", npm)
                 self.fake("node", node)
-                seconds, _, states = self.compare(names, "", limit=8, GITHUB_ACTION_PATH="x", PATH=path)
+                _, _, states = self.compare(names, "", GITHUB_ACTION_PATH="x", PATH=path)
                 self.assertEqual((states, len(self.log("npm "))), ([want] * len(names), installed))
-                self.assertLess(seconds, 10)
 
     def test_file_outside_the_supported_formats(self):
         path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
@@ -484,7 +592,8 @@ esac""")
             (["a.xacro", "b.stl"], "", "false"),
             (["a.xacro"], " ,\t\n", "false"),
             (["a.xacro", "b.stl"], "removed", "true"),
-            (["a.xacro", "broken.stl"], "", "true"),
+            (["a.xacro", "broken.stl"], "", "false"),
+            (["a.xacro", "broken.stl"], "removed", "true"),
         ):
             with self.subTest(names=names, policy=policy):
                 _, text, _ = self.compare(names, "", PATH=path, FAIL_ON=policy)
@@ -510,7 +619,6 @@ esac""")
         env = dict(BASE=given or base, PATH=path, GITHUB_EVENT_PATH=event, DATUM=self.fake("datum", engine or self.HOLE), DATUM_TIME_LIMIT="12",
                    GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge", **env)
         (self.tmp / "summary").unlink(missing_ok=True)
-        shutil.rmtree(self.tmp / "datum-json", ignore_errors=True)
         # Two steps, as in action.yml. The second one gets the commits from the first.
         self.run_script(paths, "--plan", **env)
         plan = dict(line.split("=") for line in self.output.read_text().splitlines())
@@ -569,6 +677,12 @@ esac""")
         _, comment, _ = self.set_up([first, edited], comment="brief")
         self.assertIn("> <img", comment)
         self.assertNotIn("| File |", comment)
+
+    def test_no_policy_applies_to_the_example(self):
+        self.fake("node", """echo '{"changes": [{"category": "removed", "name": "lid"}]}' > "${!#}"; [[ -z "$FAIL_ON" ]]""")
+        for text in self.set_up([{"a.stl": "1"}, {"a.stl": "2"}], FAIL_ON="removed")[:2]:
+            self.assertIn("**Example", text)
+            self.assertIn("`lid` · removed", text)
 
     def test_setup_without_an_example(self):
         plain = {"a.step": "1", "b.step": "1"}
@@ -632,6 +746,7 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
     def test_setup_in_a_long_history(self):
         real = shutil.which("git")
         self.fake("git", f'if [[ "$1" == log ]]; then exec sleep 300; fi; exec "{real}" "$@"')
+        self.with_limits("setup.py", SECONDS="1")
         start = time.monotonic()
         summary, comment, _ = self.set_up([{"a.step": "1"}, {"a.step": "2"}])
         self.assertLess(time.monotonic() - start, 10)
@@ -744,12 +859,12 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
 
     def test_interrupt_ends_the_comparison(self):
         for text in "12":
-            self.commit({"a.step": text})
+            self.commit({"a.step": text, "b.step": text * 9})
         for sent in (signal.SIGINT, signal.SIGTERM):
-            engine = self.fake("datum", "hang")
+            engine = self.fake("datum", 'if [[ "$*" == *b.step ]]; then hang; fi; ' + self.DONE)
             (self.tmp / "log").write_text("")
             env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_EVENT_PATH="", BASE="HEAD~", HEAD="HEAD", PATHS="*.step",
-                       FAIL_ON="", DATUM=engine)
+                       FAIL_ON="", DATUM=engine, GITHUB_RUN_ID="7")
             script = Path(__file__).resolve().with_name("report.sh")
             run = subprocess.Popen(["bash", script], cwd=self.root, env=env)
             for _ in range(200):
@@ -760,17 +875,14 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
             self.assertNotEqual(run.wait(5), 0)
             time.sleep(0.5)
             self.assertFalse(running(int(self.log("pid ")[0].split()[1])))
-
-    def test_without_the_timeout_command(self):
-        tools = self.tmp / "tools"
-        tools.mkdir()
-        for folder in reversed(os.environ["PATH"].split(os.pathsep)):
-            for tool in Path(folder).glob("*"):
-                link = tools / tool.name
-                link.unlink(missing_ok=True)
-                if tool.name != "timeout":
-                    link.symlink_to(tool)
-        self.assertEqual(self.compare(["a.step"], self.DONE, PATH=str(tools))[2], ["analyzed"])
+            # What was finished can still be reported.
+            self.assertFalse((self.tmp / "datum-report.json").exists())
+            subprocess.run(["python3", "-I", script.with_name("results.py")], cwd=self.root, check=True, env=env | dict(
+                GITHUB_REPOSITORY="owner/repo", GITHUB_SERVER_URL="https://github.com", GITHUB_STEP_SUMMARY=str(self.tmp / "summary"),
+                GITHUB_OUTPUT=str(self.tmp / "output")))
+            files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+            self.assertEqual([(f["state"], f.get("reason")) for f in files], [("analyzed", None), ("not_finished", "the run was stopped")])
+            (self.tmp / "datum-report.json").unlink()
 
     def test_renamed_and_edited_lfs_files(self):
         def pointer(content, size):
@@ -867,38 +979,6 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
                     want = [("R", *pair)] if regular else [("A", pair[1]), ("D", pair[0])]
                     self.assertEqual(sorted(self.select(".")[0]), want)
 
-    def test_a_guessed_pair_without_a_result(self):
-        """Without the pair the files were only listed, so only a policy that was not checked turns the check red."""
-        old, new = ({f"{folder}/{name}.step": f"{folder}{name} " * 300 for name in "ab"} for folder in ("STL", "Printed Parts"))
-        slow = 'if [[ "$1 $*" == "git "*Printed* ]]; then hang; fi; '
-        for title, engine, policy, reasons, failed in (
-            ("time", slow + self.DONE, "", [None, self.LATE, self.LATE], "false"),
-            ("time with a policy", slow + self.DONE, "removed", [None, self.LATE, self.LATE], "true"),
-            ("time with an empty policy", slow + self.DONE, " ,\t", [None, self.LATE, self.LATE], "false"),
-            ("error", 'if [[ "$*" == *Printed*b.step ]]; then exit 2; fi; ' + self.DONE, "", [None, None, "the comparison failed"], "false"),
-            ("prints", 'if [[ "$1 $*" == "reprint "*Printed* ]]; then exit 2; fi; ' + self.DONE, "", [None] * 3, "false"),
-            ("policy", self.DONE + '; if [[ "$*" == "git "*Printed*a.step ]]; then exit 1; fi', "removed", [None] * 3, "true"),
-            ("policy, then prints", self.DONE + '; if [[ "$*" == "git "*b.step ]]; then exit 1; fi; [[ $1 == git ]] || exit 2', "removed", [None] * 3, "true"),
-            ("a file that did not move", 'if [[ "$1 $*" == "git "*" k.step" ]]; then exit 2; fi; ' + self.DONE, "", [None] * 3, "true"),
-        ):
-            with self.subTest(title):
-                # The file that stayed is the largest and still comes first.
-                self.commit({"k.step": "1" * 9000} | old)
-                self.commit({"k.step": "2" * 9000} | new)
-                (self.tmp / "log").unlink(missing_ok=True)
-                (self.tmp / "summary").unlink(missing_ok=True)
-                self.run_script(".", DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT="6", FAIL_ON=policy, STL_DIR="prints")
-                self.assertIn(f"failed={failed}\n", self.output.read_text())
-                self.assertRegex(self.log("datum git")[0], " k.step$")
-                files = {f["headPath"]: f for f in json.loads((self.tmp / "datum-report.json").read_text())["files"]}
-                self.assertEqual([files[n].get("reason") for n in ("k.step", *new)], reasons)
-                text = (self.tmp / "summary").read_text()
-                late = sum(map(bool, reasons))
-                self.assertEqual("**Check incomplete**" in text, late > 0 and failed == "true")
-                self.assertEqual(f"**{late} not compared**" in text, late > 0)
-                self.assertEqual(text.count("→ [`Printed Parts/"), 2)
-                self.assertEqual(text.count(f"**Not compared**, {reasons[2]}"), late)
-
     def test_a_moved_file_shows_both_paths(self):
         self.commit({"STL/a [1].step": "old " * 300})
         self.commit({"Printed Parts/a [1].step": "new " * 300})
@@ -907,6 +987,22 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
         self.assertRegex(text, r"`STL/a \[1\]\.step`.* → .*`Printed Parts/a \[1\]\.step`")
         self.assertIn("1 file · 1 change", text)
         self.assertEqual(self.log("datum ")[0].split(" ", 2)[1], "git")
+        # The pair is a guess, so the others come first, also a larger one.
+        self.commit({"STL/a [1].step": "old " * 300, "k.step": "1" * 9000})
+        self.commit({"Printed Parts/a [1].step": "new " * 300, "k.step": "2" * 9000})
+        (self.tmp / "log").unlink()
+        self.run_script(".", DATUM=self.fake("datum", self.HOLE))
+        self.assertEqual([line[-6:] for line in self.log("datum ")], ["k.step", "].step"])
+        self.commit({"STL/a [1].step": "old " * 300})
+        self.commit({"Printed Parts/a [1].step": "new " * 300})
+        # The same rules as for any other file.
+        for policy, failed in (("", "false"), ("removed", "true")):
+            (self.tmp / "summary").unlink()
+            self.run_script(".", DATUM=self.fake("datum", "exit 2"), FAIL_ON=policy)
+            text = (self.tmp / "summary").read_text()
+            self.assertRegex(text, r"→ \[`Printed Parts/a \[1\]\.step`\]\(\S+\) \| \*\*Not compared\*\*, the comparison failed \|")
+            self.assertIn("**1 not compared**", text)
+            self.assertIn(f"changed-files=1\nfailed={failed}\n", self.output.read_text())
 
     def test_nothing_runs_from_the_repository(self):
         self.commit({"a.step": "1"})
