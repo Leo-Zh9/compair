@@ -58,6 +58,6 @@ ALGO_VERSIONS = {
     "extract": "2",
     "part_props": "2",
     "mesh": "1",
-    "equivalence": "11",
+    "equivalence": "12",
     "interference": "2",
 }

@@ -2,11 +2,12 @@
 
 datum-geom extract FILE.step OUT_DIR       extraction.json + geom/*.brep + mesh/*.glb
 datum-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
+datum-geom explain REQUEST.json            what changed between pairs that are different
 datum-geom interfere REQUEST.json          narrow-phase checks for placed pairs
 datum-geom worker                          claim jobs from PostgreSQL
 
 Batch commands read a JSON request and print a JSON response on stdout. equivalence
-prints one line per pair as soon as it is done, so that the caller can tell which pair
+and explain print one line per pair as soon as it is done, so that the caller can tell which pair
 takes too long and still has the results before it.
 """
 
@@ -63,18 +64,28 @@ class ShapeCache:
 
 
 def cmd_equivalence(req: dict) -> None:
-    from .equivalence import compare
+    from .equivalence import decide
 
     cache = ShapeCache(req["geom_dirs"])
     for p in req["pairs"]:
         a, b = p["base"], p["head"]
         t0 = time.perf_counter()
         try:
-            r = compare(cache.shape(a), cache.prop(a), a, cache.shape(b), cache.prop(b), b)
+            r = decide(cache.shape(a), cache.prop(a), a, cache.shape(b), cache.prop(b), b)
         except FileNotFoundError as e:
             r = {"state": "inconclusive", "evidence": {"reason": str(e)}}
         r["ms"] = round((time.perf_counter() - t0) * 1000, 3)
         print(json.dumps(_finite({"base": a, "head": b, **r}), allow_nan=False), flush=True)
+
+
+def cmd_explain(req: dict) -> None:
+    from .equivalence import explain
+
+    cache = ShapeCache(req["geom_dirs"])
+    for p in req["pairs"]:
+        a, b = p["base"], p["head"]
+        explain(cache.shape(a), cache.prop(a), cache.shape(b), cache.prop(b), p["evidence"])
+        print(json.dumps(_finite(p), allow_nan=False), flush=True)
 
 
 def cmd_parts(req: dict) -> dict:
@@ -122,7 +133,7 @@ def main(argv=None):
     e.add_argument("step")
     e.add_argument("out")
     e.add_argument("--no-meshes", action="store_true")
-    for name in ("equivalence", "interfere", "parts"):
+    for name in ("equivalence", "explain", "interfere", "parts"):
         p = sub.add_parser(name)
         p.add_argument("request", help="JSON request file, or - for stdin")
     sub.add_parser("worker")
@@ -156,6 +167,9 @@ def main(argv=None):
     req = json.load(sys.stdin if args.request == "-" else open(args.request))
     if args.cmd == "equivalence":
         cmd_equivalence(req)
+        return
+    if args.cmd == "explain":
+        cmd_explain(req)
         return
     res = {"interfere": cmd_interfere, "parts": cmd_parts}[args.cmd](req)
     json.dump(_finite(res), sys.stdout, allow_nan=False)

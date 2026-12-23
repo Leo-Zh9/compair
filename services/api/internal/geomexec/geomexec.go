@@ -329,7 +329,59 @@ func (q Equivalence) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.Geom
 			queue = append(queue[1:], queue[0])
 		}
 	}
-	return out, nil
+	return out, q.explain(pairs, out)
+}
+
+// explain adds what changed, such as a new hole, to the pairs that are different. It runs when
+// every pair has its result and takes only the time that is left. One pair gets at most a quarter
+// of it while others wait. A pair without an explanation is still different.
+func (q Equivalence) explain(pairs []diff.GeomPair, out map[diff.GeomPair]diff.GeomResult) error {
+	type p struct {
+		Base     string         `json:"base"`
+		Head     string         `json:"head"`
+		Evidence map[string]any `json:"evidence"`
+	}
+	var queue []p
+	for _, x := range pairs {
+		if g := out[x]; g.State == "different" {
+			queue = append(queue, p{x.Base, x.Head, g.Evidence})
+		}
+	}
+	patience := func() time.Duration {
+		if len(queue) > 1 {
+			return q.R.left() / 4
+		}
+		return q.R.left()
+	}
+	read := func(line []byte) bool {
+		var x p
+		if len(queue) == 0 || json.Unmarshal(line, &x) != nil || x.Base != queue[0].Base || x.Head != queue[0].Head {
+			return false
+		}
+		out[diff.GeomPair{Base: x.Base, Head: x.Head}] = diff.GeomResult{State: "different", Evidence: x.Evidence}
+		queue = queue[1:]
+		return true
+	}
+	for failed := 0; len(queue) > 0 && q.R.left() > 0 && failed < 3; {
+		b, err := json.Marshal(map[string]any{"geom_dirs": q.GeomDirs, "pairs": queue})
+		if err != nil {
+			return err
+		}
+		before := len(queue)
+		output, err := q.R.runLines(b, patience, read, "explain", "-")
+		if len(queue) == 0 {
+			break
+		}
+		if len(queue) < before {
+			failed = 0
+		}
+		if !errors.Is(err, ErrTime) { // a pair that crashes the kernel, or a worker that does not work at all
+			failed++
+			queue[0].Evidence["explain_error"] = lastLine(output)
+		}
+		queue = queue[1:]
+	}
+	return nil
 }
 
 // Executor implements analysis.Executor with batch subprocess calls.

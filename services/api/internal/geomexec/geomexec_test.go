@@ -93,6 +93,12 @@ version) echo '{}'; exit ;;
 extract) if grep -q child "$2"; then sleep 300 & echo "pid $!" >> "` + log + `"; exit 0; fi; hang ;;
 esac
 { cat; echo; } | tr '{' '\n' | sed -n 's/.*"base":"\([^"]*\)","head":"\([^"]*\)".*/\1 \2/p' | while read -r base head; do
+  if [ $1 = explain ]; then
+    echo "explain $base" >> "` + log + `"
+    case $base in stuck*) hang ;; broken*) echo "kernel crash" >&2; exit 3 ;; esac
+    echo "{\"base\":\"$base\",\"head\":\"$head\",\"evidence\":{\"for\":\"$base\",\"holes\":1}}"
+    continue
+  fi
   echo "start $base" >> "` + log + `"
   case $base in
   hang*) hang ;;
@@ -217,7 +223,7 @@ func TestCompareWithoutLimit(t *testing.T) {
 	bin, _ := fakeWorker(t)
 	r := &Runner{Bin: bin}
 	got, err := Equivalence{R: r}.Compare(geomPairs("a", "slow", "twice"))
-	if err != nil || len(got) != 3 || r.Calls != 1 {
+	if err != nil || len(got) != 3 || r.Calls != 2 { // one for the results, one for what changed
 		t.Errorf("got %v, %v in %d calls", got, err, r.Calls)
 	}
 	// A result that never came is an error, not an unchanged part.
@@ -225,6 +231,53 @@ func TestCompareWithoutLimit(t *testing.T) {
 		if got, err := (Equivalence{R: r}).Compare(geomPairs("a", name)); err == nil {
 			t.Errorf("%s: got %v", name, got)
 		}
+	}
+}
+
+// Naming what changed comes after every result, and never costs one.
+func TestExplanationsComeLast(t *testing.T) {
+	bin, log := fakeWorker(t)
+	pairs := geomPairs("stuck", "a", "broken", "b")
+	got, err := Equivalence{R: &Runner{Bin: bin, Deadline: time.Now().Add(4 * time.Second)}}.Compare(pairs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pairs {
+		named := p.Base == "a" || p.Base == "b"
+		if g := got[p]; g.State != "different" || g.Evidence["for"] != p.Base || (g.Evidence["holes"] != nil) != named {
+			t.Errorf("%s: got %v", p.Base, g)
+		}
+	}
+	if got[pairs[2]].Evidence["explain_error"] != "kernel crash" {
+		t.Errorf("the reason is missing: %v", got[pairs[2]])
+	}
+	b, _ := os.ReadFile(log)
+	if text := string(b); strings.LastIndex(text, "start ") > strings.Index(text, "explain ") {
+		t.Errorf("an explanation came before a result:\n%s", text)
+	}
+	noneLeft(t, log)
+
+	// A result that uses up the time leaves the others without an explanation, not without a result.
+	bin, log = fakeWorker(t)
+	pairs = geomPairs("a", "hang")
+	got, err = Equivalence{R: &Runner{Bin: bin, Deadline: time.Now().Add(time.Second)}}.Compare(pairs)
+	if err != nil || got[pairs[0]].State != "different" || got[pairs[0]].Evidence["holes"] != nil {
+		t.Errorf("got %v, %v", got, err)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "explain") {
+		t.Errorf("explained after the time was up:\n%s", b)
+	}
+}
+
+func TestAWorkerThatCannotExplainIsNotAskedForEveryPair(t *testing.T) {
+	bin, log := fakeWorker(t)
+	pairs := geomPairs("broken1", "broken2", "broken3", "broken4", "broken5")
+	got, err := Equivalence{R: &Runner{Bin: bin}}.Compare(pairs)
+	if err != nil || len(got) != 5 || got[pairs[4]].State != "different" {
+		t.Errorf("got %v, %v", got, err)
+	}
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "explain ") != 3 {
+		t.Errorf("want three attempts:\n%s", b)
 	}
 }
 
