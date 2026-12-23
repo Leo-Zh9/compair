@@ -550,6 +550,24 @@ async function drawings() {
     await compare().click();
     await p.getByText("Both files are the same, byte for byte.").first().waitFor();
     console.log("the same file twice is said");
+    // The same plate in another unit: the hint offers the unit that fits, and one click compares with it.
+    const inUnit = (unit) => ({ name: `plate-${unit}.obj`, mimeType: "text/plain", buffer: Buffer.from("o plate\n" +
+      [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${(i & 1) * 80 / unit} ${(i & 2) * 30 / unit} ${(i & 4) / unit}\n`).join("") +
+      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6"].map((f) => `f ${f}\n`).join("")) });
+    await open();
+    await files(inUnit(1), inUnit(1000));
+    await compare().click();
+    await btn("Compare with the new file in meters").click();
+    await btn("Compare with the new file in meters").waitFor({ state: "detached" });
+    await picker().waitFor({ state: "hidden" });
+    assert.equal(await p.locator(".change").count(), 0, "the same plate still differs");
+    assert.equal(await p.evaluate(() => document.activeElement.id), "result", "the keyboard focus is lost");
+    await open();
+    assert.equal(await p.getByLabel("New units").inputValue(), "m");
+    assert.equal(await p.getByLabel("Old units").inputValue(), "mm");
+    await p.getByLabel("New units").selectOption("mm");
+    await btn("Close").click();
+    console.log("a hint about units offers the unit that fits");
     await btn("Voron Tap").click();
     await p.getByText("66 design changes · 5 to verify").waitFor();
     await btn("Filter").click();

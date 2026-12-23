@@ -28,7 +28,7 @@ A mesh cuts a curve into flat facets. An export with other settings has other fa
 
 A part with other colors is listed in STEP, IGES and DAE, with the colors by their share of the surface. When a face has the color that another one had, that is listed too, as long as the part stayed in place and is not listed as reshaped. A face that moved together with its color is no change of color. In 3MF and OBJ, colors are not compared, and a report without changes says so.
 
-A hint says when two files are probably not two versions of one part. One file is 10, 25.4 or 1,000 times as large, or two units apart in another way: check the units. Two single parts share almost no surface: check that you chose the right files. The changes are listed all the same.
+A hint says when two files are probably not two versions of one part. One file is 10, 25.4 or 1,000 times as large, or two units apart in another way: check the units. On the site, a link then compares again in the unit that fits. Two single parts share almost no surface: check that you chose the right files. The changes are listed all the same.
 
 ## Drawings
 
