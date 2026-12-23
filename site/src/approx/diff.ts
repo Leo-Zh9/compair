@@ -291,6 +291,11 @@ function turnTo(a: Part, b: Part, fa: Frame, fb: Frame, s: Signs): Pose {
   const r = [0, 1, 2].map((i) => [0, 1, 2].map((j) => [0, 1, 2].reduce((sum, k) => sum + fb.axes[k][i] * s[k] * fa.axes[k][j], 0)));
   return { r, t: b.d.c.map((v, i) => v - r[i].reduce((sum, w, j) => sum + w * a.d.c[j], 0)) };
 }
+// A symmetric part fits after several turns. Copies should all get the same one.
+const smallest = (poses: Pose[]) => {
+  const size = ({ r }: Pose) => Math.round(100 * (r[0][0] + r[1][1] + r[2][2])), first = ({ r }: Pose) => Math.round(100 * r[0][0]);
+  return poses.sort((p, q) => size(q) - size(p) || first(q) - first(p));
+};
 const lying = (part: Part, pose: Pose): Part => ({ ...part, positions: place(part.positions, pose) });
 
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b), 1e-12);
@@ -459,6 +464,29 @@ function turned(part: Part, pose: Pose): Part {
   return { ...part, d: { ...part.d, c, I: [at(0, 0), at(1, 1), at(2, 2), at(0, 1), at(0, 2), at(1, 2)] } };
 }
 
+// Whether a part reaches about as far in every direction around an axis. A hexagon does within 13 %,
+// a square only within 29 %, and its moments are equal all the same.
+function roundAbout({ positions: p, c, axes }: Body, k: number) {
+  const [u, v] = [axes[(k + 1) % 3], axes[(k + 2) % 3]], reach = new Array<number>(36).fill(0);
+  const ways = reach.map((_, i) => [Math.cos((i * Math.PI) / 18), Math.sin((i * Math.PI) / 18)]);
+  for (let i = 0; i < p.length; i += 3) {
+    const [x, y] = [u, v].map((w) => (p[i] - c[0]) * w[0] + (p[i + 1] - c[1]) * w[1] + (p[i + 2] - c[2]) * w[2]);
+    ways.forEach(([cos, sin], n) => { reach[n] = Math.max(reach[n], x * cos + y * sin); });
+  }
+  return Math.min(...reach) > 0.85 * Math.max(...reach);
+}
+
+// The turn as a quaternion, and the part's own axis if a round part only turned about that.
+function turnOfPart(body: Body, { r }: Pose) {
+  const { axes, moments } = body, digits = (list: number[]) => list.map((v) => Math.round(v * 1e6) / 1e6 + 0); // no -0
+  const size = (v: number) => Math.sqrt(Math.max(0, v)) / 2;
+  const signs = [r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]].map((v) => (v < 0 ? -1 : 1));
+  const turn = [size(1 + r[0][0] + r[1][1] + r[2][2]), ...[0, 1, 2].map((i) => signs[i] * size(1 + 2 * r[i][i] - r[0][0] - r[1][1] - r[2][2]))];
+  const own = axes.find((axis, k) => rel(moments[(k + 1) % 3], moments[(k + 2) % 3]) < 0.01 &&
+    r.reduce((sum, row, i) => sum + axis[i] * row.reduce((inner, v, j) => inner + v * axis[j], 0), 0) > Math.cos(TURN) && roundAbout(body, k));
+  return { turn: digits(turn), ...(own && { own_axis: digits(own) }) };
+}
+
 function greedyPairs(bs: Part[], hs: Part[], cost: (b: Part, h: Part) => number | null) {
   // Merge per-part rankings instead of allocating a tuple for every possible pair.
   // All costs are nonnegative. Take exact matches first in stable input order.
@@ -559,6 +587,7 @@ interface Measured {
   marks: Pick<ParsedPart, "changedFaces" | "outline">[];
   from: ParsedPart; // the old shape, turned to where it was measured
   offset: number[];
+  pose?: Pose; // how it was turned to there
 }
 
 // The check marks the faces that differ, so it gets copies until one place is chosen. A quick look is
@@ -815,7 +844,7 @@ export function approximateDiff(
       const turned = !!pose && angleOf(pose) >= TURN;
       const moved = pose ? dist(b.d.c, apply(pose, b.d.c), shift) : dist(shift, offset, [0, 0, 0]);
       let close: Place | undefined;
-      const result = { from: one, offset, found, gap: two.gap ?? Number(found?.max_sample_mm ?? 0), grown: two.grown, marks: [one, two].map(marksOf), along: offset.map((v, i) => v - shift[i]), off, share, turned, moved, unclear: false, closely: () => (quick ? (close ??= measure(offset, false, pose)) : result) };
+      const result = { from: one, offset, pose, found, gap: two.gap ?? Number(found?.max_sample_mm ?? 0), grown: two.grown, marks: [one, two].map(marksOf), along: offset.map((v, i) => v - shift[i]), off, share, turned, moved, unclear: false, closely: () => (quick ? (close ??= measure(offset, false, pose)) : result) };
       return result;
     };
     const shifts = boxShifts(b, h, shift).filter((t) => dist(shift, t, [0, 0, 0]) > tol.posMM);
@@ -862,13 +891,13 @@ export function approximateDiff(
   // as any counts.
   const locate = (b: Part, h: Part, pc: ReturnType<typeof poseChange>, check: SurfaceCheck, turns: Pose[], cannotTurn: boolean) => {
     type Place = Measured & { kind: "stay" | "shift" | "turn"; moved: number; compared: boolean; closely: () => Place; aligned: () => Place };
-    const at = (kind: Place["kind"], from: Part, offset: number[], centre: number[]): Place => {
+    const at = (kind: Place["kind"], from: Part, offset: number[], centre: number[], pose?: Pose): Place => {
       const by = (to: number[], quick = true): Place => {
         const found = measureAt(check, from, h, to, quick);
         if (quick && !found.found) return by(to, false); // it seems to fit
         const moved = kind === "stay" ? 0 : dist(b.d.c, centre.map((v, i) => v + to[i] - offset[i]), shift);
         let close: Place | undefined;
-        const result: Place = { ...found, kind, moved, compared: true, closely: () => (quick ? (close ??= by(to, false)) : result), aligned: () => result };
+        const result: Place = { ...found, pose, kind, moved, compared: true, closely: () => (quick ? (close ??= by(to, false)) : result), aligned: () => result };
         return result;
       };
       const place = by(offset, kind !== "stay" || pc.isMoved || pc.isTurned);
@@ -898,7 +927,7 @@ export function approximateDiff(
     const offset = boxes.length === 1 ? boxes[0] : [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]);
     const shifted = dist(shift, offset, [0, 0, 0]) > tol.posMM ? at("shift", b, offset, b.d.c.map((v, i) => v + offset[i])) : stayed();
     if (!shifted.found) return simplest([shifted]);
-    const lie = (pose: Pose, from = lying(b, pose)) => at(angleOf(pose) < TURN ? "shift" : "turn", from, [0, 0, 0], apply(pose, b.d.c));
+    const lie = (pose: Pose, from = lying(b, pose)) => at(angleOf(pose) < TURN ? "shift" : "turn", from, [0, 0, 0], apply(pose, b.d.c), pose);
     // The axes often give the turn at once. They lean a little after an edit, which can hide a small
     // one, so only a close fit counts. Surfaces are at least as far apart as their boxes.
     const most = Number(shifted.found.threshold_mm) / 2, rest: (() => Place)[] = [];
@@ -927,7 +956,7 @@ export function approximateDiff(
     let gap: number | undefined; // between the old shape and the new one where it is now, if that was measured
     let also: { turned: boolean; moved: number } | undefined; // the move of a part that was edited too
     let turned = pc.isTurned; // inertia is the same after some turns, so the surfaces can tell more
-    let where: Pick<Measured, "from" | "offset"> | undefined;
+    let where: Pick<Measured, "from" | "offset" | "pose"> | undefined;
     const settle = (place: Omit<Measured, "grown">) => {
       where = place;
       sampled = place.found;
@@ -952,7 +981,7 @@ export function approximateDiff(
       if (crossed) {
         if (!pc.isMoved && !pc.isTurned) settle(measureAt(surface, b, h, shift));
       } else if (!reflected) {
-        const place = locate(b, h, pc, surface, way ? way.turns.map((s) => turnTo(b, h, fb!, fh!, s)) : [], !!way && way.turns.every((s) => upright(fb!, fh!, s)));
+        const place = locate(b, h, pc, surface, way ? smallest(way.turns.map((s) => turnTo(b, h, fb!, fh!, s))) : [], !!way && way.turns.every((s) => upright(fb!, fh!, s)));
         settle(place);
         if (place.found && place.kind !== "stay") also = { turned: place.kind === "turn", moved: place.moved };
         turned ||= !place.found && place.kind === "turn";
@@ -993,6 +1022,7 @@ export function approximateDiff(
         evidence: {
           centroid_moved_mm: also ? also.moved : pc.isMoved ? pc.moved : 0,
           turned: also ? also.turned : turned,
+          ...((also ? also.turned : turned) && where?.pose && turnOfPart(bodyOf(b), where.pose)), // to tell copies apart
           ...(!also && turned && sameBox(b, h) && { same_shape_after_turn: true }), // a hole that moved to the mirrored place looks the same
           // Always one of these two: what is left between the shapes, or that nobody looked.
           ...(gap === undefined ? { shape_compared: false } : { shape_gap_mm: gap }),

@@ -152,6 +152,15 @@ export function modelShift({ registration: shift, changes, remarks, threshold_mm
   ].filter(Boolean).join(" ");
 }
 
+function sameTurn({ evidence: a }: Change, { evidence: b }: Change) {
+  if (!a?.turned && !b?.turned) return true;
+  const along = (key: string, limit: number) => {
+    const [p, q] = [a?.[key], b?.[key]] as (number[] | undefined)[];
+    return !!p && !!q && Math.abs(p.reduce((sum, v, i) => sum + v * q[i], 0)) > limit;
+  };
+  return along("turn", 0.99999) || along("own_axis", 0.9999); // half a degree
+}
+
 export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus?: string) {
   const groups = new Map<string, ChangeRow[]>();
   const definitions = new Map<string, string>();
@@ -163,15 +172,15 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
   // Copies of one part have the same definition in each file. Those with one edit get the key of the first.
   const defsOf = ({ occ }: Change) =>
     (["base", "head"] as const).map((side) => (occ[side].length ? (scene[side][occ[side][0]].def ?? null) : ""));
-  // Copies move together in one direction, seen from where the model went. Those that turned keep
-  // their own rows.
+  // Copies move together in one direction, seen from where the model went. If they turned, it has to be
+  // by the same turn or about their own axes.
   const g = scene.registration;
   const went = ({ before, after }: Change, k: number) => {
     const from = before as number[];
     return (after as number[])[k] - (g ? g[4 * k] * from[0] + g[4 * k + 1] * from[1] + g[4 * k + 2] * from[2] + g[4 * k + 3] : from[k]);
   };
   const together = (a: Change, b: Change) => a.category !== "position_modified" || (
-    !a.evidence?.turned && !b.evidence?.turned &&
+    sameTurn(a, b) &&
     [0, 1, 2].every((k) => Math.abs(went(a, k) - went(b, k)) <= 0.02)); // less does not count as a move
   const parts = new Map<string, ChangeRow[]>();
   const keys = new Map<ChangeRow, string>();

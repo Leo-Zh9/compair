@@ -196,6 +196,7 @@ test("crossing parts with the same center, dimensions and radii remain separate"
 });
 
 import { BufferAttribute, BufferGeometry, Group, Mesh } from "three";
+import { surfaces } from "../src/formats/surface.ts";
 import { approximateDiff } from "../src/approx/diff.ts";
 import { fromScene } from "../src/formats/parts.ts";
 import { shapeIds } from "../src/formats/shapes.ts";
@@ -263,6 +264,33 @@ test("copies that moved together are one row and others are not", () => {
   const sizes = [[90, 9, 5], [70, 20, 8], [50, 30, 12], [40, 25, 25], [80, 14, 3], [60, 45, 7]].map((size, i) => box("beam " + i, 2000 + 100 * i, size));
   const quarter = (parts) => parts.map((p) => ({ ...p, positions: p.positions.map((v, k) => (k % 3 === 0 ? -p.positions[k + 1] : k % 3 === 1 ? p.positions[k - 1] : v)) }));
   assert.deepEqual(closedRows([...plates(0, 0, 0), ...sizes], quarter([...plates(5, 5, 5), ...sizes])).map(([, label, , n]) => [label, n]), [["3 moved 5 mm", 3]]);
+});
+
+test("copies that turned together are one row", () => {
+  const spin = (part, degrees, [x, y], shift = 0) => {
+    const [c, s] = [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)], p = part.positions;
+    return { ...part, positions: p.map((v, k) => (k % 3 === 0 ? c * (v - x) - s * (p[k + 1] - y) + x + shift : k % 3 === 1 ? s * (p[k - 1] - x) + c * (v - y) + y : v)) };
+  };
+  const copies = (parts) => ({ parts: parts.map((p) => ({ ...p, shape: p.name })) }); // placed copies have one shape
+  const rows = (old, now) => {
+    const { report, scene } = approximateDiff(copies(old), copies(now), undefined, surfaces(0.15, old.length));
+    return groupsFor(changeRows(report, scene), scene, report).map((rows) => rows.length).sort();
+  };
+  const fixed = [1, 2, 3, 4].map((n) => box("post " + n, 2000 + 50 * n, [n, 9, 9])), at = [0, 100, 200];
+  const turned = (size, ...degrees) => rows([...at.map((x) => box("pin", x, size)), ...fixed],
+    [...at.map((x, i) => spin(box("pin", x, size), degrees[i], [x + size[0] / 2, size[1] / 2], 5)), ...fixed]);
+  assert.deepEqual(turned([30, 20, 4], 25, 25, 25), [3]); // by the same turn
+  assert.deepEqual(turned([30, 20, 4], 25, 25, 60), [1, 2]);
+  // A square looks different after another turn. Bolts and pins do not.
+  assert.deepEqual(turned([40, 40, 4], 20, 90, 140), [1, 1, 1]);
+  assert.deepEqual(turned([8, 8, 30], 20, 30, 40), [1, 1, 1]);
+  const bolt = (x, i, now) => { // a hexagonal bar
+    const ring = [0, 1, 2, 3, 4, 5].map((k) => k * Math.PI / 3 + (now ? 0.2 + 0.1 * i : 0)), middle = x + (now ? 5 : 0);
+    const corners = [0, 25].flatMap((z) => [[0, 0], ...ring.map((a) => [7 * Math.cos(a), 7 * Math.sin(a)])].map(([p, q]) => [middle + p, q, z])).flat();
+    const index = ring.flatMap((_, k) => { const [p, q] = [k + 1, ((k + 1) % 6) + 1]; return [0, q, p, 7, p + 7, q + 7, p, q, q + 7, p, q + 7, p + 7]; });
+    return { ...box("bolt", x, [8, 8, 30]), positions: new Float32Array(corners), index: new Uint32Array(index) };
+  };
+  assert.deepEqual(rows([...at.map((x, i) => bolt(x, i, false)), ...fixed], [...at.map((x, i) => bolt(x, i, true)), ...fixed]), [3]); // each about its own axis
 });
 
 test("a quantity joins the part that was added or removed", () => {
