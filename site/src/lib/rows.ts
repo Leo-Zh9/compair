@@ -20,6 +20,7 @@ export interface ChangeRow {
   movedDeg?: number;
   mirrored?: boolean; // the new shape is the old one's mirror image
   turned?: boolean; // approximate mode knows only that it turned
+  sameAfterTurn?: boolean; // so a feature may have moved instead
   whole?: boolean; // the part is all there is in both files
   peak?: number; // largest sampled distance between the two surfaces, mm
   placements: number;
@@ -126,6 +127,7 @@ export function changeRows(report: Report, scene: Scene): ChangeRow[] {
       } else if (typeof ev.centroid_moved_mm === "number") {
         row.movedMm = ev.centroid_moved_mm;
         row.turned = !!ev.turned;
+        row.sameAfterTurn = !!ev.same_shape_after_turn;
       }
     }
     return row;

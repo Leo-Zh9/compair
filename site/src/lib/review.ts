@@ -54,6 +54,9 @@ export function delta(row: ChangeRow) {
   }
 }
 
+export const SAME_AFTER_TURN =
+  "The shape is the same after this turn. It can also mean that a hole or other feature moved, for example to the mirrored place.";
+
 // What is said about a change besides delta(). The list and the Markdown export both read these
 // lines, so a new one belongs here. The list keeps the folded ones behind Details.
 export function facts(r: ChangeRow) {
@@ -63,6 +66,7 @@ export function facts(r: ChangeRow) {
   if (r.peak !== undefined) add(`Peak sampled difference · ${sampled(r.peak)}`);
   if (r.placements > 1) add(`${r.placements} placements`);
   if (r.volBefore !== undefined && r.volAfter !== undefined) add(`${fmt(r.volBefore)} → ${fmt(r.volAfter)} mm³`);
+  if (r.sameAfterTurn) add(SAME_AFTER_TURN);
   if (isUncertain(r)) add(r.detail);
   if (r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ")) add(`Assembly · ${r.assembly}`, true);
   // Where nothing else says how much a shape changed, its area does.

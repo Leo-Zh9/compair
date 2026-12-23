@@ -7,7 +7,7 @@ import { count } from "../src/formats/remarks.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
 import { onlyRemarks } from "../src/lib/remarks.ts";
-import { modelShift } from "../src/lib/review.ts";
+import { modelShift, SAME_AFTER_TURN } from "../src/lib/review.ts";
 import { LABEL } from "../src/types.ts";
 
 const args = process.argv.slice(2);
@@ -76,7 +76,9 @@ try {
         ({ before, after } = measurementPair([old], [now]));
       }
     } else if (c.evidence?.centroid_moved_mm != null) {
-      label = "Moved " + Number(c.evidence.centroid_moved_mm.toPrecision(4)) + " mm" + (c.evidence.turned ? " · rotated" : "");
+      const { centroid_moved_mm: mm, turned, same_shape_after_turn: same } = c.evidence;
+      label = [mm > 0 && "moved " + Number(mm.toPrecision(4)) + " mm", turned && "rotated"].filter(Boolean).join(" · ");
+      label = label[0].toUpperCase() + label.slice(1) + (same ? "<br>" + SAME_AFTER_TURN : "");
     }
     out("| " + quote(c.name) + " | " + label + " | " + before + " | " + after + " |");
   }

@@ -263,6 +263,12 @@ function boxGap(a: Part, b: Part, offset: number[]): number {
   return Math.max(...from.map((v, i) => Math.abs(v + offset[i % 3] - to[i])));
 }
 
+// Whether two parts are equally long along each axis. If not, a turn cannot be a hole that moved.
+function sameBox(a: Part, b: Part) {
+  const from = corners(a), to = corners(b);
+  return [0, 1, 2].every((i) => Math.abs(from[i + 3] - from[i] - to[i + 3] + to[i]) <= 0.01);
+}
+
 // The shifts that put a side of a's box on the same side of b's, for each axis: one if the box
 // kept its size or a side stayed, two if either side may tell.
 function boxShifts(a: Part, b: Part, shift: number[]) {
@@ -739,6 +745,7 @@ export function approximateDiff(
       Object.assign(h, marks[1]);
       if (offset !== shift) also = { turned: false, offset };
     } else sampled = surface?.(b, h, shift, pc.isMoved, pc.isTurned);
+    let turned = pc.isTurned; // inertia is the same after half a turn, so the surfaces can tell more
     if (surface && same && (sampled || pc.isMoved || pc.isTurned)) {
       const fb = frame(b), fh = frame(h);
       // The check marks the faces that differ, so it gets copies until one result is chosen.
@@ -753,17 +760,22 @@ export function approximateDiff(
         reflected = measure(placeOn(b, h, fb, fh, way.mirror), [0, 0, 0]).gap === 0
           && measure(placeOn(b, h, fb, fh, way.turns[0]), [0, 0, 0]).gap > FACET_GAP;
       }
-      // Two parts of opposite hands may only have been paired crosswise. That is no edit. Neither
-      // can it be told from a turn when a part has no axes of its own, such as a bolt.
-      if (way && !sampled && !reflected && (!otherHand || handReplaced(b))) {
+      // It was not edited if the old shape fits once it is turned round. Two parts of opposite hands
+      // may only have been paired crosswise. That is no edit either. Nor can it be told from a turn
+      // when a part has no axes of its own, such as a bolt.
+      if (way && sampled && way.turns.some((s) => !measure(placeOn(b, h, fb, fh, s), [0, 0, 0]).found)) {
+        sampled = undefined;
+        for (const p of [b, h]) p.changedFaces = p.outline = undefined;
+        turned = true;
+      } else if (way && !sampled && !reflected && (!otherHand || handReplaced(b))) {
         // An edit can shift the centre or the axes of a part that stayed where it was. The part
         // only moved if the old shape fits the new one after a shift or a turn.
         const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
         const shifted = () => ({ from: b, offset: boxes.length === 1 ? boxes[0] : [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), limit: 0 });
-        const turned = way.turns.map((s) => () =>
+        const turns = way.turns.map((s) => () =>
           ({ from: placeOn(b, h, fb, fh, s), offset: [0, 0, 0], limit: pc.isTurned ? FACET_GAP : 0 }));
         let best: ReturnType<typeof measure> | undefined, moved = false;
-        for (const place of pc.isTurned ? [...turned, shifted] : [shifted, ...turned]) {
+        for (const place of pc.isTurned ? [...turns, shifted] : [shifted, ...turns]) {
           const { from, offset, limit } = place();
           // A shift is simpler than a turn, so it wins when it is about as good. Two surfaces are at
           // least as far apart as their bounding boxes, which rules out most places without sampling.
@@ -771,7 +783,12 @@ export function approximateDiff(
           if (!better(boxGap(from, h, offset))) continue;
           const now = measure(from, offset);
           moved = now.gap <= limit;
-          if (moved) break;
+          if (moved) {
+            turned ||= from !== b;
+            break;
+          }
+          // An edit near the mirrored place almost fits after half a turn too. That is no turn.
+          if (from !== b && !pc.isTurned && now.gap > 0.25 * measure(b, shift).gap) continue;
           if (better(now.gap)) best = now;
         }
         if (!moved && best) {
@@ -795,14 +812,18 @@ export function approximateDiff(
         after: { ...(closed && { volume_mm3: h.d.vol }), area_mm2: h.d.area },
       });
     }
-    const placed = also || (same && !reflected && !sampled && (pc.isMoved || pc.isTurned));
+    const placed = also || (same && !reflected && !sampled && (pc.isMoved || turned));
     // An edited part went along with the model if its centre is nearer to there than to where it was.
     if (!placed && (same || dist(b.d.c, h.d.c, shift) <= dist(b.d.c, h.d.c, [0, 0, 0]))) agreeing++;
     if (placed) {
       add({
         category: "position_modified", name: h.label, occ,
         before: b.d.c, after: h.d.c,
-        evidence: { centroid_moved_mm: also && !also.turned ? dist(shift, also.offset, [0, 0, 0]) : pc.moved, turned: also ? also.turned : pc.isTurned },
+        evidence: {
+          centroid_moved_mm: also && !also.turned ? dist(shift, also.offset, [0, 0, 0]) : pc.isMoved ? pc.moved : 0,
+          turned: also ? also.turned : turned,
+          ...(!also && turned && sameBox(b, h) && { same_shape_after_turn: true }), // a hole that moved to the mirrored place looks the same
+        },
       });
     }
     const want = parentMap.get(parentOf(b));
