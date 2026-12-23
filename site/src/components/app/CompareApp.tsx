@@ -247,7 +247,6 @@ export function CompareApp() {
     setOpening(false);
     closer.current = null;
     setFitKey(0);
-    setFrameKey(0);
     if (view && (view.has("view") || view.has("change"))) {
       const { parts } = indexParts(r.scene);
       const single = !!onlyPart(parts);
@@ -265,11 +264,11 @@ export function CompareApp() {
         held: view.has("held") ? ids(view.get("held")) : undefined,
       }]);
       setMode(view.get("view") === "wipe" ? "wipe" : view.get("view") === "split" ? "split" : "overlay");
-      const pos = Number(view.get("pos") ?? 100);
       const part = Number(view.get("part"));
       const change = Number(view.get("change"));
       const target = view.has("change") && r.report.changes[change];
       const side = view.has("part") && valid(part) ? partSide(parts[part]) : target ? changeSide(target) : null;
+      const pos = Number(view.get("pos") ?? side ?? 100);
       if (side === pos) setShown(pos);
       else if (Number.isFinite(pos)) setWipe(Math.min(100, Math.max(0, pos)));
       setDim(!view.has("solid"));
@@ -279,8 +278,11 @@ export function CompareApp() {
         setRow(change);
         setScrollKey((k) => k + 1);
       }
+      // without a camera the link opens on what it selects
+      setFrameKey(Object.keys(cameras.current).length ? 0 : (k) => k + 1);
       return;
     }
+    setFrameKey(0);
     // a sample can name the change worth looking at first
     const focus = r.sample?.focus;
     if (focus) {
