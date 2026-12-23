@@ -5,6 +5,8 @@
   "outputDirectory": ".next",
   "git": {
     "deploymentEnabled": {
+      "main": false,
+      "settings/*": false,
       "work/*": false
     }
   },

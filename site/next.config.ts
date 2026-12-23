@@ -14,6 +14,8 @@ const config: NextConfig = {
   images: { unoptimized: true },
   reactStrictMode: true,
   poweredByHeader: false,
+  agentRules: false, // the dev server writes no extra files into the repository
+  experimental: { agentUpgrade: false },
 };
 
 export default config;
