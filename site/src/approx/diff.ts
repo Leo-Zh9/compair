@@ -4,7 +4,8 @@
 // Importers apply placement transforms and convert coordinates to millimeters.
 
 import type { Vector3 } from "three";
-import { areaOf, spread } from "../formats/spread.ts";
+import { spread } from "../formats/spread.ts";
+import { angleOf, apply, layer, place, type Body, type Pose } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
 import type { Pieces } from "../formats/remarks.ts";
 import { cornerNumbers, mix } from "./corners.ts";
@@ -19,6 +20,8 @@ export interface ParsedPart {
   index: Uint32Array;
   changedFaces?: Uint8Array;
   outline?: () => Marks;
+  gap?: number; // largest distance to the other revision, also when it is below the threshold
+  grown?: () => number[][] | undefined; // shifts that line up one side, if a size changed
   beyond?: (at: Vector3) => boolean; // whether a point of it is off the other revision
   look?: Look[]; // one for each mesh of a glTF node
   shape?: string; // the same for all copies of a part in one file
@@ -39,11 +42,12 @@ export interface Tolerances {
   posMM: number; // centroid shift that counts as a move
   posRel: number; // ... or this fraction of the part's size, whichever is larger
   orientRel: number; // relative change of the world inertia tensor that counts as a turn
+  turnPoints: number; // how many points the search for turned parts may look up in all
 }
 
 // Set from the controlled fixtures: a B-spline re-export of an unchanged screw moves
 // its mesh volume by 3e-3 and its area by 1e-3 at 0.1 mm deflection.
-export const DEFAULT_TOL: Tolerances = { volRel: 4e-3, areaRel: 2e-3, momRel: 2.5e-3, posMM: 0.02, posRel: 2e-4, orientRel: 3e-3 };
+export const DEFAULT_TOL: Tolerances = { volRel: 4e-3, areaRel: 2e-3, momRel: 2.5e-3, posMM: 0.02, posRel: 2e-4, orientRel: 3e-3, turnPoints: 1e6 };
 
 interface Desc {
   closed: boolean;
@@ -217,6 +221,10 @@ function frameOf({ d, positions, index }: Part): Frame | null {
   return { axes, third: third.map((m) => m / (d.area * radius ** 3)) };
 }
 
+// Whether these flips of the axes leave a part as it stood.
+const upright = (a: Frame, b: Frame, s: Signs) =>
+  s.reduce((sum, sign, i) => sum + sign * a.axes[i].reduce((dot, v, k) => dot + v * b.axes[i][k], 0), 0) > 1 + 2 * Math.cos(TURN);
+
 // Sampled gap in mm that facets alone can leave between a coarse round part and the same part
 // turned. A shape counts as different from every turned copy only beyond it.
 const FACET_GAP = 0.5;
@@ -257,6 +265,12 @@ function boxGap(a: Part, b: Part, offset: number[]): number {
   return Math.max(...from.map((v, i) => Math.abs(v + offset[i % 3] - to[i])));
 }
 
+// Whether two parts are equally long along each axis. If not, a turn cannot be a hole that moved.
+function sameBox(a: Part, b: Part) {
+  const from = corners(a), to = corners(b);
+  return [0, 1, 2].every((i) => Math.abs(from[i + 3] - from[i] - to[i + 3] + to[i]) <= 0.01);
+}
+
 // The shifts that put a side of a's box on the same side of b's, for each axis: one if the box
 // kept its size or a side stayed, two if either side may tell.
 function boxShifts(a: Part, b: Part, shift: number[]) {
@@ -269,15 +283,11 @@ function boxShifts(a: Part, b: Part, shift: number[]) {
 }
 
 // A copy of a, placed on b with the given flips of their principal axes.
-function placeOn(a: Part, b: Part, fa: Frame, fb: Frame, s: Signs): Part {
-  const m = [0, 1, 2].map((r) => [0, 1, 2].map((c) => [0, 1, 2].reduce((sum, i) => sum + fb.axes[i][r] * s[i] * fa.axes[i][c], 0)));
-  const positions = new Float32Array(a.positions.length);
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = a.positions[i] - a.d.c[0], y = a.positions[i + 1] - a.d.c[1], z = a.positions[i + 2] - a.d.c[2];
-    for (let r = 0; r < 3; r++) positions[i + r] = b.d.c[r] + m[r][0] * x + m[r][1] * y + m[r][2] * z;
-  }
-  return { ...a, positions };
+function turnTo(a: Part, b: Part, fa: Frame, fb: Frame, s: Signs): Pose {
+  const r = [0, 1, 2].map((i) => [0, 1, 2].map((j) => [0, 1, 2].reduce((sum, k) => sum + fb.axes[k][i] * s[k] * fa.axes[k][j], 0)));
+  return { r, t: b.d.c.map((v, i) => v - r[i].reduce((sum, w, j) => sum + w * a.d.c[j], 0)) };
 }
+const lying = (part: Part, pose: Pose): Part => ({ ...part, positions: place(part.positions, pose) });
 
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b), 1e-12);
 
@@ -488,16 +498,37 @@ function normalOf({ positions: p, index }: ParsedPart, t: number) {
   return n.map((x) => x / (Math.hypot(...n) || 1));
 }
 
+type Found = Record<string, number | boolean>;
+
+interface Measured {
+  found?: Found; // what the surface check says, if the gap is above the threshold
+  gap: number;
+  grown?: ParsedPart["grown"];
+  marks: Pick<ParsedPart, "changedFaces" | "outline">[];
+  from: ParsedPart; // the old shape, turned to where it was measured
+  offset: number[];
+}
+
+// The check marks the faces that differ, so it gets copies until one place is chosen. A quick look is
+// enough to rule a place out.
+function measureAt(check: SurfaceCheck, from: Part, h: Part, offset: number[], quick = false): Measured {
+  const one = { ...from }, two = { ...h };
+  const found = check(one, two, offset, quick);
+  return { found, gap: two.gap ?? Number(found?.max_sample_mm ?? 0), grown: two.grown, marks: [one, two].map(marksOf), from, offset };
+}
+
+const TURN = (0.5 * Math.PI) / 180; // a turn by less is said as a shift
+
 const marksOf = ({ changedFaces, outline }: ParsedPart) => ({ changedFaces, outline });
 
 type SurfaceCheck = (
-  a: ParsedPart, b: ParsedPart, shift: number[], moved: boolean, turned: boolean,
+  a: ParsedPart, b: ParsedPart, shift: number[], quick?: boolean,
 ) => Record<string, number> | undefined;
 
 // Whether other triangles alone explain a difference, as after an export with other settings. "same"
 // is no change, and "unclear" may be one. Otherwise it is one, with the evidence when that says more.
 type SecondLook = (
-  a: ParsedPart, b: ParsedPart, shift: number[], sampled: Record<string, number> | undefined, meanGap: number,
+  a: ParsedPart, b: ParsedPart, shift: number[], sampled: Found | undefined, meanGap: number,
 ) => "same" | "unclear" | Record<string, number> | undefined;
 
 export function approximateDiff(
@@ -676,49 +707,127 @@ export function approximateDiff(
     return entry.replaced;
   };
 
-  // Measures an edited part where it went, if that is clear, and otherwise where it was. Only the
-  // surface across the move can tell, from points spread evenly over it. A new place is only tried if
-  // most of them were off, and if the boxes there are at least twice as close as the surfaces were. At
-  // every other place, more than twice as many must be off as at the new one. Those that are off there
-  // must not have stayed.
+  const lays = layer({ points: tol.turnPoints });
+  const bodyOf = (p: Part): Body => {
+    if (!bodies.has(p)) {
+      const { values, axes } = eigenSym3(p.d.I);
+      bodies.set(p, { positions: p.positions, index: p.index, c: p.d.c, moments: values, axes });
+    }
+    return bodies.get(p)!;
+  };
+  const bodies = new Map<Part, Body>();
+  // Measures an edited part where it went, if that is clear, and otherwise where it was. Points on the
+  // surface tell, by how many of them are off, on all of it or only on what lies across a shift. A new
+  // place has to leave less than half as many off as where the part was and as every other place, and
+  // those that are off there must not have stayed. Nearly the same place is no other place.
   const measureEdit = (b: Part, h: Part, check: SurfaceCheck) => {
-    const measure = (offset: number[]) => {
-      const one = { ...b }, two = { ...h };
-      const found = check(one, two, offset, false, false);
-      let off: boolean[] | undefined;
-      return {
-        offset, found, marks: [one, two].map(marksOf), along: offset.map((v, i) => v - shift[i]),
-        off: () => (off ??= points().map(({ side, at }) => [one, two][side].beyond?.(at) ?? false)),
+    type Points = { side: number; at: Vector3 }[];
+    type Place = Omit<Measured, "grown"> & {
+      along: number[]; turned: boolean; moved: number; unclear: boolean;
+      off: (list: Points) => boolean[]; share: (list: Points) => number; closely: () => Place;
+    };
+    const spots = new Map<string, Points>();
+    const points = (move: number[] = []) => {
+      const known = spots.get(move.join()), list: Points = known ?? [];
+      if (known) return known;
+      [b, h].forEach((part, side) => {
+        const weight = (t: number) => move.length ? Math.abs(normalOf(part, t).reduce((sum, v, i) => sum + v * move[i], 0)) : 1;
+        spread(part, EDIT_POINTS, (at) => list.push({ side, at: at.clone() }), undefined, weight);
+      });
+      spots.set(move.join(), list);
+      return list;
+    };
+    const measure = (offset: number[], quick: boolean, pose?: Pose): Place => {
+      const one = pose ? { ...b, positions: place(b.positions, pose) } : { ...b }, two = { ...h };
+      const found = check(one, two, offset, quick), seen = new Map<Points, boolean[]>();
+      const off = (list: Points) => {
+        if (!seen.has(list)) seen.set(list, list.map(({ side, at }) =>
+          (side ? two : one).beyond?.(pose && !side ? at.clone().fromArray(apply(pose, at.toArray())) : at) ?? false));
+        return seen.get(list)!;
       };
+      const share = (list: Points) => off(list).filter(Boolean).length / (list.length || 1);
+      const turned = !!pose && angleOf(pose) >= TURN;
+      const moved = pose ? dist(b.d.c, apply(pose, b.d.c), shift) : dist(shift, offset, [0, 0, 0]);
+      let close: Place | undefined;
+      const result = { from: one, offset, found, gap: two.gap ?? Number(found?.max_sample_mm ?? 0), marks: [one, two].map(marksOf), along: offset.map((v, i) => v - shift[i]), off, share, turned, moved, unclear: false, closely: () => (quick ? (close ??= measure(offset, false, pose)) : result) };
+      return result;
     };
-    type Place = ReturnType<typeof measure>;
-    const spots: { side: number; at: Vector3; normal: number[]; area: number }[] = [];
-    const points = () => {
-      if (!spots.length) [b, h].forEach((part, side) => {
-        const area = areaOf(part) / EDIT_POINTS;
-        spread(part, EDIT_POINTS, (at, t) => spots.push({ side, at: at.clone(), normal: normalOf(part, t), area }));
-      });
-      return spots;
+    const shifts = boxShifts(b, h, shift).filter((t) => dist(shift, t, [0, 0, 0]) > tol.posMM);
+    const apart = boxGap(b, h, shift), stay = measure(shift, apart > 1 && shifts.some((t) => 2 * boxGap(b, h, t) <= apart)); // in mm
+    const places = shifts.filter((t) => 2 * boxGap(b, h, t) <= stay.gap && stay.share(points(t.map((v, i) => v - shift[i]))) > 0.5)
+      .map((t) => measure(t, true));
+    const least = Math.min(...places.map((p) => p.share(points(p.along))));
+    const best = places.filter((p) => p.share(points(p.along)) <= least + 0.02).sort((x, y) => x.moved - y.moved)[0];
+    const better = (now: Place, before: Place, list: Points) => {
+      const [off, was] = [now.off(list), before.off(list)], few = 2 * now.share(list);
+      return before.share(list) > few && off.filter((v, i) => v && !was[i]).length <= 0.05 * few * list.length;
     };
-    const share = (move: number[], counts: (i: number) => boolean) => {
-      let some = 0, all = 0;
-      points().forEach(({ normal, area }, i) => {
-        const across = area * Math.abs(normal[0] * move[0] + normal[1] * move[1] + normal[2] * move[2]);
-        all += across;
-        if (counts(i)) some += across;
-      });
-      return some / (all || 1);
+    const clear = best && [points(best.along), points()].some((list) => better(best, stay, list) &&
+      places.every((p) => 3 * dist(p.along, best.along, [0, 0, 0]) <= best.moved || p.share(list) > 2 * best.share(list)));
+    const shifted = clear ? best : stay;
+    const left = shifted.share(points());
+    // Small features turned with a round part leave most of it as it was. Then the turn has to explain
+    // nearly all of the difference, and it only can if the sizes are nearly the same.
+    const alone = left <= 0.3, close = (x: number, y: number) => rel(x, y) < 0.02;
+    if (alone && !(shifted.found && close(b.d.area, h.d.area) && b.d.moments.every((v, i) => close(v, h.d.moments[i])))) return shifted.closely();
+    // A place only a little beside the other one can be a middle way that brings more within the threshold.
+    const pose = lays(bodyOf(b), bodyOf(h)), near = 4 * Number(shifted.found?.threshold_mm ?? 0);
+    const other = pose && points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near);
+    const laid = other && measure([0, 0, 0], true, pose);
+    if (alone) return laid && laid.closely().gap <= 0.25 * shifted.closely().gap ? laid.closely() : shifted.closely();
+    if (laid && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
+    // Two shapes that lie beside each other and fit nowhere: how far apart they are is no size of an edit.
+    const from = corners(b), to = corners(h);
+    return { ...shifted.closely(), unclear: shifted === stay && [0, 1, 2].some((i) => from[i] + shift[i] > to[i + 3] || to[i] > from[i + 3] + shift[i]) };
+  };
+
+  // Finds where the old shape lies on the new one: where it was, shifted, or turned. The first place
+  // where it fits wins. If it fits nowhere it was edited, and the simplest place that is about as good
+  // as any counts.
+  const locate = (b: Part, h: Part, pc: ReturnType<typeof poseChange>, check: SurfaceCheck, turns: Pose[], cannotTurn: boolean) => {
+    type Place = Measured & { kind: "stay" | "shift" | "turn"; moved: number; compared: boolean; closely: () => Place };
+    const at = (kind: Place["kind"], from: Part, offset: number[], centre: number[]): Place => {
+      const by = (to: number[], quick = true): Place => {
+        const found = measureAt(check, from, h, to, quick);
+        if (quick && !found.found) return by(to, false); // it seems to fit
+        const moved = kind === "stay" ? 0 : dist(b.d.c, centre.map((v, i) => v + to[i] - offset[i]), shift);
+        let close: Place | undefined;
+        const result: Place = { ...found, kind, moved, compared: true, closely: () => (quick ? (close ??= by(to, false)) : result) };
+        return result;
+      };
+      const place = by(offset, kind !== "stay" || pc.isMoved || pc.isTurned);
+      // A size that changed is an edit, also if the middle fits. One side then stays in line.
+      return place.grown?.()?.map((side) => by(side)).reduce((x, y) => (y.gap < 0.99 * x.gap || (0.99 * y.gap <= x.gap && y.moved < x.moved) ? y : x)) ?? place;
     };
-    const misfit = (place: Place, move: number[]) => { const off = place.off(); return share(move, (i) => off[i]); };
-    const stay = measure(shift);
-    const places = boxShifts(b, h, shift).filter((t) => dist(shift, t, [0, 0, 0]) > tol.posMM &&
-      2 * boxGap(b, h, t) <= (stay.found?.max_sample_mm ?? 0) && misfit(stay, t.map((v, i) => v - shift[i])) > 0.5)
-      .map(measure).map((place) => ({ place, off: misfit(place, place.along) })).sort((x, y) => x.off - y.off);
-    if (!places.length) return stay;
-    const [{ place, off }, ...rest] = places;
-    if ([stay, ...rest.map((other) => other.place)].some((other) => misfit(other, place.along) <= 2 * off)) return stay;
-    const [now, before] = [place.off(), stay.off()];
-    return share(place.along, (i) => now[i] && !before[i]) > 0.1 * off ? stay : place;
+    let stay: Place | undefined;
+    const stayed = () => (stay ??= at("stay", b, shift, b.d.c));
+    // A part only moved if that explains much more than an edit where it was. Growth on one side alone
+    // is half as far off from the middle, and an edit near the mirrored place almost fits after half a
+    // turn, of which inertia says nothing.
+    const simplest = (places: Place[]): Place => {
+      const best = places.map((place) => place.closely()).reduce((x, y) => (y.gap < 0.75 * x.gap ? y : x));
+      const enough = (gap: number) => (best.kind === "turn" && !pc.isTurned ? 0.25 : 0.45) * gap <= best.gap;
+      return best.kind !== "stay" && enough(boxGap(b, h, shift)) && enough(stayed().closely().gap) ? stayed().closely() : best;
+    };
+    if (!pc.isMoved && !pc.isTurned && !stayed().found) return stayed();
+    const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
+    const offset = boxes.length === 1 ? boxes[0] : [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]);
+    const shifted = dist(shift, offset, [0, 0, 0]) > tol.posMM ? at("shift", b, offset, b.d.c.map((v, i) => v + offset[i])) : stayed();
+    if (!shifted.found) return simplest([shifted]);
+    const lie = (pose: Pose) => at(angleOf(pose) < TURN ? "shift" : "turn", lying(b, pose), [0, 0, 0], apply(pose, b.d.c));
+    // The axes often give the turn at once. They lean a little after an edit, which can hide a small
+    // one, so only a close fit counts.
+    const places = [shifted];
+    for (const turn of turns) {
+      const place = lie(turn);
+      if (2 * place.gap <= Number(shifted.found.threshold_mm)) return place;
+      places.push(place);
+    }
+    if (cannotTurn && !pc.isTurned) return simplest([shifted]);
+    const pose = lays(bodyOf(b), bodyOf(h));
+    if (!pose) return turns.length || !(pc.isMoved || pc.isTurned) ? simplest(places) : { ...shifted, found: undefined, marks: [{}, {}], compared: false };
+    const laid = lie(pose);
+    return laid.found ? simplest([shifted, laid]) : laid;
   };
 
   const unclear = new Set([...base, ...head].filter((p) => !paired.has(p)).map((p) => p.key));
@@ -729,66 +838,49 @@ export function approximateDiff(
     const occ = { base: [bi.get(b)!], head: [hi.get(h)!] };
     const same = sameShape(b.d, h.d, tol);
     const pc = poseChange(b.d, h.d, shift, tol);
-    let sampled: Record<string, number> | undefined;
+    let sampled: Found | undefined;
     let reflected = false;
-    let also: { turned: boolean; offset: number[] } | undefined; // the move of a part that was edited too
+    let gap: number | undefined; // between the old shape and the new one where it is now, if that was measured
+    let also: { turned: boolean; moved: number } | undefined; // the move of a part that was edited too
+    let turned = pc.isTurned; // inertia is the same after some turns, so the surfaces can tell more
+    let where: Pick<Measured, "from" | "offset"> | undefined;
+    const settle = (place: Omit<Measured, "grown">) => {
+      where = place;
+      sampled = place.found;
+      gap = place.gap;
+      Object.assign(b, place.marks[0]);
+      Object.assign(h, place.marks[1]);
+    };
     if (surface && !same) {
-      const { found, marks, offset } = measureEdit(b, h, surface);
-      sampled = found;
-      Object.assign(b, marks[0]);
-      Object.assign(h, marks[1]);
-      if (offset !== shift) also = { turned: false, offset };
-    } else sampled = surface?.(b, h, shift, pc.isMoved, pc.isTurned);
-    if (surface && same && (sampled || pc.isMoved || pc.isTurned)) {
-      const fb = frame(b), fh = frame(h);
-      // The check marks the faces that differ, so it gets copies until one result is chosen.
-      const measure = (from: Part, offset: number[]) => {
-        const one = { ...from }, two = { ...h };
-        const found = surface(one, two, offset, false, false);
-        return { found, gap: found?.max_sample_mm ?? 0, turned: from !== b, offset, marks: [one, two].map(marksOf) };
-      };
-      const way = fb && fh && orient(fb, fh);
+      const place = measureEdit(b, h, surface);
+      settle(place.unclear ? { ...place, found: { position_unclear: true }, marks: [{}, {}] } : place);
+      if (place.unclear) where = undefined;
+      if (place.moved > 0 || place.turned) also = place;
+    } else if (surface) {
+      const fb = frame(b), fh = frame(h), way = fb && fh && orient(fb, fh);
       const otherHand = opposite(b, h);
       if (way && otherHand && handReplaced(b)) {
-        reflected = measure(placeOn(b, h, fb, fh, way.mirror), [0, 0, 0]).gap === 0
-          && measure(placeOn(b, h, fb, fh, way.turns[0]), [0, 0, 0]).gap > FACET_GAP;
+        const on = (s: Signs) => measureAt(surface, lying(b, turnTo(b, h, fb, fh, s)), h, [0, 0, 0]);
+        reflected = !on(way.mirror).found && on(way.turns[0]).gap > FACET_GAP;
       }
-      // Two parts of opposite hands may only have been paired crosswise. That is no edit. Neither
-      // can it be told from a turn when a part has no axes of its own, such as a bolt.
-      if (way && !sampled && !reflected && (!otherHand || handReplaced(b))) {
-        // An edit can shift the centre or the axes of a part that stayed where it was. The part
-        // only moved if the old shape fits the new one after a shift or a turn.
-        const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
-        const shifted = () => ({ from: b, offset: boxes.length === 1 ? boxes[0] : [0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), limit: 0 });
-        const turned = way.turns.map((s) => () =>
-          ({ from: placeOn(b, h, fb, fh, s), offset: [0, 0, 0], limit: pc.isTurned ? FACET_GAP : 0 }));
-        let best: ReturnType<typeof measure> | undefined, moved = false;
-        for (const place of pc.isTurned ? [...turned, shifted] : [shifted, ...turned]) {
-          const { from, offset, limit } = place();
-          // A shift is simpler than a turn, so it wins when it is about as good. Two surfaces are at
-          // least as far apart as their bounding boxes, which rules out most places without sampling.
-          const better = (gap: number) => !best || (from === b && best.turned ? 0.75 * gap <= best.gap : gap < 0.75 * best.gap);
-          if (!better(boxGap(from, h, offset))) continue;
-          const now = measure(from, offset);
-          moved = now.gap <= limit;
-          if (moved) break;
-          if (better(now.gap)) best = now;
-        }
-        if (!moved && best) {
-          const inPlace = 0.75 * boxGap(b, h, shift) <= best.gap ? measure(b, shift) : null;
-          if (inPlace && 0.75 * inPlace.gap <= best.gap) best = inPlace; // about as good is no reason to call it moved
-          else also = best;
-          sampled = best.found;
-          Object.assign(b, best.marks[0]);
-          Object.assign(h, best.marks[1]);
-        }
+      // Two parts of opposite hands may only have been paired crosswise. That is no edit.
+      const crossed = otherHand && !handReplaced(b);
+      if (crossed) {
+        if (!pc.isMoved && !pc.isTurned) settle(measureAt(surface, b, h, shift));
+      } else if (!reflected) {
+        const place = locate(b, h, pc, surface, way ? way.turns.map((s) => turnTo(b, h, fb!, fh!, s)) : [], !!way && way.turns.every((s) => upright(fb!, fh!, s)));
+        settle(place);
+        if (place.found && place.kind !== "stay") also = { turned: place.kind === "turn", moved: place.moved };
+        turned ||= !place.found && place.kind === "turn";
+        if (!place.compared) gap = undefined;
       }
     }
+
     const closed = b.d.vol !== undefined && h.d.vol !== undefined;
     let meshed: "same" | "unclear" | undefined;
-    if (look && !reflected && !also?.turned && (!same || sampled)) {
+    if (look && !reflected && where && (!same || sampled)) {
       // Two volumes cannot differ by more than the area times the distance between the surfaces.
-      const seen = look(b, h, also?.offset ?? shift, sampled, closed ? Math.abs(b.d.vol! - h.d.vol!) / Math.max(b.d.area, h.d.area) : 0);
+      const seen = look(where.from, h, where.offset, sampled, closed ? Math.abs(b.d.vol! - h.d.vol!) / Math.max(b.d.area, h.d.area) : 0);
       if (seen === "same" || seen === "unclear") meshed = seen;
       else sampled = seen ?? sampled;
     }
@@ -804,17 +896,23 @@ export function approximateDiff(
       });
     }
     // The centre and the axes of a round part depend on its facets. It only moved if they do not explain that.
-    if (look && same && !reflected && !sampled && (pc.isMoved || pc.isTurned) && boxGap(b, h, shift) <= FACET_GAP && look(b, h, shift, undefined, 0) === "same") {
-      pc.isMoved = pc.isTurned = false;
+    if (look && same && !reflected && !sampled && (pc.isMoved || turned) && boxGap(b, h, shift) <= FACET_GAP && look(b, h, shift, undefined, 0) === "same") {
+      pc.isMoved = turned = false;
     }
-    const placed = also || (same && !reflected && !sampled && (pc.isMoved || pc.isTurned));
+    const placed = also || (same && !reflected && !sampled && (pc.isMoved || turned));
     // An edited part went along with the model if its centre is nearer to there than to where it was.
     if (!placed && (same || dist(b.d.c, h.d.c, shift) <= dist(b.d.c, h.d.c, [0, 0, 0]))) agreeing++;
     if (placed) {
       add({
         category: "position_modified", name: h.label, occ,
         before: b.d.c, after: h.d.c,
-        evidence: { centroid_moved_mm: also && !also.turned ? dist(shift, also.offset, [0, 0, 0]) : pc.moved, turned: also ? also.turned : pc.isTurned },
+        evidence: {
+          centroid_moved_mm: also ? also.moved : pc.isMoved ? pc.moved : 0,
+          turned: also ? also.turned : turned,
+          ...(!also && turned && sameBox(b, h) && { same_shape_after_turn: true }), // a hole that moved to the mirrored place looks the same
+          // Always one of these two: what is left between the shapes, or that nobody looked.
+          ...(gap === undefined ? { shape_compared: false } : { shape_gap_mm: gap }),
+        },
       });
     }
     const want = parentMap.get(parentOf(b));

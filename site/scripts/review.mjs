@@ -7,7 +7,7 @@ import { count } from "../src/formats/remarks.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
 import { noChanges, onlyRemarks } from "../src/lib/remarks.ts";
-import { modelShift } from "../src/lib/review.ts";
+import { modelShift, NOT_COMPARED, POSITION_UNCLEAR, SAME_AFTER_TURN } from "../src/lib/review.ts";
 import { LABEL } from "../src/types.ts";
 
 const args = process.argv.slice(2);
@@ -69,6 +69,8 @@ try {
       label += ", an export with other settings can explain the difference";
     } else if (c.evidence?.mirrored) {
       label = "Replaced by its mirror image, or a feature moved to the mirrored place";
+    } else if (c.evidence?.position_unclear) {
+      label += "<br>" + POSITION_UNCLEAR;
     } else if (c.evidence?.max_sample_mm != null) {
       label = "Peak sampled difference · " + Number(c.evidence.max_sample_mm.toPrecision(4)) + " mm";
       // A computed area always differs in its last digits.
@@ -78,7 +80,9 @@ try {
         ({ before, after } = measurementPair([old], [now]));
       }
     } else if (c.evidence?.centroid_moved_mm != null) {
-      label = "Moved " + Number(c.evidence.centroid_moved_mm.toPrecision(4)) + " mm" + (c.evidence.turned ? " · rotated" : "");
+      const { centroid_moved_mm: mm, turned, same_shape_after_turn: same, shape_compared: compared } = c.evidence;
+      label = [mm > 0 && "moved " + Number(mm.toPrecision(4)) + " mm", turned && "rotated"].filter(Boolean).join(" · ");
+      label = label[0].toUpperCase() + label.slice(1) + (same ? "<br>" + SAME_AFTER_TURN : "") + (compared === false ? "<br>" + NOT_COMPARED : "");
     }
     out("| " + quote(c.name) + " | " + label + " | " + before + " | " + after + " |");
   }

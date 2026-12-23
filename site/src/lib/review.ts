@@ -58,6 +58,11 @@ export function delta(row: ChangeRow) {
   }
 }
 
+export const SAME_AFTER_TURN =
+  "The shape is the same after this turn. It can also mean that a hole or other feature moved, for example to the mirrored place.";
+export const NOT_COMPARED = "It moved, and its shape was not compared with the old one.";
+export const POSITION_UNCLEAR = "The old and the new shape lie apart and fit nowhere on each other, so there is no distance for this change.";
+
 // What is said about a change besides delta(). The list and the Markdown export both read these
 // lines, so a new one belongs here. The list keeps the folded ones behind Details and puts a caveat
 // below the decision, where a second line on a phone does not push it out of view.
@@ -68,6 +73,10 @@ export function facts(r: ChangeRow) {
   if (r.peak !== undefined) add(SAMPLED, false, true);
   if (r.placements > 1) add(`${r.placements} placements`);
   if (r.volBefore !== undefined && r.volAfter !== undefined) add(`${fmt(r.volBefore)} → ${fmt(r.volAfter)} mm³`);
+  if (r.sameAfterTurn) add(SAME_AFTER_TURN);
+  if (r.sameWithin && r.sameWithin >= 0.001) add(`Same shape within ${sampled(r.sameWithin)}`);
+  if (r.notCompared) add(NOT_COMPARED);
+  if (r.positionUnclear) add(POSITION_UNCLEAR);
   if (isUncertain(r)) add(r.detail);
   if (r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ")) add(`Assembly · ${r.assembly}`, true);
   // Where nothing else says how much a shape changed, its area does. A mirror image is not the only explanation.

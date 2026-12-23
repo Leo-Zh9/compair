@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
-import { approximateDiff } from "../src/approx/diff.ts";
+import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { drawing } from "../src/formats/drawing.ts";
@@ -19,7 +19,7 @@ import { markdown } from "../src/lib/markdown.ts";
 import { noChanges, withoutChanges } from "../src/lib/remarks.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import { surfaces } from "../src/formats/surface.ts";
-import { delta, facts, modelShift, partName } from "../src/lib/review.ts";
+import { delta, facts, modelShift, partName, SAME_AFTER_TURN } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 const file = (name, text) => ({
@@ -1586,9 +1586,11 @@ test("small differences between exports do not make moved parts look mirrored", 
       .replace("o part", "o " + name).replace(/^f .*$/gm, (line) => line.replace(/\d+/g, (v) => Number(v) + 8 * list.length * n));
   }).join(""));
   const sizes = [-0.06, -0.04, -0.03, 0, 0.03, 0.04];
+  const quick = { ...DEFAULT_TOL, turnPoints: 0 }; // what is a mirror image is decided before the search for turns
   for (const shape of [long, square]) for (const names of [["b", "b"], ["c", "d"]])
     for (const one of sizes) for (const two of sizes) for (const three of sizes) for (const four of sizes) {
-      const { report } = await compare(pair(shape, ["b", "b"], [0, 100], [one, two]), pair(shape, names, [70, 5], [three, four]), noCad);
+      const [old, now] = [pair(shape, ["b", "b"], [0, 100], [one, two]), pair(shape, names, [70, 5], [three, four])];
+      const { report } = approximateDiff(await model(old, "mm", noCad), await model(now, "mm", noCad), quick, surfaces(0.15, 2));
       assert.ok(report.changes.every((c) => !c.evidence?.mirrored), `${shape.name} ${names} ${[one, two, three, four]}`);
     }
 });
@@ -1652,7 +1654,7 @@ test("an edit is not mistaken for a move", async () => {
   };
   assert.deepEqual(await run(plate(60, 30)), ["edited 10.0"]);
   assert.deepEqual(await run(plate(60, 30), shift), ["edited 10.0", "moved 25"]);
-  assert.deepEqual(await run(plate(60, 30), turn), ["edited 9.7", "moved 21 turned"]);
+  assert.deepEqual(await run(plate(60, 30), turn), ["edited 10.0", "moved 21 turned"]);
   assert.deepEqual(await run(plate(60, 20, 12.3), shift), ["edited 0.4", "moved 25"]);
   assert.deepEqual(await run(plate(60, 20)), []);
   assert.deepEqual(await run(plate(60, 20), shift), ["moved 25"]);
@@ -1763,6 +1765,42 @@ test("the shift of a whole model is found and named", async () => {
     ["Model moved 25 mm (5 of 6 parts agree). Moves below are relative to it.", "a position_modified"]);
   const many = Array.from({ length: 150 }, (_, i) => ["part " + String.fromCharCode(97 + i / 26, 97 + i % 26), 20 * i]);
   assert.match((await run(many, many.map(([name, x], i) => [name, x + (i < 60 ? 3 * i + 1 : 1000)])))[0], /^Model moved 1000 mm \(90 of 150/);
+});
+
+test("half a turn is found, and said to look like an edit", async () => {
+  const bracket = [[[0, 0, 0], [60, 20, 5]], [[0, 0, 5], [5, 20, 40]], [[40, 3, 5], [6, 4, 9]]];
+  const plate = (x, y) => [[[0, 0, 0], [100, 60, 6]], [[x, y, 6], [12, 12, 20]]];
+  const round = ([x, y, z]) => [100 - x, 60 - y, z], apart = ([x, y, z]) => [120 - x, 60 - y, z];
+  const run = async (a, b, place) => {
+    const { report, scene } = await compare(blocks(a), blocks(b, place), noCad);
+    return changeRows(report, scene).map((r) => delta(r).replace(/ [\d.]+ mm/, "") + (facts(r).some((f) => f.text === SAME_AFTER_TURN) ? ", or an edit" : ""));
+  };
+  assert.deepEqual(await run(bracket, bracket, round), ["Whole model moved · turned, or an edit"]);
+  assert.deepEqual(await run(bracket, bracket, ([x, y, z]) => [31.2 - x, y, 28.6 - z]), ["Whole model moved · turned, or an edit"]);
+  assert.deepEqual(await run(plate(10, 12), plate(10, 12), apart), ["Whole model moved · turned, or an edit"]);
+  // Inertia says nothing about a turn of this one. Nothing is marked on it as changed.
+  const angle = [[[0, 0, 0], [60, 8, 20]], [[0, 8, 0], [8, 32, 20]]];
+  assert.deepEqual(await run(angle, angle, ([x, y, z]) => [80 - x, 40 - y, z]), ["Whole model moved · turned, or an edit"]);
+  const { scene } = await compare(blocks(angle), blocks(angle, ([x, y, z]) => [60 - x, 40 - y, z]), noCad);
+  assert.ok(scene.meshes.every((mesh) => !mesh.changedFaces && !mesh.outline));
+  // The boss moved to where a turned plate has it.
+  assert.deepEqual(await run(plate(10, 12), plate(78, 36)), ["Whole model moved · turned, or an edit"]);
+  // It stopped 4 mm short of there.
+  assert.deepEqual(await run(plate(10, 12), plate(74, 36)), ["Reshaped · up to"]);
+  // So does a slab that slid 10 mm under its two studs, although it almost fits after half a turn.
+  const slab = (x) => [[[x, 0, 0], [120, 80, 6]], [[40, 30, 6], [4, 4, 12]], [[80, 50, 6], [4, 4, 14]]];
+  assert.deepEqual(await run(slab(0), slab(10)), ["Reshaped · up to"]);
+  // A turn that changes the outline is no hole that moved. Rounding in the file is no distance.
+  const lean = (degrees) => ([x, y, z]) => [Math.cos(degrees * Math.PI / 180) * x - Math.sin(degrees * Math.PI / 180) * y, Math.sin(degrees * Math.PI / 180) * x + Math.cos(degrees * Math.PI / 180) * y, z];
+  for (const degrees of [30, 170, 179.5]) assert.deepEqual(await run(bracket, bracket, lean(degrees)), ["Whole model moved · turned"]);
+  // Neither is one that was edited too.
+  const corner = (y) => [[[0, 0, 0], [100, 100, 6]], [[0, 0, 6], [6, 100, 30]], [[50, y, 6], [8, 8, 8]]];
+  for (const degrees of [15, 90]) assert.deepEqual(await run(corner(20), corner(28), lean(degrees)), ["Reshaped · up to", "Whole model moved · turned"]);
+  const middle = [[[0, 0, 0], [100, 60, 6]], [[25.6, 28, 6], [4, 4, 9]], [[83.2, 28, 6], [4, 4, 5]]]; // its centre is at x = 50
+  assert.deepEqual(await run(middle, middle, ([x, y, z]) => [100.01 - x, 60 - y, z]), ["Whole model turned, or an edit"]);
+  // These look the same after half a turn.
+  assert.deepEqual(await run(plate(44, 24), plate(44, 24), round), []);
+  assert.deepEqual(await run(plate(44, 24), plate(44, 24), apart), ["Whole model moved"]);
 });
 
 test("a part without axes of its own is not called edited when it turned and moved", async () => {

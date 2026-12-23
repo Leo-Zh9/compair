@@ -92,7 +92,7 @@ function hidden(
   for (const [i, j] of scene.pairs) {
     const one = a.parts[i], two = b.parts[j];
     if (listed.has(i) || (!shift.some(Boolean) && equal(one.positions, two.positions) && equal(one.index, two.index))) continue;
-    const mm = gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift, false, false)?.max_sample_mm ?? 0;
+    const mm = gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift)?.max_sample_mm ?? 0;
     // Another volume or area is a difference at any size.
     if (mm > rounding || explained.has(one.positions)) found.push({ mm, meshed: explained.has(one.positions) || meshed(one, two, shift) });
   }

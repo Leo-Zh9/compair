@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BoxGeometry, CylinderGeometry, Euler, ExtrudeGeometry, Matrix4, Path, Shape } from "three";
+import { layer, sameMesh } from "../src/approx/lay.ts";
+import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
+import { compare } from "../src/formats/compare.ts";
+import { model } from "../src/formats/model.ts";
+import { surfaces } from "../src/formats/surface.ts";
+import { facts, POSITION_UNCLEAR } from "../src/lib/review.ts";
+import { changeRows } from "../src/lib/rows.ts";
+
+// A prism of this outline with round holes [x, y, radius].
+function prism(outline, depth, holes = [], segments = 24) {
+  const shape = new Shape();
+  outline.forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y)));
+  shape.closePath();
+  for (const [x, y, r] of holes) shape.holes.push(new Path().absarc(x, y, r, 0, 2 * Math.PI, true));
+  return new ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: segments });
+}
+const plate = (w, h, d, holes, segments) => prism([[0, 0], [w, 0], [w, h], [0, h]], d, holes, segments);
+const block = (w, d, h, x = 0, y = 0, z = 0) => new BoxGeometry(w, d, h).translate(x + w / 2, y + d / 2, z + h / 2);
+const angle = (w) => prism([[0, 0], [w, 0], [w, 40], [40, 40], [40, 200], [0, 200]], 150);
+const disc = (r, n) => new CylinderGeometry(r, r, 10, n);
+const ring = (r, n) => Array.from({ length: n }, (_, i) => [r * Math.cos((2 * i * Math.PI) / n), r * Math.sin((2 * i * Math.PI) / n)]);
+const flange = (r, segments = 24) => prism(ring(30, 64), 6,
+  [[0, 0, 8], [20, 0, r], [-20, 0, 1.7], [0, 20, 1.7], [0, -20, 1.7]], segments);
+
+const D = Math.PI / 180;
+const at = (x = 0, y = 0, z = 0, a = 0, b = 0, c = 0) =>
+  new Matrix4().makeTranslation(x, y, z).multiply(new Matrix4().makeRotationFromEuler(new Euler(a * D, b * D, c * D)));
+
+function mesh(shape, place = new Matrix4()) {
+  const positions = Float32Array.from([shape].flat().flatMap((g) => [...(g.index ? g.toNonIndexed() : g.clone()).applyMatrix4(place).attributes.position.array]));
+  return { positions, index: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i) };
+}
+function obj(parts) {
+  let next = 1;
+  const text = parts.map(([shape, place], n) => {
+    const { positions: p } = mesh(shape, place), lines = ["o part " + n];
+    for (let i = 0; i < p.length; i += 3) lines.push("v " + [...p.slice(i, i + 3)].join(" "));
+    for (let i = 0; i < p.length; i += 9, next += 3) lines.push(`f ${next} ${next + 1} ${next + 2}`);
+    return lines.join("\n");
+  }).join("\n");
+  return { name: "parts.obj", bytes: new TextEncoder().encode(text) };
+}
+const noCad = () => { throw new Error("No CAD file here."); };
+const changes = async (base, head) => (await compare(obj(base), obj(head), noCad)).report.changes;
+
+// "edited 0.5, moved 50 turned". Every move also says what is left between the shapes, or that nobody looked.
+async function run(old, now, place) {
+  return (await changes([[old]], [[now, place]])).map(({ category, evidence: e }) => {
+    if (category === "geometry_modified") return "edited " + (e.max_sample_mm?.toFixed(1) ?? "");
+    assert.equal((typeof e.shape_gap_mm === "number") + (e.shape_compared === false), 1);
+    return ["moved", e.centroid_moved_mm >= 0.2 && e.centroid_moved_mm.toFixed(0), e.turned && "turned"].filter(Boolean).join(" ");
+  }).join(", ");
+}
+
+test("an edit is found in a part that moved or turned, and measured where the part is now", async () => {
+  const one = plate(60, 40, 5, [[45, 28, 1.7]]), wide = plate(60, 40, 5, [[45, 28, 2.1]]);
+  assert.equal(await run(flange(1.7), flange(2.5), at(50)), "edited 0.8, moved 50");
+  assert.equal(await run(plate(200, 200, 5), plate(200, 200, 5, [[60, 40, 1.5]]), at(10)), "edited 2.4, moved 10");
+  for (const degrees of [35, 90]) assert.match(await run(one, wide, at(0, 0, 0, 0, 0, degrees)), /^edited 0\.4, moved \d+ turned$/);
+  assert.match(await run(one, wide, at(31, -12, 7, 63, -40, 132)), /^edited 0\.4, moved \d+ turned$/);
+});
+
+test("a part that only moved or turned is not called edited", async () => {
+  const square = plate(40, 40, 5, [[32, 20, 1.7]]);
+  assert.equal(await run(square, square, at(30)), "moved 30");
+  assert.match(await run(square, square, at(0, 0, 0, 0, 0, 30)), /^moved \d+ turned$/);
+  // Another export has its corners elsewhere, and a round part shows no turn in its inertia.
+  assert.equal(await run(flange(1.7), flange(1.7, 30), at(0, 0, 0, 0, 0, 45)), "moved turned");
+  assert.equal(await run(disc(20, 64), disc(20, 90), at(50)), "moved 50");
+  // The holes are a small part of a round flange, and its volume and area changed with the facets.
+  const six = (n, segments) => prism(ring(40, n), 8, [[0, 0, 10], ...ring(28.8, 6).map((spot) => [...spot, 3.3])], segments);
+  assert.equal(await run(six(96, 32), six(48, 20), at(0, 0, 0, 0, 0, 17)), "moved turned");
+  // Two moments are so close here that inertia does not show a small turn.
+  const nearly = plate(40, 41, 4, [[10, 30.75, 2], [30, 30.75, 2], [12, 10.25, 1.5]]);
+  for (const degrees of [1, 3, 9]) assert.match(await run(nearly, nearly, at(50, 0, 0, 0, 0, degrees)), /^moved \d+ turned$/);
+  assert.equal(await run(block(30, 30, 30), block(30, 30, 30), at(50)), "moved 50");
+});
+
+test("a part that stayed and was edited does not read as moved", async () => {
+  // The hole and the boss went to where a turn of the part would have taken them.
+  assert.equal(await run(plate(40, 40, 5, [[32, 20, 1.7]]), plate(40, 40, 5, [[28.5, 28.5, 1.7]])), "edited 2.5");
+  const cube = (x, y) => [block(30, 30, 30), block(5, 5, 6, x, y, 30)];
+  assert.equal(await run(cube(22.5, 12.5), cube(19.5, 19.5)), "edited 6.0");
+});
+
+test("growth is an edit, however the part lies", async () => {
+  const tilted = at(50, 20, 9, 57, 29, 115);
+  for (const by of [0.16, 0.2, 0.29]) {
+    const edited = "edited " + by.toFixed(1);
+    assert.equal(await run(angle(300), angle(300 + by)), edited);
+    assert.equal(await run(angle(300), angle(300 + by), at(-by / 2)), edited); // half of it on each side
+    assert.equal(await run(angle(300), angle(300 + by), at(5)), edited + ", moved 5");
+    assert.match(await run(angle(300), angle(300 + by), tilted), new RegExp(`^${edited}, moved \\d+ turned$`));
+  }
+  // The main axes of this one lean after the edit, and along them it seems to fit.
+  const long = (w) => prism([[0, 0], [w, 0], [w, 40], [40, 40], [40, 400], [0, 400]], 60);
+  assert.equal(await run(long(150), long(150.24), at(5)), "edited 0.2, moved 5");
+  // Below the threshold it is no edit, but no move of half as much either.
+  for (const place of [at(), at(-0.07)]) {
+    const { changes, notes } = (await compare(obj([[angle(300)]]), obj([[angle(300.14), place]]), noCad)).report;
+    assert.deepEqual(changes, []);
+    assert.ok(notes.some((text) => text.includes("too little to be listed as a change")));
+  }
+  // Other facets make a round part wider too.
+  assert.equal(await run(disc(100, 64), disc(100, 90), at(50)), "moved 50");
+});
+
+test("a part that was exported from another place in the assembly is measured where it fits", async () => {
+  // A joint with a corner cut off and a hole filled. It turned in a box of the same size.
+  const joint = (cut, ...holes) => prism([[0, 0], [60, 0], [60, 25], [60 - cut, 40], [30, 40], [30, 18], [0, 18]], 12, holes);
+  const old = joint(10, [10, 9, 4], [50, 12, 2]), now = joint(16, [10, 9, 4]);
+  assert.match(await run(old, now), /^edited 6\.0$/);
+  assert.match(await run(old, now, at(141, -11)), /^edited 6\.0, moved 141$/);
+  assert.match(await run(old, now, at(141, -11, 0, 0, 0, 180)), /^edited (5\.9|6\.0), moved \d+ turned$/);
+  // Where it also grew a little, two places are nearly the same. They do not rule each other out.
+  assert.equal(await run(block(60, 40, 20), block(60.3, 40, 20), at(35)), "edited 0.3, moved 35");
+  // Most of a large sheet says nothing about a move in its plane.
+  const holes = [[350, 150, 4], [780, 300, 4], [1200, 600, 4]];
+  assert.equal(await run(plate(1750, 747, 1.5, holes), plate(1753.9, 747, 1.5, holes), at(12, -7.9)), "edited 3.9, moved 14");
+  assert.equal(await run(plate(1661, 732, 0.8, holes), plate(1662.3, 732, 0.8, holes), at(3)), "edited 1.3, moved 3");
+  // Two shapes with nothing in common but their box.
+  const found = await changes([[angle(300)]], [[[block(300, 60, 150, 0, 70), block(40, 200, 150, 260)], at(500)]]);
+  assert.deepEqual(found.map((c) => c.evidence), [{ position_unclear: true }]);
+});
+
+test("a row says what is known about the shape of a part that moved", async () => {
+  const said = async (old, now, place) => {
+    const { report, scene } = await compare(obj([[old]]), obj([[now, place]]), noCad);
+    return changeRows(report, scene).map((row) => [row.cat, ...facts(row).map((f) => f.text).filter((text) => /shape/.test(text))]);
+  };
+  assert.deepEqual(await said(angle(300), angle(300.14), at(50)), [["position_modified", "Same shape within 0.081 mm"]]);
+  assert.deepEqual(await said(angle(300), angle(300), at(50)), [["position_modified"]]);
+  assert.deepEqual(await said(angle(300), angle(300.2), at(50)), [["geometry_modified"], ["position_modified"]]);
+  assert.deepEqual(await said(angle(300), [block(300, 60, 150, 0, 70), block(40, 200, 150, 260)], at(500)), [["geometry_modified", POSITION_UNCLEAR]]);
+});
+
+test("the same triangles give the turn from three corners", () => {
+  const place = at(31, -12, 7, 63, -40, 132), one = mesh(angle(300));
+  const { gap, pose } = sameMesh(one, mesh(angle(300), place));
+  assert.ok(gap < 1e-3);
+  assert.ok(pose.r.flat().every((v, i) => Math.abs(v - place.elements[4 * (i % 3) + Math.floor(i / 3)]) < 1e-5));
+  assert.equal(sameMesh(one, mesh(disc(20, 64))), null);
+});
+
+test("the search ends at its limit, and what was not compared says so", async () => {
+  const body = { ...mesh(angle(300)), c: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], moments: [1, 2, 3] };
+  assert.equal(layer({ points: 100 })(body, { ...mesh(flange(2)), c: body.c, axes: body.axes, moments: body.moments }), null);
+  // Three plates that went apart, turned and got a wider hole. The points are enough for the first one.
+  const side = (radius, far = 0, degrees = 0) => model(obj([0, 1, 2].map((i) => [plate(40 + i / 50, 40, 5, [[30, 24, radius]]), at(far * i * i, 60 * i, 0, 0, 0, degrees)])), "mm", noCad);
+  const { report } = approximateDiff(await side(1.7), await side(2.1, 70, 35), { ...DEFAULT_TOL, turnPoints: 40000 }, surfaces(0.15, 3));
+  const moves = report.changes.filter((c) => c.category === "position_modified"), unknown = moves.filter((c) => c.evidence.shape_compared === false);
+  assert.equal(moves.length, 3);
+  assert.equal(report.changes.length - moves.length + unknown.length, 3); // each is edited, or nobody looked
+  assert.ok(unknown.length === 1 || unknown.length === 2, `${unknown.length} not compared`);
+  // The main axes still tell where an edited part went.
+  const long = (x) => [plate(60, 40, 5, [[x, 28, 1.7], [12, 9, 3]])];
+  const one = async (...parts) => model(obj([parts]), "mm", noCad);
+  const { changes: rest } = approximateDiff(await one(...long(45)), await one(...long(46.5), at(70, 0, 0, 0, 0, 35)), { ...DEFAULT_TOL, turnPoints: 0 }, surfaces(0.15, 1)).report;
+  assert.deepEqual(rest.map((c) => [c.category, c.evidence.shape_compared]), [["geometry_modified", undefined], ["position_modified", undefined]]);
+});
