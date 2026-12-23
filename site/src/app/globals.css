@@ -1007,6 +1007,9 @@ dialog[open] {
   font-size: 13px;
   line-height: 1.55;
 }
+.file-dialog .source {
+  margin-top: 14px;
+}
 .file-dialog fieldset {
   min-width: 0;
 }

@@ -1,4 +1,4 @@
-import { kind, validate, type Settings, type Unit } from "../formats/settings.ts";
+import { defaults, ext, extensions, kind, validate, type Settings, type Unit } from "../formats/settings.ts";
 
 export type Preview = {
   repo: string;
@@ -9,10 +9,13 @@ export type Preview = {
   files: { old: string; next: string }[];
   settings: Settings;
   index: number;
+  note?: string; // what the pull request has besides these files, never part of a link
 };
 
+const isSha = (sha: unknown): sha is string => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha);
+
 function validPath(path: string) {
-  return !/[\x00-\x1f\x7f\\\uFFFD]/.test(path) &&
+  return !/[\x00-\x1f\x7f\\\uFFFD\p{Surrogate}]/u.test(path) &&
     path.split("/").every((p) => p && p !== "." && p !== "..");
 }
 
@@ -24,8 +27,8 @@ export function parsePreview(params: URLSearchParams): Preview {
   const old = params.getAll("old"), next = params.getAll("new");
   const index = Number(get("index") || 0);
   if (!/^[a-z\d-]+\/[a-z\d_.-]+$/i.test(repo) || !validPath(repo) ||
-      ![pr, run].every((id) => /^[1-9]\d*$/.test(id)) ||
-      ![base, head].every((sha) => /^[0-9a-f]{40}$/.test(sha)) ||
+      ![pr, ...params.getAll("run")].every((id) => /^[1-9]\d*$/.test(id)) ||
+      ![base, head].every(isSha) ||
       !old.length || old.length > 3 || old.length !== next.length ||
       !Number.isInteger(index) || index < 0 || index >= old.length) {
     throw new Error("Invalid GitHub preview.");
@@ -43,7 +46,7 @@ export function parsePreview(params: URLSearchParams): Preview {
 
 export function previewParams(p: Preview) {
   const params = new URLSearchParams({
-    repo: p.repo, pr: p.pr, run: p.run, base: p.base, head: p.head,
+    repo: p.repo, pr: p.pr, ...(p.run && { run: p.run }), base: p.base, head: p.head,
     unit: p.settings.base, t: String(p.settings.tolerance), index: String(p.index),
   });
   for (const file of p.files) {
@@ -55,28 +58,31 @@ export function previewParams(p: Preview) {
 
 const limit = 100 * 1024 * 1024;
 
+async function body(response: Response, max: number) {
+  const reader = response.body!.getReader();
+  const chunks: ArrayBuffer[] = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return chunks;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new Error("This file exceeds the 100 MB preview limit.");
+    }
+    chunks.push(value.slice().buffer);
+  }
+}
+
 async function read(repo: string, commit: string, path: string, signal: AbortSignal) {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
   const response = await fetch(`https://raw.githubusercontent.com/${repo}/${commit}/${encoded}`, {
     signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
   });
   if (!response.ok || !response.body) throw new Error("GitHub could not provide both public revisions.");
-  const reader = response.body.getReader();
-  const chunks: ArrayBuffer[] = [];
-  let size = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      throw new Error("This file exceeds the 100 MB preview limit.");
-    }
-    chunks.push(value.slice().buffer);
-  }
-  if (!size) throw new Error("One revision is empty.");
-  const file = new File(chunks, path.split("/").at(-1)!);
-  if (size < 1024 && (await file.text()).startsWith("version https://git-lfs.github.com/spec/v1"))
+  const file = new File(await body(response, limit), path.split("/").at(-1)!);
+  if (!file.size) throw new Error("One revision is empty.");
+  if (file.size < 1024 && (await file.text()).startsWith("version https://git-lfs.github.com/spec/v1"))
     throw new Error("Download both Git LFS revisions to compare locally.");
   return file;
 }
@@ -90,4 +96,74 @@ export async function fetchPreview(p: Preview, signal: AbortSignal) {
   } finally {
     controller.abort();
   }
+}
+
+// Only the owner, the repository and the number are taken from the text.
+export function pullLink(text: string) {
+  const [, repo, pr] =
+    /^(?:https?:\/\/)?(?:www\.)?github\.com\/([a-z\d-]+\/[a-z\d_.-]+)\/pull\/([1-9]\d{0,9})(?:[/?#].*)?$/i.exec(text.trim()) ?? [];
+  if (!repo || !validPath(repo)) throw new Error("Use a github.com pull request URL.");
+  return { repo, pr };
+}
+
+const unreadable = "GitHub could not provide this pull request. Try again later or choose the files instead.";
+
+async function ask(path: string, signal: AbortSignal, missing = unreadable) {
+  let response: Response;
+  try {
+    response = await fetch("https://api.github.com/repos/" + path, {
+      signal, credentials: "omit", referrerPolicy: "no-referrer",
+    });
+  } catch {
+    throw new Error("Could not reach GitHub. Check your connection and try again.");
+  }
+  if (response.status === 404) throw new Error(missing);
+  if (response.status === 429 || (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0"))
+    throw new Error("You reached GitHub’s hourly limit for visitors. Try again later or choose the files instead.");
+  if (!response.ok || !response.body) throw new Error(unreadable);
+  try {
+    return JSON.parse(await new Blob(await body(response, limit / 10)).text());
+  } catch (cause) {
+    throw new Error(unreadable, { cause }); // cut off, too long or no JSON
+  }
+}
+
+function list(names: string[]) {
+  return names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+}
+
+export async function findPreview(text: string, signal: AbortSignal): Promise<Preview> {
+  const { repo, pr } = pullLink(text);
+  const request = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
+  const pull = await ask(`${repo}/pulls/${pr}`, request, "This pull request is private or does not exist. Choose its files instead.");
+  const target = pull?.base?.sha, head = pull?.head?.sha;
+  if (!isSha(target) || !isSha(head)) throw new Error(unreadable);
+  // Like the Action, compare from the commit where the branch left its target.
+  const diff = await ask(`${repo}/compare/${target}...${head}?per_page=1`, request);
+  const base = diff?.merge_base_commit?.sha;
+  if (!isSha(base) || !Array.isArray(diff.files)) throw new Error(unreadable);
+
+  const files: Preview["files"] = [], others: string[] = [];
+  for (const file of diff.files) {
+    const next = file?.filename, old = file?.status === "renamed" ? file.previous_filename : next;
+    if (typeof next !== "string" || typeof old !== "string") throw new Error(unreadable);
+    const [before, after] = [old, next].map((path) => extensions.includes(ext(path)));
+    if (!before && !after) continue;
+    const added = !before || file.status === "added", removed = !after || file.status === "removed";
+    if (!added && !removed && files.length < 3 && validPath(old) && validPath(next) && kind(old) === kind(next))
+      files.push({ old, next });
+    else others.push((after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (removed)" : ""));
+  }
+  const cut = diff.files.length < 300 ? "" : "GitHub lists only the first 300 changed files.";
+  const say = (...sentences: string[]) => sentences.filter(Boolean).join(" ");
+  if (!files.length)
+    throw new Error(say(others.length
+      ? `This pull request has no CAD file with two revisions to compare: ${list(others)}.`
+      : "This pull request changes no supported CAD file.", cut));
+  const note = say(
+    others.length ? `Showing ${files.length} of ${files.length + others.length} CAD files. Not shown: ${list(others)}.` : "",
+    cut,
+    files.some(({ next }) => /\.(stl|obj|brep)$/i.test(next)) ? "STL, OBJ and BREP are read in mm." : "",
+  );
+  return { repo, pr, run: "", base, head, files, settings: defaults, index: 0, note };
 }
