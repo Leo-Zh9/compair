@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { indexParts, maskFor, updateHidden } from "../src/lib/visibility.ts";
+import { changeView, followView, indexParts, maskFor, updateHidden } from "../src/lib/visibility.ts";
 
 const part = (name, g = 0) => ({ name, path: name, g });
 
@@ -30,6 +30,31 @@ test("bulk actions are reversible and ignore rows without meshes", () => {
   assert.deepEqual(updateHidden(parts, all, "isolate", [1]), new Set([0]));
   assert.deepEqual(updateHidden(parts, all, "show", [0, 1]), new Set());
   assert.deepEqual(before, new Set([1]));
+});
+
+test("after Isolate the chosen part takes the place of the last one", () => {
+  const { parts } = indexParts({ base: [], head: ["a", "b", "c", "d"].map((name) => part(name)), pairs: [] });
+  const shown = (view) => parts.map((p) => p.id).filter((i) => !view.hidden.has(i));
+  const whole = { hidden: new Set() };
+  assert.equal(followView(parts, whole, [1]), whole, "nothing was isolated");
+  const hidden = changeView(parts, whole, "hide", [3]);
+  assert.equal(followView(parts, hidden, [3]), hidden);
+  let view = changeView(parts, hidden, "isolate", [0]);
+  view = followView(parts, view, [1]);
+  assert.deepEqual(shown(view), [1]);
+  assert.equal(followView(parts, view, [3]), view, "a part hidden before stays hidden");
+  assert.equal(followView(parts, view, []), view, "a change without a shape");
+  view = changeView(parts, view, "hide", [1]);
+  assert.deepEqual(shown(followView(parts, view, [1])), []);
+  view = followView(parts, view, [2]);
+  assert.deepEqual(shown(view), [2]);
+  view = changeView(parts, view, "show", [1]);
+  assert.deepEqual(shown(view), [1, 2]);
+  assert.deepEqual(shown(followView(parts, view, [1])), [1]);
+  const all = changeView(parts, view, "show", [0, 1, 2, 3]);
+  assert.deepEqual(shown(followView(parts, all, [1])), [0, 1, 2, 3], "Show all ends it");
+  const wanted = followView(parts, changeView(parts, hidden, "isolate", [3]), [0]);
+  assert.deepEqual(shown(followView(parts, wanted, [3])), [3], "a hidden part that was isolated on purpose");
 });
 
 for (const sample of JSON.parse(readFileSync(new URL("../src/sample-index.json", import.meta.url)))) {
