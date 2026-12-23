@@ -1,6 +1,7 @@
 import { maxParts } from "./limits.ts";
 import { BufferGeometry, Matrix4, Mesh, Object3D, Vector3 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
+import type { Painted } from "./colors.ts";
 import type { Look } from "./look.ts";
 import { instanceId } from "./shapes.ts";
 import { Unsupported } from "./unsupported.ts";
@@ -43,11 +44,11 @@ export function join(parts: ParsedPart[]): ParsedPart {
     vertex += p.positions.length;
   }
   const undrawn = parts.reduce((sum, p) => sum + (p.undrawn ?? 0), 0);
-  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn };
+  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
 }
 
 // Meshes with the same owner make one part, which takes its name and place in the tree.
-export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh, look?: (mesh: Mesh) => Look) {
+export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh, look?: (mesh: Mesh) => Look, painted?: (mesh: Mesh) => Painted) {
   const parts = new Map<Object3D, ParsedPart[]>();
   root.updateMatrixWorld(true);
   let vertices = 0;
@@ -63,6 +64,7 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
     const mesh = fromGeometry(o.geometry, top.name || "Mesh", o.matrixWorld, scale, path);
     if (!top.name) mesh.unnamed = true;
     if (look) mesh.look = [look(o)];
+    if (painted) mesh.painted = painted(o);
     if (!parts.get(top)?.push(mesh)) parts.set(top, [mesh]);
   });
   return { parts: [...parts.values()].map(join) };

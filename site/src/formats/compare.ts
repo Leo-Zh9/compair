@@ -1,5 +1,6 @@
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
+import { recolored } from "./colors.ts";
 import { doubt } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
@@ -20,6 +21,7 @@ import { sameTriangles } from "./triangles.ts";
 import { Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
+const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
 const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
 
@@ -233,6 +235,12 @@ export async function compare(
     const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
     remark(result.report, { kind: "open_mesh", text, differs: true });
   }
+  const alike = reads(base.name) === reads(head.name);
+  if (alike) // another format often has other colors for the same model
+    for (const change of recolored(a, b, result.scene, result.report.changes)) {
+      result.report.changes.push({ level: "part", ...change });
+      result.report.counts.metadata_changed = (result.report.counts.metadata_changed ?? 0) + 1;
+    }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {
     result.report.undrawn = undrawn;
@@ -249,6 +257,11 @@ export async function compare(
   }
   const looks = compareLooks(a, b, result);
   if (looks) remark(result.report, looks);
+  // Where colors are not read, nobody may think that they are the same.
+  const colored = !alike && [a, b].every(({ parts }) => parts.some((p) => p.painted?.some(({ color }) => color)));
+  const unread = a.unread ?? b.unread, equal = unread && unread.text !== null && a.unread?.text === b.unread?.text;
+  if (!result.report.changes.length && !result.report.remarks?.some((r) => r.differs) && (colored || (unread && !equal)))
+    remark(result.report, { kind: "left_out", text: (unread?.what ?? "Colors") + " were not compared.", differs: false });
   if (unchanged) result.report.same_triangles = true;
   if (merged) {
     result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");
