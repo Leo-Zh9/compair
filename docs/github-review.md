@@ -170,6 +170,20 @@ These inputs take over what such a script usually does:
 
 Both can run side by side. The Action writes only its own comment, job summary and JSON artifact. Remove the script once both agree on your files.
 
+## What changes when you update
+
+For workflows that pin `dbc9f4d` or an older commit. Inputs, their defaults, outputs and permissions are the same.
+
+- **The repository is called `compear` now.** Write `Leo-Zh9/compear@` and the commit after `uses:`. GitHub does not forward the earlier name there, and the job fails with `repository not found`.
+- **The first comment.** List the path of the workflow itself under `on.pull_request.paths`, or the pull request that updates it gets no comment.
+- **Time.** A review stops after 220 seconds in total, and what was not finished is named. If your files are large or you raised `timeout-minutes`, set [both limits](#give-a-review-more-time) as the supplied workflow has them.
+- **The check is green without `fail-on`,** also when a file could not be compared. The comment says so at the top. If you rely on a red check for that, set `fail-on`.
+- **`fail-on`.** Some edits that were listed as `position_modified` are now `geometry_modified`, and a file with a single part now lists its move. If you name only one of the two, check whether you want both.
+- **`paths` with several lines.** Every line counts now. Before, only the first one did. Remove the lines that you do not want.
+- **Scripts that read [the JSON](#the-json-report).** `baseCommit` is the commit where the branch left its target. The states `unsupported` and `not_finished` are new, and so are `reason`, `printCheck` and `timeLimitSeconds`. `changed-files` counts a moved file once and leaves out files that cannot be read. A newer commit had the state `not_compared`, which is `comparison_failed` now.
+- **Git LFS.** The address of the LFS server comes from the target branch. Merge a new address in `.lfsconfig` before the files that need it.
+- **glTF.** A file with an unknown extension is listed as **Not compared**. Export it without that extension.
+
 ## Remove the review
 
 Delete `.github/workflows/cad-review.yml` from every branch that receives pull requests. GitHub runs the workflow from the merge of a pull request with its target branch.
