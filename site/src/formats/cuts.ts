@@ -44,7 +44,7 @@ export function outline({ positions, index }: ParsedPart, shift: Vector3, { face
 // Cuts the triangles of a part along `edges` and corrects `faces`, its marks. `tree` holds the same part.
 export function cut(
   { positions, index }: ParsedPart, faces: Uint8Array, edges: Line3[], tree: MeshBVH,
-  distance: (v: Vector3) => number, tolerance: number, allowance: { pieces: number },
+  beyond: (v: Vector3) => boolean, tolerance: number, allowance: { pieces: number },
 ) {
   if (!edges.length) return;
   const points = new Map<string, Point>();
@@ -54,7 +54,8 @@ export function cut(
     if (!p) points.set(key, (p = { at, id: points.size }));
     return p;
   };
-  const corners = (face: number) => [0, 1, 2].map((k) => point(new Vector3().fromArray(positions, 3 * index[3 * face + k])));
+  const places = (face: number) => [0, 1, 2].map((k) => new Vector3().fromArray(positions, 3 * index[3 * face + k]));
+  const corners = (face: number) => places(face).map(point);
   // Pieces share the points that divide their sides, so that no gaps show between them.
   const split = new Map<string, Point>();
   const key = (p: Point, q: Point) => (p.id < q.id ? p.id + "," + q.id : q.id + "," + p.id);
@@ -63,7 +64,7 @@ export function cut(
     return middle ? [...side(p, middle), ...side(middle, q)] : [p];
   };
   const divided = (ring: Point[]) => ring.flatMap((p, i) => side(p, ring[(i + 1) % ring.length]));
-  const centre = (ring: Point[]) => ring.reduce((sum, p) => sum.addScaledVector(p.at, 1 / ring.length), new Vector3());
+  const centre = (ring: Vector3[]) => ring.reduce((sum, p) => sum.addScaledVector(p, 1 / ring.length), new Vector3());
 
   // The triangles that each edge lies on, and all those near one.
   const touched = new Set<number>();
@@ -127,8 +128,8 @@ export function cut(
     if (rings.length === 1) continue;
     // One changed sample marks a piece: better too much than too little.
     pieces.set(face, rings.map((ring) => {
-      const middle = centre(ring);
-      return { ring, hot: [middle, ...ring.map((p) => p.at.clone().lerp(middle, 0.05))].some((at) => distance(at) > tolerance) };
+      const middle = centre(ring.map((p) => p.at));
+      return { ring, hot: [middle, ...ring.map((p) => p.at.clone().lerp(middle, 0.05))].some(beyond) };
     }));
   }
 
@@ -136,15 +137,15 @@ export function cut(
   // a triangle, unless it is tiny.
   for (const face of touched) {
     if (faces[face] || pieces.has(face)) continue;
-    const ring = corners(face).map((p) => p.at), middle = centre(corners(face));
+    const ring = places(face), middle = centre(ring);
     if (ring.every((p) => p.distanceTo(middle) < 4 * tolerance)) continue;
     const between = ring.map((p, i) => p.clone().lerp(ring[(i + 1) % 3], 0.5));
-    if ([...between, ...ring.map((p) => p.clone().lerp(middle, 0.4))].some((at) => distance(at) > tolerance)) faces[face] = 1;
+    if ([...between, ...ring.map((p) => p.clone().lerp(middle, 0.4))].some(beyond)) faces[face] = 1;
   }
 
   // A triangle that is changed throughout, or not at all, stays whole. Its sides only take on the
   // points of a neighbour that was cut.
-  const used = new Set<Point>(), places = new Set<number>();
+  const used = new Set<Point>(), columns = new Set<number>();
   for (const [face, list] of pieces) {
     const any = list.some((p) => p.hot);
     faces[face] = Number(any);
@@ -152,16 +153,16 @@ export function cut(
     else for (const { ring } of list) for (const p of divided(ring)) used.add(p);
   }
   if (!used.size) return;
-  for (const p of used) places.add(p.at.x);
+  for (const p of used) columns.add(p.at.x);
   const rows: number[] = [], weights = new Vector3();
   for (let face = 0; face < faces.length; face++) {
     const list = pieces.get(face);
-    if (!list && [0, 1, 2].filter((k) => places.has(positions[3 * index[3 * face + k]])).length < 2) continue;
+    if (!list && [0, 1, 2].filter((k) => columns.has(positions[3 * index[3 * face + k]])).length < 2) continue;
     const whole = corners(face);
     for (const { hot, ring } of list ?? [{ hot: !!faces[face], ring: whole }]) {
       const full = divided(ring).filter((p) => used.has(p) || whole.includes(p));
       if (!list && full.length === 3) continue;
-      const middle = centre(full);
+      const middle = centre(full.map((p) => p.at));
       const fan = full.length === 3 ? [full.map((p) => p.at)] : full.map((p, i) => [middle, p.at, full[(i + 1) % full.length].at]);
       for (const triangle of fan) {
         rows.push(face, Number(hot));
