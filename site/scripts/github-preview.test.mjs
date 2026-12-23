@@ -45,10 +45,85 @@ test("fetches just the selected pair without credentials or referrers", async (t
   assert.equal(head.name, "part (2).stl");
 });
 
-test("rejects missing public files and LFS pointers", async (t) => {
+test("rejects missing public files and damaged LFS pointers", async (t) => {
   for (const res of [() => new Response("", { status: 404 }), () => new Response("version https://git-lfs.github.com/spec/v1")]) {
     const mock = t.mock.method(globalThis, "fetch", async () => res());
     await assert.rejects(fetchPreview(parsePreview(params()), new AbortController().signal));
+    mock.mock.restore();
+  }
+});
+
+test("loads a revision in Git LFS from the host that has it", async (t) => {
+  const p = parsePreview(params()), signal = new AbortController().signal;
+  const [oldPath, newPath] = [`owner/repo/${p.base}/plates/part%20%231.stl`, `owner/repo/${p.head}/plates/part%20(2).stl`];
+  const pointer = (size) => () => new Response(`version https://git-lfs.github.com/spec/v1\noid sha256:${"0".repeat(64)}\nsize ${size}\n`);
+  const text = (value) => () => new Response(value);
+  const load = async (raw, media) => {
+    const calls = [];
+    const mock = t.mock.method(globalThis, "fetch", async (url, init) => {
+      assert.deepEqual([init.credentials, init.referrerPolicy, init.redirect], ["omit", "no-referrer", "error"]);
+      calls.push(url);
+      const [host, answers] = url.startsWith("https://raw.githubusercontent.com/")
+        ? ["https://raw.githubusercontent.com/", raw] : ["https://media.githubusercontent.com/media/", media];
+      return answers[[oldPath, newPath].indexOf(url.replace(host, ""))]();
+    });
+    try {
+      const files = await fetchPreview(p, signal);
+      return { calls, names: files.map((f) => f.name), texts: await Promise.all(files.map((f) => f.text())) };
+    } finally {
+      mock.mock.restore();
+    }
+  };
+  const both = await load([pointer(9), pointer(8)], [text("solid old"), text("solid it")]);
+  assert.deepEqual(both.texts, ["solid old", "solid it"]);
+  assert.deepEqual(both.names, ["part #1.stl", "part (2).stl"]);
+  assert.equal(both.calls.length, 4);
+  const one = await load([text("solid before"), pointer(9)], [null, text("solid new")]);
+  assert.deepEqual(one.texts, ["solid before", "solid new"]);
+  assert.equal(one.calls.length, 3);
+
+  const refused = /^Error: GitHub could not provide part \(2\)\.stl from Git LFS\. Choose the files instead\.$/;
+  const missing = () => new Response("", { status: 404 }), blocked = () => { throw new TypeError("Failed to fetch"); };
+  for (const answer of [missing, blocked, text("solid"), text("solid that is longer")])
+    await assert.rejects(load([text("solid before"), pointer(9)], [null, answer]), refused);
+  let asked = 0;
+  const unread = () => (asked++, new Response("solid"));
+  await assert.rejects(load([text("solid before"), pointer(100 * 1024 * 1024 + 1)], [null, unread]), /exceeds the 100 MB/);
+  const sizeless = () => new Response("version https://git-lfs.github.com/spec/v1\noid sha256:" + "0".repeat(64) + "\n");
+  const midline = () => new Response(`version https://git-lfs.github.com/spec/v1\noid sha256:${"0".repeat(64)}\nold size 9\n`);
+  for (const answer of [sizeless, midline, ...["", "0", "-5", "+200000000", "0200000000", "5.5", "5e3", "0x10", "Infinity", "NaN", "5 5"].map(pointer)])
+    await assert.rejects(load([text("solid before"), answer], [null, unread]), refused);
+  assert.equal(asked, 0);
+  // A pointer is under 1 KB. A larger file that starts like one is the model itself.
+  const like = (await pointer(9)().text()).padEnd(1024);
+  assert.equal((await load([text("solid before"), text(like)], [null, unread])).texts[1], like);
+  assert.equal(asked, 0);
+  assert.equal((await load([text("solid before"), text(like.slice(0, 1023))], [null, text("solid new")])).texts[1], "solid new");
+});
+
+test("stops a download that is longer than it may be", async (t) => {
+  const p = parsePreview(params()), chunk = new Uint8Array(1024 * 1024);
+  let sent, cancelled;
+  const long = (megabytes) => () => {
+    sent = 0;
+    cancelled = false;
+    return new Response(new ReadableStream({
+      pull(stream) {
+        if (sent++ < megabytes) stream.enqueue(chunk);
+        else stream.close();
+      },
+      cancel() { cancelled = true; },
+    }));
+  };
+  const pointer = () => new Response(`version https://git-lfs.github.com/spec/v1\noid sha256:${"0".repeat(64)}\nsize ${3 * chunk.length}\n`);
+  for (const [raw, media, error, most] of [
+    [pointer, long(60), /from Git LFS/, 3],
+    [long(130), () => assert.fail("asked for a file that is not in Git LFS"), /exceeds the 100 MB/, 100],
+  ]) {
+    const mock = t.mock.method(globalThis, "fetch", async (url) =>
+      url.includes(p.base) ? new Response("solid before") : url.startsWith("https://media.") ? media() : raw());
+    await assert.rejects(fetchPreview(p, new AbortController().signal), error);
+    assert.ok(cancelled && sent <= most + 3, `${sent} MB were sent`);
     mock.mock.restore();
   }
 });

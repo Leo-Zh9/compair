@@ -66,7 +66,7 @@ async function body(response: Response, max: number) {
     const { value, done } = await reader.read();
     if (done) return chunks;
     size += value.byteLength;
-    if (size > max) {
+    if (!(size <= Math.min(max, limit))) { // also stops when max is not a number
       await reader.cancel();
       throw new Error("This file exceeds the 100 MB preview limit.");
     }
@@ -75,16 +75,30 @@ async function body(response: Response, max: number) {
 }
 
 async function read(repo: string, commit: string, path: string, signal: AbortSignal) {
-  const encoded = path.split("/").map(encodeURIComponent).join("/");
-  const response = await fetch(`https://raw.githubusercontent.com/${repo}/${commit}/${encoded}`, {
-    signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
-  });
-  if (!response.ok || !response.body) throw new Error("GitHub could not provide both public revisions.");
-  const file = new File(await body(response, limit), path.split("/").at(-1)!);
+  const name = path.split("/").at(-1)!;
+  const encoded = [repo, commit, ...path.split("/").map(encodeURIComponent)].join("/");
+  const load = async (url: string, max: number) => {
+    const response = await fetch(url + encoded, {
+      signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
+    });
+    if (!response.ok || !response.body) throw new Error("GitHub could not provide both public revisions.");
+    return new File(await body(response, max), name);
+  };
+  const file = await load("https://raw.githubusercontent.com/", limit);
   if (!file.size) throw new Error("One revision is empty.");
-  if (file.size < 1024 && (await file.text()).startsWith("version https://git-lfs.github.com/spec/v1"))
-    throw new Error("Download both Git LFS revisions to compare locally.");
-  return file;
+  const pointer = file.size < 1024 ? await file.text() : "";
+  if (!pointer.startsWith("version https://git-lfs.github.com/spec/v1")) return file;
+  // The repository keeps this file in Git LFS. The pointer names its size, and another host has it.
+  const size = Number(/^size ([1-9]\d*)$/m.exec(pointer)?.[1]);
+  if (size > limit) throw new Error("This file exceeds the 100 MB preview limit.");
+  try {
+    if (!Number.isInteger(size)) throw new Error("The pointer has no valid size.");
+    const stored = await load("https://media.githubusercontent.com/media/", size);
+    if (stored.size !== size) throw new Error("The size differs from the pointer.");
+    return stored;
+  } catch (cause) {
+    throw new Error(`GitHub could not provide ${name} from Git LFS. Choose the files instead.`, { cause });
+  }
 }
 
 export async function fetchPreview(p: Preview, signal: AbortSignal) {
