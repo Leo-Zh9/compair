@@ -227,11 +227,11 @@ class SelectionTest(unittest.TestCase):
         self.commit({"CAD/a.step": "1", "CAD/README.md": "1", "CAD/old.txt": "1", "CAD/export.step": body, "CAD/draft.txt": body + "x"})
         self.commit({"CAD/a.step": "2", "CAD/README.md": "2", "CAD/new notes.txt": "2", "CAD/export.txt": body, "CAD/draft.step": body + "x"})
         engine = self.tmp / "datum"
-        engine.write_text('#!/bin/sh\necho "compared ${10}"\necho "{}" > "$5"\n')
+        engine.write_text('#!/bin/sh\necho "compared $(basename "${10}")"\necho "{}" > "$5"\n')
         engine.chmod(0o700)
         self.run_script("CAD/", DATUM=str(engine))
         report = (self.tmp / "summary").read_text()
-        self.assertIn("compared CAD/a.step", report)
+        self.assertIn("compared a.step", report)
         self.assertIn("- Added `CAD/draft.step`", report)
         self.assertIn("- Deleted `CAD/export.step`", report)
         self.assertIn("Skipped 3 changed files in formats that cannot be read.", report)
@@ -277,12 +277,12 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         return seconds, (self.tmp / "summary").read_text(), [f.get("reason") or f["state"] for f in files]
 
     LATE = "ran out of time"
-    DONE = 'echo "$1 finished ${!#}"; if [[ $1 == git ]]; then echo "{}" > "$5"; fi'
+    DONE = 'last=${!#}; echo "$1 finished ${last##*/}"; if [[ $1 == diff ]]; then echo "{}" > "$5"; fi'
 
     def test_a_file_that_never_ends_does_not_stop_the_others(self):
         self.with_limits(FIRST_TRY="1", STEP_LIMIT="2", OTHER_LIMIT="2")
-        self.fake("node", 'if [[ "$*" == *b.stl* ]]; then hang; fi; echo "{}" > "${!#}"; echo "node finished ${4}"')
-        engine = 'if [[ "$1 $*" == "git "*b.step ]]; then hang; fi; ' + self.DONE
+        self.fake("node", 'if [[ "$*" == *b.stl* ]]; then hang; fi; echo "{}" > "${!#}"; echo "node finished ${5}"')
+        engine = 'if [[ "$1 $*" == "diff "*b.step ]]; then hang; fi; ' + self.DONE
         for policy, failed in (("", "false"), (" ,\t", "false"), ("removed", "true")):
             with self.subTest(policy=policy):
                 _, text, states = self.compare(["a.step", "b.step", "b.stl", "c.step", "c.stl"], engine, STL_DIR="prints", PATH=self.tools(), FAIL_ON=policy)
@@ -294,13 +294,13 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                 for name in ("b.step", "b.stl"):
                     self.assertRegex(table, rf"\| \[`{re.escape(name)}`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, ran out of time \|")
                     self.assertIn(f"**Not compared:** `{name}`. Ran out of time.", details)
-                self.assertEqual(re.findall("(?:git|reprint|node) finished .*", text),
-                                 ["git finished a.step", "reprint finished a.step", "git finished c.step", "reprint finished c.step", "node finished c.stl"])
+                self.assertEqual(re.findall("(?:diff|reprint|node) finished .*", text),
+                                 ["diff finished a.step", "reprint finished a.step", "diff finished c.step", "reprint finished c.step", "node finished c.stl"])
                 self.assertIn(f"failed={failed}\n", self.output.read_text())
 
     def test_a_slow_file_waits_until_the_others_are_done(self):
-        self.with_limits(FIRST_TRY="1")
-        engine = 'if [[ "$*" == *a.step ]]; then sleep 2; fi; ' + self.DONE
+        self.with_limits(FIRST_TRY="2")
+        engine = 'if [[ "$*" == *a.step ]]; then sleep 3; fi; ' + self.DONE
         _, _, states = self.compare(["a.step", "b.step", "c.step"], engine)
         self.assertEqual(states, ["analyzed"] * 3)
         self.assertEqual([line[-6:] for line in self.log("datum ")], ["a.step", "b.step", "c.step", "a.step"])
@@ -309,7 +309,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
   touch {self.tmp}/again; echo '{{"changes": [{{"category": "geometry_inconclusive", "evidence": {{"timed_out": true}}}}]}}' > "$5"; exit; fi; """ + self.DONE
         _, text, states = self.compare(["a.step", "b.step"], engine)
         self.assertEqual(states, ["analyzed"] * 2)
-        self.assertIn("git finished a.step", text)
+        self.assertIn("diff finished a.step", text)
         # With little time for the whole review there is no second try, and the first gets half of it.
         engine = 'if [[ "$*" == *a.step ]]; then hang; fi; ' + self.DONE
         self.with_limits(FIRST_TRY="4")
@@ -318,7 +318,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.assertEqual(len(self.log("datum ")), 2)
 
     def test_a_second_try_never_loses_what_the_first_one_found(self):
-        self.with_limits(FIRST_TRY="1")
+        self.with_limits(FIRST_TRY="2")
         found = '{"changes": [{"category": "geometry_modified", "name": "plate"}, {"category": "geometry_inconclusive", "name": "rib", "evidence": {"timed_out": true}}]}'
         for second in ("exit 2", "kill -9 $$", "echo half > $5; exit 1", "echo '{}' > $5.x; exit 65"):
             with self.subTest(second):
@@ -330,7 +330,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                 self.assertIn("`plate` shape changed", text)
                 self.assertIn("first report", text)
                 self.assertNotIn("second report", text)
-                self.assertEqual(len([line for line in self.log("datum git") if line.endswith("a.step")]), 2)
+                self.assertEqual(len([line for line in self.log("datum diff") if line.endswith("a.step")]), 2)
 
     def test_a_result_with_other_evidence(self):
         # The exact check gives a renamed part a list of candidates, and a part without a shape a sentence.
@@ -355,6 +355,18 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         _, _, states = self.compare(["a.stl", "b.stl", "c.stl"], "", PATH=self.tools())
         self.assertEqual(states, ["analyzed", "needed too much memory", "analyzed"])
         self.assertIn("failed=false", self.output.read_text())
+
+    def test_a_file_that_is_too_large_for_the_preview(self):
+        self.with_limits("results.py", PREVIEW="4000")
+        fork = {"number": 5, "base": {"sha": "0"}, "head": {"repo": {"full_name": "someone/fork"}}}
+        event = self.event(pull_request=fork, repository={"visibility": "public"})
+        names = {"a.step": "%s", "b.step": "%s" + "x" * 5000, "c.step": "%s"}
+        _, text, states = self.compare(names, self.HOLE, GITHUB_EVENT_PATH=event)
+        self.assertEqual(states, ["analyzed"] * 3)
+        link = parse_qs(urlsplit(re.search(r"Preview in browser\]\((\S+)\)", text)[1]).fragment)
+        self.assertEqual((link["new"], link["total"]), (["a.step", "c.step"], ["3"]))
+        files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+        self.assertEqual([f.get("previewable") for f in files], [None, False, None])
 
     def test_a_result_that_cannot_be_read(self):
         secret = self.tmp / "secret"
@@ -384,6 +396,48 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         size = (self.tmp / "datum-json/0.1/report.json").stat().st_size
         self.assertEqual(states, ["analyzed"] * (750 // size) + ["the comparison failed"] * (9 - 750 // size))
         self.assertLess(750 // size, 9)
+
+    def test_all_files_together_have_a_largest_number_of_changes(self):
+        self.with_limits("results.py", CHANGES="5")
+        engine = """found='{"category": "removed", "name": "lid"}'
+if [[ "$*" == *b.step ]]; then found="$found, $found, $found, $found"; fi; echo "{\\"changes\\": [$found]}" > "$5" """
+        _, text, states = self.compare(["a.step", "b.step", "c.step"], engine)
+        self.assertEqual(states, ["analyzed"] * 2 + ["has too many changes to show"])
+        self.assertIn("| **Not compared**, has too many changes to show |", text)
+        self.assertIn("5 changes", text)
+
+    def test_the_tools_get_files_instead_of_a_repository(self):
+        # Git LFS adds one word to what it is given. The tools show what they got, and where they are.
+        self.fake("git-lfs", '[[ "$(cat)" == *sha256:gone* ]] && exit 2; echo "from the store"')
+        show = """git rev-parse --show-toplevel && [[ $1 != prints ]] && exit 2; shown() { echo "= ${1##*/}: $(cat "$1")"; }; """
+        self.fake("node", show + 'shown "$2"; shown "$3"; echo "named $4, $5"; echo "{}" > "$6"')
+        engine = show + 'case $1 in prints) mkdir "$5" ;; diff) shown "${10}"; shown "${11}"; echo "{}" > "$5" ;; reprint) shown "$6"; shown "$7"; ls -d "$5" ;; esac'
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize 9\n"
+        names = ["-x y.stl", "Gehäuse/a [1]\t$(id).step", 'quote"d\'s\\.STP', "line\nbreak.stl", ":(top)*.stl"]
+        for text, stored in (("text %s", "text %s"), (pointer, "from the store")):
+            with self.subTest(text):
+                files = {name: text for name in names}
+                _, said, states = self.compare(files, engine, STL_DIR="prints", PATH=self.tools(), paths=".")
+                self.assertEqual(states, ["analyzed"] * 5)
+                for name in names:
+                    for n in "12":
+                        wanted = plain(f"= {name.split('/')[-1]}: {stored.replace('%s', n)}\n")
+                        self.assertEqual(said.count(wanted), (2 if name.lower().endswith("p") else 1) * (2 if "%" not in stored else 1), name)
+                self.assertIn(plain("named -x y.stl, -x y.stl\n"), said)
+                self.assertFalse((self.tmp / "datum-work").exists())
+        self.commit({"old [1].step": "same " * 300 + "1"})
+        self.commit({"b/new.step": "same " * 300 + "2"})
+        self.run_script(".", DATUM=self.fake("datum", engine))
+        self.assertRegex((self.tmp / "summary").read_text(), r"= old &#91;1&#93;\.step: (same )+1\n= new\.step: (same )+2\n")
+        # The line ends of Windows do not matter to Git LFS either.
+        windows = pointer.replace("\n", "\r\n")
+        _, said, states = self.compare({"a.step": windows, "b.stl": windows}, engine, PATH=self.tools())
+        self.assertEqual((states, said.count("from the store"), said.count("spec/v1")), (["analyzed"] * 2, 4, 0))
+        for gone in (pointer % "gone", pointer + "x"):
+            if gone.endswith("x"):
+                self.fake("git-lfs", "cat")  # as with GIT_LFS_SKIP_SMUDGE
+            _, _, states = self.compare({"a.step": gone.replace("%s", "") + "%s", "b.stl": gone.replace("%s", "") + "%s", "c.stl": "%s"}, engine, PATH=self.tools())
+            self.assertEqual(states, ["the comparison failed"] * 2 + ["analyzed"])
 
     def test_the_report_of_a_tool_stays_text(self):
         said = "### `[x](y) @leo`\n\n[x](http://evil.example) ![x](y) <img src=x> @leo owner/repo#1 www.evil.example\n| `a` | **1** → 2<br>mm² |\n"
@@ -422,9 +476,10 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:%s" + "0" * 63 + "\nsize 90000\n"
         names = {"1.stl": pointer, "2.step": "%s" + "x" * 5000, "3.stl": "%s" + "x" * 3000, "4.stl": "%s" + "x" * 2000, "5.stl": "%s"}
         self.with_limits(SLOTS="2")
-        self.fake("node", 'echo "begin $3" >> "$log"; sleep 1; echo "end $3" >> "$log"; echo "{}" > "${!#}"')
+        self.fake("git-lfs", "echo solid")
+        self.fake("node", 'echo "begin $5" >> "$log"; sleep 1; echo "end $5" >> "$log"; echo "{}" > "${!#}"')
         # The helper checks that the report keeps the order of the names.
-        _, _, states = self.compare(names, 'echo "begin ${!#}" >> "$log"; sleep 1; echo "end ${!#}" >> "$log"; ' + self.DONE, PATH=self.tools())
+        _, _, states = self.compare(names, 'echo "begin 2.step" >> "$log"; sleep 1; echo "end 2.step" >> "$log"; ' + self.DONE, PATH=self.tools())
         self.assertEqual(states, ["analyzed"] * 5)
         steps = [line.split() for line in (self.tmp / "log").read_text().splitlines() if re.match("begin|end", line)]
         started = [name for what, name in steps if what == "begin"]
@@ -443,7 +498,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
 
     BEFORE = r"<br>\[before\]\(\S+\)"
     HOLE = """echo "engine report"
-if [[ $1 == git ]]; then
+if [[ $1 == diff ]]; then
   echo '{"changes": [{"category": "geometry_modified", "name": "plate", "evidence": {"holes": [{"change": "added", "diameter_mm": 8}]}}]}' > "$5"
 fi"""
 
@@ -549,7 +604,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.assertIn("failed=false", self.output.read_text())
         self.assertRegex(self.log("datum ")[0], r"-time-limit [12]\d{3}ms ")
         # A limit that was enough is not mentioned.
-        for limit, own in (("", r"1[89]\d{4}"), (0, "1620000")):
+        for limit, own in (("", r"1[89]\d{4}"), (0, r"16[12]\d{4}")):
             _, text, _ = self.compare(["a.step"], self.DONE, limit=limit)
             self.assertNotIn("time limit", text)
             self.assertRegex(self.log("datum ")[0], f"-time-limit {own}ms ")
@@ -558,8 +613,9 @@ cp "{self.tmp}/hostile.json" "$5" """)
         """A Git LFS store that hangs makes every print check hang. The files are compared all the same."""
         names = ["a.step", "b.step", "c.step"]
         self.with_limits(STEP_LIMIT="2")
-        for engine, reason in (("hang", "ran out of time"), ("exit 2", "it failed")):
-            engine = f'if [[ $1 == reprint ]]; then {engine}; fi; ' + self.DONE
+        for step, engine, reason in (("prints", "hang", "ran out of time"), ("prints", "exit 2", "it failed"),
+                                     ("reprint", "hang", "ran out of time"), ("reprint", "exit 2", "it failed")):
+            engine = f'if [[ $1 == {step} ]]; then {engine}; fi; ' + self.DONE
             for policy in ("", "removed"):
                 _, text, states = self.compare(names, engine, STL_DIR="prints", FAIL_ON=policy)
                 self.assertEqual(states, ["analyzed"] * 3)
@@ -567,7 +623,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
                 self.assertIn(f"\n**Not known which prints changed.** The print check was not finished for `a.step` ({reason}), `b.step` ({reason}), `c.step` ({reason}).\n",
                               text.split("## Detailed report")[0])
                 self.assertIn("failed=false", self.output.read_text())
-                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["git"] * 3 + ["reprint"] * 3)
+                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff"] * 3 + ["prints"] + ["reprint"] * 3 * (step == "reprint"))
 
     def test_prints_are_only_mentioned_when_they_were_checked(self):
         self.fake("node", 'echo "{}" > "${!#}"')
@@ -576,8 +632,8 @@ cp "{self.tmp}/hostile.json" "$5" """)
             self.assertEqual("See print checks below" in text, mentioned, name)
 
     def test_unfinished_part_does_not_fail_the_check(self):
-        engine = """echo "$1 finished ${!#}"
-if [[ $1 == git ]]; then echo '{"changes": [{"category": "geometry_inconclusive", "evidence": {"timed_out": true}}]}' > "$5"; else grep timed_out "$3"; fi"""
+        engine = """last=${!#}; echo "$1 finished ${last##*/}"
+if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive", "evidence": {"timed_out": true}}]}' > "$5"; elif [[ $1 == reprint ]]; then grep timed_out "$3"; fi"""
         _, text, states = self.compare(["a.step"], engine, STL_DIR="prints")
         self.assertEqual(states, ["analyzed"])
         self.assertRegex(text, 'reprint finished a.step\n.*timed_out')
@@ -732,7 +788,7 @@ esac""")
         # Whatever the limit of the review is.
         for limit in ("3300", "0", ""):
             self.set_up([{"a.step": "1"}, {"a.step": "2"}], DATUM_TIME_LIMIT=limit)
-            self.assertRegex(self.log("datum git")[-1], "-time-limit 36000ms ")
+            self.assertRegex(self.log("datum diff")[-1], r"-time-limit 3[456]\d{3}ms ")
 
     def test_setup_without_an_example(self):
         plain = {"a.step": "1", "b.step": "1"}
@@ -768,7 +824,7 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
 
     def test_setup_example_shows_a_change_if_there_is_one(self):
         # In the file, "same" means that the comparison finds nothing, "name" a new name only.
-        engine = """new=$(git show "${@: -3:1}:${!#}"); echo "engine report"; case "$new" in
+        engine = """new=$(cat "${11}"); echo "engine report from $(cat "${10}") to $new"; case "$new" in
   same*) echo '{}' > "$5" ;;
   name*) echo '{"changes": [{"category": "metadata_changed", "name": "plate", "field": "name", "before": "a", "after": "b"}]}' > "$5" ;;
   fails*) exit 2 ;;
@@ -793,26 +849,30 @@ esac"""
         ):
             with self.subTest(title):
                 self.git("checkout", "-q", "--orphan", title.replace(" ", "-"))  # without the commits of the case before
-                summary, comment, _ = self.set_up(commits(*states), engine)
+                history = commits(*states)
+                summary, comment, _ = self.set_up(history, engine)
+                n = len(states) - chosen
+                for name in shown:
+                    self.assertIn(f"engine report from {history[n - 1][name]} to {history[n][name]}\n", summary)
                 for text in (summary, comment):
                     self.assertIn(f"This is the review of [`{self.rev(f'HEAD~{chosen + 1}')[:8]}`]", text)
                     self.assertIn(word, text)
                     for name in shown:
                         self.assertIn(f"[`{name}`]", text)
         # A commit that takes long is not followed by another one, and one large file is better than none.
-        self.with_limits(EXAMPLE_FILE="1", EXAMPLE_FILES="0")
-        for work, texts in (("sleep 2", "new 8 mm hole"), ("hang", None)):
-            _, comment, _ = self.set_up([{"a.step": "1"}, {"a.step": "2"}, {"a.step": "3"}], f"{work}; " + self.HOLE, DATUM_TIME_LIMIT="6")
+        self.with_limits(EXAMPLE_FILE="2", EXAMPLE_FILES="0")
+        for work, texts in (("sleep 3", "new 8 mm hole"), ("hang", None)):
+            _, comment, _ = self.set_up([{"a.step": "1"}, {"a.step": "2"}, {"a.step": "3"}], f"{work}; " + self.HOLE, DATUM_TIME_LIMIT="9")
             self.assertEqual("**Example" in comment, bool(texts))
             self.assertIn(texts or "1 file here can be reviewed", comment)
-            self.assertEqual({line.split()[-3] for line in self.log("datum git")[-2:]}, {self.rev("HEAD~")})
+            self.assertEqual({line.split()[-3] for line in self.log("datum diff")[-2:]}, {f"{self.rev('HEAD~2')},{self.rev('HEAD~')}"})
 
     def test_setup_example_does_not_wait_for_many_slow_files(self):
         self.with_limits(EXAMPLE_FILES="3")
         names = [f"{i}.step" for i in range(8)]
         _, comment, _ = self.set_up([{n: "1" for n in names}, {n: "2" for n in names}], """sleep 1; echo '{}' > "$5" """)
         self.assertRegex(comment, r"It shows [1-3] of its 8 files\.")
-        self.assertLess(len(self.log("datum git")), 6)
+        self.assertLess(len(self.log("datum diff")), 6)
 
     def test_setup_example_from_git_lfs(self):
         def pointer(name, n, size):
@@ -826,13 +886,16 @@ esac"""
         ):
             with self.subTest(sizes=sizes):
                 self.git("checkout", "-q", "--orphan", f"{len(sizes)}-files")
+                self.fake("git-lfs", 'echo "loaded $(grep oid | cut -d: -f2)" >> "$log"; echo solid')
                 (self.tmp / "log").unlink(missing_ok=True)
                 summary, _, _ = self.set_up([{name: pointer(name, n, size) for name, size in sizes.items()} for n in range(4)],
                                             """echo '{}' > "$5" """)
                 # The version between two commits is loaded once.
-                self.assertEqual([line.split()[-1] for line in self.log("datum git")][:len(tried)], tried)
-                loaded = {(rev, line.split()[-1]) for line in self.log("datum git") for rev in line.split()[-4:-2]}
-                self.assertLessEqual(sum(sizes[name] for _, name in loaded), 100_000_000)
+                self.assertEqual([line.rpartition("/")[2] for line in self.log("datum diff")][:len(tried)], tried)
+                owner = {hashlib.sha256(f"{name} {n}".encode()).hexdigest(): name for name in sizes for n in range(4)}
+                loaded = {line.split()[1] for line in self.log("loaded ")}
+                self.assertEqual(bool(loaded), bool(tried))
+                self.assertLessEqual(sum(sizes[owner[oid]] for oid in loaded), 100_000_000)
                 self.assertEqual("**Example" in summary, bool(tried))
 
     def test_setup_in_a_partial_clone(self):
@@ -969,7 +1032,8 @@ esac"""
         self.assertFalse(used.exists())
 
     def test_lfs_address_does_not_come_from_the_pull_request(self):
-        engine = 'echo "address $(git config --get lfs.url) $(git config --get test.kept)" >> "$log"; ' + self.DONE
+        engine = self.DONE
+        self.fake("git-lfs", 'echo "address $(git config --get lfs.url) $(git config --get test.kept)" >> "$log"; echo solid')
         theirs = '[lfs]\n\turl = https://other.example/theirs\n[remote "origin"]\n\tlfsurl = https://other.example/theirs\n'
         own, remote = '[lfs]\n\turl = https://lfs.example/own\n', '[remote "origin"]\n\tlfsurl = https://lfs.example/remote\n'
         self.git("remote", "add", "origin", "x")
@@ -991,13 +1055,13 @@ esac"""
                 self.commit({"a.step": title, "b.txt": "1", **({".lfsconfig": config} if config else {})})
                 target = self.rev("HEAD")
                 self.git("checkout", "-q", start)
-                self.commit({"a.step": "2", ".lfsconfig": theirs})
+                self.commit({"a.step": "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 6\n", ".lfsconfig": theirs})
                 for name, value in settings.items():
                     self.git("config", name, value)
                 path = self.event(pull_request={"number": 5, "base": {"sha": target}}) if event else ""
                 self.fake("datum", engine)
                 (self.tmp / "log").write_text("")
-                self.run_script("*.step", BASE=target, DATUM=str(self.tmp / "bin/datum"), GITHUB_EVENT_PATH=path,
+                self.run_script("*.step", BASE=target, DATUM=str(self.tmp / "bin/datum"), GITHUB_EVENT_PATH=path, PATH=self.tools(),
                                 GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="test.kept", GIT_CONFIG_VALUE_0="kept")
                 self.assertEqual(self.log("address"), [f"address {want} kept"])
                 for name in settings:
@@ -1021,6 +1085,7 @@ esac"""
             self.assertNotEqual(run.wait(5), 0)
             time.sleep(0.5)
             self.assertFalse(running(int(self.log("pid ")[0].split()[1])))
+            self.assertFalse((self.tmp / "datum-work").exists())
             # What was finished can still be reported.
             self.assertFalse((self.tmp / "datum-report.json").exists())
             subprocess.run(["python3", "-I", script.with_name("results.py")], cwd=self.root, check=True, env=env | dict(
@@ -1132,7 +1197,7 @@ esac"""
         text = (self.tmp / "summary").read_text()
         self.assertRegex(text, r"`STL/a \[1\]\.step`.* → .*`Printed Parts/a \[1\]\.step`")
         self.assertIn("1 file · 1 change", text)
-        self.assertEqual(self.log("datum ")[0].split(" ", 2)[1], "git")
+        self.assertEqual(self.log("datum ")[0].split(" ", 2)[1], "diff")
         # The pair is a guess, so the others come first, also a larger one.
         self.commit({"STL/a [1].step": "old " * 300, "k.step": "1" * 9000})
         self.commit({"Printed Parts/a [1].step": "new " * 300, "k.step": "2" * 9000})

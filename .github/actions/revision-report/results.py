@@ -20,9 +20,12 @@ RENDER = Path(__file__).with_name("render_comment.py")
 # Workflows can stop the job after five minutes, so the review ends before that unless they set another limit.
 DEFAULT = 220
 TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or DEFAULT)
+CHANGES = 50_000  # in all files together. Every one costs time after the comparisons, which have used up theirs.
+PREVIEW = 100 * 1024 * 1024  # bytes. The page does not open a larger file from GitHub.
 STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
 WHY = {"65": "It is outside the supported formats.", "66": "a file is damaged",  # unless the tool says more
-       "124": "ran out of time", "137": "needed too much memory", "": "the run was stopped"}
+       "124": "ran out of time", "137": "needed too much memory", "many": "has too many changes to show",
+       "": "the run was stopped"}
 
 
 def read(path, largest=5_000_000):
@@ -56,6 +59,7 @@ def collect(files, policy, prints, example=False):
     """Return the record of each file, given with its number, the detailed report, and whether the check fails."""
     records, text, failed = [], [], False
     room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
+    left = CHANGES
     for i, (status, old, new) in files:
         record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
         if status in ("A", "D"):
@@ -66,13 +70,21 @@ def collect(files, policy, prints, example=False):
         code, _, attempt = read(RESULTS / f"{i}.done").partition(" ")
         details = read(RESULTS / f"{i}.{attempt}.md")
         compared = code in ("0", "1")
+        if (RESULTS / f"{i}.large").exists():
+            record["previewable"] = False
         if compared:
             try:
                 path = RESULTS / f"{i}.{attempt}/report.json"
-                record["report"] = result_file.load(path, min(result_file.LARGEST, room))
+                report = result_file.load(path, min(result_file.LARGEST, room))
                 room -= path.stat().st_size
-                # Whatever the comment cannot show must cost this file only, and not the comment.
-                render_comment.render({"baseCommit": "", "headCommit": "", "files": [record]}, "full", None)
+                changes = len(report.get("changes") or [])
+                if changes > left:
+                    code, compared = "many", False
+                else:
+                    left -= changes
+                    record["report"] = report
+                    # Whatever the comment cannot show must cost this file only, and not the comment.
+                    render_comment.render({"baseCommit": "", "headCommit": "", "files": [record]}, "full", None)
             except Exception as error:
                 print(f"::warning::The result of file {i + 1} cannot be used ({type(error).__name__}).", file=sys.stderr)
                 record.pop("report", None)

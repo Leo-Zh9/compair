@@ -1,6 +1,5 @@
-// Run from the target worktree. Import the reader only from the installed Action.
+// review.mjs OLD NEW [OLD_NAME NEW_NAME REPORT.json]. The names are those in the repository.
 import { readFileSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { freshWhenFull } from "../src/formats/model.ts";
@@ -11,8 +10,6 @@ import { noChanges, onlyRemarks } from "../src/lib/remarks.ts";
 import { modelShift, NOT_COMPARED, POSITION_UNCLEAR, SAME_AFTER_TURN } from "../src/lib/review.ts";
 import { LABEL } from "../src/types.ts";
 
-const args = process.argv.slice(2);
-const git = args[0] === "--git";
 const out = (message) => process.stdout.write(message + "\n");
 const quote = (value) =>
   String.fromCharCode(96) +
@@ -21,18 +18,9 @@ const quote = (value) =>
     .slice(0, 300)
     .replaceAll("|", "\\|") +
   String.fromCharCode(96);
-function read(name, rev) {
-  let buf = rev
-    ? execFileSync("git", ["cat-file", "blob", rev + ":" + name], { maxBuffer: 100 * 1024 * 1024 })
-    : readFileSync(name);
-  if (rev && buf.subarray(0, 100).toString().startsWith("version https://git-lfs.github.com/spec/v1")) {
-    buf = execFileSync("git", ["lfs", "smudge"], { input: buf, maxBuffer: 100 * 1024 * 1024 });
-  }
-  return { name, bytes: new Uint8Array(buf) };
-}
 try {
-  const [old, next, base, head, json] = git ? args.slice(1) : args;
-  if (!old || !next || (git && (!base || !head || !json))) throw new Error("Expected two revision paths.");
+  const [base, head, old = base, next = head, json] = process.argv.slice(2);
+  if (!base || !head) throw new Error("Expected two files.");
   // Libraries may log input strings. Keep diagnostics out of Markdown and workflow commands.
   console.log = console.info = console.warn = console.error = () => {};
   const unit = process.env.DATUM_UNIT || "mm";
@@ -43,7 +31,7 @@ try {
   };
   const cad = freshWhenFull(occt);
   const run = (a, b) => compare(a, b, cad, settings);
-  const files = [read(old, base), read(next, head)];
+  const files = [[old, base], [next, head]].map(([name, path]) => ({ name, bytes: new Uint8Array(readFileSync(path)) }));
   const { report } = await run(...files).catch(async (error) => {
     // The old file is read first. A damaged new file must fail even when the old one is unsupported.
     if (error instanceof Unsupported) await run(files[1], files[1]);
