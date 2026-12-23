@@ -112,10 +112,13 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     case "gltf":
     case "glb": {
       const data = raw();
+      const older = () => new Unsupported("Export the file as glTF 2.0. It holds glTF 1.0.");
       if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("Incomplete GLB file.");
+      if (type === "glb" && new DataView(data).getUint32(4, true) === 1) throw older();
       const json = JSON.parse(
         decoder.decode(type === "glb" ? new Uint8Array(data, 20, new DataView(data).getUint32(12, true)) : data),
       );
+      if (/^1\./.test(json.asset?.version)) throw older();
       // A file can also use one without listing it. That is not valid, but it is no reason to skip it.
       const extensions: string[] = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? []),
         ...[json, ...(json.nodes ?? [])].flatMap((o) => Object.keys(o.extensions ?? {}))];

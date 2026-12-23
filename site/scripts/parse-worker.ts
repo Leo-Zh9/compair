@@ -23,6 +23,7 @@ self.onmessage = async ({ data: { base, head, settings, vendor } }) => {
     );
     self.postMessage({ result }, [...buffers]);
   } catch (error) {
+    if (error instanceof Error && error.cause) console.warn(error.cause);
     self.postMessage({ error: error instanceof Error ? error.message : "Could not read the files." });
   }
 };

@@ -12,7 +12,9 @@ import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { areaOf } from "./spread.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
+import { drawingText, xmlText } from "./text.ts";
 import { sameTriangles } from "./triangles.ts";
+import { Unsupported } from "./unsupported.ts";
 
 const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
@@ -89,6 +91,19 @@ function notDrawn({ base, head, pairs }: ReturnType<typeof approximateDiff>["sce
   return [...found.values()];
 }
 
+// The words of a library or of the browser say nothing to the person who chose the file.
+async function readable<T>(file: Input, read: () => T) {
+  try {
+    return await read();
+  } catch (error) {
+    const { message, constructor } = error as Error,
+      place = /^(\d+):(\d+): /.exec(message); // from the XML reader
+    if ((error instanceof Unsupported || constructor === Error) && !place && !message.startsWith("THREE.")) throw error;
+    const where = place ? ` The fault is at line ${place[1]}, character ${place[2]}.` : "";
+    throw new Error(`This ${ext(file.name).toUpperCase()} file cannot be read. It may be damaged, incomplete or too large.${where} Export it again.`, { cause: error });
+  }
+}
+
 export async function compare(
   base: Input,
   head: Input,
@@ -108,19 +123,18 @@ export async function compare(
       throw new Error("Resolve the Git LFS pointer before comparing.");
   }
   if (family !== "model") {
-    const run = <T>(read: (text: string, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
-      const text = (file: Input) => {
-        if (family === "drawing") refuseBinary(file.bytes);
-        return new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
-      };
-      const a = read(text(base), "base"),
-        b = read(text(head), "head");
+    const run = async <T>(read: (bytes: Uint8Array, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
+      const a = await readable(base, () => read(base.bytes, "base")),
+        b = await readable(head, () => read(head.bytes, "head"));
       const parsed = performance.now();
       return { ...diff(a, b), timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run((text) => robot(text), (a, b) => records(a, matchShapes(a, b)));
+    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => records(a, matchShapes(a, b)));
     return run(
-      (text, side) => drawing(text, settings[side]),
+      (bytes, side) => {
+        refuseBinary(bytes);
+        return drawing(drawingText(bytes), settings[side]);
+      },
       (a, b) => {
         const result = records(a, matchDrawings(a, b)),
           left = comparePieces(a.left, b.left);
@@ -130,10 +144,10 @@ export async function compare(
       },
     );
   }
-  const a = await model(base, settings.base, reader);
+  const a = await readable(base, () => model(base, settings.base, reader));
   check(a);
   a.parts.forEach(dropUnused);
-  const b = await model(head, settings.head, reader);
+  const b = await readable(head, () => model(head, settings.head, reader));
   check(b);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);

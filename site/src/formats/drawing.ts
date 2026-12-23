@@ -141,8 +141,9 @@ export function drawing(text: string, unit: Unit): Drawing {
     };
     // In a spline 42 is a tolerance, and its normal changes nothing because its points are never mirrored.
     const flat = { LWPOLYLINE: [210, 220], SPLINE: [32, 33], INSERT: [210, 220] }[type] ?? [42, 210, 220];
+    // Programs leave heights of less than a thousandth of a millimeter in a flat drawing, and as little of a tilt.
     if (raw.flat === undefined) raw.flat = !(
-      [30, 31, 38, 39, 67, ...flat].some((k) => data.get(k)?.some((_, i) => mm(k, i) !== 0)) ||
+      [30, 31, 38, 39, 67, ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
       (type !== "SPLINE" && get(230) && Math.abs(Math.abs(val(230)) - 1) > 1e-9)
     );
     if (!raw.flat) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
