@@ -236,21 +236,33 @@ export function matchEntities(base: Drawing, head: Drawing): Document {
   };
 
   // Equal geometry is the same entity. Among equals prefer the same layer, then the same handle.
-  const cells = new Map<string, Set<Entity>>();
+  // Entities on top of each other are grouped, so that a stack of them is compared once.
+  const cells = new Map<string, Map<string, Set<Entity>>>();
   const signature = ({ shape }: Entity) =>
     [...(shape.kind === "LINE" ? bounds(shape.points) : marks(shape)).flat(), shape.radius ?? 0];
   for (const b of now) {
-    const key = b.shape.kind + cellOf(signature(b));
-    if (!cells.has(key)) cells.set(key, new Set());
-    cells.get(key)!.add(b);
+    const key = b.shape.kind + cellOf(signature(b)),
+      shape = JSON.stringify(b.shape);
+    if (!cells.has(key)) cells.set(key, new Map());
+    const stacks = cells.get(key)!;
+    if (!stacks.has(shape)) stacks.set(shape, new Set());
+    stacks.get(shape)!.add(b);
   }
-  const places = old.map((a) => cellsNear(signature(a)).flatMap((key) => cells.get(a.shape.kind + key) ?? []));
+  const equals = new Map<string, Set<Entity>[]>();
+  const places = old.map((a) => {
+    const shape = JSON.stringify(a.shape);
+    if (!equals.has(shape))
+      equals.set(shape, cellsNear(signature(a))
+        .flatMap((key) => [...(cells.get(a.shape.kind + key)?.values() ?? [])])
+        .filter(([b]) => sameShape(a, b)));
+    return equals.get(shape)!;
+  });
   for (const likeness of [3, 2, 1, 0])
     old.forEach((a, i) => {
       if (pairs.has(a)) return;
       for (const place of places[i])
         for (const b of place)
-          if (2 * +(a.layer === b.layer) + +(a.handle === b.handle) === likeness && sameShape(a, b)) {
+          if (2 * +(a.layer === b.layer) + +(a.handle === b.handle) === likeness) {
             place.delete(b);
             return pair(a, b);
           }
