@@ -10,6 +10,7 @@ import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
+import { together } from "../src/formats/limits.ts";
 import { drawing } from "../src/formats/drawing.ts";
 import { ownTriangles } from "../src/formats/spread.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
@@ -1193,6 +1194,35 @@ test("a damaged file never shows the words of a library", async () => {
     await assert.rejects(compare(part, part, noCad), (error) => error instanceof Unsupported && error.message === "Export the file as glTF 2.0. It holds glTF 1.0.");
   const crash = async () => ({ ReadStepFile: () => { throw new WebAssembly.RuntimeError("null function or function signature mismatch"); } });
   await assert.rejects(compare(file("a.step", "x"), file("a.step", "x"), crash), /^Error: This STEP file cannot be read\./);
+});
+
+test("the two files of a STEP pair are read at the same time, and one after the other if that fails", async (t) => {
+  const box = (height) => ({ success: true, root: { name: "", meshes: [], children: [{ name: "box", meshes: [0], children: [] }] }, meshes: [{ name: "box",
+    attributes: { position: { array: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1].map((v, i) => 10 * v * (i % 3 === 2 ? height : 1)) } },
+    index: { array: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7] } }] });
+  const log = [], warned = t.mock.method(console, "warn", () => {});
+  const load = async () => ({ ReadStepFile: (bytes) => { log.push("here " + bytes[0]); if (bytes[0] === 9) throw new Error("no"); return box(bytes[0]); } });
+  const step = (height) => file("part.step", new Uint8Array([height]));
+  const elsewhere = async (part, unit) => { log.push("there " + part.bytes[0]); return model(part, unit, async () => ({ ReadStepFile: (bytes) => box(bytes[0]) })); };
+  const run = async (...pair) => { log.length = 0; const { report } = await compare(...pair); return [report.changes.map((c) => c.category), [...log]]; };
+  const wanted = (await run(step(1), step(2), load))[0];
+  assert.deepEqual(wanted, ["geometry_modified"]);
+  assert.deepEqual(await run(step(1), step(2), load, defaults, undefined, elsewhere), [wanted, ["there 2", "here 1"]]);
+  const fails = async () => { throw new Error("out of memory"); };
+  assert.deepEqual(await run(step(1), step(2), load, defaults, undefined, fails), [wanted, ["here 1", "here 2"]]);
+  assert.equal(warned.mock.callCount(), 1);
+  await assert.rejects(run(step(9), step(2), load, defaults, undefined, fails), /^Error: no$/);
+  // A mesh has nothing to gain from it.
+  await compare(triangle(1), triangle(2), noCad, defaults, undefined, () => assert.fail("read elsewhere"));
+});
+
+test("two files are read at the same time only where there is memory for both", () => {
+  const laptop = { cores: 8, memory: 8, touch: false };
+  assert.equal(together(24e6, laptop), true);
+  assert.equal(together(24e6 + 1, laptop), false);
+  assert.equal(together(24e6, { ...laptop, memory: undefined }), true); // Safari and Firefox do not say
+  assert.equal(together(1e3, { ...laptop, cores: 2 }), false);
+  for (const small of [{ ...laptop, memory: 4 }, { cores: 6, touch: true }]) assert.deepEqual([6e6, 6e6 + 1].map((n) => together(n, small)), [true, false]);
 });
 
 test("COLLADA honors declared units", async () => {

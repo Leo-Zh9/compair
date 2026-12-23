@@ -1314,10 +1314,16 @@ async function drawings() {
     assert.equal(step.kernels(), 1, "the CAD kernel waits for the files of a preview");
     await step.page.close();
     // A page with routes has no cache, like a private window. The comparison uses the kernel that is there.
-    const once = await visit(first.replaceAll("arm.urdf", "table.step"), (page) => page.route(githubFiles, async (route) => route.fulfill({ headers: cors,
-      body: await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${route.request().url().includes(fork) ? "base" : "head"}.step`, import.meta.url)) })));
+    const warnings = [];
+    const once = await visit(first.replaceAll("arm.urdf", "table.step"), async (page) => {
+      page.on("console", (message) => warnings.push(message.text()));
+      await page.addInitScript(() => Object.defineProperty(navigator, "hardwareConcurrency", { value: 8 }));
+      await page.route(githubFiles, async (route) => route.fulfill({ headers: cors,
+        body: await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${route.request().url().includes(fork) ? "base" : "head"}.step`, import.meta.url)) }));
+    });
     await once.page.locator(".change").first().waitFor();
     assert.equal(once.kernels(), 1, "the CAD kernel is downloaded twice");
+    assert.ok(!warnings.some((text) => /second reader/.test(text)), warnings.join());
     await once.page.close();
     // A browser that cannot hand it over compares anyway. One without WebAssembly says that it cannot, and the page stays.
     const parts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url)));
@@ -1345,6 +1351,14 @@ async function drawings() {
     await bare.locator(".file-status").filter({ hasText: "Could not compare." }).waitFor();
     assert.equal(await bare.getByRole("button", { name: "Compare in this browser" }).isEnabled(), true);
     await bare.close();
+    // Each file has its own reader, where there is memory for two.
+    for (const [cores, readers] of [[8, 2], [2, 1]]) {
+      const page = await compareParts(`Object.defineProperty(navigator, "hardwareConcurrency", { value: ${cores} });
+        window.readers = 0; window.Worker = class extends Worker { constructor(...a) { super(...a); window.readers++; } };`);
+      await page.locator(".change").first().waitFor();
+      assert.equal(await page.evaluate(() => window.readers), readers);
+      await page.close();
+    }
     // What could not be loaded early is loaded when it is needed.
     const lost = await visit(root + "compare/?files=1", (page) => page.route((url) => code.includes(url.href) || url.href.includes("/vendor/"), (route) => route.abort()));
     await lost.page.unrouteAll();

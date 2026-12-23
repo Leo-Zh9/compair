@@ -6,7 +6,7 @@ import { matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
-import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
+import { defaults, ext, kind, validate, type Settings, type Unit } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
@@ -104,12 +104,15 @@ async function readable<T>(file: Input, read: () => T) {
   }
 }
 
+const cad = /\.(ste?p|ige?s|brep)$/i;
+
 export async function compare(
   base: Input,
   head: Input,
   reader: Reader,
   settings: Settings = defaults,
   progress = (message: string) => {},
+  aside?: (file: Input, unit: Unit) => Promise<Parsed>, // reads a CAD file somewhere else at the same time
 ) {
   const start = performance.now();
   validate(settings);
@@ -144,10 +147,13 @@ export async function compare(
       },
     );
   }
+  // The CAD kernel takes nearly all the time of a STEP pair. If the other place fails, for lack of memory or for a
+  // fault in the file, the file is read here.
+  const early = cad.test(base.name) && cad.test(head.name) ? aside?.(head, settings.head).catch((error) => void console.warn(error)) : undefined;
   const a = await readable(base, () => model(base, settings.base, reader));
   check(a);
   a.parts.forEach(dropUnused);
-  const b = await readable(head, () => model(head, settings.head, reader));
+  const b = (await early) ?? (await readable(head, () => model(head, settings.head, reader)));
   check(b);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
@@ -186,7 +192,7 @@ export async function compare(
   if ([base, head].some((f) => unitless.test(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
   // STEP, IGES and BREP have exact surfaces. Their triangles are made here, and only to within 0.1 mm.
-  const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
+  const exact = [base, head].some((f) => cad.test(f.name));
   const found = exact ? undefined : hidden(a, b, result, settings.tolerance, look.gaps);
   if (found) {
     const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
