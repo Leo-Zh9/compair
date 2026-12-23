@@ -211,10 +211,14 @@ token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 echo "::stop-commands::$token" >&2
 # Small files come first. The prints get the time that is left when every file was compared: loading them from
 # a slow Git LFS store must not stop a comparison.
-order=$(for ((i = 0; i < ${#statuses[@]}; i++)); do
-  if [[ "${statuses[$i]}" != [AD] ]]; then echo "$(size "${news[$i]}") $i"; fi
-done | sort -k1,1n -k2,2n | cut -d' ' -f2)
-in_turn compare $order # not quoted: these are lists of numbers
+small_first() {
+  local i
+  for ((i = 0; i < ${#statuses[@]}; i++)); do
+    if [[ "${statuses[$i]}" =~ ^($1)$ ]]; then echo "$(size "${news[$i]}") $i"; fi
+  done | sort -k1,1n -k2,2n | cut -d' ' -f2
+}
+in_turn compare $(small_first '[^ADR].*|R.+') # not quoted: these are lists of numbers
+in_turn compare $(small_first R) # paired by select_files.py, so they must not take time from the others
 in_turn check_prints $prints
 printf '\n::%s::\n' "$token" >&2
 
@@ -230,6 +234,12 @@ name() {
 } > "$OUT"
 n=${#statuses[@]}
 failed=false
+policy=${FAIL_ON//[,[:space:]]/}
+# The check fails when a comparison is missing. A pair made by select_files.py is a guess, and without it the
+# files were only listed as deleted and added, so it fails the check only when a policy had to be checked.
+incomplete() {
+  if [[ "$status" != R || -n "$policy" ]]; then failed=true; fi
+}
 for ((i = 0; i < ${#statuses[@]}; i++)); do
   status=${statuses[$i]} old=${olds[$i]} new=${news[$i]}
   case "$status" in
@@ -256,14 +266,18 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
     echo "**Review required.** This revision matches the configured failure policy." >> "$OUT"
   elif (( code == 65 )); then
     # Datum does not read such a file. That is no fault of the pull request, unless a policy had to be checked.
-    if [[ -n "${FAIL_ON//[,[:space:]]/}" ]]; then failed=true; fi
+    if [[ -n "$policy" ]]; then failed=true; fi
     result_state=unsupported
     reason=$(< "$JSON_DIR/$i.md")
     json_file=""
     echo "**Not compared:** $(name "$new"). $reason" >> "$OUT"
   elif (( code != 0 )); then
-    failed=true
+    incomplete
     result_state=comparison_failed
+    if [[ "$status" == R ]]; then
+      result_state=not_compared
+      reason="the comparison failed"
+    fi
     if (( code == 124 )); then
       reason="ran out of time"
       echo "**Not compared.** The time ran out before $(name "$new") was finished." >> "$OUT"
@@ -280,7 +294,7 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
     elif (( code == 124 )); then
       echo "**Reprint check not finished.** It ran out of time." >> "$OUT"
     else
-      failed=true
+      incomplete
       echo "**Reprint check failed.** See the job log." >> "$OUT"
     fi
   fi
