@@ -133,6 +133,17 @@ test("the table of a group of made pairs lists those with a finding", () => {
   assert.match(table(list, [{ where: "now", results }]), /Facts of e-stl-000/);
 });
 
+test("a change that needs a click to be seen is counted apart", () => {
+  const list = ["a", "b", "c", "d"].map((id) => ({ id, facts: "A hole", ...reshaped }));
+  const results = new Map([
+    ["a", page(["geometry_modified"])], ["b", page(["geometry_modified"], { opening: 4, clicks: 1, colored: 444 })],
+    ["c", page(["geometry_modified"], { opening: 0, clicks: 1, colored: 0 })], ["d", page(["geometry_modified"], { clicks: 1 })], // clicked at once
+  ]);
+  const text = table(list, [{ where: "now", results }]);
+  assert.match(text, /Not in color when it opens \| 2 of 3 \|/);
+  assert.match(text, /Not in color after one click \| 1 of 4 \|/);
+});
+
 test("the parts hold every pair once", () => {
   const parts = [1, 2, 3, 4, 5].map((n) => takePart(pairs, n + "/5"));
   assert.deepEqual(parts.flat().map((p) => p.id).sort(), pairs.map((p) => p.id).sort());
