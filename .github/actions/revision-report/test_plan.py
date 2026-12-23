@@ -259,7 +259,8 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         return seconds, (self.tmp / "summary").read_text(), [f.get("reason") or f["state"] for f in files]
 
     LATE = "ran out of time"
-    DONE = 'echo "$1 finished ${!#}"; if [[ $1 == git ]]; then echo "{}" > "$5"; fi'
+    DONE = """if [[ $1 == git ]]; then echo "{}" > "$5"; echo "$1 finished ${!#}"
+else echo "$1 finished" $(tr '\\0' '\\n' < "$5" | awk 'NR % 3 == 0'); fi"""
 
     def test_one_file_hangs(self):
         engine = 'if [[ "$1 $*" == "git "*b.step ]]; then hang; fi; ' + self.DONE
@@ -267,9 +268,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.assertLess(seconds, 14)
         self.assertEqual(states, ["analyzed", self.LATE, "analyzed"])
         self.assertIn("**Not compared.** The time ran out before `b.step` was finished.", text)
-        self.assertEqual(text.count("**Reprint check not finished.**"), 1)
-        self.assertEqual(re.findall("(?:git|reprint) finished .*", text),
-                         [f"{command} finished {name}" for name in ("a.step", "c.step") for command in ("git", "reprint")])
+        self.assertEqual(re.findall("(?:git|reprint) finished .*", text), ["git finished a.step", "git finished c.step", "reprint finished a.step c.step"])
         self.assertIn("failed=true", self.output.read_text())
 
     def event(self, **event):
@@ -403,14 +402,30 @@ cp "{self.tmp}/hostile.json" "$5" """)
         seconds, text, states = self.compare(names, engine, limit=6, STL_DIR="prints")
         self.assertLess(seconds, 9)
         self.assertEqual(states, ["analyzed"] * 3)
-        self.assertEqual(text.count("**Reprint check not finished.** It ran out of time."), 3)
+        self.assertEqual(text.count("**Reprint check not finished.** It ran out of time."), 1)
+        self.assertIn("**Prints not checked**, see below", text)
         self.assertIn("failed=false", self.output.read_text())
-        order = [line.split()[1] for line in self.log("datum ")]
-        self.assertEqual(order[:3], ["git"] * 3)
-        self.assertNotIn("git", order[3:])
+        self.assertEqual([line.split()[1] for line in self.log("datum ")], ["git"] * 3 + ["reprint"])
         # Any other failure needs a look.
         self.compare(names, 'if [[ $1 == reprint ]]; then exit 2; fi; ' + self.DONE, STL_DIR="prints")
         self.assertIn("failed=true", self.output.read_text())
+
+    def test_one_list_of_prints_for_all_files(self):
+        names = ["a.step", "b [1].step", "c d.STP"]
+        engine = 'if [[ "$1 $*" == "git "*a.step ]]; then exit 2; fi; ' + self.DONE
+        _, text, _ = self.compare(names, engine, STL_DIR="pr ints")
+        call = self.log("datum reprint")
+        self.assertEqual(len(call), 1)
+        self.assertRegex(call[0], r"^datum reprint -stl pr ints -files \S+ -time-limit [1-9]\d*ms \w{40} \w{40}$")
+        fields = (self.tmp / "datum-prints").read_bytes().decode().split("\0")
+        self.assertEqual([(fields[i + 1], fields[i + 2]) for i in range(0, 6, 3)], [(name, name) for name in names[1:]])
+        self.assertTrue(all(Path(report).is_file() for report in fields[:6:3]))
+        self.assertIn("reprint finished b [1].step c d.STP", text)
+        self.assertIn("See print checks below", text)
+        # The tool can also say that there was nothing to check.
+        _, text, _ = self.compare(names, self.DONE + '; if [[ $1 == reprint ]]; then echo "**No prints checked.** x"; fi', STL_DIR="prints")
+        self.assertIn("**Prints not checked**, see below", text)
+        self.assertIn("failed=false", self.output.read_text())
 
     def test_prints_are_only_mentioned_when_they_were_checked(self):
         self.fake("node", 'echo "{}" > "${!#}"')
@@ -420,10 +435,10 @@ cp "{self.tmp}/hostile.json" "$5" """)
 
     def test_unfinished_part_does_not_fail_the_check(self):
         engine = """echo "$1 finished ${!#}"
-if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}' > "$5"; else grep timed_out "$3"; fi"""
+if [[ $1 == git ]]; then echo '{"changes": [{"evidence": {"timed_out": true}}]}' > "$5"; else grep timed_out "$(head -zn1 "$5" | tr -d '\\0')"; fi"""
         _, text, states = self.compare(["a.step"], engine, STL_DIR="prints")
         self.assertEqual(states, ["analyzed"])
-        self.assertRegex(text, 'reprint finished a.step\n.*timed_out')
+        self.assertRegex(text, r'reprint finished \w+\n.*timed_out')
         # These changes have no category, so there is no table. The report is still there.
         self.assertNotIn("| File |", text)
         self.assertIn("failed=false", self.output.read_text())
@@ -878,7 +893,7 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
             ("time with a policy", slow + self.DONE, "removed", [None, self.LATE, self.LATE], "true"),
             ("time with an empty policy", slow + self.DONE, " ,\t", [None, self.LATE, self.LATE], "false"),
             ("error", 'if [[ "$*" == *Printed*b.step ]]; then exit 2; fi; ' + self.DONE, "", [None, None, "the comparison failed"], "false"),
-            ("prints", 'if [[ "$1 $*" == "reprint "*Printed* ]]; then exit 2; fi; ' + self.DONE, "", [None] * 3, "false"),
+            ("prints, also of the file that did not move", 'if [[ $1 == reprint ]]; then exit 2; fi; ' + self.DONE, "", [None] * 3, "true"),
             ("policy", self.DONE + '; if [[ "$*" == "git "*Printed*a.step ]]; then exit 1; fi', "removed", [None] * 3, "true"),
             ("policy, then prints", self.DONE + '; if [[ "$*" == "git "*b.step ]]; then exit 1; fi; [[ $1 == git ]] || exit 2', "removed", [None] * 3, "true"),
             ("a file that did not move", 'if [[ "$1 $*" == "git "*" k.step" ]]; then exit 2; fi; ' + self.DONE, "", [None] * 3, "true"),
@@ -896,10 +911,18 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
                 self.assertEqual([files[n].get("reason") for n in ("k.step", *new)], reasons)
                 text = (self.tmp / "summary").read_text()
                 late = sum(map(bool, reasons))
-                self.assertEqual("**Check incomplete**" in text, late > 0 and failed == "true")
+                self.assertEqual("**Check incomplete**" in text, failed == "true" and (late > 0 or title.startswith("prints")))
                 self.assertEqual(f"**{late} not compared**" in text, late > 0)
                 self.assertEqual(text.count("→ [`Printed Parts/"), 2)
                 self.assertEqual(text.count(f"**Not compared**, {reasons[2]}"), late)
+
+    def test_print_check_of_a_guessed_pair(self):
+        self.commit({"STL/a.step": "old " * 300})
+        self.commit({"Printed Parts/a.step": "new " * 300})
+        for policy, failed in (("", "false"), ("removed", "true")):
+            self.run_script(".", DATUM=self.fake("datum", 'if [[ $1 == reprint ]]; then exit 2; fi; ' + self.DONE), FAIL_ON=policy, STL_DIR="prints")
+            self.assertIn("**Reprint check failed.**", (self.tmp / "summary").read_text())
+            self.assertIn(f"failed={failed}\n", self.output.read_text())
 
     def test_a_moved_file_shows_both_paths(self):
         self.commit({"STL/a [1].step": "old " * 300})

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
@@ -46,6 +48,7 @@ func main() {
   datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
   datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
   datum reprint -stl DIR [-report FILE] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
+  datum reprint -stl DIR -files LIST [-time-limit 90s] REV1 REV2
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)
@@ -270,7 +273,7 @@ func gitCmd(args []string) {
 		if closeErr != nil {
 			return closeErr
 		}
-		return hydrateGitLFS(out, rev, path)
+		return hydrateGitLFS(context.Background(), out, rev, path)
 	}
 	base, head := filepath.Join(dir, "base.step"), filepath.Join(dir, "head.step")
 	if err := show(r1, p1, base); err != nil {
@@ -318,10 +321,20 @@ func gitCmd(args []string) {
 
 const gitLFSPointer = "version https://git-lfs.github.com/spec/v1\n"
 
+// command is stopped together with everything it started when ctx ends. Git LFS runs as a child of git.
+func command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if ctx.Done() != nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	}
+	return cmd
+}
+
 // hydrateGitLFS replaces a pointer stored in a Git commit with its real file.
 // git show reads the Git object directly, so the LFS smudge filter must be run
 // explicitly for both historical revisions.
-func hydrateGitLFS(path, rev, sourcePath string) error {
+func hydrateGitLFS(ctx context.Context, path, rev, sourcePath string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -348,7 +361,7 @@ func hydrateGitLFS(path, rev, sourcePath string) error {
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 
-	cmd := exec.Command("git", "lfs", "smudge")
+	cmd := command(ctx, "git", "lfs", "smudge")
 	cmd.Stdin = in
 	cmd.Stdout = tmp
 	var stderr bytes.Buffer

@@ -155,7 +155,10 @@ within_limit() {
 }
 SITE="$(cd "$SCRIPT_DIR/../../../site" && pwd)"
 reader_ready=false
-codes=() reprints=() prints=""
+codes=()
+prints="$RUNNER_TEMP/datum-prints"
+: > "$prints" # the STEP files to look up prints for: report, old and new path
+sure="" # whether one of them is not from a pair that is a guess
 # Compare file number $1 within the limit.
 compare() {
   local old=${olds[$1]} new=${news[$1]} result="$JSON_DIR/$1" code=0
@@ -163,8 +166,10 @@ compare() {
   if step_pair "$old" "$new"; then
     # The tool stops a little earlier by itself, to report the parts that are done.
     within_limit "$DATUM" git -time-limit "$((limit * 900))ms" -json-output "$result.json" -fail-on "$FAIL_ON" "$BASE" "$HEAD" "$old" "$new" > "$result.md" || code=$?
-    reprints[$1]=$code
-    if (( code < 2 )) && [[ -n "${STL_DIR:-}" ]]; then prints+=" $1"; fi
+    if (( code < 2 )) && [[ -n "${STL_DIR:-}" ]]; then
+      printf '%s\0%s\0%s\0' "$result.json" "$old" "$new" >> "$prints"
+      if [[ "${statuses[$1]}" != R ]]; then sure=yes; fi
+    fi
   else
     # Install from the Action's lockfile, outside the pull request's working tree.
     if [[ "$reader_ready" == false && -n "${GITHUB_ACTION_PATH:-}" ]]; then
@@ -179,21 +184,14 @@ compare() {
   fi
   codes[$1]=$code
 }
-# Look up the prints of file number $1 within the limit.
-check_prints() {
-  reprints[$1]=0
-  # The tool stops a little earlier by itself, to report the prints that are done.
-  within_limit "$DATUM" reprint -report "$JSON_DIR/$1.json" -stl "$STL_DIR" -time-limit "$((limit * 900))ms" "$BASE" "$HEAD" "${olds[$1]}" "${news[$1]}" > "$JSON_DIR/$1.reprint" || reprints[$1]=$?
-}
-# Run $1 for each of the file numbers after it. A file gets half of the time that is left while others wait,
+# Compare each of the files with these numbers. One gets half of the time that is left while others wait,
 # so that a slow one cannot use it up. One that is stopped is not tried again: it had at least as much as is left.
-in_turn() {
-  local work=$1 waiting
-  shift
+compare_in_turn() {
+  local waiting
   for ((waiting = $#; waiting > 0; waiting--)); do
     set_limit
     if (( waiting > 1 )); then limit=$((limit / 2)); fi
-    "$work" "$1"
+    compare "$1"
     shift
   done
 }
@@ -210,17 +208,24 @@ size() {
 # The tools can print a file name in an error, and a line that starts with :: is a command to GitHub.
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 echo "::stop-commands::$token" >&2
-# Small files come first. The prints get the time that is left when every file was compared: loading them from
-# a slow Git LFS store must not stop a comparison.
+# Small files come first.
 small_first() {
   local i
   for ((i = 0; i < ${#statuses[@]}; i++)); do
     if [[ "${statuses[$i]}" =~ ^($1)$ ]]; then echo "$(size "${news[$i]}") $i"; fi
   done | sort -k1,1n -k2,2n | cut -d' ' -f2
 }
-in_turn compare $(small_first '[^ADR].*|R.+') # not quoted: these are lists of numbers
-in_turn compare $(small_first R) # paired by select_files.py, so they must not take time from the others
-in_turn check_prints $prints
+compare_in_turn $(small_first '[^ADR].*|R.+') # not quoted: these are lists of numbers
+compare_in_turn $(small_first R) # paired by select_files.py, so they must not take time from the others
+# The prints get the time that is left when every file was compared: loading them from a slow Git LFS store
+# must not stop a comparison.
+reprint=""
+if [[ -s "$prints" ]]; then
+  set_limit
+  reprint=0
+  # The tool stops a little earlier by itself, to report the prints that are done.
+  within_limit "$DATUM" reprint -stl "$STL_DIR" -files "$prints" -time-limit "$((limit * 900))ms" "$BASE" "$HEAD" > "$prints.md" || reprint=$?
+fi
 printf '\n::%s::\n' "$token" >&2
 
 # Show a file name as literal text on one line, whatever it contains.
@@ -287,30 +292,33 @@ for ((i = 0; i < ${#statuses[@]}; i++)); do
     fi
     json_file=""
   fi
-  if [[ -n "${STL_DIR:-}" ]] && step_pair "$old" "$new"; then
-    echo >> "$OUT"
-    code=${reprints[$i]}
-    if (( code == 0 )); then
-      cat "$JSON_DIR/$i.reprint" >> "$OUT"
-    elif (( code == 124 )); then
-      echo "**Reprint check not finished.** It ran out of time." >> "$OUT"
-    else
-      incomplete
-      echo "**Reprint check failed.** See the job log." >> "$OUT"
-    fi
-  fi
   record_json "$status" "$old" "$new" "$json_file" "$result_state" "$reason"
 done
+# What the top line says about prints. Nothing when no STEP file was compared.
+printed=""
+if [[ -n "$reprint" ]]; then
+  echo >> "$OUT"
+  printed=unfinished
+  if (( reprint == 0 )); then
+    cat "$prints.md" >> "$OUT"
+    if ! grep -q '^\*\*No prints checked\.\*\*' "$prints.md"; then printed=checked; fi
+  elif (( reprint == 124 )); then
+    echo "**Reprint check not finished.** It ran out of time." >> "$OUT"
+  else
+    if [[ -n "$sure" || -n "$policy" ]]; then failed=true; fi
+    echo "**Reprint check failed.** See the job log." >> "$OUT"
+  fi
+fi
 cat "$notes" >> "$OUT"
 if [[ -s "$setup" ]]; then
-  if [[ ! -s "$JSON_META" ]] || ! python3 -I "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$example"; then
+  if [[ ! -s "$JSON_META" ]] || ! python3 -I "$SCRIPT_DIR/aggregate.py" "$BASE" "$HEAD" "$JSON_META" "$JSON_DIR" "$example" ""; then
     : > "$OUT"
   fi
   # The report of this pull request itself has no files.
   n=0
   : > "$JSON_META"
 fi
-python3 -I "$SCRIPT_DIR/aggregate.py" "$shown_base" "$shown_head" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json"
+python3 -I "$SCRIPT_DIR/aggregate.py" "$shown_base" "$shown_head" "$JSON_META" "$JSON_DIR" "$RUNNER_TEMP/datum-report.json" "$printed"
 # The summary starts like the comment, which GitHub does not let a pull request from a fork post.
 table="$RUNNER_TEMP/datum-table.md"
 until REPORT_FAILED=$failed python3 -I "$SCRIPT_DIR/render_comment.py" --summary > "$table"; do

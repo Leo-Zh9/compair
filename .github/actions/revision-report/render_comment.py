@@ -278,12 +278,6 @@ def describe(change):
     return title + " · " + LABEL.get(category, category.replace("_", " ")), "—", "—"
 
 
-def prints_checked(file):
-    """Whether report.sh looked for the prints of this file. It does so for a STEP file that it compared."""
-    return (file["state"] in ("analyzed", "review_required")
-            and all(re.search(r"\.ste?p$", file.get(side) or "", re.I) for side in ("basePath", "headPath")))
-
-
 def changes(file):
     """What a reader sees as one change each. The exact report marks the records that repeat another one."""
     return [c for c in file.get("report", {}).get("changes") or [] if not c.get("repeats")]
@@ -491,7 +485,7 @@ def file_links(files, report, repo):
     return ["<details><summary>Files that are not in the table</summary>", "", *lines, "", "</details>"]
 
 
-def render(report, detail, url, failed=False, prints=False, repo=None, *, public=False,
+def render(report, detail, url, failed=False, repo=None, *, public=False,
            pr="", run="", unit="mm", tolerance="0.15", artifact=""):
     """Return the comment. Without a url it is the top of the job summary, with the full report below it."""
     files = report["files"]
@@ -533,8 +527,10 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         parts.append(f"**{uncertain} inconclusive**")
     if failed and not (errors or policies):
         parts.append("**Check incomplete**")
-    if prints:
+    if report.get("prints") == "checked":
         parts.append("See job summary for print checks" if url else "See print checks below")
+    elif report.get("prints"):
+        parts.append("**Prints not checked**, see " + ("job summary" if url else "below"))
 
     def rank(file):
         if file["state"] in ("comparison_failed", "review_required"):
@@ -630,7 +626,7 @@ if __name__ == "__main__":
         print(render_setup(setup, example, os.environ["COMMENT_DETAIL"], link, "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ)))
         sys.exit()
     print(render(data, os.environ["COMMENT_DETAIL"], link, os.environ["REPORT_FAILED"] == "true",
-                 bool(os.getenv("STL_DIR")) and any(map(prints_checked, data["files"])), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
+                 "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
                  public=os.getenv("REPO_VISIBILITY") == "public", pr=os.environ["PR"], run=os.environ["GITHUB_RUN_ID"],
                  unit=os.getenv("DATUM_UNIT", "mm"), tolerance=os.getenv("DATUM_THRESHOLD", "0.15"),
                  artifact=os.getenv("ARTIFACT_URL", "")))

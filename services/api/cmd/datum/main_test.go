@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
 	"github.com/Leo-Zh9/datum/services/api/internal/stl"
@@ -23,7 +28,7 @@ func TestHydrateGitLFSLeavesRegularSTEPAlone(t *testing.T) {
 	if err := os.WriteFile(path, []byte(want), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := hydrateGitLFS(path, "base", "model.step"); err != nil {
+	if err := hydrateGitLFS(context.Background(), path, "base", "model.step"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
@@ -49,7 +54,7 @@ func TestHydrateGitLFSExpandsPointer(t *testing.T) {
 	if err := os.WriteFile(path, []byte(pointer), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := hydrateGitLFS(path, "base", "model.step"); err != nil {
+	if err := hydrateGitLFS(context.Background(), path, "base", "model.step"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
@@ -184,6 +189,7 @@ func glb(stl string) string {
 func TestReprint(t *testing.T) {
 	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" { // the command under test
 		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+		patience = 2 * time.Second
 		main()
 		return
 	}
@@ -201,11 +207,16 @@ func TestReprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The store has one file, "sha256:old". The log tells how often a file was asked for.
+	// The store has one file, "sha256:old". It takes longer than the patience for "sha256:slow" and hangs for "sha256:stuck". The log tells how often a file was asked for.
 	write("bin/git", `#!/bin/sh
 if [ "$1" != lfs ]; then exec '`+realGit+`' "$@"; fi
 echo load >> '`+root+`/log'
-if grep -q sha256:old; then cat '`+root+`/store'; else echo "object does not exist" >&2; exit 2; fi
+case $(cat) in
+*sha256:old*) cat '`+root+`/store' ;;
+*sha256:slow*) for i in 1 2 3 4 5 6; do echo "download 1/1 $i/6 a.stl" >> "$GIT_LFS_PROGRESS"; sleep 0.5; done; cat '`+root+`/store' ;;
+*sha256:stuck*) sleep 300 & echo "pid $!" >> '`+root+`/pids'; wait ;;
+*) echo "object does not exist" >&2; exit 2 ;;
+esac
 `, 0o755)
 	write("store", box(10, 10, 10), 0o644)
 	// A STEP file holds the name of its only part.
@@ -260,6 +271,24 @@ esac
 			[]string{"**1 of 2 STL files could not be read.**", "Git LFS could not load them: `prints/a.stl`.", none + ", or it was not checked)**"}, []string{stale, "\n- `prints/a.stl`"}, 0},
 		{"in Git LFS", files{"a.stl": lfs("old"), "b.stl": lfs("old")}, files{"a.stl": lfs("old"), "b.stl": box(1, 2, 3)}, "", []string{stale}, []string{"could not be read"}, 1},
 		{"gone from the store", files{"a.stl": lfs("gone")}, files{"a.stl": lfs("gone")}, "", []string{"**No prints checked.** None of the STL files in `prints` could be read (1).", "object does not exist"}, []string{none, stale}, 2},
+		{"stuck store", files{"a.stl": lfs("stuck"), "b.stl": lfs("stuck"), "c.stl": old}, files{"a.stl": lfs("stuck"), "b.stl": lfs("stuck"), "c.stl": old}, "",
+			[]string{stale, "**2 of 3 STL files were not checked, because Git LFS sent nothing for a minute.** They may or may not match: `prints/a.stl`, `prints/b.stl`."}, []string{"could not be read"}, 4},
+		{"slow store", files{"a.stl": lfs("slow")}, files{"a.stl": lfs("slow")}, "", []string{stale, "| `prints/a.stl` |"}, []string{"not checked"}, 1},
+		{"a draft is released", files{"a.stl": old, "../draft/plate.stl": now}, files{"a.stl": now, "../draft/plate.stl": now}, "",
+			[]string{reprint, "| `prints/a.stl` |"}, []string{caughtUp, stale}, 0},
+		{"a draft beside it is released", files{"a.stl": old, "draft/plate.stl": now}, files{"a.stl": now, "draft/plate.stl": now}, "",
+			[]string{reprint, "| shape changed | `prints/a.stl` |", caughtUp, "| `prints/draft/plate.stl` |"}, []string{stale}, 0},
+		{"a draft moves in", files{"a.stl": old, "../draft/plate.stl": now}, files{"a.stl": old, "plate.stl": now}, "",
+			[]string{reprint, "| `prints/plate.stl` |"}, []string{caughtUp}, 0},
+		{"one of two versions deleted", files{"a.stl": old, "v0/clip.stl": box(1, 2, 3), "v1/clip.stl": box(1, 2, 4)}, files{"a.stl": old, "v0/clip.stl": box(1, 2, 3)}, "",
+			[]string{stale, "\n- `prints/v1/clip.stl`\n"}, []string{"clip.stl`\n- "}, 0},
+		{"one of two copies deleted", files{"a.stl": old, "b.stl": box(1, 2, 3), "c.stl": box(1, 2, 3)}, files{"a.stl": old, "b.stl": box(1, 2, 3)}, "",
+			[]string{stale, "\n- `prints/c.stl`\n"}, nil, 0},
+		{"no time for a stuck store", files{"a.stl": now}, files{"a.stl": lfs("stuck")}, "prints -time-limit 500ms",
+			[]string{"**No prints checked.**\n\n**1 of 1 STL files were not checked, because the time ran out.**"}, []string{stale, "\n- `prints/a.stl`"}, -1}, // the time can end before the first load
+		{"moved", files{"../old/a.stl": old, "../old/b.stl": box(1, 2, 3)}, files{"a.stl": old, "b.stl": box(1, 2, 3)}, "", []string{stale, "| `prints/a.stl` |"}, []string{"no matching part change"}, 0},
+		{"new name", files{"a.stl": old, "b.stl": box(1, 2, 3)}, files{"a.stl": old, "c.stl": box(1, 2, 3)}, "", []string{stale}, []string{"no matching part change"}, 0},
+		{"deleted", files{"a.stl": old, "b.stl": box(1, 2, 3)}, files{"a.stl": old}, "", []string{stale, "\n- `prints/b.stl`\n"}, nil, 0},
 		{"folder deleted", files{"a.stl": old}, files{}, "", []string{"`prints` holds no STL file in HEAD. It had 1 in HEAD~."}, []string{"Check the name"}, 0},
 		{"no such folder", files{"a.stl": old}, files{"a.stl": old}, "nope", []string{"`nope` holds no STL file in HEAD. Check the name of the folder."}, nil, 0},
 		{"caught up", files{"part": "left", "a.stl": mark}, files{"part": "mark", "a.stl": mark}, "",
@@ -300,6 +329,8 @@ esac
 					git("init", "-q")
 				}
 				os.RemoveAll(filepath.Join(root, repo, "prints"))
+				os.RemoveAll(filepath.Join(root, repo, "old"))
+				os.RemoveAll(filepath.Join(root, repo, "draft"))
 				for name, text := range prints {
 					if name == "part" { // in the STEP file, not a print
 						continue
@@ -340,9 +371,125 @@ esac
 				}
 			}
 			log, err := os.ReadFile(filepath.Join(root, "log"))
-			if loads := strings.Count(string(log), "load"); err != nil || loads != c.loads {
+			if loads := strings.Count(string(log), "load"); err != nil || c.loads >= 0 && loads != c.loads {
 				t.Errorf("asked Git LFS %d times, want %d", loads, c.loads)
 			}
 		})
+	}
+	// Nothing keeps running when a stuck store is given up.
+	pids, err := os.ReadFile(filepath.Join(root, "pids"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Fields(strings.ReplaceAll(string(pids), "pid ", "")) {
+		pid, err := strconv.Atoi(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, _ := exec.Command("ps", "-o", "stat=", "-p", line).Output()
+		if s := strings.TrimSpace(string(state)); syscall.Kill(pid, 0) == nil && s != "" && s[0] != 'Z' {
+			t.Errorf("process %d still runs", pid)
+		}
+	}
+}
+
+func TestReprintSeveralFiles(t *testing.T) {
+	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" { // the command under test
+		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+		main()
+		return
+	}
+	root := t.TempDir()
+	write := func(name, text string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A STEP file holds the name of its only part.
+	write("datum-geom", `#!/bin/sh
+case $1 in
+version) echo '{}' ;;
+extract)
+  shape=$(cat "$2")
+  printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":{}}]}' "$shape" > "$3/extraction.json"
+  mkdir "$3/mesh" && cp '`+root+`'/"$shape.glb" "$3/mesh/" ;;
+esac
+`, 0o755)
+	body, body2, shroud, shroud2 := box(10, 10, 10), box(10, 10, 20), box(10, 20, 30), box(20, 20, 30)
+	for name, shape := range map[string]string{"body": body, "body2": body2, "shroud": shroud, "shroud2": shroud2} {
+		write(name+".glb", glb(shape), 0o644)
+	}
+	write("report.json", `{"changes":[{"category":"geometry_modified","level":"definition","name":"cover","base":"d1","head":"d1"}]}`, 0o644)
+	repo := filepath.Join(root, "repo")
+	for n, files := range []map[string]string{
+		{"body.step": "body", "shroud |.step": "shroud", "prints/body.stl": body, "prints/shroud.stl": shroud, "prints/clip.stl": box(1, 1, 1)},
+		{"body.step": "body2", "new shroud.step": "shroud2", "prints/body.stl": body2, "prints/shroud.stl": shroud2, "prints/clip.stl": box(1, 1, 2)},
+	} {
+		os.RemoveAll(filepath.Join(repo, "prints"))
+		for name, text := range files {
+			write("repo/"+name, text, 0o644)
+		}
+		for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", fmt.Sprint(n)}} {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = repo
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+	}
+	report := filepath.Join(root, "report.json")
+	write("list", strings.Join([]string{report, "body.step", "body.step", report, "shroud |.step", "new shroud.step", ""}, "\x00"), 0o644)
+	write("short", report+"\x00body.step\x00", 0o644)
+	for _, c := range []struct {
+		list, want string
+		code       int
+	}{
+		{"list", "**Reprint (the STL changed and so did the part)**\n\n| Part | Why | STL |\n|---|---|---|\n" +
+			"| `cover` (×1) in `body.step` | shape changed | `prints/body.stl` |\n" +
+			"| `cover` (×1) in `new shroud.step` | shape changed | `prints/shroud.stl` |\n\n" +
+			"**STL files changed in git with no matching part change in the STEP** (re-exported only, or the STEP was not updated)\n\n- `prints/clip.stl`\n", 0},
+		{"short", "does not have three names for each file", 2},
+	} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintSeveralFiles$")
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -stl prints -files "+filepath.Join(root, c.list)+" HEAD~ HEAD",
+			"DATUM_GEOM="+filepath.Join(root, "datum-geom"), "DATUM_CACHE="+t.TempDir())
+		out, _ := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != c.code || !strings.Contains(string(out), c.want) {
+			t.Errorf("%s: exit %d\n%s", c.list, code, out)
+		}
+	}
+}
+
+func TestSmallPrintsComeFirst(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	root := t.TempDir()
+	write := func(name, text string) *stlFile {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return &stlFile{Path: name, file: path}
+	}
+	cloud := make([][6]float32, 50_000)
+	for i := range cloud {
+		x := float32(2 * i)
+		cloud[i] = [6]float32{x, 0, 0, x + 1, 1, 1}
+	}
+	large, small := boxes(cloud...), box(10, 10, 10)
+	found := []*stlFile{write("a.stl", large), write("b.stl", large), write("c.stl", large), write("d.stl", small)}
+	parts := map[string]part{"cover": {write("cover.glb", glb(small)).file, &extraction.Props{}}}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := fitSTL(ctx, found, parts); err != nil {
+		t.Fatal(err)
+	}
+	if f := found[3]; f.err != nil || f.fits["cover"].kind != matches {
+		t.Error("the small file was not checked:", f.err)
 	}
 }

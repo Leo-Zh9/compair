@@ -115,21 +115,20 @@ Many projects keep STL files for printing beside the STEP design. Set `stl-dir` 
           stl-dir: prints
 ```
 
-The report then answers two questions for each changed STEP part: which prints have to be made again, and which STL files still have the old shape. It also lists changed parts without an STL file, and STL files that changed although no part did.
+The report then answers two questions for each changed STEP part: which prints have to be made again, and which STL files still have the old shape. It also lists changed parts without an STL file, and STL files that changed although no part did in any of the STEP files. A file that only moved inside the folder or got a new name has not changed, and neither has one that moved with the whole folder. One that got other content or came from elsewhere has.
 
 - **When it runs.** Only for STEP files that the pull request modified or renamed. A pull request that changes nothing but STL files gets no print check.
-- **Where it shows.** In the job summary. The comment only points to it.
-- **How files are matched.** Each STL file of about the right size is laid over the part, in any rotation, because prints are turned for the print bed. File names do not count. The STL files have to be in millimetres.
-- **Time.** Prints are checked after every file was compared, with the time that is left. One STL file gets at most a minute. A slow Git LFS store can use up the time, but it never stops a comparison.
+- **Where it shows.** One list for the whole pull request, in the job summary. The comment only points to it. "Print again" in the comment compares an STL file with its old revision. This list compares it with the STEP part, so the two can differ.
+- **How files are matched.** Each STL file of about the right size is laid over the part, in any rotation, because prints are turned for the print bed. It matches when no point checked is more than 0.15 mm from the part. Smaller changes, such as a hole that is 0.2 mm wider, are not seen. A hole of 2 mm or more is found in material of any thickness. File names do not count. The STL files have to be in millimetres.
+- **Time.** Prints are checked after every file was compared, with the time that is left, small STL files first. One STL file gets at most a minute. Most files with a million triangles take less. The slowest are round parts, which fit in many rotations, and these can reach the limit at about 400,000 triangles. When Git LFS sends nothing at all for a minute, the files that are left are given up. A slow store never stops a comparison.
 
 | The report says | Meaning |
 | --- | --- |
-| Matches | No point checked is more than 0.15 mm from the part. Smaller changes, such as a hole that is 0.2 mm wider, are not seen. A hole of 2 mm or more is found in material of any thickness. |
 | Same size, not proven | The STL is up to 0.30 mm off, or the flat triangles of a coarse export explain the distance. It can be a small change or a coarse export. The same words are used when a face of the part could not be read and the rest matches, and when a part is so large that a hole of 2 mm could be missed. |
 | Does not match | The STL is close to the part, but one place is further away. The number is the distance to the nearest surface, not the size of the edit. A mirrored STL does not match either, and the report says that it is the mirror image. |
-| Not checked | The STL cannot be read, its surface has gaps, or the time ran out. |
+| Not checked | The STL cannot be read, its surface has gaps, Git LFS sent nothing, or the time ran out. |
 
-When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so. This does not fail the check.
+When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so, and the comment says when no print was checked. This does not fail the check.
 
 ## Replace a script of your own
 

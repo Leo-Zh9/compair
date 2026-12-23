@@ -8,11 +8,14 @@ import (
 	"maps"
 	"math"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
@@ -80,17 +83,56 @@ type stlFile struct {
 }
 
 var (
-	errGaps = errors.New("the surface has gaps")
-	errSlow = errors.New("it took too long")
+	errGaps   = errors.New("the surface has gaps")
+	errSlow   = errors.New("it took too long")
+	errSilent = errors.New("Git LFS sent nothing for a minute")
 )
 
+// patience is how long Git LFS may send nothing at all before the files that are left are given up.
+var patience = time.Minute
+
 // loadSTL copies the files out of Git, several at a time because Git LFS may have to load each one. The
-// copies stay in the cache, so that the next STEP file in the same review does not load them again.
-func loadSTL(rev string, found []*stlFile) error {
+// copies stay in the cache for a later check.
+func loadSTL(ctx context.Context, rev string, found []*stlFile) error {
 	cache := filepath.Join(geomexec.New().CacheDir, "stl-2")
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return err
 	}
+	// What loads the files has process groups of its own, which a signal to this process does not reach.
+	signalled, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	loading, giveUp := context.WithCancelCause(signalled)
+	defer giveUp(nil)
+	// Git LFS notes there how much of a file it has, so a large file on a slow line is not taken for a dead one.
+	progress, err := os.CreateTemp(cache, "progress-")
+	if err != nil {
+		return err
+	}
+	progress.Close()
+	defer os.Remove(progress.Name())
+	if err := os.Setenv("GIT_LFS_PROGRESS", progress.Name()); err != nil {
+		return err
+	}
+	defer os.Unsetenv("GIT_LFS_PROGRESS")
+	var finished atomic.Int64 // when the last file was there
+	finished.Store(time.Now().UnixNano())
+	go func() {
+		for tick := time.NewTicker(patience / 20); ; {
+			select {
+			case <-loading.Done():
+				tick.Stop()
+				return
+			case <-tick.C:
+			}
+			last := time.Unix(0, finished.Load())
+			if info, err := os.Stat(progress.Name()); err == nil && info.ModTime().After(last) {
+				last = info.ModTime()
+			}
+			if time.Since(last) > patience {
+				giveUp(errSilent)
+			}
+		}
+	}()
 	var wait sync.WaitGroup
 	slots := make(chan struct{}, 8)
 	for _, f := range found {
@@ -108,13 +150,23 @@ func loadSTL(rev string, found []*stlFile) error {
 			}
 			defer os.RemoveAll(tmp)
 			whole := filepath.Join(tmp, "a.stl")
-			if f.err = gitShow(rev, f.Path, whole); f.err == nil {
+			f.err = gitShow(loading, rev, f.Path, whole)
+			switch {
+			case f.err == nil:
+				finished.Store(time.Now().UnixNano())
 				f.err = os.Rename(whole, f.file)
+			case ctx.Err() != nil:
+				f.err = errSlow
+			case loading.Err() != nil:
+				f.err = context.Cause(loading)
 			}
 		})
 	}
 	wait.Wait()
-	return nil
+	if ctx.Err() != nil {
+		return nil // the time ran out, and each file says so
+	}
+	return signalled.Err()
 }
 
 // part is a part of a STEP file: the file with its triangles, and the exact measures.
@@ -123,7 +175,8 @@ type part struct {
 	props *extraction.Props
 }
 
-// fitSTL lays every file over the parts of about its size. parts is by geometry. A file that is not finished when the time is over counts as not checked.
+// fitSTL lays every file over the parts of about its size, small files first. parts is by geometry. A file
+// that is not finished when the time is over counts as not checked.
 func fitSTL(ctx context.Context, found []*stlFile, parts map[string]part) error {
 	solids := map[string]*stl.Solid{}
 	for geometry, p := range parts {
@@ -147,20 +200,30 @@ func fitSTL(ctx context.Context, found []*stlFile, parts map[string]part) error 
 	}
 	results := make(chan result, len(found))
 	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
-	waiting := 0
+	var queue []*stlFile
+	size := map[*stlFile]int64{}
 	for _, f := range found {
 		if f.err != nil {
 			continue
 		}
 		f.err = errSlow // until the result is there
-		waiting++
-		go func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			fits, err := fitOne(ctx, f.file, solids)
-			results <- result{f, fits, err}
-		}()
+		queue = append(queue, f)
+		if info, err := os.Stat(f.file); err == nil { // fitOne reports what is wrong with the file
+			size[f] = info.Size()
+		}
 	}
+	slices.SortStableFunc(queue, func(a, b *stlFile) int { return cmp.Compare(size[a], size[b]) })
+	waiting := len(queue)
+	go func() {
+		for _, f := range queue {
+			slots <- struct{}{}
+			go func() {
+				defer func() { <-slots }()
+				fits, err := fitOne(ctx, f.file, solids)
+				results <- result{f, fits, err}
+			}()
+		}
+	}()
 	for ; waiting > 0; waiting-- {
 		select {
 		case r := <-results:
@@ -242,8 +305,9 @@ func notChecked(found []*stlFile) (text string) {
 		why  string
 		mine func(error) bool
 	}{
-		{"could not be read.** They are damaged, or Git LFS could not load them", func(err error) bool { return err != errGaps && err != errSlow }},
+		{"could not be read.** They are damaged, or Git LFS could not load them", func(err error) bool { return err != errGaps && err != errSlow && err != errSilent }},
 		{"were not checked, because their surface has gaps.** A slicer or CAD program can repair them", func(err error) bool { return err == errGaps }},
+		{"were not checked, because Git LFS sent nothing for a minute.** They may or may not match", func(err error) bool { return err == errSilent }},
 		{"were not checked, because the time ran out.** They may or may not match", func(err error) bool { return err == errSlow }},
 	} {
 		var names []string

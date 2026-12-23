@@ -53,12 +53,16 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("old=%EF", body)
 
     def test_top_of_the_job_summary(self):
-        data = report(*[file() for _ in range(5)])
-        comment = render(data, "standard", "url", prints=True).splitlines()
-        summary = render(data, "standard", None, prints=True).splitlines()
+        data = dict(report(*[file() for _ in range(5)]), prints="checked")
+        comment = render(data, "standard", "url").splitlines()
+        summary = render(data, "standard", None).splitlines()
         self.assertEqual([line for line in comment if line.startswith("|")], [line for line in summary if line.startswith("|")])
         self.assertIn("2 more changes and 2 more files in the detailed report below: 2 moved.", summary)
+        self.assertIn("See job summary for print checks", comment[1])
         self.assertIn("See print checks below", summary[0])
+        data["prints"] = "unfinished"
+        self.assertIn(" · **Prints not checked**, see job summary\n", render(data, "standard", "url"))
+        self.assertIn(" · **Prints not checked**, see below\n", render(data, "standard", None))
         self.assertNotIn("Full report", "".join(summary))
         self.assertNotIn("<!--", "".join(summary))
 

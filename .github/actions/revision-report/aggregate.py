@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 
-base, head, metadata, report_dir, output = sys.argv[1:]
+base, head, metadata, report_dir, output, prints = sys.argv[1:]
 fields = Path(metadata).read_bytes().split(b"\0")
 if fields and fields[-1] == b"":
     fields.pop()
@@ -41,4 +41,6 @@ payload = {
     "headCommit": head,
     "files": records,
 }
+if prints:
+    payload["prints"] = prints # checked or unfinished
 Path(output).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
