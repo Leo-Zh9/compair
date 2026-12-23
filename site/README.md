@@ -74,9 +74,11 @@ The UI uses React, TypeScript, Next.js, Tailwind, React Three Fiber, drei and Th
 Run these commands from the repository root.
 
 1. Add the sample to `site/scripts/samples.json` and the source revision pair to `datasets/manifest.json`.
-2. Fetch the source files with `make datasets`. Set up the exact STEP pipeline as described in [development](../docs/development.md).
-3. Run `site/scripts/build-samples.sh <name>`. It writes geometry, occurrence metadata, change reports, source notices and licenses.
+2. Set up the exact STEP pipeline as described in [development](../docs/development.md).
+3. Run `make samples`, or `site/scripts/build-samples.sh <name>` for one. It fetches the source files and writes geometry, occurrence metadata, change reports, source notices and licenses.
 4. Choose featured samples in `site/src/lib/samples.ts`. Set the default in `site/src/lib/site.ts`.
+
+A Go test makes every report again and fails when the engine now says something else. Then run `make samples` and correct the numbers in `site/scripts/samples.json` and on the homepage. The test needs no CAD kernel: `services/api/internal/sample/testdata` keeps what the kernel answered about the parts of each sample, under the licence of its design (`SOURCE.txt` beside the sample). Every file names the versions of the algorithms that made it: `gzip -cd NAME.json.gz | head -c 100`. The kernel is asked again only when its algorithms changed, which can take an hour for all samples.
 
 The packer composes occurrence transforms and writes shared meshes into `geometry.bin`. `scene.json` links occurrences to meshes. `report.json` maps changes to their affected occurrences. `src/sample-index.json` supplies sample copy and source attribution.
 

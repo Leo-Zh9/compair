@@ -343,7 +343,7 @@ async function drawings() {
     await btn("Before").click();
     await p.getByText("Original position").waitFor();
     await btn("After").click();
-    await p.getByText("Moved 26 mm · 180°").waitFor();
+    await p.getByText("Moved 19.6 mm · 180°").waitFor();
     assert.ok(await p.locator(".drawing img").evaluateAll(images => images.every(img => img.naturalWidth > 0)));
     await p.getByRole("link", { name: "Formats", exact: true }).click();
     await p.locator("#formats[open] dl").waitFor();
@@ -801,7 +801,7 @@ async function drawings() {
       };
     };
     await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100&change=0");
-    await pressEarly(() => p.locator(".change").nth(1).press("Enter"));
+    await pressEarly(() => p.locator(".change").filter({ hasText: "Hotend fan" }).press("Enter"));
     await p.evaluate(slow);
     await btn("Stealthburner").click();
     await pressEarly(() => p.locator(".change[aria-pressed=false]").first().click());
@@ -1257,11 +1257,13 @@ async function drawings() {
       await btn("Fit").click();
       return distance < (await camera(id)).distance * 0.95;
     };
+    const jubilee = JSON.parse(await readFile(new URL("../public/samples/jubilee-groovemount/report.json", import.meta.url), "utf8"));
+    const wedge = jubilee.changes.findIndex((c) => c.name.endsWith("wedge_plate")); // small, so that the view has to go closer
     for (const [mode, id] of [["wipe", "wipe"], ["overlay", "overlay"], ["split", "head"]])
-      assert.ok(await isNear(root + `compare/?sample=jubilee-groovemount&view=${mode}&change=1`, id), "a link does not show its change: " + mode);
+      assert.ok(await isNear(root + `compare/?sample=jubilee-groovemount&view=${mode}&change=${wedge}`, id), "a link does not show its change: " + mode);
     await p.locator(".copy-view").click();
     const fitted = await p.evaluate(() => navigator.clipboard.readText());
-    assert.match(fitted, /headCam=.*change=1/);
+    assert.match(fitted, new RegExp(`headCam=.*change=${wedge}(&|$)`));
     assert.equal(await isNear(fitted, "head"), false, "a link does not keep its camera");
     assert.ok(await isNear(root + "compare/?sample=gantry-review&view=wipe&change=8", "wipe"), "a link does not show its removed part");
     await at("0"); // where it is

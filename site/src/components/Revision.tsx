@@ -151,7 +151,7 @@ export function Revision() {
         </svg>
         <div className="callout" aria-live="polite">
           Hotend fan
-          <span>{after ? "Moved 26 mm · 180°" : "Original position"}</span>
+          <span>{after ? "Moved 19.6 mm · 180°" : "Original position"}</span>
         </div>
       </div>
       <figcaption>
