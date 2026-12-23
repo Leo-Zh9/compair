@@ -284,6 +284,13 @@ async function withoutWebGL() {
     await p.getByText(/Could not compare/).waitFor();
     assert.equal(await p.locator("canvas").count(), 1);
     assert.equal(await p.locator(".report-title h2").textContent(), previousTitle);
+    const threshold = await p.getByLabel("Surface threshold (mm)").boundingBox();
+    await p.mouse.move(threshold.x + threshold.width / 2, threshold.y + threshold.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(5, 5, { steps: 5 });
+    await p.mouse.up();
+    await p.waitForTimeout(200);
+    assert.ok(await picker().isVisible(), "selecting text in a field closes the window");
     await btn("Close").click();
     assert.equal(await p.locator(".review-state select").inputValue(), "investigate");
     console.log("failed imports preserve the current review");
