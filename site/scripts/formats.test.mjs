@@ -543,3 +543,59 @@ test("an OBJ face with an inward corner keeps its shape", async () => {
   // A convex face is still a fan from its first corner.
   assert.deepEqual([...(await read([[0, 0], [4, 0], [5, 3], [0, 2]])).positions], [0, 0, 0, 4, 0, 0, 5, 3, 0, 0, 0, 0, 5, 3, 0, 0, 2, 0]);
 });
+
+test("glTF parts keep the names in the file and one node is one part", async () => {
+  // Two boxes of 12 triangles. The bracket's triangles can be split over several materials.
+  const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  const box = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+  const bin = Buffer.concat([
+    ...[[0.006, 0.006, 0.02], [0.06, 0.04, 0.008]].map((size) => Buffer.from(new Float32Array(corners.flatMap((c) => c.map((v, i) => v * size[i]))).buffer)),
+    Buffer.from(new Uint32Array(box).buffer),
+  ]);
+  const gltf = (nodes, split = [36], names = ["screw", "bracket"], more = {}) => {
+    let start = 0;
+    const cuts = split.map((count) => ({ bufferView: 2, byteOffset: 4 * ((start += count) - count), componentType: 5125, type: "SCALAR", count }));
+    return file("model.gltf", JSON.stringify({
+      asset: { version: "2.0" }, scene: 0, nodes,
+      scenes: [{ nodes: nodes.map((_, i) => i).filter((i) => !nodes.some((n) => n.children?.includes(i))) }],
+      meshes: [
+        { name: names[0], primitives: [{ attributes: { POSITION: 0 }, indices: 2 }] },
+        { name: names[1], primitives: cuts.map((_, i) => ({ attributes: { POSITION: 1 }, indices: 3 + i })) },
+      ],
+      buffers: [{ byteLength: bin.length, uri: "data:application/octet-stream;base64," + bin.toString("base64") }],
+      bufferViews: [[0, 96], [96, 96], [192, 144]].map(([byteOffset, byteLength]) => ({ buffer: 0, byteOffset, byteLength })),
+      accessors: [
+        ...[0, 1].map((bufferView) => ({ bufferView, componentType: 5126, type: "VEC3", count: 8, min: [0, 0, 0], max: [1, 1, 1] })),
+        { bufferView: 2, componentType: 5125, type: "SCALAR", count: 36 }, ...cuts,
+      ],
+      ...more,
+    }));
+  };
+  const bolt = (x, name = "bolt") => ({ name, mesh: 0, translation: [x, 0, 0] });
+  const bracket = { name: "bracket", mesh: 1, translation: [0, 0.02, 0] };
+  const run = async (a, b) => (await compare(a, b, noCad)).report.changes.map((c) => [c.name, c.category, c.before, c.after]);
+  const base = gltf([bracket, bolt(0), bolt(0.053), bolt(0.133)]);
+  assert.deepEqual(await run(base, gltf([bracket, bolt(0.053), bolt(0.133)])),
+    [["bolt", "removed", undefined, undefined], ["bolt", "quantity_changed", 3, 2]]);
+  assert.deepEqual(await run(base, gltf([bolt(0.133), bolt(0), bracket, bolt(0.053)])), []);
+  assert.deepEqual(await run(base, gltf([bracket, bolt(0), bolt(0.053), bolt(0.133)], [6, 30])), []);
+
+  // Names with characters the loader removes, nodes without a name, a group and a child of a split part.
+  const tree = [{ name: "Top [A]", children: [1, 3], translation: [1, 0, 0] }, { ...bracket, name: "Rib.004", children: [2] }, bolt(0, "M3 x 10"),
+    { mesh: 0 }, { mesh: 0 }];
+  const named = async (...rest) => (await model(gltf(tree, ...rest), "mm", noCad)).parts;
+  for (const split of [[36], [6, 12, 18]]) {
+    const parts = await named(split);
+    assert.deepEqual(parts.map((p) => p.path), [["Top [A]", "Rib.004"], ["Top [A]", "Rib.004", "M3 x 10"], ["Top [A]", "screw"], ["screw"]]);
+    assert.equal(parts[0].index.length, 36);
+    assert.ok(Math.abs(parts[1].positions[0] - 1000) < 1e-3 && Math.abs(parts[1].positions[1] - 20) < 1e-3);
+  }
+  assert.deepEqual((await named([36], [undefined, "bracket"])).map((p) => p.name), ["Rib.004", "M3 x 10", "mesh_0", "mesh_0"]);
+
+  // Of several scenes, the one to show is read. Without a choice that is the first.
+  const scenes = [{ nodes: [0, 1] }, { nodes: [2] }, { nodes: [1, 2] }];
+  for (const [scene, expected] of [[undefined, ["bracket", "a"]], [0, ["bracket", "a"]], [1, ["b"]], [2, ["a", "b"]]]) {
+    const { parts } = await model(gltf([bracket, bolt(0, "a"), bolt(0.053, "b")], [6, 30], undefined, { scenes, scene }), "mm", noCad);
+    assert.deepEqual(parts.map((p) => p.name), expected);
+  }
+});

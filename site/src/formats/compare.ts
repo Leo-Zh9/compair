@@ -6,6 +6,7 @@ import { matchEntities } from "./entities.ts";
 import { approximateDiff, type Parsed } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
+import { join } from "./parts.ts";
 import { surfaces } from "./surface.ts";
 
 function check(parsed: Parsed) {
@@ -28,16 +29,7 @@ function check(parsed: Parsed) {
 }
 
 function combine(parsed: Parsed) {
-  const positions = new Float32Array(parsed.parts.reduce((sum, p) => sum + p.positions.length, 0));
-  const index = new Uint32Array(parsed.parts.reduce((sum, p) => sum + p.index.length, 0));
-  let vertex = 0,
-    face = 0;
-  for (const p of parsed.parts) {
-    positions.set(p.positions, vertex);
-    for (const i of p.index) index[face++] = i + vertex / 3;
-    vertex += p.positions.length;
-  }
-  parsed.parts = [{ name: "Model", node: "Model", path: ["Model"], positions, index }];
+  parsed.parts = [{ ...join(parsed.parts), name: "Model", node: "Model", path: ["Model"] }];
 }
 
 export async function compare(

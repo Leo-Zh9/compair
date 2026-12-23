@@ -26,8 +26,24 @@ export function fromGeometry(g: BufferGeometry, name: string, matrix: Matrix4, s
   return part(name, path, p, g.index?.array, matrix, scale);
 }
 
-export function fromScene(root: Object3D, scale: number) {
-  const parts: ParsedPart[] = [];
+// One part that holds the triangles of all the given ones.
+export function join(parts: ParsedPart[]): ParsedPart {
+  if (parts.length === 1) return parts[0];
+  const positions = new Float32Array(parts.reduce((sum, p) => sum + p.positions.length, 0));
+  const index = new Uint32Array(parts.reduce((sum, p) => sum + p.index.length, 0));
+  let vertex = 0,
+    face = 0;
+  for (const p of parts) {
+    positions.set(p.positions, vertex);
+    for (const i of p.index) index[face++] = i + vertex / 3;
+    vertex += p.positions.length;
+  }
+  return { ...parts[0], positions, index };
+}
+
+// Meshes with the same owner make one part, which takes its name and place in the tree.
+export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh) {
+  const parts = new Map<Object3D, ParsedPart[]>();
   root.updateMatrixWorld(true);
   let vertices = 0;
   root.traverse((o) => {
@@ -35,12 +51,14 @@ export function fromScene(root: Object3D, scale: number) {
     if ("isSkinnedMesh" in o || "isInstancedMesh" in o || o.morphTargetInfluences?.length)
       throw new Error("Export static, uncompressed meshes first.");
     vertices += o.geometry.attributes.position.count;
-    if (vertices > 6000000 || parts.length >= maxParts) throw new Error("The scene is too large.");
+    const top = owner(o);
+    if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw new Error("The scene is too large.");
     const path: string[] = [];
-    for (let node = o.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
-    parts.push(fromGeometry(o.geometry, o.name || "Mesh", o.matrixWorld, scale, path));
+    for (let node = top.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
+    const mesh = fromGeometry(o.geometry, top.name || "Mesh", o.matrixWorld, scale, path);
+    if (!parts.get(top)?.push(mesh)) parts.set(top, [mesh]);
   });
-  return { parts };
+  return { parts: [...parts.values()].map(join) };
 }
 
 export function numbers(value: string | undefined, n: number) {

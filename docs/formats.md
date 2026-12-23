@@ -10,7 +10,7 @@ Open [Compare files](https://datum-diff.vercel.app/compare/?files=1) and choose 
 | IGES, IGS or Open CASCADE BREP | Tessellated parts and surfaces | Names and hierarchy depend on the exporter. BREP defaults to millimeters. |
 | STL or OBJ | Surface changes across two revisions or different formats | Check units and coordinate axes. Comparing an assembly to one STL combines the surfaces and drops the parts list. Loose lines and points in an OBJ are ignored. OBJ free-form surfaces are refused. |
 | 3MF | Build items, nested components, transforms and units | Use one self-contained core model. Required extensions, slicer settings and external parts are outside the review. |
-| GLB, glTF or COLLADA DAE | Static meshes and node transforms | Embed buffers, remove textures and bake animation or compression before export. A DAE needs triangles or polylists. Strips, fans and `polygons` elements with more than one polygon are refused. |
+| GLB, glTF or COLLADA DAE | Static meshes and node transforms | Each glTF node with a mesh is one part, whatever its materials. Embed buffers, remove textures and bake animation or compression before export. A DAE needs triangles or polylists. Strips, fans and `polygons` elements with more than one polygon are refused. |
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. |
 | ASCII DXF | Layer, coordinates and sizes for lines, circles, arcs and straight lightweight polylines | Model space only. Blocks, annotations, dimensions and drawing tolerances are unsupported. |
 
