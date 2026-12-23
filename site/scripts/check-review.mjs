@@ -660,6 +660,26 @@ const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, im
       assert.equal(await p.getByRole("link", { name: "Full GitHub report" }).count(), count);
     }
     console.log("a public pull request opens by its link");
+    const body = await readFile(head, "utf8"), size = Buffer.byteLength(body);
+    const cors = { "access-control-allow-origin": "*" };
+    const stored = `https://raw.githubusercontent.com/owner/robot/${tip}/cad/arm.urdf`;
+    const pointer = (route) => route.fulfill({
+      headers: cors, body: `version https://git-lfs.github.com/spec/v1\noid sha256:${"0".repeat(64)}\nsize ${size}\n` });
+    await p.route(stored, pointer);
+    const media = `https://media.githubusercontent.com/media/owner/robot/${tip}/cad/arm.urdf`;
+    await p.route(media, (route) => route.fulfill({ status: 404, headers: cors }));
+    await btn("arm.urdf").click();
+    await p.getByText("GitHub could not provide arm.urdf from Git LFS. Choose the files instead.").waitFor();
+    await btn("Choose files").click();
+    await picker().waitFor();
+    await btn("Close").click();
+    await p.unroute(media);
+    await p.route(media, (route) => route.fulfill({ headers: cors, body }));
+    await btn("Retry preview").click();
+    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
+    await p.unroute(stored, pointer);
+    await p.unroute(media);
+    console.log("a preview reads files in Git LFS");
     await p.goto(root + "compare/?preview=1#repo=none");
     await p.getByRole("status").getByRole("button", { name: "Compare files" }).click();
     await picker().waitFor();

@@ -882,7 +882,10 @@ export function CompareApp() {
               <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-muted" role="status">
                 <p>{message}</p>
                 {previewError && (preview
-                  ? <button className="underline" onClick={() => setPreview({ ...preview })}>Retry preview</button>
+                  ? <>
+                      <button className="underline" onClick={() => setPreview({ ...preview })}>Retry preview</button>
+                      <button className="underline" onClick={() => setDialog(true)}>Choose files</button>
+                    </>
                   : <button className="underline" onClick={() => setDialog(true)}>Compare files</button>
                 )}
               </div>
