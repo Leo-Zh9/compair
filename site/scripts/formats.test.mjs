@@ -1253,6 +1253,14 @@ test("a glTF with textures is compared by its shape, and its look by what is wri
   assert.equal(await said(checker(0), checker(0)), undefined);
   assert.equal(await said(checker(0), checker(1)), open);
 
+  // A triangle can start at any corner. One that is turned inside out does not look the same.
+  const first = (...corners) => painted({ bin: [new Uint32Array(corners)], edit: (d) => {
+    const { primitives } = d.meshes[0], part = (view) => ({ ...primitives[0], indices: d.accessors.push({ ...d.accessors[2], ...view }) - 1 });
+    d.meshes[0].primitives = [part({ count: 3, bufferView: 5 }), part({ count: 33, byteOffset: 12 })];
+  } });
+  assert.equal(await said(first(0, 2, 1), first(2, 1, 0)), same);
+  assert.equal(await said(first(0, 2, 1), first(0, 1, 2)), open);
+
   // Another order, defaults that are written out, rounded numbers and numbers from an exporter are no difference.
   assert.equal(await said(painted(), painted({ order: [1, 0] })), same);
   assert.equal(await said(painted({ colour: [0.8, 0.1, 0.1, 1] }), painted({ colour: [0.8, 0.1, 0.1, 1].map(Math.fround), names: ["wood.001", "steel"], edit: (d) => {
@@ -1261,6 +1269,8 @@ test("a glTF with textures is compared by its shape, and its look by what is wri
     d.samplers = [{ magFilter: 9729, wrapS: 10497 }];
     d.materials[0].extensions = { KHR_materials_ior: { ior: 1.5 }, KHR_materials_clearcoat: { clearcoatFactor: 0 } };
   } })), same);
+
+  assert.equal(await said(painted({ colour: [0.20005, 0.1, 0.1, 1] }), painted({ colour: [0.20005, 0.1, 0.1, 1].map(Math.fround) })), same);
 
   // A colour counts without a texture as well.
   assert.equal(await said(painted({ plain: true }), painted({ plain: true })), undefined);
