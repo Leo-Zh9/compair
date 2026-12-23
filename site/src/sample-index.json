@@ -27,7 +27,7 @@
    "quantity_changed": 4,
    "removed": 1
   },
-  "bytes": 294829
+  "bytes": 294955
  },
  {
   "name": "doomcube-frame",
@@ -56,7 +56,7 @@
    "quantity_changed": 27,
    "removed": 26
   },
-  "bytes": 1267218
+  "bytes": 1268323
  },
  {
   "name": "stealthburner-cw2",
@@ -81,17 +81,17 @@
   "counts": {
    "geometry_modified": 6,
    "metadata_changed": 52,
-   "position_modified": 15
+   "position_modified": 16
   },
-  "bytes": 1775730
+  "bytes": 1775145
  },
  {
   "name": "jubilee-groovemount",
   "project": "Jubilee",
   "title": "Bondtech extruder",
-  "summary": "The wedge plate turned 180°. The shape check for three socket cap screws was inconclusive.",
+  "summary": "The wedge plate turned 180°, and three holes in the tool plate moved with it. The shape check for three socket cap screws was inconclusive.",
   "focus": "v6_hotend_fan_with_shroud",
-  "hook": "The fan assembly moved 26 mm and turned 180°.",
+  "hook": "The hotend fan moved 19.6 mm and turned 180°.",
   "label": "Jubilee",
   "repo": "machineagency/jubilee",
   "license": "CC-BY-4.0",
@@ -107,10 +107,11 @@
   },
   "counts": {
    "geometry_inconclusive": 1,
+   "geometry_modified": 1,
    "metadata_changed": 1,
-   "position_modified": 8
+   "position_modified": 9
   },
-  "bytes": 3772146
+  "bytes": 3773966
  },
  {
   "name": "stealthchanger-sb-backplate",
@@ -136,7 +137,7 @@
    "geometry_modified": 1,
    "metadata_changed": 1
   },
-  "bytes": 388203
+  "bytes": 388088
  },
  {
   "name": "voron-tap-r6-r8",
@@ -168,6 +169,6 @@
    "removed": 41,
    "unresolved_identity": 5
   },
-  "bytes": 2277705
+  "bytes": 2278386
  }
 ]

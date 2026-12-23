@@ -4,7 +4,7 @@ The homepage and `/compare/` use one interactive reviewer. The sample switcher f
 
 | Sample | Review focus |
 | --- | --- |
-| Jubilee groovemount | A fan assembly moved 26 mm and turned 180° |
+| Jubilee groovemount | The hotend fan moved 19.6 mm and turned 180° |
 | Stealthburner Clockwork2 | Reshaped parts, including a latch |
 | Voron Tap R6 to R8 | Two added belt covers and matches that need review |
 

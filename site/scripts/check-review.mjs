@@ -343,7 +343,7 @@ async function drawings() {
     await btn("Before").click();
     await p.getByText("Original position").waitFor();
     await btn("After").click();
-    await p.getByText("Moved 26 mm · 180°").waitFor();
+    await p.getByText("Moved 19.6 mm · 180°").waitFor();
     assert.ok(await p.locator(".drawing img").evaluateAll(images => images.every(img => img.naturalWidth > 0)));
     await p.getByRole("link", { name: "Formats", exact: true }).click();
     await p.locator("#formats[open] dl").waitFor();

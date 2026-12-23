@@ -5,7 +5,7 @@ export DATUM_GEOM ?= $(CURDIR)/workers/geometry/.venv/bin/datum-geom
 export DATUM_CACHE ?= $(CURDIR)/.data/cache
 BENCH_DB := postgres://datum@localhost:55432/datum_bench
 
-.PHONY: setup pg migrate build test fixtures workloads datasets bench-a bench-b bench-c bench-d up down smoke
+.PHONY: samples setup pg migrate build test fixtures workloads datasets bench-a bench-b bench-c bench-d up down smoke
 
 # Local tools: Python worker venv, Go binaries, node packages.
 setup: $(PY) build
@@ -39,6 +39,11 @@ workloads:
 
 datasets:
 	python3 -I datasets/fetch.py
+
+# The samples on the site: geometry, reports and the numbers in their index. A Go test fails when the
+# reports are not what this version of the engine says.
+samples: build
+	site/scripts/build-samples.sh
 
 bench-a: build
 	services/api/bin/bench-match
