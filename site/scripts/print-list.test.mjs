@@ -85,12 +85,12 @@ const small = body(rectangle(0.2, 0.2), 0.2, [], 9);
 const twice = (g, n) => new BufferGeometry().setAttribute("position", new BufferAttribute(corners(g).slice().copyWithin(9 * n + 9, 9 * n, 9 * n + 9), 3));
 
 for (const [title, old, next, categories, group] of [
-  // The engine says "moved" for each of these six, and nothing else, although the shape changed.
-  ["a hole at another angle in a square plate", stl(bolt), stl(plate(40, 40, [8.485, 8.485, 3.4])), moved, unknown],
-  ["a boss at another angle on a cube", stl(cube([10, 0])), stl(cube([7.07, 7.07])), moved, unknown],
-  ["a larger hole in a disc that moved", stl(disc(...four(3.4))), stl(by(50)(disc(...four(5)))), moved, unknown],
-  ["a new hole in a large plate that moved", stl(plate(200, 200, [50, 50, 5])), stl(by(10)(plate(200, 200, [50, 50, 5], [-50, 20, 3]))), moved, unknown],
-  ["a larger hole in a plate that turned and moved", stl(wide), stl(by(50)(turned(plate(60, 40, [15, 5, 4.2])))), moved, unknown],
+  ["a hole at another angle in a square plate", stl(bolt), stl(plate(40, 40, [8.485, 8.485, 3.4])), reshaped, again],
+  ["a boss at another angle on a cube", stl(cube([10, 0])), stl(cube([7.07, 7.07])), reshaped, again],
+  ["a larger hole in a disc that moved", stl(disc(...four(3.4))), stl(by(50)(disc(...four(5)))), [...reshaped, ...moved], again],
+  ["a new hole in a large plate that moved", stl(plate(200, 200, [50, 50, 5])), stl(by(10)(plate(200, 200, [50, 50, 5], [-50, 20, 3]))), [...reshaped, ...moved], again],
+  ["a larger hole in a plate that turned and moved", stl(wide), stl(by(50)(turned(plate(60, 40, [15, 5, 4.2])))), [...reshaped, ...moved], again],
+  // The engine says only "moved" here, although the shape changed.
   ["a slightly larger hole in a plate that moved", stl(wide), stl(by(50)(plate(60, 40, [15, 5, 3.6]))), moved, unknown],
   // It says the same for parts that really only moved.
   ["a plate that moved", stl(wide), stl(by(50)(wide)), moved, unknown],

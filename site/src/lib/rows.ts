@@ -22,9 +22,13 @@ export interface ChangeRow {
   movedDeg?: number;
   mirrored?: boolean; // the new shape is the old one's mirror image
   turned?: boolean; // approximate mode knows only that it turned
+  sameAfterTurn?: boolean; // so a feature may have moved instead
+  sameWithin?: number; // it only moved, and its surfaces are at most this far apart there, mm
+  notCompared?: boolean; // it moved, and nobody knows whether its shape changed too
   whole?: boolean; // the part is all there is in both files
   recolored?: boolean; // the metadata that changed is the color, not a name
   peak?: number; // largest sampled distance between the two surfaces, mm
+  positionUnclear?: boolean; // reshaped, and nobody knows where the old shape lies on the new one
   placements: number;
   detail: string;
   property?: ReturnType<typeof propertyDisplay>;
@@ -90,6 +94,7 @@ function detail(c: Change): string {
 export function changeRows(report: Report, scene: Scene, file?: string): ChangeRow[] {
   const only = onlyPart(indexParts(scene).parts);
   const unnamed = only && scene.head[only.head!].unnamed;
+  const edited = new Set(report.changes.filter((c) => c.category.startsWith("geometry")).flatMap((c) => c.occ.head));
   return report.changes.map((c, i) => {
     const property = c.category === "property_changed" ? propertyDisplay(c.field ?? "", c.before, c.after) : null;
     let part = property ? c.name + " · " + property.field : c.name;
@@ -119,6 +124,7 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
     };
     if (c.category === "metadata_changed") row.recolored = c.field === "color";
     if (typeof c.evidence?.max_sample_mm === "number") row.peak = c.evidence.max_sample_mm;
+    row.positionUnclear = !!c.evidence?.position_unclear;
     if (c.category === "geometry_modified") {
       row.mirrored = c.evidence?.mirrored === true;
       const b = c.before as Record<string, number> | undefined, a = c.after as Record<string, number> | undefined;
@@ -136,6 +142,9 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
       } else if (typeof ev.centroid_moved_mm === "number") {
         row.movedMm = ev.centroid_moved_mm;
         row.turned = !!ev.turned;
+        row.sameAfterTurn = !!ev.same_shape_after_turn;
+        row.notCompared = ev.shape_compared === false;
+        if (typeof ev.shape_gap_mm === "number" && !edited.has(c.occ.head[0])) row.sameWithin = ev.shape_gap_mm;
       }
     }
     return row;

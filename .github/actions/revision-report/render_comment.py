@@ -259,6 +259,8 @@ def describe(change):
         if evidence.get("mirrored"):
             return f"{title} replaced by its mirror image, or a feature moved to the mirrored place", "—", "—"
         label = title + " shape changed"
+        if evidence.get("position_unclear"):
+            label += "<br>The old and the new shape lie apart and fit nowhere on each other, so there is no distance for this change"
         if evidence.get("max_sample_mm") is not None:
             prefix = "" if change.get("name") == "Mesh" else title + " · "
             label = f"{prefix}Peak sampled difference · {evidence['max_sample_mm']:.4g} mm"
@@ -292,6 +294,8 @@ def describe(change):
             if again:
                 label += ("<br>The shape is the same after this turn. It can also mean that a hole or other feature moved, "
                           "for example to the mirrored place")
+            if evidence.get("shape_compared") is False:
+                label += "<br>Its shape was not compared with the old one"
             # Positions in a shifted or turned frame are further apart than the part moved.
             if (all(isinstance(v, list) and len(v) == 3 for v in (before, after))
                     and abs(math.dist(before, after) - (distance or 0)) < 0.001):

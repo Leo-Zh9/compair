@@ -55,21 +55,26 @@ function load({ positions: p, index }: Mesh, triangle: number) {
   return point.crossVectors(b, c).length() / 2;
 }
 
-export function areaOf(mesh: Mesh, triangles: Uint32Array = allTriangles(mesh)) {
+type Weight = (triangle: number) => number;
+const even: Weight = () => 1;
+
+export function areaOf(mesh: Mesh, triangles: Uint32Array = allTriangles(mesh), weight = even) {
   let area = 0;
-  for (const t of triangles) area += load(mesh, t);
+  for (const t of triangles) area += load(mesh, t) * weight(t);
   return area;
 }
 
 // Visits points that lie evenly over a part, or over some of its triangles, each for the same share
-// of the area. Where they are depends only on the mesh. Returns about how far they are apart. The
-// point is used again, so copy it to keep it.
-export function spread(mesh: Mesh, count: number, visit: (point: Vector3, triangle: number) => void, triangles: Uint32Array = allTriangles(mesh)) {
-  const share = areaOf(mesh, triangles) / count;
+// of the area, or closer together where it weighs more. Where they are depends only on the mesh.
+// Returns about how far they are apart. The point is used again, so copy it to keep it.
+export function spread(
+  mesh: Mesh, count: number, visit: (point: Vector3, triangle: number) => void, triangles: Uint32Array = allTriangles(mesh), weight = even,
+) {
+  const share = areaOf(mesh, triangles, weight) / count;
   if (!(share > 0)) return 0;
   let due = 0.5, n = 0;
   for (const t of triangles) {
-    for (due += load(mesh, t) / share; due >= 1; due--, n++) {
+    for (due += (load(mesh, t) * weight(t)) / share; due >= 1; due--, n++) {
       // A sequence that fills a square evenly without a grid, folded into the triangle.
       let u = (n * 0.7548776662466927) % 1, v = (n * 0.5698402909980532) % 1;
       if (u + v > 1) [u, v] = [1 - u, 1 - v];

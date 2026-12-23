@@ -318,6 +318,15 @@ class CommentTest(unittest.TestCase):
         self.assertIn("| `plate` moved 0.507 mm at its centre · rotated 180°<br>The shape is the same after this turn. It can also mean "
                       "that a hole or other feature moved, for example to the mirrored place |",
                       move(**turned, same_shape_after_turn=True))
+        self.assertIn("| `plate` moved 10 mm · rotated<br>Its shape was not compared with the old one |",
+                      move(centroid_moved_mm=10, turned=True, shape_compared=False))
+        self.assertNotIn("not compared", move(centroid_moved_mm=10, turned=True, shape_gap_mm=0.02))
+
+    def test_a_shape_that_fits_nowhere_on_the_old_one(self):
+        item = file()
+        item["report"]["changes"] = [dict(category="geometry_modified", name="plate", evidence={"position_unclear": True})]
+        self.assertIn("| `plate` shape changed<br>The old and the new shape lie apart and fit nowhere on each other, "
+                      "so there is no distance for this change |", render(report(item), "standard", "url"))
 
     def test_names_and_colours_come_last(self):
         item = file()

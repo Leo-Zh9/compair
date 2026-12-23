@@ -177,9 +177,9 @@ test("each body of a file is judged on its own", async () => {
 
 test("a difference below the threshold is named beside a change of another part", async () => {
   const plate = (half) => bar([[-half, -20], [half, -20], [half, 20], [-half, 20]], 5);
-  const found = await run(obj({ plate: plate(200), post: plate(5) }), obj({ plate: plate(200.1), post: plate(6) }));
+  const found = await run(obj({ plate: plate(200), post: plate(5) }), obj({ plate: plate(200.07), post: plate(6) }));
   assert.deepEqual(found.changes.map((c) => c.name), ["post"]);
-  assert.match(found.text, /^The surfaces of 1 other part differ by up to 0\.1 mm, too little/);
+  assert.match(found.text, /^The surfaces of 1 other part differ by up to 0\.07 mm, too little/);
 });
 
 test("a STEP part that is hardly longer is not without changes", async () => {
