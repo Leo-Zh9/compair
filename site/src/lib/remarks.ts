@@ -10,7 +10,7 @@ const differing = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter(
 const sentences = (remarks: Remark[]) => remarks.map((r) => r.text);
 
 // What to say when a report lists no changes. A remark that differs stands in place of "no changes".
-export function withoutChanges(report: Pick<Report, "remarks">, none = "No changes detected.") {
+export function withoutChanges(report: Pick<Report, "remarks">, none = "No changes found.") {
   const found = differing(report);
   return (found.length ? sentences(found) : [none, ...sentences(report.remarks ?? [])]).join(" ");
 }

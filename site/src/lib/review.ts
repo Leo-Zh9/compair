@@ -26,6 +26,7 @@ export const partName = (row: ChangeRow) => row.file ?? displayName(row.part);
 const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : String(+n.toFixed(3)));
 // Samples can miss the farthest point, so more digits would only look exact.
 const sampled = (n: number) => +(n < 1 ? n.toPrecision(2) : n.toFixed(1)) + " mm";
+export const SAMPLED = "Sampled, so the true distance can be larger";
 export function delta(row: ChangeRow) {
   // Kernel noise next to a real turn is not a distance.
   const movedMm = (row.movedDeg || row.turned) && (row.movedMm ?? 0) < 0.0005 ? 0 : row.movedMm;
@@ -45,11 +46,11 @@ export function delta(row: ChangeRow) {
     case "unresolved_identity":
       return "Match inconclusive";
     case "hierarchy_changed":
-      return "Assembly changed";
+      return "In another assembly";
     case "property_changed":
-      return "Changed";
+      return "Property changed";
     case "metadata_changed":
-      return "Metadata";
+      return row.recolored ? "Recolored" : "Renamed";
     case "quantity_changed":
       return row.detail.replace("quantity", "Quantity");
     default:
@@ -58,19 +59,20 @@ export function delta(row: ChangeRow) {
 }
 
 // What is said about a change besides delta(). The list and the Markdown export both read these
-// lines, so a new one belongs here. The list keeps the folded ones behind Details.
+// lines, so a new one belongs here. The list keeps the folded ones behind Details and puts a caveat
+// below the decision, where a second line on a phone does not push it out of view.
 export function facts(r: ChangeRow) {
-  const list: { text: string; folded: boolean }[] = [];
-  const add = (text: string, folded = false) => list.push({ text, folded });
+  const list: { text: string; folded: boolean; caveat: boolean }[] = [];
+  const add = (text: string, folded = false, caveat = false) => list.push({ text, folded, caveat });
   if (r.property) add(r.detail);
-  if (r.peak !== undefined) add(`Peak sampled difference · ${sampled(r.peak)}`);
+  if (r.peak !== undefined) add(SAMPLED, false, true);
   if (r.placements > 1) add(`${r.placements} placements`);
   if (r.volBefore !== undefined && r.volAfter !== undefined) add(`${fmt(r.volBefore)} → ${fmt(r.volAfter)} mm³`);
   if (isUncertain(r)) add(r.detail);
   if (r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ")) add(`Assembly · ${r.assembly}`, true);
-  // Where nothing else says how much a shape changed, its area does.
-  const alone = r.cat === "geometry_modified" && !r.mirrored && r.peak === undefined && r.volBefore === undefined;
-  if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, !alone); // delta() has the quantity
+  // Where nothing else says how much a shape changed, its area does. A mirror image is not the only explanation.
+  const needed = r.cat === "geometry_modified" && (r.mirrored || (r.peak === undefined && r.volBefore === undefined));
+  if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, !needed, r.mirrored); // delta() has the quantity
   if (r.facesBefore !== undefined) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
   return list;
 }
@@ -99,10 +101,9 @@ export function groupText(group: ChangeRow[], report: Report) {
   const name = displayName(r.part);
   if (rows.length < 2) return { name, label: delta(r) };
   if (!isPart(r, report)) return { name, label: rows.length + " " + LABEL[r.cat] };
-  const amount = r.cat !== "metadata_changed" && r.cat !== "hierarchy_changed"; // the same for every placement
   return {
     name: rows.every((other) => other.part === r.part) ? name : displayName(withoutCounter(r.part)),
-    label: rows.length + " " + (amount ? delta(r).toLowerCase() : LABEL[r.cat]),
+    label: rows.length + " " + delta(r).toLowerCase(), // the same for every placement
   };
 }
 
@@ -125,7 +126,7 @@ export function tellApart(groups: ChangeRow[][], report: Report) {
   return result;
 }
 
-// A shift that the parts of the model share, in the words of the pull request comment.
+// A shift that the parts of the model share.
 export function modelShift({ registration: shift, changes, remarks }: Report) {
   if (!shift) return "";
   const { agreeing_occurrences: together, of_occurrences: total } = shift;
@@ -134,7 +135,7 @@ export function modelShift({ registration: shift, changes, remarks }: Report) {
   } as ChangeRow).toLowerCase();
   return [
     together === total ? `Whole model ${moved}.` : `Model ${moved} (${together} of ${total} parts agree).`,
-    !changes.length && !onlyRemarks({ remarks }) && "No other changes detected.",
+    !changes.length && !onlyRemarks({ remarks }) && "No other changes found.",
     changes.some((c) => c.category === "position_modified") && "Moves below are relative to it.",
   ].filter(Boolean).join(" ");
 }

@@ -179,7 +179,7 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     const added = !before || file.status === "added", removed = !after || file.status === "removed";
     if (!added && !removed && files.length < 3 && validPath(old) && validPath(next) && kind(old) === kind(next))
       files.push({ old, next });
-    else others.push((after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (removed)" : ""));
+    else others.push((after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (deleted)" : ""));
   }
   const cut = diff.files.length < 300 ? "" : "GitHub lists only the first 300 changed files.";
   const say = (...sentences: string[]) => sentences.filter(Boolean).join(" ");
