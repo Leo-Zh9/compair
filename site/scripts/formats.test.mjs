@@ -2117,11 +2117,12 @@ test("a difference below the threshold is not reported as no change", async () =
   const chip = (d) => blocks([[[0, 0, 0], [2 + d, 1.2, 0.6]]]);
   assert.equal(await hidden(chip(0), chip(0.00005)), undefined);
   assert.match(await hidden(chip(0), chip(0.001)), /up to 0\.001 mm/);
-  // The triangles of an exact model are ours. The same model exported again gives other ones.
+  // The triangles of an exact model are ours. Written in another way it gets other ones, which can hide a tiny edit.
   const path = "../fixtures/controlled/c03_reexport_nurbs/";
   let cad;
   const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
-  assert.deepEqual([report.changes.length, report.remarks], [0, undefined]);
+  const text = "The surfaces differ by up to 0.05 mm, too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
+  assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "below_threshold", text, differs: true }]]);
 });
 
 // A plate and a bolt as a glTF with materials, in metres. The image stands for any file: nothing decodes it.

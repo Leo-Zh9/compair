@@ -494,8 +494,14 @@ type SurfaceCheck = (
   a: ParsedPart, b: ParsedPart, shift: number[], moved: boolean, turned: boolean,
 ) => Record<string, number> | undefined;
 
+// Whether other triangles alone explain a difference, as after an export with other settings. "same"
+// is no change, and "unclear" may be one. Otherwise it is one, with the evidence when that says more.
+type SecondLook = (
+  a: ParsedPart, b: ParsedPart, shift: number[], sampled: Record<string, number> | undefined, meanGap: number,
+) => "same" | "unclear" | Record<string, number> | undefined;
+
 export function approximateDiff(
-  baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck,
+  baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck, look?: SecondLook,
 ): { report: Report; scene: Scene; opened: number } {
   const base = prepare(baseIn), head = prepare(headIn);
   const groupByName = (parts: Part[]) => {
@@ -778,16 +784,28 @@ export function approximateDiff(
         }
       }
     }
-    if (!same || sampled || reflected) {
+    const closed = b.d.vol !== undefined && h.d.vol !== undefined;
+    let meshed: "same" | "unclear" | undefined;
+    if (look && !reflected && !also?.turned && (!same || sampled)) {
+      // Two volumes cannot differ by more than the area times the distance between the surfaces.
+      const seen = look(b, h, also?.offset ?? shift, sampled, closed ? Math.abs(b.d.vol! - h.d.vol!) / Math.max(b.d.area, h.d.area) : 0);
+      if (seen === "same" || seen === "unclear") meshed = seen;
+      else sampled = seen ?? sampled;
+    }
+    if ((!same && meshed !== "same") || sampled || reflected) {
       // A face that only one of the two shows is no difference between them.
       const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0);
-      const closed = b.d.vol !== undefined && h.d.vol !== undefined;
       add({
-        category: gap ? "geometry_inconclusive" : "geometry_modified", name: h.label, occ,
-        evidence: gap ? { undrawn: true } : reflected ? { mirrored: true } : sampled, // the gap to a mirror image says nothing more
+        category: gap || meshed ? "geometry_inconclusive" : "geometry_modified", name: h.label, occ,
+        // The gap to a mirror image says nothing more.
+        evidence: gap ? { undrawn: true } : reflected ? { mirrored: true } : meshed ? { ...sampled, remeshed: true } : sampled,
         before: { ...(closed && { volume_mm3: b.d.vol }), area_mm2: b.d.area },
         after: { ...(closed && { volume_mm3: h.d.vol }), area_mm2: h.d.area },
       });
+    }
+    // The centre and the axes of a round part depend on its facets. It only moved if they do not explain that.
+    if (look && same && !reflected && !sampled && (pc.isMoved || pc.isTurned) && boxGap(b, h, shift) <= FACET_GAP && look(b, h, shift, undefined, 0) === "same") {
+      pc.isMoved = pc.isTurned = false;
     }
     const placed = also || (same && !reflected && !sampled && (pc.isMoved || pc.isTurned));
     // An edited part went along with the model if its centre is nearer to there than to where it was.

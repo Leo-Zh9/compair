@@ -562,6 +562,12 @@ class CommentTest(unittest.TestCase):
         self.assertIn(text, body)
         self.assertNotIn("no changes", body.lower())
 
+    def test_a_difference_that_an_export_explains(self):
+        change = dict(category="geometry_inconclusive", name="ring", evidence={"max_sample_mm": 0.3, "remeshed": True})
+        body = render(report(dict(file(), basePath="ring.stl", headPath="ring.stl", report={"changes": [change]})), "standard", "url")
+        self.assertIn("`ring` · **inconclusive geometry**, an export with other settings can explain the difference", body)
+        self.assertIn("May have changed, check before printing (1)", body)
+
     def test_columns_without_values_are_left_out(self):
         two, four = "| File | Change |\n| --- | --- |\n", "| File | Change | Before | After |\n| --- | --- | ---: | ---: |\n"
         def item(*changes, **more):

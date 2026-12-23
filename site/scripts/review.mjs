@@ -65,6 +65,8 @@ try {
       label = quote(display.field);
       before = quote(display.before);
       after = quote(display.after);
+    } else if (c.evidence?.remeshed) {
+      label += ", an export with other settings can explain the difference";
     } else if (c.evidence?.mirrored) {
       label = "Replaced by its mirror image, or a feature moved to the mirrored place";
     } else if (c.evidence?.max_sample_mm != null) {

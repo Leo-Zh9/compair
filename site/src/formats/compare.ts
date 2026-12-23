@@ -1,7 +1,7 @@
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
-import { comparePieces, count, remark } from "./remarks.ts";
+import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
 import { matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
@@ -10,11 +10,13 @@ import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
+import { remeshed } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
 import { sameTriangles } from "./triangles.ts";
 import { Unsupported } from "./unsupported.ts";
+import type { Change } from "../types.ts";
 
 const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
@@ -60,26 +62,39 @@ function combine(parsed: Parsed) {
   parsed.parts = [{ ...join(parsed.parts), name: "Model", node: "Model", unnamed: true, path: ["Model"] }];
 }
 
-// What the threshold hides when no shape or placement was reported: a file without a unit may be
-// drawn in metres, and a real edit is then a few thousandths of a millimetre.
-function hidden(a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">, tolerance: number, gaps: Map<Float32Array, number>) {
-  const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
-  if (
-    report.changes.some((c) => !["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(c.category)) ||
-    a.parts.every((p, i) => equal(p.positions, b.parts[i].positions) && equal(p.index, b.parts[i].index))
-  )
-    return;
+const boundsOf = (parts: ParsedPart[]) => {
   const box = new Box3();
-  for (const p of b.parts) box.union(new Box3().setFromArray(p.positions));
+  for (const p of parts) box.union(new Box3().setFromArray(p.positions));
+  return box;
+};
+const across = (parts: ParsedPart[]) => boundsOf(parts).getSize(new Vector3()).length();
+
+const isShape = (c: Change) => !["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(c.category);
+
+// What the threshold hides in the parts that are not listed: a file without a unit may be drawn in
+// metres, and a real edit is then a few thousandths of a millimetre.
+function hidden(
+  a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
+  tolerance: number, gaps: Map<Float32Array, number>, explained: Set<Float32Array>,
+  meshed: (a: ParsedPart, b: ParsedPart, shift: number[]) => boolean,
+) {
+  const listed = new Set(report.changes.filter(isShape).flatMap((c) => c.occ.base));
+  const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
+  const box = boundsOf(b.parts), shift = report.registration?.translation_mm ?? [0, 0, 0];
   // Rounding in the files is no difference. A metre is the largest unit, so a thousandth of the
-  // threshold hides nothing that the threshold would show in the right unit.
-  const rounding = Math.max(tolerance / 1000, 1e-5 * Math.max(box.min.length(), box.max.length()));
+  // threshold hides nothing that the threshold would show in the right unit. Beside a listed change
+  // the unit is not in doubt, and only what comes near the threshold is worth a remark.
+  const rounding = Math.max(tolerance / (listed.size ? 10 : 1000), 1e-5 * Math.max(box.min.length(), box.max.length()));
   // The same triangles, moved by less than the threshold, were not measured yet.
-  const measure = surfaces(rounding, scene.pairs.length), shift = report.registration?.translation_mm ?? [0, 0, 0];
-  const gapOf = (one: ParsedPart, two: ParsedPart) =>
-    gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift, false, false)?.max_sample_mm ?? 0;
-  const gap = scene.pairs.reduce((most, [i, j]) => Math.max(most, gapOf(a.parts[i], b.parts[j])), 0);
-  return gap > rounding ? { gap, size: box.getSize(new Vector3()).length() } : undefined;
+  const measure = surfaces(rounding, scene.pairs.length), found: Gap[] = [];
+  for (const [i, j] of scene.pairs) {
+    const one = a.parts[i], two = b.parts[j];
+    if (listed.has(i) || (!shift.some(Boolean) && equal(one.positions, two.positions) && equal(one.index, two.index))) continue;
+    const mm = gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift, false, false)?.max_sample_mm ?? 0;
+    // Another volume or area is a difference at any size.
+    if (mm > rounding || explained.has(one.positions)) found.push({ mm, meshed: explained.has(one.positions) || meshed(one, two, shift) });
+  }
+  return found;
 }
 
 // The parts with faces that could not be drawn. A pair counts as one part, and so do its copies.
@@ -172,12 +187,24 @@ export async function compare(
   const parsed = performance.now();
   progress("Comparing revisions…");
   const look: Closeness = { apart: 0, gaps: new Map() };
-  const { opened, ...result } = approximateDiff(
-    a,
-    b,
-    undefined,
-    surfaces(settings.tolerance, Math.min(a.parts.length, b.parts.length), b.parts.reduce((sum, p) => sum + areaOf(p), 0), look),
-  );
+  const pairs = Math.min(a.parts.length, b.parts.length), area = b.parts.reduce((sum, p) => sum + areaOf(p), 0);
+  // Whether facets explain a difference takes long to find out, so there is a limit for the whole model.
+  const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Float32Array>();
+  let left = 1000000; // triangles
+  const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean) => {
+    left -= (one.index.length + two.index.length) / 3;
+    return left < 0 ? undefined : remeshed(one, two, shift, points, distance);
+  };
+  const lookAgain: Parameters<typeof approximateDiff>[4] = (one, two, shift, sampled, meanGap) => {
+    const found = facets(one, two, shift, !sampled);
+    if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
+    if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
+    // The threshold says nothing about a part that is hardly larger than it.
+    if (sampled || found.gap > Math.min(settings.tolerance, across([one]) / 20)) return "unclear";
+    explained.add(one.positions);
+    return "same";
+  };
+  const { opened, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +
       settings.tolerance +
@@ -185,17 +212,17 @@ export async function compare(
   ];
   if ([base, head].some((f) => unitless.test(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
-  // STEP, IGES and BREP have exact surfaces. Their triangles are made here, and only to within 0.1 mm.
-  const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
-  const found = exact ? undefined : hidden(a, b, result, settings.tolerance, look.gaps);
-  if (found) {
-    const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
-    const text =
-      `The surfaces differ by up to ${mm(found.gap)}, too little to be listed as a change at the threshold of ${settings.tolerance} mm.` +
-      (unitless.test(head.name) ? ` The model is ${mm(found.size)} across, read as ${settings.head}. If that is not its size, change the unit setting.` : "");
+  const others = result.report.changes.some(isShape);
+  const meshed = (one: ParsedPart, two: ParsedPart, shift: number[]) => !!facets(one, two, shift, false)?.explained;
+  const gaps = hidden(a, b, result, settings.tolerance, look.gaps, explained, meshed);
+  if (gaps.length) {
+    const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
+    const text = belowThreshold(gaps, settings.tolerance, others, look.apart <= CLOSE, model);
     remark(result.report, { kind: "below_threshold", text, differs: true });
   }
-  // An edit does this, but so can other rounding in an export, so it is not a change of shape.
+  // An edit does this, but so can other rounding in an export, so it is not a change of shape. The
+  // triangles of STEP, IGES and BREP files are made here and say nothing about the file.
+  const exact = [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name));
   if (opened && !exact) {
     const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
     remark(result.report, { kind: "open_mesh", text, differs: true });

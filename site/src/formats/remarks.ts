@@ -8,6 +8,21 @@ export function remark(report: Report, found: Remark) {
 
 export const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
+// The largest distance between the surfaces of a part, and whether other triangles alone explain it.
+export type Gap = { mm: number; meshed: boolean };
+const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
+
+// Parts that differ by less than the threshold. Beside other changes the sentence counts them. The
+// reasons are only given when the points were close enough to find a small hole.
+export function belowThreshold(gaps: Gap[], tolerance: number, others: boolean, close: boolean, model?: { size: number; unit: string }) {
+  const most = gaps.reduce((n, gap) => Math.max(n, gap.mm), 0);
+  return [
+    `The surfaces ${others ? `of ${count(gaps.length, "other part")} ` : ""}differ by up to ${mm(most)}, too little to be listed as a change at the threshold of ${tolerance} mm.`,
+    close && gaps.every((gap) => gap.meshed) && "That can be a small edit or another export of the same shape.",
+    model && `The model is ${mm(model.size)} across, read as ${model.unit}. If that is not its size, change the unit setting.`,
+  ].filter(Boolean).join(" ");
+}
+
 // What a file holds and the comparison leaves out. The difference is a sentence, or empty when there is none.
 export function leftOut(counts: [noun: string, n: number][], difference: string): Remark {
   const list = counts.map(([noun, n]) => count(n, noun)).join(", ");
