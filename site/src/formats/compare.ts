@@ -1,6 +1,7 @@
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { recolored } from "./colors.ts";
+import { compareHelpers } from "./helpers.ts";
 import { doubt } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
@@ -248,8 +249,10 @@ export async function compare(
     const text = `The 3D view leaves out ${count(faces, "face")} of ${count(undrawn.length, "part")} that could not be drawn.`;
     remark(result.report, { kind: "left_out", text, differs: false });
   }
-  const helpers = comparePieces(a.left ?? new Map(), b.left ?? new Map());
+  const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
+  const warning = a.warning ?? b.warning;
+  if (warning) remark(result.report, { kind: "left_out", text: warning, differs: false });
   // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.
   if (look.apart > CLOSE) {
     const text = `On surfaces this large, a hole of up to ${Math.ceil(1.7 * look.apart + 2 * settings.tolerance)} mm could be missed.`;

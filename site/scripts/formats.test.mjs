@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { zipSync, strToU8 } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
@@ -189,7 +189,12 @@ test("3MF projects of Bambu Studio keep each part in a model of its own", async 
   await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("millimeter", "inch") }, /mixes units/, true);
   await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("</model>", "") }, /^Could not read/, false);
   await refused({ "3D/Objects/lid.model": project["3D/Objects/Lid.model"] }, /^Could not read/, false);
-  await refused({ "Metadata/model_settings.config": project["Metadata/model_settings.config"].slice(0, -20) }, /^Could not read/, false);
+  // The shapes open without the settings, and that is said.
+  const cut = { "Metadata/model_settings.config": project["Metadata/model_settings.config"].slice(0, -20) };
+  assert.deepEqual(tree(await open(cut)), tree(await open({ "Metadata/model_settings.config": null })));
+  for (const [a, b] of [[pack(), pack(cut)], [pack(cut), pack(cut)]])
+    assert.deepEqual((await compare(a, b, noCad)).report.remarks.filter((r) => /damaged/.test(r.text)).map((r) => [r.text, r.differs]),
+      [["The slicer settings in the 3MF are damaged. Names are missing, and negative parts and modifiers count as bodies.", false]]);
   await refused({ "_rels/.rels": null }, /self-contained/, true);
   // The same letter can stand for another extension, and a second one can be needed.
   await refused(inRoot("production/2015/06", "slice/2015/07"), /^External 3MF components/, true);
@@ -253,6 +258,85 @@ test("files in two units and unrelated parts get a hint, and an edit gets none",
   ];
   for (const [what, boxes] of none) assert.deepEqual(await hints(old, obj("new.obj", boxes)), [], what);
   assert.deepEqual(await hints(knob("old.obj"), knob("new.obj", [30, 50, 60])), [], "one side as before");
+});
+
+test("3MF projects of PrusaSlicer keep names and purposes for ranges of one mesh", async () => {
+  // Every body is one triangle: its width, and where it starts.
+  const mesh = (id, bodies) => `<object id="${id}"><mesh><vertices>${bodies.map(({ w, x = 0 }) =>
+    `<vertex x="${x}" y="0" z="0"/><vertex x="${x + w}" y="0" z="0"/><vertex x="${x}" y="${w}" z="0"/>`).join("")}</vertices>
+    <triangles>${bodies.map((_, i) => `<triangle v1="${3 * i}" v2="${3 * i + 1}" v3="${3 * i + 2}"/>`).join("")}</triangles></mesh></object>`;
+  const note = (type, key, value) => `<metadata type="${type}" key="${key}" value="${value}"/>`;
+  const project = (objects, change = (text) => text) => file("project.3mf", zipSync({
+    "3D/3dmodel.model": strToU8(`<model unit="millimeter"><resources>${objects.map(({ bodies }, i) => mesh(i + 1, bodies)).join("")}</resources>
+      <build>${objects.map(({ at = 0 }, i) => `<item objectid="${i + 1}" transform="1 0 0 0 1 0 0 0 1 ${at} 0 0"/>`).join("")}</build></model>`),
+    "Metadata/Slic3r_PE_model.config": strToU8(change(`<config>${objects.map(({ name, bodies }, i) => `<object id="${i + 1}">${note("object", "name", name)}
+      ${bodies.map((b, k) => `<volume firstid="${k}" lastid="${k}">${note("volume", "name", b.name ?? name)}${note("volume", "volume_type", b.type ?? "ModelPart")}
+      ${note("volume", "source_file", "/home/me/secret.stl")}</volume>`).join("")}</object>`).join("")}</config>`)),
+  }));
+  const joint = { name: "joint.stl", at: 100, bodies: [{ w: 30 }] }, clip = { name: "clip.stl", at: 200, bodies: [{ w: 10 }] };
+  const tree = async (input) => (await model(input, "mm", noCad)).parts.map((p) => p.path.join(" / "));
+  const says = async (a, b) => {
+    const { report, scene } = await compare(a, b, noCad);
+    assert.doesNotMatch(JSON.stringify([report, scene]), /secret/);
+    return [report.changes.map((c) => c.category + " " + c.name), report.remarks?.filter((r) => !/^Colors/.test(r.text)).map((r) => [r.text, r.differs])];
+  };
+  assert.deepEqual(await tree(project([joint, clip])), ["joint.stl / joint.stl", "clip.stl / clip.stl"]);
+  // In another order, both on another place and both edited. The names tell which is which.
+  assert.deepEqual((await says(project([joint, clip]), project([{ ...clip, at: 0, bodies: [{ w: 11 }] }, { ...joint, at: 300, bodies: [{ w: 33 }] }])))[0].filter((c) => /added|removed/.test(c)), []);
+
+  // One mesh holds a body and what is no body.
+  const leg = (cut = {}, body = {}, at = 0) => project([{ name: "leg", at, bodies: [{ w: 40, name: "shin", ...body }, { w: 5, x: 10, name: "cut", type: "NegativeVolume", ...cut }] }]);
+  const same = ["Left out: 1 negative part. The same in both files.", false], other = ["Left out: 1 negative part. 1 negative part differs.", true];
+  const { parts } = await model(leg(), "mm", noCad);
+  assert.deepEqual(parts.map((p) => [p.path, p.positions.length, p.index.length]), [[["leg", "shin"], 9, 3]]);
+  assert.deepEqual(await says(leg(), leg()), [[], [same]]);
+  assert.deepEqual(await says(leg(), leg({ x: 10.000004 })), [[], [same]]);
+  assert.deepEqual(await says(leg(), leg({ x: 10.3 })), [[], [other]]);
+  assert.deepEqual(await says(leg(), leg({}, {}, 50)), [["position_modified shin"], [same]]);
+  assert.deepEqual(await says(leg(), leg({}, { w: 41 })), [["geometry_modified shin"], [same]]);
+  for (const [type, noun] of [["ParameterModifier", "modifier"], ["SupportBlocker", "support blocker"], ["SupportEnforcer", "support enforcer"]])
+    assert.deepEqual((await says(leg({ type }), leg({ type })))[1], [[`Left out: 1 ${noun}. The same in both files.`, false]]);
+
+  // When the ranges are not those of the mesh, all of it is one body with the name of its object.
+  for (const change of [['lastid="1"', 'lastid="2"'], ['firstid="1"', 'firstid="0"'], [/lastid="0"(.*)firstid="1"/s, 'lastid="1"$1firstid="2"'], ['lastid="1"', ""]])
+    assert.deepEqual(await tree(project([{ name: "leg", bodies: [{ w: 40 }, { w: 5, x: 10 }] }], (text) => text.replace(...change))), ["leg"], change.join());
+  assert.deepEqual(await tree(project([joint], (text) => text.slice(0, -20))), ["Object 1"]);
+  assert.match((await model(project([joint], (text) => text.slice(0, -20)), "mm", noCad)).warning, /settings in the 3MF are damaged/);
+  assert.equal((await model(project([joint]), "mm", noCad)).warning, undefined);
+
+  // A place on the edge of any rounding, and the digits that change with each save.
+  for (const at of [3.002, 3.005, 3, 2.997]) assert.deepEqual(await says(leg({ x: at }), leg({ x: at + 4e-7 })), [[], [same]], String(at));
+  // Before there were kinds, a modifier had a mark of its own.
+  const old = (text) => text.replace(note("volume", "volume_type", "NegativeVolume"), note("volume", "modifier", "1")).replaceAll(note("volume", "volume_type", "ModelPart"), "");
+  const marked = project([{ name: "leg", bodies: [{ w: 40 }, { w: 5, type: "NegativeVolume" }] }], old);
+  assert.deepEqual((await says(marked, marked))[1], [["Left out: 1 modifier. The same in both files.", false]]);
+
+  // The second copy of an object is an object of its own that points to the first. It has no name in the settings.
+  const copies = (places, { first = 1, turned = false } = {}) => {
+    const objects = first > 1 ? [clip, ...copied] : copied, parts = project(objects);
+    const files = unzipSync(parts.bytes), text = strFromU8(files["3D/3dmodel.model"]);
+    const pointers = places.slice(1).map((_, i) => `<object id="${10 + i}"><components><component objectid="${first}"/></components></object>`).join("");
+    const items = places.map((x, i) => `<item objectid="${i ? 9 + i : first}" transform="1 0 0 0 1 0 0 0 1 ${x} 0 0"/>`);
+    files["3D/3dmodel.model"] = strToU8(text.replace("</resources>", pointers + "</resources>")
+      .replace(new RegExp(`<item objectid="${first}"[^>]*>`), (turned ? items.reverse() : items).join("")));
+    return file("project.3mf", zipSync(files));
+  };
+  const copied = [{ name: "leg", bodies: [{ w: 40, name: "shin" }, { w: 5, x: 10, name: "box", type: "ParameterModifier" }] }];
+  const three = ["Left out: 3 modifiers. The same in both files.", false];
+  assert.deepEqual(await tree(copies([0, 50, 100])), ["leg / shin", "leg / shin", "leg / shin"]);
+  assert.deepEqual((await model(copies([0, 50, 100]), "mm", noCad)).parts.map((p) => p.positions[0]), [0, 50, 100]);
+  assert.deepEqual(await says(copies([0, 50, 100]), copies([0, 50, 100], { turned: true })), [[], [three]]);
+  // Two objects with two copies each, listed in another order.
+  const pairs = (order) => {
+    const files = unzipSync(project([...copied, { ...copied[0], name: "arm" }]).bytes);
+    files["3D/3dmodel.model"] = strToU8(strFromU8(files["3D/3dmodel.model"]).replace(/<build>.*<\/build>/s,
+      `<build>${order.map((id) => `<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${50 * id} 0 0"/>`).join("")}</build>`)
+      .replace("</resources>", [1, 2].map((id) => `<object id="${id + 2}"><components><component objectid="${id}"/></components></object>`).join("") + "</resources>"));
+    return file("project.3mf", zipSync(files));
+  };
+  assert.deepEqual(await says(pairs([1, 3, 2, 4]), pairs([2, 4, 1, 3])), [[], [["Left out: 4 modifiers. The same in both files.", false]]]);
+  const [changes, remarks] = await says(copies([0, 50, 100]), copies([0, 50, 100], { first: 2 }));
+  assert.deepEqual([changes.filter((c) => !/clip/.test(c)), remarks], [[], [three]]);
 });
 
 test("URDF detects mass, collision and limit changes and normalizes numeric spelling", async () => {
