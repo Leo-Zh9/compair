@@ -107,6 +107,7 @@ export function FilesDialog({
   status: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pressedOutside = useRef(false);
   const hintId = useId();
   const [exampleError, setExampleError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -154,9 +155,13 @@ export function FilesDialog({
       aria-labelledby="files-title"
       className="file-dialog"
       onCancel={onClose}
+      onPointerDown={(e) => {
+        pressedOutside.current = e.target === ref.current;
+      }}
       onClick={(e) => {
-        // people click around while they wait, so only × and Escape cancel
-        if (e.target === ref.current && !busy && !loading) onClose();
+        // People click around while they wait, so only × and Escape cancel. Selecting text in a field
+        // can end outside, which is no click beside the window.
+        if (e.target === ref.current && pressedOutside.current && !busy && !loading) onClose();
       }}
     >
       <div className="dialog-inner">
