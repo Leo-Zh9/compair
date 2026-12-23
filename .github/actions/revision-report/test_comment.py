@@ -77,6 +77,42 @@ class CommentTest(unittest.TestCase):
         self.assertLess(body.index("`arm.step`"), body.index("`arm.xacro`"))
         self.assertLess(body.index("`arm.xacro`"), body.index("`same.stl`"))
 
+    def test_differences_below_the_threshold(self):
+        text = "The surfaces differ by up to 0.006 mm, too little to be listed as a change at the threshold of 0.15 mm."
+        def stl(name, **more):
+            return {"fileStatus": "M", "basePath": name, "headPath": name, "state": "analyzed", "report": {"changes": [], **more}}
+        same, below = stl("same.stl"), stl("small.stl", below_threshold=text)
+        for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
+            body = render(report(below), detail, url)
+            self.assertIn("1 file · differences below the threshold in 1 file", body)
+            self.assertNotIn("no changes", body.lower())
+            self.assertEqual(f"| `small.stl` | {text} | — | — |" in body, detail != "brief")
+        # Unchanged files keep their row, and come last.
+        body = render(report(same, below, stl("other.stl", below_threshold=text)), "standard", "url")
+        self.assertIn("3 files · differences below the threshold in 2 files\n", body)
+        self.assertIn("| `same.stl` | No changes detected within supported checks |", body)
+        self.assertLess(body.rindex(text), body.index("`same.stl`"))
+        self.assertIn("2 files · no changes detected within supported checks\n", render(report(same, same), "standard", "url"))
+        # The model moved, or only names changed.
+        shift = {"translation_mm": [60, 80, 0], "rotation_deg": 0}
+        body = render(report(stl("a.stl", below_threshold=text, registration=shift)), "standard", "url")
+        self.assertIn("1 file · model moved · differences below the threshold in 1 file\n", body)
+        self.assertIn(f"| Whole model moved 100 mm | — | — |\n|  | {text} | — | — |", body)
+        self.assertNotIn("no other changes", body.lower())
+        renamed = [dict(category="metadata_changed", name="a", field="name", before="a", after="b")] * 20
+        item = stl("a.stl", below_threshold=text, changes=renamed)
+        body = render(report(item, same), "standard", "url")
+        self.assertIn("2 files · 20 changes · differences below the threshold in 1 file\n", body)
+        self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` `name` | `a` | `b` |", body)
+        self.assertEqual(body.count("| `a` `name` |"), 11)
+        self.assertIn("\n9 more changes in the full report.\n", body)
+        # The size limit of a long comment still holds, and the headline counts every file.
+        many = [stl(f"{'x' * 80}{i}.stl", below_threshold=text) for i in range(600)]
+        body = render(report(same, *many), "full", "url", repo="https://github.com/owner/repo")
+        self.assertIn("601 files · differences below the threshold in 600 files\n", body)
+        self.assertLess(len(body.encode()), 65000)
+        self.assertIn(f"\n{601 - body.count(text)} more files in the full report.\n", body)
+
     def test_time_limits(self):
         part = file(category="geometry_inconclusive")
         part["report"]["changes"][0]["evidence"] = {"timed_out": True}
