@@ -42,7 +42,7 @@ Export native SolidWorks, Fusion and Onshape designs before review. External rob
 
 ## GitHub Action
 
-[See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/datum/pull/6#issuecomment-7835386209) · [Configure the review](docs/github-review.md)
+[See the bot review a robot arm and mounting plate](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) · [Configure the review](docs/github-review.md)
 
 Add this workflow as `.github/workflows/cad-review.yml` in a pull request. The first comment appears there: how many of your files can be reviewed, and the review of an earlier change as an example, if there is one. From then on the workflow updates one comment on same-repository pull requests. Forks get the job summary and JSON report. Keep this workflow optional and independent of deployment.
 
@@ -71,7 +71,7 @@ on:
       - "**/*.[xX][aA][cC][rR][oO]"
       - "**/*.[dD][xX][fF]"
 concurrency:
-  group: datum-cad-${{ github.event.pull_request.number }}
+  group: cad-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -86,14 +86,14 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
+      - uses: Leo-Zh9/compear@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
         with:
           comment-detail: standard
 ```
 
 </details>
 
-The repository and the command are still called `datum`.
+The command is still called `datum`.
 
 Choose `brief`, `standard` or `full` for `comment-detail`. For a read-only review, set `comment: "false"` and remove `pull-requests: write`. The report includes the same evidence in every mode.
 

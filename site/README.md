@@ -54,7 +54,7 @@ Decisions stay in browser storage for the revision pair. A later comparison can 
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A reader or worker change produces a new URL.
 
-Vercel publishes `site/` from a chosen commit of `main`, not at every merge. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/datum` and enforces a 28 MB size limit. The production canonical URL is https://compear.vercel.app/. The earlier address, datum-diff.vercel.app, shows the same site, because older links and comments use it.
+Vercel publishes `site/` from a chosen commit of `main`, not at every merge. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/compear` and enforces a 28 MB size limit. The production canonical URL is https://compear.vercel.app/. The earlier address, datum-diff.vercel.app, shows the same site, because older links and comments use it.
 
 The name of the product is in `src/lib/site.ts`.
 

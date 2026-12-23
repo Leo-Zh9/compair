@@ -26,7 +26,7 @@ on:
       - "**/*.[xX][aA][cC][rR][oO]"
       - "**/*.[dD][xX][fF]"
 concurrency:
-  group: datum-cad-\${{ github.event.pull_request.number }}
+  group: cad-review-\${{ github.event.pull_request.number }}
   cancel-in-progress: true
 permissions:
   contents: read${detail === "quiet" ? "" : "\n  pull-requests: write"}
@@ -40,7 +40,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/datum@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
+      - uses: Leo-Zh9/compear@dbc9f4dea9c0596fad3e2d34bed0a81994a20c87
         with:
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer

@@ -503,7 +503,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             self.assertEqual(rest.count("<img"), rest.count('<img src="https://compear.vercel.app/icon.svg"'))
             links = re.findall(r"\]\(([^) ]*)", rest)
             # One file is late, and the sentence about that has a fixed link.
-            guide = "https://github.com/Leo-Zh9/datum/blob/main/docs/github-review.md#give-a-review-more-time"
+            guide = "https://github.com/Leo-Zh9/compear/blob/main/docs/github-review.md#give-a-review-more-time"
             self.assertEqual(links.count(guide), int(text is table))
             for target in links:
                 if target == guide:
