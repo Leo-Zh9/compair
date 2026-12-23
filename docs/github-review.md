@@ -29,7 +29,7 @@ In Datam, open **GitHub setup** and choose a comment style. Add the downloaded f
 | Standard (default) | `comment-detail: standard` | One table with up to 12 rows across three files. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
 | Full | `comment-detail: full` | One table across all files, up to the comment size limit. |
 
-Before and after values use the same units and decimal places within each row. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
+Before and after values use the same units and decimal places within each row. Values from a file keep every digit that changed. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
 
 Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 

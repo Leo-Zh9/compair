@@ -35,17 +35,22 @@ BOX = re.compile(r"((?:visual|collision)(?: \d+)?) geometry box size \(m\)")
 UNITS = re.compile(r"(.+) \((kg|rad|m|mm|m/s|rad/s|N|N·m|kg·m²|°)\)")
 
 
-def measurements(before, after, *, scale=1, separator="", minimum=2):
-    """Match decimal places across the whole row without rounding a change away."""
+def measurements(before, after, *, scale=1, separator="", minimum=2, computed=False):
+    """Match decimal places across the whole row without rounding a change away. That is for values from a file.
+    Computed ones always differ in the last digits, so they get three decimals, and None when these agree."""
     sides = [before or [], after or []]
     if not all(NUMBER.fullmatch(str(x)) for side in sides for x in side):
         return None
     values = [[Decimal(str(x)) * scale for x in side] for side in sides]
+    if computed:
+        values = [[Decimal(mm(x)) for x in side] for side in values]
+        if values[0] == values[1]:
+            return None
     digits = max([minimum] + [min(3, -x.normalize().as_tuple().exponent) for side in values for x in side])
     pairs = list(zip(*values))
     while digits < 16 and any(a != b and round(a, digits) == round(b, digits) for a, b in pairs):
         digits += 1
-    scientific = any(x and (abs(x) < Decimal("1e-12") or abs(x) >= Decimal("1e12"))
+    scientific = not computed and any(x and (abs(x) < Decimal("1e-12") or abs(x) >= Decimal("1e12"))
                      for side in values for x in side) or digits == 16
 
     def cell(side):
@@ -60,7 +65,8 @@ def measurements(before, after, *, scale=1, separator="", minimum=2):
 
 
 def mm(value):
-    return f"{value:.3f}".rstrip("0").rstrip(".")
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
 
 
 def hole_changes(title, holes):
@@ -155,12 +161,12 @@ def describe(change):
         if isinstance(before, dict) and isinstance(after, dict):
             a, b = before.get("dims_mm"), after.get("dims_mm")
             if isinstance(a, list) and isinstance(b, list) and len(a) == len(b) == 3 and a != b:
-                size = measurements(a, b, separator=" x ", minimum=0)
+                size = measurements(a, b, separator=" x ", minimum=0, computed=True)
                 if size:
                     return f"{title} size (mm)", *size
             for key, metric in (("area_mm2", "Surface area (mm²)"), ("volume_mm3", "Volume (mm³)"), ("faces", "Faces")):
                 if key in before and key in after and before[key] != after[key]:
-                    pair = measurements([before[key]], [after[key]], minimum=0 if key == "faces" else 2)
+                    pair = measurements([before[key]], [after[key]], minimum=0 if key == "faces" else 2, computed=True)
                     if pair:
                         name = metric + "<br>" + label if "max_sample_mm" in evidence else f"{title} {metric}"
                         return name, *pair
@@ -185,9 +191,10 @@ def describe(change):
             # Positions in a shifted or turned frame are further apart than the part moved.
             if (all(isinstance(v, list) and len(v) == 3 for v in (before, after))
                     and abs(math.dist(before, after) - (distance or 0)) < 0.001):
-                pair = measurements(before, after, separator=", ")
-                if pair:
-                    return label + "<br>XYZ (mm)", *pair
+                old, new = ([mm(v) for v in side] for side in (before, after))
+                if old != new:
+                    return label + "<br>XYZ (mm)", *(", ".join(x if old[i] == new[i] else f"**{x}**" for i, x in enumerate(side))
+                                                     for side in (old, new))
             return label, "—", "—"
     return title + " · " + LABEL.get(category, category.replace("_", " ")), "—", "—"
 
