@@ -583,9 +583,13 @@ type SecondLook = (
   a: ParsedPart, b: ParsedPart, shift: number[], sampled: Found | undefined, meanGap: number,
 ) => "same" | "unclear" | Record<string, number> | undefined;
 
+// The old part of a pair where it lies on the new one without a turn of its own, or undefined when no such place was
+// found. Many parts fit after several turns, so a turn does not say which face became which.
+export type Laid = Pick<Measured, "from" | "offset">;
+
 export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck, look?: SecondLook,
-): { report: Report; scene: Scene; opened: number; compared: { parts: ParsedPart[]; shift: number[] } } {
+): { report: Report; scene: Scene; opened: number; compared: { parts: ParsedPart[]; shift: number[]; laid: (Laid | undefined)[] } } {
   let base = prepare(baseIn);
   const old = base, head = prepare(headIn);
   const groupByName = (parts: Part[]) => {
@@ -900,6 +904,7 @@ export function approximateDiff(
   for (const [b, h] of pairs) if (!sameShape(b.d, h.d, tol)) unclear.add(b.key).add(h.key);
 
   let agreeing = 0; // pairs that moved with the model
+  const laid: (Laid | undefined)[] = [];
   for (const [b, h] of pairs) {
     const occ = { base: [bi.get(b)!], head: [hi.get(h)!] };
     const same = sameShape(b.d, h.d, tol);
@@ -942,6 +947,7 @@ export function approximateDiff(
       }
     }
 
+    laid.push(where && where.from.positions === b.positions ? where : undefined);
     const closed = b.d.vol !== undefined && h.d.vol !== undefined;
     let meshed: "same" | "unclear" | undefined;
     if (look && !reflected && where && (!same || sampled)) {
@@ -1118,7 +1124,7 @@ export function approximateDiff(
     impacted_assemblies: impactedList,
   };
   const opened = pairs.filter(([b, h]) => b.d.closed && !h.d.closed).length;
-  return { report, scene, opened, compared: { parts: base, shift } };
+  return { report, scene, opened, compared: { parts: base, shift, laid } };
 }
 
 function middleOf(parts: Part[]) {

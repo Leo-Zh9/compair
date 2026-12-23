@@ -2722,12 +2722,13 @@ test("a part with other colors is listed, and where colors are not read that is 
   // A box of six faces. Each has its color as the CAD kernel gives it, from 0 to 1.
   const corners = [[0, 0, 0], [30, 0, 0], [30, 20, 0], [0, 20, 0], [0, 0, 10], [30, 0, 10], [30, 20, 10], [0, 20, 10]];
   const sides = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
-  const box = ({ colors = [], color, width = 30, x = 0, mark, ranges, name = "gear" }) => {
+  const box = ({ colors = [], color, width = 30, x = 0, mark, ranges, name = "gear", map = (at) => at, other }) => {
     const faces = sides.map((side) => side.map((n) => corners[n].map((v, k) => (k ? v : x + (v * width) / 30))));
     if (mark) faces.push([[0, 0], [2, 0], [2, 2], [0, 2]].map(([u, v]) => [mark.x + u, 9 + v, mark.z ?? 9.99])); // a small one in the top
-    const array = faces.flatMap(([a, b, c, d]) => [a, b, c, a, c, d].flat());
+    const order = faces.map((_, i) => (other ? faces.length - 1 - i : i));
+    const array = order.map((n) => faces[n]).flatMap((face) => { const [a, b, c, d] = face.map(map); return [a, b, c, a, c, d].flat(); });
     return { name, color, attributes: { position: { array } }, index: { array: Array.from({ length: 6 * faces.length }, (_, i) => i) },
-      brep_faces: ranges ?? faces.map((_, i) => ({ first: 2 * i, last: 2 * i + 1, color: colors[i] ?? null })) };
+      brep_faces: ranges ?? order.map((n, i) => ({ first: 2 * i, last: 2 * i + 1, color: colors[n] ?? null })) };
   };
   const read = ([n], revisions) => ({ success: true, root: { name: "", meshes: revisions[n].map((_, i) => i), children: [] }, meshes: revisions[n].map(box) });
   const review = async (old, now, names = ["a.step", "b.stp"]) => {
@@ -2759,10 +2760,44 @@ test("a part with other colors is listed, and where colors are not read that is 
   // A color can also cover many faces in one range, as in a mesh. Here one face went to the other color.
   const upTo = (n) => [{ ranges: [{ first: 0, last: 2 * n - 1, color: red }, { first: 2 * n, last: 11, color: gray }] }];
   assert.deepEqual(await review(upTo(3), upTo(4)), other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces"));
+  const back = (n) => [{ other: true, ranges: [{ first: 0, last: 11 - 2 * n, color: gray }, { first: 12 - 2 * n, last: 11, color: red }] }];
+  assert.deepEqual(await review(upTo(3), back(3)), none);
+  assert.deepEqual((await review(upTo(3), back(4)))[0].map(([, , , , after]) => after), ["#ff0000, #bcbcbc on other faces"]);
+  // A small face with another color is less than 1% of the surface, and still a face.
+  const spot = (color) => [{ color: red, colors: [gray, , , , , , color], mark: { x: 4 } }];
+  assert.deepEqual((await review(spot(gray), spot(red)))[0].map(([, , , , after]) => after), ["#ff0000, #bcbcbc on other faces"]);
   // The whole model moved with its colors. One part has them on another face as well.
   const row = (shift, last) => [0, 100, 250, 450, 700, 1000].map((x, i) => ({ x: x + shift, name: "part " + "abcdef"[i], width: 20 + 3 * i, color: red, colors: i === 5 && last ? [, gray] : [gray] }));
   assert.deepEqual(await review(row(0), row(70)), none);
   assert.deepEqual((await review(row(0), row(70, true)))[0], [["metadata_changed", "part f", "color", "#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces"]]);
+  // Two faces swapped their colors, and the part moved, turned or shifted a little as well, or no face is quite
+  // where it was. The faces still lie on each other. Without the swap no color is listed.
+  const colors = ({ report }) => [report.changes.filter((c) => c.field === "color").map((c) => c.after), report.changes.some((c) => c.field !== "color")];
+  const whole = async (old, now) => compare(file("a.step", new Uint8Array([0])), file("b.step", new Uint8Array([1])),
+    () => ({ ReadStepFile: (bytes) => read(bytes, [old, now]) }));
+  const swapped = "#ff0000, #bcbcbc on other faces", top = [, gray], bottom = [gray];
+  const turn = ([x, y, z]) => [-y, x, z], nudge = (at) => at.map((v) => v + 0.003), grow = (at) => at.map((v) => 0.003 + 1.0005 * v);
+  for (const [how, change, listed] of [["moved", { x: 50 }, true], ["shifted", { map: nudge }, false], ["grown", { map: grow }, false]]) {
+    const old = [{ color: red, colors: bottom }];
+    assert.deepEqual(colors(await whole(old, [{ color: red, colors: top, ...change }])), [[swapped], listed], how);
+    assert.deepEqual(colors(await whole(old, [{ color: red, colors: bottom, ...change }])), [[], listed], how);
+    // The same with the faces in another order, so that no triangle has its number any more.
+    assert.deepEqual(colors(await whole(old, [{ color: red, colors: top, ...change, other: true }])), [[swapped], listed], how);
+    assert.deepEqual(colors(await whole(old, [{ color: red, colors: bottom, ...change, other: true }])), [[], listed], how);
+  }
+  // A box fits after several turns, so nobody can say which side became which. A color on a larger face is found.
+  const turned = "Whether the same colors are on other faces of 1 part was not compared.", side = [, , , gray];
+  for (const [now, found, said] of [[top, [], [turned]], [side, ["#ff0000, #bcbcbc on other faces"], []]]) {
+    const result = await whole([{ color: red, colors: bottom }], [{ color: red, colors: now, map: turn }]);
+    assert.deepEqual(colors(result), [found, true]);
+    assert.deepEqual((result.report.remarks ?? []).map((x) => x.text), said);
+  }
+  // The mark moved within the part, and the part moved as well.
+  assert.deepEqual(colors(await whole(marked(4), [{ ...marked(4.8)[0], x: 50, mark: { x: 54.8 } }])), [[], true]);
+  // Another shape has other faces, so the places are not compared there, and that is said.
+  const { report: wide } = await whole([{ color: red, colors: bottom }], [{ color: red, colors: top, width: 60 }]);
+  assert.deepEqual(colors({ report: wide }), [[], true]);
+  assert.deepEqual(wide.remarks.map((x) => [x.text, x.differs]), [["Whether the same colors are on other faces of 1 part was not compared.", false]]);
   // Written in another way, rounded by another program, or in a part that moved or grew: the same colors.
   assert.deepEqual(await review([{ color: red }], [{ colors: sides.map(() => red) }]), none);
   assert.deepEqual(await review([{ color: gray }], [{ color: gray.map((v) => v + 0.007) }]), none);

@@ -247,13 +247,18 @@ export async function compare(
   }
   const alike = reads(base.name) === reads(head.name); // another format often has other colors for the same model
   const numbers = alike && reads(head.name) === "step" && changedNumbers(base.bytes, head.bytes);
+  const colors = alike ? recolored(a, b, result.scene, result.report.changes, compared.laid, settings.tolerance) : { found: [], open: 0 };
   const details = [
-    ...(alike ? recolored(a, b, result.scene, result.report.changes) : []).map((change) => ({ level: "part", ...change })),
+    ...colors.found.map((change) => ({ level: "part", ...change })),
     ...(numbers ? [{ level: "file", ...numbers }] : []),
   ];
   if (details.length) {
     result.report.changes.push(...details);
     result.report.counts.metadata_changed = (result.report.counts.metadata_changed ?? 0) + details.length;
+  }
+  if (colors.open) {
+    const text = `Whether the same colors are on other faces of ${count(colors.open, "part")} was not compared.`;
+    remark(result.report, { kind: "left_out", text, differs: false });
   }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {
