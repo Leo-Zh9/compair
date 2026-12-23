@@ -134,14 +134,16 @@ test("the table of a group of made pairs lists those with a finding", () => {
 });
 
 test("a change that needs a click to be seen is counted apart", () => {
-  const list = ["a", "b", "c", "d"].map((id) => ({ id, facts: "A hole", ...reshaped }));
+  const list = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, facts: "A hole", ...reshaped }));
   const results = new Map([
     ["a", page(["geometry_modified"])], ["b", page(["geometry_modified"], { opening: 4, clicks: 1, colored: 444 })],
     ["c", page(["geometry_modified"], { opening: 0, clicks: 1, colored: 0 })], ["d", page(["geometry_modified"], { clicks: 1 })], // clicked at once
+    ["e", page(["geometry_modified"], { colored: 4 })], // a result from before that click was made
+    ["f", page(["metadata_changed"], { colored: null })],
   ]);
   const text = table(list, [{ where: "now", results }]);
-  assert.match(text, /Not in color when it opens \| 2 of 3 \|/);
-  assert.match(text, /Not in color after one click \| 1 of 4 \|/);
+  assert.match(text, /Not in color when it opens \| 3 of 5 \|/);
+  assert.match(text, /Not in color after one click \| 2 of 6 \|/);
 });
 
 test("the parts hold every pair once", () => {
