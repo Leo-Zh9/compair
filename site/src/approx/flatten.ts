@@ -19,7 +19,7 @@ export interface OcctMesh {
 }
 
 // The kernel keeps the line breaks that a STEP file has inside a name. They are no part of it.
-const unbroken = (name: string) => name.replace(/[\r\n]+/g, "");
+export const unbroken = (name: string) => name.replace(/[\r\n]+/g, "");
 
 export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
   const parts: ParsedPart[] = [];
