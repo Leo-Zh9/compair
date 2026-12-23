@@ -14,6 +14,7 @@ import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { looks } from "./look.ts";
 import { shapeIds } from "./shapes.ts";
+import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
@@ -188,6 +189,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (full && !r?.meshes?.some((m) => m.index.array.length))
         throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions, or let the GitHub Action compare it.`);
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
+      if (method === "ReadStepFile") nameSolids(bytes, r.root, r.meshes);
       const { root, meshes } = joinFaces(r.root, r.meshes);
       const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
       const read = flatten(
