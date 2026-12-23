@@ -31,7 +31,7 @@
     "name": "jubilee-groovemount",
     "project": "Jubilee",
     "title": "Bondtech extruder",
-    "summary": "The wedge plate turned 180\u00b0, and three holes in the tool plate moved with it. The shape check for three socket cap screws was inconclusive.",
+    "summary": "The wedge plate turned 180\u00b0, and three holes in the tool plate moved with it.",
     "focus": "v6_hotend_fan_with_shroud",
     "hook": "The hotend fan moved 19.6 mm and turned 180\u00b0.",
     "label": "Jubilee"

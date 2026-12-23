@@ -86,7 +86,7 @@ for (const sample of JSON.parse(readFileSync(new URL("../src/sample-index.json",
   });
 }
 
-import { decisionText, groupsFor, groupText, tellApart, savedDecisions, githubLink, sectionFor } from "../src/lib/review.ts";
+import { decisionText, groupsFor, groupText, isUncertain, tellApart, savedDecisions, githubLink, sectionFor } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 function review(sample) {
@@ -104,10 +104,16 @@ function review(sample) {
   );
   return { rows, groups };
 }
-test("Jubilee groups placements without merging the inconclusive screws", () => {
-  const { rows, groups } = review("jubilee-groovemount");
-  assert.deepEqual(groups.map((g) => g.length).sort(), [1, 1, 1, 1, 1, 1, 3, 3]);
-  assert.deepEqual(savedDecisions('{"0":"accepted","2":"investigate","99":"accepted"}', rows), { 2: "investigate" });
+test("Jubilee groups placements of one part", () => {
+  const { groups } = review("jubilee-groovemount");
+  assert.deepEqual(groups.map((g) => g.length).sort(), [1, 1, 1, 1, 1, 3, 3]);
+});
+test("a row that is not certain cannot be accepted", () => {
+  const { rows } = review("voron-tap-r6-r8");
+  const unsure = rows.find(isUncertain).i, sure = rows.find((r) => !isUncertain(r)).i;
+  const saved = { [unsure]: "accepted", [sure]: "investigate", 9999: "accepted" };
+  assert.deepEqual(savedDecisions(JSON.stringify(saved), rows), { [sure]: "investigate" });
+  assert.deepEqual(savedDecisions(JSON.stringify({ [sure]: "accepted" }), rows), { [sure]: "accepted" });
 });
 test("Tap retains each piece of evidence for each cover", () => {
   const { groups } = review("voron-tap-r6-r8");
@@ -384,7 +390,7 @@ test("rows of the samples read as before", () => {
   const report = read("report"), scene = read("scene");
   const groups = groupsFor(changeRows(report, scene), scene, report);
   assert.deepEqual(groups.map((g) => groupText(g, report).label).sort(),
-    ["3 moved", "3 moved", "Moved 11.227 mm · 177.075°", "Moved 19.56 mm · 180°", "Recolored", "Reshaped", "Shape inconclusive", "Turned 180°"]);
+    ["3 moved", "3 moved", "Moved 11.227 mm · 177.075°", "Moved 19.56 mm · 180°", "Recolored", "Reshaped", "Turned 180°"]);
   assert.equal(tellApart(groups, report).size, 0);
   // The homepage and the line under the title repeat the change of the part that the sample opens with.
   const { focus, hook } = JSON.parse(readFileSync(new URL("../src/sample-index.json", import.meta.url))).find((s) => s.name === "jubilee-groovemount");

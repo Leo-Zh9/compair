@@ -12,6 +12,8 @@ repo="$(cd "$here/../.." && pwd)"
 out="$repo/site/public/samples"
 export DATUM_GEOM="${DATUM_GEOM:-$repo/workers/geometry/.venv/bin/datum-geom}"
 export DATUM_CACHE="${DATUM_CACHE:-$repo/.data/cache}"
+# A slow machine must not make a part "inconclusive". One pair of screws took 370 s of computing time.
+export DATUM_EQUIVALENCE_BUDGET_S="${DATUM_EQUIVALENCE_BUDGET_S:-3000}"
 records="$repo/services/api/internal/sample/testdata"
 data="${DATUM_DATASETS:-$repo/.data/datasets}"
 
