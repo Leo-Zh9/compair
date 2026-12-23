@@ -8,6 +8,7 @@ import { matchEntities } from "./entities.ts";
 import { approximateDiff, type Parsed } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
+import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { surfaces } from "./surface.ts";
 
@@ -143,6 +144,8 @@ export async function compare(
       (unitless.test(head.name) ? ` The model is ${mm(found.size)} across, read as ${settings.head}. If that is not its size, change the unit setting.` : "");
     remark(result.report, { kind: "below_threshold", text, differs: true });
   }
+  const look = compareLooks(a, b, result);
+  if (look) remark(result.report, look);
   if (merged) {
     result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");
     result.report.bom = [];

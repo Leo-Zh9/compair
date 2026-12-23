@@ -3,6 +3,7 @@
 // checks. The optional surface callback samples matched meshes in both directions.
 // Importers apply placement transforms and convert coordinates to millimeters.
 
+import type { Look } from "../formats/look.ts";
 import type { BOMLine, Change, Category, Impact, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
 export interface ParsedPart {
@@ -13,10 +14,12 @@ export interface ParsedPart {
   index: Uint32Array;
   changedFaces?: Uint8Array;
   changedCuts?: Float32Array;
+  look?: Look[]; // one for each mesh of a glTF node
 }
 
 export interface Parsed {
   parts: ParsedPart[];
+  images?: string[]; // the images on the parts of a glTF file
 }
 
 export interface Tolerances {

@@ -539,11 +539,10 @@ test("tells a file outside the supported formats from a damaged one", async () =
     for (const [name, bytes, reason] of [
       ["arm.xacro", xacro, /^Expand Xacro/],
       ["arm.urdf", '<robot name="r"><link name="${prefix}a"/></robot>', /^Expand Xacro/],
-      ["arm.gltf", gltf({ images: [{}] }), /without textures/],
-      ["arm.gltf", gltf({ skins: [{}] }), /static/],
-      ["arm.gltf", morph, /^Export static/],
+      ["arm.gltf", gltf({ skins: [{}] }), /without skins/],
+      ["arm.gltf", gltf({ animations: [{}] }), /without animations/],
+      ["arm.gltf", morph, /without morph targets/],
       ["arm.gltf", gltf({ buffers: [{ uri: "arm.bin" }] }), /^External assets/],
-      ["arm.glb", glb(gltf({ extensionsRequired: ["KHR_materials_unlit"] })), /uncompressed/],
       // The file may call these optional. Datum would still show another shape, or another place, than the file.
       ...["extensionsUsed", "extensionsRequired"].flatMap((list) => [
         ...["KHR_draco_mesh_compression", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod"]
@@ -1156,4 +1155,178 @@ test("a difference below the threshold is not reported as no change", async () =
   let cad;
   const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
   assert.deepEqual([report.changes.length, report.remarks], [0, undefined]);
+});
+
+// A plate and a bolt as a glTF with materials, in metres. The image stands for any file: nothing decodes it.
+const painted = ({ thick = 0.008, image = "red", uri, wide = 1, colour = [1, 1, 1, 1], names = ["wood", "steel"], order = [0, 1], plain = false, bin = [], edit } = {}) => {
+  const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  const box = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+  const views = [
+    ...[[0.06, 0.04, thick], [0.006, 0.006, 0.02]].map((size) => new Float32Array(corners.flatMap((c) => c.map((v, i) => v * size[i])))),
+    new Uint32Array(box), new Float32Array(corners.flatMap(([x, y]) => [x * wide, y])),
+    Buffer.from(image.padEnd(16)), ...bin,
+  ].map((v) => Buffer.from(v.buffer, v.byteOffset, v.byteLength));
+  const bytes = Buffer.concat(views);
+  const starts = views.map((_, i) => views.slice(0, i).reduce((n, v) => n + v.length, 0));
+  const vec = (bufferView, type) => ({ bufferView, componentType: type === "SCALAR" ? 5125 : 5126, type, count: type === "SCALAR" ? 36 : 8, min: [0, 0, 0], max: [1, 1, 1] });
+  const material = (i) => (i ? { name: names[1], pbrMetallicRoughness: { metallicFactor: 0.5 } }
+    : { name: names[0], pbrMetallicRoughness: { baseColorFactor: colour, ...(plain ? {} : { baseColorTexture: { index: order.indexOf(0) } }) } });
+  const doc = {
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1] }],
+    nodes: [{ name: "plate", mesh: 0 }, { name: "bolt", mesh: 1, translation: [0.01, 0.01, 0.008] }],
+    meshes: [0, 1].map((i) => ({ primitives: [{ attributes: { POSITION: i, TEXCOORD_0: 3 }, indices: 2, material: order[i] }] })),
+    materials: order.map(material),
+    ...(plain ? {} : { textures: order.map((_, source) => ({ source })), images: order.map((i) => (!i && uri ? { uri } : { bufferView: i ? 0 : 4, mimeType: "image/png" })) }),
+    accessors: [vec(0, "VEC3"), vec(1, "VEC3"), vec(2, "SCALAR"), vec(3, "VEC2")],
+    bufferViews: views.map((v, i) => ({ buffer: 0, byteOffset: starts[i], byteLength: v.length })),
+    buffers: [{ byteLength: bytes.length, uri: "data:application/octet-stream;base64," + bytes.toString("base64") }],
+  };
+  edit?.(doc);
+  return file("model.gltf", JSON.stringify(doc));
+};
+const reviewed = async (a, b) => (await compare(a, b, noCad)).report;
+
+test("a glTF with textures is compared by its shape, and its look by what is written", async () => {
+  const rows = (report) => report.changes.map((c) => [c.name, c.category]);
+  const taller = [["plate", "geometry_modified"]];
+  const plain = await reviewed(painted({ plain: true }), painted({ plain: true, thick: 0.016 }));
+  assert.deepEqual([rows(plain), plain.remarks], [taller, undefined]);
+  const textured = await reviewed(painted(), painted({ thick: 0.016 }));
+  assert.deepEqual(rows(textured), taller);
+  // The part is listed already, so this counts as no other difference.
+  assert.deepEqual(textured.remarks, [{ kind: "left_out", differs: false, text: "Left out: 1 texture. Where colours and textures sit on 1 part was not compared." }]);
+
+  const said = async (a, b) => {
+    const report = await reviewed(a, b);
+    assert.deepEqual(report.changes, []);
+    return report.remarks?.map((r) => r.text.replace(/^Left out: \d+ (texture|material)s?\. /, "") + r.differs).join();
+  };
+  const same = "The same in both files.false", differs = "The material or texture of 1 part differs.true";
+  const open = "Where colours and textures sit on 1 part was not compared.true";
+  for (const other of [{ image: "blue" }, { colour: [1, 0, 0, 1] }, { names: ["oak", "steel"] },
+    { edit: (d) => { d.materials[0].pbrMetallicRoughness.baseColorTexture.extensions = { KHR_texture_transform: { scale: [2, 2] } }; } },
+    { edit: (d) => { d.materials[0].extensions = { KHR_materials_unlit: {} }; } },
+    { edit: (d) => { d.materials[0].extensions = { KHR_materials_ior: { ior: 1.4 } }; } },
+    { edit: (d) => { d.textures[0].sampler = 0; d.samplers = [{ magFilter: 9728 }]; } },
+    { edit: (d) => { d.textures[0].extensions = { EXT_texture_webp: { source: 1 } }; } },
+    { edit: (d) => { d.accessors.push({ ...d.accessors[1], componentType: 5126 }); d.meshes[0].primitives[0].attributes.COLOR_0 = 4; } }])
+    assert.equal(await said(painted(), painted(other)), differs, JSON.stringify(other));
+  // Another place of a texture cannot be told from another export of the same one. A turn of a part that looks
+  // the same without its texture is not listed, so it is no better.
+  assert.equal(await said(painted(), painted({ wide: 2 })), open);
+  const half = { rotation: [0, 0, 1, 0], translation: [0.06, 0.04, 0] };
+  assert.equal(await said(painted(), painted({ edit: (d) => { Object.assign(d.nodes[0], half); } })), open);
+  assert.equal(await said(painted({ plain: true }), painted({ plain: true, edit: (d) => { Object.assign(d.nodes[0], half); } })), undefined);
+  assert.equal(await said(painted(), painted({ edit: (d) => { d.meshes.forEach((m, i) => { m.primitives[0].material = 1 - i; }); } })),
+    "The material or texture of 2 parts differs.true");
+  // Several materials on one part. The same faces in other pieces are the same. Area, centre and spread can tell
+  // that something is different, but not that nothing is.
+  const cut = (...runs) => (d) => {
+    d.materials.push({ name: "red", pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } });
+    let start = 0;
+    d.meshes[1].primitives = runs.map(([material, count]) => {
+      d.accessors.push({ ...d.accessors[2], count, byteOffset: 4 * ((start += count) - count) });
+      return { attributes: { POSITION: 1 }, indices: d.accessors.length - 1, material };
+    });
+  };
+  for (const plain of [true, false]) {
+    const of = (...runs) => painted({ plain, edit: cut(...runs) }), none = plain ? undefined : same;
+    const end = of([2, 6], [1, 30]);
+    assert.equal(await said(end, of([2, 3], [2, 3], [1, 12], [1, 18])), none);
+    assert.equal(await said(end, of([1, 30], [2, 6])), differs);
+    assert.equal(await said(of([1, 12], [2, 6], [1, 6], [2, 6], [1, 6]), of([1, 18], [2, 6], [1, 6], [2, 6])), differs); // same area and centre
+    const turned = (rotation, translation) => painted({ plain, edit: (d) => { cut([2, 6], [1, 30])(d); Object.assign(d.nodes[1], { rotation, translation }); } });
+    // Half a turn puts the red end on top, and nothing else shows it. A quarter turn on its side is listed.
+    assert.equal(await said(end, turned([1, 0, 0, 0], [0.01, 0.016, 0.028])), open);
+    const { report } = await compare(end, turned([Math.SQRT1_2, 0, 0, Math.SQRT1_2], [0.01, 0.01, 0.008]), noCad);
+    assert.deepEqual([rows(report), report.remarks?.map((r) => r.differs)], [[["bolt", "position_modified"]], plain ? undefined : [false]]);
+  }
+  // A checker with its two colours exchanged has the same area, and almost the same centre and spread.
+  const checker = (odd, n = 20) => {
+    const fields = [0, 1].map((colour) => Array.from({ length: n * n }, (_, i) => [i % n, Math.floor(i / n)])
+      .filter(([x, y]) => (x + y + odd) % 2 === colour)
+      .flatMap(([x, y]) => [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]].flatMap(([u, v]) => [(x + u) / 200, (y + v) / 200, 0])));
+    return painted({ plain: true, bin: fields.map((f) => Float32Array.from(f)), edit: (d) => {
+      d.meshes[0].primitives = fields.map((f, i) => ({ material: i, attributes: { POSITION: d.accessors.push({ ...d.accessors[0], bufferView: 5 + i, count: f.length / 3 }) - 1 } }));
+    } });
+  };
+  assert.equal(await said(checker(0), checker(0)), undefined);
+  assert.equal(await said(checker(0), checker(1)), open);
+
+  // Another order, defaults that are written out, rounded numbers and numbers from an exporter are no difference.
+  assert.equal(await said(painted(), painted({ order: [1, 0] })), same);
+  assert.equal(await said(painted({ colour: [0.8, 0.1, 0.1, 1] }), painted({ colour: [0.8, 0.1, 0.1, 1].map(Math.fround), names: ["wood.001", "steel"], edit: (d) => {
+    Object.assign(d.materials[0], { doubleSided: false, alphaMode: "OPAQUE", emissiveFactor: [0, 0, 0], extras: { tool: 1 } });
+    d.textures[0].sampler = 0;
+    d.samplers = [{ magFilter: 9729, wrapS: 10497 }];
+    d.materials[0].extensions = { KHR_materials_ior: { ior: 1.5 }, KHR_materials_clearcoat: { clearcoatFactor: 0 } };
+  } })), same);
+
+  // A colour counts without a texture as well.
+  assert.equal(await said(painted({ plain: true }), painted({ plain: true })), undefined);
+  assert.equal(await said(painted({ plain: true }), painted({ plain: true, colour: [1, 0, 0, 1] })), differs);
+  // A file beside the model is not opened. An image inside the text is.
+  assert.equal(await said(painted({ uri: "wood.png" }), painted({ uri: "wood.png" })), "1 texture in a separate file was not compared.true");
+  assert.equal(await said(painted(), painted({ uri: "data:image/png;base64," + Buffer.from("red".padEnd(16)).toString("base64") })), same);
+  assert.equal(await said(painted({ uri: "data:image/svg+xml,%3Csvg/%3E" }), painted({ uri: "data:image/svg+xml,%3Csvg/%3E" })), same);
+  // The fallback of a WebP image, and a material that is only described in the list of its extension.
+  const webp = (image) => painted({ image, edit: (d) => { d.textures[0] = { source: 0, extensions: { EXT_texture_webp: { source: 1 } } }; } });
+  assert.equal(await said(webp("red"), webp("blue")), differs);
+  const listed = (name) => painted({ edit: (d) => {
+    d.extensions = { NV_materials_mdl: { functionCalls: [{ functionName: name }] } };
+    d.materials[0].extensions = { NV_materials_mdl: { functionCall: 0 } };
+  } });
+  assert.equal(await said(listed("oak"), listed("pine")), differs);
+  const box = (name, at, size, n) => new TextDecoder().decode(blocks([[at, size]]).bytes).replace("o part", "o " + name)
+    .replace(/^f .*$/gm, (line) => line.replace(/\d+/g, (v) => Number(v) + 8 * n));
+  const obj = file("model.obj", box("plate", [0, 0, 0], [60, 40, 8], 0) + box("bolt", [10, 10, 8], [6, 6, 20], 1));
+  assert.equal(await said(painted(), obj), "Only one of the files is a glTF, so the look was not compared.true");
+  assert.equal(await said(painted({ plain: true }), obj), undefined);
+});
+
+test("quantized and meshopt-compressed glTF files are read", async () => {
+  const plain = painted({ plain: true });
+  const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  // The corners as whole numbers of a 65535th, which the node scales back.
+  const whole = painted({ plain: true, bin: [Uint16Array.from(corners.flatMap((c) => [...c.map((v) => v * 65535), 0]))], edit: (d) => {
+    d.bufferViews[5].byteStride = 8;
+    d.accessors.push({ ...d.accessors[0], bufferView: 5, componentType: 5123, normalized: true });
+    d.meshes[0].primitives[0].attributes.POSITION = 4;
+    d.nodes[0].scale = [0.06, 0.04, 0.008];
+    d.extensionsUsed = d.extensionsRequired = ["KHR_mesh_quantization"];
+  } });
+  // The corners and triangles of the plate, written by meshoptimizer 1.1.1.
+  const packed = [
+    "oAEzMwAA4eLh4gEzMwAAe3x7fAEzMwAA6unq6QEzMwAAenl6eQEMzAAAFBMUAQzMAABRUlEBDMwAAEZFRgEMzAAAenl6AQDAAADeAQDAAAAkAQDAAAAGAQDAAAB4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "4f4u/w5yA8EC3wKFH/AE/wICAgAAAHaHVmd4qYZliWiYAWkAAA==",
+  ].map((text) => Uint8Array.from(Buffer.from(text, "base64")));
+  const compressed = (count = 8, name = "EXT_meshopt_compression") => painted({ plain: true, bin: packed, edit: (d) => {
+    const unpack = (view, more) => d.bufferViews.push({ buffer: 1, byteOffset: more.at, byteLength: more.byteStride * more.count,
+      extensions: { [name]: { ...d.bufferViews[view], ...more } } }) - 1;
+    d.accessors.push({ ...d.accessors[0], bufferView: unpack(5, { at: 0, byteStride: 12, count, mode: "ATTRIBUTES" }) },
+      { ...d.accessors[2], bufferView: unpack(6, { at: 96, byteStride: 4, count: 36, mode: "TRIANGLES" }) });
+    d.meshes[0].primitives[0] = { ...d.meshes[0].primitives[0], attributes: { POSITION: 4 }, indices: 5 };
+    d.buffers.push({ byteLength: 240, extensions: { [name]: { fallback: true } } });
+    d.extensionsUsed = d.extensionsRequired = [name];
+  } });
+  for (const other of [whole, compressed(), compressed(8, "KHR_meshopt_compression")]) {
+    const report = await reviewed(plain, other);
+    assert.deepEqual([report.changes, report.remarks], [[], undefined]);
+    assert.deepEqual((await reviewed(painted({ plain: true, thick: 0.016 }), other)).changes.map((c) => c.name), ["plate"]);
+  }
+  await assert.rejects(model(compressed(1e9), "mm", noCad), /larger than 100 MB when unpacked/);
+});
+
+test("only the images that a glTF uses are read, and each one once", async () => {
+  // Many views of the same 2 MB. Reading them all would be 4 GB.
+  const shared = (used, size = 2 ** 21) => painted({ image: "x".repeat(size), edit: (d) => {
+    const { byteOffset } = d.bufferViews[4];
+    d.images = Array.from({ length: 2000 }, (_, i) => ({ bufferView: d.bufferViews.push({ buffer: 0, byteOffset: byteOffset + 4 * i, byteLength: size - 8000 }) - 1 }));
+    d.textures = d.images.map((_, source) => ({ source }));
+    d.materials.push(...d.images.slice(0, used).map((_, index) => ({ emissiveTexture: { index } })));
+    d.meshes[1].primitives = d.meshes[1].primitives.concat(d.materials.slice(2).map((_, i) => ({ ...d.meshes[1].primitives[0], material: 2 + i })));
+  } });
+  const { images } = await model(shared(3), "mm", noCad);
+  assert.equal(images.length, 1); // the same bytes
+  await assert.rejects(model(shared(60), "mm", noCad), /images in the glTF are larger than 100 MB/);
 });

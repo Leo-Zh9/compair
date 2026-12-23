@@ -58,7 +58,7 @@ On pull requests from the same repository, Datam updates its existing comment on
 
 ### Files that Datum does not read
 
-A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a GLB with textures. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`.
+A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a GLB with an animation. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`.
 
 Such a file does not fail the check while `fail-on` is empty. With `fail-on` it does, because the policy could not be checked. To leave such files out, use the `paths` input.
 
