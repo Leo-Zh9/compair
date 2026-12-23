@@ -1,0 +1,93 @@
+name: Scorecard
+# Opens public files with known changes in the real page and puts what it says into one table.
+# It only runs when somebody starts it, and it never blocks a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      address:
+        description: Site to open, such as https://example.com/. Leave it empty for a build of this branch.
+      before:
+        description: Commit or branch to show beside it. It gets the same pairs. Leave it empty for one column.
+      phone:
+        description: Use the size of a phone
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        version: ${{ fromJSON(inputs.before && '["now", "before"]' || '["now"]') }}
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ matrix.version == 'before' && inputs.before || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "site-${{ matrix.version }}", path: site/out, retention-days: 1, if-no-files-found: error }
+  pairs:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(inputs.before && '["now", "before"]' || '["now"]') }}
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: site/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "site-${{ matrix.version }}", path: site/out }
+      - name: Open the pairs
+        env:
+          ADDRESS: ${{ matrix.version == 'now' && inputs.address || '' }}
+          PART: ${{ matrix.part }}/15
+          PHONE: ${{ inputs.phone && '--phone' || '' }}
+        run: |
+          python3 -m http.server 3000 --bind 127.0.0.1 --directory out > /dev/null 2>&1 &
+          BASE="${ADDRESS:-http://127.0.0.1:3000/}" node scripts/scorecard/run.mjs results --part "$PART" ${PHONE:+"$PHONE"}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() # also what was done before the time ran out
+        with: { name: "${{ matrix.version }}-${{ matrix.part }}", path: site/results, retention-days: 14 }
+  table:
+    needs: pairs
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "now-*", path: now, merge-multiple: true }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.before != ''
+        with: { pattern: "before-*", path: before, merge-multiple: true }
+      - name: Put the table together
+        env:
+          BEFORE: ${{ inputs.before }}
+          NOW: ${{ inputs.address || github.sha }}
+        shell: bash # with pipefail
+        run: |
+          old=()
+          if [[ -n "$BEFORE" ]]; then old=("$BEFORE" before); fi
+          node site/scripts/scorecard/table.mjs "${old[@]}" "$NOW" now | tee table.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: table, path: table.md, retention-days: 90 }
