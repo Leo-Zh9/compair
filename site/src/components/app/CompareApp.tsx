@@ -12,7 +12,7 @@ import { compareFiles, loadSample, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
 import { seen, type Page } from "@/lib/analytics";
-import { SetupDialog } from "../Integration";
+import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
 import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
@@ -317,8 +317,8 @@ export function CompareApp() {
       setSampleName(s.name);
       setPreviewError(false);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
-        setUrl("?sample=" + encodeURIComponent(s.name));
-      seen(`/compare/sample/${s.name}` as Page);
+        setUrl("?sample=" + encodeURIComponent(s.name) + (setupInAddress() ? "&setup=1" : ""));
+      if (!setupInAddress()) seen(`/compare/sample/${s.name}` as Page);
       setResult(null);
       setMessage("Loading the sample…");
       try {
@@ -338,6 +338,7 @@ export function CompareApp() {
   // first load: the sample in the URL, or the default; ?files=1 opens the file dialog
   useEffect(() => {
     const q = new URLSearchParams(location.search);
+    if (q.has("setup") && (q.has("files") || q.has("preview"))) dropSetup(); // these open their own window or message
     if (q.has("preview")) {
       setSampleName(null);
       try {
@@ -373,8 +374,18 @@ export function CompareApp() {
       seen("/compare/files");
     }
     if (q.has("files")) setDialog(true);
-    if (q.has("setup") && !q.has("files")) setup.current?.showModal();
+    if (q.has("setup") && !q.has("files")) openSetup(setup);
   }, [openSample]);
+
+  // Forward opens the setup window again. The sample behind it is the one in that address.
+  useEffect(() => {
+    const follow = () => {
+      const q = new URLSearchParams(location.search), name = q.get("sample");
+      if (name && sampleName && sampleByName(name).name !== sampleName) openSample(name, q);
+    };
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, [sampleName, openSample]);
 
   // Another link in the same tab may differ only behind the #, which loads nothing by itself.
   useEffect(() => {
@@ -828,7 +839,7 @@ export function CompareApp() {
             <span>{preview.repo}</span> PR #{preview.pr} ↗
           </a>
         ) : (
-          <button onClick={() => setup.current?.showModal()}>GitHub setup</button>
+          <button onClick={() => openSetup(setup)}>GitHub setup</button>
         )}
         <ReviewColors {...palette} />
         <button className="btn btn-primary" onClick={() => setDialog(true)}>

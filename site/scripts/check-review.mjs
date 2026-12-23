@@ -235,6 +235,61 @@ async function withoutWebGL() {
       );
     }
     await btn("Close").click();
+    await p.waitForFunction(() => !location.search);
+    const setup = p.locator("dialog.setup");
+    const inSetup = async (address, opened) => {
+      await p.waitForFunction((url) => location.href === url, address);
+      await setup.waitFor({ state: opened ? "visible" : "hidden" });
+    };
+    const voron = root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79&hide=3";
+    for (const [address, open] of [[root, root + "?setup=1"], [root + "#faq", root + "?setup=1#faq"], [voron, voron + "&setup=1"]]) {
+      await p.goto("about:blank");
+      await p.goto(address);
+      if (address === voron) await p.locator(".change[aria-pressed=true]").waitFor();
+      await btn("GitHub setup").click();
+      await inSetup(open, true);
+      await btn("Close").click();
+      await inSetup(address, false);
+      await p.goForward();
+      await inSetup(open, true);
+      await p.goBack();
+      await inSetup(address, false);
+      await btn("GitHub setup").click();
+      await inSetup(open, true);
+      await p.reload();
+      await inSetup(open, true);
+      await p.keyboard.press("Escape");
+      await inSetup(address, false);
+      if (address === voron) await p.locator(".change[aria-pressed=true]").waitFor();
+      await p.goto("about:blank");
+      await p.goto(open);
+      await inSetup(open, true);
+      await btn("Close").click();
+      await inSetup(address, false);
+    }
+    // Another sample was chosen in between. Forward and Back show the one that the address names.
+    await p.goto(voron);
+    await btn("GitHub setup").click();
+    await inSetup(voron + "&setup=1", true);
+    await btn("Close").click();
+    await inSetup(voron, false);
+    await btn("Stealthburner").click();
+    const other = root + "compare/?sample=stealthburner-cw2";
+    const shows = (name) => p.locator(".models button[aria-pressed=true]").filter({ hasText: name }).waitFor();
+    await p.goForward();
+    await inSetup(voron + "&setup=1", true);
+    await shows("Voron Tap");
+    await p.goBack();
+    await inSetup(other, false);
+    await shows("Stealthburner");
+    await p.goto(root + "compare/?setup=1");
+    await inSetup(root + "compare/?sample=jubilee-groovemount&setup=1", true);
+    await btn("Close").click();
+    await inSetup(root + "compare/?sample=jubilee-groovemount", false);
+    await p.goto(root + "compare/?files=1&setup=1");
+    await picker().waitFor();
+    await inSetup(root + "compare/?files=1", false);
+    await p.goto(root);
     console.log("Homepage, workflow settings and downloads passed");
     await p.getByRole("link", { name: "Explore sample" }).click();
     await p.locator("canvas").first().waitFor();
@@ -991,9 +1046,12 @@ async function withoutWebGL() {
       await p.goto(site + "?repo=acme/secret-robot", { referer: from });
       await expect("", "https://github.com/");
       await btn("GitHub setup").click();
+      await expect("setup");
       await btn("Close").click();
+      await p.waitForURL(site + "?repo=acme/secret-robot");
       await p.goto(site + "?setup=1");
       await btn("Close").click();
+      await p.waitForURL(site);
       await expect("setup", "");
       await p.goto(site + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79&hide=3", { referer: from });
       await p.locator(".change[aria-pressed=true]").waitFor();

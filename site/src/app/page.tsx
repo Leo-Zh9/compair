@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
-import { SetupDialog } from "@/components/Integration";
+import { openSetup, SetupDialog } from "@/components/Integration";
 import { seen } from "@/lib/analytics";
 import { asset, VENDOR } from "@/lib/paths";
 import { Revision } from "@/components/Revision";
@@ -86,10 +86,8 @@ export default function Home() {
     // Preserve existing root links, including private view state in the fragment.
     if (["sample", "view", "change", "files", "preview"].some(key => params.has(key))) {
       location.replace(viewer + location.search + location.hash);
-    } else {
-      seen(params.has("setup") ? "/setup" : "/");
-      if (params.has("setup")) setup.current?.showModal();
-    }
+    } else if (params.has("setup")) openSetup(setup);
+    else seen("/");
     if (location.hash === "#formats" && formatsPanel.current) formatsPanel.current.open = true;
   }, []);
   return (
@@ -143,7 +141,7 @@ export default function Home() {
             <h2 id="git-title">Review changes<br />on GitHub.</h2>
             <p>When a pull request changes a design file, Datam updates one comment with the measurements that changed.</p>
             <p>Add the workflow in a pull request. Keep the check optional so your team can merge while it runs.</p>
-            <button className="btn btn-secondary btn-lg" onClick={() => setup.current?.showModal()}>GitHub setup <Arrow /></button>
+            <button className="btn btn-secondary btn-lg" onClick={() => openSetup(setup)}>GitHub setup <Arrow /></button>
           </div>
           <div className="pr-example">
             <div className="pr-heading">
