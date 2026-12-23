@@ -192,6 +192,8 @@ export async function compare(
     const text = `The 3D view leaves out ${count(faces, "face")} of ${count(undrawn.length, "part")} that could not be drawn.`;
     remark(result.report, { kind: "left_out", text, differs: false });
   }
+  const helpers = comparePieces(a.left ?? new Map(), b.left ?? new Map());
+  if (helpers) remark(result.report, helpers);
   // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.
   if (look.apart > CLOSE) {
     const text = `On surfaces this large, a hole of up to ${Math.ceil(1.7 * look.apart + 2 * settings.tolerance)} mm could be missed.`;

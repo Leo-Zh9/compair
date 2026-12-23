@@ -45,7 +45,7 @@ export function BrowserLimits() {
         STL, OBJ and BREP default to millimeters. Check both units and coordinate frames before comparing different
         formats. A single mesh loses individual part identities.
       </li>
-      <li>Use self-contained 3MF and static GLB, glTF or DAE files. A DAE must be untextured. External resources stay unopened.</li>
+      <li>Use static GLB, glTF or DAE files. A DAE must be untextured. External resources stay unopened.</li>
       <li>
         Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false
         positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry.
