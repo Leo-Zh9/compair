@@ -23,7 +23,7 @@ import { ReviewColors, useReviewColors } from "./ReviewColors";
 import { LABEL } from "@/types";
 import type { Change, Report, SampleInfo, Scene, Side } from "@/types";
 import { partChanges } from "@/lib/partChanges";
-import { indexParts, maskFor, updateHidden, type Part, type VisibilityAction } from "@/lib/visibility";
+import { changeView, followView, indexParts, maskFor, type Part, type View, type VisibilityAction } from "@/lib/visibility";
 import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
@@ -173,8 +173,8 @@ export function CompareApp() {
   const [partFilter, setPartFilter] = useState("all");
   const [partQuery, setPartQuery] = useState("");
   const [pick, setPick] = useState<number | null>(null);
-  const [views, setViews] = useState<Set<number>[]>([new Set()]);
-  const hidden = views[views.length - 1];
+  const [views, setViews] = useState<View[]>([{ hidden: new Set() }]);
+  const { hidden, held } = views[views.length - 1];
   const [scrollKey, setScrollKey] = useState(0);
 
   // table filters
@@ -228,7 +228,7 @@ export function CompareApp() {
       view = undefined;
     }
     setTab("changes");
-    setViews([new Set()]);
+    setViews([{ hidden: new Set() }]);
     setPartFilter("all");
     setPartQuery("");
     setCopied("");
@@ -247,13 +247,13 @@ export function CompareApp() {
         if (cam) cameras.current[id] = cam.split(",").map(Number);
       }
       const { parts } = indexParts(r.scene);
-      const count = parts.length;
-      const valid = (id: number) => Number.isInteger(id) && id >= 0 && id < count;
-      const ids = (view.get("hide") ?? "").split(",").filter(Boolean).map(Number).filter(valid);
-      const only = new Set((view.get("only") ?? "").split(",").filter(Boolean).map(Number).filter(valid));
-      setViews([
-        new Set(view.has("only") ? Array.from({ length: count }, (_, i) => i).filter((i) => !only.has(i)) : ids),
-      ]);
+      const valid = (id: number) => Number.isInteger(id) && id >= 0 && id < parts.length;
+      const ids = (list: string | null) => new Set((list ?? "").split(",").filter(Boolean).map(Number).filter(valid));
+      const only = ids(view.get("only"));
+      setViews([{
+        hidden: view.has("only") ? new Set(parts.map((p) => p.id).filter((i) => !only.has(i))) : ids(view.get("hide")),
+        held: view.has("held") ? ids(view.get("held")) : undefined,
+      }]);
       setMode(view.get("view") === "wipe" ? "wipe" : view.get("view") === "split" ? "split" : "overlay");
       const pos = Number(view.get("pos") ?? 100);
       const part = Number(view.get("part"));
@@ -590,11 +590,12 @@ export function CompareApp() {
   const off = targets.length > 0 && targets.every((i) => hidden.has(i));
   const fit = () => setFitKey((k) => k + 1);
   const changeVisibility = (action: VisibilityAction, ids: number[]) => {
-    const next = updateHidden(parts, hidden, action, ids);
-    if (next.size === hidden.size && [...next].every((i) => hidden.has(i))) return;
+    const next = changeView(parts, { hidden, held }, action, ids);
+    if (next.hidden.size === hidden.size && [...next.hidden].every((i) => hidden.has(i))) return;
     setViews([...views.slice(-30), next]);
     if (action !== "hide") fit();
   };
+  const follow = (ids: number[]) => setViews([...views.slice(0, -1), followView(parts, { hidden, held }, ids)]);
 
   const changeAt = useCallback(
     (side: Side, occurrence: number) => {
@@ -657,9 +658,11 @@ export function CompareApp() {
     setRow(i);
     setLarge(false);
     const c = result?.report.changes[i];
-    setDim(!!c && c.occ.head.length + c.occ.base.length > 0);
-    setShown(c ? changeSide(c) : null);
+    const visible = !!c && c.occ.head.length + c.occ.base.length > 0;
+    setDim(visible);
+    if (visible) setShown(changeSide(c)); // a quantity leaves the view of its part as it is
     setPick(null);
+    if (c && index) follow(index.ids(c.occ));
     setFrameKey((k) => k + 1);
   };
 
@@ -748,6 +751,7 @@ export function CompareApp() {
           .join(","),
       );
     else if (hidden.size) params.set("hide", [...hidden].join(","));
+    if (held) params.set("held", [...held].join(","));
     if (row !== null) params.set("change", String(row));
     if (pick !== null) params.set("part", String(pick));
     if (!linked) params.set("unlinked", "1");
@@ -1172,6 +1176,7 @@ export function CompareApp() {
                   setRow(i);
                   setPick(part);
                   setShown(partSide(parts[part]));
+                  follow([part]);
                   setQuery("");
                   setScrollKey((k) => k + 1);
                   hoverSink.current?.(null);
@@ -1202,6 +1207,7 @@ export function CompareApp() {
                   setRow(null);
                   setPick(id);
                   setShown(partSide(parts[id]));
+                  follow([id]);
                   setDim(false);
                   setFrameKey((k) => k + 1);
                 }}

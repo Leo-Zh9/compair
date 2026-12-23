@@ -13,7 +13,7 @@ const secrets = new URLSearchParams([
   "sample=secret&view=wipe&change=7&files=1&preview=1&setup=1&repo=acme/secret-robot&pr=4821&run=9911",
   `base=${hash("a")}&head=${hash("b")}&old=arms/secret-old.step&new=arms/secret-new.step&unit=mm&t=0.15&index=0&total=12`,
   `source=https://github.com/acme/secret-robot/pull/4821&rev=${hash("a", 12)}-${hash("b", 12)}`,
-  `pair=${hash("c", 64)}-${hash("d", 64)}&units=mm,mm,0.15&tab=parts&pos=40&part=3&only=1,2&hide=3,4&unlinked=1&solid=1`,
+  `pair=${hash("c", 64)}-${hash("d", 64)}&units=mm,mm,0.15&tab=parts&pos=40&part=3&only=1,2&hide=3,4&held=5,6&unlinked=1&solid=1`,
   "baseCam=1,2,3&headCam=1,2,3&wipeCam=1,2,3&overlayCam=1,2,3",
 ].join("&"));
 

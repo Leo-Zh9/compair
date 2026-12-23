@@ -1,6 +1,8 @@
 import type { Change, Scene, Side } from "../types.ts";
 
 export type VisibilityAction = "hide" | "show" | "isolate";
+// After Isolate, held has the parts that stay hidden when another one is chosen.
+export type View = { hidden: Set<number>; held?: Set<number> };
 export type Mask = Record<Side, Set<number>>;
 export interface Part {
   id: number;
@@ -61,4 +63,19 @@ export function updateHidden(parts: Part[], hidden: Set<number>, action: Visibil
     else next.delete(id);
   }
   return next;
+}
+
+export function changeView(parts: Part[], { hidden, held }: View, action: VisibilityAction, ids: number[]): View {
+  const next = updateHidden(parts, hidden, action, ids);
+  if (!next.size) return { hidden: next };
+  // Isolating a part shows it, also when it was hidden before.
+  if (action === "isolate") return { hidden: next, held: updateHidden(parts, held ?? hidden, "show", ids) };
+  return { hidden: next, held: held && updateHidden(parts, held, action, ids) };
+}
+
+// After Isolate, the part that is chosen next takes the place of the last one.
+export function followView(parts: Part[], view: View, ids: number[]): View {
+  const { held } = view;
+  const shown = held ? ids.filter((i) => !held.has(i)) : [];
+  return shown.length ? { hidden: updateHidden(parts, view.hidden, "isolate", shown), held } : view;
 }
