@@ -1,6 +1,6 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#github-action) · [Supported formats](formats.md)
+[See the live review](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
 The [first run](https://github.com/Leo-Zh9/compear/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compear/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
 
@@ -68,9 +68,9 @@ The Action compares the PR head with the commit where its branch left the target
 
 ## Keep builds independent
 
-The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. The five-minute job limit includes setup. A review ends after 220 seconds, counted from its first step, so that the comment appears before that limit. Large assemblies can need [more time](#give-a-review-more-time). Running the check still consumes runner time.
+The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the comment appears before GitHub stops the job. Without `DATUM_TIME_LIMIT` a review ends after 220 seconds, because earlier versions of the workflow allowed five minutes ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
 
-Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub can leave no report. It does not prevent merging when the workflow is optional.
+Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub can leave no report. None of this prevents merging when the workflow is optional.
 
 On pull requests from the same repository, the Action updates its existing comment on each run. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
 
@@ -88,7 +88,7 @@ A part that finishes in time gets the same result on a slow runner as on a fast 
 
 ### Give a review more time
 
-When 220 seconds were not enough, the comment and the job summary say so near the top, also when the check is green. Change both lines of the job, because raising `timeout-minutes` alone changes nothing:
+When the time was not enough, the comment and the job summary say so near the top, also when the check is green. A workflow from an earlier version has five minutes and no `DATUM_TIME_LIMIT`. Change it to what the supplied workflow has now, because raising `timeout-minutes` alone changes nothing:
 
 ```yaml
     timeout-minutes: 60
@@ -113,6 +113,14 @@ Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid runnin
 ## Tune the comparison
 
 - Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts Git pathspecs, one per line or separated by spaces. A line with spaces is read both as one path and as several, so `CAD files/` also selects a folder named `CAD`. Write `?` for a space in an exclusion, as in `:!old?parts/*`. Files in other formats are skipped, and the job summary says how many. A value that matches no file gives a warning.
+
+  ```yaml
+          with:
+            paths: |
+              CAD files/
+              fixtures/*.step
+  ```
+
 - A file that moved to another folder and was exported again is compared with the old one when it kept its name, although Git lists it as deleted and added. When several changed files have that name, their folders have to show which one became which. For files stored with Git LFS, an equal size also counts, except for STL. The comment shows both paths. For a large move, allow [more time](#give-a-review-more-time). When there is no clear match, the files stay listed as deleted and added, and the job summary says why.
 - Set `unit` for unitless files and `surface-threshold` for sampled comparisons. The defaults are millimetres and 0.15 mm. STL and OBJ files carry no unit, and robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold. When the surfaces of two meshes differ by less than the threshold and nothing else was found, the report says so and gives the size of the model as read. Exact STEP checks ignore the sampled threshold.
 - Leave `fail-on` empty for advisory use. A value such as `geometry_modified,removed` fails the check for those change categories. A difference in what was left out, such as a text in a drawing, or below the threshold is shown in the comment but matches no category. A successful run confirms the comparison completed. Engineering approval remains with the reviewer.
