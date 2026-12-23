@@ -115,8 +115,8 @@ export function laidOut(old: Read, now: Read): { a: Drawing; b: Drawing; found?:
   if (!found) return { a, b };
   const { sheet, drawing, agree } = found;
   const middleOf = (d: Drawing) => {
-    const [low, high] = bounds([...d.items.values()].flatMap(({ shape }) => marks(shape)));
-    return [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2];
+    const [left, bottom, right, top] = extent([...d.items.values()]);
+    return [(left + right) / 2, (bottom + top) / 2];
   };
   const [from, to] = [a, drawing].map(middleOf);
   const how: Found = { ...sheet, by: [0, 1].map((k) => Math.round((to[k] - from[k]) * 1e6) / 1e6) as Point, agree };

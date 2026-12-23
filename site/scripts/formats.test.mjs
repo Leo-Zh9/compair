@@ -734,6 +734,28 @@ test("a DXF outline is one row, and a notch does not renumber the corners after 
   const ends = (bulge, y) => bent(1, [10, 10], [40, 10, bulge], [40, y], [10, y, bulge]);
   assert.deepEqual(await row(ends(1, 20), ends(0, 24)), [["outline", "4 corners", "4 corners: 2 corners moved, up to 4 mm, 2 arcs or radii changed"]]);
   assert.deepEqual(await row(ends(1, 20), bent(1, [9, 8], [41, 8], [41, 22], [9, 22])), [["size (mm)", "40 × 10", "32 × 14, other arcs or radii"]]);
+  // Corner radii that changed in one way or in two, with the outline or without it
+  const round = ([w, h], ...r) => [[0, 0], [w, 0], [w, h], [0, h]].flatMap(([x, y], i) => {
+    const [a, b] = [[0, r[i]], [-r[i], 0], [0, -r[i]], [r[i], 0]][i], [c, d] = [[r[i], 0], [0, r[i]], [-r[i], 0], [0, -r[i]]][i];
+    return [[x + a, y + b, Math.SQRT2 - 1], [x + c, y + d]];
+  }).map(([x, y, bulge]) => [x + 50 - w / 2, y + 30 - h / 2, bulge]);
+  const cut = (...args) => bent(1, ...round(...args));
+  assert.deepEqual(await row(cut([40, 20], 3, 3, 3, 3), cut([40, 20], 2.5, 2.5, 2.5, 2.5)), [["outline", "4 corners", "4 corners: corner radius 3 → 2.5 mm"]]);
+  assert.deepEqual(await row(cut([40, 20], 3, 3, 3, 3), cut([40, 20], 2.5, 2.5, 3, 3)), [["outline", "4 corners", "4 corners: 2 corner radii 3 → 2.5 mm"]]);
+  assert.deepEqual(await row(cut([40, 20], 3, 3, 3, 1), cut([39, 19], 2, 2, 2, 2)), [["size (mm)", "40 × 20", "39 × 19, 3 corner radii 3 → 2 mm, 1 corner radius 1 → 2 mm"]]);
+  assert.deepEqual(await row(cut([40, 20], 1, 2, 3, 4), cut([39, 19], 2, 3, 4, 5)), [["size (mm)", "40 × 20", "39 × 19, other arcs or radii"]]);
+  // Each corner is listed with the one closest to it, wherever the new outline begins and whichever way it runs.
+  const split = round([39, 19], 2, 2, 2, 2);
+  const back = split.map((_, i) => [...split[(11 - i) % 8].slice(0, 2), -(split[(10 - i) % 8][2] ?? 0)]);
+  for (const list of [split, [...split.slice(5), ...split.slice(0, 5)], back]) {
+    const [{ evidence }] = await run(cut([40, 20], 3, 3, 3, 3), bent(1, ...list));
+    const points = evidence.entities.filter((e) => /^point \d \(mm\)$/.test(e.field)).map((e) => [e.before, e.after].map((p) => p.split(", ").map(Number)));
+    assert.ok(points.length === 4 && points.every(([[x, y], [u, v]]) => Math.hypot(x - u, y - v) < 1), JSON.stringify(points));
+  }
+  // Another way of writing the numbers is not told next to an edit, but it is in the details.
+  const [noisy] = await run(outline(1, ...comb), outline(1, ...comb.map(([x, y], i) => (i === 4 ? [x + 3, y] : i % 5 ? [x, y] : [x + 0.0003, y]))));
+  assert.equal(noisy.after, "24 corners: 1 corner moved, up to 3 mm");
+  assert.equal(noisy.evidence.entities.length, 6);
   const tiny = (d) => outline(1, [10 - d, 10 - d], [40 + d, 10 - d], [40 + d, 24 + d], [10 - d, 24 + d]);
   assert.deepEqual(await row(tiny(0), tiny(0.0006)), [["outline", "4 corners", "4 corners: 4 corners moved, up to 0.000849 mm"]]);
   // A line that enters and leaves a slot at one place has two corners there.
@@ -951,6 +973,9 @@ test("a drawing moved as a whole only when enough of it says so, and in the simp
   const round = (to, r) => [circle(...to([50, 30]), r), ...some(12).map(([x, y, q]) => circle(...to([30 + x / 3, 15 + y / 2]), q / 3))];
   assert.equal((await run(round(same, 40), round(near, 43)))[0], "listed");
   assert.deepEqual(await run(round(same, 40), round(near, 40)), ["moved", 0]);
+  // Its middle is that of the plate, not of the holes in it.
+  const { registration } = (await compare(dxf(round(same, 40)), dxf(round(([x, y]) => [-y, x], 40)), noCad)).report;
+  assert.deepEqual([registration.translation_mm, registration.rotation_deg], [[-80, 20, 0], 90]);
   // A pattern looks the same when it is turned or mirrored. That is only said when it explains all, or clearly more.
   const pattern = [10, 30, 50, 70, 90].flatMap((x) => [10, 20, 30, 40, 50].map((y) => [x, y, 2]));
   assert.deepEqual(await run(lay(same, pattern), lay(far, pattern)), ["moved", 0]);
