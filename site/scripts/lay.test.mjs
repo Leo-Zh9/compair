@@ -83,9 +83,9 @@ test("a round part with other facets is not called edited because it moved", asy
   // Fewer facets take almost 1 % of the volume. They stay within 0.1 mm of the others.
   const rod = (n) => new CylinderGeometry(8, 8, 30, n);
   // A shaft with a keyway, which is a small part of it.
-  const shaft = (n) => {
+  const shaft = (n, length = 60) => {
     const x = Math.sqrt(100 - 9), arc = ring(10, n).filter(([a, b]) => a < x - 0.01 || Math.abs(b) > 3), first = arc.findIndex(([, b]) => b > 3);
-    return prism([[7, -3], [7, 3], [x, 3], ...arc.slice(first), ...arc.slice(0, first), [x, -3]], 60);
+    return prism([[7, -3], [7, 3], [x, 3], ...arc.slice(first), ...arc.slice(0, first), [x, -3]], length);
   };
   for (const place of [at(0.5), at(50, -20, 3), at(-60, 33, 121, 23, 71, -140)]) {
     assert.match(await run(rod(96), rod(25), place), /^moved/);
@@ -93,7 +93,10 @@ test("a round part with other facets is not called edited because it moved", asy
     assert.match(await run(shaft(96), shaft(28), place), /^moved/);
   }
   assert.match(await run(shaft(96), shaft(28), at(70, 5, -9, 0, 0, 90)), /^moved \d+ turned$/);
-  // An edit of the same size as the facets still is one.
+  // The turn is also found if the shaft got longer, and then that is the edit.
+  assert.match(await run(shaft(96), shaft(96, 60.6), at(70, 5, -9, 0, 0, 90)), /^edited 0\.6, moved \d+ turned$/);
+  // An edit of the same size as the facets still is one. Middle on middle, the first one seems to fit.
+  assert.equal(await run(rod(96), new CylinderGeometry(8.1, 8.1, 30, 96), at(50, -20, 3)), "edited 0.2, moved 54");
   assert.match(await run(rod(96), new CylinderGeometry(8.2, 8.2, 30, 25), at(50, -20, 3)), /^edited 0\.\d/);
   assert.match(await run(rod(96), new CylinderGeometry(8, 8, 30.6, 25), at(50, -20, 3)), /^edited 0\.6/);
 });
