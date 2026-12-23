@@ -51,7 +51,7 @@ export function records(base: Document, head: Document) {
       for (const field of new Set([...a.fields.keys(), ...b.fields.keys()])) {
         const before = a.fields.get(field),
           after = b.fields.get(field);
-        if (before !== after) changes.push({ name, category: "property_changed", field, before, after });
+        if (before !== after) changes.push({ name, category: field === "name" ? "metadata_changed" : "property_changed", field, before, after });
       }
     for (const { category } of changes)
       for (const side of ["base", "head"] as const) for (const i of occ[side]) scene[side][i].s = category;

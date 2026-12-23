@@ -2,7 +2,7 @@ import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
 import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
-import { matchShapes, robot } from "./robot.ts";
+import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
@@ -144,7 +144,7 @@ export async function compare(
       const parsed = performance.now();
       return { ...diff(a, b), timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => records(a, matchShapes(a, b)));
+    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => records(a, matchShapes(a, matchJoints(a, b))));
     return run(
       (bytes, side) => {
         refuseBinary(bytes);

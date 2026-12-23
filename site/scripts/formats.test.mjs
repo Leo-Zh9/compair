@@ -1892,6 +1892,43 @@ test("URDF defaults and the order of shapes are not changes", async () => {
   assert.deepEqual(await run(arm({ joint: '<limit lower="-1" upper="1" effort="1" velocity="2"/>' }), arm({ type: "continuous" })),
     [["j", "type", "revolute", "continuous"], ["j", "limit lower (rad)", "-1", undefined], ["j", "limit upper (rad)", "1", undefined]]);
 
+  // A second element that repeats the first one adds nothing. With other values it is listed, also when they are the
+  // defaults, because some programs take the last element.
+  const turned = '<origin rpy="1.57 0 0"/>', extra = (kind) => [
+    ["tip", kind + " origin 2 xyz (m)", "0 0 0", undefined], ["tip", kind + " origin 2 rpy (rad)", "0 0 0", undefined]];
+  assert.deepEqual(await run(arm({ link: turned + zero }), arm({ link: turned })), [...extra("inertial"), ...extra("visual")]);
+  assert.notDeepEqual(await run(arm({ link: turned + zero }), arm({ link: turned + zero + turned })), []);
+  const limit = '<limit effort="1" velocity="2" upper="1"/>', axis = '<axis xyz="0 0 1"/>';
+  assert.deepEqual((await run(arm({ joint: limit + axis }), arm({ joint: limit + '<limit effort="1" velocity="2"/>' + axis + '<axis xyz="1 0 0"/>' }))).map(([, field]) => field),
+    ["limit 2 lower (rad)", "limit 2 upper (rad)", "limit 2 effort (N·m)", "limit 2 velocity (rad/s)", "axis 2 xyz"]);
+  assert.deepEqual(await run(arm({ link: zero + zero, joint: zero + zero + '<limit effort="1" velocity="2"/><limit velocity="2.0" effort="1" lower="0"/>' }), arm()), []);
+  assert.deepEqual(await run(arm({ link: zero }), arm({ link: zero + '<origin xyz="0 0 1"/>' })), [
+    ["tip", "inertial origin 2 xyz (m)", undefined, "0 0 1"], ["tip", "inertial origin 2 rpy (rad)", undefined, "0 0 0"],
+    ["tip", "visual origin 2 xyz (m)", undefined, "0 0 1"], ["tip", "visual origin 2 rpy (rad)", undefined, "0 0 0"],
+  ]);
+
+  // A joint between the same two links is the same one, whatever its name, and so is the one that others mimic.
+  const renamed = (text, ...names) => file("arm.urdf", names.reduce((t, [from, to]) => t.replaceAll(`"${from}"`, `"${to}"`), new TextDecoder().decode(text.bytes)));
+  const categories = async (a, b) => (await compare(a, b, noCad)).report.changes.map((c) => c.category);
+  assert.deepEqual(await run(arm(), renamed(arm(), ["j", "tip_joint"])), [["tip_joint", "name", "j", "tip_joint"]]);
+  assert.deepEqual(await categories(arm(), renamed(arm(), ["j", "tip_joint"])), ["metadata_changed"]);
+  const once = await compare(arm(), renamed(arm({ joint: '<origin xyz="0 0 1"/><limit effort="1" velocity="2"/>' }), ["j", "tip_joint"]), noCad);
+  assert.deepEqual(changeRows(once.report, once.scene).map((row) => row.placements), [1, 1]);
+  // A mimic that keeps the old name, follows another joint or is gone is listed with the name that it had.
+  const only = file("arm.urdf", new TextDecoder().decode(arm().bytes).replace('<joint name="j"', '<joint name="tip_joint"'));
+  assert.deepEqual(await run(arm(), only), [["tip_joint", "name", "j", "tip_joint"]]);
+  const mimic = (joint) => file("arm.urdf", new TextDecoder().decode(only.bytes).replace(/<mimic joint="j"\/>/, joint && `<mimic joint="${joint}"/>`));
+  for (const other of ["else", ""])
+    assert.deepEqual((await run(arm(), mimic(other))).filter(([name]) => name === "m")[0], ["m", "mimic joint", "j", other || undefined]);
+  // What changed as well is listed with its old value.
+  assert.deepEqual(await run(arm(), renamed(arm({ joint: '<limit effort="1" velocity="3"/>' }), ["j", "tip_joint"])),
+    [["tip_joint", "limit velocity (rad/s)", "2", "3"], ["tip_joint", "name", "j", "tip_joint"]]);
+  // A joint that leads elsewhere is another one, and a name that both files have stays with its joint.
+  assert.deepEqual((await categories(arm(), renamed(arm(), ["j", "tip_joint"], ["tip", "hand"]))).sort(),
+    ["added", "added", "property_changed", "property_changed", "removed", "removed"]);
+  for (const names of [[["j", "x"], ["m", "j"], ["x", "m"]], [["m", "k"], ["j", "m"]]])
+    assert.deepEqual((await run(arm(), renamed(arm(), ...names))).filter(([, field]) => field === "name"), []);
+
   const hand = (...shapes) => file("hand.urdf", `<robot name="r"><link name="hand">${shapes.join("")}</link></robot>`);
   const shape = (geometry, x = 0, name) => `<collision${name ? ` name="${name}"` : ""}>${x ? `<origin xyz="${x} 0 0"/>` : ""}<geometry>${geometry}</geometry></collision>`;
   const box = '<box size="1 2 3"/>', ball = '<sphere radius="1"/>', big = '<sphere radius="2"/>';
