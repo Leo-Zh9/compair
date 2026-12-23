@@ -81,7 +81,7 @@ export async function looks(json: any, parser: GLTFParser) {
 
   const used = new Set<string>();
   function written(value: any, key: string, sets: Set<number>): any {
-    if (typeof value === "number") return Number.isInteger(value) ? value : Number(value.toPrecision(4)); // 0.8 and the nearest 32-bit number
+    if (typeof value === "number") return Number.isInteger(value) ? value : Number(Math.fround(value).toPrecision(4)); // 0.8 and the nearest 32-bit number
     if (key === "name") return ownName(String(value));
     if (Array.isArray(value)) return value.map((v) => written(v, "", sets));
     if (!value || typeof value !== "object") return value;
@@ -124,13 +124,13 @@ export async function looks(json: any, parser: GLTFParser) {
       const faces = placed || json.meshes[meshes].primitives.length > 1 ? triangles() : undefined;
       known.set(id, { material, placed, faces, indices });
 
-      // The same triangles with the same corners give the same sum, in any order.
+      // The same triangles with the same corners give the same sum, in any order and from any first corner,
+      // but not when one is inside out.
       function triangles(): [number, number] {
-        const sum: [number, number] = [0, 0], float = new Float32Array(1), bits = new Uint32Array(float.buffer);
+        const sum: [number, number] = [0, 0], ends = [[0, 0], [0, 0], [0, 0]], float = new Float32Array(1), bits = new Uint32Array(float.buffer);
         for (let i = 0; i < indices; i += 3) {
-          const face = [0, 0];
-          for (let corner = i; corner < i + 3; corner++) {
-            const at = index ? index.getX(corner) : corner;
+          for (let corner = 0; corner < 3; corner++) {
+            const at = index ? index.getX(i + corner) : i + corner;
             let [a, b] = seeds;
             for (const attribute of [attributes.position, ...extra])
               for (let k = 0; k < attribute.itemSize; k++) {
@@ -138,11 +138,12 @@ export async function looks(json: any, parser: GLTFParser) {
                 a = mix(a, bits[0]);
                 b = mix(b, bits[0]);
               }
-            face[0] = (face[0] + a) | 0;
-            face[1] = (face[1] + b) | 0;
+            ends[corner] = [a, b];
           }
-          sum[0] = (sum[0] + mix(seeds[0], face[0])) | 0;
-          sum[1] = (sum[1] + mix(seeds[1], face[1])) | 0;
+          for (const n of [0, 1]) {
+            const edges = ends.map((end, k) => mix(mix(seeds[n], end[n]), ends[(k + 1) % 3][n]));
+            sum[n] = (sum[n] + mix(seeds[n], edges[0] + edges[1] + edges[2])) | 0;
+          }
         }
         return sum;
       }
