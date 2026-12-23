@@ -2570,13 +2570,12 @@ test("a part with other colors is listed, and where colors are not read that is 
   // A box of six faces. Each has its color as the CAD kernel gives it, from 0 to 1.
   const corners = [[0, 0, 0], [30, 0, 0], [30, 20, 0], [0, 20, 0], [0, 0, 10], [30, 0, 10], [30, 20, 10], [0, 20, 10]];
   const sides = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
-  const box = ({ colors = [], color, width = 30, x = 0 }) => {
-    const array = sides.flatMap((side) => {
-      const [a, b, c, d] = side.map((n) => corners[n].map((v, k) => (k ? v : x + (v * width) / 30)));
-      return [a, b, c, a, c, d].flat();
-    });
-    return { name: "gear", color, attributes: { position: { array } }, index: { array: Array.from({ length: 36 }, (_, i) => i) },
-      brep_faces: sides.map((_, i) => ({ first: 2 * i, last: 2 * i + 1, color: colors[i] ?? null })) };
+  const box = ({ colors = [], color, width = 30, x = 0, mark, ranges, name = "gear" }) => {
+    const faces = sides.map((side) => side.map((n) => corners[n].map((v, k) => (k ? v : x + (v * width) / 30))));
+    if (mark) faces.push([[0, 0], [2, 0], [2, 2], [0, 2]].map(([u, v]) => [mark.x + u, 9 + v, mark.z ?? 9.99])); // a small one in the top
+    const array = faces.flatMap(([a, b, c, d]) => [a, b, c, a, c, d].flat());
+    return { name, color, attributes: { position: { array } }, index: { array: Array.from({ length: 6 * faces.length }, (_, i) => i) },
+      brep_faces: ranges ?? faces.map((_, i) => ({ first: 2 * i, last: 2 * i + 1, color: colors[i] ?? null })) };
   };
   const read = ([n], revisions) => ({ success: true, root: { name: "", meshes: revisions[n].map((_, i) => i), children: [] }, meshes: revisions[n].map(box) });
   const review = async (old, now, names = ["a.step", "b.stp"]) => {
@@ -2595,6 +2594,23 @@ test("a part with other colors is listed, and where colors are not read that is 
   assert.deepEqual(await review([{ color: red, colors: [gray] }], [{ color: red, colors: [gray, gray] }]), other("#ff0000, #bcbcbc", "#bcbcbc, #ff0000 on other faces"));
   // Top and bottom were gray, now the front and the back are: the centre is the same, the share is not.
   assert.deepEqual(await review([{ color: red, colors: [gray, gray] }], [{ color: red, colors: [red, red, gray, red, gray] }]), other("#bcbcbc, #ff0000", "#ff0000, #bcbcbc on other faces"));
+  // A mark that lies a little deeper moved and took its color along. That is an edit of the shape, too small to be
+  // listed, and no face has another color. Without a depth it is the surface around it that has other colors now.
+  const marked = (x, z) => [{ color: red, colors: [,,,,,, gray], mark: { x, z } }];
+  const [rows, [below]] = await review(marked(4), marked(4.8));
+  assert.deepEqual(rows, []);
+  assert.match(below, /^The surfaces differ by up to/);
+  assert.deepEqual((await review(marked(4, 10), marked(14, 10)))[0], other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces")[0]);
+  assert.deepEqual((await review(marked(4), [{ ...marked(4)[0], colors: [, red, , , , , gray] }]))[0], []);
+  assert.deepEqual((await review(marked(4), [{ ...marked(4)[0], colors: [, , gray, , , , red] }]))[0], other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces")[0]);
+  assert.deepEqual((await review(marked(4), marked(8)))[0], []);
+  // A color can also cover many faces in one range, as in a mesh. Here one face went to the other color.
+  const upTo = (n) => [{ ranges: [{ first: 0, last: 2 * n - 1, color: red }, { first: 2 * n, last: 11, color: gray }] }];
+  assert.deepEqual(await review(upTo(3), upTo(4)), other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces"));
+  // The whole model moved with its colors. One part has them on another face as well.
+  const row = (shift, last) => [0, 100, 250, 450, 700, 1000].map((x, i) => ({ x: x + shift, name: "part " + "abcdef"[i], width: 20 + 3 * i, color: red, colors: i === 5 && last ? [, gray] : [gray] }));
+  assert.deepEqual(await review(row(0), row(70)), none);
+  assert.deepEqual((await review(row(0), row(70, true)))[0], [["metadata_changed", "part f", "color", "#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces"]]);
   // Written in another way, rounded by another program, or in a part that moved or grew: the same colors.
   assert.deepEqual(await review([{ color: red }], [{ colors: sides.map(() => red) }]), none);
   assert.deepEqual(await review([{ color: gray }], [{ color: gray.map((v) => v + 0.007) }]), none);
