@@ -910,6 +910,10 @@ test("an old-style DXF polyline is the outline that it draws", async () => {
   await refused(oldStyle(1, corners, { corner: [41, 2] }), /Unsupported DXF entity POLYLINE/);
   await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 100, 20, 0, 30, 5]), /has a POLYLINE outside it/);
   await refused(oldStyle(1, corners, { more: [39, 5] }), /has a POLYLINE outside it/);
+  // Real drawings hold such heights and directions. They are flat.
+  await same([...oldStyle(1, corners, { corner: [30, -0.0003915553], more: [210, 0, 220, 5.8e-7, 230, 0.9999999999998319] })], [outline(1, ...corners)]);
+  await refused(oldStyle(1, corners, { corner: [30, 0.002] }), /has a POLYLINE outside it/);
+  await refused(oldStyle(1, corners, { more: [210, 0, 220, 1e-5, 230, 1] }), /has a POLYLINE outside it/);
   // Damaged: without an end, without a coordinate, or with one corner
   for (const end of [[], [circle(1, 1)]]) await refused(oldStyle(1, corners, { end }), /Incomplete DXF polyline/);
   await refused([...oldStyle(1, corners), ["VERTEX", 10, 0, 20, 0]], /Unsupported DXF entity VERTEX/);
@@ -1128,6 +1132,67 @@ test("tells a file outside the supported formats from a damaged one", async () =
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test("the letters of a drawing are read in the code page that it names", async () => {
+  const plan = (layer, page, r = 5) => {
+    const text = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1014", ...(page ? ["9", "$DWGCODEPAGE", "3", page] : []), "0", "ENDSEC",
+      "0", "SECTION", "2", "ENTITIES", "0", "CIRCLE", "5", "A", "8", "LAYER", "10", "0", "20", "0", "40", r, "0", "TEXT", "8", "LAYER", "1", "LAYER", "0", "ENDSEC", "0", "EOF"].join("\n");
+    return file("plan.dxf", new Uint8Array(Buffer.concat(text.split("LAYER").flatMap((part, i) => [...(i ? [Buffer.from(layer)] : []), Buffer.from(part)]))));
+  };
+  const layers = async (a, b) => {
+    const { changes, remarks } = (await compare(a, b, noCad)).report;
+    return [changes.map((c) => [c.field, c.before, c.after]), remarks[0].text];
+  };
+  const same = [[], "Left out: 1 text. The same in both files."];
+  // Two bytes of each page and what they say
+  for (const [page, bytes, word] of [["ANSI_1252", [0xfc, 0x93], "ü“"], ["ansi_1251", [0xe6, 0xff], "жя"], ["ANSI_932", [0x95, 0x5c], "表"],
+    ["ANSI_936", [0xb0, 0xe5], "板"], ["ANSI_949", [0xc6, 0xc7], "판"], ["ANSI_950", [0xaa, 0x4f], "板"], ["ANSI_874", [0xa1, 0xa2], "กข"]])
+    assert.deepEqual(await layers(plan(bytes, page), plan(word, page)), same, page);
+  assert.deepEqual(await layers(plan([0xfc]), plan("ü")), same); // no page is named
+  assert.deepEqual(await layers(plan("\\U+00FC", "ANSI_1251"), plan("ü")), same);
+  // A page that nobody knows, and bytes that are not in the page: a difference is still one.
+  for (const page of ["DOS850", "ANSI_932", "hello"])
+    assert.deepEqual(await layers(plan([0x80, 0xff], page), plan([0x81, 0xff], page)), [[["layer", "\u20ac\u00ff", "\u0081\u00ff"]], "Left out: 1 text. 1 text differs."], page);
+  // Such a sign cannot end the line.
+  assert.deepEqual((await layers(plan("a\\U+000Ab"), plan("a")))[0], [["layer", "a\\U+000Ab", "a"]]);
+});
+
+test("a robot description is read in the encoding that it names", async () => {
+  const robot = (encoding, name) => Buffer.from(`<?xml version="1.0"${encoding && ` encoding="${encoding}"`}?><robot name="r"><link name="${name}"/></robot>`, "latin1");
+  const same = async (bytes) => assert.deepEqual((await compare(file("arm.urdf", bytes), file("arm.urdf", '<robot name="r"><link name="f\u00fc\u00df"/></robot>'), noCad)).report.changes, []);
+  await same(robot("ISO-8859-1", "f\u00fc\u00df"));
+  await same(robot("windows-1252", "f\u00fc\u00df"));
+  await same(Buffer.from('\ufeff<robot name="r"><link name="f\u00fc\u00df"/></robot>', "utf16le"));
+  for (const encoding of ["utf-16", "UTF-16LE", "ISO-10646-UCS-2"]) // named, but written in UTF-8, with an even and an odd number of bytes
+    for (const mass of ["1", "10"]) {
+      const text = `<?xml version="1.0" encoding="${encoding}"?><robot name="r"><link name="a"><inertial><mass value="MASS"/></inertial></link></robot>`;
+      const [a, b] = [mass, mass.replace("1", "2")].map((value) => file("arm.urdf", text.replace("MASS", value)));
+      assert.deepEqual((await compare(a, b, noCad)).report.changes.map((c) => c.after), [mass.replace("1", "2")]);
+    }
+  for (const encoding of ["", "UTF-8", "nonsense"])
+    await assert.rejects(same(robot(encoding, "f\u00fc\u00df")), /^Error: The letters of this file cannot be read\. Save it as UTF-8\.$/);
+});
+
+test("a damaged file never shows the words of a library", async () => {
+  const words = async (name, text, where = "") => {
+    const part = file(name, text), error = await compare(part, part, noCad).then(() => assert.fail(name), (error) => error);
+    assert.equal(error.message, `This ${name.split(".")[1].toUpperCase()} file cannot be read. It may be damaged, incomplete or too large.${where} Export it again.`);
+    assert.ok(error.cause);
+    assert.ok(!(error instanceof Unsupported));
+  };
+  await words("part.gltf", '{"asset": {"version": "2.0"}, "nodes": [');
+  await words("part.gltf", '{"asset": {"version": "3.0"}}');
+  await words("part.glb", new Uint8Array([1, 2, 3]));
+  await words("part.dae", "<COLLADA><library_geometries>");
+  await words("part.dae", "<COLLADA>\n<image></COLLADA>", " The fault is at line 2, character 17.");
+  await words("arm.urdf", '<robot name="r"><link name="a"></joint></robot>', " The fault is at line 1, character 39.");
+  const old = JSON.stringify({ asset: { version: "1.0" }, nodes: {} }), head = Buffer.alloc(20);
+  [0x46546c67, 1, 20 + old.length, old.length, 0].forEach((n, i) => head.writeUInt32LE(n, 4 * i));
+  for (const part of [file("part.gltf", old), file("part.glb", new Uint8Array(Buffer.concat([head, Buffer.from(old)])))])
+    await assert.rejects(compare(part, part, noCad), (error) => error instanceof Unsupported && error.message === "Export the file as glTF 2.0. It holds glTF 1.0.");
+  const crash = async () => ({ ReadStepFile: () => { throw new WebAssembly.RuntimeError("null function or function signature mismatch"); } });
+  await assert.rejects(compare(file("a.step", "x"), file("a.step", "x"), crash), /^Error: This STEP file cannot be read\./);
 });
 
 test("COLLADA honors declared units", async () => {
