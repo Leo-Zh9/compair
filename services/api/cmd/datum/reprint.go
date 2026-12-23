@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -235,12 +236,28 @@ func reprintCmd(args []string) {
 	var reprint, caughtUp, stale, noSTL, unknown []line
 	explained := map[string]bool{}
 	for _, c := range rep.Changes {
-		if c.TimedOut() {
+		unmatched := c.Level == "definition" && c.Category == diff.UnresolvedIdentity && ah.Defs[c.Head].Kind == "part"
+		if unmatched || c.Level == "definition" && c.Category == diff.GeometryUnknown {
+			why := "the shape check gave no clear answer"
+			if c.TimedOut() {
+				why = "the shape check ran out of time"
+			}
 			hits := match(ah.Defs[c.Head].Props)
+			if unmatched {
+				why = "more than one plausible match; needs confirmation"
+				var pairs []struct{ Head string }
+				b, _ := json.Marshal(c.Evidence) // a list of pairs, also when it was read from a file
+				json.Unmarshal(b, &pairs)
+				for _, p := range pairs {
+					hits = append(hits, match(ah.Defs[p.Head].Props)...)
+				}
+				slices.Sort(hits)
+				hits = slices.Compact(hits)
+			}
 			for _, p := range hits {
 				explained[p] = true
 			}
-			unknown = append(unknown, line{report.Code(c.Name), "the shape check ran out of time", files(hits)})
+			unknown = append(unknown, line{report.Code(c.Name), why, files(hits)})
 			continue
 		}
 		if c.Level != "definition" || c.Head == "" || (c.Category != diff.GeometryModified && c.Category != diff.Added) {
@@ -327,6 +344,7 @@ func reprintCmd(args []string) {
 
 	fmt.Printf("STL files in `%s` are tied to STEP parts by shape (volume within %.0f%%, surface area within %.0f%%), not by file name. Mirror-image parts match each other.\n\n",
 		*dir, stlVolumeTol*100, stlAreaTol*100)
+	fmt.Print("This check compares sizes only. It can miss a moved hole, a mirrored part and other changes that keep the size, also under **No reprint**. Look at the parts that changed before you decide.\n\n")
 	missing := "not printed, or the STL is missing"
 	if n := len(unread); n > 0 {
 		more := ""
@@ -360,7 +378,7 @@ func reprintCmd(args []string) {
 		fmt.Println()
 	}
 	if len(reprint)+len(caughtUp)+len(stale)+len(noSTL)+len(unknown)+len(unexplained) == 0 {
-		fmt.Println("Nothing to reprint: no printed part changed shape.")
+		fmt.Println("No print to make again was found.")
 	}
 }
 
