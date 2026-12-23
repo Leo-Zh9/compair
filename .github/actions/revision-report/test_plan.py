@@ -725,7 +725,7 @@ esac""")
         # Whatever the limit of the review is.
         for limit in ("3300", "0", ""):
             self.set_up([{"a.step": "1"}, {"a.step": "2"}], DATUM_TIME_LIMIT=limit)
-            self.assertRegex(self.log("datum git")[-1], r"-time-limit 1[89]\d{4}ms ")
+            self.assertRegex(self.log("datum git")[-1], "-time-limit 36000ms ")
 
     def test_setup_without_an_example(self):
         plain = {"a.step": "1", "b.step": "1"}
@@ -753,10 +753,106 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
         engine = 'if [[ "$*" == *1.step ]]; then exit 2; fi; ' + self.HOLE
         summary, comment, _ = self.set_up([{n: "1" for n in names}, {n: "2" for n in names}], engine)
         for text in (summary, comment):
-            self.assertIn("It shows 2 of its 5 files.", text)
-            self.assertIn("[`0.step`]", text)
-            self.assertIn("[`2.step`]", text)
-            self.assertNotIn("1.step", text)
+            self.assertIn("It shows 3 of its 5 files. 1 could not be compared.", text)
+            for name in ("0.step", "2.step", "3.step"):
+                self.assertIn(f"[`{name}`]", text)
+            for name in ("1.step", "4.step"):
+                self.assertNotIn(name, text)
+
+    def test_setup_example_shows_a_change_if_there_is_one(self):
+        # In the file, "same" means that the comparison finds nothing, "name" a new name only.
+        engine = """new=$(git show "${@: -3:1}:${!#}"); echo "engine report"; case "$new" in
+  same*) echo '{}' > "$5" ;;
+  name*) echo '{"changes": [{"category": "metadata_changed", "name": "plate", "field": "name", "before": "a", "after": "b"}]}' > "$5" ;;
+  fails*) exit 2 ;;
+  late*) echo '{"changes": [{"category": "removed", "name": "lid"}, {"category": "geometry_inconclusive", "name": "rib", "evidence": {"timed_out": true}}]}' > "$5" ;;
+  *) """ + self.HOLE + """ ;;
+esac"""
+        names = [f"{i}.step" for i in range(6)]
+        def commits(*states):
+            """Commits that each put another state into every file, or into some."""
+            files, history = dict.fromkeys(names, "first"), []
+            for n, state in enumerate([None, *states]):
+                files = files | {name: f"{text} {n}" for name, text in (state if isinstance(state, dict) else dict.fromkeys(names, state)).items()} if state else files
+                history.append(files)
+            return history
+        for title, states, chosen, shown, word in (
+            ("a file further back in the commit", ["hole", dict.fromkeys(names[:5], "same") | {"5.step": "hole"}], 0, ["5.step"], "new 8 mm hole"),
+            ("an earlier commit", ["hole", "same", "fails", "name"], 3, names[:3], "new 8 mm hole"),
+            ("a part that ran out of time", ["hole", dict.fromkeys(names[:2], "same") | {"2.step": "late"}], 1, names[:3], "new 8 mm hole"),
+            ("only new names", ["same", "name", "same"], 1, names[:3], "`name`"),
+            ("nothing anywhere", ["same", "same"], 0, names[:3], "No changes detected"),
+            ("too far back", ["hole", "same", "same", "same", "same", "same"], 0, names[:3], "No changes detected"),
+        ):
+            with self.subTest(title):
+                self.git("checkout", "-q", "--orphan", title.replace(" ", "-"))  # without the commits of the case before
+                summary, comment, _ = self.set_up(commits(*states), engine)
+                for text in (summary, comment):
+                    self.assertIn(f"This is the review of [`{self.rev(f'HEAD~{chosen + 1}')[:8]}`]", text)
+                    self.assertIn(word, text)
+                    for name in shown:
+                        self.assertIn(f"[`{name}`]", text)
+        # A commit that takes long is not followed by another one, and one large file is better than none.
+        self.with_limits(EXAMPLE_FILE="1", EXAMPLE_FILES="0")
+        for work, texts in (("sleep 2", "new 8 mm hole"), ("hang", None)):
+            _, comment, _ = self.set_up([{"a.step": "1"}, {"a.step": "2"}, {"a.step": "3"}], f"{work}; " + self.HOLE, DATUM_TIME_LIMIT="6")
+            self.assertEqual("**Example" in comment, bool(texts))
+            self.assertIn(texts or "1 file here can be reviewed", comment)
+            self.assertEqual({line.split()[-3] for line in self.log("datum git")[-2:]}, {self.rev("HEAD~")})
+
+    def test_setup_example_does_not_wait_for_many_slow_files(self):
+        self.with_limits(EXAMPLE_FILES="3")
+        names = [f"{i}.step" for i in range(8)]
+        _, comment, _ = self.set_up([{n: "1" for n in names}, {n: "2" for n in names}], """sleep 1; echo '{}' > "$5" """)
+        self.assertRegex(comment, r"It shows [1-3] of its 8 files\.")
+        self.assertLess(len(self.log("datum git")), 6)
+
+    def test_setup_example_from_git_lfs(self):
+        def pointer(name, n, size):
+            return f"version https://git-lfs.github.com/spec/v1\noid sha256:{hashlib.sha256(f'{name} {n}'.encode()).hexdigest()}\nsize {size}\n"
+        large = {f"{i}.step": 30_000_000 for i in range(4)}
+        for sizes, tried in (
+            (large, ["0.step"]),
+            # The size is that of the file, and not that of the pointer.
+            (large | {"8.step": 19_000_000, "9.step": 1_000_000}, ["9.step", "8.step"]),
+            ({"0.step": 60_000_000}, []),
+        ):
+            with self.subTest(sizes=sizes):
+                self.git("checkout", "-q", "--orphan", f"{len(sizes)}-files")
+                (self.tmp / "log").unlink(missing_ok=True)
+                summary, _, _ = self.set_up([{name: pointer(name, n, size) for name, size in sizes.items()} for n in range(4)],
+                                            """echo '{}' > "$5" """)
+                # The version between two commits is loaded once.
+                self.assertEqual([line.split()[-1] for line in self.log("datum git")][:len(tried)], tried)
+                loaded = {(rev, line.split()[-1]) for line in self.log("datum git") for rev in line.split()[-4:-2]}
+                self.assertLessEqual(sum(sizes[name] for _, name in loaded), 100_000_000)
+                self.assertEqual("**Example" in summary, bool(tried))
+
+    def test_setup_in_a_partial_clone(self):
+        texts = {f"{i}.txt": "%s" for i in range(30)}
+        history = [{name: text.replace("%s", f"{name} {n}") for name, text in (texts | {"a.step": "%s", "b.step": "%s"}).items()} for n in range(3)]
+        for files in history:
+            self.commit(files)
+        self.commit(history[-1] | {self.WORKFLOW: "on: pull_request"})
+        self.git("config", "uploadpack.allowFilter", "true")
+        self.root = self.tmp / "clone"
+        subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", f"file://{self.tmp / 'repo'}", self.root], check=True)
+        event = self.event(pull_request={"number": 5, "base": {"sha": self.rev("HEAD~")}}, repository={"visibility": "public"})
+        env = dict(GITHUB_EVENT_PATH=event, BASE=self.rev("HEAD~"), GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge")
+        def missing():
+            return subprocess.check_output(["git", "rev-list", "--objects", "--all", "--missing=print"], cwd=self.root, text=True).count("?")
+        before = missing()
+        self.assertGreater(before, 90)
+        self.run_script("*.step", "--plan", **env)
+        self.assertEqual([e["count"] for e in json.loads((self.tmp / "datum-setup.json").read_text())["examples"]], [2, 2])
+        self.assertLessEqual(before - missing(), 6)
+        # A store that does not answer costs the order of the files, and nothing else.
+        self.with_limits("setup.py", SECONDS="5")
+        self.fake("git", f'if [[ "$*" == "cat-file --batch-check" ]]; then exec sleep 300; fi; exec {shutil.which("git")} "$@"')
+        begin = time.monotonic()
+        self.run_script("*.step", "--plan", PATH=self.tools(), **env)
+        self.assertLess(time.monotonic() - begin, 15)
+        self.assertEqual((self.tmp / "datum-files").read_text(), "M\0a.step\0M\0b.step\0" * 2)
 
     def test_setup_without_a_readable_file(self):
         for files, paths, want in (

@@ -52,10 +52,10 @@ def read_files():
 
 
 def collect(files, policy, prints, example=False):
-    """Return the record of each file, the detailed report, and whether the check fails."""
+    """Return the record of each file, given with its number, the detailed report, and whether the check fails."""
     records, text, failed = [], [], False
     room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
-    for i, (status, old, new) in enumerate(files):
+    for i, (status, old, new) in files:
         record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
         if status in ("A", "D"):
             word, gone = ("Added", "basePath") if status == "A" else ("Deleted", "headPath")
@@ -105,6 +105,30 @@ def collect(files, policy, prints, example=False):
     return records, "".join(text), failed
 
 
+def tells(record):
+    """How much an example shows: 2 for a change that a reviewer looks for, 1 for any other difference, 0 for none."""
+    report = record.get("report", {})
+    found = {change["category"] for change in report.get("changes") or []}
+    if found - {"metadata_changed", "hierarchy_changed", "geometry_inconclusive", "unresolved_identity"}:
+        return 2
+    return int(bool(found) or any(remark["differs"] for remark in report.get("remarks") or []))
+
+
+def choose_example(examples, files):
+    """The commit that shows the most, the latest of them, and up to three of its files. Nothing when none was compared.
+    The commit also gets the number of its files that could not be compared."""
+    best, shown = {}, []
+    for example in examples:
+        found, failed = [], 0
+        for i in range(example["first"], example["first"] + example["count"]):
+            records, *_ = collect([(i, files[i])], False, False, example=True)
+            found += [(-tells(record), i) for record in records]
+            failed += not records and (RESULTS / f"{i}.done").exists()  # not those that it was not the turn of
+        if found and (not shown or min(found)[0] < shown[0][0]):
+            best, shown = {**example, "failed": failed}, sorted(found)[:3]
+    return best, [(i, files[i]) for i in sorted(i for _, i in shown)]
+
+
 def timed_out(record):
     """Whether a file or one of its parts ran out of time."""
     evidence = [change.get("evidence") for change in record.get("report", {}).get("changes") or []]
@@ -133,15 +157,17 @@ def main():
     setup, example = json.loads(read(FOLDER / "datum-setup.json") or "{}"), FOLDER / "datum-example.json"
     example.write_text("")
     if setup:
-        # The files are those of an earlier change, without a policy. This pull request itself has none.
-        records, details, failed = collect(files, False, False, example=True)
-        shown = setup.get("example", {})
+        # The files are those of earlier changes, without a policy. This pull request itself has none.
+        shown, chosen = choose_example(setup["examples"], files)
+        records, details, failed = collect(chosen, False, False, example=True)
         if records:
+            setup["example"] = shown
+            (FOLDER / "datum-setup.json").write_text(json.dumps(setup), encoding="utf-8")
             write_report(example, shown["base"], shown["head"], records)
             details = f"## Detailed report of the example\n\nCompared `{shown['base'][:10]}` → `{shown['head'][:10]}`\n\n" + details
         files, records = [], []
     else:
-        records, details, failed = collect(files, policy, prints)
+        records, details, failed = collect(enumerate(files), policy, prints)
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
     write_report(FOLDER / "datum-report.json", base, head, records)
 

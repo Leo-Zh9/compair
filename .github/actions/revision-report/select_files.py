@@ -39,14 +39,23 @@ def readable(items, formats):
     return kept, skipped
 
 
-def cat_file(mode, blobs):
-    return subprocess.run(["git", "cat-file", mode], input=b"".join(b + b"\n" for b in blobs), stdout=subprocess.PIPE, check=True).stdout
+def cat_file(mode, blobs, seconds=None):
+    """What Git says about these objects, or as much as it does in time. A partial clone has to load each one."""
+    try:
+        return subprocess.run(["git", "cat-file", mode], input=b"".join(b + b"\n" for b in blobs), stdout=subprocess.PIPE, check=True, timeout=seconds).stdout
+    except subprocess.TimeoutExpired as late:
+        return (late.stdout or b"").rpartition(b"\n")[0]
+
+
+def blob_sizes(blobs, seconds=None):
+    """Map each blob to its size. After some seconds the others are left out."""
+    found = [line.split() for line in cat_file("--batch-check", blobs, seconds).splitlines()]
+    return {blob: int(length[0]) for blob, kind, *length in found if kind == b"blob"}
 
 
 def lfs_sizes(blobs):
     """Map each blob that is an LFS pointer to the size of the file it stands for."""
-    found = [line.split() for line in cat_file("--batch-check", blobs).splitlines()]
-    small = [blob for blob, kind, *length in found if kind == b"blob" and int(length[0]) < 1024]
+    small = [blob for blob, length in blobs.items() if length < 1024]
     out, sizes = cat_file("--batch", small), {}
     while out:
         header, out = out.split(b"\n", 1)
@@ -133,7 +142,7 @@ def renames(kept):
     """Pair files that Git lists as deleted and added. Also return the reasons why some have no pair."""
     old, new = ([i for i, (status, files) in enumerate(kept) if status == side and files[0][1]] for side in (b"D", b"A"))
     blobs = {i: kept[i][1][0][1] for i in old + new}
-    lengths = lfs_sizes(set(blobs.values())) if old and new else {}
+    lengths = lfs_sizes(blob_sizes(set(blobs.values()))) if old and new else {}
     sizes = {i: lengths[blob] for i, blob in blobs.items() if blob in lengths}
     named, repeated = by_name(kept, old, new)
     pairs = named | by_size(kept, sizes, old, new)
@@ -166,4 +175,5 @@ def main():
                         "their names and sizes do not point to one clear match, so they are not compared as renamed files.\n")
 
 
-main()
+if __name__ == "__main__":
+    main()
