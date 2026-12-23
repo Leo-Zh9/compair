@@ -2,25 +2,24 @@ import { BrowserLimits, ExactLimits } from "@/components/Limits";
 import { fmt } from "@/lib/format";
 import { asset } from "@/lib/paths";
 import { short } from "@/lib/samples";
-import { LABEL, PRIORITY } from "@/types";
+import { kind } from "@/formats/settings";
 import type { Report, SampleInfo } from "@/types";
 
 // Result details, source attribution, report notes and comparison limits.
 export function AboutPanel({
   report,
   sample,
-  title,
+  formats,
+  several,
   notes,
 }: {
   report: Report;
   sample?: SampleInfo;
-  title: string;
+  formats: string[]; // the extensions of the compared files
+  several: boolean; // the model has more than one part
   notes: string[];
 }) {
   const exact = report.mode === "exact";
-  const all = PRIORITY.filter((c) => report.counts[c])
-    .map((c) => `${report.counts[c]} ${LABEL[c]}`)
-    .join(" · ");
   const reg = report.registration;
   const spins = report.symmetric_spins;
   const a = (href: string, text: string) => (
@@ -32,14 +31,10 @@ export function AboutPanel({
   return (
     <div className="space-y-6 py-5 text-sm">
       <section className="space-y-3">
-        <h3 className="text-base font-medium">{title}</h3>
         {sample && <p className="text-muted">{sample.summary}</p>}
-        {all && <p className="font-mono text-xs text-muted">{report.changes.length} records · {all}.</p>}
-        <p className="text-muted">
-          {exact
-            ? "Computed with the exact STEP pipeline. Sample geometry is rendered as meshes."
-            : "Compared on this device. See the format limits below."}
-        </p>
+        {exact && (
+          <p className="text-muted">Computed with the exact STEP pipeline. Sample geometry is rendered as meshes.</p>
+        )}
         {reg && (
           <p className="text-muted">
             The whole model sits {fmt(Math.hypot(...(reg.translation_mm as [number, number, number])), 0)} mm elsewhere
@@ -52,14 +47,15 @@ export function AboutPanel({
         )}
         {report.reframed_placements > 0 && (
           <p className="text-muted">
-            {report.reframed_placements} placements changed only because the exporter moved a part or sub-assembly
-            frame. Nothing moved in world space, so they are not listed.
+            {report.reframed_placements} placement{report.reframed_placements > 1 ? "s" : ""} changed only because the
+            exporter moved a part or sub-assembly frame. Nothing moved in world space, so{" "}
+            {report.reframed_placements > 1 ? "they are" : "it is"} not listed.
           </p>
         )}
         {spins > 0 && (
           <p className="text-muted">
             {spins} part{spins > 1 ? "s" : ""} only turned about {spins > 1 ? "their" : "its"} own axis of symmetry,
-            centre fixed, and {spins > 1 ? "are" : "is"} not listed as moves.
+            centre fixed, and {spins > 1 ? "are not listed as moves" : "is not listed as a move"}.
           </p>
         )}
         {notes.map((n) => (
@@ -67,10 +63,10 @@ export function AboutPanel({
             {n}
           </p>
         ))}
-        {!exact && report.bom.length > 0 && (
+        {!exact && formats.some((x) => kind("." + x) === "model") && (
           <p className="text-muted">
-            Each solid is compared on its own, so a moved sub-assembly shows as each of its parts moving. Mirrored
-            parts, small reshapes and parts flipped in place can be missed.
+            {several && "Each solid is compared on its own, so a moved sub-assembly shows as each of its parts moving. "}
+            Mirrored parts, small reshapes and parts flipped in place can be missed.
           </p>
         )}
       </section>
@@ -107,15 +103,17 @@ export function AboutPanel({
         <details className="disclosure" open={!exact}>
           <summary>Browser comparison limits</summary>
           <div className="pb-5">
-            <BrowserLimits />
+            <BrowserLimits formats={formats} />
           </div>
         </details>
-        <details className="disclosure">
-          <summary>Exact STEP comparison limits</summary>
-          <div className="pb-5">
-            <ExactLimits />
-          </div>
-        </details>
+        {(exact || formats.some((x) => /^ste?p$/.test(x))) && (
+          <details className="disclosure">
+            <summary>Exact STEP comparison limits</summary>
+            <div className="pb-5">
+              <ExactLimits />
+            </div>
+          </details>
+        )}
       </section>
     </div>
   );

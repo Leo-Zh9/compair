@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { browserLimits } from "../src/lib/browserLimits.ts";
+import { extensions } from "../src/formats/settings.ts";
 import { code, markdown } from "../src/lib/markdown.ts";
 import { withoutChanges } from "../src/lib/remarks.ts";
 import { delta, facts, modelShift } from "../src/lib/review.ts";
@@ -112,4 +114,20 @@ test("the export does not say that nothing changed when the threshold hides a di
   assert.equal(withoutChanges({}), "No changes detected.");
   assert.equal(withoutChanges({ remarks: [same] }), "No changes detected. Left out: 1 text.");
   assert.equal(withoutChanges({ remarks: [same, differs] }), "The surfaces differ.");
+});
+
+test("the limits are those of the open formats", () => {
+  const firstWords = (...formats) => browserLimits(...formats).map((text) => text.split(/[ ,]/)[0]);
+  const all = ["STEP", "STL", "Check", "Use", "Surface", "URDF", "ASCII"];
+  assert.deepEqual(firstWords(), all);
+  assert.deepEqual(firstWords(["stl", "stl"]), ["STL", "Surface"]);
+  assert.deepEqual(firstWords(["step", "stl"]), ["STEP", "STL", "Check", "Surface"]);
+  assert.deepEqual(firstWords(["brep", "igs"]), ["STEP", "STL", "Check", "Surface"]);
+  assert.deepEqual(firstWords(["3mf", "glb"]), ["Check", "Use", "Surface"]);
+  // Two formats can differ in unit and frame, two spellings of one format cannot.
+  for (const pair of [["step", "glb"], ["step", "3mf"], ["step", "iges"], ["stl", "obj"]]) assert.ok(firstWords(pair).includes("Check"), pair.join());
+  for (const pair of [["stp", "step"], ["igs", "iges"], ["glb", "gltf"], ["3mf", "3mf"], ["step"]]) assert.ok(!firstWords(pair).includes("Check"), pair.join());
+  assert.deepEqual(firstWords(["urdf", "xacro"]), ["URDF"]);
+  assert.deepEqual(firstWords(["dxf", "dxf"]), ["ASCII"]);
+  for (const format of extensions) assert.ok(browserLimits([format]).length, format);
 });

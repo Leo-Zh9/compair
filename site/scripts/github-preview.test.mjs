@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePreview, previewParams, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
+import { parsePreview, previewNote, previewParams, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
 
 const params = () => new URLSearchParams({
   repo: "owner/repo", pr: "6", run: "120", base: "a".repeat(40), head: "b".repeat(40),
@@ -188,16 +188,23 @@ test("opens a pull request from the commit where its branch left the target", as
   assert.equal(preview.base, fork);
   assert.equal(preview.head, tip);
   assert.deepEqual(preview.files, [{ old: "arm #1.STEP", next: "arm #1.STEP" }, { old: "old/a.stl", next: "new/a.stl" }]);
-  assert.equal(preview.note, "STL, OBJ and BREP are read in mm.");
+  // Only the file that it concerns gets the sentence about units.
+  assert.deepEqual([0, 1].map((index) => previewNote({ ...preview, index })), ["", "STL, OBJ and BREP are read in mm."]);
   const params = previewParams(preview);
   assert.equal(params.has("run"), false);
   assert.deepEqual(parsePreview(params).files, preview.files);
+  // A copied link says the unit that it is read in, also when it counts more files.
+  params.set("total", "5");
+  params.set("unit", "in");
+  const linked = { ...parsePreview(params), index: 1 };
+  assert.equal(previewNote(linked), "Showing 2 of 5 CAD files. STL, OBJ and BREP are read in inches.");
+  assert.equal(previewNote({ ...linked, run: "5" }), "Showing 2 of 5 CAD files."); // the repository chose it
 });
 
 test("names the files of a pull request that are not shown", async (t) => {
   const added = { status: "added", filename: "x/new.step" }, removed = { status: "removed", filename: "gone.stl" };
   const other = { status: "renamed", previous_filename: "a.urdf", filename: "a.stl" };
-  const note = async (...files) => (await find(t, json(pull), json(diff(...files)))).preview.note;
+  const note = async (...files) => previewNote((await find(t, json(pull), json(diff(...files)))).preview);
   assert.equal(await note(edit("a.stl"), edit("b.stl"), edit("c.stl"), edit("d.stl"), added),
     "Showing 3 of 5 CAD files. Not shown: d.stl, new.step (added). STL, OBJ and BREP are read in mm.");
   assert.equal(await note(edit("a.step"), other, edit("bad\\path.stl"), edit("bad\ud800.stl"), removed, added),
