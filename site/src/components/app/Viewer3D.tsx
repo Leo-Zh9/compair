@@ -24,6 +24,7 @@ import {
   MeshPhongMaterial,
   PerspectiveCamera,
   Sphere,
+  Spherical,
   Vector3,
 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -363,7 +364,15 @@ interface Pane {
   controls: OrbitControlsImpl;
   invalidate: () => void;
   move: CameraMove | null;
+  turn: Turn | null;
   userMoved: boolean;
+}
+
+// What is still to come of the turns asked for with the arrow keys. Quick presses add up here.
+interface Turn {
+  side: number;
+  up: number;
+  time: number;
 }
 
 const reducedMotion = () =>
@@ -461,29 +470,60 @@ function takeOver(p: Pane, shared: Shared) {
   shared.cancelSearch();
   p.userMoved = true;
   zoomRange(p, shared.model.bounds);
-  p.move = null;
+  p.move = p.turn = null;
 }
 
-// The same keys as on the home page. They turn and zoom the way a drag and the wheel do.
+// The camera's place around its target. Spherical has y up, the model has z up.
+function around(p: Pane) {
+  const { x, y, z } = p.camera.position.clone().sub(p.controls.target);
+  return new Spherical().setFromCartesianCoords(y, z, x);
+}
+
+// One step of a turn, at the pace of the model on the home page.
+function turnStep(p: Pane) {
+  if (!p.turn) return;
+  const { side, up, time } = p.turn;
+  const now = performance.now();
+  const small = Math.abs(side) + Math.abs(up) < 0.002;
+  const share = small || reducedMotion() ? 1 : 1 - Math.exp(-Math.min(90, now - time) / 54);
+  const place = around(p);
+  place.theta += side * share;
+  place.phi += up * share;
+  const [y, z, x] = new Vector3().setFromSpherical(place.makeSafe());
+  p.camera.position.set(x, y, z).add(p.controls.target);
+  p.turn = share === 1 ? null : { side: side * (1 - share), up: up * (1 - share), time: now };
+  p.controls.update();
+  p.invalidate();
+}
+
+// The same keys as on the home page.
 function pressKey(p: Pane, shared: Shared, key: string) {
-  const { controls } = p;
-  const turn = Math.PI / 12;
+  const { side, up, time } = p.turn ?? { side: 0, up: 0, time: performance.now() };
+  const angle = Math.PI / 12;
+  const turn = (x: number, y: number) => () => {
+    const { phi } = around(p);
+    p.turn = { side: side + x * angle, up: Math.min(Math.PI, Math.max(0, phi + up + y * angle)) - phi, time };
+  };
+  const zoom = (closer: boolean) => () => {
+    p.turn = { side, up, time };
+    if (closer) p.controls.dollyIn(0.9);
+    else p.controls.dollyOut(0.9);
+  };
   const act = {
-    ArrowLeft: () => controls.setAzimuthalAngle(controls.getAzimuthalAngle() + turn),
-    ArrowRight: () => controls.setAzimuthalAngle(controls.getAzimuthalAngle() - turn),
-    ArrowUp: () => controls.setPolarAngle(Math.min(Math.PI, controls.getPolarAngle() + turn)),
-    ArrowDown: () => controls.setPolarAngle(Math.max(0, controls.getPolarAngle() - turn)),
-    "+": () => controls.dollyIn(0.9),
-    "=": () => controls.dollyIn(0.9),
-    "-": () => controls.dollyOut(0.9),
+    ArrowLeft: turn(1, 0),
+    ArrowRight: turn(-1, 0),
+    ArrowUp: turn(0, 1),
+    ArrowDown: turn(0, -1),
+    "+": zoom(true),
+    "=": zoom(true),
+    "-": zoom(false),
     Home: () => shared.fit(p),
     Escape: shared.hasSelection() ? undefined : () => shared.fit(p), // with a selection, it clears that
   }[key];
   if (!act) return false;
   takeOver(p, shared);
-  controls.enableDamping = !reducedMotion();
   act();
-  controls.enableDamping = true;
+  if (reducedMotion()) turnStep(p);
   p.invalidate();
   return true;
 }
@@ -493,7 +533,7 @@ function syncFrom(shared: Shared, from: Pane) {
   shared.syncing = true;
   for (const p of shared.panes.values()) {
     if (p === from) continue;
-    p.move = null;
+    p.move = p.turn = null;
     p.zoomFrame = from.zoomFrame;
     p.controls.minDistance = from.controls.minDistance;
     p.controls.maxDistance = from.controls.maxDistance;
@@ -532,6 +572,7 @@ function PaneScene({
       controls: controls.current,
       invalidate,
       move: null,
+      turn: null,
       userMoved: false,
     };
     pane.current = p;
@@ -599,6 +640,7 @@ function PaneScene({
 
   useFrame(() => {
     const p = pane.current;
+    if (p) turnStep(p);
     if (!p?.move) return;
     const move = p.move;
     const t = Math.min(1, (performance.now() - move.start) / 440);
@@ -681,13 +723,22 @@ function View({
 }) {
   return (
     <div
-      className="relative min-h-0 min-w-0 focus-visible:-outline-offset-2"
+      className="relative min-h-0 min-w-0 focus-visible:-outline-offset-2 data-pointer:outline-none"
       tabIndex={0}
       role="application"
-      aria-label={(label ? label + ", " : "") + "3D model, arrow keys turn, plus and minus zoom"}
+      aria-label={(label ? label + ", " : "") + "3D model, arrow keys turn, plus and minus zoom, Home or Escape fits"}
+      // Focus that came with a click stays unmarked until a key moves the model. Escape is no such key.
+      onPointerDownCapture={(e) => e.currentTarget.setAttribute("data-pointer", "")}
+      onBlur={(e) => {
+        if (document.activeElement !== e.currentTarget) e.currentTarget.removeAttribute("data-pointer");
+      }}
       onKeyDown={(e) => {
         const p = shared.panes.get(id);
-        if (p && !e.ctrlKey && !e.metaKey && !e.altKey && pressKey(p, shared, e.key)) e.preventDefault();
+        if (!p || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === "Escape" && e.currentTarget.hasAttribute("data-pointer")) return;
+        if (!pressKey(p, shared, e.key)) return;
+        e.preventDefault();
+        e.currentTarget.removeAttribute("data-pointer");
       }}
     >
       <Canvas
