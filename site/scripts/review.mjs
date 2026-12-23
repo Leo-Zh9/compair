@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { freshWhenFull } from "../src/formats/model.ts";
 import { count } from "../src/formats/remarks.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
@@ -40,8 +41,8 @@ try {
     head: process.env.DATUM_HEAD_UNIT || unit,
     tolerance: Number(process.env.DATUM_THRESHOLD || 0.15),
   };
-  let cad;
-  const run = (a, b) => compare(a, b, () => (cad ??= occt()), settings);
+  const cad = freshWhenFull(occt);
+  const run = (a, b) => compare(a, b, cad, settings);
   const files = [read(old, base), read(next, head)];
   const { report } = await run(...files).catch(async (error) => {
     // The old file is read first. A damaged new file must fail even when the old one is unsupported.

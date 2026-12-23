@@ -1,21 +1,17 @@
 import { compare } from "../src/formats/compare.ts";
 import { outlined } from "../src/formats/cuts.ts";
-import type { Reader } from "../src/formats/model.ts";
+import { freshWhenFull } from "../src/formats/model.ts";
 self.onmessage = async ({ data: { base, head, settings, vendor, kernel } }) => {
   try {
-    let cad: ReturnType<Reader> | undefined;
-    const load = () => {
-      if (!cad) {
-        importScripts(vendor + "occt-import-js.js");
+    const load = freshWhenFull(() => {
+      if (!self.occtimportjs) importScripts(vendor + "occt-import-js.js");
+      return new Promise((resolve, reject) => {
         // The page has the kernel already, unless its download failed.
-        cad = new Promise((resolve, reject) => {
-          const instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) =>
-            void WebAssembly.instantiate(kernel as WebAssembly.Module, imports).then(done, reject);
-          self.occtimportjs({ locateFile: (file: string) => vendor + file, ...(kernel && { instantiateWasm }) }).then(resolve, reject);
-        });
-      }
-      return cad!;
-    };
+        const instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) =>
+          void WebAssembly.instantiate(kernel as WebAssembly.Module, imports).then(done, reject);
+        self.occtimportjs({ locateFile: (file: string) => vendor + file, ...(kernel && { instantiateWasm }) }).then(resolve, reject);
+      });
+    });
     const result = await compare(base, head, load, settings, (progress) => self.postMessage({ progress }));
     outlined(result.scene);
     const buffers = new Set(
