@@ -10,6 +10,7 @@ from OCP.BinTools import BinTools, BinTools_FormatVersion
 from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeVertex,
                                 BRepBuilderAPI_MakeWire)
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeSphere, BRepPrimAPI_MakeTorus
 from OCP.Geom import Geom_Circle, Geom_ConicalSurface, Geom_Line
 from OCP.Geom2d import Geom2d_Line
@@ -82,6 +83,48 @@ def test_whole_cone_with_a_slanted_seam_is_drawn(monkeypatch, reversed_):
     monkeypatch.setattr(mesh, "_cone_as_revolution", lambda face: face)
     v, t, undrawn = triangulate(countersink())
     assert undrawn == 1 and open_edges(v, t) > 0
+
+
+def test_cone_that_is_drawn_beside_its_surface(monkeypatch):
+    # In some real files the triangles of a cone cut across it, up to 1.6 mm inside, with 101 to 104% of its area.
+    drawn = []
+
+    def twisted(face):
+        v, t = triangles(face)
+        if not drawn:
+            low = v[:, 2] < 0
+            turn = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
+            v = np.where(low[:, None], v @ turn.T, v)
+            assert not mesh._has_gap(face, v, t) and mesh._off_cone(face, v, t) > 0.3
+        drawn.append(face)
+        return v, t
+
+    triangles = mesh._triangles
+    want = triangulate(countersink(slant=0))
+    monkeypatch.setattr(mesh, "_triangles", twisted)
+    v, t, undrawn = triangulate(countersink(slant=0))
+    assert (undrawn, open_edges(v, t)) == (0, 0) == (want[2], open_edges(*want[:2]))
+    # A cone that is drawn well keeps its triangles.
+    assert len(drawn) == 4
+    drawn.clear()
+    monkeypatch.setattr(mesh, "_triangles", lambda face: drawn.append(face) or triangles(face))
+    triangulate(countersink(slant=0))
+    assert len(drawn) == 3
+
+
+@pytest.mark.parametrize("left_handed", (False, True))
+def test_cone_as_revolution_covers_the_same_piece(left_handed):
+    axes = gp_Ax3(gp_Pnt(3, 4, 5), gp_Dir(1, 2, 3))
+    if left_handed:
+        axes.YReverse()
+    face = BRepBuilderAPI_MakeFace(Geom_ConicalSurface(axes, 0.5, 4), 0.2, 2.2, -2, 2, 1e-7).Face()
+    other = mesh._cone_as_revolution(face)
+    for shape in (face, other):
+        BRepMesh_IncrementalMesh(shape, 0.1, False, 0.5, False)
+    (v, t), (w, u) = mesh._triangles(face), mesh._triangles(other)
+    assert mesh._off_cone(face, w, u) < 0.1 and not mesh._has_gap(face, w, u)
+    away = np.linalg.norm(v[:, None] - w[None], axis=2)
+    assert max(away.min(axis=0).max(), away.min(axis=1).max()) < 1.5  # the same corner of the cone
 
 
 def test_the_part_gets_no_other_surface(tmp_path):
