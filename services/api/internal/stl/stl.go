@@ -35,11 +35,11 @@ func Read(path string) (*Shape, error) {
 
 type tri [3][3]float64
 
-func parse(b []byte) ([]tri, error) {
+func parse(b []byte) (Mesh, error) {
 	if len(b) >= 84 {
 		n := binary.LittleEndian.Uint32(b[80:84])
 		if int64(len(b)) == 84+int64(n)*50 {
-			out := make([]tri, n)
+			out := make(Mesh, n)
 			for i := range out {
 				o := 84 + i*50 + 12
 				for v := 0; v < 3; v++ {
@@ -54,7 +54,7 @@ func parse(b []byte) ([]tri, error) {
 	if !bytes.HasPrefix(bytes.TrimSpace(b), []byte("solid")) {
 		return nil, fmt.Errorf("not an STL file")
 	}
-	var out []tri
+	var out Mesh
 	var cur tri
 	k := 0
 	sc := bufio.NewScanner(bytes.NewReader(b))
@@ -77,12 +77,6 @@ func parse(b []byte) ([]tri, error) {
 	}
 	return out, sc.Err()
 }
-
-func sub(a, b [3]float64) [3]float64 { return [3]float64{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
-func cross(a, b [3]float64) [3]float64 {
-	return [3]float64{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
-}
-func dot(a, b [3]float64) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
 
 // measure: signed volume and area, and an extent box along the mesh's principal
 // axes (area-weighted covariance of the triangle centroids), so a part printed in
@@ -139,7 +133,7 @@ func measure(ts []tri) *Shape {
 }
 
 // eigenvectors of a symmetric 3x3 matrix by Jacobi rotations.
-func eigenvectors(a [3][3]float64) [3][3]float64 {
+func eigenvectors(a [3][3]float64) [3]vec {
 	v := [3][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 	for sweep := 0; sweep < 50; sweep++ {
 		off := a[0][1]*a[0][1] + a[0][2]*a[0][2] + a[1][2]*a[1][2]
@@ -170,5 +164,5 @@ func eigenvectors(a [3][3]float64) [3][3]float64 {
 			}
 		}
 	}
-	return [3][3]float64{{v[0][0], v[1][0], v[2][0]}, {v[0][1], v[1][1], v[2][1]}, {v[0][2], v[1][2], v[2][2]}}
+	return [3]vec{{v[0][0], v[1][0], v[2][0]}, {v[0][1], v[1][1], v[2][1]}, {v[0][2], v[1][2], v[2][2]}}
 }
