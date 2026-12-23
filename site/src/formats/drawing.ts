@@ -9,10 +9,21 @@ import { Unsupported } from "./unsupported.ts";
 
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
-  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY ACAD_TABLE ATTDEF ATTRIB BODY DGNUNDERLAY DIMENSION DWFUNDERLAY ELLIPSE HATCH HELIX " +
-    "IMAGE INSERT LEADER LIGHT MESH MLINE MTEXT MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POINT POLYLINE RAY REGION SEQEND " +
-    "SHAPE SOLID SUN SURFACE TEXT TOLERANCE TRACE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
+  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY ACAD_TABLE ATTDEF ATTRIB BODY DGNUNDERLAY DWFUNDERLAY ELLIPSE HELIX " +
+    "IMAGE INSERT LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POINT POLYLINE RAY REGION SEQEND " +
+    "SHAPE SOLID SUN SURFACE TOLERANCE TRACE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
 );
+// Left out of the comparison of shapes, and compared as they are written.
+const annotations = new Map([
+  ["TEXT", "text"],
+  ["MTEXT", "text"],
+  ["DIMENSION", "dimension"],
+  ["LEADER", "leader"],
+  ["HATCH", "filled area"],
+]);
+// Handles and references to them differ between two exports of the same drawing.
+const reference = (code: number) =>
+  [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
 const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
 
 export function refuseBinary(bytes: Uint8Array) {
@@ -55,14 +66,29 @@ export function drawing(text: string, unit: Unit): Drawing {
     seenEnd = false,
     segments = 0,
     refused: Unsupported | undefined;
-  const items: Drawing["items"] = new Map();
+  const items: Drawing["items"] = new Map(),
+    left: Drawing["left"] = new Map(),
+    styles = new Map<string, string>(); // a dimension takes its tolerance and scale from its style
+  let written: string[] = []; // the entity as the file has it
   // Every number of a refused entity must be sound. The others are checked where they are used.
-  function refuse(reason: string) {
+  function sound() {
     for (const [code, values] of data) if (numeric(code)) values.forEach((value) => numbers(value, 1));
+  }
+  function refuse(reason: string) {
+    sound();
     refused ??= new Unsupported(reason);
   }
+  const styleName = (code: number) => (data.get(code)?.[0] ?? "").toUpperCase();
   function entity() {
     if (!type) return;
+    const noun = annotations.get(type);
+    if (noun) {
+      sound();
+      const style = ["DIMENSION", "LEADER"].includes(type) ? styles.get(styleName(3) || "STANDARD") : ""; // the default of the format
+      if (!left.has(noun)) left.set(noun, []);
+      left.get(noun)!.push([type, ...written, style].join("\n"));
+      return;
+    }
     if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "SPLINE"].includes(type)) {
       if (!known.has(type)) throw new Error("Unknown DXF entity.");
       return refuse("Unsupported DXF entity " + type + ". Export lines, arcs, circles, splines or lightweight polylines.");
@@ -136,12 +162,14 @@ export function drawing(text: string, unit: Unit): Drawing {
     if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF.");
     if (code === 0) {
       if (section === "ENTITIES") entity();
+      else if (type === "DIMSTYLE") styles.set(styleName(2), written.join("\n"));
       data = new Map();
+      written = [];
       type = "";
       if (value === "SECTION") section = lines[i + 3]?.trim();
       else if (value === "ENDSEC") section = "";
       else if (value === "EOF") seenEnd = true;
-      else if (section === "ENTITIES") type = value;
+      else if (section === "ENTITIES" || (section === "TABLES" && value === "DIMSTYLE")) type = value;
     } else if (section === "HEADER" && code === 9 && value === "$INSUNITS") {
       const id = Number(lines[i + 3]);
       const factor = new Map([
@@ -160,13 +188,21 @@ export function drawing(text: string, unit: Unit): Drawing {
       // A bulge belongs to the corner before it, and straight edges may leave theirs out.
       if (type === "LWPOLYLINE" && code === 42) while (list.length < (data.get(10)?.length ?? 0) - 1) list.push("0");
       list.push(value);
+      if (type !== "DIMSTYLE" && !annotations.has(type)) continue;
+      // A dimension also names the block that holds its picture, by a number that is made at each export.
+      if (reference(code) || (type === "DIMENSION" && code === 2 && value.startsWith("*"))) continue;
+      // 1.50 is 1.5, but spaces count in a text.
+      const number = numeric(code) ? Number(value) : NaN;
+      written.push(code + " " + (Number.isNaN(number) ? (code < 10 ? lines[i + 1] : value) : number));
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.
-  if (!seenEnd || section || !(refused || items.size)) throw new Error("Incomplete or empty DXF.");
+  if (!seenEnd || section || !(refused || items.size || left.size)) throw new Error("Incomplete or empty DXF.");
   if (refused) throw refused;
+  if (!items.size) throw new Unsupported("The drawing has only texts, dimensions, leaders or filled areas.");
   return {
     items,
+    left,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
       ...([...items.values()].some(({ shape }) => shape.curve?.ends)

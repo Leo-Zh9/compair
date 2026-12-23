@@ -81,37 +81,70 @@ class CommentTest(unittest.TestCase):
         text = "The surfaces differ by up to 0.006 mm, too little to be listed as a change at the threshold of 0.15 mm."
         def stl(name, **more):
             return {"fileStatus": "M", "basePath": name, "headPath": name, "state": "analyzed", "report": {"changes": [], **more}}
-        same, below = stl("same.stl"), stl("small.stl", below_threshold=text)
+        hidden = {"remarks": [{"kind": "below_threshold", "text": text, "differs": True}]}
+        same, below = stl("same.stl"), stl("small.stl", **hidden)
         for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
             body = render(report(below), detail, url)
             self.assertIn("1 file · differences below the threshold in 1 file", body)
             self.assertNotIn("no changes", body.lower())
             self.assertEqual(f"| `small.stl` | {text} |" in body, detail != "brief")
         # Unchanged files keep their row, and come last.
-        body = render(report(same, below, stl("other.stl", below_threshold=text)), "standard", "url")
+        body = render(report(same, below, stl("other.stl", **hidden)), "standard", "url")
         self.assertIn("3 files · differences below the threshold in 2 files\n", body)
         self.assertIn("| `same.stl` | No changes detected within supported checks |", body)
         self.assertLess(body.rindex(text), body.index("`same.stl`"))
         self.assertIn("2 files · no changes detected within supported checks\n", render(report(same, same), "standard", "url"))
         # The model moved, or only names changed.
         shift = {"translation_mm": [60, 80, 0], "rotation_deg": 0}
-        body = render(report(stl("a.stl", below_threshold=text, registration=shift)), "standard", "url")
+        body = render(report(stl("a.stl", **hidden, registration=shift)), "standard", "url")
         self.assertIn("1 file · model moved · differences below the threshold in 1 file\n", body)
         self.assertIn(f"| Whole model moved 100 mm |\n|  | {text} |", body)
         self.assertNotIn("no other changes", body.lower())
         renamed = [dict(category="metadata_changed", name="a", field="name", before="a", after=f"b{i}") for i in range(20)]
-        item = stl("a.stl", below_threshold=text, changes=renamed)
+        item = stl("a.stl", **hidden, changes=renamed)
         body = render(report(item, same), "standard", "url")
         self.assertIn("2 files · 20 changes · differences below the threshold in 1 file\n", body)
         self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` `name` | `a` | `b0` |", body)
         self.assertEqual(body.count("| `a` `name` |"), 11)
         self.assertIn("\n9 more changes in the full report: 9 renamed or recoloured.\n", body)
         # The size limit of a long comment still holds, and the headline counts every file.
-        many = [stl(f"{'x' * 80}{i}.stl", below_threshold=text) for i in range(600)]
+        many = [stl(f"{'x' * 80}{i}.stl", **hidden) for i in range(600)]
         body = render(report(same, *many), "full", "url", repo="https://github.com/owner/repo")
         self.assertIn("601 files · differences below the threshold in 600 files\n", body)
         self.assertLess(len(body.encode()), 65000)
         self.assertIn(f"\n{601 - body.count(text)} more files in the full report.\n", body)
+
+    def test_what_was_left_out(self):
+        text = "Left out: 3 texts. 1 text differs."
+        equal = "Left out: 3 texts. The same in both files."
+        def dxf(name, text, differs, changes=(), **more):
+            left = {"kind": "left_out", "text": text, "differs": differs}
+            return {"fileStatus": "M", "basePath": name, "headPath": name, "state": "analyzed",
+                    "report": {"changes": list(changes), "remarks": [left], **more}}
+        differs, same = dxf("plate.dxf", text, True), dxf("same.dxf", equal, False)
+        moved = [dict(category="property_changed", name="CIRCLE 31", field="radius (mm)", before="4", after="5")]
+        for detail, url in (("brief", "url"), ("standard", "url"), ("full", "url"), ("standard", None)):
+            body = render(report(differs), detail, url)
+            self.assertIn("1 file · differences in what was left out in 1 file", body)
+            self.assertNotIn("no changes", body.lower())
+            self.assertEqual(f"| `plate.dxf` | {text} |\n" in body + "\n", detail != "brief")
+            # Equal ones are counted, without a place at the top.
+            body = render(report(same), detail, url)
+            self.assertIn("1 file · no changes detected within supported checks", body)
+            self.assertNotIn("differences", body)
+            self.assertEqual(f"| `same.dxf` | No changes detected within supported checks |\n|  | {equal} |\n" in body + "\n",
+                             detail != "brief")
+        # Both can stand next to changes, and a file that differs comes before one that does not.
+        body = render(report(same, differs, dxf("both.dxf", text, True, moved), dxf("hole.dxf", equal, False, moved)), "full", "url")
+        self.assertIn("4 files · 2 changes · differences in what was left out in 2 files\n", body)
+        self.assertRegex(body, r"\| `both.dxf` \| Left out: 3 texts. 1 text differs. \| — \| — \|\n\|  \| `CIRCLE 31`")
+        self.assertRegex(body, r"\| `hole.dxf` \| Left out: 3 texts. The same in both files. \| — \| — \|\n\|  \| `CIRCLE 31`")
+        self.assertLess(body.index("`plate.dxf`"), body.index("`same.dxf`"))
+        # Two kinds in one file are both named.
+        both = dxf("a.dxf", text, True)
+        both["report"]["remarks"].append({"kind": "below_threshold", "text": "Below.", "differs": True})
+        body = render(report(both), "standard", "url")
+        self.assertIn("differences below the threshold in 1 file · differences in what was left out in 1 file", body)
 
     def test_time_limits(self):
         part = file(category="geometry_inconclusive")
@@ -384,7 +417,8 @@ class CommentTest(unittest.TestCase):
         late = {"fileStatus": "M", "headPath": "b.step", "state": "comparison_failed", "reason": "ran out of time"}
         for files, header in (
             ([item(hole)], two), ([item(dict(category="added", name="pin"))], two), ([late], two), ([item()], two),
-            ([item(dict(category="geometry_inconclusive", name="pin"))], two), ([item(below_threshold="Small.")], two),
+            ([item(dict(category="geometry_inconclusive", name="pin"))], two),
+            ([item(remarks=[{"kind": "below_threshold", "text": "Small.", "differs": True}])], two),
             ([item(size)], four), ([item(new)], four), ([item(hole), item(hole, size), late], four),
             # The only value is in a row that does not fit.
             ([item(*(dict(category="added", name=f"p{i}") for i in range(12)), dict(new, category="metadata_changed"))], two),
@@ -403,7 +437,8 @@ class CommentTest(unittest.TestCase):
             name = f"a{mark}@leo <img src=x> [x](http://evil) .step"
             self.assertEqual(code(name), "`a @leo <img src=x> [x](http://evil) .step`")
             part = {"name": name, "category": "added"}
-            item = dict(file(), basePath=name, headPath=name, report={"changes": [part], "below_threshold": f"Fixed{mark}words"})
+            item = dict(file(), basePath=name, headPath=name, report={"changes": [part], "remarks": [
+                {"kind": "below_threshold", "text": f"Fixed{mark}words", "differs": True}]})
             setup = {"new": True, "reviewed": {"STEP": 1}, "leftOut": 0, "other": {}, "example": {"files": 1}}
             body = render_setup(setup, report(item), "standard", "url", "https://github.com/owner/repo")
             quoted = body.split("**Example")[1].split("\n")[2:]

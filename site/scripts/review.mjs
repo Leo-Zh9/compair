@@ -5,6 +5,7 @@ import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
+import { onlyRemarks } from "../src/lib/remarks.ts";
 import { LABEL } from "../src/types.ts";
 
 const args = process.argv.slice(2);
@@ -49,7 +50,7 @@ try {
   out("### " + quote(next) + "\n");
   for (const note of report.notes) out("> " + note);
   out("");
-  if (!report.changes.length && !report.below_threshold) out("No changes detected within the supported checks.");
+  if (!report.changes.length && !onlyRemarks(report)) out("No changes detected within the supported checks.");
   if (report.changes.length) out("| Part | Change | Before | After |\n| --- | --- | ---: | ---: |");
   for (const c of report.changes.slice(0, 30)) {
     let label = LABEL[c.category], before = "—", after = "—";

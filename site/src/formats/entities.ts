@@ -1,6 +1,7 @@
 // Pair the entities of two drawings. Many programs number a drawing from scratch at each export,
 // so a handle or a place in the file is a hint, never proof.
 import type { Document, RecordItem } from "./records.ts";
+import type { Pieces } from "./remarks.ts";
 import { curveLike, describeCurve, type Curve } from "./spline.ts";
 
 export type Point = [number, number];
@@ -18,7 +19,7 @@ export type Shape = {
   span?: number;
 };
 export type Entity = RecordItem & { handle: string; layer: string; shape: Shape };
-export type Drawing = { items: Map<string, Entity>; notes: string[] };
+export type Drawing = { items: Map<string, Entity>; notes: string[]; left: Pieces };
 
 // Six decimals in inches, centimeters or millimeters round to less than this.
 export const tolerance = 1e-4; // mm

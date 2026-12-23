@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { code, markdown } from "../src/lib/markdown.ts";
+import { withoutChanges } from "../src/lib/remarks.ts";
 import { delta, facts } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
@@ -90,5 +91,14 @@ test("text from a file cannot break the Markdown", () => {
 test("the export does not say that nothing changed when the threshold hides a difference", () => {
   const text = (report) => markdown({ report: { mode: "approximate", counts: {}, changes: [], ...report }, title: "a", notes: [] }, [], {}, "", "");
   assert.match(text({}), /_No changes_/);
-  assert.doesNotMatch(text({ below_threshold: "The surfaces differ." }), /No changes/);
+  const remark = (kind, differs) => ({ kind, text: "The surfaces differ.", differs });
+  assert.match(text({ remarks: [remark("below_threshold", true)] }), /\n_Only differences below the threshold_\n/);
+  assert.match(text({ remarks: [remark("left_out", true), remark("below_threshold", true)] }),
+    /\n_Only differences in what was left out and differences below the threshold_\n/);
+  assert.match(text({ remarks: [remark("left_out", false)] }), /_No changes_/);
+  // The list on the site shows the sentence itself.
+  const [same, differs] = [{ kind: "left_out", text: "Left out: 1 text.", differs: false }, remark("below_threshold", true)];
+  assert.equal(withoutChanges({}), "No changes detected.");
+  assert.equal(withoutChanges({ remarks: [same] }), "No changes detected. Left out: 1 text.");
+  assert.equal(withoutChanges({ remarks: [same, differs] }), "The surfaces differ.");
 });

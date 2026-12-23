@@ -958,11 +958,12 @@ export function CompareApp() {
                     </>
                   : sample
                   ? (sample.hook ?? short(sample.base.commit) + " → " + short(sample.head.commit))
-                  : result?.notes.some((n) => n.startsWith("Schematic"))
+                  : (rows.length > 0 && result?.report.remarks?.find((r) => r.kind === "left_out")?.text) // or the list says it
+                  || (result?.notes.some((n) => n.startsWith("Schematic"))
                     ? "Schematic · external meshes excluded"
                     : result?.notes.some((n) => n.startsWith("Combined"))
                       ? "Combined surfaces · no part counts"
-                      : "Approximate · on this device"}
+                      : "Approximate · on this device")}
               </p>
             </div>
             {result && (sample || preview || revisionKey) && (

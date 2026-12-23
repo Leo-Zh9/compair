@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, t
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
 import { delta, displayName, facts, groupsFor, isUncertain, sectionFor, sections, type Section, type Decision, type Decisions } from "@/lib/review";
+import { withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
 
@@ -229,7 +230,7 @@ export function ChangeList({
     );
   }
 
-  if (!rows.length) return <p className="py-6 text-muted">{report.below_threshold ?? "No changes detected."}</p>;
+  if (!rows.length) return <p className="py-6 text-muted">{withoutChanges(report)}</p>;
   return (
     <>
       <div className="list-heading">

@@ -67,6 +67,13 @@ export interface Registration {
   of_occurrences: number;
 }
 
+// Something to say that is not in the list of changes.
+export interface Remark {
+  kind: "below_threshold" | "left_out";
+  text: string;
+  differs: boolean; // a difference was found or cannot be ruled out, so no text may say "no changes"
+}
+
 export interface Report {
   mode: "exact" | "approximate";
   registration: Registration | null;
@@ -78,7 +85,7 @@ export interface Report {
   geometry_bom: BOMLine[] | null;
   impacted_assemblies: Impact[];
   notes?: string[];
-  below_threshold?: string; // say this instead of "no changes": the surfaces differ by less than the threshold
+  remarks?: Remark[];
 }
 
 export interface Scene {
