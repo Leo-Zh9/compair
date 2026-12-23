@@ -3,11 +3,12 @@
 // The pairs are in pairs.json. Their files come from their own repositories, at fixed commits.
 // With --made they are those that made.py wrote into a folder.
 // BASE is the address of the site, and CHROMIUM_EXECUTABLE_PATH an installed browser.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
+import { timeLimit } from "../../src/formats/limits.ts";
 import { COLOR } from "../../src/types.ts";
 import { sourceUrl, takePart } from "./judge.mjs";
 
@@ -96,13 +97,12 @@ async function colored(page) {
   return count;
 }
 
-async function compare(page, files, hurried) {
+async function compare(page, files, hurried, patience) {
   await page.goto(root + "compare/?files=1");
   await page.locator(".file-dialog").waitFor();
   for (const [i, file] of files.entries()) await page.locator("input[type=file]").nth(i).setInputFiles(file);
   const start = Date.now();
   await page.getByRole("button", { name: "Compare in this browser", exact: true }).click();
-  // The page itself gives up after two minutes.
   const end = await page.waitForFunction(() => {
     const dialog = document.querySelector(".file-dialog");
     const list = document.querySelector("#panel-changes");
@@ -113,7 +113,7 @@ async function compare(page, files, hurried) {
     }
     const said = document.querySelector(".file-status").textContent.trim();
     return dialog.open && !/Comparing/.test(dialog.innerText) && said && { answer: "refused", said };
-  }, null, { timeout: 150_000, polling: 50 });
+  }, null, { timeout: patience, polling: 50 });
   const seen = { ...await end.jsonValue(), ms: Date.now() - start, clicks: 0 };
   if (seen.answer !== "compared") return seen;
   const rows = page.locator(".change");
@@ -174,7 +174,9 @@ try {
     try {
       const files = [await place(pair, "old", folder), await place(pair, "new", folder)];
       seen = { answer: "none" };
-      seen = await within(240, compare(page, files, Number(pair.id.match(/\d*$/)[0]) % 2 === 1));
+      // The page gives up by itself, and a large STEP file gets more time.
+      const patience = timeLimit(files.reduce((sum, file) => sum + statSync(file).size, 0), true) + 30_000;
+      seen = await within(patience / 1000 + 90, compare(page, files, Number(pair.id.match(/\d*$/)[0]) % 2 === 1, patience));
       await page.screenshot({ path: join(out, pair.id + ".png") });
     } catch (error) {
       faults.push(error.message.split("\n")[0]);

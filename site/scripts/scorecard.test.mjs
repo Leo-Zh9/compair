@@ -21,7 +21,9 @@ test("a change is missed when nothing where a person looks says so", () => {
   assert.deepEqual(faults(reshaped, page(["geometry_modified"])), []);
   const said = "The surfaces differ by up to 0.1 mm.";
   const remarks = [{ kind: "below_threshold", differs: true, text: said }];
-  assert.deepEqual(faults(colors, page([], { remarks, said })), []);
+  assert.deepEqual(faults(colors, page([], { remarks, said })), ["sentence"]);
+  assert.deepEqual(faults(reshaped, page([], { remarks, said })), ["sentence"]); // and no word about the counts
+  assert.deepEqual(faults({ changed: false }, page([], { remarks, said })), []);
   for (const none of ["No changes found.", "No changes found above 0.15 mm.", "No changes detected."]) {
     assert.deepEqual(faults(colors, page([], { said: none })), ["missed"]);
     assert.deepEqual(faults(colors, page([], { remarks, said: none + " " + said })), ["missed"]);
@@ -33,9 +35,18 @@ test("a change is missed when nothing where a person looks says so", () => {
 
 test("a model that moved as a whole is said above the list", () => {
   const said = "Whole model moved 8.268 mm · 90°. No other changes found above 0.15 mm.";
-  assert.deepEqual(faults({ changed: true, reshaped: false, counts: { position_modified: [0, 1] } }, page([], { said })), []);
+  assert.deepEqual(faults({ changed: true, reshaped: false, counts: { position_modified: 1 } }, page([], { said })), ["sentence"]);
   assert.deepEqual(faults({ changed: false }, page([], { said })), ["alarm"]);
   assert.deepEqual(faults(reshaped, page([], { said })), ["missed"]);
+});
+
+test("the change has to be on the part that changed", () => {
+  const bore = { ...reshaped, parts: ["gear_1"] };
+  const on = (...names) => page(names.map(() => "geometry_modified"), { changes: names.map((name) => ({ category: "geometry_modified", name })) });
+  assert.deepEqual(faults(bore, on("Gear 1")), []);
+  assert.deepEqual(faults(bore, on("plate_2")), ["missed", "wrongPart"]);
+  assert.deepEqual(faults(bore, on("gear_1", "plate_2")), ["wrongPart", "2 geometry modified, not 1"]);
+  assert.deepEqual(faults({ changed: true, reshaped: false, counts: { position_modified: 1 }, parts: ["gear_1"] }, on("plate_2")), ["missed", "alarm", "wrongPart"]);
 });
 
 test("a page that cannot tell has not missed the change, and has not found it", () => {
@@ -106,12 +117,18 @@ test("the table tells a refusal, no answer and a pair that did not run apart, fo
 });
 
 test("the table of a group of made pairs lists those with a finding", () => {
-  const list = ["e-stl-000", "e-stl-001"].map((id) => ({ id, facts: "Facts of " + id, ...reshaped }));
-  const results = new Map([["e-stl-000", page(["geometry_modified"])], ["e-stl-001", page([])]]);
+  const list = ["e-stl-000", "e-stl-001", "e-stl-002", "e-stl-003"].map((id) => ({ id, facts: "Facts of " + id, ...reshaped }));
+  list[2].small = true;
+  const said = "The surfaces differ by up to 0.1 mm.";
+  const results = new Map([["e-stl-000", page(["geometry_modified"])], ["e-stl-001", page([])], ["e-stl-002", page([])],
+    ["e-stl-003", page([], { said, remarks: [{ differs: true, text: said }] })]]);
   const text = table(list, [{ where: "now", results }], "Edits");
   assert.match(text, /^## Edits\n/);
-  assert.match(text, /Changed, but shown as unchanged \| 1 of 2 \|/);
+  assert.match(text, /Changed, but shown as unchanged \| 2 of 4 \|/);
+  assert.match(text, /Changed, and only a sentence says so \| 1 of 4 \|/);
   assert.match(text, /\| e-stl-001 \| missed \|/);
+  assert.match(text, /\| e-stl-002 \| missed, at the threshold \|/);
+  assert.match(text, /\| e-stl-003 \| only a sentence \|/);
   assert.doesNotMatch(text, /Facts of e-stl-000/);
   assert.match(table(list, [{ where: "now", results }]), /Facts of e-stl-000/);
 });
