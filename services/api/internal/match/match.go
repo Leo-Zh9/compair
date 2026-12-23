@@ -224,25 +224,51 @@ func parentNames(a *graph.Assembly, k string) string {
 	return strings.Join(names, "|")
 }
 
+// shapes gives the hash of every part's geometry, or of every sub-assembly's content.
+func shapes(a *graph.Assembly, kind string) map[string]string {
+	if kind == "assembly" {
+		return a.ContentHashes()
+	}
+	out := map[string]string{}
+	for k, d := range a.Defs {
+		out[k] = d.Geometry
+	}
+	return out
+}
+
 func (m *matcher) stage1() {
 	for _, kind := range []string{"part", "assembly"} {
 		if m.o.Geometry {
-			var hb, hh map[string]string
-			if kind == "part" {
-				hb = uniqueBy(m.b, m.free(m.b, m.bh, kind), func(k string) string { return m.b.Defs[k].Geometry })
-				hh = uniqueBy(m.h, m.free(m.h, m.hb, kind), func(k string) string { return m.h.Defs[k].Geometry })
-			} else {
-				cb, ch := m.b.ContentHashes(), m.h.ContentHashes()
-				hb = uniqueBy(m.b, m.free(m.b, m.bh, kind), func(k string) string { return cb[k] })
-				hh = uniqueBy(m.h, m.free(m.h, m.hb, kind), func(k string) string { return ch[k] })
+			sig := "geometry_hash"
+			if kind == "assembly" {
+				sig = "content_hash"
 			}
-			for _, v := range inOrder(m.b, hb) {
-				if hk, ok := hh[v]; ok {
-					sig := "geometry_hash"
-					if kind == "assembly" {
-						sig = "content_hash"
+			// A shape that several definitions have says which is which together with its places.
+			// Exporters number equal parts freely, but a name of its own counts.
+			for _, places := range []bool{false, true} {
+				key := func(a *graph.Assembly, at map[string]map[[3]int64]int) func(string) string {
+					hash := shapes(a, kind)
+					return func(k string) string {
+						v := hash[k]
+						if places && v != "" && len(at[k]) > 0 {
+							v += fmt.Sprint(at[k])
+							if m.o.Names {
+								v += stem(a.Defs[k].Name)
+							}
+						}
+						return v
 					}
-					m.accept(hb[v], hk, 1, sig, 1, []Evidence{{Signal: sig, Value: 1, Detail: v[:12]}})
+				}
+				hb := uniqueBy(m.b, m.free(m.b, m.bh, kind), key(m.b, m.pb))
+				hh := uniqueBy(m.h, m.free(m.h, m.hb, kind), key(m.h, m.ph))
+				for _, v := range inOrder(m.b, hb) {
+					if hk, ok := hh[v]; ok {
+						ev := []Evidence{{Signal: sig, Value: 1, Detail: v[:12]}}
+						if places {
+							ev = append(ev, Evidence{Signal: "placement", Value: 1})
+						}
+						m.accept(hb[v], hk, 1, sig, 1, ev)
+					}
 				}
 			}
 		}
