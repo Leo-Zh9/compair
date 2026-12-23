@@ -30,7 +30,7 @@ import {
 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { COLOR, NEUTRAL, PRIORITY, SELECTED } from "@/types";
-import { arc, clearView } from "@/lib/clearView";
+import { advance, arc, clearView, spots } from "@/lib/clearView";
 import type { Body, Subject } from "@/lib/clearView";
 import { markedGeometry } from "@/lib/marks";
 import { centerLine, constantWidth, pickLine, viewHeight } from "@/lib/lines";
@@ -59,6 +59,8 @@ export interface ViewerProps {
   selectionMargin?: number;
   frameKey: number; // changes when the selection should be framed
   fitKey: number; // changes when the whole model should be framed
+  openOnPart: boolean; // a new model starts on the whole part with its selected change
+  onOpen: (closer: boolean) => void; // it did, and a click can go closer to the change
   onPick: (side: Side, index: number | null) => void;
   onHover: (side: Side, index: number | null) => void; // the part under the mouse, for the caption
 }
@@ -440,22 +442,96 @@ function frameBox(p: Pane, model: Box3, box: Box3, margin: number, resetDirectio
   p.invalidate();
 }
 
+// Runs a search while the page waits, but not for long. What is left goes on in small steps between
+// the pictures, with a first view in the meantime, until the reader or another view takes over.
+function look<T>(p: Pane, shared: Shared, search: Generator<void, T>, found: (result: T) => void, meanwhile: () => void) {
+  const first = advance(search, 100);
+  if (first) return found(first.value);
+  meanwhile();
+  const go = () => {
+    if (shared.panes.get(p.id) !== p) return;
+    const more = advance(search, 12);
+    if (more) found(more.value);
+    else wait();
+  };
+  const wait = () => later(shared, go, 4);
+  wait();
+}
+
+function later(shared: Shared, run: () => void, delay = 0) {
+  const timer = window.setTimeout(() => {
+    shared.searches.delete(timer);
+    run();
+  }, delay);
+  shared.searches.add(timer);
+}
+
+function cancelSearch({ frame, searches }: Shared) {
+  cancelAnimationFrame(frame);
+  searches.forEach((timer) => clearTimeout(timer));
+  searches.clear();
+}
+
+const around = (box: Box3) => new Sphere(box.getCenter(new Vector3()), zoomFrame(box, 1, false).radius);
+
+// The closest views of the selection: all that changed or, if that is far apart, one place after the other.
+function closeUps(p: Pane, shared: Shared) {
+  const box = shared.selectionBox(p.id), subjects = shared.subjects(p.id, true);
+  const places = subjects.flatMap(({ targets }) => targets.flatMap((body) =>
+    spots(body).map(({ box, area }) => ({ box: box.clone().applyMatrix4(body.matrix), area }))))
+    .sort((a, b) => b.area - a.area).slice(0, 4);
+  if (!places.length || around(places[0].box).radius * 8 > around(box).radius) return [{ box, subjects }];
+  return places.map((place) => {
+    const within = place.box.clone().expandByScalar(around(place.box).radius * 0.01);
+    const only = (body: Body) => ({ ...body, within });
+    return { box: place.box, subjects: subjects.map((s) => ({ ...s, targets: s.targets.map(only) })) };
+  });
+}
+
 // Frame the change from a side where nothing stands in front of it. A change inside a closed
 // body cannot be seen from any side, so show the whole part, or else the whole model.
 function frameSelection(p: Pane, shared: Shared, resetDirection: boolean, animate: boolean) {
-  const model = shared.model.bounds;
+  const model = shared.model.bounds, part = shared.selectionBox(p.id, false);
+  if (part.isEmpty()) return;
   const current = resetDirection ? p.direction.clone().normalize() : viewDirection(p);
-  for (const patches of [true, false]) {
-    const box = shared.selectionBox(p.id, patches);
-    if (box.isEmpty()) return;
-    const frame = zoomFrame(box, shared.selectionMargin, resetDirection);
-    const sphere = new Sphere(box.getCenter(new Vector3()), frame.radius);
-    const direction = clearView(shared.subjects(p.id, patches), sphere, frameDistance(p, frame), current);
-    // If the search took too long, show the whole part as the camera stands.
-    if (direction || (direction === undefined && !patches))
-      return frameBox(p, model, box, shared.selectionMargin, resetDirection, animate, direction ?? current);
+  const views = [...closeUps(p, shared), { box: part, subjects: shared.subjects(p.id, false) }];
+  const show = (box: Box3, direction: Vector3) =>
+    frameBox(p, model, box, box === model ? shared.framing : shared.selectionMargin, resetDirection, animate, direction);
+  function* search() {
+    for (const { box, subjects } of views) {
+      const away = frameDistance(p, zoomFrame(box, shared.selectionMargin, resetDirection));
+      const direction = yield* clearView(subjects, around(box), away, current);
+      if (direction) return { box, direction };
+    }
+    return { box: model, direction: current };
   }
-  frameBox(p, model, model, shared.framing, resetDirection, animate, current);
+  look(p, shared, search(), ({ box, direction }) => show(box, direction), () => show(views[0].box, current));
+}
+
+// Own files open on the whole part with their first change, so that the reader recognizes it, seen
+// from a side that shows the change. They open on the whole model if that is no farther away, until
+// such a side is found, and for a drawing, where every line is a part.
+function framePart(p: Pane, shared: Shared) {
+  const model = shared.model.bounds, current = p.direction.clone().normalize();
+  const away = (box: Box3, margin: number) => frameDistance(p, zoomFrame(box, margin, false));
+  const part = shared.selectionBox(p.id, false), partAway = away(part, shared.selectionMargin);
+  const all = away(model, shared.framing), near = away(closeUps(p, shared)[0].box, shared.selectionMargin);
+  const whole = shared.model.flat || partAway >= all;
+  const show = (whole: boolean, direction: Vector3 | null, animate = false) => {
+    const [box, margin] = whole ? [model, shared.framing] : [part, shared.selectionMargin];
+    frameBox(p, model, box, margin, false, animate, direction ?? current);
+    p.userMoved = true;
+    remember(p, shared); // the controls do not report the first view of a new canvas
+    shared.onOpen((direction ? near : partAway) < away(box, margin) * 0.95);
+  };
+  if (shared.model.flat) return show(true, current);
+  let waited = false;
+  look(p, shared, clearView(shared.subjects(p.id, true), around(whole ? model : part), whole ? all : partAway, current),
+    (direction) => show(whole, direction, waited),
+    () => {
+      waited = true;
+      show(true, current);
+    });
 }
 
 interface Shared {
@@ -470,13 +546,21 @@ interface Shared {
   selectionBox: (paneId: string, patches?: boolean) => Box3;
   subjects: (paneId: string, patches: boolean) => Subject[];
   hasSelection: () => boolean;
+  openOnPart: boolean;
+  onOpen: (closer: boolean) => void;
   fit: (p: Pane) => void;
-  cancelSearch: () => void; // for a view of the selection, if it has not started yet
+  frame: number; // the animation frame that starts a search for a view
+  searches: Set<number>; // timers of the searches that have not ended
+}
+
+// For the other modes and for a copied link. The last number says that the view is of a selection.
+function remember(p: Pane, shared: Shared) {
+  shared.cameras[p.id] = [...p.camera.position.toArray(), ...p.controls.target.toArray(), p.zoomFrame?.resetDirection === false ? 1 : 0];
 }
 
 // The reader takes over the camera, with the pointer or the keyboard.
 function takeOver(p: Pane, shared: Shared) {
-  shared.cancelSearch();
+  cancelSearch(shared);
   p.userMoved = true;
   zoomRange(p, shared.model.bounds);
   p.move = null;
@@ -602,6 +686,8 @@ function PaneScene({
       p.userMoved = true;
       p.controls.update();
       invalidate();
+    } else if (shared.openOnPart && !shared.selectionBox(id).isEmpty()) {
+      framePart(p, shared);
     } else {
       // Start with the entire assembly in view.
       frameBox(p, shared.model.bounds, shared.model.bounds, shared.framing, true, false);
@@ -701,7 +787,7 @@ function PaneScene({
           const p = pane.current;
           if (p) {
             if (p.flat) p.controls.target.z = 0; // zooming to the pointer moves it off the drawing
-            shared.cameras[id] = [...p.camera.position.toArray(), ...p.controls.target.toArray(), p.zoomFrame?.resetDirection === false ? 1 : 0];
+            remember(p, shared);
             syncFrom(shared, p);
           }
         }}
@@ -809,8 +895,11 @@ export default function Viewer3D(props: ViewerProps) {
       selectionBox: () => new Box3(),
       subjects: () => [],
       hasSelection: () => false,
+      openOnPart: false,
+      onOpen: () => {},
       fit: () => {},
-      cancelSearch: () => {},
+      frame: 0,
+      searches: new Set(),
     };
   }
   const shared = sharedRef.current;
@@ -820,8 +909,11 @@ export default function Viewer3D(props: ViewerProps) {
   shared.framing = props.framing;
   shared.cameras = props.cameras;
   shared.model = model;
+  shared.openOnPart = props.openOnPart;
+  shared.onOpen = props.onOpen;
   shared.hasSelection = () => selSets.base.size + selSets.head.size > 0;
   shared.fit = (p: Pane) => {
+    cancelSearch(shared);
     p.userMoved = false;
     frameBox(p, model.bounds, model.bounds, hidden.base.size || hidden.head.size ? 0.89 : shared.framing, true, true);
   };
@@ -888,10 +980,13 @@ export default function Viewer3D(props: ViewerProps) {
   useEffect(() => {
     if (firstModel.current === model) return;
     firstModel.current = model;
+    cancelSearch(shared);
     // a sample opens on the change it is about, if it names one
     for (const p of shared.panes.values()) {
       p.userMoved = false;
-      if (shared.hasSelection() && !shared.selectionBox(p.id).isEmpty()) frameSelection(p, shared, true, false);
+      const selected = shared.hasSelection() && !shared.selectionBox(p.id).isEmpty();
+      if (selected && shared.openOnPart) framePart(p, shared);
+      else if (selected) frameSelection(p, shared, true, false);
       else frameBox(p, model.bounds, model.bounds, 1, true, false);
     }
   }, [model, shared]);
@@ -917,22 +1012,17 @@ export default function Viewer3D(props: ViewerProps) {
   useEffect(() => {
     if (lastFrame.current === frameKey) return;
     lastFrame.current = frameKey;
+    cancelSearch(shared);
     // Paint the selection first: on a large model it takes a moment to find a view.
-    let timer = 0;
-    const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(() => {
-        for (const p of shared.panes.values()) {
-          if (shared.selectionBox(p.id).isEmpty()) continue;
-          frameSelection(p, shared, false, true);
-          p.userMoved = true;
-          if (linked) break;
-        }
-      });
-    });
-    return (shared.cancelSearch = () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    });
+    shared.frame = requestAnimationFrame(() => later(shared, () => {
+      for (const p of shared.panes.values()) {
+        if (shared.selectionBox(p.id).isEmpty()) continue;
+        frameSelection(p, shared, false, true);
+        p.userMoved = true;
+        if (linked) break;
+      }
+    }));
+    return () => cancelSearch(shared);
   }, [frameKey, fitKey, shared, linked]); // another selection or Fit cancels it
 
   const [dragging, setDragging] = useState(false);

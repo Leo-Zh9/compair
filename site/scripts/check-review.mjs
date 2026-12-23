@@ -112,6 +112,9 @@ async function withoutWebGL() {
     await btn("Compare in this browser").click();
     await p.locator(".file-dialog").waitFor({ state: "hidden" });
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    // Own files open selected. Without a view there is nothing to go closer to, so a click clears.
+    await p.locator(".change[aria-pressed=true]").click();
+    assert.equal(await p.locator(".change[aria-pressed=true]").count(), 0);
     await p.locator(".change").first().click();
     await btn("Hide").click();
     await btn("Show all").waitFor();
@@ -692,6 +695,33 @@ async function drawings() {
     await compare().click();
     await picker().waitFor({ state: "hidden" });
     await p.getByText("5 design changes", { exact: true }).waitFor();
+    const isFirst = async () => assert.equal(await p.locator(".change").first().getAttribute("aria-pressed"), "true");
+    await change().waitFor();
+    await isFirst();
+    // The part with the change is framed first. One click on it goes closer to the change.
+    const closer = async (press) => {
+      await p.waitForTimeout(500);
+      const opened = await camera("wipe");
+      await press();
+      await p.waitForTimeout(500);
+      assert.equal(await change().count(), 1, "the first click clears the selection");
+      const near = await camera("wipe");
+      assert.ok(near.distance < opened.distance * 0.95, "the first click does not go closer");
+      await btn("Fit").click();
+      assert.ok(opened.distance < (await camera("wipe")).distance / 2, "the part with the first change is not framed");
+    };
+    await closer(() => change().click());
+    assert.equal(await btn("X-ray").getAttribute("aria-pressed"), "true");
+    await p.keyboard.press("Escape");
+    assert.equal(await change().count(), 0);
+    await p.locator(".copy-view").click();
+    const unselected = await p.evaluate(() => navigator.clipboard.readText());
+    await p.goto(unselected);
+    await files(combined("base"), combined("head"));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.locator(".change").first().waitFor();
+    assert.equal(await change().count(), 0, "a link keeps its own view");
     const slider = p.locator(".revisions input");
     const pick = (name) => p.locator(".change").filter({ hasText: name }).first().click();
     const at = (value) => p.waitForFunction((v) => document.querySelector(".revisions input").value === v, value);
@@ -744,6 +774,47 @@ async function drawings() {
     await pick("Linear rail");
     await at("100");
     console.log("the slider returns to the reader's position after a part of one revision");
+    const desktop = p.viewportSize();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.goto(root + "compare/?files=1");
+    await files(combined("base"), combined("head"));
+    await compare().click();
+    await change().waitFor();
+    await isFirst();
+    const [next, list] = [await p.locator(".change").nth(1).boundingBox(), await p.locator(".changes").boundingBox()];
+    assert.ok(next.y + next.height <= list.y + list.height, "the first change hides the list");
+    await closer(() => p.locator(".viewport canvas").click());
+    const text = await readFile(base, "utf8");
+    await open();
+    await files(...["same-1.urdf", "same-2.urdf"].map((name) => ({ name, mimeType: "text/xml", buffer: Buffer.from(text) })));
+    await compare().click();
+    await p.getByText("No changes detected.").waitFor();
+    assert.equal(await btn("Clear selection").count(), 0);
+    await p.setViewportSize(desktop);
+    // Every line of a drawing is a part, so the whole sheet is framed. One click goes to the line, the next one clears.
+    const line = (...at) => "0\nLINE\n8\n0\n" + at.map((v, i) => `${["10", "20", "11", "21"][i]}\n${v}\n`).join("");
+    const sheet = (r) => ({ name: `sheet-${r}.dxf`, mimeType: "text/plain", buffer: Buffer.from("0\nSECTION\n2\nENTITIES\n" +
+      line(0, 0, 200, 0) + line(200, 0, 200, 120) + line(200, 120, 0, 120) + line(0, 120, 0, 0) +
+      `0\nCIRCLE\n8\n0\n10\n60\n20\n60\n40\n${r}\n0\nENDSEC\n0\nEOF\n`) });
+    const openWhole = async (old, next, clicks) => {
+      await open();
+      await files(old, next);
+      await compare().click();
+      await picker().waitFor({ state: "hidden" });
+      await change().waitFor();
+      await p.waitForTimeout(500);
+      const start = await camera("wipe");
+      for (let left = clicks; left; left--) {
+        await change().click();
+        await p.waitForTimeout(500);
+        assert.equal(await change().count(), left > 1 ? 1 : 0, "a click that does nothing");
+        if (left > 1) assert.ok((await camera("wipe")).distance < start.distance * 0.95, "the click does not go closer");
+      }
+      return start.distance / (await camera("wipe")).distance; // cleared, so this is the whole model
+    };
+    assert.ok(Math.abs(await openWhole(sheet(5), sheet(6), 2) - 1) < 0.01, "the drawing is not framed as a whole");
+    assert.ok(await openWhole(base, head, 1) <= 1.001, "farther away than the whole model");
+    console.log("own files open on their first change");
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
     assert.equal(await p.locator(".section-heading").count(), 0);
     // A small block is added behind a rib of the same part, seen from the front.
@@ -783,6 +854,7 @@ async function drawings() {
         ({ name: `rib-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
       await compare().click();
       await picker().waitFor({ state: "hidden" });
+      await btn("Clear selection").click(); // own files open selected
       await p.getByLabel("Comparison mode").selectOption("overlay");
       await p.locator(".change").first().click();
       await p.waitForTimeout(300);
@@ -801,6 +873,47 @@ async function drawings() {
     const whole = await camera();
     assert.ok(farthest >= whole.distance, "zooming out stops before the whole part");
     assert.ok(apart(turned, whole) > 0.1);
+    // A file with one part opens on the whole model, from a side that shows the change.
+    await open();
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.waitForTimeout(500);
+    const start = await camera("wipe");
+    assert.ok((await look()).marked > 0, "the first change is hidden");
+    assert.ok(Math.abs(start.distance / whole.distance - 1) < 0.01, "the whole model is not framed");
+    assert.ok(apart(start, whole) > 0.1);
+    await p.getByLabel("Comparison mode").selectOption("overlay");
+    await p.waitForTimeout(300);
+    const kept = await camera();
+    assert.ok(apart(kept, start) < 0.01 && Math.abs(kept.distance / start.distance - 1) < 0.01, "another mode moves the camera");
+    await change().click();
+    await p.waitForTimeout(300);
+    assert.ok((await camera()).distance < start.distance / 3, "a click does not go to the change");
+    await change().click();
+    assert.equal(await change().count(), 0);
+    // Two small blocks at the ends of a long plate: the click goes to one of them, near enough to see it. Also on a
+    // slow computer, where the search takes longer than the page may wait. There the clock runs a thousand times faster.
+    const long = "o plate\n" + block(0, [0, 0, 0], [400, 60, 4]) + block(1, [0, 56, 4], [400, 4, 40]) + block(2, [0, 0, 4], [400, 4, 40]);
+    const ends = block(3, [6, 40, 4], [2, 2, 2]) + block(4, [390, 40, 4], [2, 2, 2]);
+    for (const speed of [1, 1000]) {
+      await p.getByLabel("Comparison mode").selectOption("wipe");
+      await p.evaluate((speed) => {
+        window.now ??= performance.now.bind(performance);
+        performance.now = () => window.now() * speed;
+      }, speed);
+      await open();
+      await files(...[long, long + ends].map((text, i) =>
+        ({ name: `long-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
+      await compare().click();
+      await picker().waitFor({ state: "hidden" });
+      await p.waitForTimeout(1500);
+      const away = (await camera("wipe")).distance;
+      await change().click();
+      await p.waitForTimeout(1500);
+      assert.ok((await camera("wipe")).distance < away / 20, "the click does not go to one place " + speed);
+      assert.ok((await look()).marked > 0.01, "the changed place is not in view " + speed);
+    }
+    await p.evaluate(() => { performance.now = window.now; });
     // The same rib as a part of its own is faded, so it is no reason to turn.
     await select(plate + "o rib\n" + rib, plate + added.replaceAll(/f .*/g, (f) => f.replaceAll(/\d+/g, (n) => n - 8)) +
       "o rib\n" + block(2, [0, 30, 4], [80, 4, 24]));
@@ -867,6 +980,7 @@ async function drawings() {
       assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
         ["Shape & properties 30", "Placement 15", "Parts & quantities 15"]);
       assert.ok(await inList(headings), "group out of view " + width);
+      assert.equal(await change().count(), 0, "a selection hides the other groups");
     }
     const visitParts = async () => {
       await p.getByRole("tab", { name: "Parts", exact: true }).click();
@@ -889,6 +1003,7 @@ async function drawings() {
     await files(hole("base"), hole("head"));
     await compare().click();
     await p.getByText("1 design change", { exact: true }).waitFor();
+    await btn("Clear selection").click();
     await p.locator(".change").filter({ hasText: /2 reshaped/ }).click();
     await p.locator(".placements").getByRole("button", { name: "2", exact: true }).click();
     await change().filter({ hasText: "Reshaped" }).waitFor();
@@ -907,6 +1022,7 @@ async function drawings() {
       await btn("Clear selection").click();
       return only.textContent();
     };
+    await btn("Clear selection").click();
     assert.equal(await only.textContent(), "Rail bearing2 removed");
     await only.click();
     assert.deepEqual(await copy.allTextContents(), ["1", "2", "Quantity 8 → 6"]);

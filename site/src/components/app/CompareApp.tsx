@@ -13,7 +13,7 @@ import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
 import { seen, type Page } from "@/lib/analytics";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
-import { displayName, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
+import { displayName, firstChange, githubLink, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
@@ -164,6 +164,8 @@ export function CompareApp() {
   const [dim, setDim] = useState(false);
   const [fitKey, setFitKey] = useState(0);
   const [frameKey, setFrameKey] = useState(0);
+  const [opening, setOpening] = useState(false); // on the whole part with the first change
+  const closer = useRef(false); // and one click goes closer to that change
   const [tab, setTab] = useState<Tab>("changes");
 
   // A change may cover several placements. Picking a mesh targets just one.
@@ -235,6 +237,8 @@ export function CompareApp() {
     setQuery("");
     setExpanded({});
     setMessage("");
+    setOpening(false);
+    closer.current = false;
     if (view && (view.has("view") || view.has("change"))) {
       const t = view.get("tab");
       if (t === "parts" || (t === "bom" && r.report.bom.length > 0) || t === "about") setTab(t);
@@ -277,6 +281,15 @@ export function CompareApp() {
         setRow(i);
         setScrollKey((k) => k + 1);
       }
+    }
+    // your files open on the part with their first change
+    const first = r.sample ? undefined : firstChange(changeRows(r.report, r.scene), r.scene, r.report);
+    if (first !== undefined) {
+      setOpening(true);
+      setRow(first);
+      setDim(true);
+      setShown(changeSide(r.report.changes[first]));
+      setScrollKey((k) => k + 1);
     }
   }, [setWipe]);
 
@@ -623,6 +636,7 @@ export function CompareApp() {
     setShown(null);
     setDim(false);
     setIntroduce(false);
+    setOpening(false);
     hoverSink.current?.(null);
   }, [row, pick]);
 
@@ -638,7 +652,8 @@ export function CompareApp() {
   }, [row, pick, clearSelection]);
 
   const selectRow = (i: number) => {
-    if (row === i) return clearSelection();
+    if (row === i && !(opening && closer.current && !stopped)) return clearSelection();
+    setOpening(false);
     setRow(i);
     setLarge(false);
     const c = result?.report.changes[i];
@@ -650,7 +665,8 @@ export function CompareApp() {
 
   const onPick = useCallback(
     (side: Side, occurrence: number | null) => {
-      if (!result || occurrence === null || selected[side].has(occurrence)) return clearSelection();
+      if (!result || occurrence === null || (selected[side].has(occurrence) && !(opening && closer.current))) return clearSelection();
+      setOpening(false);
       const best = changeAt(side, occurrence);
       const id = index?.lookup[side][occurrence];
       setPick(id ?? null);
@@ -665,7 +681,7 @@ export function CompareApp() {
         setScrollKey((k) => k + 1);
       }
     },
-    [result, index, tab, changeAt, clearSelection, selected],
+    [result, index, tab, changeAt, clearSelection, selected, opening],
   );
 
   // a part as the caption names it: the change and the part's own name, as in the table
@@ -924,6 +940,10 @@ export function CompareApp() {
                   hidden={hiddenMask}
                   frameKey={frameKey}
                   fitKey={fitKey}
+                  openOnPart={opening && mode === "wipe"}
+                  onOpen={(near) => {
+                    closer.current = near;
+                  }}
                   onPick={onPick}
                   onHover={onHover}
                 />
@@ -1148,6 +1168,7 @@ export function CompareApp() {
                 onSelect={selectRow}
                 related={related}
                 onRelated={(i, part) => {
+                  setOpening(false);
                   setRow(i);
                   setPick(part);
                   setShown(partSide(parts[part]));
@@ -1177,6 +1198,7 @@ export function CompareApp() {
                 onSelect={(id) => {
                   setLarge(false);
                   if (targets.includes(id)) return clearSelection();
+                  setOpening(false);
                   setRow(null);
                   setPick(id);
                   setShown(partSide(parts[id]));
