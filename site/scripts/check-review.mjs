@@ -347,7 +347,7 @@ async function drawings() {
     assert.ok(await p.locator(".drawing img").evaluateAll(images => images.every(img => img.naturalWidth > 0)));
     await p.getByRole("link", { name: "Formats", exact: true }).click();
     await p.locator("#formats[open] dl").waitFor();
-    await p.getByRole("searchbox").fill("private repositories");
+    await p.getByRole("searchbox").fill("work with private repositories");
     assert.equal(await p.locator(".answers details").count(), 1);
     await p.locator(".answers details p").waitFor();
     await p.getByRole("searchbox").fill("0.15 mm");
@@ -382,7 +382,7 @@ async function drawings() {
       const yaml = await p.locator("pre code").textContent();
       assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 60\n    env:\n      DATUM_TIME_LIMIT: 3300\n"));
       assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
-      assert.equal(await p.getByText("Write access is only for this comment.").count(), mode === "quiet" ? 0 : 1);
+      assert.equal(await p.getByText("uses it only for this comment.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
       assert.equal(
         decodeURIComponent((await p.getByRole("link", { name: "Download YAML ↓" }).getAttribute("href")).split(",").slice(1).join(",")),

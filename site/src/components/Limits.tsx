@@ -18,10 +18,10 @@ export function ExactLimits() {
         places look exactly like no change.
       </li>
       <li>
-        The exact geometry check uses booleans, and a sampled surface comparison (400 points per side) when booleans
-        fail on coincident faces. A difference that avoids every sample and keeps volume, area and inertia within 1e-6
-        would be missed. Each part pair gets a fixed budget of 4,000 exact distance queries; past that it is reported as
-        inconclusive, never guessed.
+        The exact geometry check measures points inside every face and the overlap of both solids. It misses differences
+        of about 0.001 mm or less. It can also miss a small change inside one face, such as a dent in a free-form
+        surface, that lies between these points. Each part pair gets a fixed budget of 4,000 exact distance queries;
+        past that it is reported as inconclusive, never guessed.
       </li>
       <li>
         A part that only turned about its own axis of symmetry is counted as a spin and not listed as a move. Whether
