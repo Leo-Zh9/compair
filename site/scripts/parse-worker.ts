@@ -1,7 +1,23 @@
 import { compare } from "../src/formats/compare.ts";
 import { outlined } from "../src/formats/cuts.ts";
-import { freshWhenFull } from "../src/formats/model.ts";
-self.onmessage = async ({ data: { base, head, settings, vendor, kernel } }) => {
+import { buffersOf, patience } from "../src/formats/limits.ts";
+import { freshWhenFull, model } from "../src/formats/model.ts";
+import type { Parsed } from "../src/approx/diff.ts";
+
+// The new file of a pair, when another worker reads it.
+let arrive: (from: { parsed?: Parsed; error?: string }) => void;
+const other = new Promise<{ parsed?: Parsed; error?: string }>((resolve) => (arrive = resolve));
+async function second(wait: number) {
+  const silent = new Promise<{ parsed?: Parsed; error?: string }>((resolve) => setTimeout(resolve, wait, { error: "It did not answer." }));
+  const { parsed, error } = await Promise.race([other, silent]);
+  if (parsed) return parsed;
+  self.postMessage({ alone: true }); // the page stops the other worker, which gives its memory back
+  throw new Error("The second reader failed. " + error);
+}
+
+self.onmessage = async ({ data }) => {
+  if (data.second) return arrive(data.second);
+  const { base, head, settings, vendor, kernel, helped, file, unit } = data;
   try {
     const load = freshWhenFull(() => {
       if (!self.occtimportjs) importScripts(vendor + "occt-import-js.js");
@@ -12,7 +28,13 @@ self.onmessage = async ({ data: { base, head, settings, vendor, kernel } }) => {
         self.occtimportjs({ locateFile: (file: string) => vendor + file, ...(kernel && { instantiateWasm }) }).then(resolve, reject);
       });
     });
-    const result = await compare(base, head, load, settings, (progress) => self.postMessage({ progress }));
+    if (file) {
+      const parsed = await model(file, unit, load);
+      return self.postMessage({ parsed }, buffersOf(parsed));
+    }
+    const ratio = head.bytes.length / base.bytes.length;
+    const result = await compare(base, head, load, settings, (progress) => self.postMessage({ progress }),
+      helped ? (spent) => second(patience(spent, ratio)) : undefined);
     outlined(result.scene);
     const buffers = new Set(
       result.scene.meshes.flatMap((m) => [
