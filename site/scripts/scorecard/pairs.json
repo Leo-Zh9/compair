@@ -42,7 +42,7 @@
   },
   {
     "id": "R05",
-    "facts": "4 corners rounded with a radius of 1.75 mm, at about (-19.5, 20.5), (-10, 30), (25, 0) and (10, -14.5); 2 open slots 2 mm longer (their round ends from x -51.25 and -36.75 to -49.25 and -38.75); plate 664 x 44.5 x 3 mm the same. No hole is new.",
+    "facts": "4 corners rounded with a radius of 1.75 mm, at about (-19.5, 20.5), (-10, 30), (25, 0) and (10, -14.5); 2 closed slots of 5.5 mm width became 11 instead of 9 mm long, at the ends that face each other (x -51.25 and -36.75 → -49.25 and -38.75); plate 664 x 44.5 x 3 mm the same. No hole is new.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -63,7 +63,7 @@
   },
   {
     "id": "R07",
-    "facts": "12 more closed cut-outs: 13 slots of 50 x 9.5 mm and 2 of 40.5 x 6.25 mm new, 3 of 75.75 x 18.5 mm gone; the outlines of 4 long parts have other notches; sheet the same. The details are not checked twice yet.",
+    "facts": "On 4 long boards of 2399.5 x 267.5 mm the small cut-outs moved along the board by 300 mm and the notches in the outline changed with them; a row of 7 slots of 50 x 9.5 mm at y 4431.9 is new; 9 slots are written twice in the new file. The other 69 outlines and the 3 texts are the same.",
     "changed": true,
     "repo": "wikihouseproject/Skylark",
     "license": "CC-BY-SA-4.0",
@@ -82,7 +82,7 @@
   },
   {
     "id": "R09",
-    "facts": "A threaded hole went from 7.25 to 7.55 mm, with a deeper thread. A small marking changed too.",
+    "facts": "A threaded hole (axis at 45 degrees): outer diameter 7.25 → 7.55 mm, inner 6.29 → 6.44, pitch 1.25 the same; the cone at its mouth and the crossing hole are cut differently by it. The engraved text \"R1\" near x 8 to 18, z -3 to 3 became \"R4\". Outer size the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -126,7 +126,7 @@
   },
   {
     "id": "R13",
-    "facts": "4 holes have another shape. The older file differs by up to 1.3 mm in many other places too. The details are not checked twice yet.",
+    "facts": "The 4 holes moved by 5.5 mm in x (from about 0.85 and 17.35 to 6.37 and 22.87) and changed from a drop shape to a round one with a step; a small spot near (0.9, 9, 6.6) changed too; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -158,7 +158,7 @@
   },
   {
     "id": "R16",
-    "facts": "The part went from 18.0 to 18.6 mm in width.",
+    "facts": "Width from 18.0 to 18.6 mm: both side faces 0.3 mm further out; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -169,7 +169,7 @@
   },
   {
     "id": "R17",
-    "facts": "Material moved by 1 mm inside the plate; outer size 100 x 107 x 20 the same. The details are not checked twice yet.",
+    "facts": "The floor of the large recess (about x 129 to 171, y 171 to 213) is 1 mm higher (z 7 → 8), so the plate is thicker there; a small groove or mark near (125.5, 256.8), z 1 to 4.5, changed by up to 1 mm; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -191,7 +191,7 @@
   },
   {
     "id": "R19",
-    "facts": "Inner walls thicker, outer size 7.3 x 17.7 x 5.5 the same. The details are not checked twice yet.",
+    "facts": "The walls of the two pockets are 0.05 mm further in on each side, so the pockets are 0.1 mm smaller; outer size 7.3 x 17.7 x 5.5 the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -235,7 +235,7 @@
   },
   {
     "id": "R23",
-    "facts": "A fillet added (29 mm3 more), and the whole part placed elsewhere (-25, -45, 0). The details are not checked twice yet.",
+    "facts": "A fillet added inside, at (97 to 112, 84 to 98), z 5 to 6.8, and the whole part placed elsewhere (-25, -45, 0); all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1, "position_modified": 1 },
@@ -246,7 +246,7 @@
   },
   {
     "id": "R24",
-    "facts": "Left and right marks cut into 2 parts; 24 mm3 less, outer size the same. The details are not checked twice yet.",
+    "facts": "Both parts: the mark on the wall near x 7.3 to 7.5 changed at z 9 to 14, and a new mark 0.5 mm deep at z 17 to 25; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -257,7 +257,7 @@
   },
   {
     "id": "R25",
-    "facts": "Nut holders and sleeve changed a little (6.6 mm3 less); outer size the same. The details are not checked twice yet.",
+    "facts": "One place changed, the nut holder at (-3.2 to 3.2, 35.5 to 38.4), z 0.7 to 3, by up to 0.3 mm; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -268,7 +268,7 @@
   },
   {
     "id": "R26",
-    "facts": "Rounding of the edges changed, 57 mm3 more; outer size 100 x 36 x 16 the same. The details are not checked twice yet.",
+    "facts": "The rounding along the upper edges (z 15.3 to 16) changed, up to 0.25 mm; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -290,7 +290,7 @@
   },
   {
     "id": "R28",
-    "facts": "A tiny leftover removed: 0.5 mm3 and 1.4 mm2, all else the same. The details are not checked twice yet.",
+    "facts": "A tiny leftover removed at one place, (14, 19), z 2.8 to 7.8, up to 0.31 mm; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -301,7 +301,7 @@
   },
   {
     "id": "R29",
-    "facts": "One thin layer closes a hole (print bridge): 1.9 mm3 more. The details are not checked twice yet.",
+    "facts": "One thin layer closes a hole (print bridge) at one place, (6.5 to 7.9, -20.2 to -16), z 2.9 to 3.3, 0.4 mm; all else the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -365,7 +365,7 @@
   },
   {
     "id": "R35",
-    "facts": "3 loose brass inserts removed, the printed part itself the same. The details are not checked twice yet.",
+    "facts": "3 loose brass inserts removed, the printed part itself the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
@@ -582,7 +582,7 @@
   },
   {
     "id": "R55",
-    "facts": "Only textures made smaller, shape and places the same.",
+    "facts": "Nothing that can be seen: the 7 images are packed better, with the same size and the same pixels; shape and places the same.",
     "changed": true,
     "reshaped": false,
     "counts": {},
@@ -764,7 +764,7 @@
   },
   {
     "id": "R73",
-    "facts": "1 of 35 different bodies has another shape: the tool plate, whose 3 holes of 5.1 mm moved from (±10.39, 6), (0, -12) to (±10.39, -6), (0, 12). The wedge plate and all screws kept their shape; about 20 bodies stand elsewhere, among them the wedge plate, the hot end and its fan.",
+    "facts": "1 of 35 different bodies has another shape: the tool plate, whose 3 holes of 5.1 mm moved from (±10.39, 6), (0, -12) to (±10.39, -6), (0, 12). The wedge plate is turned by 180 degrees in its place, shape the same. The screws kept their shape; 48 of 67 bodies are the same in shape and place, the others moved or turned, among them the hot end with its fan.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1, "position_modified": null },
@@ -883,7 +883,7 @@
   },
   {
     "id": "R85",
-    "facts": "2 parts from 2102.5 to 2099.5 mm long, all the rest the same, but the whole sheet was placed elsewhere (23303, 3703). The details are not checked twice yet.",
+    "facts": "2 parts from 2102.5 to 2099.5 mm long; 8 small texts drawn as lines (286 x 61 mm) turned by 90 degrees; the other 128 outlines the same; the whole sheet was placed elsewhere (23303, 3703).",
     "changed": true,
     "repo": "wikihouseproject/Skylark",
     "license": "CC-BY-SA-4.0",
@@ -990,7 +990,7 @@
   },
   {
     "id": "R96",
-    "facts": "Nothing changed in the parts, only settings of the slicer.",
+    "facts": "Nothing in the parts: only settings of the slicer (skirts 1 → 2, threads 8 → 32) and the version of the program.",
     "changed": false,
     "repo": "mjbots/quad",
     "license": "Apache-2.0",
@@ -999,7 +999,7 @@
   },
   {
     "id": "R97",
-    "facts": "One of two parts changed: its surface lies up to 5.0 mm elsewhere, with the same volume. The other is the same.",
+    "facts": "1 of 2 parts changed, the right side: 4 round posts of 7.9 mm moved from (±19.5, ±32) to (±22, 27) and (±22, -47), measured from the middle of the part. Volume and size stay the same. The left side is the same.",
     "changed": true,
     "reshaped": true,
     "counts": { "geometry_modified": 1 },
