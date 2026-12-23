@@ -1017,8 +1017,11 @@ async function drawings() {
     const whole = await camera();
     assert.ok(farthest >= whole.distance, "zooming out stops before the whole part");
     assert.ok(apart(turned, whole) > 0.1);
-    // A file with one part opens on the whole model, from a side that shows the change.
+    // A file with one part opens on the whole model, from a side that shows a change that is not small.
     await open();
+    const larger = block(2, [34, 38, 4], [12, 12, 12]);
+    await files(...[plate + rib, plate + rib + larger].map((text, i) =>
+      ({ name: `one-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
     await compare().click();
     await picker().waitFor({ state: "hidden" });
     await p.waitForTimeout(500);
@@ -1035,27 +1038,34 @@ async function drawings() {
     assert.ok((await camera()).distance < start.distance / 3, "a click does not go to the change");
     await change().click();
     assert.equal(await change().count(), 0);
-    // Two small blocks at the ends of a long plate: the click goes to one of them, near enough to see it. Also on a
-    // slow computer, where the search takes longer than the page may wait. There the clock runs a thousand times faster.
+    // Two small blocks at the ends of a long plate would be a few pixels on the whole of it. It opens near enough to
+    // one of them to notice it, with some of the plate around, and the click goes closer. Also on a slow computer, where the search takes longer than the page may wait. There the clock runs a thousand times faster.
     const long = "o plate\n" + block(0, [0, 0, 0], [400, 60, 4]) + block(1, [0, 56, 4], [400, 4, 40]) + block(2, [0, 0, 4], [400, 4, 40]);
     const ends = block(3, [6, 40, 4], [2, 2, 2]) + block(4, [390, 40, 4], [2, 2, 2]);
-    for (const speed of [1, 1000]) {
+    // Two thin strips nearer to each other would be too small to notice in one picture, so each has its own.
+    const strips = block(3, [180, 40, 4], [6, 0.3, 0.3]) + block(4, [220, 40, 4], [6, 0.3, 0.3]);
+    for (const [added, speed, large] of [[strips, 1, 0.002], [ends, 1, 0.01], [ends, 1000, 0.01]]) {
       await p.getByLabel("Comparison mode").selectOption("wipe");
       await p.evaluate((speed) => {
         window.now ??= performance.now.bind(performance);
         performance.now = () => window.now() * speed;
       }, speed);
       await open();
-      await files(...[long, long + ends].map((text, i) =>
+      await files(...[long, long + added].map((text, i) =>
         ({ name: `long-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
       await compare().click();
       await picker().waitFor({ state: "hidden" });
       await p.waitForTimeout(1500);
-      const away = (await camera("wipe")).distance;
+      const opened = (await camera("wipe")).distance;
+      const small = (await look()).marked;
+      assert.ok(small > 0.0005 && small < 0.01, `too small or too large a change on opening, ${small} at ${speed}`);
       await change().click();
       await p.waitForTimeout(1500);
-      assert.ok((await camera("wipe")).distance < away / 20, "the click does not go to one place " + speed);
-      assert.ok((await look()).marked > 0.01, "the changed place is not in view " + speed);
+      const near = (await camera("wipe")).distance;
+      assert.ok(near < opened * 0.95, "the click does not go closer " + speed);
+      assert.ok((await look()).marked > large, "the changed place is not in view " + speed);
+      await btn("Fit").click();
+      assert.ok(near < (await camera("wipe")).distance / 20, "the click does not go to one place " + speed);
     }
     // Hide while the search goes on: the camera does not turn to the hidden part.
     await open();

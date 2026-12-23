@@ -133,9 +133,9 @@ export function arc(from: Vector3, to: Vector3, t: number) {
 }
 
 // The direction closest to `current` from which a camera at `distance` shows the subjects.
-// `current` is kept if it shows them already. Null if they cannot be seen from any side. The search
+// `current` is kept if it shows them already, `enough` of their surface. Null if they cannot be seen from any side. The search
 // yields every few milliseconds, because on a slow computer or a fine mesh it can take seconds.
-export function* clearView(subjects: Subject[], { center, radius }: Sphere, distance: number, current: Vector3): Generator<void, Vector3 | null> {
+export function* clearView(subjects: Subject[], { center, radius }: Sphere, distance: number, current: Vector3, enough = SHOWN): Generator<void, Vector3 | null> {
   const views = subjects.filter((s) => s.blockers.length).map(({ targets, blockers }) => ({
     points: spread(targets),
     blockers: blockers.map((body) => {
@@ -173,7 +173,7 @@ export function* clearView(subjects: Subject[], { center, radius }: Sphere, dist
   for (const direction of options) {
     for (const [i, view] of views.entries()) all[i].push(yield* shown(view, direction));
     // Most views are fine as they are.
-    if (direction === current && all.every(([share]) => share >= SHOWN)) return current;
+    if (direction === current && all.every(([share]) => share >= enough)) return current;
   }
   const scores = all.filter((s) => Math.max(...s) > HIDDEN);
   if (!scores.length) return null;
@@ -233,7 +233,7 @@ export function spots({ geometry, hot }: Body) {
     const [a, b, c] = triangle, key = root(cellOf(a));
     const spot = found.get(key) ?? { box: new Box3(), area: 0 };
     for (const at of triangle) spot.box.expandByPoint(at);
-    spot.area += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+    spot.area += step * b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
     found.set(key, spot);
   }
   return (geometry.userData.spots = [...found.values()].sort((a, b) => b.area - a.area));

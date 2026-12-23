@@ -475,17 +475,28 @@ function cancelSearch(shared: Shared) {
 
 const around = (box: Box3) => new Sphere(box.getCenter(new Vector3()), zoomFrame(box, 1, false).radius);
 
-// The closest views of the selection: all that changed or, if that is far apart, one place after the other.
+const NOTICED = 300; // pixels
+const SHARE = 1 / 8; // On average a surface shows a quarter of itself to one side, and about half of that is hidden.
+
+// From how far marks of this area cover so many pixels, if this share of them is seen.
+const reach = ({ camera, controls }: Pane, area: number, pixels: number) =>
+  Math.sqrt(area * SHARE / pixels) * controls.domElement!.clientHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
+
+// The closest views of the selection: all that changed or, if that is far apart or a few pixels small, one place
+// after the other.
 function closeUps(p: Pane, shared: Shared) {
   const box = shared.selectionBox(p.id), subjects = shared.subjects(p.id, true);
   const places = subjects.flatMap(({ targets }) => targets.flatMap((body) =>
     spots(body).map(({ box, area }) => ({ box: box.clone().applyMatrix4(body.matrix), area }))))
-    .sort((a, b) => b.area - a.area).slice(0, 4);
-  if (!places.length || around(places[0].box).radius * 8 > around(box).radius) return [{ box, subjects }];
-  return places.map((place) => {
+    .sort((a, b) => b.area - a.area);
+  const total = places.reduce((sum, { area }) => sum + area, 0);
+  const near = frameDistance(p, zoomFrame(box, shared.selectionMargin, false));
+  if (!places.length || (around(places[0].box).radius * 8 > around(box).radius && reach(p, total, NOTICED) > near))
+    return [{ box, subjects, area: total, total }];
+  return places.slice(0, 4).map((place) => {
     const within = place.box.clone().expandByScalar(around(place.box).radius * 0.01);
     const only = (body: Body) => ({ ...body, within });
-    return { box: place.box, subjects: subjects.map((s) => ({ ...s, targets: s.targets.map(only) })) };
+    return { ...place, total, subjects: subjects.map((s) => ({ ...s, targets: s.targets.map(only) })) };
   });
 }
 
@@ -511,28 +522,36 @@ function frameSelection(p: Pane, shared: Shared, resetDirection: boolean, animat
 
 // Own files open on the whole part with their first change, so that the reader recognizes it, seen
 // from a side that shows the change. They open on the whole model if that is no farther away, until
-// such a side is found, and for a drawing, where every line is a part.
+// such a side is found, and for a drawing, where every line is a part. A change that would be a few
+// pixels small is framed nearer, with as much around it as leaves it large enough to notice.
 function framePart(p: Pane, shared: Shared) {
   const model = shared.model.bounds, current = p.direction.clone().normalize();
   const away = (box: Box3, margin: number) => frameDistance(p, zoomFrame(box, margin, false));
   const part = shared.selectionBox(p.id, false), partAway = away(part, shared.selectionMargin);
-  const all = away(model, shared.framing), near = away(closeUps(p, shared)[0].box, shared.selectionMargin);
-  const whole = shared.model.flat || partAway >= all;
-  const show = (whole: boolean, direction: Vector3 | null, animate = false) => {
-    const [box, margin] = whole ? [model, shared.framing] : [part, shared.selectionMargin];
+  const all = away(model, shared.framing), [place] = closeUps(p, shared), near = away(place.box, shared.selectionMargin);
+  const wide = { box: model, margin: shared.framing };
+  const first = shared.model.flat || partAway >= all ? wide : { box: part, margin: shared.selectionMargin };
+  const show = ({ box, margin }: typeof wide, direction: Vector3 | null, animate = false) => {
     frameBox(p, model, box, margin, false, animate, direction ?? current);
     p.userMoved = true;
     remember(p, shared); // the controls do not report the first view of a new canvas
     shared.onOpen((direction ? near : partAway) < away(box, margin) * 0.95);
   };
-  if (shared.model.flat) return show(true, current);
+  if (shared.model.flat) return show(wide, current);
+  function* search() {
+    if (place.total && reach(p, place.total, NOTICED) < away(first.box, first.margin)) {
+      const distance = Math.max(near, reach(p, place.area, 2 * NOTICED));
+      const direction = yield* clearView(place.subjects, around(place.box), distance, current, SHARE);
+      if (direction) return { view: { box: place.box, margin: shared.selectionMargin * distance / near }, direction };
+    }
+    const direction = yield* clearView(shared.subjects(p.id, true), around(first.box), away(first.box, first.margin), current);
+    return { view: first, direction };
+  }
   let waited = false;
-  look(p, shared, clearView(shared.subjects(p.id, true), around(whole ? model : part), whole ? all : partAway, current),
-    (direction) => show(whole, direction, waited),
-    () => {
-      waited = true;
-      show(true, current);
-    });
+  look(p, shared, search(), ({ view, direction }) => show(view, direction, waited), () => {
+    waited = true;
+    show(wide, current);
+  });
 }
 
 interface Shared {
