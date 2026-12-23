@@ -262,9 +262,10 @@ type Equivalence struct {
 }
 
 // Compare checks one pair after another in one worker. With a deadline, a pair gets a
-// quarter of the time that is left while others wait, so that a few that hang cannot use it
-// up. The stopped ones share what is left at the end, if that is more than they had.
-// Otherwise they are inconclusive. The limits never change the result of a pair that finishes.
+// quarter of the time that is left, so that a few that hang cannot use it up. This holds for
+// the last one too, because the others wait for their explanations. The stopped ones share
+// what is left at the end, if that is more than they had. Otherwise they are inconclusive.
+// The limits never change the result of a pair that finishes.
 func (q Equivalence) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.GeomResult, error) {
 	type p struct {
 		Base string `json:"base"`
@@ -276,7 +277,7 @@ func (q Equivalence) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.Geom
 	var share time.Duration
 	next := func() time.Duration {
 		parts := max(len(queue), 1)
-		if parts > 1 && had[queue[0]] == 0 {
+		if len(queue) > 0 && len(pairs) > 1 && had[queue[0]] == 0 {
 			parts = 4
 		}
 		share = q.R.left() / time.Duration(parts)
@@ -294,7 +295,16 @@ func (q Equivalence) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.Geom
 		out[queue[0]], queue = x.GeomResult, queue[1:]
 		return true
 	}
-	for len(queue) > 0 {
+	asked := map[diff.GeomPair]bool{}
+	for named := false; len(queue) > 0; {
+		if had[queue[0]] > 0 && !named {
+			// Only stopped pairs are left. They may never finish, so the others do not wait for
+			// them, but leave them half of the time.
+			named = true
+			if err := q.explain(pairs, out, asked, q.R.left()/2); err != nil {
+				return nil, err
+			}
+		}
 		if next() <= had[queue[0]] {
 			out[queue[0]] = diff.GeomResult{State: "inconclusive", Evidence: map[string]any{diff.TimedOut: true}}
 			queue = queue[1:]
@@ -329,7 +339,64 @@ func (q Equivalence) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.Geom
 			queue = append(queue[1:], queue[0])
 		}
 	}
-	return out, nil
+	return out, q.explain(pairs, out, asked, 0)
+}
+
+// explain adds what changed, such as a new hole, to the pairs that are different and were not
+// asked about before. It takes the time that is left, but for what it has to keep. One pair gets
+// at most a quarter of it while others wait. A pair without an explanation is still different.
+func (q Equivalence) explain(pairs []diff.GeomPair, out map[diff.GeomPair]diff.GeomResult, asked map[diff.GeomPair]bool, keep time.Duration) error {
+	type p struct {
+		Base     string         `json:"base"`
+		Head     string         `json:"head"`
+		Evidence map[string]any `json:"evidence"`
+	}
+	var queue []p
+	for _, x := range pairs {
+		if g := out[x]; g.State == "different" && !asked[x] {
+			queue = append(queue, p{x.Base, x.Head, g.Evidence})
+		}
+	}
+	free := func() time.Duration { return q.R.left() - keep }
+	patience := func() time.Duration {
+		if len(queue) > 1 {
+			return free() / 4
+		}
+		return free()
+	}
+	done := func() {
+		asked[diff.GeomPair{Base: queue[0].Base, Head: queue[0].Head}] = true
+		queue = queue[1:]
+	}
+	read := func(line []byte) bool {
+		var x p
+		if len(queue) == 0 || json.Unmarshal(line, &x) != nil || x.Base != queue[0].Base || x.Head != queue[0].Head {
+			return false
+		}
+		out[diff.GeomPair{Base: x.Base, Head: x.Head}] = diff.GeomResult{State: "different", Evidence: x.Evidence}
+		done()
+		return true
+	}
+	for failed := 0; len(queue) > 0 && free() > 0 && failed < 3; {
+		b, err := json.Marshal(map[string]any{"geom_dirs": q.GeomDirs, "pairs": queue})
+		if err != nil {
+			return err
+		}
+		before := len(queue)
+		output, err := q.R.runLines(b, patience, read, "explain", "-")
+		if len(queue) == 0 {
+			break
+		}
+		if len(queue) < before {
+			failed = 0
+		}
+		if !errors.Is(err, ErrTime) { // a pair that crashes the kernel, or a worker that does not work at all
+			failed++
+			queue[0].Evidence["explain_error"] = lastLine(output)
+		}
+		done()
+	}
+	return nil
 }
 
 // Executor implements analysis.Executor with batch subprocess calls.

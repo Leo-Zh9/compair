@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -58,7 +59,7 @@ def test_each_pair_is_printed_when_it_is_done(monkeypatch, capsys):
         printed.append(capsys.readouterr().out)
         return {"state": "different", "evidence": {"volume": float("inf")}}
 
-    monkeypatch.setattr("datum_geom.equivalence.compare", slow_compare)
+    monkeypatch.setattr("datum_geom.equivalence.decide", slow_compare)
     monkeypatch.setattr(cli.ShapeCache, "shape", lambda self, h: h)
     monkeypatch.setattr(cli.ShapeCache, "prop", lambda self, h: h)
     cli.cmd_equivalence({"geom_dirs": [], "pairs": [{"base": "a", "head": "b"}, {"base": "c", "head": "d"}]})
@@ -66,6 +67,20 @@ def test_each_pair_is_printed_when_it_is_done(monkeypatch, capsys):
     assert [(line["base"], line["head"]) for line in lines] == [("a", "b"), ("c", "d")]
     assert printed[0] == "" and printed[1].endswith("\n")
     assert lines[0]["evidence"] == {"volume": None}
+
+
+def test_what_changed_is_found_after_the_verdict(monkeypatch, capsys):
+    plate = BRepPrimAPI_MakeBox(40, 40, 5).Shape()
+    shapes = {"old": plate, "new": BRepAlgoAPI_Cut(plate, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, -1), gp_Dir(0, 0, 1)), 3, 9).Shape()).Shape()}
+    monkeypatch.setattr(cli.ShapeCache, "shape", lambda self, h: shapes[h])
+    pair = {"base": "old", "head": "new"}
+    cli.cmd_equivalence({"geom_dirs": [], "pairs": [pair]})
+    verdict = json.loads(capsys.readouterr().out)
+    assert verdict["state"] == "different" and "holes" not in verdict["evidence"]
+    cli.cmd_explain({"geom_dirs": [], "pairs": [{**pair, "evidence": dict(verdict["evidence"])}]})
+    told = json.loads(capsys.readouterr().out)
+    assert [h["change"] for h in told["evidence"].pop("holes")] == ["added"]
+    assert told == {**pair, "evidence": verdict["evidence"]}
 
 
 def test_interference_states():
