@@ -6,7 +6,7 @@ import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { surfaces } from "../src/formats/surface.ts";
-import { facts, POSITION_UNCLEAR } from "../src/lib/review.ts";
+import { facts, modelShift, POSITION_UNCLEAR } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 // A prism of this outline with round holes [x, y, radius].
@@ -160,4 +160,49 @@ test("the search ends at its limit, and what was not compared says so", async ()
   const one = async (...parts) => model(obj([parts]), "mm", noCad);
   const { changes: rest } = approximateDiff(await one(...long(45)), await one(...long(46.5), at(70, 0, 0, 0, 0, 35)), { ...DEFAULT_TOL, turnPoints: 0 }, surfaces(0.15, 1)).report;
   assert.deepEqual(rest.map((c) => [c.category, c.evidence.shape_compared]), [["geometry_modified", undefined], ["position_modified", undefined]]);
+});
+
+test("a model that turned as a whole is one line, and other changes are told apart from it", async () => {
+  const kinds = [angle(300), plate(80, 50, 6, [[60, 35, 4]]), block(40, 25, 60), prism([[0, 0], [50, 0], [0, 30]], 20), block(35, 12, 9), prism([[0, 0], [22, 0], [22, 9], [9, 9], [9, 31], [0, 31]], 7)];
+  const spots = [at(), at(20, 60, 160), at(200, 5, 150), at(60, 90, 0, 0, 0, 25), at(120, 80), at(120, 120)];
+  const standing = kinds.map((shape, i) => [shape, spots[i]]);
+  const by = (move, parts = standing) => parts.map(([shape, place]) => [shape, move.clone().multiply(place)]);
+  const go = async (old, now) => {
+    const { report, scene } = await compare(obj(old), obj(now), noCad);
+    return { said: modelShift(report), rows: report.changes.map((c) => `${c.name} ${c.category.split("_")[0]}`), report, scene };
+  };
+  const turn = at(700, 40, 0, 0, 0, 90), tilt = at(-90, 300, 20, 30, 50, 170);
+  for (const move of [turn, tilt]) {
+    const { said, rows, scene } = await go(standing, by(move));
+    assert.match(said, /^Whole model moved [\d.]+ mm · [\d.]+°\. No other changes found above 0\.15 mm\.$/);
+    assert.deepEqual(rows, []);
+    // The viewer lays the new model over the old one with this. The old one stays as it is in the file.
+    const e = move.elements, want = [0, 1, 2].flatMap((r) => [0, 1, 2, 3].map((c) => e[4 * c + r]));
+    assert.ok(scene.registration.every((v, i) => Math.abs(v - want[i]) < 0.02), scene.registration.join());
+    assert.deepEqual([...scene.meshes[0].positions.slice(0, 9)], [...mesh(kinds[0]).positions.slice(0, 9)]);
+  }
+  // One part was edited and another one moved in the turned model.
+  const edited = standing.with(1, [plate(80, 50, 6, [[60, 35, 5]]), spots[1]]).with(2, [kinds[2], at(212, 5, 150)]);
+  const both = await go(standing, by(turn, edited));
+  assert.match(both.said, /^Model moved [\d.]+ mm · 90° \(5 of 6 parts agree\)\. Moves below are relative to it\.$/);
+  assert.deepEqual(both.rows, ["part 1 geometry", "part 2 position"]);
+  assert.ok(Math.abs(both.report.changes[1].evidence.centroid_moved_mm - 12) < 0.01);
+  // One part stayed behind.
+  const behind = await go(standing, by(turn).with(3, standing[3]));
+  assert.match(behind.said, /^Model .* \(5 of 6 parts agree\)/);
+  assert.deepEqual(behind.rows, ["part 3 position"]);
+});
+
+test("parts that turned on their own are no turn of the model", async () => {
+  const turn = at(700, 40, 0, 0, 0, 90), spots = [0, 1, 2, 3].map((i) => at(0, 90 * i));
+  const said = async (old, now) => {
+    const { report } = await compare(obj(old), obj(now), noCad);
+    return [modelShift(report), report.counts.position_modified];
+  };
+  const moved = (list, n) => list.map(([shape, place], i) => [shape, i < n ? turn.clone().multiply(place) : place]);
+  const parts = [plate(80, 50, 6, [[60, 35, 4]]), block(40, 25, 60), prism([[0, 0], [50, 0], [0, 30]], 20), block(30, 10, 5)].map((shape, i) => [shape, spots[i]]);
+  assert.deepEqual(await said(parts.slice(0, 2), moved(parts.slice(0, 2), 2)), ["", 2]); // two parts are no model
+  assert.deepEqual(await said(parts, moved(parts, 2)), ["", 2]); // as many stayed
+  // Each one turned where it stands.
+  assert.deepEqual(await said(parts, parts.map(([shape], i) => [shape, at(0, 90 * i, 0, 0, 0, 90)])), ["", 4]);
 });
