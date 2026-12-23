@@ -26,6 +26,8 @@ Sampling in both directions helps find moved holes and missing features. Triangl
 
 A mesh cuts a curve into flat facets. An export with other settings has other facets, which changes the volume and area of a round part without an edit. When the surfaces stay within the threshold and the corners of both meshes fit one curve, the result says how far they differ, and that this can be a small edit or another export of the same shape. The two cannot be told apart there. The browser makes the triangles of STEP, IGES and BREP files itself, so this can also follow an export that writes the same surface in another way. When a corner does not fit, the part is listed with its distance, even below the threshold. Coarse facets can be further apart than the threshold. The part is then listed as "Shape inconclusive", because a small edit could hide between them. Export both revisions with the same settings to be sure.
 
+A part with other colors is listed in STEP, IGES and DAE, with the colors by their share of the surface. When only their places changed, that is listed where the shape is the same. In 3MF and OBJ, colors are not compared, and a report without changes says so.
+
 A hint says when two files are probably not two versions of one part. One file is 10, 25.4 or 1,000 times as large, or two units apart in another way: check the units. Two single parts share almost no surface: check that you chose the right files. The changes are listed all the same.
 
 ## Drawings

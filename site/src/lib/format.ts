@@ -2,6 +2,7 @@ export const fmt = (v: number, digits = 1) =>
   v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export function colourHex(v: unknown) {
+  if (typeof v === "string") return v;
   if (!Array.isArray(v) || !v.length) return "none";
   return "#" + v.map((x) => Math.round(Number(x) * 255).toString(16).padStart(2, "0")).join("");
 }

@@ -230,5 +230,6 @@ export function threeMF(bytes: Uint8Array) {
     copies.set(name, copy + 1);
     visit(item, root, new Matrix4(), [], copy);
   }
-  return { parts, left, besides: besides(bytes) };
+  const text = besides(bytes);
+  return { parts, left, besides: text, unread: { what: "Colors, materials and slicer settings", text } };
 }
