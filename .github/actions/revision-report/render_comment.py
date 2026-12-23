@@ -418,26 +418,66 @@ def kind(change):
     return "inconclusive" if change["category"] in UNCERTAIN else change["category"]
 
 
+def reshaped(file):
+    """Whether a shape or a size in the file changed, or parts came or went."""
+    return any(c["category"] in ORDER[:3] or BOX.fullmatch(c.get("field") or "") for c in changes(file))
+
+
+QUIET = 6  # the rank of a file without anything to report
+
+
+def rank(file):
+    """The order of the files: what needs attention, then shapes, then the rest, and names and colours after that."""
+    if file["state"] in ("comparison_failed", "not_finished", "review_required"):
+        return 0
+    if any(c["category"] in UNCERTAIN for c in changes(file)):
+        return 1
+    if reshaped(file):
+        return 2
+    if model_shift(file)[0] or spins(file) or any(c["category"] != "metadata_changed" for c in changes(file)):
+        return 3
+    if changes(file):
+        return 4
+    return 5 if file["state"] == "unsupported" or remarks(file) or print_group(file) == "unknown" else QUIET
+
+
+def new_name(change):
+    return change["category"] == "metadata_changed" and change.get("field") == "name"
+
+
+def join_names(rows):
+    """Several new names in one file are one row. A file that was exported without names would fill the table."""
+    names = [change for _, (change,) in rows if new_name(change)]
+    if len(names) < 2:
+        return rows
+    return [*(row for row in rows if not new_name(row[1][0])), ((f"{len(names)} parts renamed", "—", "—"), names)]
+
+
 def select_rows(files, limit):
     """Return the rows of each file as cells and the changes they stand for. Without a limit each change has a row."""
     found = [[(describe(c), [c]) for c in sorted(changes(f), key=priority)] for f in files]
-    if not limit or sum(len(rows) or 1 for rows in found) <= limit:
+    if limit is None:
+        return found
+    found = [join_names(rows) for rows in found]
+    if sum(map(len, found)) <= limit:
         return found
     # They do not fit. Changes with the same text share a row.
     for i, rows in enumerate(found):
         same = {}
-        for cells, (change,) in rows:
-            same.setdefault(cells, []).append(change)
-        found[i] = [((f"{cells[0]} (×{len(group)})", *cells[1:]) if len(group) > 1 else cells, group)
-                    for cells, group in same.items()]
+        for cells, group in rows:
+            same.setdefault(cells, []).append(group)
+        found[i] = [((f"{cells[0]} (×{len(groups)})", *cells[1:]) if len(groups) > 1 else cells, [c for group in groups for c in group])
+                    for cells, groups in same.items()]
     every = [(j, i, kind(group[0])) for i, rows in enumerate(found) for j, (_, group) in enumerate(rows)]
-    important = [row for row in every if row[2] in list(KINDS)[:5]]
+    names = [row for row in every if row[2] == "metadata_changed"]
+    others = [row for row in every if row[2] != "metadata_changed"]
+    important = [row for row in others if row[2] in list(KINDS)[:5]]
 
-    # Whoever comes first gets a row: each important kind once, the top three of each file, which starts with
-    # one for every file, and then the rest from the first file on.
+    # Whoever comes first gets a row: one for every file, each important kind once, the top three of each file,
+    # the rest from the first file on, and names and colours at the end.
     kinds = {row[2]: row for row in sorted(important, reverse=True)}.values()
-    claims = [*kinds, *sorted(row for row in every if row[0] < 3), *every]
-    chosen = set(list(dict.fromkeys(claims))[:limit - found.count([])])
+    claims = [*(row for row in every if row[0] == 0), *kinds, *sorted(row for row in others if row[0] < 3), *others, *names]
+    chosen = set(list(dict.fromkeys(claims))[:limit])
     return [[row for j, row in enumerate(rows) if (j, i, kind(row[1][0])) in chosen] for i, rows in enumerate(found)]
 
 
@@ -445,16 +485,63 @@ def table_row(cells):
     return "| " + " | ".join(cells) + " |"
 
 
+def other_rows(file):
+    """The rows of a file that come before its list of changes."""
+    items = changes(file)
+    shift, whole = model_shift(file)
+    if shift and any(c["category"] == "position_modified" for c in items):
+        shift += "<br>Moves below are relative to it"
+    texts = [shift] if shift else []
+    turned = spins(file)
+    if turned:
+        texts.append(f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}")
+    texts.extend(remarks(file))
+    if not items and not turned and not remarks(file) and (whole or not shift):
+        state = {"added": "Added", "deleted": "Deleted"}.get(
+            file["state"], "No other changes detected" if texts else "No changes detected within supported checks")
+        if file["state"] in MISSING:
+            state = f"**Not compared**, {file.get('reason', 'the comparison failed')}"
+        elif file["state"] == "analyzed" and print_group(file) == "unknown":
+            state = "No other change found, but small ones can be missed" if texts else "No change found, but the file is not identical"
+        if file["state"] == "unsupported":
+            state = f"**Not compared.** {file['reason']}"
+        texts.append(state)
+    return [(text, "—", "—") for text in [*texts, *remarks(file, differs=False)]]
+
+
+def table_files(ordered, limit):
+    """The files that fit, the rows that are left for their changes, and whether the notes of a file share its first row.
+
+    They share it when a file would have no row otherwise.
+    """
+    # From the fourth file on, one without anything to report only takes what the changes of the others leave.
+    first = [f for i, f in enumerate(ordered) if i < 3 or rank(f) != QUIET]
+    joined = sum(len(other_rows(f)) + bool(changes(f)) for f in first) > limit
+    files = first[:limit]
+
+    def notes(file):
+        return not changes(file) if joined else len(other_rows(file))
+
+    room = limit - sum(map(notes, files))
+    spare = room - sum(map(len, select_rows(files, room)))
+    for file in ordered[len(first):]:
+        spare -= notes(file)
+        if spare < 0:
+            break
+        files.append(file)
+    return files, room, joined
+
+
 def change_table(report, ordered, detail, repo, direct):
     # Reserve space for the preview and report links. Share the row budget across files.
-    files = ordered if detail == "full" else ordered[:3]
+    files, room, joined = (ordered, None, False) if detail == "full" else table_files(ordered, 12)
     names = [(f.get("headPath") or f["basePath"]).rsplit("/", 1)[-1] for f in files]
     frequencies = Counter(names)
     table = []
     budget = 52000
     listed = 0
     hidden = Counter(kind(c) for f in ordered for c in changes(f))
-    for file, name, selected in zip(files, names, select_rows(files, 12 if detail == "standard" else None)):
+    for file, name, selected in zip(files, names, select_rows(files, room)):
         if budget < 0:
             break
         compact = frequencies[name] == 1 and not file["fileStatus"].startswith("R")
@@ -465,27 +552,12 @@ def change_table(report, ordered, detail, repo, direct):
             title = source(file, report, repo, compact)
         if links := other_revisions(file, report, repo, named=not link):
             title += "<br>" + links
-        items = changes(file)
-        shift, whole = model_shift(file)
-        if shift and any(c["category"] == "position_modified" for c in items):
-            shift += "<br>Moves below are relative to it"
-        rows = [(shift, "—", "—")] if shift else []
-        turned = spins(file)
-        if turned:
-            rows.append((f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}", "—", "—"))
-        rows.extend((text, "—", "—") for text in remarks(file))
-        if not items and not turned and not remarks(file) and (whole or not shift):
-            state = {"added": "Added", "deleted": "Deleted"}.get(
-                file["state"], "No other changes detected" if rows else "No changes detected within supported checks")
-            if file["state"] in MISSING:
-                state = f"**Not compared**, {file.get('reason', 'the comparison failed')}"
-            elif file["state"] == "analyzed" and print_group(file) == "unknown":
-                state = "No other change found, but small ones can be missed" if rows else "No change found, but the file is not identical"
-            if file["state"] == "unsupported":
-                state = f"**Not compared.** {file['reason']}"
-            rows.append((state, "—", "—"))
-        rows.extend((text, "—", "—") for text in remarks(file, differs=False))
-        for j, (cells, group) in enumerate([*((cells, []) for cells in rows), *selected]):
+        rows = [*((cells, []) for cells in other_rows(file)), *selected]
+        if joined:
+            shared = rows[:len(rows) - len(selected) + 1]
+            (_, *values), group = shared[-1]
+            rows[:len(shared)] = [(("<br>".join(cells[0] for cells, _ in shared), *values), group)]
+        for j, (cells, group) in enumerate(rows):
             row = (title if j == 0 else "", *cells)
             budget -= 1 + len(table_row(row).encode())
             if budget < 0:
@@ -554,17 +626,9 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if prints:
         parts.append("See job summary for print checks" if url else "See print checks below")
 
-    def rank(file):
-        if file["state"] in ("comparison_failed", "not_finished", "review_required"):
-            return 0
-        if any(c["category"] in UNCERTAIN for c in changes(file)):
-            return 1
-        if changes(file):
-            return 2
-        return 3 if file["state"] == "unsupported" or remarks(file) or print_group(file) == "unknown" else 4
-
     ordered = sorted(files, key=rank)
-    preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)
+    # The preview shows shapes, so a file with a changed shape has a place in it before any other.
+    preview, direct = preview_links(report, sorted(ordered, key=lambda file: not reshaped(file)), repo, public, pr, run, unit, tolerance)
     links = []
     if not public:
         preview = f"**[🔗 Compare local files]({SITE}compare/?files=1)**"

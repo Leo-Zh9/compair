@@ -14,7 +14,7 @@ Select a row or part to inspect it. Select it again, choose **Clear**, click emp
 
 Large comparisons group shape and property edits, placements, and part counts. **Needs verification** separates uncertain matches from confirmed changes. **File details** contains metadata and assembly hierarchy edits. The report retains individual records for each placement and definition.
 
-The Action includes up to three successfully compared public GitHub.com pairs that fit in the link. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. When files are left out, it also carries how many there are, and the page says so. The browser fetches only the selected pair from GitHub without credentials, also when a revision is in Git LFS. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
+The Action includes up to three successfully compared public GitHub.com pairs that fit in the link, starting with files whose shape changed. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. When files are left out, it also carries how many there are, and the page says so. The browser fetches only the selected pair from GitHub without credentials, also when a revision is in Git LFS. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
 
 Private repositories use **Compare local files** instead. In the comment, open the filename and **before**, choose **Download raw file** on both pages, and drop the files on the compare page. This needs only your own access to the repository, and works for files in Git LFS. If GitHub cannot provide a file in Git LFS or the revisions are no longer public, download both files with your own access. File additions and deletions have one revision and appear in the report.
 
@@ -26,7 +26,7 @@ On the [homepage](https://compear.vercel.app/), open **GitHub setup** and choose
 | --- | --- | --- |
 | Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
 | Brief | `comment-detail: brief` | Counts, warnings, revision and report link |
-| Standard (default) | `comment-detail: standard` | One table with up to 12 rows across three files. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
+| Standard (default) | `comment-detail: standard` | One table with up to 12 rows. Every changed file gets a row before any gets a second one, with shapes, positions and quantities before names and colours. Several renamed parts of one file are one row. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
 | Full | `comment-detail: full` | One table across all files, up to the comment size limit. |
 
 Before and after values use the same units within each row. Values from a file keep every digit that changed. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Positions leave out trailing zeros. In every other row both sides have the same number of decimals. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.

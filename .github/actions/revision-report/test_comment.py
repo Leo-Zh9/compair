@@ -53,7 +53,7 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("old=%EF", body)
 
     def test_top_of_the_job_summary(self):
-        data = report(*[file() for _ in range(5)])
+        data = report(*[file() for _ in range(14)])
         comment = render(data, "standard", "url", prints=True).splitlines()
         summary = render(data, "standard", None, prints=True).splitlines()
         self.assertEqual([line for line in comment if line.startswith("|")], [line for line in summary if line.startswith("|")])
@@ -101,13 +101,13 @@ class CommentTest(unittest.TestCase):
         self.assertIn("1 file · model moved · differences below the threshold in 1 file\n", body)
         self.assertIn(f"| Whole model moved 100 mm |\n|  | {text} |", body)
         self.assertNotIn("no other changes", body.lower())
-        renamed = [dict(category="metadata_changed", name="a", field="name", before="a", after=f"b{i}") for i in range(20)]
+        renamed = [dict(category="metadata_changed", name="a", field="color", before="a", after=f"b{i}") for i in range(20)]
         item = stl("a.stl", **hidden, changes=renamed)
         body = render(report(item, same), "standard", "url")
         self.assertIn("2 files · 20 changes · differences below the threshold in 1 file\n", body)
-        self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` `name` | `a` | `b0` |", body)
-        self.assertEqual(body.count("| `a` `name` |"), 11)
-        self.assertIn("\n9 more changes in the full report: 9 renamed or recoloured.\n", body)
+        self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` `color` | `a` | `b0` |", body)
+        self.assertEqual(body.count("| `a` `color` |"), 10)
+        self.assertIn("\n10 more changes in the full report: 10 renamed or recoloured.\n", body)
         # The size limit of a long comment still holds, and the headline counts every file.
         many = [stl(f"{'x' * 80}{i}.stl", **hidden) for i in range(600)]
         body = render(report(same, *many), "full", "url", repo="https://github.com/owner/repo")
@@ -314,7 +314,7 @@ class CommentTest(unittest.TestCase):
 
     def test_names_and_colours_come_last(self):
         item = file()
-        item["report"]["changes"] = [dict(category="metadata_changed", name=f"M{i}", field="name", before="a", after="b") for i in range(14)]
+        item["report"]["changes"] = [dict(category="metadata_changed", name=f"M{i}", field="color", before="a", after="b") for i in range(14)]
         item["report"]["changes"] += [dict(category="quantity_changed", name="bearing", before=8, after=6),
                                       dict(category="removed", name="rail_bearing")]
         body = render(report(item), "standard", "url")
@@ -388,6 +388,92 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(len(self.rows(body)[0]), 12)
         self.assertEqual(body.count("No changes detected"), 2)
 
+    def test_a_file_that_was_exported_without_names(self):
+        # The review of four files in pull request 196, where the names filled the table and mount.stl was not in it.
+        def item(name, *changes):
+            path = f"examples/step-review/{name}"
+            return dict(fileStatus="M", basePath=path, headPath=path, state="analyzed", report={"changes": list(changes)})
+        def shape(name, before, after):
+            return dict(category="geometry_modified", name=name, before={"dims_mm": before}, after={"dims_mm": after})
+        def renamed(before, after):
+            return dict(category="metadata_changed", level="definition", name=after, field="name", before=before, after=after)
+        old = ["gantry", "carriage_plate", "rail_bearing", "motor_mount", "m3_screw", "leg_tube", "linear_rail", "m5_screw",
+               "nema17_motor", "base_plate", "carriage_assembly", "motor_unit", "foot_pad", "leg_assembly"]
+        hole = dict(category="geometry_modified", name="carriage_plate", before={"faces": 10}, after={"faces": 11})
+        mesh = dict(category="geometry_modified", name="Mesh", before={"volume_mm3": 47599.374}, after={"volume_mm3": 47198.749})
+        files = [item("c05_add_hole.step", hole), item("c10_rename_part.step", renamed("m5_screw", "M5x16 SHCS")),
+                 item("c12_anonymized_resize.step", *(renamed(name, f"Part{i:03}") for i, name in enumerate(old)),
+                      shape("Part004", [6, 36, 36], [6, 40, 40])),
+                 item("mount.stl", mesh)]
+        data = dict(report(*files), baseCommit="b" * 40, headCommit="a" * 40)
+        args = dict(repo="https://github.com/owner/repo", public=True, pr="196", run="1")
+        body = render(data, "standard", "url", **args)
+        rows = [line for line in body.splitlines() if line.startswith("|")][2:]
+        self.assertEqual([next(iter(re.findall(r"^\| \[`(.*?)`\]", row)), "") for row in rows],
+                         ["c05_add_hole.step", "c12_anonymized_resize.step", "", "mount.stl", "c10_rename_part.step"])
+        self.assertIn("`Part004`", rows[1])
+        self.assertEqual(rows[2], "|  | 14 parts renamed | — | — |")
+        self.assertTrue(rows[4].endswith("| `M5x16 SHCS` `name` | `m5_screw` | `M5x16 SHCS` |"))
+        self.assertNotIn("in the full report", body)
+        # The link takes the three files with a changed shape.
+        link = re.search(r"Preview in browser\]\((.*?)\)", body)[1]
+        self.assertEqual(re.findall(r"old=[^&]*%2F([\w.]+)", link),
+                         ["c05_add_hole.step", "c12_anonymized_resize.step", "mount.stl"])
+        # The full table still has every name.
+        full = render(data, "full", "url", **args)
+        self.assertNotIn("parts renamed", full)
+        for name in old:
+            self.assertIn(f"`name` | `{name}` |", full)
+
+    def test_every_file_has_a_row_before_any_has_two(self):
+        def item(name, *groups):
+            return dict(file(), headPath=name, report={"changes": [
+                dict(category=c, name=f"{name} {i}", **({"field": "name", "before": "a", "after": "b"} if c == "metadata_changed" else {}))
+                for c, n in groups for i in range(n)]})
+        def names(body):
+            return re.findall(r"^\| `(.*?)` \|", body, re.M)
+        # Shapes first, then places and quantities, then names, whatever the order of the paths.
+        mixed = [item("name.step", ("metadata_changed", 5)), item("count.step", ("quantity_changed", 5)),
+                 item("place.step", ("position_modified", 5)), item("shape.step", ("geometry_modified", 5), ("metadata_changed", 5))]
+        shifted = dict(file(), headPath="shift.step", report={"changes": [], "registration": {"translation_mm": [5, 0, 0], "rotation_deg": 0}})
+        body = render(report(*mixed, shifted), "standard", "url")
+        self.assertEqual(names(body), ["shape.step", "count.step", "place.step", "shift.step", "name.step"])
+        self.assertEqual(self.rows(body)[0].count("5 parts renamed"), 1)
+        self.assertEqual(len(self.rows(body)[0]), 12)
+        self.assertIn("\n11 more changes in the full report: 2 reshaped, 2 moved, 2 with another quantity, 5 renamed or recoloured.\n", body)
+        # The names of one file give way to the shapes of another.
+        body = render(report(item("a.step", ("geometry_modified", 1), ("metadata_changed", 5)), item("b.step", ("geometry_modified", 12))), "standard", "url")
+        self.assertEqual((body.count("shape changed"), body.count("parts renamed")), (12, 0))
+        self.assertIn("\n6 more changes in the full report: 1 reshaped, 5 renamed or recoloured.\n", body)
+        # In the link, a file with a changed shape also comes before those that need attention for another reason.
+        policy = [dict(item(f"{i}.step", ("metadata_changed", 1)), basePath=f"{i}.step", state="review_required") for i in range(3)]
+        data = dict(report(*policy, dict(mixed[3], basePath="shape.step")), baseCommit="b" * 40, headCommit="a" * 40)
+        body = render(data, "standard", "url", repo="https://github.com/owner/repo", public=True, pr="1", run="1")
+        self.assertEqual(re.findall(r"old=([\w.]+)", re.search(r"Preview in browser\]\((.*?)\)", body)[1]), ["shape.step", "0.step", "1.step"])
+        self.assertLess(body.index("[`0.step`]"), body.index("[`shape.step`]"))
+        # With more files than rows, each file in the table has one.
+        many = [item(f"{i:02}.step", ("geometry_modified", 3)) for i in range(15)]
+        body = render(report(*many), "standard", "url")
+        self.assertEqual(names(body), [f"{i:02}.step" for i in range(12)])
+        self.assertEqual(len(self.rows(body)[0]), 12)
+        self.assertIn("\n33 more changes and 3 more files in the full report: 33 reshaped.\n", body)
+        # A note about a file shares the row of its first change when another file would have no row.
+        noted = item("08.step", ("position_modified", 3))
+        noted["report"]["registration"] = {"translation_mm": [5, 0, 0], "rotation_deg": 0}
+        body = render(report(*many[:11], noted, *mixed[1:3]), "standard", "url")
+        self.assertEqual((len(names(body)), len(self.rows(body)[0])), (12, 12))
+        self.assertIn("| `08.step` | Whole model moved 5 mm<br>Moves below are relative to it<br>`08.step 0` · placement changed |", body)
+        self.assertIn("\n34 more changes and 2 more files in the full report: 22 reshaped, 7 moved, 5 with another quantity.\n", body)
+        body = render(report(*[noted] * 9), "standard", "url")
+        self.assertEqual((len(names(body)), len(self.rows(body)[0])), (9, 12))
+        self.assertEqual(render(report(*many[:10], noted), "standard", "url").count("|  | `08.step 0` · placement changed |"), 1)
+        # Files without a change do not take the rows of changes, and fill the table when there is room.
+        same = [item(f"same{i}.step") for i in range(20)]
+        body = render(report(*same, item("shape.step", ("geometry_modified", 30))), "standard", "url")
+        self.assertEqual((len(names(body)), body.count("shape changed")), (3, 10))
+        body = render(report(*same, item("shape.step", ("geometry_modified", 4))), "standard", "url")
+        self.assertEqual((len(names(body)), body.count("shape changed")), (9, 4))
+
     def test_rows_with_the_same_text_are_one(self):
         pin = dict(category="added", name="pin")
         twelve = render(report(dict(file(), report={"changes": [pin] * 12})), "standard", "url")
@@ -448,7 +534,7 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("before", render(report(compared(path)), "standard", "url"))
         self.assertNotIn("before", show(compared("x" * 1600 + ".step")))
         # The job summary also links the files that the table leaves out, within a limit.
-        many = [compared(f"{i}.step") for i in range(3)]
+        many = [compared(f"{i}.step") for i in range(12)]
         body = show(*many, compared(path), renamed, deleted, url=None)
         listed = body.split("<details>")[1]
         self.assertEqual(listed.count("\n- "), 3)
@@ -458,7 +544,7 @@ class CommentTest(unittest.TestCase):
         body = show(*[compared(f"{'x' * 80}{i}.step") for i in range(900)], url=None)
         self.assertLess(len(body.encode()), 110000)
         listed = body.split("<details>")[1]
-        self.assertIn(f"\n- and {897 - listed.count('[before]')} more\n", listed)
+        self.assertIn(f"\n- and {888 - listed.count('[before]')} more\n", listed)
 
     def test_a_mesh_that_is_no_longer_closed(self):
         text = "1 part is no longer a closed mesh: faces are missing, turned inside out or do not meet."
@@ -728,11 +814,11 @@ class CommentTest(unittest.TestCase):
         self.assertIn(r"| `angle\|arm.urdf` | `A\|B` `mesh filename` | — | `a\|b.stl` |", body)
 
     def test_full_table_has_no_duplicates(self):
-        data = report(*[dict(file(), headPath=str(i) + ".step") for i in range(5)])
+        data = report(*[dict(file(), headPath=str(i) + ".step") for i in range(14)])
         full = render(data, "full", "url")
-        self.assertEqual(full.count("moved 5 mm"), 5)
+        self.assertEqual(full.count("moved 5 mm"), 14)
         self.assertNotIn("<details>", full)
-        self.assertEqual(render(data, "standard", "url").count("moved 5 mm"), 3)
+        self.assertEqual(render(data, "standard", "url").count("moved 5 mm"), 12)
 
     def test_fallback_and_older_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
