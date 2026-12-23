@@ -80,16 +80,16 @@
   },
   "counts": {
    "geometry_modified": 6,
-   "metadata_changed": 52,
-   "position_modified": 16
+   "metadata_changed": 50,
+   "position_modified": 14
   },
-  "bytes": 1775145
+  "bytes": 1773893
  },
  {
   "name": "jubilee-groovemount",
   "project": "Jubilee",
   "title": "Bondtech extruder",
-  "summary": "The wedge plate turned 180°, and three holes in the tool plate moved with it. The shape check for three socket cap screws was inconclusive.",
+  "summary": "The wedge plate turned 180°, and three holes in the tool plate moved with it.",
   "focus": "v6_hotend_fan_with_shroud",
   "hook": "The hotend fan moved 19.6 mm and turned 180°.",
   "label": "Jubilee",
@@ -106,12 +106,11 @@
    "path": "tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/cads/STEP/bondtech_groovemount_extruder.STEP"
   },
   "counts": {
-   "geometry_inconclusive": 1,
    "geometry_modified": 1,
    "metadata_changed": 1,
    "position_modified": 9
   },
-  "bytes": 3773966
+  "bytes": 3772840
  },
  {
   "name": "stealthchanger-sb-backplate",
@@ -169,6 +168,6 @@
    "removed": 41,
    "unresolved_identity": 5
   },
-  "bytes": 2278386
+  "bytes": 2278385
  }
 ]
