@@ -6,6 +6,7 @@
 import type { Vector3 } from "three";
 import { areaOf, spread } from "../formats/spread.ts";
 import type { Look } from "../formats/look.ts";
+import type { Pieces } from "../formats/remarks.ts";
 import { cornerNumbers, mix } from "./corners.ts";
 import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
@@ -26,6 +27,7 @@ export interface ParsedPart {
 export interface Parsed {
   parts: ParsedPart[];
   images?: string[]; // the images on the parts of a glTF file
+  left?: Pieces; // the volumes of a 3MF project that are no bodies
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
 }
 

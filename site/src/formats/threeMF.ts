@@ -3,10 +3,12 @@ import { SaxesParser } from "saxes";
 import { Matrix4 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import { numbers, part } from "./parts.ts";
+import type { Pieces } from "./remarks.ts";
 import { Unsupported } from "./unsupported.ts";
 
-type Ref = { id: string; m: Matrix4 };
+type Ref = { id: string; m: Matrix4; path?: string };
 type Object3MF = { name: string; p: number[]; index: number[]; refs: Ref[] };
+type Model3MF = ReturnType<typeof read>;
 const scales = new Map(
   Object.entries({ micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 }),
 );
@@ -15,15 +17,16 @@ function damaged(): never {
   throw new Error("Could not read 3MF geometry.");
 }
 
-const limit = 100 * 1024 * 1024;
+const limit = 200 * 1024 * 1024; // two files of 158 MB need 1 GB of memory
+const productionSpace = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06";
 const isModel = /^3d\/.*\.model$/i;
-function unzip(bytes: Uint8Array) {
+function unzip(bytes: Uint8Array, wanted: RegExp) {
   let size = 0;
   let files: Record<string, Uint8Array> = {};
   try {
     files = unzipSync(bytes, {
       filter(file) {
-        if (!isModel.test(file.name)) return false;
+        if (!wanted.test(file.name)) return false;
         size += file.originalSize;
         return size <= limit;
       },
@@ -31,8 +34,11 @@ function unzip(bytes: Uint8Array) {
   } catch {
     damaged(); // the messages of the zip and XML readers do not name the file
   }
-  if (size > limit) throw new Error("Use a 3MF model under 100 MB uncompressed.");
-  return Object.values(files);
+  if (size > limit) throw new Error(`The 3MF unpacks to ${Math.ceil(size / 1024 / 1024)} MB. Choose one that stays under 200 MB, or export single parts as STL.`);
+  // The names of files in a package have no case.
+  const found = new Map(Object.entries(files).map(([name, data]) => ["/" + name.toLowerCase(), data]));
+  if (found.size < Object.keys(files).length) damaged();
+  return found;
 }
 
 // Everything in the file but its triangles, pictures and dates, as text. Two files hold the same prints
@@ -53,12 +59,12 @@ function besides(bytes: Uint8Array) {
     files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes, {
-      filter: (file) => !pictures.test(file.name) && (size += file.originalSize) <= 2 * limit,
+      filter: (file) => !pictures.test(file.name) && (size += file.originalSize) <= limit,
     });
   } catch {
     return null;
   }
-  if (size > 2 * limit) return null;
+  if (size > limit) return null;
   let numbered = false;
   const whole: string[] = [],
     rest: string[] = [];
@@ -81,7 +87,8 @@ function read(model: Uint8Array) {
     build: Ref[] = [];
   let current: Object3MF | undefined,
     scale = 0,
-    refused = "";
+    refused = "",
+    production: string[] = []; // the prefixes of the extension that lets a model use another one of its package
   const parser = new SaxesParser();
   parser.on("error", damaged);
   parser.on("doctype", () => {
@@ -92,7 +99,9 @@ function read(model: Uint8Array) {
       case "model":
         scale = scales.get(a.unit ?? "millimeter") ?? 0;
         if (!scale) throw new Error("Unsupported 3MF unit.");
-        if (a.requiredextensions) refused = "The 3MF model needs an extension. Export a plain 3MF model.";
+        production = Object.keys(a).filter((k) => a[k] === productionSpace).map((k) => k.replace(/^xmlns:/, ""));
+        if (a.requiredextensions?.trim().split(/\s+/).some((prefix) => !production.includes(prefix)))
+          refused = "The 3MF model needs an extension. Export a plain 3MF model.";
         break;
       case "object":
         if (!a.id || objects.has(a.id) || current) throw new Error("Invalid 3MF object.");
@@ -115,14 +124,14 @@ function read(model: Uint8Array) {
         break;
       case "component":
       case "item": {
-        if (Object.keys(a).some((k) => k.endsWith(":path")))
-          refused = "External 3MF components are unsupported.";
+        const paths = Object.keys(a).filter((k) => k.endsWith(":path"));
+        if (paths.some((k) => !production.includes(k.slice(0, -5)))) refused = "External 3MF components are unsupported.";
         const m = new Matrix4();
         if (a.transform) {
           const t = numbers(a.transform, 12);
           m.set(t[0], t[3], t[6], t[9], t[1], t[4], t[7], t[10], t[2], t[5], t[8], t[11], 0, 0, 0, 1);
         }
-        (current?.refs ?? build).push({ id: a.objectid, m });
+        (current?.refs ?? build).push({ id: a.objectid, m, path: a[paths[0]] });
         break;
       }
     }
@@ -134,28 +143,92 @@ function read(model: Uint8Array) {
   return { objects, build, scale, refused };
 }
 
+// Which of several models is the one to print.
+function start(rels: Uint8Array | undefined) {
+  let target = "";
+  if (!rels) return target;
+  const parser = new SaxesParser();
+  parser.on("error", damaged);
+  parser.on("opentag", ({ name, attributes: a }) => {
+    if (name.split(":").pop() === "Relationship" && a.Type?.endsWith("/3dmodel")) target = a.Target ?? "";
+  });
+  parser.write(new TextDecoder().decode(rels)).close();
+  return "/" + target.replace(/^\//, "").toLowerCase();
+}
+
+// Bambu Studio and OrcaSlicer keep the names of the parts beside the models, and which of them are no bodies:
+// what the slicer cuts away, and boxes that hold settings or steer the supports. The same file has the path of
+// the source on the computer of its author, which must not go anywhere.
+const helpers = new Map(Object.entries({
+  negative_part: "negative part", modifier_part: "modifier", support_blocker: "support blocker", support_enforcer: "support enforcer",
+}));
+function settings(config: Uint8Array | undefined) {
+  const names = new Map<string, string>(), // by the number of an object, or of an object and its part
+    helps = new Map<string, string>();
+  if (!config) return { names, helps };
+  let object = "",
+    inside = "";
+  const parser = new SaxesParser();
+  parser.on("error", damaged);
+  parser.on("opentag", ({ name, attributes: a }) => {
+    if (name === "object") object = inside = a.id;
+    else if (name === "part") {
+      inside = object + "/" + a.id;
+      const help = helpers.get(a.subtype);
+      if (help) helps.set(inside, help);
+    } else if (name === "metadata" && a.key === "name" && a.value) names.set(inside, a.value);
+  });
+  parser.on("closetag", ({ name }) => {
+    if (name === "part") inside = object;
+    if (name === "object") inside = "";
+  });
+  parser.write(new TextDecoder().decode(config)).close();
+  return { names, helps };
+}
+
 export function threeMF(bytes: Uint8Array) {
-  const models = unzip(bytes).map(read);
-  if (!models.length) throw new Error("Missing 3MF model.");
-  // Every model was read to its end first, so that a damaged file is reported as damaged.
-  if (models.length > 1) throw new Unsupported("Use one self-contained 3MF model.");
-  const { objects, build, scale, refused } = models[0];
-  if (refused) throw new Unsupported(refused);
-  const parts: ParsedPart[] = [];
+  const models = new Map([...unzip(bytes, isModel)].map(([name, data]) => [name, read(data)]));
+  if (!models.size) throw new Error("Missing 3MF model.");
+  const beside = unzip(bytes, /^_rels\/\.rels$|^metadata\/model_settings\.config$/i);
+  const { names, helps } = settings(beside.get("/metadata/model_settings.config"));
+  // Everything was read to its end first, so that a damaged file is reported as damaged.
+  for (const { refused } of models.values()) if (refused) throw new Unsupported(refused);
+  const root = models.size > 1 ? models.get(start(beside.get("/_rels/.rels"))) : [...models.values()][0];
+  if (!root) throw new Unsupported("Use one self-contained 3MF model.");
+  const { build, scale } = root;
+  const parts: ParsedPart[] = [],
+    left: Pieces = new Map();
   let size = 0,
     visits = 0;
-  function visit(ref: Ref, world: Matrix4, path: string[]) {
-    const o = objects.get(ref.id);
+  function visit(ref: Ref, from: Model3MF, world: Matrix4, path: string[], copy: number, top?: string, inside = new Matrix4()) {
+    const at = ref.path === undefined ? from : models.get(ref.path.toLowerCase());
+    if (!at) throw new Error("The 3MF uses a model that is not in the file. Export the parts as STL.");
+    const o = at.objects.get(ref.id);
     if (!o || !scale || !(o.index.length || o.refs.length) || path.length > 64 || ++visits > 5000)
-      throw new Error("Invalid or deeply nested 3MF assembly.");
-    const transform = world.clone().multiply(ref.m);
+      throw new Error("Invalid or deeply nested 3MF assembly. Export the parts as STL.");
+    if (at.scale !== scale) throw new Unsupported("The 3MF mixes units. Export the parts as STL.");
+    const transform = world.clone().multiply(ref.m),
+      number = top === undefined ? ref.id : top + "/" + ref.id,
+      name = names.get(number) ?? o.name,
+      help = helps.get(number);
     if (o.index.length) {
       size += o.p.length + o.index.length;
       if (size > 24000000) throw new Error("3MF assembly is too large.");
-      parts.push(part(o.name, path, o.p, o.index, transform, scale));
+      if (help) {
+        // The object that it belongs to counts, and where it is in there, but not where the object stands on the plate.
+        const { positions, index } = part(name, [], o.p, o.index, inside.clone().multiply(ref.m), scale);
+        const text = new TextDecoder("latin1");
+        left.set(help, [...(left.get(help) ?? []), [path.join("\n"), String(copy), text.decode(positions), text.decode(index)]]);
+      } else parts.push(part(name, path, o.p, o.index, transform, scale));
     }
-    for (const child of o.refs) visit(child, transform, [...path, o.name]);
+    for (const child of o.refs) visit(child, at, transform, [...path, name], copy, top ?? ref.id, top === undefined ? inside : inside.clone().multiply(ref.m));
   }
-  for (const item of build) visit(item, new Matrix4(), []);
-  return { parts, besides: besides(bytes) };
+  const copies = new Map<string, number>(); // how many objects of a name there were before, as in two cubes
+  for (const item of build) {
+    const name = names.get(item.id) ?? "",
+      copy = copies.get(name) ?? 0;
+    copies.set(name, copy + 1);
+    visit(item, root, new Matrix4(), [], copy);
+  }
+  return { parts, left, besides: besides(bytes) };
 }

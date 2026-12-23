@@ -69,6 +69,114 @@ test("3MF expands nested build transforms and units", async () => {
   await assert.rejects(model(file("assembly.3mf", two), "mm", noCad), /one self-contained/);
 });
 
+test("3MF projects of Bambu Studio keep each part in a model of its own", async () => {
+  const space = 'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"';
+  const wrap = (inside, attributes = space) => `<model unit="millimeter" ${attributes}>${inside}</model>`;
+  const mesh = (id, width) => `<object id="${id}"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="${width}" y="0" z="0"/><vertex x="0" y="${width}" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>`;
+  const use = (path, id, x) => `<component p:path="${path}" objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${x} 0 0"/>`;
+  const root = wrap(`<resources><object id="3"><components>${use("/3D/Objects/Two parts.model", 1, 0)}${use("/3D/Objects/Two parts.model", 2, 5)}</components></object>
+    <object id="5"><components>${use("/3d/objects/LID.model", 1, 0)}</components></object></resources>
+    <build><item objectid="3" transform="1 0 0 0 1 0 0 0 1 100 0 0"/><item objectid="5" transform="1 0 0 0 1 0 0 0 1 400 0 0"/></build>`);
+  const project = {
+    // The one to print is neither the first one nor called 3dmodel.model.
+    "3D/Objects/Two parts.model": wrap(`<resources>${mesh(1, 10)}${mesh(2, 2)}</resources><build/>`),
+    "3D/Objects/Lid.model": wrap(`<resources>${mesh(4, 20)}<object id="1"><components><component objectid="4"/></components></object></resources><build/>`),
+    "3D/plate.model": root,
+    "_rels/.rels": '<Relationships><Relationship Target="/Metadata/plate_1.png" Type="x/thumbnail"/><Relationship Target="/3D/plate.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+    "Metadata/model_settings.config": `<config><object id="3"><metadata key="name" value="Box &amp; logo"/><part id="1" subtype="normal_part"><metadata key="name" value="Box"/><metadata key="source_file" value="/home/me/secret.step"/></part>
+      <part id="2" subtype="negative_part"><metadata key="name" value="Logo"/></part></object><object id="5"><metadata key="name" value="Lid"/></object><plate><metadata key="name" value="Plate 1"/></plate></config>`,
+  };
+  const pack = (changes = {}, level = 6) => file("project.3mf", zipSync(Object.fromEntries(
+    Object.entries({ ...project, ...changes }).filter(([, text]) => text !== null).map(([name, text]) => [name, strToU8(text)])), { level }));
+  const open = async (changes) => (await model(pack(changes), "mm", noCad)).parts;
+  const tree = (parts) => parts.map(({ path }) => path.join(" / "));
+  const parts = await open();
+  assert.deepEqual(tree(parts), ["Box & logo / Box", "Lid / Object 1 / Object 4"]);
+  assert.deepEqual(parts.map(({ positions }) => positions[0]), [100, 400]);
+  assert.deepEqual(parts.map(({ positions }) => positions[3] - positions[0]), [10, 20]);
+
+  // An edit in one of the models is found, at its part.
+  const edit = { "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replaceAll('"20"', '"24"') };
+  const { report } = await compare(pack(), pack(edit), noCad);
+  assert.deepEqual(report.changes.map(({ category, name }) => [category, name]), [["geometry_modified", "Object 4"]]);
+
+  // What the slicer cuts away is no body. It is counted, and an edit of it is said.
+  const says = async (changes) => {
+    const { report, scene } = await compare(pack(), pack(changes), noCad);
+    // The settings hold a path on the computer of the author.
+    assert.doesNotMatch(JSON.stringify([report, scene]), /secret/);
+    return [report.changes.map(({ category }) => category), report.remarks.map(({ text, differs }) => [text, differs])];
+  };
+  const inTwo = (from, to) => ({ "3D/Objects/Two parts.model": project["3D/Objects/Two parts.model"].replaceAll(from, to) });
+  const inRoot = (from, to) => ({ "3D/plate.model": root.replaceAll(from, to) });
+  const same = ["Left out: 1 negative part. The same in both files.", false], other = ["Left out: 1 negative part. 1 negative part differs.", true];
+  assert.deepEqual(await says(), [[], [same]]);
+  assert.deepEqual(await says(inTwo('x="2"', 'x="3"')), [[], [other]]);
+  assert.deepEqual(await says(inRoot(" 5 0 0", " 6 0 0")), [[], [other]]);
+  // The object moved on the plate, and what is in it came along.
+  assert.deepEqual(await says(inRoot(" 100 0 0", " 130.1 0 0")), [["position_modified"], [same]]);
+
+  // It belongs to one object. In another one at the same place it cuts something else, also when both have one name.
+  const cutter = use("/3D/Objects/Two parts.model", 2, 5);
+  const moved = root.replace(cutter, "").replace(/(LID\.model" [^>]*>)/, "$1" + cutter);
+  const settings = project["Metadata/model_settings.config"], logo = settings.match(/<part id="2".*?<\/part>/s)[0];
+  for (const lid of ["Lid", "Box &amp; logo"]) {
+    const [before, after] = [settings, settings.replace(logo, "").replace('value="Lid"/>', 'value="Lid"/>' + logo)].map((text) => text.replace('"Lid"', `"${lid}"`));
+    const { report } = await compare(pack({ "Metadata/model_settings.config": before }), pack({ "3D/plate.model": moved, "Metadata/model_settings.config": after }), noCad);
+    assert.deepEqual([report.changes.length, report.remarks.map((r) => [r.text, r.differs])], [0, [other]], lid);
+  }
+
+  // Every kind has its name, and several of one kind are all counted and compared.
+  for (const [subtype, noun] of [["modifier_part", "modifier"], ["support_blocker", "support blocker"], ["support_enforcer", "support enforcer"]]) {
+    const all = (text) => text.replace("negative_part", subtype).replace('"normal_part"', `"${subtype}"`);
+    const { report } = await compare(pack({ "Metadata/model_settings.config": all(settings) }),
+      pack({ "Metadata/model_settings.config": all(settings), ...inTwo('"10"', '"11"') }), noCad);
+    assert.deepEqual(report.remarks.map((r) => r.text), [`Left out: 2 ${noun}s. 1 ${noun} differs.`]);
+  }
+
+  // Only the name of the object or the part is its name, wherever it stands.
+  const late = settings.replace(/(<object id="3">)(<metadata[^>]*>)(.*?)(<\/object>)/s, "$1$3$2$4").replace("<config>", '<config><metadata key="name" value="Project"/>');
+  assert.deepEqual(tree(await open({ "Metadata/model_settings.config": late })), tree(parts));
+  assert.deepEqual(tree(await open({ "Metadata/model_settings.config": settings.replace('<part id="1"', '</object><metadata key="name" value="Stray"/><object id="3"><part id="1"') })), tree(parts));
+
+  // Without the settings nobody knows the names, and that the logo is no body.
+  assert.deepEqual(tree(await open({ "Metadata/model_settings.config": null })),
+    ["Object 3 / Object 1", "Object 3 / Object 2", "Object 5 / Object 1 / Object 4"]);
+
+  const refused = async (changes, reason, sound) => {
+    await assert.rejects(open(changes), (e) => reason.test(e.message) && e instanceof Unsupported === sound, reason);
+  };
+  // Nothing outside the file is ever looked for.
+  for (const path of ["https://example.com/a.model", "../a.model", "/3D/a.model", "3D/Objects/Lid.model", ""])
+    await refused(inRoot("/3d/objects/LID.model", path), /uses a model that is not in the file\. Export the parts as STL/, false);
+  await refused({ "3D/Objects/Lid.model": wrap(`<resources><object id="1"><components>${use("/3D/plate.model", 5, 0)}</components></object></resources><build/>`) }, /nested 3MF assembly\. Export/, false);
+  await refused(inRoot('objectid="2"', 'objectid="9"'), /Invalid or deeply nested/, false);
+  await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("millimeter", "inch") }, /mixes units/, true);
+  await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("</model>", "") }, /^Could not read/, false);
+  await refused({ "3D/Objects/lid.model": project["3D/Objects/Lid.model"] }, /^Could not read/, false);
+  await refused({ "Metadata/model_settings.config": project["Metadata/model_settings.config"].slice(0, -20) }, /^Could not read/, false);
+  await refused({ "_rels/.rels": null }, /self-contained/, true);
+  // The same letter can stand for another extension, and a second one can be needed.
+  await refused(inRoot("production/2015/06", "slice/2015/07"), /^External 3MF components/, true);
+  await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("production/2015/06", "slice/2015/07") }, /needs an extension/, true);
+  await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace('requiredextensions="p"', 'requiredextensions="p b"') }, /needs an extension/, true);
+
+  // The limits hold for all models together.
+  const heavy = Buffer.from(pack({}, 0).bytes), last = heavy.lastIndexOf("3D/plate.model"); // its place in the directory
+  heavy.writeUInt32LE(200 * 1024 * 1024, last - 46 + 24); // allowed for one model, and the others are small
+  await assert.rejects(model(file("project.3mf", new Uint8Array(heavy)), "mm", noCad), /unpacks to 201 MB/);
+  // What is too large is not even unpacked: these bytes would be damage.
+  const noise = Array.from({ length: 400000 }, (_, i) => String.fromCharCode(33 + ((i * i * 7919 + i * 31) >> 5) % 90)).join("");
+  const bomb = Buffer.from(pack({ "3D/plate.model": root + noise }).bytes), entry = bomb.lastIndexOf("3D/plate.model") - 46;
+  const start = bomb.readUInt32LE(entry + 42);
+  bomb.fill(255, start + 30 + bomb.readUInt16LE(start + 26), start + 60 + bomb.readUInt16LE(start + 26));
+  await assert.rejects(model(file("project.3mf", new Uint8Array(bomb)), "mm", noCad), /^Error: Could not read/);
+  bomb.writeUInt32LE(200 * 1024 * 1024, entry + 24);
+  await assert.rejects(model(file("project.3mf", new Uint8Array(bomb)), "mm", noCad), /unpacks to 201 MB/);
+  const many = '<item objectid="5"/>'.repeat(2501); // two visits each
+  await refused(inRoot("</build>", many + "</build>"), /Invalid or deeply nested/, false);
+});
+
 test("URDF detects mass, collision and limit changes and normalizes numeric spelling", async () => {
   const a = file("public/examples/arm-v1.urdf"),
     b = file("public/examples/arm-v2.urdf");
@@ -932,10 +1040,10 @@ test("tells a file outside the supported formats from a damaged one", async () =
         const part = file("plate.3mf", zip(text.slice(0, i)));
         await fails(part, part, "3MF cut at " + i);
       }
-    // The last file of the zip says in the directory that it unpacks to 101 MB.
+    // The last file of the zip says in the directory that it unpacks to 201 MB.
     const large = (...models) => {
       const bytes = Buffer.from(zip(...models));
-      bytes.writeUInt32LE(101 * 1024 * 1024, bytes.lastIndexOf("PK\x01\x02") + 24);
+      bytes.writeUInt32LE(201 * 1024 * 1024, bytes.lastIndexOf("PK\x01\x02") + 24);
       return new Uint8Array(bytes);
     };
     for (const bytes of [
@@ -949,7 +1057,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
     }
     for (const bytes of [large(extended), large(extended, extended)]) {
       const part = file("plate.3mf", bytes);
-      const is = (error) => !(error instanceof Unsupported) && /under 100 MB/.test(error.message);
+      const is = (error) => !(error instanceof Unsupported) && /unpacks to 20[12] MB.*under 200 MB/.test(error.message);
       await assert.rejects(compare(part, part, noCad), is);
     }
     for (let i = 0; i < binary.length; i++) {
