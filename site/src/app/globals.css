@@ -1167,8 +1167,8 @@ dialog[open] {
     font-size: 19px;
     gap: 5px;
   }
-  .mast a svg {
-    width: 18px;
+  .mast > a:first-child svg {
+    height: 20px;
   }
   .mast button,
   .mast button.btn {
@@ -1800,6 +1800,10 @@ dialog.palette-dialog { width: min(420px, calc(100% - 28px)) }
 @media (max-width: 360px) {
   .mast .btn span { display: none }
   .mast button { white-space: nowrap }
+}
+@media (max-width: 340px) {
+  .mast { gap: 4px }
+  .mast > a:first-child { font-size: 15px }
 }
 @media (max-width: 960px) {
   .pr-preview .revision-label { border: 0; color: #bbb; background: #000a }

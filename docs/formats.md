@@ -1,6 +1,6 @@
 # Compare engineering files
 
-Open [Compare files](https://datum-diff.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON.
+Open [Compare files](https://compear.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON.
 
 ## Choose the comparison
 
@@ -10,7 +10,7 @@ Open [Compare files](https://datum-diff.vercel.app/compare/?files=1) and choose 
 | IGES, IGS or Open CASCADE BREP | Tessellated parts and surfaces | Names and hierarchy depend on the exporter. BREP defaults to millimeters. |
 | STL or OBJ | Surface changes across two revisions or different formats | Check units and coordinate axes. Comparing an assembly to one STL combines the surfaces and drops the parts list. An ASCII STL is read with all its bodies, or refused when it is cut off or a facet cannot be read. Loose lines and points in an OBJ are ignored. OBJ free-form surfaces are refused. |
 | 3MF | Build items, nested components, transforms and units | Use one self-contained core model. Required extensions, slicer settings and external parts are outside the review. |
-| GLB, glTF or COLLADA DAE | Static meshes and node transforms | Each glTF node with a mesh is one part, whatever its materials. Embed buffers and bake animation before export. Textures and materials of a glTF are left out of the comparison of shapes, and the result says on how many parts they differ or could not be compared. An image in a separate file is not opened. Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files, skins and morph targets are refused. A glTF with an extension that can change the shape, place or visibility of parts is refused, also when the extension is optional, and so is one with an extension that Datum does not know. A DAE needs triangles or polylists and no textures. Strips, fans and `polygons` elements with more than one polygon are refused. |
+| GLB, glTF or COLLADA DAE | Static meshes and node transforms | Each glTF node with a mesh is one part, whatever its materials. Embed buffers and bake animation before export. Textures and materials of a glTF are left out of the comparison of shapes, and the result says on how many parts they differ or could not be compared. An image in a separate file is not opened. Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files, skins and morph targets are refused. A glTF with an extension that can change the shape, place or visibility of parts is refused, also when the extension is optional, and so is one with an unknown extension. A DAE needs triangles or polylists and no textures. Strips, fans and `polygons` elements with more than one polygon are refused. |
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. Default values and the order of visual and collision elements do not count as changes. |
 | ASCII DXF | Layer, coordinates and sizes for lines, circles, arcs, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities are refused. |
 
@@ -46,7 +46,7 @@ A drawing can have up to 5,000 entities and 325,000 preview points. A circle tak
 
 Choose **Try a robot arm comparison** in the empty file picker. Select the forearm mass or elbow limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded.
 
-Expand macros in a trusted ROS workspace before review. Datum never executes Xacro, includes or expressions from a pull request.
+Expand macros in a trusted ROS workspace before review. Xacro, includes and expressions from a pull request are never executed.
 
 ```sh
 xacro robot.urdf.xacro > robot.urdf
@@ -56,7 +56,7 @@ For repositories that store both files, scope the Action to the generated URDF a
 
 ## Native CAD
 
-For SolidWorks, Fusion or Onshape, export both revisions as STEP from the same configuration, origin and unit system. Keep the exported path stable in Git. Use the original CAD tool to review feature history, mates, parameters or design intent. Datum does not open proprietary source files or connect to vendor accounts.
+For SolidWorks, Fusion or Onshape, export both revisions as STEP from the same configuration, origin and unit system. Keep the exported path stable in Git. Use the original CAD tool to review feature history, mates, parameters or design intent. Compear does not open proprietary source files or connect to vendor accounts.
 
 ## Command line
 

@@ -1,4 +1,4 @@
-import { BrowserLimits, DatumLimits } from "@/components/Limits";
+import { BrowserLimits, ExactLimits } from "@/components/Limits";
 import { fmt } from "@/lib/format";
 import { asset } from "@/lib/paths";
 import { short } from "@/lib/samples";
@@ -113,7 +113,7 @@ export function AboutPanel({
         <details className="disclosure">
           <summary>Exact STEP comparison limits</summary>
           <div className="pb-5">
-            <DatumLimits />
+            <ExactLimits />
           </div>
         </details>
       </section>

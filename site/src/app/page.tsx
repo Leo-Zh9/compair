@@ -6,7 +6,7 @@ import { openSetup, SetupDialog } from "@/components/Integration";
 import { seen } from "@/lib/analytics";
 import { asset, VENDOR } from "@/lib/paths";
 import { Revision } from "@/components/Revision";
-import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
+import { DEFAULT_SAMPLE, DOCS_URL, SITE_NAME, SOURCE_URL } from "@/lib/site";
 import { previewParams } from "@/lib/githubPreview";
 import "./home.css";
 
@@ -35,14 +35,14 @@ const formats = [
 const answers: [string, string, [string, string][]?][] = [
   ["How do I compare two revisions?", "Choose Compare files, then drop in the old and new revisions. Select a change to focus the model. Swipe between versions, view them side by side or isolate a part."],
   ["What files can I use?", formats.map(([name, desc]) => name + " — " + desc).join("\n"), [["Format guide", DOCS_URL + "formats.md"]]],
-  ["Can I use SolidWorks, Fusion or Onshape?", "Export both revisions as STEP using the same origin, units and configuration. Datam reviews the exported geometry. Feature history, mates and constraints stay in your CAD tool."],
+  ["Can I use SolidWorks, Fusion or Onshape?", `Export both revisions as STEP using the same origin, units and configuration. ${SITE_NAME} reviews the exported geometry. Feature history, mates and constraints stay in your CAD tool.`],
   ["Are my files uploaded?", "Local comparisons run in your browser. Your files stay on your device. The GitHub Action runs on your workflow runner. Public preview links fetch the two revisions from GitHub."],
   ["What do you measure?", "Anonymous page views, counted by Vercel: the page you open, the site that sent you, your approximate location, browser and device. An anonymous code, new every day, tells visitors apart. No cookies. Never your files, their names or the repository in a preview link."],
   ["How accurate is the comparison?", "The browser samples surfaces and can miss small edits. Its default threshold is 0.15 mm. The GitHub Action runs exact geometry checks on STEP pairs and flags inconclusive matches. Verify critical tolerances in your CAD tool."],
   ["How do I share a review?", "Copy link saves the camera, selected change and visible parts. For local comparisons, teammates need the same files. Your review decisions stay in your browser. Export Markdown or JSON from Report to share them."],
   ["Does it work with private repositories?", "Yes. Run the GitHub Action in your repository and read the report there. For a private 3D review, open the two files locally. Automatic web previews require public files."],
   ["What are the size limits?", "Local comparisons support up to 5,000 parts and 4 million triangles per 3D revision. Files can be up to 100 MB each, or about 200 MB for binary STL. Large models need a desktop with enough free memory. For a faster review, export just the affected subassembly."],
-  ["Is Datam free?", "Yes. It is open source, MIT licensed and needs no account. The STEP reader, occt-import-js with Open CASCADE, is licensed under LGPL-2.1.", [
+  [`Is ${SITE_NAME} free?`, "Yes. It is open source, MIT licensed and needs no account. The STEP reader, occt-import-js with Open CASCADE, is licensed under LGPL-2.1.", [
     ["Source", SOURCE_URL], ["Review guide", DOCS_URL + "github-review.md"], ["License", SOURCE_URL + "/blob/main/LICENSE"],
     ["STEP reader license", VENDOR + "license.occt.txt"],
   ]],
@@ -139,7 +139,7 @@ export default function Home() {
         <section className="spread" id="github" aria-labelledby="git-title">
           <div>
             <h2 id="git-title">Review changes<br />on GitHub.</h2>
-            <p>When a pull request changes a design file, Datam updates one comment with the measurements that changed.</p>
+            <p>When a pull request changes a design file, {SITE_NAME} updates one comment with the measurements that changed.</p>
             <p>Add the workflow in a pull request. Keep the check optional so your team can merge while it runs.</p>
             <button className="btn btn-secondary btn-lg" onClick={() => openSetup(setup)}>GitHub setup <Arrow /></button>
           </div>

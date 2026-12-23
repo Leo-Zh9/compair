@@ -1,6 +1,6 @@
 // Format and comparison limits shown in the file picker and Report tab.
 
-export function DatumLimits() {
+export function ExactLimits() {
   return (
     <ul className="prose-list">
       <li>

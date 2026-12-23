@@ -1,7 +1,7 @@
 DoomCube
 License: GPL-3.0 (see LICENSE.txt)
 
-Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for the Datum viewer.
+Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for this viewer.
 
 base: https://raw.githubusercontent.com/FrankenVoron/DoomCube-2/ac4685e306cca9779609b1a0f100297c4dbd3061/Mods/mvieleers/my_doomcube/CAD/frame.step
 

@@ -1,5 +1,5 @@
 import { inject, pageview, type BeforeSendEvent } from "@vercel/analytics";
-import { SITE_URL } from "./site.ts";
+import { OLD_SITE_URL, SITE_URL } from "./site.ts";
 
 // Every page name that can leave the browser. Only a state with its own address in the address bar
 // is a page. A click, a window or an error that leaves the address alone is not: the plan has no
@@ -45,7 +45,7 @@ function shortenReferrer() {
 // Called when a page opens. One that repeats with no other in between counts once.
 let last: Page | undefined;
 export function seen(page: Page) {
-  if (location.origin !== new URL(SITE_URL).origin || page === last) return;
+  if (![SITE_URL, OLD_SITE_URL].includes(location.origin + "/") || page === last) return;
   if (!last) {
     if (!shortenReferrer()) return;
     // Vercel sets the address of the script, on this site, when it builds.

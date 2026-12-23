@@ -236,7 +236,7 @@
   .home { width: min(90%, 610px) }
   .home-bar { height: 66px }
   .home-bar > a { font-size: 20px; gap: 6px }
-  .home-bar > a svg { width: 18px }
+  .home-bar > a svg { height: 20px }
   .home-bar nav { font-size: 13px; gap: clamp(12px, 3.6vw, 26px) }
   .pitch, .spread { grid-template-columns: 1fr; gap: 36px; padding-block: 52px }
   .pitch { padding-top: clamp(44px, 9vw, 75px); gap: 60px; padding-bottom: 60px }

@@ -18,7 +18,7 @@ import type { CameraStore } from "./Viewer3D";
 import { BASE_PATH } from "@/lib/paths";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
-import { DEFAULT_SAMPLE } from "@/lib/site";
+import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
 import { ReviewColors, useReviewColors } from "./ReviewColors";
 import { LABEL } from "@/types";
 import type { Change, Report, SampleInfo, Scene, Side } from "@/types";
@@ -792,11 +792,11 @@ export function CompareApp() {
 
     if (format === "json") {
       content = JSON.stringify({ title, notes, report, review: decisions, source: githubLink(issue) }, null, 2);
-      filename = "datam-comparison.json";
+      filename = SITE_NAME.toLowerCase() + "-review.json";
       mime = "application/json";
     } else {
       content = markdown(result, rows, decisions, githubLink(issue), stamp);
-      filename = "datam-comparison.md";
+      filename = SITE_NAME.toLowerCase() + "-review.md";
       mime = "text/markdown";
     }
 

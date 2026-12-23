@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { onlyPage, pages, seen } from "../src/lib/analytics.ts";
+import { OLD_SITE_URL } from "../src/lib/site.ts";
 
 const read = (path) => readFileSync(new URL("../src/" + path, import.meta.url), "utf8");
-const site = "https://datum-diff.vercel.app";
+const site = "https://compear.vercel.app";
 const send = (url) => onlyPage({ type: "pageview", url })?.url;
 
 // Every name that the site puts in an address, before or after the #.
@@ -62,7 +63,7 @@ test("a page view leaves only from the real site, once for each state", () => {
   };
   try {
     for (const href of ["http://localhost:3000/", "http://127.0.0.1:3000/", "https://leo-zh9.github.io/datum/",
-      "https://datum-git-main-leo.vercel.app/", "http://datum-diff.vercel.app/", "https://datum-diff.vercel.app.evil.com/"]) {
+      "https://datum-git-main-leo.vercel.app/", "http://compear.vercel.app/", "https://compear.vercel.app.evil.com/", "https://datum-diff.vercel.app.evil.com/"]) {
       globalThis.location = new URL(href);
       seen("/");
     }
@@ -78,12 +79,16 @@ test("a page view leaves only from the real site, once for each state", () => {
     assert.equal(window.vaq, undefined);
     globalThis.document = { referrer: "https://github.com/acme/secret-robot/pull/4821", head, createElement };
     for (const page of ["/", "/", "/setup", "/setup", "/"]) seen(page);
+    // Links that people already have open the same site at its first address.
+    globalThis.location = new URL(OLD_SITE_URL);
+    seen("/compare/files");
+    assert.equal(send(OLD_SITE_URL + "compare/files"), site + "/compare/files");
     assert.deepEqual(scripts.map((script) => script.src), ["/_vercel/insights/script.js"]);
     assert.equal(scripts[0].dataset.disableAutoTrack, "1");
     assert.equal(document.referrer, "https://github.com/");
     const [first, ...views] = window.vaq;
     assert.deepEqual(first, ["beforeSend", onlyPage]);
-    assert.deepEqual(views, ["/", "/setup", "/"].map((page) => ["pageview", { route: page, path: page }]));
+    assert.deepEqual(views, ["/", "/setup", "/", "/compare/files"].map((page) => ["pageview", { route: page, path: page }]));
   } finally {
     for (const name of ["window", "document", "location", "va", "vaq", "vam"]) delete globalThis[name];
   }

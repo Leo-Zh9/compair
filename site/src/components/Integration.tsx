@@ -48,7 +48,7 @@ jobs:
         env:
           PR: \${{ github.event.pull_request.html_url }}
         run: |
-          echo "[Compare local files](https://datum-diff.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
+          echo "[Compare local files](https://compear.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
 }
 
 function Integration() {

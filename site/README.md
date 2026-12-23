@@ -1,6 +1,6 @@
 # Public reviewer
 
-The [Datam homepage](https://datum-diff.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://datum-diff.vercel.app/compare/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
+The [Compear homepage](https://compear.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://compear.vercel.app/compare/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
 
 The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is the default. The file picker also includes an authored URDF arm pair. See the [format guide](../docs/formats.md) for supported inputs and limits.
 
@@ -48,15 +48,24 @@ Decisions stay in browser storage for the revision pair. A later comparison can 
 
 ## Page views
 
-`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), on the production address only. It lists every page name that can be sent. A state of the site is a page only if it has its own address in the address bar, for example a sample or a pull request. Clicks, windows and errors are not counted. Queries, fragments, file names and repository names are never sent. Of the referring address only the site is sent. No cookies are set.
+`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), on compear.vercel.app and the earlier address datum-diff.vercel.app only. It lists every page name that can be sent. A state of the site is a page only if it has its own address in the address bar, for example a sample or a pull request. Clicks, windows and errors are not counted. Queries, fragments, file names and repository names are never sent. Of the referring address only the site is sent. No cookies are set.
 
 ## Assets and deployment
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A reader or worker change produces a new URL.
 
-Vercel publishes `site/` from a chosen commit of `main`, not at every merge. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/datum` and enforces a 28 MB size limit. Link previews use `media/preview.png`. The production canonical URL is https://datum-diff.vercel.app/.
+Vercel publishes `site/` from a chosen commit of `main`, not at every merge. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/datum` and enforces a 28 MB size limit. The production canonical URL is https://compear.vercel.app/. The earlier address, datum-diff.vercel.app, shows the same site, because older links and comments use it.
+
+The name of the product is in `src/lib/site.ts`.
 
 The UI uses React, TypeScript, Next.js, Tailwind, React Three Fiber, drei and Three.js. Dependency versions are pinned in `package.json`.
+
+## Change the logo
+
+1. Replace `media/mark.svg`, the logo at small sizes: in the header, on the browser tab and in the pull request comment. It needs a `viewBox` and can have any proportions. Draw it in `currentColor`, because it appears in white on black. It has to be clear at 16 px.
+2. Replace `media/hero.svg`, a version with more detail for pictures from about 150 px. Without this file, `mark.svg` takes its place.
+3. Run `node scripts/build-logo.mjs`. It writes `src/components/logo.json` for the header, `src/app/icon.svg` for the tab and the comment, and `media/preview.png`, 1200 x 630, for link previews. Commit these too. Run it after a change of the name as well.
+4. Take the picture in `docs/screenshots/review.png` again, because it shows the header.
 
 ## Maintain public samples
 

@@ -3,7 +3,7 @@ import { CompareApp } from "@/components/app/CompareApp";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  description: "Compare CAD, mesh and robot revisions, isolate individual parts and review quantity changes.",
+  description: "Open two revisions of a CAD, mesh or robot file, isolate individual parts and review quantity changes.",
   alternates: { canonical: `${SITE_URL}compare/` },
 };
 

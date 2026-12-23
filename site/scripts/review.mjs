@@ -90,7 +90,7 @@ try {
     process.exitCode = 65; // Node.js itself uses the low numbers
   } else {
     process.stderr.write(
-      "Datum could not compare files. " +
+      "The files could not be compared. " +
         String(error.message)
           .replace(/[\r\n:]/g, " ")
           .slice(0, 400) +

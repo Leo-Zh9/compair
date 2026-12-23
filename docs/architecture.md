@@ -1,6 +1,6 @@
 # Architecture
 
-Datum has three entry points. The public reviewer and multi-format Action share one comparison engine. The exact STEP CLI and self-hosted workbench share the Go and Python pipeline.
+Compear has three entry points. The public reviewer and multi-format Action share one engine. The exact STEP CLI and self-hosted workbench share the Go and Python pipeline.
 
 | Entry point | Runtime | Data and review state |
 | --- | --- | --- |
