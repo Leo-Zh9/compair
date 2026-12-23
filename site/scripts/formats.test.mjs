@@ -660,3 +660,51 @@ test("glTF parts keep the names in the file and one node is one part", async () 
     assert.deepEqual(parts.map((p) => p.name), expected);
   }
 });
+
+test("URDF defaults and the order of shapes are not changes", async () => {
+  const arm = ({ link = "", joint = "", mesh = "", type = "revolute" } = {}) => file("arm.urdf", `<robot name="r"><link name="base"/><link name="tip">
+    <inertial>${link}<mass value="1"/></inertial>
+    <visual>${link}<geometry><mesh filename="tip.stl"${mesh}/></geometry></visual></link>
+    <link name="finger"/><joint name="j" type="${type}"><parent link="base"/><child link="tip"/>${joint || '<limit effort="1" velocity="2"/>'}</joint>
+    <joint name="m" type="prismatic"><parent link="tip"/><child link="finger"/><limit upper="0.10" effort="1e0" velocity="1.0"/>
+    <mimic joint="j"${mesh && ' multiplier="1" offset="0.0"'}/></joint></robot>`);
+  const run = async (a, b) => (await compare(a, b, noCad)).report.changes.map((c) => [c.name, c.field, c.before, c.after]);
+  const zero = '<origin xyz="0 0 0" rpy="0.0 0 -0"/>';
+  const written = arm({ link: zero, mesh: ' scale="1 1.0 1e0"',
+    joint: zero + '<axis xyz="1 0 0"/><dynamics damping="0" friction="0"/><limit lower="0" upper="0" effort="1" velocity="2"/>' });
+  assert.deepEqual(await run(arm(), written), []);
+  assert.deepEqual(await run(written, arm()), []);
+  // Another value is listed, with the default as the old one.
+  assert.deepEqual((await run(arm(), arm({ link: '<origin xyz="0 0 0.1"/>', mesh: ' scale="0.001 0.001 0.001"',
+    joint: '<axis xyz="0 1 0"/><dynamics friction="0.5"/><limit upper="2" effort="1" velocity="2"/>' }))).sort(), [
+    ["tip", "inertial origin xyz (m)", "0 0 0", "0 0 0.1"],
+    ["tip", "visual origin xyz (m)", "0 0 0", "0 0 0.1"],
+    ["tip", "visual geometry mesh scale", "1 1 1", "0.001 0.001 0.001"],
+    ["j", "limit upper (rad)", "0", "2"],
+    ["j", "axis xyz", "1 0 0", "0 1 0"],
+    ["j", "dynamics friction", "0", "0.5"],
+  ].sort());
+  // A joint that cannot turn has no axis, and one without stops has no limits.
+  assert.deepEqual(await run(arm({ type: "fixed" }), arm({ type: "fixed", joint: '<axis xyz="1 0 0"/><limit effort="1" velocity="2"/>' })), []);
+  assert.deepEqual(await run(arm({ joint: '<limit lower="-1" upper="1" effort="1" velocity="2"/>' }), arm({ type: "continuous" })),
+    [["j", "type", "revolute", "continuous"], ["j", "limit lower (rad)", "-1", undefined], ["j", "limit upper (rad)", "1", undefined]]);
+
+  const hand = (...shapes) => file("hand.urdf", `<robot name="r"><link name="hand">${shapes.join("")}</link></robot>`);
+  const shape = (geometry, x = 0, name) => `<collision${name ? ` name="${name}"` : ""}>${x ? `<origin xyz="${x} 0 0"/>` : ""}<geometry>${geometry}</geometry></collision>`;
+  const box = '<box size="1 2 3"/>', ball = '<sphere radius="1"/>', big = '<sphere radius="2"/>';
+  assert.deepEqual(await run(hand(shape(box), shape(ball, 1), shape(ball)), hand(shape(ball), shape(box), shape(ball, 1))), []);
+  assert.deepEqual(await run(hand(shape(box), shape(ball)), hand(shape(ball, 4), shape(box))),
+    [["hand", "collision 2 origin xyz (m)", "0 0 0", "4 0 0"]]);
+  assert.deepEqual(await run(hand(shape(ball, 0, "a"), shape(ball, 0, "b")), hand(shape(ball, 0, "b"), shape(big, 0, "a"))),
+    [["hand", "collision geometry sphere radius (m)", "1", "2"]]);
+  // Swapped names alone are no change. Of two shapes with one name, the one that was edited is listed.
+  assert.deepEqual(await run(hand(shape(box, 0, "a"), shape(ball, 0, "b")), hand(shape(box, 0, "b"), shape(ball, 0, "a"))), []);
+  assert.deepEqual(await run(hand(shape(ball, 0, "a"), shape(ball, 1, "a")), hand(shape(ball, 1, "a"), shape(big, 0, "a"))),
+    [["hand", "collision geometry sphere radius (m)", "1", "2"]]);
+  assert.deepEqual(await run(hand(shape(box), shape(ball)), hand(shape(big), shape(ball), shape(box))),
+    [["hand", "collision 3 geometry sphere radius (m)", undefined, "2"]]);
+  assert.deepEqual(await run(hand(shape(box), shape(ball)), hand(shape(ball))),
+    [["hand", "collision geometry box size (m)", "1 2 3", undefined]]);
+  const many = Array.from({ length: 5000 }, (_, i) => shape('<mesh filename="a.stl"/>', i + 1));
+  assert.deepEqual(await run(hand(...many), hand(...many.toReversed())), []);
+});

@@ -1,6 +1,6 @@
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { records } from "./records.ts";
-import { robot } from "./robot.ts";
+import { matchShapes, robot } from "./robot.ts";
 import { drawing } from "./drawing.ts";
 import { matchEntities } from "./entities.ts";
 import { approximateDiff, type Parsed } from "../approx/diff.ts";
@@ -58,7 +58,7 @@ export async function compare(
       const parsed = performance.now();
       return { ...diff(a, b), timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run((text) => robot(text), records);
+    if (family === "robot") return run((text) => robot(text), (a, b) => records(a, matchShapes(a, b)));
     return run(
       (text, side) => drawing(text, settings[side]),
       (a, b) => records(a, matchEntities(a, b)),
