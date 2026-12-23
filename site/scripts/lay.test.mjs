@@ -35,8 +35,8 @@ function mesh(shape, place = new Matrix4()) {
 }
 function obj(parts) {
   let next = 1;
-  const text = parts.map(([shape, place], n) => {
-    const { positions: p } = mesh(shape, place), lines = ["o part " + n];
+  const text = parts.map(([shape, place, name], n) => {
+    const { positions: p } = mesh(shape, place), lines = ["o " + (name ?? "part " + n)];
     for (let i = 0; i < p.length; i += 3) lines.push("v " + [...p.slice(i, i + 3)].join(" "));
     for (let i = 0; i < p.length; i += 9, next += 3) lines.push(`f ${next} ${next + 1} ${next + 2}`);
     return lines.join("\n");
@@ -205,4 +205,17 @@ test("parts that turned on their own are no turn of the model", async () => {
   assert.deepEqual(await said(parts, moved(parts, 2)), ["", 2]); // as many stayed
   // Each one turned where it stands.
   assert.deepEqual(await said(parts, parts.map(([shape], i) => [shape, at(0, 90 * i, 0, 0, 0, 90)])), ["", 4]);
+});
+
+test("a turn that explains more parts than a shift is preferred", async () => {
+  const turn = at(300, 40, 0, 0, 0, 90), posts = [[-50, -50], [50, -50], [50, 50], [-50, 50]].map(([x, y]) => [block(10, 10, 60, x - 5, y - 5), at(), "post"]);
+  const go = async (old, now) => {
+    const { report } = await compare(obj(old), obj(now), noCad);
+    return modelShift(report);
+  };
+  const by = (move, parts) => parts.map(([shape, place, name]) => [shape, move.clone().multiply(place), name]);
+  // The posts alone would also fit after a shift.
+  const frame = [...posts, [plate(100, 100, 5), at(-50, -50, 60)], [block(20, 30, 8), at(-30, -20, 65)], [angle(60).scale(0.2, 0.2, 0.2), at(10, 5, 65)]];
+  assert.match(await go(frame, by(turn, frame)), /^Whole model moved [\d.]+ mm · 90°\. No other changes found above 0\.15 mm\.$/);
+  assert.match(await go(frame, by(at(300, 40), frame)), /^Whole model moved 302\.655 mm\. No/);
 });
