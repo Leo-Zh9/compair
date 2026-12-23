@@ -20,9 +20,9 @@ import { SAMPLES, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE } from "@/lib/site";
 import { ReviewColors, useReviewColors } from "./ReviewColors";
 import { LABEL } from "@/types";
-import type { Report, SampleInfo, Scene, Side } from "@/types";
+import type { Change, Report, SampleInfo, Scene, Side } from "@/types";
 import { partChanges } from "@/lib/partChanges";
-import { indexParts, maskFor, updateHidden, type VisibilityAction } from "@/lib/visibility";
+import { indexParts, maskFor, updateHidden, type Part, type VisibilityAction } from "@/lib/visibility";
 import { PartsPanel } from "./PartsPanel";
 import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
@@ -71,6 +71,12 @@ async function fingerprint(file: Uint8Array<ArrayBuffer>) {
   const bytes = await crypto.subtle.digest("SHA-256", file);
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+// The end of the slider that shows a part of one revision only.
+const onlySide = (base: boolean, head: boolean) => (base === head ? null : base ? 0 : 100);
+const partSide = (part: Part) => onlySide(part.base !== undefined, part.head !== undefined);
+const changeSide = ({ occ }: Change) => onlySide(occ.base.length > 0, occ.head.length > 0);
+
 const angles: Record<string, [number, number, number]> = {
   "jubilee-groovemount": [-1.45, -1, 0.85],
   "stealthburner-cw2": [-1.4, 1, 0.9],
@@ -88,7 +94,14 @@ export function CompareApp() {
   const setup = useRef<HTMLDialogElement>(null);
   const cameras = useRef<CameraStore>({});
   const [introduce, setIntroduce] = useState(false);
-  const [wipe, setWipe] = useState(100);
+  // The reader's slider position, and the one that shows a selected part of one revision meanwhile.
+  const [chosen, setChosen] = useState(100);
+  const [shown, setShown] = useState<number | null>(null);
+  const wipe = shown ?? chosen;
+  const setWipe = useCallback((position: number) => {
+    setChosen(position);
+    setShown(null);
+  }, []);
   const [large, setLarge] = useState(false);
   const [notice, setNotice] = useState("");
   const [decisions, setDecisions] = useState<Decisions>({});
@@ -203,7 +216,8 @@ export function CompareApp() {
         const cam = view.get(id + "Cam");
         if (cam) cameras.current[id] = cam.split(",").map(Number);
       }
-      const count = indexParts(r.scene).parts.length;
+      const { parts } = indexParts(r.scene);
+      const count = parts.length;
       const valid = (id: number) => Number.isInteger(id) && id >= 0 && id < count;
       const ids = (view.get("hide") ?? "").split(",").filter(Boolean).map(Number).filter(valid);
       const only = new Set((view.get("only") ?? "").split(",").filter(Boolean).map(Number).filter(valid));
@@ -212,11 +226,14 @@ export function CompareApp() {
       ]);
       setMode(view.get("view") === "wipe" ? "wipe" : view.get("view") === "split" ? "split" : "overlay");
       const pos = Number(view.get("pos") ?? 100);
-      if (Number.isFinite(pos)) setWipe(Math.min(100, Math.max(0, pos)));
-      setDim(!view.has("solid"));
-      setLinked(!view.has("unlinked"));
       const part = Number(view.get("part"));
       const change = Number(view.get("change"));
+      const target = view.has("change") && r.report.changes[change];
+      const side = view.has("part") && valid(part) ? partSide(parts[part]) : target ? changeSide(target) : null;
+      if (side === pos) setShown(pos);
+      else if (Number.isFinite(pos)) setWipe(Math.min(100, Math.max(0, pos)));
+      setDim(!view.has("solid"));
+      setLinked(!view.has("unlinked"));
       if (view.has("part") && valid(part)) setPick(part);
       if (view.has("change") && r.report.changes[change]) {
         setRow(change);
@@ -235,7 +252,7 @@ export function CompareApp() {
         setScrollKey((k) => k + 1);
       }
     }
-  }, []);
+  }, [setWipe]);
 
   // One introductory sweep. Any interaction hands control to the reviewer.
   useEffect(() => {
@@ -265,7 +282,7 @@ export function CompareApp() {
       window.removeEventListener("pointerdown", cancel);
       window.removeEventListener("keydown", cancel);
     };
-  }, [introduce, result]);
+  }, [introduce, result, setWipe]);
 
   const openSample = useCallback(
     async (name: string, view?: URLSearchParams) => {
@@ -521,6 +538,7 @@ export function CompareApp() {
     setFitKey((k) => k + 1);
     setRow(null);
     setPick(null);
+    setShown(null);
     setDim(false);
     setIntroduce(false);
     hoverSink.current?.(null);
@@ -543,10 +561,7 @@ export function CompareApp() {
     setLarge(false);
     const c = result?.report.changes[i];
     setDim(!!c && c.occ.head.length + c.occ.base.length > 0);
-    if (c && mode === "wipe") {
-      if (c.occ.base.length && !c.occ.head.length) setWipe(0);
-      else if (c.occ.head.length && !c.occ.base.length) setWipe(100);
-    }
+    setShown(c ? changeSide(c) : null);
     setPick(null);
     setFrameKey((k) => k + 1);
   };
@@ -555,7 +570,10 @@ export function CompareApp() {
     (side: Side, occurrence: number | null) => {
       if (!result || occurrence === null || selected[side].has(occurrence)) return clearSelection();
       const best = changeAt(side, occurrence);
-      setPick(index?.lookup[side][occurrence] ?? null);
+      const id = index?.lookup[side][occurrence];
+      setPick(id ?? null);
+      // A click on a part of one revision keeps the slider, because the part is visible there.
+      if (id !== undefined && partSide(index!.parts[id]) === null) setShown(null);
       setRow(best);
       setFrameKey((k) => k + 1);
       if (best !== null) {
@@ -701,11 +719,7 @@ export function CompareApp() {
     { id: "about", label: "Report" },
   ];
   const changeMode = (next: ViewMode) => {
-    if (next === "wipe" && row !== null) {
-      const change = result?.report.changes[row];
-      if (change && change.occ.base.length && !change.occ.head.length) setWipe(0);
-      if (change && change.occ.head.length && !change.occ.base.length) setWipe(100);
-    }
+    if (next === "wipe" && result && row !== null) setShown(changeSide(result.report.changes[row]) ?? shown);
     const saved = cameras.current[mode === "split" ? "base" : mode];
     cameras.current = saved ? (next === "split" ? { base: saved, head: saved } : { [next]: saved }) : {};
     if (mode === "split" || next === "split") cameras.current = {};
@@ -1039,6 +1053,7 @@ export function CompareApp() {
                 onRelated={(i, part) => {
                   setRow(i);
                   setPick(part);
+                  setShown(partSide(parts[part]));
                   setQuery("");
                   setScrollKey((k) => k + 1);
                   hoverSink.current?.(null);
@@ -1065,6 +1080,7 @@ export function CompareApp() {
                   if (targets.includes(id)) return clearSelection();
                   setRow(null);
                   setPick(id);
+                  setShown(partSide(parts[id]));
                   setDim(false);
                   setFrameKey((k) => k + 1);
                 }}
