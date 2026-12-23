@@ -191,6 +191,118 @@ func movesWith(t *testing.T, eq Equivalence, base, head []placement, shape ...fu
 	return r, out
 }
 
+// Each line is a record that a reader sees. The records it stands for are only in the report.
+func TestAnAddedOrRemovedPartIsOneChange(t *testing.T) {
+	in := func(parent string, names ...string) (out []placement) {
+		for i, name := range names {
+			out = append(out, placement{parent, name, at(float64(100*i+len(parent)), 0, 0)})
+		}
+		return out
+	}
+	frame := in("root", "plate", "beam", "screw")
+	// Two legs with a foot each.
+	legs := slices.Concat(in("root", "leg", "leg#2"), in("leg", "foot"))
+	for _, c := range []struct {
+		name       string
+		base, head []placement
+		want       []string
+		records    int
+	}{
+		{"new part", frame, slices.Concat(frame, []placement{{"root", "chain", at(0, 50, 0)}}),
+			[]string{"added definition chain 0 1"}, 3},
+		{"new part in three places", frame, slices.Concat(frame, []placement{{"root", "chain", at(0, 50, 0)}, {"root", "chain#2", at(0, 60, 0)}, {"root", "chain#3", at(0, 70, 0)}}),
+			[]string{"added definition chain 0 3"}, 5},
+		{"part that is gone", slices.Concat(frame, []placement{{"root", "chain", at(0, 50, 0)}, {"root", "chain#2", at(0, 60, 0)}}), frame,
+			[]string{"removed definition chain 2 0"}, 4},
+		{"one more screw", frame, slices.Concat(frame, []placement{{"root", "screw#2", at(0, 50, 0)}}),
+			[]string{"added instance root / screw#2 (screw) 1 2"}, 2},
+		{"one screw less", slices.Concat(frame, []placement{{"root", "screw#2", at(0, 50, 0)}}), frame,
+			[]string{"removed instance root / screw#2 (screw) 2 1"}, 2},
+		{"two more screws", frame, slices.Concat(frame, []placement{{"root", "screw#2", at(0, 50, 0)}, {"root", "screw#3", at(0, 60, 0)}}),
+			[]string{"added instance root / screw#2 (screw)", "added instance root / screw#3 (screw)", "quantity_changed definition screw"}, 3},
+		{"one more foot in a leg that is there twice", legs, slices.Concat(legs, []placement{{"leg", "foot#2", at(0, 50, 0)}}),
+			[]string{"added instance leg / foot#2 (foot) 2 4"}, 2},
+		{"another leg, and one more foot in each", legs, slices.Concat(legs, []placement{{"root", "leg#3", at(0, 90, 0)}, {"leg", "foot#2", at(0, 50, 0)}}),
+			[]string{"added instance leg / foot#2 (foot)", "added instance root / leg#3 (leg) 2 3", "quantity_changed definition foot"}, 4},
+		{"a foot less, but one more leg with two", append(in("root", "leg", "foot#3"), in("leg", "foot", "foot#2")...),
+			append(in("root", "leg", "leg#2"), in("leg", "foot", "foot#2")...),
+			[]string{"added instance root / leg#2 (leg) 1 2", "quantity_changed definition foot", "removed instance root / foot#3 (foot)"}, 4},
+		{"two more feet, but one leg less", legs, append(in("root", "leg", "foot#2", "foot#3"), in("leg", "foot")...),
+			[]string{"added instance root / foot#2 (foot)", "added instance root / foot#3 (foot)", "quantity_changed definition foot", "removed instance root / leg#2 (leg) 2 1"}, 5},
+		{"a foot more, but fewer feet", slices.Concat(legs, []placement{{"root", "leg#3", at(0, 90, 0)}, {"root", "leg#4", at(0, 120, 0)}, {"root", "leg#5", at(0, 150, 0)}, {"root", "leg#6", at(0, 180, 0)}}),
+			slices.Concat(legs, []placement{{"root", "foot#2", at(0, 50, 0)}}),
+			[]string{"added instance root / foot#2 (foot)", "quantity_changed definition foot", "quantity_changed definition leg",
+				"removed instance root / leg#3 (leg)", "removed instance root / leg#4 (leg)", "removed instance root / leg#5 (leg)", "removed instance root / leg#6 (leg)"}, 7},
+	} {
+		b, h := assemblyOf(t, c.base), assemblyOf(t, c.head)
+		r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := shown(r); !slices.Equal(got, c.want) || len(r.Changes) != c.records {
+			t.Errorf("%s: %d records, shown %q", c.name, len(r.Changes), got)
+		}
+		total := 0
+		for _, n := range r.Counts {
+			total += n
+		}
+		if total != len(r.Changes) {
+			t.Errorf("%s: the counts leave out records: %v", c.name, r.Counts)
+		}
+	}
+}
+
+func shown(r *Report) []string {
+	out := []string{}
+	for _, c := range r.Changes {
+		if c.Repeats {
+			continue
+		}
+		text := c.Category + " " + c.Level + " " + c.Name
+		if c.Quantity != nil {
+			text += fmt.Sprintf(" %d %d", c.Quantity[0], c.Quantity[1])
+		}
+		out = append(out, text)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestPartsWithOneNameStayApart(t *testing.T) {
+	base := []placement{{"root", "plate", at(0, 0, 0)}}
+	head := append(slices.Clone(base), placement{"root", "long", at(0, 50, 0)}, placement{"root", "short", at(0, 60, 0)}, placement{"root", "short#2", at(0, 70, 0)})
+	same := func(d *extraction.Definition) {
+		if d.Key != "plate" {
+			d.Name = "screw"
+		}
+	}
+	b, h := assemblyOf(t, base, same), assemblyOf(t, head, same)
+	r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := shown(r); !slices.Equal(got, []string{"added definition screw 0 1", "added definition screw 0 2"}) {
+		t.Errorf("%q", got)
+	}
+}
+
+// A placement or part that the matcher is not sure about is never part of another row, and gets no quantity.
+func TestInconclusiveRecordsStayApart(t *testing.T) {
+	b := assemblyOf(t, []placement{{"root", "plate", at(0, 0, 0)}, {"root", "screw", at(0, 50, 0)}})
+	changes := []Change{
+		{Category: UnresolvedIdentity, Level: "definition", Base: "screw", Name: "screw"},
+		{Category: UnresolvedIdentity, Level: "instance", Base: "e:screw", Name: "root / screw"},
+		{Category: Removed, Level: "instance", Base: "e:screw", Name: "root / screw"},
+		{Category: QuantityChanged, Level: "definition", Base: "screw", Name: "screw", Before: 1, After: 0},
+	}
+	joinRecords(changes, b, assemblyOf(t, []placement{{"root", "plate", at(0, 0, 0)}}))
+	for _, c := range changes {
+		if c.Repeats || c.Quantity != nil {
+			t.Errorf("%+v", c)
+		}
+	}
+}
+
 func TestPartsLeftBehind(t *testing.T) {
 	// Eight parts under the root and a sub-assembly with a nested one below it.
 	model := func() []placement {

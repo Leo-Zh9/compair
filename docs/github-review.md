@@ -31,7 +31,7 @@ In Datam, open **GitHub setup** and choose a comment style. Add the downloaded f
 
 Before and after values use the same units and decimal places within each row. Values from a file keep every digit that changed. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
 
-Each posted mode shows comparison failures, policy matches and inconclusive counts. Records can include both a definition and an instance of the same part. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
+Each posted mode shows comparison failures, policy matches and inconclusive counts. An added or removed part is one row, with its quantity before and after. When one placement does not explain the whole difference in quantity, the placements and the quantity have their own rows. The JSON has a record for the part, for each placement and for the quantity. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
 
 ### The first comment
 
