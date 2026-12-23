@@ -6,7 +6,7 @@ export interface Body {
   geometry: BufferGeometry;
   matrix: Matrix4;
   hot?: Uint8Array;
-  within?: Box3; // of the marked triangles, only those that start in here
+  within?: Box3; // of the marked surface, only what is in here
 }
 
 // Things drawn together: what the reader wants to see, and what can stand in front of it.
@@ -34,31 +34,35 @@ function spread(bodies: Body[]) {
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), normal = new Vector3();
   const count = bodies.reduce((n, { geometry }) => n + corners(geometry) / 3, 0);
   const step = 3 * Math.ceil(count / SAMPLE); // a part of a very fine mesh tells as much
-  const visit = (use: (area: number) => void) => {
+  const face = new Box3();
+  const visit = (use: (area: number, within?: Box3) => void) => {
     for (const { geometry, matrix, hot, within } of bodies) {
       const { array } = geometry.getAttribute("position"), index = geometry.index?.array;
       const side = Math.sign(matrix.determinant()); // a mirrored placement turns its triangles over
       for (let i = 0, n = corners(geometry); i < n; i += step) {
         if (hot && !hot[i / 3]) continue;
         a.fromArray(array, 3 * (index ? index[i] : i)).applyMatrix4(matrix);
-        if (within && !within.containsPoint(a)) continue;
-        b.fromArray(array, 3 * (index ? index[i + 1] : i + 1)).applyMatrix4(matrix).sub(a);
-        c.fromArray(array, 3 * (index ? index[i + 2] : i + 2)).applyMatrix4(matrix).sub(a);
+        b.fromArray(array, 3 * (index ? index[i + 1] : i + 1)).applyMatrix4(matrix);
+        c.fromArray(array, 3 * (index ? index[i + 2] : i + 2)).applyMatrix4(matrix);
+        if (within && !within.intersectsBox(face.setFromPoints([a, b, c]))) continue;
+        b.sub(a);
+        c.sub(a);
         const length = normal.crossVectors(b, c).length();
         normal.multiplyScalar(side / (length || 1));
-        use(length / 2);
+        use(length / 2, within);
       }
     }
   };
-  let total = 0, seen = 0;
+  let total = 0, seen = 0, taken = 0;
   visit((area) => (total += area));
   const points: { at: Vector3; normal: Vector3 }[] = [];
-  if (total) visit((area) => {
+  if (total) visit((area, within) => {
     seen += area;
-    while (points.length < POINTS && (points.length + 0.5) * total < seen * POINTS) {
-      let u = (points.length * 0.7549) % 1, v = (points.length * 0.5698) % 1;
+    for (; taken < POINTS && (taken + 0.5) * total < seen * POINTS; taken++) {
+      let u = (taken * 0.7549) % 1, v = (taken * 0.5698) % 1;
       if (u + v > 1) [u, v] = [1 - u, 1 - v];
-      points.push({ at: a.clone().addScaledVector(b, u).addScaledVector(c, v), normal: normal.clone() });
+      const at = a.clone().addScaledVector(b, u).addScaledVector(c, v);
+      if (!within || within.containsPoint(at)) points.push({ at, normal: normal.clone() });
     }
   });
   return points;
@@ -192,10 +196,16 @@ export function advance<T>(search: Generator<void, T>, time: number) {
   }
 }
 
-// The separate places where triangles are marked, the largest first.
-export function spots({ geometry, hot }: Body) {
+interface Spot {
+  box: Box3;
+  area: number;
+  at: Vector3;
+}
+
+// The separate places where triangles are marked, the largest first, each with the middle of its largest triangle.
+export function spots({ geometry, hot }: Body): Spot[] {
   if (!hot) return [];
-  const cached = geometry.userData.spots as { box: Box3; area: number }[] | undefined;
+  const cached = geometry.userData.spots as Spot[] | undefined;
   if (cached) return cached;
   const { array } = geometry.getAttribute("position"), index = geometry.index?.array;
   const marked: number[] = [];
@@ -228,12 +238,14 @@ export function spots({ geometry, hot }: Body) {
   for (const cell of [...parent.keys()])
     for (const x of [-1, 0, 1]) for (const y of [-64, 0, 64]) for (const z of [-4096, 0, 4096])
       if (parent.has(cell + x + y + z)) parent.set(root(cell + x + y + z), root(cell));
-  const found = new Map<number, { box: Box3; area: number }>();
+  const found = new Map<number, Spot & { largest: number }>();
   for (const triangle of triangles) {
     const [a, b, c] = triangle, key = root(cellOf(a));
-    const spot = found.get(key) ?? { box: new Box3(), area: 0 };
+    const spot = found.get(key) ?? { box: new Box3(), area: 0, at: a, largest: 0 };
     for (const at of triangle) spot.box.expandByPoint(at);
-    spot.area += step * b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+    const area = b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+    spot.area += step * area;
+    if (area > spot.largest) Object.assign(spot, { largest: area, at: a.clone().add(b).add(c).divideScalar(3) });
     found.set(key, spot);
   }
   return (geometry.userData.spots = [...found.values()].sort((a, b) => b.area - a.area));
