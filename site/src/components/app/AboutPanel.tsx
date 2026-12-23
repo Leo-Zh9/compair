@@ -1,5 +1,6 @@
 import { BrowserLimits, ExactLimits } from "@/components/Limits";
 import { fmt } from "@/lib/format";
+import { noChanges, onlyRemarks } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
 import { short } from "@/lib/samples";
 import { kind } from "@/formats/settings";
@@ -32,6 +33,7 @@ export function AboutPanel({
     <div className="space-y-6 py-5 text-sm">
       <section className="space-y-3">
         {sample && <p className="text-muted">{sample.summary}</p>}
+        {!report.changes.length && !onlyRemarks(report) && <p>{noChanges(report, reg ? "other changes" : "changes")}.</p>}
         {exact && (
           <p className="text-muted">Computed with the exact STEP pipeline. Sample geometry is rendered as meshes.</p>
         )}

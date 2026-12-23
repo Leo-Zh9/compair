@@ -6,6 +6,7 @@ import { belowThreshold, comparePieces, count, remark, type Gap } from "./remark
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
+import { tolerance } from "./entities.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
@@ -154,6 +155,7 @@ export async function compare(
       (a, b) => {
         const result = records(a, matchDrawings(a, b)),
           left = comparePieces(a.left, b.left);
+        result.report.threshold_mm = tolerance;
         if (left) remark(result.report, left);
         result.scene.flat = true;
         return result;
@@ -207,6 +209,7 @@ export async function compare(
     return "same";
   };
   const { opened, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
+  result.report.threshold_mm = settings.tolerance;
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +
       settings.tolerance +
