@@ -2,13 +2,12 @@
 
 datum-geom extract FILE.step OUT_DIR       extraction.json + geom/*.brep + mesh/*.glb
 datum-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
-datum-geom explain REQUEST.json            what changed between pairs that are different
 datum-geom interfere REQUEST.json          narrow-phase checks for placed pairs
 datum-geom worker                          claim jobs from PostgreSQL
 
 Batch commands read a JSON request and print a JSON response on stdout. equivalence
-and explain print one line per pair as soon as it is done, so that the caller can tell which pair
-takes too long and still has the results before it.
+prints one line per pair as soon as it is done. With - it reads one request per line and keeps
+running, so that the caller can hand out the pairs one by one.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ import json
 import os
 import sys
 import time
+from importlib import import_module
 
 import numpy as np
 
@@ -64,11 +64,16 @@ class ShapeCache:
 
 
 def cmd_equivalence(req: dict) -> None:
-    from .equivalence import decide
+    """Decides each pair. A pair that comes with the evidence of its verdict is explained instead."""
+    from .equivalence import decide, explain
 
     cache = ShapeCache(req["geom_dirs"])
     for p in req["pairs"]:
         a, b = p["base"], p["head"]
+        if "evidence" in p:
+            explain(cache.shape(a), cache.prop(a), cache.shape(b), cache.prop(b), p["evidence"])
+            print(json.dumps(_finite(p), allow_nan=False), flush=True)
+            continue
         t0 = time.perf_counter()
         try:
             r = decide(cache.shape(a), cache.prop(a), a, cache.shape(b), cache.prop(b), b)
@@ -78,14 +83,14 @@ def cmd_equivalence(req: dict) -> None:
         print(json.dumps(_finite({"base": a, "head": b, **r}), allow_nan=False), flush=True)
 
 
-def cmd_explain(req: dict) -> None:
-    from .equivalence import explain
-
-    cache = ShapeCache(req["geom_dirs"])
-    for p in req["pairs"]:
-        a, b = p["base"], p["head"]
-        explain(cache.shape(a), cache.prop(a), cache.shape(b), cache.prop(b), p["evidence"])
-        print(json.dumps(_finite(p), allow_nan=False), flush=True)
+def serve_equivalence(requests) -> None:
+    """Answers one request per line until there are no more. The caller sends the next one when it
+    sees that this one is done, so several workers can share the pairs of a file."""
+    import_module("datum_geom.equivalence")  # loading the kernel takes a second or more
+    print(json.dumps({"ready": True}), flush=True)
+    for line in requests:
+        cmd_equivalence(json.loads(line))
+        print(json.dumps({"done": True}), flush=True)
 
 
 def cmd_parts(req: dict) -> dict:
@@ -133,7 +138,7 @@ def main(argv=None):
     e.add_argument("step")
     e.add_argument("out")
     e.add_argument("--no-meshes", action="store_true")
-    for name in ("equivalence", "explain", "interfere", "parts"):
+    for name in ("equivalence", "interfere", "parts"):
         p = sub.add_parser(name)
         p.add_argument("request", help="JSON request file, or - for stdin")
     sub.add_parser("worker")
@@ -164,12 +169,12 @@ def main(argv=None):
 
         run()
         return
+    if args.cmd == "equivalence" and args.request == "-":
+        serve_equivalence(sys.stdin)
+        return
     req = json.load(sys.stdin if args.request == "-" else open(args.request))
     if args.cmd == "equivalence":
         cmd_equivalence(req)
-        return
-    if args.cmd == "explain":
-        cmd_explain(req)
         return
     res = {"interfere": cmd_interfere, "parts": cmd_parts}[args.cmd](req)
     json.dump(_finite(res), sys.stdout, allow_nan=False)

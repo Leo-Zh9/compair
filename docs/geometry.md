@@ -95,7 +95,15 @@ Not named: parts with more than 1,000 faces, holes at the top of a dome, holes s
 
 Every algorithm has a version in `workers/geometry/datum_geom/limits.py`; versions and tolerances are part of every cache key.
 
-With a time limit (`-time-limit`, always set in the GitHub Action) a pair check that hangs is stopped from outside, because a kernel call cannot be interrupted. While others wait, a pair gets a quarter of the time left. Stopped pairs share what is left at the end, if that is more than they had. Pairs that still do not finish are inconclusive with `timed_out` in the evidence. This result is never cached. What changed, such as a new hole or a mirrored part, is looked for after every pair has its result, with the time that is left. A part without that says only that its shape changed.
+## Several parts at the same time
+
+`datum` checks as many parts at the same time as there are processors (`-jobs N` sets another number), but starts at most one worker per GB of free memory. One worker needed up to 0.7 GB on large assemblies. The old and the new file are read together when there is memory for both: reading takes 0.3 GB and about ten times the size of the file. Large parts come first. The result and its order do not depend on the number of workers.
+
+What changed, such as a new hole or a mirrored part, is looked for when every part has a result or is still being checked. A part without that says only that its shape changed.
+
+A part that crashes the kernel does not affect the others. It is tried once more when no other worker is running, in case the memory was full, and the log says so. If it crashes again it is inconclusive.
+
+A check that hangs is stopped from outside, because a kernel call cannot be interrupted. `-part-limit 10m` limits each part. `-time-limit` (set in the GitHub Action) limits everything: a part gets a quarter of the time left while others wait. Stopped parts share what is left at the end, if that is more than they had. Parts that do not finish are inconclusive with `timed_out` in the evidence. This result is never cached.
 
 ## Interference
 

@@ -77,10 +77,28 @@ def test_what_changed_is_found_after_the_verdict(monkeypatch, capsys):
     cli.cmd_equivalence({"geom_dirs": [], "pairs": [pair]})
     verdict = json.loads(capsys.readouterr().out)
     assert verdict["state"] == "different" and "holes" not in verdict["evidence"]
-    cli.cmd_explain({"geom_dirs": [], "pairs": [{**pair, "evidence": dict(verdict["evidence"])}]})
+    cli.cmd_equivalence({"geom_dirs": [], "pairs": [{**pair, "evidence": dict(verdict["evidence"])}]})
     told = json.loads(capsys.readouterr().out)
     assert [h["change"] for h in told["evidence"].pop("holes")] == ["added"]
     assert told == {**pair, "evidence": verdict["evidence"]}
+
+
+def test_requests_are_answered_one_by_one(monkeypatch, capsys):
+    monkeypatch.setattr("datum_geom.equivalence.decide", lambda *args: {"state": "equivalent", "evidence": {}})
+    monkeypatch.setattr(cli.ShapeCache, "shape", lambda self, h: h)
+    monkeypatch.setattr(cli.ShapeCache, "prop", lambda self, h: h)
+    seen = []
+
+    def requests():
+        for name in "ab":
+            seen.append(capsys.readouterr().out)
+            yield json.dumps({"geom_dirs": [], "pairs": [{"base": name, "head": name}]}) + "\n"
+
+    cli.serve_equivalence(requests())
+    answers = [[json.loads(line) for line in text.splitlines()] for text in [*seen, capsys.readouterr().out]]
+    assert answers[0] == [{"ready": True}]
+    for name, (result, end) in zip("ab", answers[1:], strict=True):
+        assert (result["base"], result["state"], end) == (name, "equivalent", {"done": True})
 
 
 def test_interference_states():

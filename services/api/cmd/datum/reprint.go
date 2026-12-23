@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Leo-Zh9/datum/services/api/internal/diff"
 	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
@@ -130,9 +129,10 @@ func reprintCmd(args []string) {
 	fs := flag.NewFlagSet("reprint", flag.ExitOnError)
 	dir := fs.String("stl", "", "directory of STL files in the repository")
 	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
+	resources := resourceFlags(fs)
 	fs.Parse(args)
 	if fs.NArg() < 3 || fs.NArg() > 4 || *dir == "" {
-		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]")
+		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] [-part-limit 10m] [-jobs N] REV1 REV2 PATH [PATH_AT_REV2]")
 		os.Exit(2)
 	}
 	die := func(err error) {
@@ -175,7 +175,7 @@ func reprintCmd(args []string) {
 		die(err)
 		die(json.Unmarshal(b, &done))
 	}
-	rep, ab, ah, err := runGraphs(base, head, "combined", time.Time{}, done)
+	rep, ab, ah, err := runGraphs(base, head, "combined", resources(), done)
 	die(err)
 
 	measureSTL(r2, found, tmp)

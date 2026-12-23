@@ -42,7 +42,7 @@ services/api/bin/datum git BASE HEAD CAD/frame.step
 services/api/bin/datum analyze -exhaustive assembly.step
 ```
 
-For a renamed file, provide both paths after the revisions. `-format json|csv` exports a report. `-fail-on geometry_modified,removed` exits with status 1 for the selected categories. `-time-limit 90s` stops after that time. A part whose shape check did not finish is then reported as inconclusive, and the command exits with status 124 if the files could not be read in time. There is no limit by default.
+For a renamed file, provide both paths after the revisions. `-format json|csv` exports a report. `-fail-on geometry_modified,removed` exits with status 1 for the selected categories. `-time-limit 90s` stops after that time. A part whose shape check did not finish is then reported as inconclusive, and the command exits with status 124 if the files could not be read in time. `-part-limit 10m` limits each part instead of the whole run. There is no limit by default. Parts are checked at the same time, one per processor, or as many as `-jobs N` says if the free memory allows it.
 
 ```sh
 services/api/bin/datum git BASE HEAD CAD/old.step CAD/new.step

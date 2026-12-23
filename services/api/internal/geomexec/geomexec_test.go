@@ -1,7 +1,9 @@
 package geomexec
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,37 +82,48 @@ func TestMissingToolSaysHowToFixIt(t *testing.T) {
 }
 
 // fakeWorker stands in for datum-geom. Pairs whose base starts with "hang" never finish and
-// start a child process of their own, "slow" ones take 1.5 seconds. "extract" hangs, or
-// ends and leaves its child running.
+// start a child process of their own, "slow" ones take 1.5 seconds. "stuck" and "broken" ones
+// have a result and then fail to be explained. "extract" hangs, or ends and leaves its child
+// running.
 func fakeWorker(t *testing.T) (bin, log string) {
 	t.Helper()
 	dir := t.TempDir()
 	bin, log = filepath.Join(dir, "datum-geom"), filepath.Join(dir, "log")
-	script := `#!/bin/sh
-hang() { sleep 300 & echo "pid $!" >> "` + log + `"; wait; }
+	script := `#!/bin/bash
+log() { echo "$*" >> "` + log + `"; }
+hang() { sleep 300 & log "pid $!"; wait; }
+crash() { echo "kernel crash" >&2; exit 3; }
 case $1 in
 version) echo '{}'; exit ;;
-extract) if grep -q child "$2"; then sleep 300 & echo "pid $!" >> "` + log + `"; exit 0; fi; hang ;;
+extract) if grep -q child "$2"; then sleep 300 & log "pid $!"; exit 0; fi; hang ;;
 esac
-{ cat; echo; } | tr '{' '\n' | sed -n 's/.*"base":"\([^"]*\)","head":"\([^"]*\)".*/\1 \2/p' | while read -r base head; do
-  if [ $1 = explain ]; then
-    echo "explain $base" >> "` + log + `"
-    case $base in stuck*) hang ;; broken*) echo "kernel crash" >&2; exit 3 ;; esac
+log "worker $$"
+echo '{"ready":true}'
+while read -r line; do
+  [[ $line =~ \"base\":\"([^\"]*)\" ]]; base=${BASH_REMATCH[1]}
+  [[ $line =~ \"head\":\"([^\"]*)\" ]]; head=${BASH_REMATCH[1]}
+  if [[ $line == *'"evidence"'* ]]; then
+    log "explain $base"
+    case $base in stuck*) hang ;; broken*) crash ;; esac
     echo "{\"base\":\"$base\",\"head\":\"$head\",\"evidence\":{\"for\":\"$base\",\"holes\":1}}"
-    continue
+  else
+    log "start $base"
+    case $base in
+    hang*) hang ;;
+    slow*) sleep 1.5 ;;
+    short*) sleep 0.4 ;;
+    lost*) echo '{"done":true}'; continue ;;
+    other*) base=else ;;
+    twice*) echo "{\"base\":\"$base\",\"head\":\"$head\",\"state\":\"different\",\"evidence\":{\"for\":\"$base\"}}" ;;
+    crash*) crash ;;
+    once*) if [ "$(grep -c "start $base\$" "` + log + `")" = 1 ]; then crash; fi ;;
+    esac
+    echo "a message from the kernel"
+    echo "{\"base\":\"$base\",\"head\":\"$head\",\"state\":\"different\",\"evidence\":{\"for\":\"$base\"}}"
+    case $base in last*) hang ;; esac
   fi
-  echo "start $base" >> "` + log + `"
-  case $base in
-  hang*) hang ;;
-  slow*) sleep 1.5 ;;
-  lost*) continue ;;
-  other*) base=else ;;
-  twice*) echo "{\"base\":\"$base\",\"head\":\"$head\",\"state\":\"different\",\"evidence\":{\"for\":\"$base\"}}" ;;
-  crash*) echo "kernel crash" >&2; exit 3 ;;
-  esac
-  echo "a message from the kernel"
-  echo "{\"base\":\"$base\",\"head\":\"$head\",\"state\":\"different\",\"evidence\":{\"for\":\"$base\"}}"
-  case $base in last*) hang ;; esac
+  echo '{"done":true}'
+  log "end $base"
 done
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -164,7 +177,7 @@ func TestSlowPairsDoNotHoldUpTheOthers(t *testing.T) {
 		t.Errorf("took %s", took)
 	}
 	for _, p := range pairs {
-		want := diff.GeomResult{State: "different", Evidence: map[string]any{"for": p.Base}}
+		want := diff.GeomResult{State: "different", Evidence: map[string]any{"for": p.Base, "holes": 1.0}}
 		if strings.HasPrefix(p.Base, "hang") {
 			want = diff.GeomResult{State: "inconclusive", Evidence: map[string]any{diff.TimedOut: true}}
 		}
@@ -223,13 +236,15 @@ func TestCompareWithoutLimit(t *testing.T) {
 	bin, _ := fakeWorker(t)
 	r := &Runner{Bin: bin}
 	got, err := Equivalence{R: r}.Compare(geomPairs("a", "slow", "twice"))
-	if err != nil || len(got) != 3 || r.Calls != 2 { // one for the results, one for what changed
+	if err != nil || len(got) != 3 || r.Calls != 1 {
 		t.Errorf("got %v, %v in %d calls", got, err, r.Calls)
 	}
-	// A result that never came is an error, not an unchanged part.
+	// A result that never came is no unchanged part, and does not cost the others theirs.
 	for _, name := range []string{"lost", "crash", "other"} {
-		if got, err := (Equivalence{R: r}).Compare(geomPairs("a", name)); err == nil {
-			t.Errorf("%s: got %v", name, got)
+		pairs := geomPairs(name, "a")
+		got, err := Equivalence{R: r}.Compare(pairs)
+		if err != nil || got[pairs[0]].State != "inconclusive" || got[pairs[1]].State != "different" {
+			t.Errorf("%s: got %v, %v", name, got, err)
 		}
 	}
 }
@@ -248,7 +263,7 @@ func TestExplanationsComeLast(t *testing.T) {
 			t.Errorf("%s: got %v", p.Base, g)
 		}
 	}
-	if got[pairs[2]].Evidence["explain_error"] != "kernel crash" {
+	if why, _ := got[pairs[2]].Evidence["explain_error"].(string); !strings.Contains(why, "kernel crash") {
 		t.Errorf("the reason is missing: %v", got[pairs[2]])
 	}
 	b, _ := os.ReadFile(log)
@@ -256,28 +271,100 @@ func TestExplanationsComeLast(t *testing.T) {
 		t.Errorf("an explanation came before a result:\n%s", text)
 	}
 	noneLeft(t, log)
+}
 
-	// A result that uses up the time leaves the others without an explanation, not without a result.
-	bin, log = fakeWorker(t)
-	pairs = geomPairs("a", "hang")
-	got, err = Equivalence{R: &Runner{Bin: bin, Deadline: time.Now().Add(time.Second)}}.Compare(pairs)
-	if err != nil || got[pairs[0]].State != "different" || got[pairs[0]].Evidence["holes"] != nil {
-		t.Errorf("got %v, %v", got, err)
+func TestPartsAreCheckedAtTheSameTime(t *testing.T) {
+	names := []string{"short1", "crash", "short2", "once", "short3", "stuck", "short4", "broken", "short5", "short6", "short7", "short8"}
+	var want string
+	for _, jobs := range []int{1, 2, 4} {
+		bin, log := fakeWorker(t)
+		start := time.Now()
+		got, err := Equivalence{R: &Runner{Bin: bin, Jobs: jobs, PartLimit: 2 * time.Second}}.Compare(geomPairs(names...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(start); jobs == 4 && took > 4*time.Second { // one after another they take more than 5
+			t.Errorf("%d jobs took %s", jobs, took)
+		}
+		var text strings.Builder
+		for _, p := range geomPairs(names...) {
+			b, err := json.Marshal(got[p])
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintln(&text, p.Base, string(b))
+		}
+		if want == "" {
+			want = text.String()
+		}
+		if text.String() != want {
+			t.Errorf("%d jobs gave another result:\n%s\nnot\n%s", jobs, &text, want)
+		}
+		noneLeft(t, log)
 	}
-	if b, _ := os.ReadFile(log); strings.Contains(string(b), "explain") {
-		t.Errorf("explained after the time was up:\n%s", b)
+	for _, line := range []string{`short1 {"state":"different","evidence":{"for":"short1","holes":1}}`, `once {"state":"different","evidence":{"for":"once","holes":1}}`, `crash {"state":"inconclusive"`} {
+		if !strings.Contains(want, line) {
+			t.Errorf("%s is missing from:\n%s", line, want)
+		}
 	}
 }
 
-func TestAWorkerThatCannotExplainIsNotAskedForEveryPair(t *testing.T) {
+func TestNumberOfWorkers(t *testing.T) {
+	defer func(f func() int64) { freeMemory = f }(freeMemory)
+	for _, c := range []struct{ jobs, gigabytes, parts, want int }{
+		{4, 64, 8, 4}, {4, 64, 3, 3}, {4, 3, 8, 3}, {4, 0, 8, 1}, {0, 64, 8, 1},
+	} {
+		freeMemory = func() int64 { return int64(c.gigabytes) << 30 }
+		bin, log := fakeWorker(t)
+		names := []string{"short1", "short2", "short3", "short4", "short5", "short6", "short7", "short8"}[:c.parts]
+		if _, err := (Equivalence{R: &Runner{Bin: bin, Jobs: c.jobs}}).Compare(geomPairs(names...)); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(log); strings.Count(string(b), "worker ") != c.want {
+			t.Errorf("%+v: got\n%s", c, b)
+		}
+	}
+}
+
+// A part may end a worker because the memory was full, so it gets all of it the second time.
+func TestCrashedPartIsTriedAgainAlone(t *testing.T) {
 	bin, log := fakeWorker(t)
-	pairs := geomPairs("broken1", "broken2", "broken3", "broken4", "broken5")
-	got, err := Equivalence{R: &Runner{Bin: bin}}.Compare(pairs)
-	if err != nil || len(got) != 5 || got[pairs[4]].State != "different" {
+	var said strings.Builder
+	pairs := geomPairs("once", "short1", "short2", "short3")
+	got, err := Equivalence{R: &Runner{Bin: bin, Jobs: 3, Log: &said}}.Compare(pairs)
+	if err != nil || got[pairs[0]].State != "different" {
 		t.Errorf("got %v, %v", got, err)
 	}
-	if b, _ := os.ReadFile(log); strings.Count(string(b), "explain ") != 3 {
-		t.Errorf("want three attempts:\n%s", b)
+	if !strings.Contains(said.String(), "once and once2 crashed (exit status 3: kernel crash) and is tried again alone") {
+		t.Errorf("the log says %q", said.String())
+	}
+	b, _ := os.ReadFile(log)
+	_, after, _ := strings.Cut(string(b)[strings.LastIndex(string(b), "worker "):], "\n")
+	if !strings.HasPrefix(after, "start once\nend once\nexplain once\n") {
+		t.Errorf("the last worker was not new and alone:\n%s", b)
+	}
+}
+
+func TestPartLimit(t *testing.T) {
+	bin, log := fakeWorker(t)
+	pairs := geomPairs("hang", "a")
+	got, err := Equivalence{R: &Runner{Bin: bin, PartLimit: time.Second}}.Compare(pairs)
+	if err != nil || !reflect.DeepEqual(got[pairs[0]], timedOut()) || got[pairs[1]].Evidence["holes"] == nil {
+		t.Errorf("got %v, %v", got, err)
+	}
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "start hang\n") != 1 {
+		t.Errorf("more time would not have helped:\n%s", b)
+	}
+	noneLeft(t, log)
+}
+
+func TestAWorkerThatDoesNotStartIsAnError(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "datum-geom")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho no kernel >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (Equivalence{R: &Runner{Bin: bin, Jobs: 2}}).Compare(geomPairs("a", "b", "c")); err == nil || !strings.Contains(err.Error(), "no kernel") {
+		t.Errorf("got %v, %v", got, err)
 	}
 }
 
@@ -299,9 +386,33 @@ func TestExtractStopsAtTheDeadline(t *testing.T) {
 	}
 }
 
+func TestBothFilesAreReadAtTheSameTime(t *testing.T) {
+	defer func(f func() int64) { freeMemory = f }(freeMemory)
+	base, head := filepath.Join(t.TempDir(), "base.step"), filepath.Join(t.TempDir(), "head.step")
+	os.WriteFile(base, []byte("one"), 0o644)
+	os.WriteFile(head, []byte("two"), 0o644)
+	for _, c := range []struct {
+		jobs       int
+		free       int64
+		head       string
+		wantAtOnce int
+	}{{2, 1 << 40, head, 2}, {1, 1 << 40, head, 1}, {2, 500 << 20, head, 1}, {2, 1 << 40, base, 1}} { // the last is one file twice
+		freeMemory = func() int64 { return c.free }
+		bin, log := fakeWorker(t)
+		r := &Runner{Bin: bin, Jobs: c.jobs, CacheDir: t.TempDir(), Deadline: time.Now().Add(time.Second)}
+		if _, _, err := r.ExtractPair(base, c.head); !errors.Is(err, ErrTime) || !strings.Contains(err.Error(), "reading base.step") {
+			t.Errorf("%+v: got %v", c, err)
+		}
+		if b, _ := os.ReadFile(log); strings.Count(string(b), "pid ") != c.wantAtOnce {
+			t.Errorf("%+v: got\n%s", c, b)
+		}
+		noneLeft(t, log)
+	}
+}
+
 func TestInterruptEndsTheWorker(t *testing.T) {
 	if bin := os.Getenv("TEST_FAKE_WORKER"); bin != "" { // the process that gets interrupted
-		Equivalence{R: &Runner{Bin: bin}}.Compare(geomPairs("hang"))
+		Equivalence{R: &Runner{Bin: bin, Jobs: 3}}.Compare(geomPairs("hang1", "hang2", "hang3"))
 		return
 	}
 	for _, c := range []struct {
@@ -320,7 +431,7 @@ func TestInterruptEndsTheWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			if b, _ := os.ReadFile(log); strings.Contains(string(b), "pid ") {
+			if b, _ := os.ReadFile(log); strings.Count(string(b), "pid ") == 3 {
 				break
 			}
 		}

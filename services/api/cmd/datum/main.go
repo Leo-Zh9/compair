@@ -43,9 +43,9 @@ func main() {
 	}
 	if len(os.Args) < 2 || os.Args[1] != "diff" {
 		fmt.Fprintln(os.Stderr, `usage:
-  datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] BASE.step HEAD.step
-  datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]
-  datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]
+  datum diff [-matcher combined] [-format md|json|csv] [-fail-on categories] [-part-limit 10m] [-jobs N] BASE.step HEAD.step
+  datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] [-part-limit 10m] [-jobs N] REV1 REV2 PATH [PATH_AT_REV2]
+  datum reprint -stl DIR [-report FILE] [-part-limit 10m] [-jobs N] REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step`)
 		os.Exit(2)
@@ -55,12 +55,13 @@ func main() {
 	format := fs.String("format", "md", "md | json | csv")
 	title := fs.String("title", "", "report heading")
 	failOn := fs.String("fail-on", "", "exit 1 if any change of these comma-separated categories is found")
+	resources := resourceFlags(fs)
 	fs.Parse(os.Args[2:])
 	if fs.NArg() != 2 {
 		fs.Usage()
 		os.Exit(2)
 	}
-	r, err := run(fs.Arg(0), fs.Arg(1), *matcher, time.Time{})
+	r, err := run(fs.Arg(0), fs.Arg(1), *matcher, resources())
 	if err != nil {
 		fail(err)
 	}
@@ -106,32 +107,45 @@ func fail(err error) {
 	os.Exit(2)
 }
 
-func run(base, head, matcher string, until time.Time) (*diff.Report, error) {
-	r, _, _, err := runGraphs(base, head, matcher, until, nil)
+// resourceFlags adds the options that say how much a comparison may use. The result is ready
+// after the flags are parsed.
+func resourceFlags(fs *flag.FlagSet) func() *geomexec.Runner {
+	g := geomexec.New()
+	jobs := fs.Int("jobs", 0, "check at most this many parts at the same time; 0 means one for each processor. Never more than fit in the free memory")
+	part := fs.Duration("part-limit", 0, "give up on a part whose check takes longer than this, for example 10m; 0 means no limit")
+	return func() *geomexec.Runner {
+		if *jobs < 0 || *part < 0 {
+			fmt.Fprintln(os.Stderr, "datum: -jobs and -part-limit cannot be negative")
+			os.Exit(2)
+		}
+		if *jobs > 0 {
+			g.Jobs = *jobs
+		}
+		g.PartLimit = *part
+		return g
+	}
+}
+
+func run(base, head, matcher string, g *geomexec.Runner) (*diff.Report, error) {
+	r, _, _, err := runGraphs(base, head, matcher, g, nil)
 	return r, err
 }
 
 // runGraphs reads both files and compares them, unless done is the report of that comparison.
-func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (*diff.Report, *graph.Assembly, *graph.Assembly, error) {
+func runGraphs(base, head, matcher string, g *geomexec.Runner, done *diff.Report) (*diff.Report, *graph.Assembly, *graph.Assembly, error) {
 	opts, err := match.Preset(matcher)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	g := geomexec.New()
-	g.Deadline = until
-	eb, db, err := g.Extract(base)
+	files, dirs, err := g.ExtractPair(base, head)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	eh, dh, err := g.Extract(head)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	ab, err := graph.New(eb)
+	ab, err := graph.New(files[0])
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%s: %w", base, err)
 	}
-	ah, err := graph.New(eh)
+	ah, err := graph.New(files[1])
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%s: %w", head, err)
 	}
@@ -139,7 +153,7 @@ func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (
 		return done, ab, ah, nil
 	}
 	m := match.Match(ab, ah, opts)
-	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
+	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(dirs[0], "geom"), filepath.Join(dirs[1], "geom")}})
 	return r, ab, ah, err
 }
 
@@ -237,10 +251,12 @@ func gitCmd(args []string) {
 	format := fs.String("format", "md", "md | json | csv")
 	jsonOutput := fs.String("json-output", "", "also write the JSON report to this file")
 	limit := fs.Duration("time-limit", 0, "stop checking shapes after this long, for example 90s; 0 means no limit")
+	resources := resourceFlags(fs)
 	fs.Parse(args)
-	until := deadline(*limit)
+	g := resources()
+	g.Deadline = deadline(*limit)
 	if fs.NArg() < 3 || fs.NArg() > 4 {
-		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] REV1 REV2 PATH [PATH_AT_REV2]")
+		fmt.Fprintln(os.Stderr, "usage: datum git [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s] [-part-limit 10m] [-jobs N] REV1 REV2 PATH [PATH_AT_REV2]")
 		os.Exit(2)
 	}
 	r1, r2, p1 := fs.Arg(0), fs.Arg(1), fs.Arg(2)
@@ -281,7 +297,7 @@ func gitCmd(args []string) {
 		fmt.Fprintln(os.Stderr, "datum:", err)
 		os.Exit(2)
 	}
-	r, err := run(base, head, "combined", until)
+	r, err := run(base, head, "combined", g)
 	if err != nil {
 		fail(err)
 	}
