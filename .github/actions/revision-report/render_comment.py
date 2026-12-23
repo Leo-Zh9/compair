@@ -109,7 +109,7 @@ def model_shift(file):
         return None, False
     together, total = shift.get("agreeing_occurrences", 0), shift.get("of_occurrences", 0)
     if together == total:
-        return f"Whole model {words}", True
+        return f"Whole {'drawing' if shift.get('drawing') else 'model'} {words}", True
     return f"Model {words} ({together} of {total} parts agree)", False
 
 
@@ -499,6 +499,8 @@ def other_rows(file):
     shift, whole = model_shift(file)
     if shift and any(c["category"] == "position_modified" for c in items):
         shift += "<br>Moves below are relative to it"
+    if shift and file["report"]["registration"].get("drawing") and any(c.get("before") is not None for c in items):
+        shift += "<br>Old places below are given after that move"
     texts = [shift] if shift else []
     turned = spins(file)
     if turned:
@@ -611,7 +613,8 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         shifts = [whole for shift, whole in map(model_shift, files) if shift]
         turned = sum(map(spins, files))
         if shifts:
-            who = count(len(shifts), "model") if len(files) > 1 else "model"
+            noun = "drawing" if all(f["report"]["registration"].get("drawing") for f in files if model_shift(f)[0]) else "model"
+            who = count(len(shifts), noun) if len(files) > 1 else noun
             parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not (turned or differing or loose) else " moved"))
         elif loose and not (turned or differing):
             which = "it is" if len(files) == 1 else f"{loose} {'is' if loose == 1 else 'are'}"

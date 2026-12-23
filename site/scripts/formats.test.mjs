@@ -597,6 +597,77 @@ test("a damaged closed flag of a DXF outline is refused", async () => {
   assert.deepEqual(await drawn([without, ...rest], [outline(128, ...corners), ...rest]), []);
 });
 
+test("a drawing that moved, was turned or was mirrored as a whole is said once, apart from its edits", async () => {
+  // Twelve holes of two sizes, without any symmetry
+  const at = [[10, 10], [30, 14], [55, 9], [80, 12], [92, 25], [71, 33], [48, 29], [22, 38], [12, 52], [37, 47], [64, 55], [88, 49]];
+  const lay = (to, list = at) => [outline(1, ...corners.map(to)), ...list.map((p, i) => circle(...to(p), i % 2 ? 1.7 : 1.6))];
+  const same = (p) => p, run = async (...pair) => (await compare(...pair.map((p) => dxf(p)), noCad)).report;
+  const told = ({ changes, registration }) => [registration && [registration.translation_mm, registration.rotation_deg, registration.agreeing_occurrences === registration.of_occurrences], changes.map((c) => [c.name, c.field ?? c.category, c.before, c.after])];
+  const far = ([x, y]) => [x + 23303.25, y - 3703.5];
+  assert.deepEqual(told(await run(lay(same), lay(far))), [[[23303.25, -3703.5, 0], 0, true], []]);
+  // Two edits: one hole moved by 5 mm, one is new.
+  const edited = [...at.with(3, [80, 17]), [50, 50]];
+  assert.deepEqual(told(await run(lay(same), lay(far, edited))), [[[23303.25, -3703.5, 0], 0, true],
+    [["CIRCLE 33", "center (mm)", "23383.25, -3691.5", "23383.25, -3686.5"], ["CIRCLE 3c", "added", undefined, undefined]]]);
+  assert.deepEqual(told(await run(lay(same), lay(([x, y]) => [-y, x])))[0].slice(1), [90, true]);
+  for (const [to, words] of [[([x, y]) => [x, -y], "top to bottom and moved 60 mm"], [([x, y]) => [x, 60 - y], "top to bottom"], [([x, y]) => [100 - x, y], "left to right"], [([x, y]) => [y, x], "across a diagonal and moved 28.284 mm"]]) {
+    const report = await run(lay(same), lay(to));
+    assert.deepEqual(told(report), [null, [["Drawing", "mirrored", "no", words]]]);
+    assert.deepEqual(report.counts, { property_changed: 1 });
+  }
+  // The holes moved together, in an outline that stayed, or that became longer at one end or at both.
+  const holes = lay(([x, y]) => [x + 3, y + 1]).slice(1), box = (l, r) => [[l, 0], [r, 0], [r, 60], [l, 60]];
+  const lines = (l, r) => box(l, r).map((p, i, all) => line(...p, ...all[(i + 1) % 4]));
+  for (const [before, after] of [[[0, 100], [0, 100]], [[0, 100], [0, 104]], [[0, 100], [-2, 102]], [[0, 100], [3.5, 100]]]) {
+    for (const plan of [(ends) => [outline(1, ...box(...ends))], (ends) => lines(...ends)]) {
+      const { registration, changes } = await run([...plan(before), ...lay(same).slice(1)], [...plan(after), ...holes]);
+      assert.equal(registration, null);
+      assert.ok(changes.length >= 12 && changes.every((c) => c.name !== "Drawing"));
+      const told = changes.filter((c) => c.field === "center (mm)" && c.name.startsWith("CIRCLE")).map((c) => c.before);
+      assert.ok(told.length && told.every((text) => at.some((p) => p.join(", ") === text)), "the old places are those in the old file");
+    }
+  }
+  // More than half of the holes changed, and nothing moved as a whole.
+  const other = at.map(([x, y], i) => (i % 2 ? [x + 1 + i, y - 2] : [x, y]));
+  assert.equal((await run(lay(same), lay(same, other))).registration, null);
+  // The words say that the old values are those on the moved sheet.
+  assert.equal(modelShift(await run(lay(same), lay(far, edited))), "Whole drawing moved 23595.707 mm. Old places below are given after that move.");
+  // One hole that moved in a drawing that stayed
+  assert.deepEqual(told(await run(lay(same), lay(same, at.with(2, [55, 14])))), [null, [["CIRCLE 32", "center (mm)", "55, 9", "55, 14"]]]);
+  // Texts go with the sheet. In a mirrored one only their words are compared.
+  const note = (words, x, y) => ["TEXT", 8, "0", 10, x, 20, y, 40, 3, 1, words], first = ({ remarks }) => remarks[0].text;
+  assert.equal(first(await run([...lay(same), note("A", 5, 5)], [...lay(far), note("A", ...far([5, 5]))])), "Left out: 1 text. The same in both files.");
+  assert.equal(first(await run([...lay(same), note("A", 5, 5)], [...lay(far), note("A", 5, 5)])), "Left out: 1 text. 1 text differs.");
+  const flip = ([x, y]) => [x, -y];
+  assert.equal(first(await run([...lay(same), note("A", 5, 5)], [...lay(flip), note("A", 9, -9)])), "Left out: 1 text. Their places were not compared.");
+  assert.equal(first(await run([...lay(same), note("A", 5, 5)], [...lay(flip), note("B", 5, -5)])), "Left out: 1 text. 1 text differs. Their places were not compared.");
+  assert.equal(first(await run([...lay(same), hatch(70)], [...lay(flip), hatch(10)])), "Left out: 1 filled area. Their places and the shapes of filled areas were not compared.");
+  // A filled area as programs write it: a height, a straight edge, an ellipse with its axis, and a spline with directions
+  const area = (to) => {
+    const p = (code, x, y) => [code, to([x, y])[0], code + 10, to([x, y])[1]];
+    return ["HATCH", 8, "0", 10, 0, 20, 0, 30, 0, 2, "SOLID", 91, 1, 92, 1, 93, 3, 72, 1, ...p(10, 5, 5), ...p(11, 9, 5),
+      72, 3, ...p(10, 7, 5), 11, 2, 21, 0, 40, 0.5, 50, 0, 51, 180, 72, 4, 94, 3, ...p(10, 5, 5), ...p(10, 6, 7), ...p(11, 5, 5), 12, 1, 22, 1, 13, 0, 23, 1];
+  };
+  assert.equal(first(await run([...lay(same), area(same)], [...lay(far), area(far)])), "Left out: 1 filled area. The same in both files.");
+  assert.equal(first(await run([...lay(same), area(same)], [...lay(far), area(same)])), "Left out: 1 filled area. 1 filled area differs.");
+  // The view shows the old drawing where it was when it was mirrored, and on the new sheet when it only moved.
+  const width = async (to) => (await compare(dxf(lay(same)), dxf(lay(to)), noCad)).scene.meshes[0].positions[0];
+  assert.ok(Math.abs(await width(far) - 23303.25) < 101 && Math.abs(await width(flip)) < 101);
+  // Blocks go with it too.
+  const PORT = ["PORT", [0, 0], [circle(0, 0, 3), line(0, 0, 7, 2), circle(9, 1, 1)]];
+  const placed = (to, ...more) => withBlocks([PORT], [...lay(to), put("PORT", ...to([50, 40]), ...more)]);
+  const change = async (...pair) => told((await compare(...pair, noCad)).report)[1];
+  assert.deepEqual(await change(placed(same), placed(far)), []);
+  assert.deepEqual(await change(placed(same, 50, 30), placed(flip, 50, -30, 42, -1)), [["Drawing", "mirrored", "no", "top to bottom and moved 60 mm"]]);
+});
+
+test("another export of a DXF text can differ in the last digits", async () => {
+  const note = (x) => [...plate, ["TEXT", 8, "0", 10, x, 20, 21728.86071703727, 40, 3, 1, "A"]];
+  const said = async (x) => (await compare(dxf(note("48.9657541063616")), dxf(note(x)), noCad)).report.remarks[0].text;
+  assert.equal(await said("48.96575410636069"), "Left out: 1 text. The same in both files.");
+  assert.equal(await said("48.97"), "Left out: 1 text. 1 text differs.");
+});
+
 test("shifted DXF handles do not explain an edit", async () => {
   const [left, middle, right] = [circle(15, 30), circle(50, 10), circle(85, 30)], bar = line(40, 50, 60, 50);
   const center = (handle, before, after) => ["CIRCLE " + handle, "center (mm)", before, after];
@@ -744,6 +815,37 @@ const withBlocks = (blocks, entities, first) => {
 };
 const put = (name, x, y, ...more) => ["INSERT", 8, "0", 2, name, 10, x, 20, y, 30, 0, ...more];
 const frame = outline(1, ...corners);
+
+test("a drawing moved as a whole only when enough of it says so, and in the simplest way", async () => {
+  const far = ([x, y]) => [x + 500, y - 300], flip = ([x, y]) => [x, -y], same = (p) => p;
+  const run = async (a, b) => {
+    const { registration, changes } = (await compare(a instanceof Array ? dxf(a) : a, b instanceof Array ? dxf(b) : b, noCad)).report;
+    return [registration ? "moved" : changes[0]?.field === "mirrored" ? changes[0].after : "listed", changes.length];
+  };
+  const lay = (to, list) => [outline(1, ...corners.map(to)), ...list.map(([x, y, r]) => circle(...to([x, y]), r))];
+  const some = (n) => Array.from({ length: n }, (_, i) => [7 + ((i * 37) % 87), 6 + ((i * 23) % 49), 1 + i / 10]);
+  // Ten entities are enough, nine are not.
+  assert.deepEqual(await run(lay(same, some(9)), lay(far, some(9))), ["moved", 0]);
+  assert.equal((await run(lay(same, some(8)), lay(far, some(8))))[0], "listed");
+  // Half of the drawing is enough. The others have another size here.
+  const resized = (n) => some(23).map(([x, y, r], i) => [x, y, i < n ? r + 5 : r]);
+  assert.deepEqual(await run(lay(same, some(23)), lay(far, resized(12))), ["moved", 12]);
+  assert.equal((await run(lay(same, some(23)), lay(far, resized(13))))[0], "listed");
+  // The border and the holes moved together, but the plate between them kept two corners where they were.
+  const inside = (to, end) => [...lay(to, some(12)), outline(1, [5, 5], [end, 5], [end, 58], [5, 58])], near = ([x, y]) => [x + 2, y + 1];
+  assert.equal((await run(inside(same, 95), inside(near, 98)))[0], "listed");
+  // A pattern looks the same when it is turned or mirrored. That is only said when it explains all, or clearly more.
+  const pattern = [10, 30, 50, 70, 90].flatMap((x) => [10, 20, 30, 40, 50].map((y) => [x, y, 2]));
+  assert.deepEqual(await run(lay(same, pattern), lay(far, pattern)), ["moved", 0]);
+  const [left, right, extra] = [[15, 25, 1], [85, 25, 1], [44, 26, 3]];
+  assert.equal((await run(lay(same, [...pattern, left]), lay(far, [...pattern, right, extra])))[0], "moved");
+  assert.equal((await run(lay(same, [...pattern, left]), lay(far, [...pattern, right])))[0].split(" and ")[0], "left to right");
+  // Blocks go with the sheet, with the arcs in them.
+  const part = ["PART", [0, 0], [["ARC", 8, "0", 10, 0, 20, 0, 40, 3, 50, 10, 51, 80], line(0, 0, 4, 1)]];
+  const placed = (to, ...more) => withBlocks([part], [...lay(to, some(11)), put("PART", ...to([40, 30]), ...more)]);
+  assert.deepEqual(await run(placed(same), placed(far)), ["moved", 0]);
+  assert.deepEqual(await run(placed(same), placed(flip, 41, 1, 42, -1)), ["top to bottom and moved 60 mm", 1]);
+});
 
 test("a DXF block is compared by the geometry that it places", async () => {
   const port = (r = 4) => ["PORT", [0, 0], [circle(0, 0, r), line(-9, 0, 9, 0)]];

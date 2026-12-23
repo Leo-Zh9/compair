@@ -1,12 +1,13 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
 import { describe, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
-import { behind, blockName, counter, placed, places, polyline, turned, type Block, type Insert, type Place, type Raw } from "./blocks.ts";
+import { behind, blockName, counter, placed, places, polyline, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts } from "./limits.ts";
 import { fitted, spline } from "./spline.ts";
 import { outline, trace, turn } from "./outline.ts";
 import { units, type Unit } from "./settings.ts";
 import type { Long, Piece } from "./remarks.ts";
+import { sheetPlace, type Sheet } from "./sheet.ts";
 import { Unsupported } from "./unsupported.ts";
 
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
@@ -35,6 +36,7 @@ export function refuseBinary(bytes: Uint8Array) {
   throw new Unsupported("Save the drawing as an ASCII DXF.");
 }
 
+const round = (n: number, step: number) => (Math.abs(n) < 1e9 ? Math.round(n / step + 0.13) * step : n).toPrecision(12);
 const maxCorners = 10_000; // of one polyline
 const maxPoints = 325_000; // as many as 5,000 circles take
 const longest = 500; // characters of a number or a name. The format allows 255.
@@ -61,7 +63,9 @@ class Path extends Curve<Vector3> {
 
 // Restricted ASCII model space reader. Reject unknown entities instead of
 // silently treating changes to unsupported objects as a clean comparison.
-export function drawing(text: string, unit: Unit): Drawing {
+// With a sheet, the drawing is read as it lies on that one.
+export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = false): Drawing {
+  const whole = sheet && sheetPlace(sheet);
   const lines = text.trim().split(/\r?\n/);
   let section = "",
     scale = units[unit],
@@ -99,6 +103,9 @@ export function drawing(text: string, unit: Unit): Drawing {
   // Too much for the blocks of a drawing. The end of a polyline comes with its start.
   const full = (type: string) =>
     type === "VERTEX" ? ++corners > maxPoints : type !== "SEQEND" && ++held > 10 * maxParts;
+  // Points that do not go with the sheet: the direction of a paragraph, and in a filled area the one before
+  // its outline (91), which is a height, the axis of an ellipse (an edge of kind 3) and the directions at the ends of a spline.
+  const free = (nth: number) => (type === "MTEXT" ? nth > 0 : type === "HATCH" && (nth > 1 || (nth ? data.get(72)?.at(-1) === "3" : !data.has(91))));
   const styleName = (code: number) => (data.get(code)?.[0] ?? "").toUpperCase();
   const grid = (code: number) => {
     const n = data.has(code) ? numbers(data.get(code)![0], 1)[0] : 1;
@@ -149,7 +156,8 @@ export function drawing(text: string, unit: Unit): Drawing {
     if (!raw.flat) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
     // Mirroring a part turns its entities to the back. Lines and splines have their real coordinates anyway.
     const back = get(230) !== undefined && val(230) < 0 && !["LINE", "SPLINE"].includes(type),
-      to = back ? behind(at) : at;
+      here = at ?? whole,
+      to = back ? behind(here) : here;
     const own = get(5) ?? "#" + (index + 1),
       handle = (at?.handle ?? "") + own;
     let layer = get(8) ?? "0";
@@ -185,7 +193,7 @@ export function drawing(text: string, unit: Unit): Drawing {
       const place = (k: number, i: number) => put([mm(k, i), mm(k + 10, i)]);
       const direction = (k: number, i: number): Point => {
         const d: Point = [val(k, i), val(k + 10, i)];
-        return at ? turned(at, d) : d;
+        return here ? turned(here, d) : d;
       };
       const control = all(10, place);
       if (Math.max(control.length, data.get(11)?.length ?? 0) > 10000) throw new Error("Invalid DXF spline.");
@@ -263,13 +271,16 @@ export function drawing(text: string, unit: Unit): Drawing {
     };
     const key = blockName(data);
     if (!outer) members = [];
-    for (const at of places(placed, outer)) definition!.entities.forEach((raw, i) => entity(raw, at, i));
+    const laid = (place: Place) => (whole && !outer ? through(whole, place) : place);
+    for (const at of places(placed, outer).map(laid)) definition!.entities.forEach((raw, i) => entity(raw, at, i));
     if (outer || !members.length) return;
-    const { angle, columns, rows, name } = placed,
-      [at, gap] = [placed.at, placed.gap].map(([x, y]): Point => [+x.toPrecision(12), +y.toPrecision(12)]);
-    const [{ matrix }] = places({ ...placed, base: [0, 0], columns: 1, rows: 1 });
+    const { columns, rows, name } = placed,
+      flip = sheet?.mirrored ? -1 : 1,
+      angle = flip * placed.angle + (sheet?.turn ?? 0);
+    const { matrix } = laid(places({ ...placed, base: [0, 0], columns: 1, rows: 1 })[0]);
+    const [at, gap] = [matrix.slice(4), [placed.gap[0], flip * placed.gap[1]]].map(([x, y]): Point => [+x.toPrecision(12), +y.toPrecision(12)]);
     order.push({
-      key, name, handle: own, layer, matrix, at, scale: placed.scale,
+      key, name, handle: own, layer, matrix, at, scale: [placed.scale[0], flip * placed.scale[1]],
       angle: +turn(angle).toPrecision(12),
       grid: columns * rows > 1 ? `${columns} × ${rows} every ${gap.join(", ")}` : "",
       members,
@@ -345,8 +356,12 @@ export function drawing(text: string, unit: Unit): Drawing {
       // A dimension also names the block that holds its picture, by a number that is made at each export.
       if (reference(code) || (type === "DIMENSION" && code === 2 && value.startsWith("*"))) continue;
       // 1.50 is 1.5, but spaces count in a text.
-      const number = numeric(code) ? Number(value) : NaN;
-      written.push(code + " " + (Number.isNaN(number) ? (code < 10 ? lines[i + 1] : value) : number));
+      let number = numeric(code) ? Number(value) : NaN;
+      if (placeless && !Number.isNaN(number) && (type === "HATCH" || code < 30 || code === 50 || code >= 210)) continue;
+      const axis = Math.floor(code / 10) - 1;
+      if (sheet && section === "ENTITIES" && (axis === 0 || axis === 1) && !free(code % 10)) number += sheet.move[axis] / scale;
+      // Another export can differ in the last digits.
+      written.push(code + " " + (Number.isNaN(number) ? (code < 10 ? lines[i + 1] : value) : +round(number, code < 40 ? 1e-4 : 1e-6)));
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.

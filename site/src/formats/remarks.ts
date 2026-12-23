@@ -38,7 +38,8 @@ export type Pieces = Map<string, Piece[]>;
 
 type Tally = { n: number; next: Map<string | number, Tally> };
 
-export function comparePieces(base: Pieces, head: Pieces) {
+// The places of texts, and the shapes of filled areas, cannot be compared in a drawing that was turned or mirrored.
+export function comparePieces(base: Pieces, head: Pieces, placed = true) {
   const counts: [string, number][] = [],
     differing: string[] = [];
   const texts = new Map<string, number>(),
@@ -71,5 +72,7 @@ export function comparePieces(base: Pieces, head: Pieces) {
     counts.push([noun, all]);
     if (all > same) differing.push(count(all - same, noun) + (all - same === 1 ? " differs" : " differ"));
   }
-  return counts.length ? leftOut(counts, differing.length ? differing.join(", ") + "." : "") : undefined;
+  const unsure = placed ? [] : [`Their places${counts.some(([noun]) => noun === "filled area") ? " and the shapes of filled areas" : ""} were not compared.`];
+  const said = [...(differing.length ? [differing.join(", ") + "."] : []), ...unsure].join(" ");
+  return counts.length ? leftOut(counts, said) : undefined;
 }

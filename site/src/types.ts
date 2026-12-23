@@ -74,6 +74,7 @@ export interface Registration {
   agreeing_occurrences: number;
   next_largest_group: number;
   of_occurrences: number;
+  drawing?: true; // the old values of the changes are those on the moved sheet
 }
 
 // Something to say that is not in the list of changes.

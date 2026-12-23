@@ -35,6 +35,11 @@ export function behind(at?: Place): Place {
   return { ...front, matrix: times(front.matrix, [-1, 0, 0, 1, 0, 0]), mirrored: !front.mirrored };
 }
 
+// A place, on a sheet that lies somewhere else
+export function through(sheet: Place, place: Place): Place {
+  return { ...place, matrix: times(sheet.matrix, place.matrix), mirrored: place.mirrored !== sheet.mirrored };
+}
+
 // A POLYLINE with the VERTEX entities that follow it, as the LWPOLYLINE that says the same.
 export function polyline({ data, written }: Raw, corners: Raw["data"][]): Raw {
   const all = new Map(data);

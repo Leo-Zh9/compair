@@ -19,6 +19,7 @@ import { remeshed } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
+import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameTriangles } from "./triangles.ts";
 import { Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
@@ -154,12 +155,15 @@ export async function compare(
     return run(
       (bytes, side) => {
         refuseBinary(bytes);
-        return drawing(drawingText(bytes), settings[side]);
+        const text = drawingText(bytes);
+        return { drawing: drawing(text, settings[side]), again: (sheet?: Sheet, placeless?: boolean) => drawing(text, settings[side], sheet, placeless) };
       },
-      (a, b) => {
+      (old, now) => {
+        const { a, b, found } = laidOut(old, now);
         const result = records(a, matchDrawings(a, b)),
-          left = comparePieces(a.left, b.left);
+          left = comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
+        if (found) tellSheet(result, found);
         if (left) remark(result.report, left);
         result.scene.flat = true;
         return result;

@@ -262,6 +262,13 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(move([100, 0, 0], world_translation_mm=3e-6, world_rotation_deg=90)[0].split("<br>")[0],
                          "`Washer` rotated 90°")
 
+    def test_a_drawing_that_moved(self):
+        moved = dict(file(), headPath="plan.dxf", report={"changes": [dict(name="CIRCLE 5f", category="property_changed", field="center (mm)", before="105, 9", after="105, 14")],
+                     "registration": {"translation_mm": [100, 0, 0], "rotation_deg": 0, "agreeing_occurrences": 12, "of_occurrences": 12, "drawing": True}})
+        self.assertIn("Whole drawing moved 100 mm<br>Old places below are given after that move", render(report(moved), "standard", "url"))
+        moved["report"]["changes"] = []
+        self.assertIn("1 file · drawing moved as a whole, no other changes detected", render(report(moved), "standard", "url"))
+
     def test_model_shift(self):
         still, moved, behind = file(), file(), file()
         behind["report"] = {"registration": {"translation_mm": [100, 0, 0], "rotation_deg": 0}, "changes": [dict(
