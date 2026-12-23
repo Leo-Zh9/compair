@@ -9,6 +9,7 @@ import occt from "occt-import-js";
 import { approximateDiff } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
+import { drawing } from "../src/formats/drawing.ts";
 import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
@@ -411,7 +412,7 @@ test("DXF texts, dimensions, leaders and filled areas are left out, counted and 
   assert.deepEqual(await run(two.slice(0, -1), two), [0, "Left out: 2 texts. 1 text differs.", true]);
   assert.deepEqual(await run(plate, two), [0, "Left out: 2 texts. 2 texts differ.", true]);
   // A drawing without any shape, a damaged number and any other type are still refused.
-  await assert.rejects(run([text("A")], plate), /only texts, dimensions, leaders or filled areas/);
+  await assert.rejects(run([text("A")], plate), /^Error: The drawing has only texts\.$/);
   await assert.rejects(run([...plate, text("A", 50, "1x")], plate), /invalid numeric value/);
   for (const type of ["REGION", "MULTILEADER", "TOLERANCE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
   await assert.rejects(run([...plate, ["NEWTEXT"]], plate), /Unknown DXF entity/);
@@ -680,11 +681,65 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([hole], [frame, put("HOLE", 0, 0).with(2, long)], /name is too long/);
   // More entities than a drawing can place are not kept, and matter only where the block is placed.
   const many = [["MANY", [0, 0], Array(50_001).fill(text("A"))]];
-  await refuses(many, [frame, put("MANY", 0, 0)], /at most 50,000 entities in its blocks/);
+  await refuses(many, [frame, put("MANY", 0, 0)], /at most 50,000 entities and 325,000 polyline corners in its blocks/);
   assert.deepEqual(await drawn(withBlocks(many, [frame]), [frame]), []);
   await refuses([["TAG", [0, 0], [circle(0, 0), ["ATTDEF"]]]], [frame, put("TAG", 0, 0)], /^Error: Unsupported block attributes/);
   const texts = [["T", [0, 0], Array(500).fill(text("A"))]];
   await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 5,000 entities/);
+});
+
+test("a small DXF file cannot cost minutes or all the memory", async () => {
+  const often = put("A", 0, 0, 70, 30, 71, 30, 44, 20, 45, 20), many = (n, ...codes) => Array(n).fill(codes).flat();
+  const placed = (list, ...more) => withBlocks([["A", [0, 0], [list]]], [[...often, ...more]]);
+  const text = ({ bytes }) => new TextDecoder().decode(bytes);
+  for (const [made, reason] of [
+    [placed(["MESH", ...many(1e5, 10, 0)]), /Unsupported DXF entity MESH/],
+    [placed([...line(0, 0, 9, 0), ...many(1e5, 30, 0)])],
+    [placed([...circle(0, 0), ...many(1e5, 50, 0)], 41, 2), /stretched in one direction/],
+    [placed(["SPLINE", 8, "0", 71, 3, 11, 0, 21, 0, 11, 5, 21, 5, ...many(1e5, 12, 1, 22, 1)])],
+    [placed(["SPLINE", 8, "0", 71, 3, ...many(9000, 40, 0), ...many(4, 40, 1),
+      ...Array.from({ length: 9000 }, (_, i) => [10, i % 7, 20, i % 5]).flat()]), /too complex/],
+    [placed(["LINE", 8, "0", 10, "0".repeat(1e6), 20, 0, 11, 1, 21, 1]), /invalid numeric value/],
+  ]) {
+    const cpu = () => process.cpuUsage().user / 1e6, start = cpu(), read = () => drawing(text(made), "mm");
+    if (reason) assert.throws(read, reason);
+    else assert.equal(read().items.size, 900);
+    assert.ok(cpu() - start < 4, (reason ?? "a drawing") + " took " + (cpu() - start) + " s");
+  }
+  // One long style for many dimensions, and a long text in many places
+  const style = ["0", "SECTION", "2", "TABLES", "0", "DIMSTYLE", "2", "ISO-25", "3", "y".repeat(2e6), "0", "ENDSEC", ""].join("\n");
+  const styled = () => file("plate.dxf", style + text(dxf([...plate, ...Array(3000).fill(dimension("9"))])));
+  const noted = () => withBlocks([["A", [0, 0], [circle(0, 0), ["TEXT", 8, "0", 1, "y".repeat(2e6)]]]], [often]);
+  for (const make of [styled, noted]) assert.deepEqual(await drawn(make(), make()), []);
+  // An unused block with more corners than a drawing can show is not kept.
+  const outlines = Array(40).fill(oldStyle(0, Array.from({ length: 10_000 }, (_, i) => [i, i % 2]))).flat();
+  assert.deepEqual(await drawn(withBlocks([["A", [0, 0], outlines]], [frame]), [frame]), []);
+  await assert.rejects(drawn(withBlocks([["A", [0, 0], outlines]], [put("A", 0, 0)]), plate), /325,000 polyline corners/);
+});
+
+test("a DXF block is defined once, before it is used", async () => {
+  const hole = ["HOLE", [0, 0], [circle(0, 0)]];
+  await assert.rejects(drawn(withBlocks([hole, ["hole", [0, 0], [circle(9, 9)]]], [frame]), plate), /defines a DXF block twice/);
+  const [blocks, entities] = new TextDecoder().decode(withBlocks([hole], [frame, put("HOLE", 50, 30)]).bytes).split(/(?<=ENDSEC\n)/);
+  const late = entities.replace("0\nEOF", "") + blocks + "0\nEOF";
+  await assert.rejects(drawn(file("plate.dxf", late), plate), /has its blocks after the entities that use them/);
+});
+
+test("a DXF polyline with one corner is left out", async () => {
+  const point = (x) => ["LWPOLYLINE", 8, "0", 90, 1, 70, 1, 10, x, 20, 3];
+  const said = async (...pair) => {
+    const { changes, remarks } = (await compare(...pair.map((p) => Array.isArray(p) ? dxf(p) : p), noCad)).report;
+    assert.deepEqual(changes, []);
+    return remarks[0].text;
+  };
+  assert.equal(await said([...plate, point(5)], [...plate, point("5.0")]), "Left out: 1 single-point polyline. The same in both files.");
+  assert.equal(await said([...plate, point(5), point(7)], [...plate, point(5), point(8)]), "Left out: 2 single-point polylines. 1 single-point polyline differs.");
+  assert.equal(await said([...plate, point(5)], [...plate, ...oldStyle(1, [[5, 3]])]), "Left out: 1 single-point polyline. The same in both files.");
+  const inBlock = (x) => withBlocks([["P", [0, 0], [point(5)]]], [...plate, put("P", x, 0)]);
+  assert.match(await said(inBlock(0), inBlock(9)), /1 single-point polyline differs/);
+  await assert.rejects(drawn([point(5)], plate), /has only single-point polylines/);
+  // Corners that are not in the count would be lost without a word.
+  for (const n of [1, 3, 5]) await assert.rejects(drawn([outline(1, ...corners).with(4, n)], plate), /Invalid polyline length/);
 });
 
 // The form before LWPOLYLINE: each corner is an entity. The handles do not matter, and the first point is a dummy.
@@ -715,7 +770,7 @@ test("an old-style DXF polyline is the outline that it draws", async () => {
   for (const end of [[], [circle(1, 1)]]) await refused(oldStyle(1, corners, { end }), /Incomplete DXF polyline/);
   await refused([...oldStyle(1, corners), ["VERTEX", 10, 0, 20, 0]], /Unsupported DXF entity VERTEX/);
   await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 5]), /invalid numeric value/);
-  await refused(oldStyle(1, corners.slice(0, 1)), /Invalid polyline length/);
+  await refused(oldStyle(1, []), /Invalid polyline length/);
   await refused(oldStyle(0, Array(20_000).fill([1, 1])), /Invalid polyline length/);
   // The corners of a block that is too large to keep are not kept either.
   const large = [["MANY", [0, 0], [...Array(50_001).fill(text("A")), ...oldStyle(1, corners)]]];
