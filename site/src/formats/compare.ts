@@ -5,7 +5,7 @@ import { comparePieces, count, remark } from "./remarks.ts";
 import { matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchEntities } from "./entities.ts";
-import { approximateDiff, type Parsed } from "../approx/diff.ts";
+import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
@@ -30,6 +30,24 @@ function check(parsed: Parsed) {
       index.some((i) => i >= positions.length / 3)
     )
       throw new Error("Invalid vertices or triangles.");
+  }
+}
+
+// A file can hold vertices that no triangle uses. Nobody sees them, but they would stretch the
+// bounding box and be measured.
+function dropUnused(p: ParsedPart) {
+  const { positions, index } = p, count = positions.length / 3;
+  const place = new Uint32Array(count); // plain loops, a mesh can have millions of triangles
+  for (let i = 0; i < index.length; i++) place[index[i]] = 1;
+  let kept = 0;
+  for (let i = 0; i < count; i++) if (place[i]) place[i] = kept++;
+  if (kept === count) return;
+  p.positions = new Float32Array(3 * kept);
+  p.index = new Uint32Array(index.length);
+  for (let i = 0; i < index.length; i++) {
+    const from = 3 * index[i], to = 3 * place[index[i]];
+    p.index[i] = place[index[i]];
+    for (let k = 0; k < 3; k++) p.positions[to + k] = positions[from + k];
   }
 }
 
@@ -100,8 +118,10 @@ export async function compare(
   }
   const a = await model(base, settings.base, reader);
   check(a);
+  a.parts.forEach(dropUnused);
   const b = await model(head, settings.head, reader);
   check(b);
+  b.parts.forEach(dropUnused);
   const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
   if (merged) {
     if (a.parts.length > 1) combine(a);
