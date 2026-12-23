@@ -297,6 +297,26 @@ class CommentTest(unittest.TestCase):
         self.assertLess(body.index("shape changed"), body.index("· added"))
         self.assertLess(body.index("· removed"), body.index("placement changed"))
 
+    def test_an_added_part_is_one_row_with_its_quantity(self):
+        item = file()
+        item["report"]["changes"] = [
+            dict(category="added", level="definition", name="chain", quantity=[0, 1]),
+            dict(category="added", level="instance", name="gantry / chain", repeats=True),
+            dict(category="quantity_changed", level="definition", name="chain", before=0, after=1, repeats=True),
+            dict(category="removed", level="instance", name="gantry / leg", quantity=[4, 3])]
+        body = render(report(item), "standard", "url")
+        self.assertIn(" · 1 file · 2 changes", body)
+        self.assertIn("| `chain` · added · quantity | 0 | 1 |", body)
+        self.assertIn("| `gantry / leg` · removed · quantity | 4 | 3 |", body)
+        self.assertNotIn("gantry / chain", body)
+        # What is left out is counted in the same way.
+        item["report"]["changes"] *= 7
+        for i, change in enumerate(item["report"]["changes"]):
+            item["report"]["changes"][i] = dict(change, name=f"{change['name']} {i}")
+        body = render(report(item), "standard", "url")
+        self.assertIn(" · 14 changes", body)
+        self.assertIn("\n2 more changes in the full report: 2 removed.\n", body)
+
     def rows(self, body):
         """The text of the change column, how many changes it stands for, and how many the body says it left out."""
         rows = [line.removesuffix(" |").split(" | ")[1] for line in body.splitlines() if line.startswith("| ") and "---" not in line][1:]

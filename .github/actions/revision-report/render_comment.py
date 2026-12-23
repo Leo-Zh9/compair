@@ -128,6 +128,8 @@ def describe(change):
     if category in UNCERTAIN:
         why = ", the shape check ran out of time" if evidence.get("timed_out") else ""
         return f"{title} · **{LABEL[category]}**{why}", "—", "—"
+    if change.get("quantity"):
+        return f"{title} · {category} · quantity", *map(str, change["quantity"])
     if field or category in ("quantity_changed", "hierarchy_changed"):
         if not field:
             field = "parent" if category == "hierarchy_changed" else "quantity"
@@ -207,7 +209,8 @@ def prints_checked(file):
 
 
 def changes(file):
-    return file.get("report", {}).get("changes") or []
+    """What a reader sees as one change each. The exact report marks the records that repeat another one."""
+    return [c for c in file.get("report", {}).get("changes") or [] if not c.get("repeats")]
 
 
 def revision_link(title, file, key, report, repo):

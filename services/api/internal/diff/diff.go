@@ -51,6 +51,10 @@ type Change struct {
 	Before   any            `json:"before,omitempty"`
 	After    any            `json:"after,omitempty"`
 	Evidence any            `json:"evidence,omitempty"`
+	// A part that is new or gone is one change to a reader, but has records of its own for
+	// each placement and the quantity. One record gets the quantity, the others repeat it.
+	Quantity *[2]int        `json:"quantity,omitempty"` // before and after
+	Repeats  bool           `json:"repeats,omitempty"`
 }
 
 // TimedOut says whether the shape check of this part did not finish.
@@ -240,9 +244,57 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 				Before: l.BaseQty, After: l.HeadQty})
 		}
 	}
+	joinRecords(r.Changes, b, h)
 	r.Impacted = impacted(h, changedHead)
 	sort.SliceStable(r.Changes, func(i, j int) bool { return r.Changes[i].Category < r.Changes[j].Category })
 	return r, nil
+}
+
+// joinRecords gives an added or removed part its quantity, and marks the records that repeat it.
+// One placement of a part that is in both revisions gets the quantity only when it is the
+// whole reason for the difference.
+func joinRecords(changes []Change, b, h *graph.Assembly) {
+	type part struct {
+		in  *graph.Assembly
+		key string
+	}
+	records := map[part][]*Change{}
+	placed := map[*Change]int{} // how often a placement occurs in the model
+	counts := map[*graph.Assembly]map[string]int{b: b.Quantities(), h: h.Quantities()}
+	for i := range changes {
+		c := &changes[i]
+		p := part{b, c.Base}
+		if c.Category == Added {
+			p = part{h, c.Head}
+		} else if c.Category != Removed {
+			continue
+		}
+		if c.Level == "instance" {
+			e := p.in.Edges[p.key]
+			placed[c], p.key = counts[p.in][e.Parent], e.Child
+		}
+		records[p] = append(records[p], c)
+	}
+	for i := range changes {
+		q := &changes[i]
+		if q.Category != QuantityChanged {
+			continue
+		}
+		list := slices.Concat(records[part{b, q.Base}], records[part{h, q.Head}])
+		row := slices.IndexFunc(list, func(c *Change) bool { return c.Level == "definition" })
+		before, after := q.Before.(int), q.After.(int)
+		if row < 0 {
+			if q.Base == "" || q.Head == "" || len(list) != 1 || max(after-before, before-after) != placed[list[0]] ||
+				(after > before) != (list[0].Category == Added) {
+				continue
+			}
+			row = 0
+		}
+		for _, c := range append(list, q) {
+			c.Repeats = c != list[row]
+		}
+		list[row].Quantity = &[2]int{before, after}
+	}
 }
 
 func samePlacement(a, b graph.Mat) bool {
