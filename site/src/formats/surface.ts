@@ -4,7 +4,7 @@ import type { ParsedPart } from "../approx/diff.ts";
 import type { Marks } from "../types.ts";
 import { flats } from "../approx/lay.ts";
 import { cut, outline } from "./cuts.ts";
-import { remeshed } from "./remeshed.ts";
+import { remeshed, SLACK } from "./remeshed.ts";
 import { allTriangles, areaOf, ownTriangles, spread } from "./spread.ts";
 
 // Middle on middle, a part that grew is only half as far off as it grew, and may even seem to fit. If a
@@ -28,7 +28,7 @@ function grown(a: ParsedPart, b: ParsedPart, offset: number[], tolerance: number
     const along = n[0] * offset[0] + n[1] * offset[1] + n[2] * offset[2];
     shifts = [0, 1].map((end) => offset.map((v, i) => v + n[i] * (to[end] - from[end] - along)));
   }
-  if (shifts && !remeshed(a, b, offset, 1000, false)?.explained) return shifts;
+  if (shifts && !remeshed(a, b, offset, 1000, false, SLACK)?.explained) return shifts;
 }
 
 export const CLOSE = 1.1; // points this far apart, in mm, find a hole of 2 mm
