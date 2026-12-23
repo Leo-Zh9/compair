@@ -83,7 +83,13 @@ async function fingerprint(file: Uint8Array<ArrayBuffer>) {
 // The end of the slider that shows a part of one revision only.
 const onlySide = (base: boolean, head: boolean) => (base === head ? null : base ? 0 : 100);
 const partSide = (part: Part) => onlySide(part.base !== undefined, part.head !== undefined);
-const changeSide = ({ occ }: Change) => onlySide(occ.base.length > 0, occ.head.length > 0);
+// The revision that shows a change, if only one does. That can be a part which exists on one side only, or
+// a reshaped one with marks on one side only: an insert that is gone from a mesh is marked in the old file.
+function changeSide({ category, occ }: Change, scene: Scene) {
+  const marked = (side: Side) => occ[side].some((i) => scene.meshes[scene[side][i].g]?.changedFaces?.includes(1));
+  const [base, head] = [occ.base.length > 0, occ.head.length > 0];
+  return category === "geometry_modified" && base && head ? onlySide(marked("base"), marked("head")) : onlySide(base, head);
+}
 
 const angles: Record<string, [number, number, number]> = {
   "jubilee-groovemount": [-1.45, -1, 0.85],
@@ -267,7 +273,7 @@ export function CompareApp() {
       const part = Number(view.get("part"));
       const change = Number(view.get("change"));
       const target = view.has("change") && r.report.changes[change];
-      const side = view.has("part") && valid(part) ? partSide(parts[part]) : target ? changeSide(target) : null;
+      const side = view.has("part") && valid(part) ? partSide(parts[part]) : target ? changeSide(target, r.scene) : null;
       const pos = Number(view.get("pos") ?? side ?? 100);
       if (side === pos) setShown(pos);
       else if (Number.isFinite(pos)) setWipe(Math.min(100, Math.max(0, pos)));
@@ -300,7 +306,7 @@ export function CompareApp() {
       setOpening(true);
       setRow(first);
       setDim(true);
-      setShown(changeSide(r.report.changes[first]));
+      setShown(changeSide(r.report.changes[first], r.scene));
       setScrollKey((k) => k + 1);
     }
   }, [setWipe]);
@@ -684,7 +690,7 @@ export function CompareApp() {
     const c = result?.report.changes[i];
     const visible = !!c && c.occ.head.length + c.occ.base.length > 0;
     setDim(visible);
-    if (visible) setShown(changeSide(c)); // a quantity leaves the view of its part as it is
+    if (visible) setShown(changeSide(c, result!.scene)); // a quantity leaves the view of its part as it is
     setPick(null);
     if (c && index) follow(index.ids(c.occ));
     setFrameKey((k) => k + 1);
@@ -853,7 +859,7 @@ export function CompareApp() {
     { id: "about", label: "Report" },
   ];
   const changeMode = (next: ViewMode) => {
-    if (next === "wipe" && result && row !== null) setShown(changeSide(result.report.changes[row]) ?? shown);
+    if (next === "wipe" && result && row !== null) setShown(changeSide(result.report.changes[row], result.scene) ?? shown);
     const saved = cameras.current[mode === "split" ? "base" : mode];
     cameras.current = saved ? (next === "split" ? { base: saved, head: saved } : { [next]: saved }) : {};
     if (mode === "split" || next === "split") cameras.current = {};

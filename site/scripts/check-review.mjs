@@ -998,6 +998,12 @@ async function drawings() {
       await p.waitForTimeout(300);
       return (await look()).marked;
     };
+    const stl = (obj) => { // the same triangles as a mesh without parts
+      const at = [...obj.matchAll(/^v (.+)$/gm)].map((m) => m[1]);
+      const triangle = (f) => "facet normal 0 0 0\nouter loop\n" + f.map((i) => `vertex ${at[i - 1]}\n`).join("") + "endloop\nendfacet\n";
+      return "solid x\n" + [...obj.matchAll(/^f (\S+) (\S+) (\S+) (\S+)$/gm)]
+        .map(([, a, b, c, d]) => triangle([a, b, c]) + triangle([a, c, d])).join("") + "endsolid x\n";
+    };
     const plate = "o plate\n" + block(0, [0, 0, 0], [80, 80, 4]), rib = block(1, [0, 30, 4], [80, 4, 24]);
     const added = block(2, [38, 38, 4], [4, 4, 4]);
     const along = ({ x, y, z, distance }) => [x, y, z].map((v) => v / distance);
@@ -1068,6 +1074,21 @@ async function drawings() {
     assert.ok(apart(await camera("wipe"), straight) < 0.001, "the camera turns to a hidden part");
     await btn("Show all").click();
     await p.evaluate(() => { performance.now = window.now; });
+    // A block that is gone from the same mesh is marked in the old file only, so that revision is shown. A new one in the new file.
+    for (const [old, next, side] of [[plate + rib + added, plate + rib, "0"], [plate + rib, plate + rib + added, "100"]]) {
+      await p.getByLabel("Comparison mode").selectOption("wipe");
+      await open();
+      await files(...[old, next].map((text, i) => ({ name: `gone-v${i + 1}.stl`, mimeType: "text/plain", buffer: Buffer.from(stl(text)) })));
+      await compare().click();
+      await picker().waitFor({ state: "hidden" });
+      await at(side);
+      await p.waitForTimeout(500);
+      await change().click();
+      await p.waitForTimeout(500);
+      assert.ok((await look()).marked > 0.01, "the change is not in color " + side);
+      await btn("Clear selection").click();
+      await at("100");
+    }
     // The same rib as a part of its own is faded, so it is no reason to turn.
     await select(plate + "o rib\n" + rib, plate + added.replaceAll(/f .*/g, (f) => f.replaceAll(/\d+/g, (n) => n - 8)) +
       "o rib\n" + block(2, [0, 30, 4], [80, 4, 24]));
