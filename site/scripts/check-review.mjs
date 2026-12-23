@@ -787,8 +787,13 @@ async function withoutWebGL() {
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
     assert.ok(p.url().includes("compare/?preview=1#repo=owner%2Frobot&pr=6&base=" + fork));
     assert.equal(await p.locator(".source-link").getAttribute("href"), "https://github.com/owner/robot/pull/6");
-    await p.reload();
-    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
+    await p.locator(".copy-view").click();
+    const shared = await p.evaluate(() => navigator.clipboard.readText());
+    for (const again of [() => p.reload(), () => p.goto("about:blank").then(() => p.goto(shared))]) {
+      await again();
+      await p.locator(".change").filter({ hasText: "mass" }).waitFor();
+      await p.getByText("Showing 2 of 3 CAD files.", { exact: true }).waitFor();
+    }
     await btn("table.step").click();
     await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
     const table = p.url();

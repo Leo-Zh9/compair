@@ -18,6 +18,20 @@ test("GitHub preview preserves commit pairs, renames and units for shared views"
   assert.equal(p.settings.tolerance, 0.12);
 });
 
+test("a link says how many CAD files the pull request has, without their names", () => {
+  const query = params();
+  assert.equal(parsePreview(query).note, undefined);
+  query.set("total", "5");
+  const p = parsePreview(query);
+  assert.equal(p.note, "Showing 1 of 5 CAD files.");
+  assert.deepEqual(parsePreview(previewParams(p)), p);
+  for (const total of ["", "0", "1", "-3", "2.5", "301", "1e9", "five", "<b>5</b>"]) {
+    query.set("total", total);
+    assert.equal(parsePreview(query).note, undefined, total);
+    assert.equal(previewParams(parsePreview(query)).has("total"), false);
+  }
+});
+
 test("rejects untrusted hosts, refs, paths, format mismatches and invalid settings", () => {
   for (const [key, value] of [["repo", "evil.com@domain/x"], ["repo", "a/.."], ["head", "main"],
     ["old", "../test.stl"], ["old", "/test.stl"], ["new", "test.urdf"], ["unit", "px"],
@@ -188,6 +202,10 @@ test("names the files of a pull request that are not shown", async (t) => {
   for (const [previous_filename, filename] of [["../a.step", "a.step"], ["a.step", "a\\b.step"]])
     assert.match(await note({ status: "renamed", previous_filename, filename }, edit("c.step")), /^Showing 1 of 2 CAD files\./);
   assert.equal(await note(edit("a.step")), "");
+  const { preview } = await find(t, json(pull), json(diff(edit("a.step"), edit("b.step"), removed, added)));
+  const link = previewParams(preview);
+  assert.equal(link.get("total"), "4");
+  assert.doesNotMatch(String(link), /gone|new\.step/);
   await assert.rejects(note(added, removed), /no CAD file with two revisions to compare: new\.step \(added\), gone\.stl \(removed\)\.$/);
   await assert.rejects(note(edit("README.md")), /changes no supported CAD file\.$/);
   await assert.rejects(note(...Array(300).fill(edit("README.md"))), /lists only the first 300 changed files\.$/);

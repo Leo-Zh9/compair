@@ -9,8 +9,11 @@ export type Preview = {
   files: { old: string; next: string }[];
   settings: Settings;
   index: number;
-  note?: string; // what the pull request has besides these files, never part of a link
+  total?: number; // CAD files in the pull request, if there are more than these
+  note?: string; // names the others and is never part of a link
 };
+
+const showing = (shown: number, total: number) => `Showing ${shown} of ${total} CAD files.`;
 
 const isSha = (sha: unknown): sha is string => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha);
 
@@ -41,13 +44,16 @@ export function parsePreview(params: URLSearchParams): Preview {
   const unit = get("unit") as Unit;
   const settings = { base: unit, head: unit, tolerance: Number(get("t")) };
   validate(settings);
-  return { repo, pr, run, base, head, files, settings, index };
+  const total = Number(get("total"));
+  const more = Number.isInteger(total) && total > files.length && total <= 300; // GitHub lists no more
+  return { repo, pr, run, base, head, files, settings, index, ...(more && { total, note: showing(files.length, total) }) };
 }
 
 export function previewParams(p: Preview) {
   const params = new URLSearchParams({
     repo: p.repo, pr: p.pr, ...(p.run && { run: p.run }), base: p.base, head: p.head,
     unit: p.settings.base, t: String(p.settings.tolerance), index: String(p.index),
+    ...(p.total && { total: String(p.total) }),
   });
   for (const file of p.files) {
     params.append("old", file.old);
@@ -174,10 +180,11 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     throw new Error(say(others.length
       ? `This pull request has no CAD file with two revisions to compare: ${list(others)}.`
       : "This pull request changes no supported CAD file.", cut));
+  const total = files.length + others.length;
   const note = say(
-    others.length ? `Showing ${files.length} of ${files.length + others.length} CAD files. Not shown: ${list(others)}.` : "",
+    others.length ? `${showing(files.length, total)} Not shown: ${list(others)}.` : "",
     cut,
     files.some(({ next }) => /\.(stl|obj|brep)$/i.test(next)) ? "STL, OBJ and BREP are read in mm." : "",
   );
-  return { repo, pr, run: "", base, head, files, settings: defaults, index: 0, note };
+  return { repo, pr, run: "", base, head, files, settings: defaults, index: 0, note, ...(others.length && { total }) };
 }
