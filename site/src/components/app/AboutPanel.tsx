@@ -1,10 +1,26 @@
 import { BrowserLimits, ExactLimits } from "@/components/Limits";
 import { fmt } from "@/lib/format";
-import { noChanges, onlyRemarks } from "@/lib/remarks";
+import { noChanges, onlyRemarks, partsOf } from "@/lib/remarks";
+import { displayName } from "@/lib/review";
 import { asset } from "@/lib/paths";
 import { short } from "@/lib/samples";
 import { kind } from "@/formats/settings";
 import type { Report, SampleInfo } from "@/types";
+
+function Parts({ of }: { of: ReturnType<typeof partsOf> }) {
+  if (!of) return null;
+  return (
+    <ul className="mt-2 space-y-1 text-xs">
+      {of.listed.map(({ name, count, size }) => (
+        <li key={name} className="flex justify-between gap-4">
+          <span className="wrap-anywhere">{count}{displayName(name)}</span>
+          <span className="shrink-0">{size}</span>
+        </li>
+      ))}
+      {of.more > 0 && <li>and {of.more} more</li>}
+    </ul>
+  );
+}
 
 // Result details, source attribution, report notes and comparison limits.
 export function AboutPanel({
@@ -61,9 +77,10 @@ export function AboutPanel({
           </p>
         )}
         {notes.map((n) => (
-          <p key={n} className="text-muted">
-            {n}
-          </p>
+          <div key={n} className="text-muted">
+            <p>{n}</p>
+            <Parts of={partsOf(report, n)} />
+          </div>
         ))}
         {!exact && formats.some((x) => kind("." + x) === "model") && (
           <p className="text-muted">

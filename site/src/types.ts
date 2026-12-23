@@ -82,6 +82,7 @@ export interface Remark {
   kind: "below_threshold" | "left_out" | "open_mesh" | "large_surface" | "check_files"; // the last one points to a mistake in the choice of files
   text: string;
   differs: boolean; // a difference was found or cannot be ruled out, so no text may say "no changes"
+  parts?: { name: string; count: number; mm: number }[]; // the parts it counts, by name, with the largest difference first
 }
 
 export interface Report {
