@@ -6,7 +6,7 @@ import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { surfaces } from "../src/formats/surface.ts";
-import { facts, modelShift, POSITION_UNCLEAR } from "../src/lib/review.ts";
+import { delta, facts, modelShift, POSITION_UNCLEAR } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 // A prism of this outline with round holes [x, y, radius].
@@ -240,4 +240,49 @@ test("a turn that explains more parts than a shift is preferred", async () => {
   const frame = [...posts, [plate(100, 100, 5), at(-50, -50, 60)], [block(20, 30, 8), at(-30, -20, 65)], [angle(60).scale(0.2, 0.2, 0.2), at(10, 5, 65)]];
   assert.match(await go(frame, by(turn, frame)), /^Whole model moved [\d.]+ mm · 90°\. No other changes found above 0\.15 mm\.$/);
   assert.match(await go(frame, by(at(300, 40), frame)), /^Whole model moved 302\.655 mm\. No/);
+});
+
+test("a part that moved by a little more than the threshold is listed", async () => {
+  // The first moves are shorter than what a new export can shift a centre, the last is far below 0.02 % of the size.
+  for (const [size, by, tolerance] of [[10, 0.01, 0.001], [10, 0.019, 0.01], [1200, 0.2, 0.15]]) {
+    const go = async (place) => (await compare(obj([[block(size, size, size), at(), "post"], [block(100, 100, 10), at(2000), "foot"]]),
+      obj([[block(size, size, size), place, "post"], [block(100, 100, 10), at(2000), "foot"]]), noCad, { base: "mm", head: "mm", tolerance })).report;
+    const { changes, remarks } = await go(at(by));
+    assert.deepEqual([changes.map((c) => [c.name, c.category]), remarks], [[["post", "position_modified"]], undefined], `${size} ${by}`);
+    assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - by) < 0.0002, String(changes[0].evidence.centroid_moved_mm));
+    assert.equal(changes[0].evidence.turned, false);
+  }
+});
+
+test("a long part that turned a little in its place did not move", async () => {
+  const bar = (degrees) => obj([[block(1200, 20, 20, -600, -10), at(0, 0, 0, 0, 0, degrees), "bar"], [block(100, 100, 10), at(2000), "foot"]]);
+  const said = async (degrees) => {
+    const { report, scene } = await compare(bar(0), bar(degrees), noCad);
+    return changeRows(report, scene).map(delta);
+  };
+  assert.deepEqual(await said(0.02), ["Turned"]); // 0.21 mm at the ends
+  assert.deepEqual(await said(0.01), []); // 0.1 mm
+});
+
+test("a step that is a little deeper is an edit, not a move", async () => {
+  // Half of the way each face is off by less than the threshold.
+  const part = (deeper, wide) => [prism([[0, 0], [100, 0], [100, 40], [wide, 40], [wide, 20 - deeper], [0, 20 - deeper]], 60)];
+  for (const wide of [20, 50, 80]) for (const deeper of [0.155, 0.17, 0.2, 0.25, 0.29]) {
+    const { changes } = (await compare(obj([[part(0, wide)[0], at(), "part"]]), obj([[part(deeper, wide)[0], at(), "part"]]), noCad)).report;
+    assert.deepEqual(changes.map((c) => c.category), ["geometry_modified"], `${wide} ${deeper}`);
+    assert.ok(Math.abs(changes[0].evidence.max_sample_mm - deeper) < 0.01, `${wide} ${deeper}: ${changes[0].evidence.max_sample_mm}`);
+  }
+  // On a long part a very slight turn brings the step within the threshold.
+  const long = (length, deeper) => prism([[0, 0], [length, 0], [length, 99 - deeper], [length / 2, 99 - deeper], [length / 2, 100], [0, 100]], 60);
+  for (const [length, deeper] of [[600, 0.155], [1200, 0.17], [3000, 0.24]]) {
+    const { changes } = (await compare(obj([[long(length, 0), at(), "part"]]), obj([[long(length, deeper), at(), "part"]]), noCad)).report;
+    assert.deepEqual(changes.map((c) => c.category), ["geometry_modified"], `${length} ${deeper}`);
+    assert.ok(Math.abs(changes[0].evidence.max_sample_mm - deeper) < 0.01, `${length} ${deeper}: ${changes[0].evidence.max_sample_mm}`);
+  }
+  // The shoulder of a shaft. It is round, so many turns fit it as well.
+  const shaft = (longer) => [new CylinderGeometry(20, 20, 60 + longer, 96).translate(0, longer / 2, 0), new CylinderGeometry(15, 15, 40 - longer, 96).translate(0, 50 + longer / 2, 0)];
+  for (const longer of [0.155, 0.17, 0.2]) {
+    const { changes } = (await compare(obj([[shaft(0), at(), "part"]]), obj([[shaft(longer), at(), "part"]]), noCad)).report;
+    assert.deepEqual(changes.map((c) => c.category), ["geometry_modified"], `shaft ${longer}`);
+  }
 });
