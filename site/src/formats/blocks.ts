@@ -2,7 +2,7 @@
 import type { Point } from "./entities.ts";
 
 // An entity as the file has it: its values by code, and its text when it is compared as written.
-export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: string };
+export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: string; label?: string };
 export type Block = { data: Raw["data"]; entities: Raw[]; cut?: boolean }; // cut when it has too many to keep
 const deepest = 20; // blocks inside each other
 export const blockName = (data: Raw["data"]) => (data.get(2)?.[0] ?? "").toUpperCase();
@@ -26,6 +26,25 @@ const tidy = (v: number) => (Math.abs(v) < 1e-9 ? 0 : +v.toPrecision(12));
 export const placed = ({ matrix: [a, b, c, d, e, f] }: Place, [x, y]: Point): Point =>
   [tidy(a * x + c * y + e), tidy(b * x + d * y + f)];
 export const turned = ({ matrix: [a, b, c, d] }: Place, [x, y]: Point): Point => [tidy(a * x + c * y), tidy(b * x + d * y)];
+
+// The place of an entity that is drawn on the back of the sheet, where x runs the other way.
+export function behind(at?: Place): Place {
+  const front = at ?? { matrix: [1, 0, 0, 1, 0, 0] as Matrix, scale: 1, mirrored: false, layer: "0", name: "", handle: "", cell: "", inner: "" };
+  return { ...front, matrix: times(front.matrix, [-1, 0, 0, 1, 0, 0]), mirrored: !front.mirrored };
+}
+
+// A POLYLINE with the VERTEX entities that follow it, as the LWPOLYLINE that says the same.
+export function polyline({ data, written }: Raw, corners: Raw["data"][]): Raw {
+  const all = new Map(data);
+  for (const code of [10, 20, 42]) all.set(code, corners.map((c) => c.get(code)?.[0] ?? (code === 42 ? "0" : "")));
+  for (const code of [30, 40, 41, 70]) all.set(code, [data, ...corners].flatMap((c) => c.get(code) ?? []));
+  all.set(90, [String(corners.length)]);
+  const flags = (from: Raw["data"]) => Number(from.get(70)?.[0] ?? 0);
+  const wide = [40, 41].some((code) => all.get(code)!.some((v) => Number(v) !== 0));
+  // Bit 1 closes a polyline, and bit 128 is about its dashes. The others are curve fitting, 3D and meshes.
+  const plain = !wide && !(flags(data) & 126) && corners.every((c) => !flags(c));
+  return { type: plain ? "LWPOLYLINE" : "POLYLINE", data: all, written, label: "POLYLINE" };
+}
 
 // How many shapes one INSERT places, and how many steps that takes.
 export function counter(blocks: Map<string, Block>, copies: (raw: Raw) => number) {

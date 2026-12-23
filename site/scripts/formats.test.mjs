@@ -649,7 +649,7 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([[...hole, 70, 4]], [frame, put("HOLE", 0, 0)], /in another file/);
   await refuses([hole], [frame, put("HOLE", 0, 0, 41, 0)], /Invalid DXF block/);
   await refuses([hole], [frame, put("HOLE", 0, 0, 67, 1)], /has a INSERT outside it/);
-  await refuses([hole], [frame, put("HOLE", 0, 0, 230, -1)], /has a INSERT outside it/);
+  await refuses([hole], [frame, put("HOLE", 0, 0, 230, 0.5)], /has a INSERT outside it/);
   await refuses([["A", [0, 0], [["REGION"]]]], [frame, put("A", 0, 0)], /Unsupported DXF entity REGION/);
   await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /has no shapes/);
   await refuses([[...hole, 30, 5]], [frame, put("HOLE", 0, 0)], /has a block outside it/);
@@ -682,6 +682,74 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([["TAG", [0, 0], [circle(0, 0), ["ATTDEF"]]]], [frame, put("TAG", 0, 0)], /^Error: Unsupported block attributes/);
   const texts = [["T", [0, 0], Array(500).fill(text("A"))]];
   await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 5,000 entities/);
+});
+
+// The form before LWPOLYLINE: each corner is an entity. The handles do not matter, and the first point is a dummy.
+const oldStyle = (closed, list, { flags = 0, more = [], corner = [], end = [["SEQEND"]] } = {}) =>
+  [["POLYLINE", 8, "0", 66, 1, 70, closed + flags, 10, 0, 20, 0, 30, 0, ...more],
+    ...list.map(([x, y, bulge]) => ["VERTEX", 8, "0", 10, x, 20, y, 30, 0, ...(bulge ? [42, bulge] : []), ...corner]), ...end];
+
+test("an old-style DXF polyline is the outline that it draws", async () => {
+  const same = async (a, b) => assert.deepEqual(await drawn(a, b), []);
+  const arcs = [[4, 0], [96, 0, quarter], [100, 4], [100, 60, -0.3], [0, 60], [0, 4, quarter]];
+  for (const closed of [0, 1])
+    for (const list of [corners, arcs])
+      await same([...oldStyle(closed, list), circle(15, 30)], [bent(closed, ...list), circle(15, 30)]);
+  // Bit 128 is about dashes. The name is the one in the file.
+  await same([...oldStyle(1, corners, { flags: 128 })], [outline(1, ...corners)]);
+  assert.deepEqual(await drawn([...oldStyle(1, corners)], [...oldStyle(1, corners.with(1, [110, 0]))]), [["POLYLINE 2f", "point 2 (mm)", "100, 0", "110, 0"]]);
+  await same(withBlocks([["P", [0, 0], oldStyle(1, corners)]], [put("P", 5, 7)]), [outline(1, ...corners.map(([x, y]) => [x + 5, y + 7]))]);
+
+  const refused = (list, reason) => assert.rejects(drawn(list, plate), reason);
+  // 3D, meshes and fitted curves, for the whole or for one corner, and widths
+  for (const flags of [2, 4, 8, 16, 64]) await refused(oldStyle(1, corners, { flags }), /^Error: Unsupported DXF entity POLYLINE in 3D, with a width/);
+  for (const flag of [1, 8, 16, 32, 128]) await refused(oldStyle(1, corners, { corner: [70, flag] }), /Unsupported DXF entity POLYLINE/);
+  await refused(oldStyle(1, corners, { more: [40, 2] }), /Unsupported DXF entity POLYLINE/);
+  await refused(oldStyle(1, corners, { corner: [41, 2] }), /Unsupported DXF entity POLYLINE/);
+  await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 100, 20, 0, 30, 5]), /has a POLYLINE outside it/);
+  await refused(oldStyle(1, corners, { more: [39, 5] }), /has a POLYLINE outside it/);
+  // Damaged: without an end, without a coordinate, or with one corner
+  for (const end of [[], [circle(1, 1)]]) await refused(oldStyle(1, corners, { end }), /Incomplete DXF polyline/);
+  await refused([...oldStyle(1, corners), ["VERTEX", 10, 0, 20, 0]], /Unsupported DXF entity VERTEX/);
+  await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 5]), /invalid numeric value/);
+  await refused(oldStyle(1, corners.slice(0, 1)), /Invalid polyline length/);
+  await refused(oldStyle(0, Array(20_000).fill([1, 1])), /Invalid polyline length/);
+  // The corners of a block that is too large to keep are not kept either.
+  const large = [["MANY", [0, 0], [...Array(50_001).fill(text("A")), ...oldStyle(1, corners)]]];
+  assert.deepEqual(await drawn(withBlocks(large, [frame]), [frame]), []);
+  // The last entity that is kept can be an outline, with its corners and its end.
+  for (const before of [49_998, 49_999, 50_000]) {
+    const full = [["MANY", [0, 0], [...Array(before).fill(text("A")), ...oldStyle(1, corners), ...oldStyle(1, corners)]]];
+    assert.deepEqual(await drawn(withBlocks(full, [frame]), [frame]), []);
+  }
+  // Corners are not entities: six outlines with 54,000 of them together can be placed.
+  const wavy = (y) => Array.from({ length: 9000 }, (_, i) => [i, y + (i % 2)]);
+  const fine = () => withBlocks([["FINE", [0, 0], [0, 1, 2, 3, 4, 5].flatMap((y) => oldStyle(0, wavy(9 * y)))]], [put("FINE", 0, 0)]);
+  await same(fine(), fine());
+});
+
+test("a DXF entity that was mirrored to the back of the sheet is where one sees it", async () => {
+  const same = async (a, b) => assert.deepEqual(await drawn(a, b), []);
+  const back = (entity, z = -1) => [...entity, 210, 0, 220, 0, 230, z];
+  const arcAt = (x, y, r, start, end) => ["ARC", 8, "0", 10, x, 20, y, 40, r, 50, start, 51, end];
+  const outlined = [[0, 0, 0.4], [10, 0], [10, 5]], flipped = [[0, 0, -0.4], [-10, 0], [-10, 5]];
+  await same([back(circle(15, 30))], [circle(-15, 30)]);
+  await same([back(arcAt(15, 30, 6, 0, 60))], [arcAt(-15, 30, 6, 120, 180)]);
+  await same([back(bent(1, ...outlined))], [bent(1, ...flipped)]);
+  await same([back(oldStyle(1, outlined)[0]), ...oldStyle(1, outlined).slice(1)], [bent(1, ...flipped)]);
+  // The format gives lines and splines in the drawing itself.
+  await same([back(line(1, 2, 3, 4)), back(spline(wave).toSpliced(3, 6))], [line(1, 2, 3, 4), spline(wave)]);
+  // A block, with its turn and its grid. Twice on the back is the front.
+  const blocks = [["K", [1, 0], [circle(5, 0, 2), arcAt(1, 0, 3, 0, 90)]], ["B", [0, 0], [back(circle(5, 0, 2))]]];
+  await same(withBlocks(blocks, [back(put("K", 50, 30))]), [circle(-54, 30, 2), arcAt(-50, 30, 3, 90, 180)]);
+  await same(withBlocks(blocks, [back(put("K", 50, 30, 50, 90))]), [circle(-50, 34, 2), arcAt(-50, 30, 3, 0, 90)]);
+  await same(withBlocks(blocks, [back(put("B", 50, 30))]), [circle(-45, 30, 2)]);
+  await same(withBlocks(blocks, [back(put("B", 50, 30, 70, 2, 44, 20))]), [circle(-45, 30, 2), circle(-65, 30, 2)]);
+  assert.deepEqual(await drawn(withBlocks(blocks, [frame, back(put("K", 50, 30))]), withBlocks(blocks, [frame, back(put("K", 60, 30))])),
+    [["K 30", "place (mm)", "-50, 30", "-60, 30"]]);
+  for (const entity of [circle(1, 1), line(1, 1, 2, 2), outline(1, ...corners)])
+    await assert.rejects(drawn([back(entity, 0.7)], plate), new RegExp("has a " + entity[0] + " outside it"));
+  await assert.rejects(drawn([[...back(circle(1, 1)), 39, 2]], plate), /has a CIRCLE outside it/);
 });
 
 test("a stack of equal DXF lines takes about as long as separate ones", async () => {
