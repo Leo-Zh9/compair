@@ -2,7 +2,7 @@ import { cornerNumbers, mix } from "../approx/corners.ts";
 import type { OcctNode } from "../approx/flatten.ts";
 
 type Range = { first: number; last: number; color?: number[] | null };
-export type CadMesh = { name: string; attributes: { position: { array: number[] } }; index: { array: number[] }; color?: number[]; brep_faces?: Range[] };
+export type CadMesh = { name: string; partOf?: number; attributes: { position: { array: number[] } }; index: { array: number[] }; color?: number[]; brep_faces?: Range[] };
 
 // The edges that one triangle uses alone, by the place of their ends to 0.0001 mm.
 function rim(mesh: CadMesh) {
@@ -23,7 +23,7 @@ function join(meshes: CadMesh[]): CadMesh {
     for (const { first, last, color } of mesh.brep_faces ?? [])
       brep_faces.push({ first: first + triangles, last: last + triangles, color: color ?? mesh.color });
   }
-  return { name: meshes[0].name, attributes: { position: { array: positions } }, index: { array: index }, brep_faces };
+  return { name: meshes[0].name, partOf: meshes[0].partOf, attributes: { position: { array: positions } }, index: { array: index }, brep_faces };
 }
 
 // Where the faces of a shell do not share their edges in the file, the reader gives each face as a

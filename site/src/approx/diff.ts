@@ -16,6 +16,7 @@ export interface ParsedPart {
   name: string; // solid name, or "" when the file gives none
   node: string; // name of the component the solid was found under
   unnamed?: boolean; // the file has no name, the reader made this one up
+  partOf?: number; // the same for all bodies of a part that has several
   path: string[]; // component names from the top of the file down to the solid
   positions: Float32Array; // world space, mm
   index: Uint32Array;
@@ -1154,13 +1155,13 @@ export function approximateDiff(
     for (const p of ps) if (p.group !== NAMELESS || !paired.has(p)) link(nameKey(p, side), `name:${p.key || p.label}`);
   }
   for (const [b, h] of pairs) if (b.key !== h.key || b.group === NAMELESS) link(nameKey(b, "base"), nameKey(h, "head"));
-  const bom = new Map<string, BOMLine & { names: Map<string, number> }>();
+  const bom = new Map<string, BOMLine & { names: Map<string, number> }>(), whole = new Set<string>();
   for (const [ps, side] of [[base, "base"], [head, "head"]] as const) {
     for (const p of ps) {
       const k = find(nameKey(p, side));
       const l = bom.get(k) ?? { name: "", kind: "part", base_qty: 0, head_qty: 0, delta: 0, names: new Map<string, number>() };
-      if (side === "base") l.base_qty++;
-      else l.head_qty++;
+      if (p.partOf === undefined || !whole.has(side + p.partOf)) l[`${side}_qty`]++;
+      if (p.partOf !== undefined) whole.add(side + p.partOf); // its other bodies are no more parts
       const n = p.label.replace(/\s*(:\d+|\(\d+\))$/, "");
       l.names.set(n, (l.names.get(n) ?? 0) + 1);
       bom.set(k, l);
@@ -1217,6 +1218,8 @@ export function approximateDiff(
   const counts: Record<string, number> = {};
   for (const c of changes) counts[c.category] = (counts[c.category] ?? 0) + 1;
 
+  // The bodies of a part are listed below it and have its name, which is said once.
+  const pathOf = ({ path, partOf }: Part) => (partOf !== undefined && path.at(-1) === path.at(-2) ? path.slice(0, -1) : path);
   const sceneSide = (ps: Part[], side: "base" | "head", offset: number): Occurrence[] => {
     const priority: Category[] = ["removed", "added", "geometry_modified", "geometry_inconclusive", "position_modified", "hierarchy_changed"];
     const status: Category[] = [];
@@ -1227,7 +1230,7 @@ export function approximateDiff(
         if (!status[i] || rank < priority.indexOf(status[i])) status[i] = c.category;
     }
     return ps.map((p, i) => ({
-      id: String(i), def: p.shape, name: p.label, path: p.path.join(" / "), unnamed: p.unnamed,
+      id: String(i), def: p.shape, name: p.label, path: pathOf(p).join(" / "), unnamed: p.unnamed, partOf: p.partOf,
       m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s: status[i],
       undrawn: p.undrawn,
     }));
