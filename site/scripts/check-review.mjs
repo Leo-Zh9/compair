@@ -941,6 +941,16 @@ async function drawings() {
       return start.distance / (await camera("wipe")).distance; // cleared, so this is the whole model
     };
     assert.ok(Math.abs(await openWhole(sheet(5), sheet(6), 2) - 1) < 0.01, "the drawing is not framed as a whole");
+    // A hole of 1 mm on this sheet of 200 mm: one click goes near enough to see it.
+    await open();
+    await files(sheet(0.5), sheet(0.6));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.waitForTimeout(500);
+    const wholeSheet = await camera("wipe");
+    await change().click();
+    await p.waitForTimeout(500);
+    assert.ok((await camera("wipe")).distance < wholeSheet.distance / 5, "a small hole stays small");
     assert.ok(await openWhole(base, head, 1) <= 1.001, "farther away than the whole model");
     console.log("own files open on their first change");
     await p.getByRole("tab", { name: "Changes", exact: true }).click();

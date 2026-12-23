@@ -955,9 +955,10 @@ export default function Viewer3D(props: ViewerProps) {
       if (patches && patch) region.union(patch.clone().applyMatrix4(it.mesh.matrixWorld));
     }
     if (!model.flat || box.isEmpty()) return region.isEmpty() ? box : region;
-    // One hole of a drawing says little. Show what is around it, but not what is beyond the sheet.
+    // One hole of a drawing says little. Show what is around it, but not what is beyond the sheet, and stay
+    // near enough to see a small hole on a large sheet.
     const [size, sheet] = [box, model.bounds].map((b) => b.getSize(new Vector3()).length());
-    return box.expandByScalar(Math.max(0.6 * size, 0.2 * sheet)).intersect(model.bounds);
+    return box.expandByScalar(Math.min(Math.max(0.6 * size, 0.2 * sheet), 5 * size)).intersect(model.bounds);
   };
   shared.subjects = (paneId: string, patches: boolean) => {
     if (model.flat) return []; // nothing hides anything, so the view stays from above
