@@ -407,7 +407,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     policies = sum(f["state"] == "review_required" for f in files)
     uncertain = sum(c["category"] in UNCERTAIN for f in files for c in changes(f))
     unpaired = sum(f["state"] in ("added", "deleted") for f in files)
-    unsupported = sum(f["state"] == "unsupported" for f in files)
+    unsupported = sum(f["state"] in ("unsupported", "not_compared") for f in files)
     differing = {words: sum(bool(remarks(f, kinds=[kind])) for f in files) for kind, words in REMARKS.items()}
 
     parts = [count(len(files), "file")]
@@ -446,7 +446,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
             return 1
         if changes(file):
             return 2
-        return 3 if file["state"] == "unsupported" or remarks(file) else 4
+        return 3 if file["state"] in ("unsupported", "not_compared") or remarks(file) else 4
 
     ordered = sorted(files, key=rank)
     preview, direct = preview_links(report, ordered, repo, public, pr, run, unit, tolerance)

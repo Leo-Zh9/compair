@@ -1,34 +1,39 @@
-"""Keep the CAD files of a Git diff and pair Git LFS files that were renamed and edited.
+"""Keep the CAD files of a Git diff and pair files that were moved and edited.
 
 Reads `git diff --raw -z --no-abbrev -M` on stdin. Writes the same entries as --name-status -z to stdout
-and notes for the report to a file.
+and notes for the report to a file. Git gives a rename a score, as in R087. A pair made here is a plain R.
 """
 
 import re
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
+from itertools import takewhile
 
 POINTER = re.compile(rb"version https://git-lfs\.github\.com/spec/v1\n(?:ext-.*\n)*oid sha256:[0-9a-f]{64}\nsize (\d+)\n?")
 
 
 def entries(raw):
-    """Yield status, object and paths. The object is the one that an added or deleted file has."""
+    """Yield the status and one or two files, each a path and its object. Links and submodules have None as object."""
     fields = iter(raw.split(b"\0")[:-1])
     for meta in fields:
-        _, _, old, new, status = meta.split(b" ")
-        yield status, old if status == b"D" else new, [next(fields) for _ in range(2 if status[:1] in b"RC" else 1)]
+        *modes, old, new, status = meta.lstrip(b":").split(b" ")
+        old, new = (blob if mode.startswith(b"100") else None for mode, blob in zip(modes, (old, new)))
+        if status[:1] in b"RC":
+            yield status, [(next(fields), old), (next(fields), new)]
+        else:
+            yield status, [(next(fields), old if status == b"D" else new)]
 
 
 def readable(items, formats):
     """Drop what Datum cannot read. A rename from or to such a file is an added or a deleted file."""
     kept, skipped = [], 0
-    for status, blob, paths in items:
-        good = [path.lower().endswith(formats) for path in paths]
+    for status, files in items:
+        good = [path.lower().endswith(formats) for path, _ in files]
         if all(good):
-            kept.append((status, blob, paths))
+            kept.append((status, files))
         elif any(good):
-            kept.append((b"D", None, paths[:1]) if good[0] else (b"A", blob, paths[1:]))
+            kept.append((b"D", files[:1]) if good[0] else (b"A", files[1:]))
         else:
             skipped += 1
     return kept, skipped
@@ -53,53 +58,110 @@ def lfs_sizes(blobs):
     return sizes
 
 
-def lfs_renames(kept):
-    """Pair a deleted with an added LFS file. Also return whether files of both kinds are left.
+def file_name(path):
+    """The name of a file, with its format in small letters."""
+    stem, dot, suffix = path.rsplit(b"/", 1)[-1].rpartition(b".")
+    return stem + dot + suffix.lower()
 
-    Git compares the pointers, and two pointers to unrelated files are already a third alike. So only the
-    file name or the exact size counts, and only when nothing else in the diff has the same.
+
+def shared_folders(old, new):
+    """How many folders two paths have in common, counted from the start and from the end."""
+    old, new = old.split(b"/")[:-1], new.split(b"/")[:-1]
+
+    def same(a, b):
+        return sum(1 for _ in takewhile(lambda pair: pair[0] == pair[1], zip(a, b)))
+
+    start = same(old, new)
+    return start + same(old[start:][::-1], new[start:][::-1])
+
+
+def closest(path, others):
+    """Which of the other files has the folders that fit best, or None when that is not clear."""
+    fits = [shared_folders(path, other) for other in others]
+    best = max(fits)
+    return fits.index(best) if best and fits.count(best) == 1 else None
+
+
+def by_name(kept, old, new):
+    """Pair deleted with added files that have the same name, wherever they are.
+
+    A mesh that is exported again shares almost no bytes with the old one, and a text STL is five times as
+    large as a binary one. When a name occurs more than once in the whole diff, two files are a pair only when
+    their folders fit each other better than those of any other file, also of one that Git has paired.
+    Also return whether such files are left.
     """
-    loose = [i for i, (status, blob, _) in enumerate(kept) if status in (b"A", b"D") and blob]
-    sizes = lfs_sizes({kept[i][1] for i in loose}) if loose else {}
-    name = lambda i: kept[i][2][0].rsplit(b"/", 1)[-1]
-    suffix = lambda i: name(i).rsplit(b".", 1)[-1].lower()
-    size = lambda i: sizes.get(kept[i][1])
-    names = Counter((kept[i][0], name(i)) for i in loose)
-    alike = Counter((kept[i][0], suffix(i), size(i)) for i in loose)
-    old, new = ([i for i in loose if kept[i][0] == status and size(i) is not None] for status in (b"D", b"A"))
-    by_name = {name(j): j for j in new}
-    by_size = {(suffix(j), size(j)): j for j in new}
-    pairs = set()
-    for i in old:
-        j = by_name.get(name(i))
-        # Git also asks that at least half of a renamed file is the same.
-        if (j is not None and names[b"D", name(i)] == names[b"A", name(i)] == 1
-                and 2 * min(size(i), size(j)) >= max(size(i), size(j))):
-            pairs.add((i, j))
-        key = suffix(i), size(i)
-        # STL files with equally many triangles have the same size.
-        if key in by_size and key[0] != b"stl" and alike[b"D", *key] == alike[b"A", *key] == 1:
-            pairs.add((i, by_size[key]))
+    groups = defaultdict(lambda: ([], []))
+    for i, (status, files) in enumerate(kept):
+        if status != b"A":
+            groups[file_name(files[0][0])][0].append((files[0][0], i))
+        if status != b"D":
+            groups[file_name(files[-1][0])][1].append((files[-1][0], i))
+    old, new = set(old), set(new)
+    pairs, left = set(), False
+    for before, after in groups.values():
+        gone, come = ([file for file in files if file[1] in free] for files, free in ((before, old), (after, new)))
+        if not gone or not come:
+            continue
+        found = set()
+        if len(before) == len(after) == 1:
+            found = {(gone[0][1], come[0][1])}
+        elif len(gone) * len(after) + len(before) * len(come) <= 200_000: # more would take minutes
+            def match(files, others):
+                paths = [path for path, _ in others]
+                return {(i, others[k][1]) for path, i in files if (k := closest(path, paths)) is not None}
+            found = match(gone, after) & {(i, j) for j, i in match(come, before)}
+        pairs |= found
+        left |= len(gone) > len(found) < len(come)
+    return pairs, left
+
+
+def by_size(kept, sizes, old, new):
+    """Pair deleted with added LFS files that have the same format and exactly the same size.
+
+    Git compares the pointers, and two pointers to unrelated files are already a third alike.
+    """
+    alike = defaultdict(lambda: ([], []))
+    for side, files in enumerate((old, new)):
+        for i in files:
+            suffix = file_name(kept[i][1][0][0]).rsplit(b".", 1)[-1]
+            if suffix != b"stl" and i in sizes: # STL files with equally many triangles have the same size
+                alike[suffix, sizes[i]][side].append(i)
+    return {(*before, *after) for before, after in alike.values() if len(before) == len(after) == 1}
+
+
+def renames(kept):
+    """Pair files that Git lists as deleted and added. Also return the reasons why some have no pair."""
+    old, new = ([i for i, (status, files) in enumerate(kept) if status == side and files[0][1]] for side in (b"D", b"A"))
+    blobs = {i: kept[i][1][0][1] for i in old + new}
+    lengths = lfs_sizes(set(blobs.values())) if old and new else {}
+    sizes = {i: lengths[blob] for i, blob in blobs.items() if blob in lengths}
+    named, repeated = by_name(kept, old, new)
+    pairs = named | by_size(kept, sizes, old, new)
     # When the name points to one file and the size to another, neither is certain.
     uses = Counter(i for pair in pairs for i in pair)
     pairs = [(i, j) for i, j in pairs if uses[i] == uses[j] == 1]
-    return pairs, len(old) > len(pairs) < len(new)
+    paired = {i for pair in pairs for i in pair}
+    in_lfs = all(any(i in sizes and i not in paired for i in files) for files in (old, new))
+    return pairs, repeated, in_lfs
 
 
 def main():
     formats = tuple(b"." + f.encode() for f in sys.argv[2].split())
     kept, skipped = readable(entries(sys.stdin.buffer.read()), formats)
-    pairs, left = lfs_renames(kept)
+    pairs, repeated, in_lfs = renames(kept)
     for i, j in pairs:
-        kept[j] = (b"R", None, kept[i][2] + kept[j][2])
+        kept[j] = (b"R", kept[i][1] + kept[j][1])
     gone = {i for i, _ in pairs}
-    for i, (status, _, paths) in enumerate(kept):
+    for i, (status, files) in enumerate(kept):
         if i not in gone:
-            sys.stdout.buffer.write(b"\0".join([status, *paths, b""]))
+            sys.stdout.buffer.write(b"\0".join([status, *(path for path, _ in files), b""]))
     with open(sys.argv[1], "w", encoding="utf-8") as notes:
         if skipped:
             notes.write(f"\nSkipped {skipped} changed file{'s' * (skipped > 1)} that Datum cannot read.\n")
-        if left:
+        if repeated:
+            notes.write("\nSeveral files have the same name, and their folders do not show which one became which. "
+                        "Datum did not compare them as moved files.\n")
+        if in_lfs:
             notes.write("\nSome deleted and added files are stored with Git LFS. Git cannot see their contents, and "
                         "their names and sizes do not point to one clear match, so Datum did not compare them as renamed files.\n")
 

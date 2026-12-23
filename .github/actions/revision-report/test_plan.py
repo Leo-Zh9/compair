@@ -780,7 +780,7 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
             ("same name", {"a/arm.step": 9000}, {"b c/arm.step": 9500}, [("R", "a/arm.step", "b c/arm.step")], False),
             ("same size", {"arm.step": 9000}, {"Träger\t2.STEP": 9000}, [("R", "arm.step", "Träger\t2.STEP")], False),
             ("nothing in common", {"arm.step": 9000}, {"leg.step": 9500}, [("A", "leg.step"), ("D", "arm.step")], True),
-            ("same name, far apart in size", {"a/arm.step": 9000}, {"b/arm.step": 900}, [("A", "b/arm.step"), ("D", "a/arm.step")], True),
+            ("same name, far apart in size", {"a/arm.stl": 9000}, {"b/arm.stl": 1700}, [("R", "a/arm.stl", "b/arm.stl")], False),
             ("two files with the name", {"a/arm.step": 9000}, {"b/arm.step": 9100, "c/arm.step": 9200},
              [("A", "b/arm.step"), ("A", "c/arm.step"), ("D", "a/arm.step")], True),
             ("two files with the size", {"arm.step": 9000}, {"b.step": 9000, "c.step": 9000},
@@ -797,6 +797,116 @@ echo '{"changes": [{"category": "geometry_inconclusive", "name": "a", "evidence"
                 chosen, notes, _ = self.select(".")
                 self.assertEqual(sorted(chosen), want)
                 self.assertEqual(listed in notes, note)
+
+    def test_moved_and_exported_again(self):
+        """Two exports of one part share no bytes, so Git lists a deleted and an added file."""
+        text = "solid part\n" + "".join(f"vertex {i} {i * 0.5} 0\n" for i in range(300))
+        binary = "\1\2\3" * 400
+        note = "their folders do not show which one became which"
+        names = ["arm [v2].stl", "clip (left).STL", "Gehäuse ü.stl", "a'b.stl"]
+        for title, before, after, want, noted in (
+            ("a whole folder", [f"STL/{n}" for n in names], [f"Printed Parts/{n}" for n in names],
+             [("R", f"STL/{n}", f"Printed Parts/{n}") for n in names], False),
+            ("format in capitals", ["arm.stl"], ["x/arm.STL"], [("R", "arm.stl", "x/arm.STL")], False),
+            ("folders behind the change", ["STL/left/a.stl", "STL/right/a.stl"], ["Printed Parts/left/a.stl", "Printed Parts/right/a.stl"],
+             [("R", f"STL/{x}/a.stl", f"Printed Parts/{x}/a.stl") for x in ("left", "right")], False),
+            ("folders before it", ["left/STL/a.stl", "right/STL/a.stl"], ["left/print/a.stl", "right/print/a.stl"],
+             [("R", f"{x}/STL/a.stl", f"{x}/print/a.stl") for x in ("left", "right")], False),
+            ("one of two is clear", ["v1/left/a.stl", "v1/right/a.stl"], ["v2/left/a.stl"],
+             [("D", "v1/right/a.stl"), ("R", "v1/left/a.stl", "v2/left/a.stl")], False),
+            ("folders that say nothing", ["p/x/a.stl", "p/y/a.stl"], ["p/1/a.stl", "p/2/a.stl"],
+             [("A", "p/1/a.stl"), ("A", "p/2/a.stl"), ("D", "p/x/a.stl"), ("D", "p/y/a.stl")], True),
+            ("two candidates", ["x/a.stl"], ["y/a.stl", "z/a.stl"], [("A", "y/a.stl"), ("A", "z/a.stl"), ("D", "x/a.stl")], True),
+            ("another name", ["a.stl"], ["b.stl"], [("A", "b.stl"), ("D", "a.stl")], False),
+            ("another format", ["a.stl"], ["x/a.obj"], [("A", "x/a.obj"), ("D", "a.stl")], False),
+            ("added only", [], ["x/a.stl", "y/a.stl"], [("A", "x/a.stl"), ("A", "y/a.stl")], False),
+        ):
+            with self.subTest(title):
+                self.commit({"keep.stl": "1"} | {name: text + name for name in before})
+                self.commit({"keep.stl": "1"} | {name: binary + name for name in after})
+                chosen, notes, _ = self.select(".")
+                self.assertEqual(sorted(chosen), sorted(want))
+                self.assertEqual(note in notes, noted)
+
+    def test_pairs_of_git_stay(self):
+        # The file kept its content under another name. The new file with its old name is another part.
+        self.commit({"a.stl": "arm " * 300})
+        self.commit({"b.stl": "arm " * 300, "x/a.stl": "leg " * 300})
+        self.assertEqual(sorted(self.select(".")[0]), [("A", "x/a.stl"), ("R", "a.stl", "b.stl")])
+
+    def test_names_that_git_has_paired_count_too(self):
+        for title, before, after, want in (
+            ("moved elsewhere", {"cad/boat/part.stl": "boat", "cad/drone/part.stl": "drone"}, {"cad/ship/part.stl": "boat", "cad/rover/part.stl": "rover"},
+             [("A", "cad/rover/part.stl"), ("D", "cad/drone/part.stl"), ("R", "cad/boat/part.stl", "cad/ship/part.stl")]),
+            ("same folder", {"STL/left/a.stl": "left", "STL/right/a.stl": "right"}, {"print/left/a.stl": "left", "print/right/a.stl": "new"},
+             [("R", "STL/left/a.stl", "print/left/a.stl"), ("R", "STL/right/a.stl", "print/right/a.stl")]),
+            ("one that stayed", {"x/a.stl": "x", "y/a.stl": "y"}, {"x/a.stl": "new", "z/a.stl": "z"},
+             [("A", "z/a.stl"), ("D", "y/a.stl"), ("M", "x/a.stl")]),
+        ):
+            with self.subTest(title):
+                for files in (before, after):
+                    self.commit({name: (text + " part\n") * 300 for name, text in files.items()})
+                chosen, notes, _ = self.select(".")
+                self.assertEqual(sorted(chosen), want)
+                self.assertEqual("which one became which" in notes, any(status == "A" for status, *_ in want))
+
+    def test_only_regular_files_are_paired(self):
+        for mode, regular in (("100755", True), ("120000", False), ("160000", False)):
+            for new in (True, False):
+                with self.subTest(mode=mode, new=new):
+                    self.commit({"keep.stl": "1", "y/p.stl": "part " * 300})
+                    old, blob = "y/p.stl", subprocess.check_output(["git", "rev-parse", "HEAD:keep.stl"], cwd=self.root, text=True).strip()
+                    for path in (["x/p.stl"] if new else ["x/p.stl", "z/p.stl"]):
+                        self.git("rm", "-q", "--cached", old)
+                        special = new or path == "x/p.stl"
+                        if not special:
+                            blob = subprocess.check_output(["git", "rev-parse", "HEAD~:y/p.stl"], cwd=self.root, text=True).strip()
+                        self.git("update-index", "--add", "--cacheinfo", f"{mode if special else '100644'},{blob},{path}")
+                        self.git("commit", "-qm", "Next")
+                        old, pair = path, (old, path)
+                    want = [("R", *pair)] if regular else [("A", pair[1]), ("D", pair[0])]
+                    self.assertEqual(sorted(self.select(".")[0]), want)
+
+    def test_a_guessed_pair_without_a_result(self):
+        """Without the pair the files were only listed, so only a policy that was not checked turns the check red."""
+        old, new = ({f"{folder}/{name}.step": f"{folder}{name} " * 300 for name in "ab"} for folder in ("STL", "Printed Parts"))
+        slow = 'if [[ "$1 $*" == "git "*Printed* ]]; then hang; fi; '
+        for title, engine, policy, reasons, failed in (
+            ("time", slow + self.DONE, "", [None, self.LATE, self.LATE], "false"),
+            ("time with a policy", slow + self.DONE, "removed", [None, self.LATE, self.LATE], "true"),
+            ("time with an empty policy", slow + self.DONE, " ,\t", [None, self.LATE, self.LATE], "false"),
+            ("error", 'if [[ "$*" == *Printed*b.step ]]; then exit 2; fi; ' + self.DONE, "", [None, None, "the comparison failed"], "false"),
+            ("prints", 'if [[ "$1 $*" == "reprint "*Printed* ]]; then exit 2; fi; ' + self.DONE, "", [None] * 3, "false"),
+            ("policy", self.DONE + '; if [[ "$*" == "git "*Printed*a.step ]]; then exit 1; fi', "removed", [None] * 3, "true"),
+            ("policy, then prints", self.DONE + '; if [[ "$*" == "git "*b.step ]]; then exit 1; fi; [[ $1 == git ]] || exit 2', "removed", [None] * 3, "true"),
+            ("a file that did not move", 'if [[ "$1 $*" == "git "*" k.step" ]]; then exit 2; fi; ' + self.DONE, "", [None] * 3, "true"),
+        ):
+            with self.subTest(title):
+                # The file that stayed is the largest and still comes first.
+                self.commit({"k.step": "1" * 9000} | old)
+                self.commit({"k.step": "2" * 9000} | new)
+                (self.tmp / "log").unlink(missing_ok=True)
+                (self.tmp / "summary").unlink(missing_ok=True)
+                self.run_script(".", DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT="6", FAIL_ON=policy, STL_DIR="prints")
+                self.assertIn(f"failed={failed}\n", self.output.read_text())
+                self.assertRegex(self.log("datum git")[0], " k.step$")
+                files = {f["headPath"]: f for f in json.loads((self.tmp / "datum-report.json").read_text())["files"]}
+                self.assertEqual([files[n].get("reason") for n in ("k.step", *new)], reasons)
+                text = (self.tmp / "summary").read_text()
+                late = sum(map(bool, reasons))
+                self.assertEqual("**Check incomplete**" in text, late > 0 and failed == "true")
+                self.assertEqual(f"**{late} not compared**" in text, late > 0)
+                self.assertEqual(text.count("→ [`Printed Parts/"), 2)
+                self.assertEqual(text.count(f"**Not compared**, {reasons[2]}"), late)
+
+    def test_a_moved_file_shows_both_paths(self):
+        self.commit({"STL/a [1].step": "old " * 300})
+        self.commit({"Printed Parts/a [1].step": "new " * 300})
+        self.run_script(".", DATUM=self.fake("datum", self.HOLE))
+        text = (self.tmp / "summary").read_text()
+        self.assertRegex(text, r"`STL/a \[1\]\.step`.* → .*`Printed Parts/a \[1\]\.step`")
+        self.assertIn("1 file · 1 change", text)
+        self.assertEqual(self.log("datum ")[0].split(" ", 2)[1], "git")
 
     def test_nothing_runs_from_the_repository(self):
         self.commit({"a.step": "1"})
