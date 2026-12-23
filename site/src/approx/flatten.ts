@@ -11,6 +11,7 @@ export interface OcctNode {
 
 export interface OcctMesh {
   name: string;
+  partOf?: number;
   positions: Float32Array;
   index: Uint32Array;
   shape?: string;
@@ -36,7 +37,8 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
       parts.push({
         name,
         node,
-        path: [...here, name || node || "unnamed"],
+        partOf: m.partOf,
+        path: name && name === here.at(-1) ? here : [...here, name || node || "unnamed"], // a body of that component itself
         positions: m.positions,
         index: m.index,
         shape: m.shape,

@@ -55,7 +55,7 @@ export function delta(row: ChangeRow) {
     case "quantity_changed":
       return row.detail.replace("quantity", "Quantity");
     default:
-      return row.cat === "added" ? "Added" : "Removed";
+      return row.bodies! > 1 ? "Body " + row.cat : row.cat === "added" ? "Added" : "Removed";
   }
 }
 
@@ -112,6 +112,7 @@ export function groupText(group: ChangeRow[], report: Report) {
   const name = displayName(r.part);
   if (rows.length < 2) return { name, label: delta(r) };
   if (!isPart(r, report)) return { name, label: rows.length + " " + LABEL[r.cat] };
+  if (r.bodies) return { name, label: rows.length < r.bodies ? `${rows.length} bodies ${r.cat}` : LABEL[r.cat][0].toUpperCase() + LABEL[r.cat].slice(1) };
   return {
     name: rows.every((other) => other.part === r.part) ? name : displayName(withoutCounter(r.part)),
     label: rows.length + " " + delta(r).toLowerCase(), // the same for every placement
@@ -180,9 +181,11 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
   for (const r of rows) {
     if (!isPart(r, report)) continue;
     const c = report.changes[r.i], defs = defsOf(c);
-    const text = JSON.stringify([defs, normaliseName(r.part), r.cat, delta(r), r.cat === "geometry_modified" ? "" : r.detail]);
+    // All bodies of a part that came or went are one row.
+    const partOf = r.bodies && (["base", "head"] as const).map((side) => scene[side][c.occ[side][0]]?.partOf);
+    const text = JSON.stringify(partOf ? [partOf, r.cat] : [defs, normaliseName(r.part), r.cat, delta(r), r.cat === "geometry_modified" ? "" : r.detail]);
     const firsts = parts.get(text) ?? [];
-    const first = defs.includes(null) ? undefined : firsts.find((o) => together(report.changes[o.i], c));
+    const first = defs.includes(null) && !partOf ? undefined : firsts.find((o) => together(report.changes[o.i], c));
     if (!first) firsts.push(r);
     parts.set(text, firsts);
     keys.set(r, "part" + (first ?? r).i);

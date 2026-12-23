@@ -160,7 +160,7 @@ export function ChangeList({
           <div className="evidence" key={r.i}>
             {multi && repeated && (
               <div className="placements">
-                Placement{" "}
+                {group[0].bodies ? "Body" : "Placement"}{" "}
                 {group.map((p, i) => (
                   <button key={p.i} aria-pressed={p.i === r.i} onClick={() => onSelect(p.i)}>
                     {p.cat === "quantity_changed" ? delta(p) : i + 1}
