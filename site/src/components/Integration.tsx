@@ -108,7 +108,7 @@ function Integration() {
         </pre>
       </details>
       <p className="workflow-note">
-        {detail === "quiet" ? "Read-only access. See results in GitHub Actions." : "One updated comment per PR. Write access is only for this comment. Forks get a job summary."}{" "}
+        {detail === "quiet" ? "Read-only access. See results in GitHub Actions." : "One updated comment per PR. It needs write access to pull requests and uses it only for this comment. Forks get a job summary."}{" "}
         {detail !== "quiet" && "Public reviews include preview links. For private files, compare locally."}{" "}
         Read the <a className="link" href={DOCS_URL + "github-review.md"} target="_blank" rel="noopener noreferrer">guide</a>{" "}
         or the <a className="link" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">source</a>.

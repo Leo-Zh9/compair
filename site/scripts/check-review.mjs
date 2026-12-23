@@ -347,7 +347,7 @@ async function drawings() {
     assert.ok(await p.locator(".drawing img").evaluateAll(images => images.every(img => img.naturalWidth > 0)));
     await p.getByRole("link", { name: "Formats", exact: true }).click();
     await p.locator("#formats[open] dl").waitFor();
-    await p.getByRole("searchbox").fill("private repositories");
+    await p.getByRole("searchbox").fill("work with private repositories");
     assert.equal(await p.locator(".answers details").count(), 1);
     await p.locator(".answers details p").waitFor();
     await p.getByRole("searchbox").fill("0.15 mm");
