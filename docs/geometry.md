@@ -25,6 +25,12 @@ Native SolidWorks, CATIA, Inventor or Fusion files are not read. External refere
 
 Computed in the definition's own frame: volume, area, centroid, principal moments and axes, axis-aligned box and sorted dimensions, solid/shell/face/edge/vertex counts, a surface-type histogram, and a D2 shape distribution (32 quantiles of distances between 4,096 area-weighted surface samples, fixed seed). Volume and area use the default Gauss rule for analytic faces and adaptive integration (relative accuracy 1e-6) when any face is free-form. I added the adaptive rule because the default one gave a 0.9% volume error on a B-spline cylinder.
 
+## Meshes for the 3D view
+
+Each part is drawn with triangles that stay within 0.1 mm of its surfaces. The kernel draws some whole cones, such as countersinks, not at all or only in part, because of a rounding error in the file. Such a cone is drawn as a line that turns about an axis, with the same edges, so the mesh stays closed. This was needed in 7 of 13 real revision pairs.
+
+A face that still covers less than 85% of its exact area, with more than 0.01 mm² missing, is counted as not drawn. The report names the part, the JSON lists it under `undrawn`, and the 3D view says so under the part. It is never listed as a change: the exact comparison uses the surfaces, not the triangles. The browser comparison has only triangles, so when just one revision has such a gap and the shapes differ, the part is inconclusive.
+
 ## Three identities
 
 - File bytes: SHA-256 of the uploaded file. Identical files are one artifact.

@@ -92,6 +92,60 @@ type Report struct {
 	Impacted   []Impact          `json:"impacted_assemblies"`
 	Matches    *match.Result     `json:"matches"`
 	Counts     map[string]int    `json:"counts"`
+	Undrawn    []Undrawn         `json:"undrawn,omitempty"`
+	Remarks    []Remark          `json:"remarks,omitempty"`
+}
+
+// Undrawn is a part with faces that the CAD kernel cannot make triangles for. The comparison uses the
+// exact surfaces, so only the 3D view misses them.
+type Undrawn struct {
+	Name string `json:"name"`
+	Base int    `json:"base"`
+	Head int    `json:"head"`
+}
+
+// Remark is something to say that is not in the list of changes. The browser writes the same.
+// The comment prints it, so it holds no words from a file.
+type Remark struct {
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	Differs bool   `json:"differs"`
+}
+
+// undrawn lists the parts that the 3D view shows with a hole. Copies with the same name and shape count once.
+func (r *Report) undrawn(b, h *graph.Assembly, m *match.Result) {
+	faces := func(a *graph.Assembly, key string) (name, geometry string, n int) {
+		if d := a.Defs[key]; d != nil && d.Props != nil {
+			return d.Name, d.Geometry, d.Props.UndrawnFaces
+		}
+		return
+	}
+	seen, total := map[[3]string]bool{}, 0
+	for _, dm := range m.Defs {
+		name, base, nb := faces(b, dm.Base)
+		newName, head, nh := faces(h, dm.Head)
+		if newName != "" {
+			name = newName
+		}
+		key := [3]string{name, base, head}
+		if nb+nh == 0 || seen[key] {
+			continue
+		}
+		seen[key] = true
+		total += max(nb, nh)
+		r.Undrawn = append(r.Undrawn, Undrawn{name, nb, nh})
+	}
+	if total > 0 {
+		r.Remarks = append(r.Remarks, Remark{Kind: "left_out", Text: fmt.Sprintf("The 3D view leaves out %s of %s that could not be drawn.",
+			plural(total, "face"), plural(len(r.Undrawn), "part"))})
+	}
+}
+
+func plural(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
 }
 
 // Impact: an assembly that contains a changed definition. Structural dependency
@@ -236,6 +290,7 @@ func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, er
 		}
 	}
 
+	r.undrawn(b, h, m)
 	r.BOM = bom(b, h, m)
 	r.GeometryBOM = geometryBOM(b, h, m)
 	for _, l := range r.BOM {

@@ -16,6 +16,7 @@ export interface ParsedPart {
   outline?: () => Marks;
   look?: Look[]; // one for each mesh of a glTF node
   shape?: string; // the same for all copies of a part in one file
+  undrawn?: number; // faces that the CAD kernel could not make triangles for
 }
 
 export interface Parsed {
@@ -651,10 +652,12 @@ export function approximateDiff(
       }
     }
     if (!same || sampled || reflected) {
+      // A face that only one of the two shows is no difference between them.
+      const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0);
       const closed = b.d.vol !== undefined && h.d.vol !== undefined;
       add({
-        category: "geometry_modified", name: h.label, occ,
-        evidence: reflected ? { mirrored: true } : sampled, // the gap to a mirror image says nothing more
+        category: gap ? "geometry_inconclusive" : "geometry_modified", name: h.label, occ,
+        evidence: gap ? { undrawn: true } : reflected ? { mirrored: true } : sampled, // the gap to a mirror image says nothing more
         before: { ...(closed && { volume_mm3: b.d.vol }), area_mm2: b.d.area },
         after: { ...(closed && { volume_mm3: h.d.vol }), area_mm2: h.d.area },
       });
@@ -762,7 +765,7 @@ export function approximateDiff(
   for (const c of changes) counts[c.category] = (counts[c.category] ?? 0) + 1;
 
   const sceneSide = (ps: Part[], side: "base" | "head", offset: number): Occurrence[] => {
-    const priority: Category[] = ["removed", "added", "geometry_modified", "position_modified", "hierarchy_changed"];
+    const priority: Category[] = ["removed", "added", "geometry_modified", "geometry_inconclusive", "position_modified", "hierarchy_changed"];
     const status: Category[] = [];
     for (const c of changes) {
       const rank = priority.indexOf(c.category);
@@ -773,6 +776,7 @@ export function approximateDiff(
     return ps.map((p, i) => ({
       id: String(i), def: p.shape, name: p.label, path: p.path.join(" / "),
       m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s: status[i],
+      undrawn: p.undrawn,
     }));
   };
 

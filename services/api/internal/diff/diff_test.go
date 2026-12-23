@@ -1025,3 +1025,42 @@ func TestTheOnlyPartOfAFile(t *testing.T) {
 		}
 	}
 }
+
+func TestFacesThatAreNotDrawn(t *testing.T) {
+	revision := func(undrawn ...int) *graph.Assembly {
+		e := &extraction.Extraction{Roots: []string{"root"}, Definitions: []extraction.Definition{{Key: "root", Name: "assembly", Kind: "assembly"}}}
+		for i, name := range []string{"gear", "gear", "cover", "plate"} {
+			key := fmt.Sprint(i)
+			e.Definitions = append(e.Definitions, extraction.Definition{Key: key, Name: name, Kind: "part", Geometry: name + "-geometry-of-the-part",
+				Props: &extraction.Props{Volume: 1, UndrawnFaces: undrawn[i]}})
+			at := graph.Identity
+			at[3] = 100 * float64(i)
+			e.Instances = append(e.Instances, extraction.Instance{Key: "e" + key, Parent: "root", Child: key, Name: name, Transform: at})
+		}
+		a, err := graph.New(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	compare := func(b, h *graph.Assembly) *Report {
+		r, err := Compute(b, h, match.Match(b, h, match.Combined), allDifferent{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Changes) > 0 {
+			t.Error("not drawn is not a change:", r.Changes)
+		}
+		return r
+	}
+	r := compare(revision(2, 2, 1, 0), revision(2, 2, 0, 0))
+	if want := []Undrawn{{"cover", 1, 0}, {"gear", 2, 2}}; !slices.Equal(r.Undrawn, want) {
+		t.Error(r.Undrawn)
+	}
+	if want := []Remark{{"left_out", "The 3D view leaves out 3 faces of 2 parts that could not be drawn.", false}}; !slices.Equal(r.Remarks, want) {
+		t.Error(r.Remarks)
+	}
+	if r := compare(revision(0, 0, 0, 0), revision(0, 0, 0, 0)); r.Undrawn != nil || r.Remarks != nil {
+		t.Error(r.Undrawn, r.Remarks)
+	}
+}

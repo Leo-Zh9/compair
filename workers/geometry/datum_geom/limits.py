@@ -20,6 +20,10 @@ VOL_ABS_TOL = 1e-3
 # Mesh deflection for visualisation and sampled descriptors.
 MESH_LINEAR_DEFLECTION = 0.1
 MESH_ANGULAR_DEFLECTION = 0.5
+# A face is not drawn in full when its triangles cover less than this share of it and more (mm^2) is missing.
+# Real faces that are drawn reach 0.88. Smaller gaps cannot be seen at this deflection.
+MESH_MIN_AREA_REL = 0.85
+MESH_MIN_GAP = 0.01
 D2_SAMPLES = 4096
 # Sampled surface comparison: points per side, and the time allowed per part pair.
 SURFACE_SAMPLES = 400
@@ -55,9 +59,9 @@ HOLE_MAX_FACES = 1000
 
 # Bumped whenever an algorithm's output can change; part of every cache key.
 ALGO_VERSIONS = {
-    "extract": "2",
-    "part_props": "2",
-    "mesh": "1",
+    "extract": "3",
+    "part_props": "3",
+    "mesh": "2",
     "equivalence": "11",
     "interference": "2",
 }

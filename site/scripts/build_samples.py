@@ -132,14 +132,18 @@ def build(name: str, report_path: Path, base_dir: Path, head_dir: Path, out: Pat
         rows = []
         for o in side.occ:
             d = side.defs[o["def"]]
-            rows.append({
+            row = {
                 "id": "/".join(o["path"]),
                 "def": o["def"],
                 "name": d["name"],
                 "path": " / ".join(o["names"]),
                 "m": [round(v, 6) for v in o["world"][:12]],
                 "g": mesh_of(side, d.get("geometry")),
-            })
+            }
+            undrawn = (d.get("props") or {}).get("undrawn_faces")
+            if undrawn:
+                row["undrawn"] = undrawn
+            rows.append(row)
         return rows
 
     base_rows, head_rows = side_scene(base), side_scene(head)
@@ -226,6 +230,7 @@ def build(name: str, report_path: Path, base_dir: Path, head_dir: Path, out: Pat
     trimmed = {k: report.get(k) for k in (
         "matcher", "reframed_placements", "registration", "symmetric_spins", "counts", "bom",
         "geometry_bom", "impacted_assemblies")}
+    trimmed |= {k: report[k] for k in ("undrawn", "remarks") if k in report}
     trimmed["changes"] = changes
     trimmed["match_summary"] = {
         "definitions": _count(m.get("definitions", [])),

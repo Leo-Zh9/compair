@@ -78,6 +78,15 @@ function hidden(a: Parsed, b: Parsed, { report, scene }: Pick<ReturnType<typeof 
   return gap ? { gap, size: box.getSize(new Vector3()).length() } : undefined;
 }
 
+// The parts with faces that could not be drawn. A pair counts as one part, and so do its copies.
+function notDrawn({ base, head, pairs }: ReturnType<typeof approximateDiff>["scene"]) {
+  const old = new Map(pairs.map(([i, j]) => [j, i])), kept = new Set(old.values());
+  const found = new Map<string, { name: string; base: number; head: number }>();
+  for (const [b, h] of [...head.map((h, j) => [base[old.get(j)!], h]), ...base.filter((_, i) => !kept.has(i)).map((b) => [b])])
+    if (b?.undrawn || h?.undrawn) found.set([b?.def, h?.def].join(), { name: (h ?? b).name, base: b?.undrawn ?? 0, head: h?.undrawn ?? 0 });
+  return [...found.values()];
+}
+
 export async function compare(
   base: Input,
   head: Input,
@@ -171,6 +180,13 @@ export async function compare(
   if (opened && !exact) {
     const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
     remark(result.report, { kind: "open_mesh", text, differs: true });
+  }
+  const undrawn = notDrawn(result.scene);
+  if (undrawn.length) {
+    result.report.undrawn = undrawn;
+    const faces = undrawn.reduce((sum, { base, head }) => sum + Math.max(base, head), 0);
+    const text = `The 3D view leaves out ${count(faces, "face")} of ${count(undrawn.length, "part")} that could not be drawn.`;
+    remark(result.report, { kind: "left_out", text, differs: false });
   }
   const look = compareLooks(a, b, result);
   if (look) remark(result.report, look);

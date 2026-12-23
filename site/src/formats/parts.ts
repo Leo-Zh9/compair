@@ -42,7 +42,8 @@ export function join(parts: ParsedPart[]): ParsedPart {
     for (const i of p.index) index[face++] = i + vertex / 3;
     vertex += p.positions.length;
   }
-  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";") };
+  const undrawn = parts.reduce((sum, p) => sum + (p.undrawn ?? 0), 0);
+  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn };
 }
 
 // Meshes with the same owner make one part, which takes its name and place in the tree.

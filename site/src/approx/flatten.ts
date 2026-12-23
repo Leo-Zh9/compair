@@ -13,6 +13,7 @@ export interface OcctMesh {
   positions: Float32Array;
   index: Uint32Array;
   shape?: string;
+  undrawn: number;
 }
 
 export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
@@ -32,6 +33,7 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
         positions: m.positions,
         index: m.index,
         shape: m.shape,
+        undrawn: m.undrawn,
       });
     }
     for (const c of n.children) walk(c, here);
