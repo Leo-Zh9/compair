@@ -269,6 +269,15 @@ function boxGap(a: Part, b: Part, offset: number[]): number {
   return Math.max(...from.map((v, i) => Math.abs(v + offset[i % 3] - to[i])));
 }
 
+// How far a pose takes the corner of a's box that it moves most, seen from where the model went.
+function reach(a: Part, pose: Pose, shift: number[]) {
+  const box = corners(a);
+  return Math.max(...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => {
+    const corner = [0, 1, 2].map((i) => box[i + 3 * ((n >> i) & 1)]);
+    return dist(corner, apply(pose, corner), shift);
+  }));
+}
+
 // Whether two parts are equally long along each axis. If not, a turn cannot be a hole that moved.
 function sameBox(a: Part, b: Part) {
   const from = corners(a), to = corners(b);
@@ -928,19 +937,25 @@ export function approximateDiff(
     const shifted = dist(shift, offset, [0, 0, 0]) > tol.posMM ? at("shift", b, offset, b.d.c.map((v, i) => v + offset[i])) : stayed();
     if (!shifted.found) return simplest([shifted]);
     const lie = (pose: Pose, from = lying(b, pose)) => at(angleOf(pose) < TURN ? "shift" : "turn", from, [0, 0, 0], apply(pose, b.d.c), pose);
+    // A place that fits has to explain most of the difference as well. A shift that takes no corner further
+    // than the threshold is none: a long part that turns a little gets a larger box, which looks like growth.
+    // If the surfaces are further apart than that where the part was, it is not the shift but an edit.
+    const fits = (place: Place): Place =>
+      place.kind === "shift" && !pc.isMoved && !pc.isTurned && reach(b, place.pose!, shift) <= Number(shifted.found!.threshold_mm)
+        ? (measureAt(check, b, h, shift, false).found ? stayed().closely() : { ...place, kind: "stay", moved: 0 }) : simplest([place]);
     // The axes often give the turn at once. They lean a little after an edit, which can hide a small
     // one, so only a close fit counts. Surfaces are at least as far apart as their boxes.
     const most = Number(shifted.found.threshold_mm) / 2, rest: (() => Place)[] = [];
     for (const turn of turns) {
       const from = lying(b, turn), place = boxGap(from, h, [0, 0, 0]) <= most ? lie(turn, from) : null;
-      if (place && place.gap <= most) return place;
+      if (place && place.gap <= most) return fits(place);
       rest.push(() => place ?? lie(turn, from));
     }
     if (cannotTurn && !pc.isTurned) return simplest([shifted]);
     const pose = lays(bodyOf(b), bodyOf(h));
     if (!pose) return turns.length || !(pc.isMoved || pc.isTurned) ? simplest([shifted, ...rest.map((place) => place())]) : { ...shifted, found: undefined, marks: [{}, {}], compared: false };
     const laid = lie(pose);
-    return laid.found ? simplest([shifted, laid]) : laid;
+    return laid.found ? simplest([shifted, laid]) : fits(laid);
   };
 
   const unclear = new Set([...base, ...head].filter((p) => !paired.has(p)).map((p) => p.key));
@@ -984,6 +999,9 @@ export function approximateDiff(
         const place = locate(b, h, pc, surface, way ? smallest(way.turns.map((s) => turnTo(b, h, fb!, fh!, s))) : [], !!way && way.turns.every((s) => upright(fb!, fh!, s)));
         settle(place);
         if (place.found && place.kind !== "stay") also = { turned: place.kind === "turn", moved: place.moved };
+        // A shift counts at any size when the surfaces lie further apart than the threshold without it. A long
+        // part can also be turned so little that only its ends went anywhere.
+        else if (place.kind === "shift" && !pc.isMoved && !pc.isTurned) also = { turned: !!place.pose && place.moved < 0.9 * reach(b, place.pose, shift), moved: place.moved };
         turned ||= !place.found && place.kind === "turn";
         if (!place.compared) gap = undefined;
       }
