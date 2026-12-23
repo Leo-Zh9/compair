@@ -18,20 +18,25 @@ export interface OcctMesh {
   painted: Painted;
 }
 
+// The kernel keeps the line breaks that a STEP file has inside a name. They are no part of it.
+const unbroken = (name: string) => name.replace(/[\r\n]+/g, "");
+
 export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
   const parts: ParsedPart[] = [];
   const walk = (n: OcctNode, path: string[]) => {
+    const node = unbroken(n.name);
     // A leaf component holding one solid is the part itself; with several solids it
     // is a sub-assembly that occt-import-js flattened, and its name is a parent.
     const isPart = n.children.length === 0 && n.meshes.length === 1;
-    const here = n.name && !isPart ? [...path, n.name] : path;
+    const here = node && !isPart ? [...path, node] : path;
     for (const i of n.meshes) {
       const m = meshes[i];
       if (!m || m.index.length === 0) continue;
+      const name = unbroken(m.name);
       parts.push({
-        name: m.name,
-        node: n.name,
-        path: [...here, m.name || n.name || "unnamed"],
+        name,
+        node,
+        path: [...here, name || node || "unnamed"],
         positions: m.positions,
         index: m.index,
         shape: m.shape,

@@ -41,7 +41,7 @@ test("the Markdown export gives distances, angles, counts and values", () => {
     "- **Mirrored** · `Bracket` · mirror image of the old shape, or a feature moved to the mirrored place",
     "- **Property changed** · `forearm · mass (kg)` · 0.60 → 0.82",
   ]);
-  assert.match(text, /## Counts\n- 2 reshaped\n- 2 moved\n- 1 in another assembly\n- 1 quantity changed\n- 1 property changed\n- 2 renamed or recolored\n/);
+  assert.match(text, /## Counts\n- 2 reshaped\n- 2 moved\n- 1 in another assembly\n- 1 quantity changed\n- 1 property changed\n- 2 renamed, renumbered or recolored\n/);
   // What a sampled distance can miss is said once, and only when there is one.
   const sampled = "Sampled, so the true distance can be larger.";
   assert.equal(text.split(sampled).length, 2);

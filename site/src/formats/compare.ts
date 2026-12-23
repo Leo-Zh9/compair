@@ -10,6 +10,7 @@ import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
 import { defaults, ext, kind, validate, type Settings } from "./settings.ts";
+import { changedNumbers } from "./partNumbers.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
@@ -235,12 +236,16 @@ export async function compare(
     const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
     remark(result.report, { kind: "open_mesh", text, differs: true });
   }
-  const alike = reads(base.name) === reads(head.name);
-  if (alike) // another format often has other colors for the same model
-    for (const change of recolored(a, b, result.scene, result.report.changes)) {
-      result.report.changes.push({ level: "part", ...change });
-      result.report.counts.metadata_changed = (result.report.counts.metadata_changed ?? 0) + 1;
-    }
+  const alike = reads(base.name) === reads(head.name); // another format often has other colors for the same model
+  const numbers = alike && reads(head.name) === "step" && changedNumbers(base.bytes, head.bytes);
+  const details = [
+    ...(alike ? recolored(a, b, result.scene, result.report.changes) : []).map((change) => ({ level: "part", ...change })),
+    ...(numbers ? [{ level: "file", ...numbers }] : []),
+  ];
+  if (details.length) {
+    result.report.changes.push(...details);
+    result.report.counts.metadata_changed = (result.report.counts.metadata_changed ?? 0) + details.length;
+  }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {
     result.report.undrawn = undrawn;
