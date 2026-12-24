@@ -19,7 +19,7 @@ import { join } from "./parts.ts";
 import { flatGap, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
-import { exactFaces, solidsOf } from "./solids.ts";
+import { exactFaces, solidsOf, untouched } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
@@ -90,7 +90,7 @@ const isShape = (c: Change) => !["metadata_changed", "hierarchy_changed", "quant
 function hidden(
   { parts: old, shift }: ReturnType<typeof approximateDiff>["compared"], b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
   tolerance: number, gaps: Map<Float32Array, number>, explained: Set<Float32Array>,
-  sureOf: (a: ParsedPart, b: ParsedPart, shift: number[], mm: number) => number,
+  sureOf: (a: ParsedPart, b: ParsedPart, shift: number[], mm: number) => number, same?: ReturnType<typeof untouched>,
 ) {
   const changed = report.changes.filter(isShape), listed = new Set(changed.flatMap((c) => c.occ.base));
   const partsOf = (side: "base" | "head") => new Set(changed.flatMap((c) => c.occ[side].map((i) => scene[side][i].partOf)));
@@ -109,6 +109,8 @@ function hidden(
     const mm = gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift)?.max_sample_mm ?? 0;
     // Another volume or area is a difference at any size.
     if (mm <= rounding && !explained.has(one.positions)) continue;
+    // Where both files give the part the same numbers at the same place, only the triangles that were made here differ.
+    if (same?.(one, two, shift)) continue;
     // Whether facets explain it is slow to find out. Copies with the same edit have the same answer.
     const copy = [one.index.length, two.index.length, mm.toPrecision(4)].join();
     const sure = explained.has(one.positions) ? 0 : (known.get(copy) ?? sureOf(one, two, shift, mm));
@@ -298,7 +300,7 @@ export async function compare(
     const flat = ours === 2 ? flatGap(one, two, shift) : 0;
     return flat >= 2 * finest ? flat : 0;
   };
-  const gaps = perPart(hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf));
+  const gaps = perPart(hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids)));
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
     const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model);

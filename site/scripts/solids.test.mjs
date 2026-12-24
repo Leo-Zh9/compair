@@ -18,8 +18,9 @@ async function look(old, now, names) {
   return names.map((name) => exact(at(a.parts, name)[0], at(b.parts, name)[0], [0, 0, 0]));
 }
 // The reader makes wrong triangles for one part of the second file, as it does across a thread: a
-// tooth of 0.4 mm on its largest triangle.
-const damaged = (name, files = 0) => async () => {
+// tooth of 0.4 mm on its largest triangle. Where the part stays closed, as after meshing a face again, the
+// tooth takes the place of that triangle.
+const damaged = (name, tooth = 0.4, closed = false, files = 0) => async () => {
   const api = await reader();
   return { ...api, ReadStepFile: (...file) => {
     const read = api.ReadStepFile(...file);
@@ -30,13 +31,14 @@ const damaged = (name, files = 0) => async () => {
       for (let i = 0; i < index.length; i += 3) {
         const [a, b, c] = [0, 1, 2].map((k) => at(index[i + k])), [u, v] = [b, c].map((q) => q.map((x, k) => x - a[k]));
         const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], size = Math.hypot(...n);
-        if (size > best.size) best = { size, i, top: a.map((x, k) => (x + b[k] + c[k]) / 3 + (0.4 * n[k]) / size) };
+        if (size > best.size) best = { size, i, top: a.map((x, k) => (x + b[k] + c[k]) / 3 + (tooth * n[k]) / size) };
       }
-      const [a, b, c] = index.slice(best.i, best.i + 3), top = p.push(...best.top) / 3 - 1;
-      index.push(a, b, top, b, c, top, c, a, top);
+      const [a, b, c] = index.slice(best.i, best.i + 3), top = p.push(...best.top) / 3 - 1, sides = [a, b, top, b, c, top, c, a, top];
+      if (closed) index.splice(best.i, 3, ...sides.splice(0, 3));
+      index.push(...sides);
       mesh.attributes.position.array = p;
       mesh.index.array = index;
-      mesh.brep_faces.at(-1).last += 3;
+      mesh.brep_faces.at(-1).last += sides.length / 3;
     }
     return read;
   } };
@@ -55,6 +57,59 @@ test("wrong triangles of an unchanged STEP part are no change", async () => {
   assert.deepEqual([...new Set(wider.changes.map((c) => [c.name, c.category].join()))], ["carriage_plate,geometry_modified"]);
   // A part that is only made of round faces has no corners to find it by, so it stays listed.
   assert.ok((await run(frame, "foot_pad")).changes.length);
+});
+
+test("an unchanged STEP part is not counted among the small differences", async () => {
+  const run = async (now, name) => {
+    const { changes, remarks } = (await compare(step(frame), step(now), damaged(name, 0.05, true))).report;
+    return [[...new Set(changes.map((c) => c.name))], remarks?.map((r) => [r.text, r.parts?.map((p) => [p.name, p.count])])];
+  };
+  const small = (parts) => `The surfaces ${parts}differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.`;
+  // The tooth is all that differs, and the file has the same faces. Alone, and beside an edit of another part.
+  assert.deepEqual(await run(frame, "carriage_plate"), [[], undefined]);
+  assert.deepEqual(await run(fixture("c04_resize_rail/head"), "carriage_plate"), [["linear_rail"], undefined]);
+  // An edit of that size stays, with the tooth and without it: the holes of the plate, 0.1 mm wider.
+  const wider = edit(/(#(?:1400|1315|1230),)2\.5\)/g, "$12.55)"), plates = [[small(""), [["carriage_plate", 2]]]];
+  assert.deepEqual(await run(wider, "carriage_plate"), [[], plates]);
+  assert.deepEqual(await run(wider, "no part"), [[], plates]);
+  // A round part has no corners to find it by in the file, so nobody knows, and it stays as well.
+  assert.deepEqual(await run(frame, "foot_pad"), [[], [[small(""), [["foot_pad", 4]]]]]);
+  assert.deepEqual(await run(fixture("c04_resize_rail/head"), "foot_pad"), [["linear_rail"], [[small("of 4 other parts "), [["foot_pad", 4]]]]]);
+});
+
+test("a STEP part with a tooth that also changed a little stays among the small differences", async () => {
+  const said = async (old, now, tooth) => {
+    const { changes, remarks } = (await compare(step(old), step(now), tooth ? damaged("carriage_plate", tooth, true) : reader)).report;
+    return [changes.length, remarks?.map((r) => [r.text.replace(/, too little.*/, ""), r.parts?.map((p) => [p.name, p.count])])];
+  };
+  const plates = (mm) => [0, [[`The surfaces differ by up to ${mm}`, [["carriage_plate", 2]]]]];
+  // The plate lies 0.002 mm and 0.0029 mm higher in its assembly, or is 0.0009 mm thicker: too little for the exact
+  // faces to tell apart. The tooth on top of it is no reason to say nothing.
+  const moved = (by) => edit("#1040 = CARTESIAN_POINT('',(0.,0.,16.));", `#1040 = CARTESIAN_POINT('',(0.,0.,${16 + by}));`);
+  const [from, to] = [frame.indexOf("#1098 = MANIFOLD_SOLID_BREP"), frame.indexOf("#1404 =")];
+  const thicker = edit(frame.slice(from, to), frame.slice(from, to).replaceAll(",8.));", ",8.0009));"));
+  for (const [now, mm] of [[moved(0.002), "0.052 mm (52 µm)"], [moved(0.0029), "0.053 mm (53 µm)"], [thicker, "0.051 mm (51 µm)"]]) assert.deepEqual(await said(frame, now, 0.05), plates(mm));
+  // So are the wall of one of its holes 0.0005 mm aside and a rim of that hole 0.0005 mm wider, which move no corner.
+  const [wall, rim] = [["#1401 = CARTESIAN_POINT('',(80.,60.,-500.));", "(80.,", "(80.0005,"], ["#1314 = CIRCLE('',#1315,2.5);", "2.5)", "2.5005)"]].map(([text, from, to]) => edit(text, text.replace(from, to)));
+  for (const now of [wall, rim]) assert.deepEqual(await said(frame, now, 0.05), plates("0.05 mm (50 µm)"));
+  // A plate that moved further has the same faces elsewhere, and that is not the same place either.
+  assert.deepEqual(await said(frame, moved(0.02)), plates("0.02 mm (20 µm)"));
+});
+
+test("a radius counts by its size in millimetres, whatever the unit of the file", async () => {
+  // The same files in metres. The radius of the wall of one hole of the plate differs, and nothing else in the file.
+  const metres = frame.replaceAll("SI_UNIT(.MILLI.,.METRE.)", "SI_UNIT($,.METRE.)")
+    .replace(/(CARTESIAN_POINT\('',\()([^)]*)/g, (_, start, at) => start + at.split(",").map((v) => (v / 1000).toFixed(9)))
+    .replace(/((?:CIRCLE|CYLINDRICAL_SURFACE)\('',#\d+,)([\d.]+)/g, (_, start, radius) => start + (radius / 1000).toFixed(9));
+  const wider = (radius) => { const text = metres.replace("#1400,0.002500000)", `#1400,${radius})`); assert.notEqual(text, metres); return text; };
+  assert.deepEqual(await look(metres, metres, ["carriage_plate"]), ["here"]);
+  assert.deepEqual(await look(metres, wider("0.002509000"), ["carriage_plate"]), [undefined]); // 0.009 mm
+  // Five millionths of a millimetre is nothing that exactFaces tells apart, and more than another export gives: with a
+  // tooth the plate stays.
+  const said = async (now) => (await compare(step(metres), step(now), damaged("carriage_plate", 0.05, true))).report.remarks?.map((r) => [r.text.replace(/, too little.*/, ""), r.parts?.map((p) => [p.name, p.count])]);
+  assert.equal(await said(metres), undefined);
+  assert.deepEqual(await look(metres, wider("0.002500005"), ["carriage_plate"]), ["here"]);
+  assert.deepEqual(await said(wider("0.002500005")), [["The surfaces differ by up to 0.05 mm (50 µm)", [["carriage_plate", 2]]]]);
 });
 
 test("the exact faces of a part tell where it lies", async () => {
