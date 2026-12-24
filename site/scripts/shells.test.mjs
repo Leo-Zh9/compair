@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import occt from "occt-import-js";
+import { approximateDiff } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
+import { markdown } from "../src/lib/markdown.ts";
+import { changeRows } from "../src/lib/rows.ts";
 
 // A STEP file with one component of boxes [x, length]. As in some exports, each face of a shell has
 // edges of its own. In a solid the faces share them.
@@ -98,4 +101,30 @@ test("a shell is compared with the solid of the same part", async () => {
   assert.deepEqual(await changes(solid([0, 60]), step([[0, 62]])), ["geometry_modified"]);
   // Two more bodies are no change of the first one, and it is still one part.
   assert.deepEqual(await changes(step([[0, 60]]), solid([0, 60], [100, 8], [120, 8])), ["added", "added"]);
+});
+
+test("a part with several bodies is one part in the sentence, the parts list and the export", async () => {
+  const adapter = (...boxes) => step(boxes, { solid: true });
+  const review = async (old, now, decisions = {}) => {
+    const { report, scene } = await compare(old, now, reader);
+    const text = markdown({ report, title: "", notes: [] }, changeRows(report, scene), decisions, "", "");
+    return { report, counts: text.split("## Counts\n")[1].split("\n\n")[0], lines: text.split("## Changes\n")[1].split("\n\n")[0].split("\n") };
+  };
+  const old = adapter([0, 60], [100, 8], [120, 6], [140, 4]);
+  // One body moved, and another one by less than counts as a move.
+  const { report, lines } = await review(old, adapter([0.015, 60], [103, 8], [120, 6], [140, 4]));
+  assert.match(report.remarks[0].text, /^The surfaces of another body of a listed part differ by up to /);
+  assert.deepEqual(lines, ["- **Body moved 3 mm** · `Adapter`"]);
+  const less = await review(old, adapter([0, 60], [100, 8]), { 0: "accepted" });
+  assert.deepEqual([less.counts, less.lines], ["- 1 removed", ["- **2 of 4 bodies removed** · `Adapter` · 1 of 2 accepted"]]);
+  assert.deepEqual(less.report.geometry_bom, []);
+  // The faces of a shell are no bodies.
+  assert.deepEqual((await review(step([[0, 60], [100, 8]]), step([[0, 60]]))).lines, ["- **Body removed** · `Adapter`"]);
+  const [shift] = (await review(step([[0, 60]]), step([[5, 60]]))).lines;
+  assert.match(shift, /^- \*\*Whole model moved 5 mm\*\* |^Whole model moved 5 mm\./);
+  // It is one piece to buy, not four.
+  const [{ parts }, other] = await Promise.all([old, step([[0, 30]])].map((file) => model(file, "mm", reader)));
+  for (const p of other.parts) p.partOf = 2;
+  const bom = approximateDiff({ parts: [...parts, ...other.parts] }, other).report.geometry_bom;
+  assert.deepEqual(bom, [{ name: "Adapter", kind: "part", base_qty: 1, head_qty: 0, delta: -1 }]);
 });
