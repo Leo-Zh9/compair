@@ -37,6 +37,9 @@ export function refuseBinary(bytes: Uint8Array) {
   throw new Unsupported("Save the drawing as an ASCII DXF.");
 }
 
+// The units of $INSUNITS in mm. Smaller ones than a micrometer would hide their edits behind the tolerance.
+const lengths = new Map([[1, 25.4], [2, 304.8], [4, 1], [5, 10], [6, 1000], [9, 0.0254], [10, 914.4], [13, 0.001], [14, 100]]);
+const tooFar = new Map([[3, "miles"], [7, "kilometers"], [8, "microinches"], [11, "angstroms"], [12, "nanometers"]]);
 const round = (n: number, step: number) => (Math.abs(n) < 1e9 ? Math.round(n / step + 0.13) * step : n).toPrecision(12);
 const maxCorners = 10_000; // of one polyline
 const maxPoints = 325_000; // as many as 5,000 circles take
@@ -191,7 +194,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       const bulges = corners.map((_, i) => (get(42, i) === undefined ? 0 : val(42, i) * (to?.mirrored ? -1 : 1)));
       if (bulges.some((b) => b)) round();
       const flags = get(70) === undefined ? 0 : val(70);
-      ({ shape, path: points } = outline(corners, bulges, !!(flags & 1)));
+      ({ shape, path: points } = outline(corners, bulges, !!(flags & 1), scale));
       course = () => corners.flatMap((p, i) => [p, middle(p, corners[(i + 1) % n], bulges[i])]);
     } else if (type === "SPLINE") {
       const all = <T>(k: number, read: (k: number, i: number) => T) => (data.get(k) ?? []).map((_, i) => read(k, i));
@@ -229,7 +232,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     }
     if (!reading) segments += Math.max(points.length, data.get(10)?.length ?? 0);
     if (segments > maxPoints) throw new Error("Drawing is too complex.");
-    const preview = () => fromGeometry(new TubeGeometry(new Path(points), points.length - 1, 0.15, 6, false), name, new Matrix4(), 1);
+    const preview = () => fromGeometry(new TubeGeometry(new Path(points), points.length - 1, 0.15 * Math.min(1, scale), 6, false), name, new Matrix4(), 1);
     const item: Entity = {
       name,
       level: "entity",
@@ -345,16 +348,10 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       else if (section === "ENTITIES" || section === "BLOCKS" || (section === "TABLES" && value === "DIMSTYLE")) type = value;
     } else if (section === "HEADER" && code === 9 && value === "$INSUNITS") {
       const id = Number(lines[i + 3]);
-      const factor = new Map([
-        [0, scale],
-        [1, 25.4],
-        [2, 304.8],
-        [4, 1],
-        [5, 10],
-        [6, 1000],
-      ]).get(id);
-      if (!factor) throw new Error("Unsupported DXF units.");
-      scale = factor;
+      const other = tooFar.get(id);
+      if (id !== 0 && !lengths.has(id) && !other) throw new Error("Unsupported DXF units.");
+      if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
+      scale = lengths.get(id) ?? scale;
     } else if (type) {
       if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value.");
       if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
