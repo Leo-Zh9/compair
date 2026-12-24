@@ -40,13 +40,16 @@ export function judge(pair, seen) {
   const shape = right.filter((c) => ["geometry_modified", "property_changed", "added", "removed"].includes(c.category));
   const found = (pair.reshaped ? shape : right).length > 0;
   const vague = pair.changed && listed && count(...uncertain) > 0 && !found;
-  const missed = pair.changed && !vague && !(listed ? found : warned);
+  const shown = listed && found;
+  // Beside new names the sentence still speaks for the shape. Beside a wrong shape it does not help.
+  const names = known.every((c) => ["metadata_changed", "quantity_changed", "hierarchy_changed"].includes(c.category));
+  const missed = pair.changed && !vague && !shown && !(warned && (!listed || names));
   return {
     compared: true,
     missed,
     uncertain: vague,
     // Above the list or in its place. The list itself does not have it.
-    sentence: Boolean(pair.changed && !missed && !vague && !listed),
+    sentence: Boolean(pair.changed && !missed && !vague && !shown),
     alarm: pair.changed ? pair.reshaped === false && count("geometry_modified") > 0 : known.length > 0 || moved || (rows > 0 && !changes.length),
     wrongPart: known.length > right.length,
     // The file is damaged, and the page shows what is left of it as if that were the whole.
@@ -56,7 +59,7 @@ export function judge(pair, seen) {
     unseen: listed && (clicks > 1 || hidden(colored)),
     lost: seen.lost === true,
     broken: seen.faults.length > 0,
-    counts: pair.changed && pair.counts && listed && !missed && !vague ? differences(pair.counts, count) : [],
+    counts: pair.changed && pair.counts && shown && !vague ? differences(pair.counts, count) : [],
     open: Boolean(pair.changed && !pair.counts && !pair.broken),
   };
 }
