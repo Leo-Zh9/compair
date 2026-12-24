@@ -1,0 +1,39 @@
+name: CAD review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/cad-review.yml"
+      - "**/*.[sS][tT][eE][pP]"
+      - "**/*.[sS][tT][pP]"
+      - "**/*.[sS][tT][lL]"
+      - "**/*.[oO][bB][jJ]"
+      - "**/*.3[mM][fF]"
+      - "**/*.[iI][gG][sS]"
+      - "**/*.[iI][gG][eE][sS]"
+      - "**/*.[bB][rR][eE][pP]"
+      - "**/*.[gG][lL][bB]"
+      - "**/*.[gG][lL][tT][fF]"
+      - "**/*.[dD][aA][eE]"
+      - "**/*.[uU][rR][dD][fF]"
+      - "**/*.[xX][aA][cC][rR][oO]"
+      - "**/*.[dD][xX][fF]"
+concurrency:
+  group: cad-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  cad-review:
+    if: github.event.pull_request.draft == false
+    timeout-minutes: 60
+    env:
+      DATUM_TIME_LIMIT: 3300
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          lfs: true
+      - uses: Leo-Zh9/compear@e1f6381945dfea7546a555e6e1350b74b4b3912b
