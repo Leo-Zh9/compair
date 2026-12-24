@@ -298,7 +298,7 @@ class CommentTest(unittest.TestCase):
         self.assertIn("| Whole model moved 100 mm |\n|  | No other changes detected |", body)
         body = render(report(moved), "standard", "url")
         self.assertIn("1 file · 1 change\n", body)
-        self.assertIn("| Whole model rotated 90°<br>Moves below are relative to it |\n|  | `Joint` moved 5 mm", body)
+        self.assertIn("| Whole model rotated 90°<br>Moves below are relative to that |\n|  | `Joint` moved 5 mm", body)
         self.assertNotIn("Whole model", render(report(file()), "standard", "url"))
 
     def test_files_beyond_the_size_limit_are_counted(self):
@@ -493,7 +493,7 @@ class CommentTest(unittest.TestCase):
         noted["report"]["registration"] = {"translation_mm": [5, 0, 0], "rotation_deg": 0}
         body = render(report(*many[:11], noted, *mixed[1:3]), "standard", "url")
         self.assertEqual((len(names(body)), len(self.rows(body)[0])), (12, 12))
-        self.assertIn("| `08.step` | Whole model moved 5 mm<br>Moves below are relative to it<br>`08.step 0` · placement changed |", body)
+        self.assertIn("| `08.step` | Whole model moved 5 mm<br>Moves below are relative to that<br>`08.step 0` · placement changed |", body)
         self.assertIn("\n34 more changes and 2 more files in the full report: 22 reshaped, 7 moved, 5 with another quantity.\n", body)
         body = render(report(*[noted] * 9), "standard", "url")
         self.assertEqual((len(names(body)), len(self.rows(body)[0])), (9, 12))
