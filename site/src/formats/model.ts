@@ -128,6 +128,8 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         new SaxesParser().write(decoder.decode(bytes)).close(); // throws when the file is damaged, and names the line
         throw new Unsupported(refused);
       }
+      // The loader needs this element, but not what is in it. The standard has a value for each part of it.
+      if (!/<asset\b/.test(text)) text = text.replace(/<COLLADA\b[^>]*>/, "$&<asset/>");
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
       // The loader would fetch the images. Without them a material has no color of its own to compare.
       const textured = /<texture\b/.test(text);
