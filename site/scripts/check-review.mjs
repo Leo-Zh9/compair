@@ -454,7 +454,7 @@ async function drawings() {
     }
     await btn("GitHub setup").click();
     const downloaded = p.waitForEvent("download");
-    await p.getByRole("link", { name: "Download YAML ↓" }).click();
+    await p.getByRole("link", { name: "Download file ↓" }).click();
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
     assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compear@[a-f0-9]{40}/);
@@ -469,7 +469,7 @@ async function drawings() {
       assert.equal(await p.getByText("uses it only for this comment.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
       assert.equal(
-        decodeURIComponent((await p.getByRole("link", { name: "Download YAML ↓" }).getAttribute("href")).split(",").slice(1).join(",")),
+        decodeURIComponent((await p.getByRole("link", { name: "Download file ↓" }).getAttribute("href")).split(",").slice(1).join(",")),
         yaml + "\n",
       );
     }

@@ -2248,13 +2248,13 @@ test("the shift of a whole model is found and named", async () => {
   assert.deepEqual(await run(model, model), [""]);
   assert.deepEqual(await run(model, move(model, 25)), [whole(25)]);
   assert.deepEqual(await run(model, [["plate", 5, 9], ...move(model.slice(1), 25)]),
-    ["Model moved 25 mm (4 of 5 parts agree). Moves below are relative to it.", "plate position_modified"]);
+    ["4 of 5 parts moved 25 mm together. Moves below are relative to that.", "plate position_modified"]);
   const bodies = model.map(([, x, s], i) => ["Body" + (i + 1), x, s]);
   const more = [["Body1", 400, 4], ...move(bodies, 25).map(([, x, s], i) => ["Body" + (i + 2), x, s])];
   assert.deepEqual(await run(bodies, more), ["Whole model moved 25 mm.", "Body1 added"]);
   // An edited part counts by where its centre went.
   const [base, ...others] = model, frame = ["frame", 400, 5];
-  assert.match((await run([...model, frame], [["plate", 0, 9.3], ...move([...others, frame], 25)]))[0], /^Model moved 25 mm \(5 of 6 parts agree\)/);
+  assert.match((await run([...model, frame], [["plate", 0, 9.3], ...move([...others, frame], 25)]))[0], /^5 of 6 parts moved 25 mm together\./);
   assert.equal((await run([...model, frame], [["plate", 25, 9.3], ...move([...others, frame], 25)]))[0], "Whole model moved 25 mm.");
   // Half of the kinds of part stayed: the screws and the lid moved, and not the model.
   assert.equal((await run([...model, frame], [base, ...move(others, 25), frame]))[0], "");
@@ -2269,7 +2269,7 @@ test("the shift of a whole model is found and named", async () => {
       ["", ...three.map(([name]) => name + " position_modified"), ...said].sort());
   // A part that the model left behind counts, also when a copy of it came.
   assert.deepEqual(await run([...model, frame], [...move(model, 25), frame, ["frame", 700, 5]]),
-    ["Model moved 25 mm (5 of 6 parts agree). Moves below are relative to it.", "frame position_modified", "frame added"]);
+    ["5 of 6 parts moved 25 mm together. Moves below are relative to that.", "frame position_modified", "frame added"]);
   // Equal bodies without a name are one kind each. Copies of a named part are not.
   const equal = (name) => [0, 40, 90, 150].map((x, i) => [name(i), x]);
   assert.equal((await run(equal((i) => "Body" + i), move(equal((i) => "Body" + i), 25)))[0], whole(25));
@@ -2290,9 +2290,9 @@ test("the shift of a whole model is found and named", async () => {
   assert.equal((await run(parts, parts.map(([name, x, s], i) => [name, x + (i < 3 ? 25 : i < 5 ? 40 : 60 * i), s])))[0], "");
   // The shift is the one most parts have, although the first is a little off and many went elsewhere.
   assert.deepEqual(await run(parts, parts.map(([name, x, s], i) => [name, x + (i ? 25 : 25.024), s])),
-    ["Model moved 25 mm (5 of 6 parts agree). Moves below are relative to it.", "a position_modified"]);
+    ["5 of 6 parts moved 25 mm together. Moves below are relative to that.", "a position_modified"]);
   const many = Array.from({ length: 150 }, (_, i) => ["part " + String.fromCharCode(97 + i / 26, 97 + i % 26), 20 * i]);
-  assert.match((await run(many, many.map(([name, x], i) => [name, x + (i < 60 ? 3 * i + 1 : 1000)])))[0], /^Model moved 1000 mm \(90 of 150/);
+  assert.match((await run(many, many.map(([name, x], i) => [name, x + (i < 60 ? 3 * i + 1 : 1000)])))[0], /^90 of 150 parts moved 1000 mm together/);
 });
 
 test("half a turn is found, and said to look like an edit", async () => {

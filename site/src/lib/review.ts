@@ -77,18 +77,20 @@ export function facts(r: ChangeRow) {
   if (r.property) add(r.detail);
   if (r.peak !== undefined) add(SAMPLED, false, true);
   if (r.placements > 1) add(`${r.placements} placements`);
-  if (r.volBefore !== undefined && r.volAfter !== undefined) add(`${fmt(r.volBefore)} → ${fmt(r.volAfter)} mm³`);
+  const [before, after] = [r.volBefore, r.volAfter].map((v) => (v === undefined ? "" : fmt(v)));
+  if (before && after && before !== after) add(`${before} → ${after} mm³`); // equal numbers do not say what changed
   if (r.sameAfterTurn) add(SAME_AFTER_TURN);
   if (r.sameWithin && r.sameWithin >= 0.001) add(`Same shape within ${sampled(r.sameWithin)}`);
   if (r.notCompared) add(NOT_COMPARED);
   if (r.positionUnclear) add(POSITION_UNCLEAR);
   if (isUncertain(r)) add(r.detail);
-  if (r.assembly && r.assembly !== r.name && !r.name.startsWith(r.assembly + " / ")) add(`Assembly · ${r.assembly}`, true);
+  const assembly = r.assembly.split(" / ").filter((name) => !/^NAUO\d+$/.test(name)).join(" / "); // numbers that an export gives to placements
+  if (assembly && assembly !== r.name && !r.name.startsWith(assembly + " / ")) add(`Assembly · ${assembly}`, true);
   // Where nothing else says how much a shape changed, its area does. A mirror image is not the only explanation.
-  const needed = r.cat === "geometry_modified" && (r.mirrored || (r.peak === undefined && r.volBefore === undefined));
+  const needed = r.cat === "geometry_modified" && (r.mirrored || (r.peak === undefined && before === after));
   if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, !needed, r.mirrored); // delta() has the quantity
   for (const line of r.numbers?.lines ?? []) add(line, true);
-  if (r.facesBefore !== undefined) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
+  if (r.facesBefore !== r.facesAfter) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
   return list;
 }
 
@@ -160,9 +162,9 @@ export function modelShift({ registration: shift, changes, remarks, threshold_mm
     cat: "position_modified", movedMm: Math.hypot(...shift.translation_mm), movedDeg: shift.rotation_deg,
   } as ChangeRow).toLowerCase();
   return [
-    together === total ? `Whole ${shift.drawing ? "drawing" : "model"} ${moved}.` : `Model ${moved} (${together} of ${total} parts agree).`,
+    together === total ? `Whole ${shift.drawing ? "drawing" : "model"} ${moved}.` : `${together} of ${total} ${shift.drawing ? "entities" : "parts"} ${moved} together.`,
     !changes.length && !onlyRemarks({ remarks }) && noChanges({ threshold_mm }, "other changes") + ".",
-    changes.some((c) => c.category === "position_modified") && "Moves below are relative to it.",
+    changes.some((c) => c.category === "position_modified") && "Moves below are relative to that.",
     shift.drawing && changes.some((c) => c.before !== undefined) && "Old places below are given after that move.",
   ].filter(Boolean).join(" ");
 }
