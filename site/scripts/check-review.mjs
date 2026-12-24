@@ -1424,8 +1424,17 @@ async function drawings() {
       await p.getByRole("tab", { name: "Changes", exact: true }).click();
       await headings.first().waitFor();
     };
+    // No group fits open on this phone. One tap on the first one opens it and shows its largest change.
+    assert.equal(await p.locator(".change").count(), 0);
     await headings.first().getByRole("button").click();
     assert.equal(await p.locator(".change").count(), 15);
+    assert.match(await change().innerText(), /part.44\b/i);
+    assert.ok(await inList(change()), "the change is out of view");
+    // With a group open, a heading opens its group and nothing else.
+    await btn("Clear selection").click();
+    await headings.nth(1).getByRole("button").click();
+    assert.equal(await change().count(), 0);
+    await headings.nth(1).getByRole("button").click();
     await visitParts();
     assert.equal(await p.locator(".change").count(), 15);
     await btn("Stealthburner").click();

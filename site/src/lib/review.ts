@@ -295,8 +295,13 @@ export function firstChange(rows: ChangeRow[], scene: Scene, report: Report) {
   const first = groups.length > 12
     ? visible.map(({ row }) => row).filter((r) => r.cat === "geometry_modified")
     : sections.map((name) => visible.filter(({ section }) => section === name).map(({ row }) => row)).find((list) => list.length);
+  return largest(first ?? []);
+}
+
+// Of rows of one kind, the one with the largest difference. Almost equal: the first.
+export function largest(rows: ChangeRow[]) {
   const size = (r: ChangeRow) => r.peak ?? r.movedMm ?? 0;
-  return first?.length ? first.reduce((most, r) => (size(r) > size(most) * 1.01 ? r : most)).i : undefined; // almost equal: the first
+  return rows.length ? rows.reduce((most, r) => (size(r) > size(most) * 1.01 ? r : most)).i : undefined;
 }
 
 export function revision(sample: SampleInfo) {

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type SampleInfo, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { copies, decisionText, delta, displayName, facts, groupsFor, isPart, isUncertain, modelShift, ofOnePart, partName, rowText, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
+import { copies, decisionText, delta, displayName, facts, groupsFor, isPart, isUncertain, largest, modelShift, ofOnePart, partName, rowText, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { besideRows, withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
@@ -318,6 +318,9 @@ export function ChangeList({
               <button aria-expanded={open} onClick={() => {
                 if (selectedSection === name) onClear();
                 setExpanded((prev) => ({ ...prev, [name]: !open }));
+                // On a phone all groups can be closed at first. Then one tap shows a change, and not only its row.
+                const change = largest(items.flatMap((group) => group.find((r) => r.in3d) ?? []));
+                if (selected === null && change !== undefined && !lists.some((list) => list.open)) onSelect(change);
               }}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
                   <path d="m6 3 5 5-5 5" />
