@@ -50,3 +50,21 @@ test("a DAE without a header is read in the units and with the axis of the stand
   assert.deepEqual(await read(""), await read('<asset><unit meter="1"/><up_axis>Y_UP</up_axis></asset>'));
   assert.deepEqual(await read(""), [0, 9000, 0, 9000, 0, 9000]);
 });
+
+// A glTF with the corners above, and with more numbers after them for bones
+function gltf(change = () => {}, ...more) {
+  const lists = [corners(0.009).flat(), ...more].map((list) => new Float32Array(list)), index = new Uint16Array(sides);
+  const data = Buffer.concat([...lists, index].map((list) => Buffer.from(list.buffer)));
+  let at = 0;
+  const bufferViews = [...lists, index].map(({ byteLength }) => ({ buffer: 0, byteOffset: (at += byteLength) - byteLength, byteLength }));
+  const accessors = [...lists.map((list, i) => ({ bufferView: i, componentType: 5126, count: i ? list.length : 4, type: i ? "SCALAR" : "VEC3" })), { bufferView: lists.length, componentType: 5123, count: 12, type: "SCALAR" }];
+  const json = { asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ name: "tip", mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: lists.length }] }],
+    accessors, bufferViews, buffers: [{ byteLength: data.length, uri: "data:application/octet-stream;base64," + data.toString("base64") }] };
+  change(json);
+  return JSON.stringify(json);
+}
+
+test("extensions that scatter light in a material leave the shape alone", async () => {
+  for (const name of ["KHR_materials_scatter", "KHR_materials_volume_scatter"])
+    assert.deepEqual(await said(gltf(), gltf((json) => { json.extensionsUsed = [name]; json.materials = [{ extensions: { [name]: {} } }]; json.meshes[0].primitives[0].material = 0; }), "tip.gltf"), [[], []]);
+});
