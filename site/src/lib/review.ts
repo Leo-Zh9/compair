@@ -90,7 +90,7 @@ export function facts(r: ChangeRow) {
   const needed = r.cat === "geometry_modified" && (r.mirrored || (r.peak === undefined && before === after));
   if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, !needed, r.mirrored); // delta() has the quantity
   for (const line of r.numbers?.lines ?? []) add(line, true);
-  if (r.facesBefore !== r.facesAfter) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
+  if (r.facesBefore !== undefined && r.facesAfter !== undefined && r.facesBefore !== r.facesAfter) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
   return list;
 }
 

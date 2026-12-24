@@ -1,6 +1,6 @@
 # Compare engineering files
 
-Open [Compare files](https://compear.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON.
+Open [Compare files](https://compear.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON. The link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
 
 ## Choose the comparison
 
