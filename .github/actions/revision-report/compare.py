@@ -6,10 +6,12 @@ exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65
 66 for a damaged file, 124 when the time ran out and 137 when the memory did. The tool writes
 datum-json/NUMBER.ATTEMPT/report.json and no other result.
 A file that fails, never ends or needs too much memory does not stop the others.
-Only this program reads the repository. The tools get the two versions of a file in datum-work, and run there.
+Only this program reads the repository. The tools get the two versions of a file in datum-work, and run there as a
+user of their own when the machine can do that. See own_user.py.
 """
 
 import contextlib
+import itertools
 import json
 import os
 import re
@@ -23,7 +25,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from result_file import load
+import own_user
+from result_file import load, read
 from results import DEFAULT, FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, is_step, read_files, tells, timed_out
 
 WORK = FOLDER / "datum-work"
@@ -33,7 +36,10 @@ STEP_LIMIT = 1800
 OTHER_LIMIT = 600
 # A file that takes longer than this while others wait is put aside and tried again after them.
 FIRST_TRY = 180
+# Asking Git for the size of a file. It only takes long when a server has to be asked and does not answer.
+GIT_LIMIT = 20
 LATE, MEMORY = 124, 137
+CONTAINER = ("/.dockerenv", "/run/.containerenv")  # one of these is there in a container
 NO_MEMORY = re.compile(rb"out of memory|allocation failed|cannot allocate|bad_alloc|MemoryError", re.I)
 LFS = b"version https://git-lfs.github.com/spec/v1"  # the line can end as on Windows
 POINTER = re.compile(rb"version https://git-lfs\..*size (\d+)\s*", re.S)
@@ -56,12 +62,15 @@ MEMORY_KB = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 1024 * 4
 SLOTS = max(min(os.cpu_count() or 1, MEMORY_KB // 3_000_000), 1)
 free = SLOTS
 turn = threading.Condition()
-running = set()
+running = {}  # the tools, each with its unit when it runs as a user of its own
+separate = False  # whether they do
+units = itertools.count(1)
 threads = []
 results = {}  # the exit code and the attempt of each file that has a result
 cut = set()  # files that ran out of time, or a part of them did, and that can have more
 prints = None  # the exit code of taking the STL files out of the repository
 stopping = False
+git_answers = True
 
 
 def commits(i):
@@ -73,33 +82,83 @@ def commits(i):
 
 
 def size(rev, path):
-    """The bytes of a file, and its pointer when it is in Git LFS. The pointer names the size."""
+    """The bytes of a file, and its pointer when it is in Git LFS. The pointer names the size.
+    When Git does not answer, this and all later sizes are not known, and such files come last."""
+    global git_answers
     def git(*args):
-        return subprocess.run(["git", "cat-file", *args, f"{rev}:{path}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
-    length = int(git("-s") or 0)  # nothing when it is not a file, which the comparison reports
-    pointer = POINTER.fullmatch(git("blob")) if 0 < length < 1024 else None
+        return subprocess.run(["git", "cat-file", *args, f"{rev}:{path}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=GIT_LIMIT).stdout
+    if not git_answers:
+        return float("inf"), None
+    try:
+        length = int(git("-s") or 0)  # nothing when it is not a file, which the comparison reports
+        pointer = POINTER.fullmatch(git("blob")) if 0 < length < 1024 else None
+    except subprocess.TimeoutExpired:
+        print("Git did not say in time how large the files are.", file=sys.stderr, flush=True)
+        git_answers = False
+        return float("inf"), None
     return (int(pointer[1]), pointer[0]) if pointer else (length, None)
 
 
-def run(command, output, log, seconds, slots, folder=None, given=os.devnull):
+def run(command, output, log, seconds, slots, folder=None, given=os.devnull, unit=None):
     """Run a tool with a limit of time, its share of the memory and files of at most 2 GB. Return its exit code."""
     seconds = min(seconds, deadline - time.time())
     if seconds < 1:
         return LATE
-    limited = ["bash", "-c", 'ulimit -d "$0" -f 2000000; exec "$@"', str(MEMORY_KB * slots // SLOTS), *command]
+    # A unit has its own limits.
+    limited = command if unit else ["bash", "-c", 'ulimit -d "$0" -f 2000000; exec "$@"', str(MEMORY_KB * slots // SLOTS), *command]
     with open(given, "rb") as source, open(output, "wb") as out, turn:
         if stopping:
             return LATE
         process = subprocess.Popen(limited, stdin=source, stdout=out, stderr=log, cwd=folder, start_new_session=True)
-        running.add(process)
+        running[process] = unit
     try:
         code = process.wait(seconds)
     except subprocess.TimeoutExpired:
         code = LATE
     end([process])
     with turn:
-        running.discard(process)
+        del running[process]
     return code
+
+
+def run_tool(i, name, command, readable, output, log, seconds, slots):
+    """Run a program that reads the files of the pull request, in the folder datum-work/NAME."""
+    folder = WORK / name
+    if not separate:
+        return run(command, output, log, seconds, slots, folder)
+    # What it worked out for this file is there for its next run, and for no other file.
+    cache = WORK / "cache" / str(i)
+    cache.mkdir(parents=True, exist_ok=True)
+    for path in (folder, cache):
+        path.chmod(0o777)
+    variables = {key: os.environ[key] for key in own_user.VARIABLES if key in os.environ} | {"HOME": "/tmp", "LANG": "C.UTF-8", "DATUM_CACHE": cache}
+    given = WORK / f"{name}.command"
+    given.write_bytes(own_user.data(command, variables))
+    unit = f"datum-{os.getpid()}-{next(units)}"
+    # The limit of time is there twice, for the case that this program is killed.
+    start = own_user.command(unit, f"datum-{os.getpid()}-{i}", WORK / "root", [folder, cache], [*programs(), *readable],
+                             MEMORY_KB * slots // SLOTS, int(max(min(seconds, deadline - time.time()), 0)) + 10)
+    return run(start, output, log, seconds, slots, given=given, unit=unit)
+
+
+def programs():
+    """The tools and what they need, as far as it is not in /usr."""
+    def around(program):  # the folder with its bin and lib
+        return Path(program).resolve().parents[1]
+    found = [SITE, "-" + os.environ.get("DATUM", "/usr")]
+    if node := shutil.which("node"):
+        found.append(around(node))
+    if geom := os.environ.get("DATUM_GEOM"):
+        environment = Path(geom).parents[1]
+        found += [f"-{environment}", f"-{around(environment / 'bin/python')}"]
+    return [path for path in found if Path("/usr") not in (Path(str(path).removeprefix("-")), *Path(str(path).removeprefix("-")).parents)]
+
+
+def clear():
+    """Remove the files of the review. What the tools made as other users needs sudo."""
+    shutil.rmtree(WORK, ignore_errors=True)
+    if WORK.exists():
+        subprocess.run(["sudo", "-n", "rm", "-rf", "--", WORK])
 
 
 def session(leader):
@@ -116,6 +175,13 @@ def session(leader):
 
 def end(processes):
     """End tools and what they started. They get SIGTERM first, to clean up."""
+    for process in processes:
+        # systemd ends the tools that it started. One that is only just starting has no unit yet.
+        until = time.monotonic() + 5
+        while running.get(process) and process.poll() is None and time.monotonic() < until:
+            subprocess.run(own_user.stop(running[process]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(0.2)
     for process in processes:
         with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS says the second for a group of zombies
             os.killpg(process.pid, signal.SIGTERM)
@@ -175,7 +241,7 @@ def versions(i, name, old, new, log, until, slots):
 
 def compare(reader, i, attempt, old, new, slots, longest, log):
     name = f"{i}.{attempt}"
-    report, text = RESULTS / name / "report.json", RESULTS / f"{name}.md"
+    report, text, made = RESULTS / name / "report.json", RESULTS / f"{name}.md", WORK / name / "report.json"
     report.parent.mkdir()
     step = is_step(old, new)
     until = time.monotonic() + min(STEP_LIMIT if step else OTHER_LIMIT, longest)
@@ -190,21 +256,22 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
         if step:
             # The tool stops a little earlier by itself, to report the parts that are done.
             seconds = max(min(longest, deadline - time.time()), 0)
-            command = [os.environ["DATUM"], "diff", "-time-limit", f"{int(seconds * 900)}ms", "-json-output", report,
+            command = [os.environ["DATUM"], "diff", "-time-limit", f"{int(seconds * 900)}ms", "-json-output", made,
                        "-fail-on", FAIL_ON, "-revisions", ",".join(commits(i)), base, head]
         else:
-            command = ["node", SITE / "scripts/review.mjs", base, head, old, new, report]
-        code = run(command, text, log, longest, slots, WORK / name)
+            command = ["node", SITE / "scripts/review.mjs", base, head, old, new, made]
+        code = run_tool(i, name, command, (), text, log, longest, slots)
+        if code in (0, 1):
+            try:
+                report.write_bytes(read(made))
+                load(report)
+                return code
+            except (OSError, ValueError) as error:  # a tool that breaks can end with 1 as well
+                log.write(f"The result cannot be used: {error}\n".encode("utf-8", "replace"))
     if code in (65, 66, LATE):
         return code
-    if code in (0, 1):
-        try:
-            load(report)
-            return code
-        except (OSError, ValueError) as error:  # a tool that breaks can end with 1 as well
-            log.write(f"The result cannot be used: {error}\n".encode("utf-8", "replace"))
     log.seek(0)
-    return MEMORY if NO_MEMORY.search(log.read()) else 2
+    return MEMORY if code == MEMORY or NO_MEMORY.search(log.read()) else 2
 
 
 def check_prints(i, old, new, log):
@@ -213,14 +280,19 @@ def check_prints(i, old, new, log):
     if code not in (0, 1):
         return 2
     until = time.monotonic() + STEP_LIMIT
-    # The STL files are taken out once for all STEP files. These are checked one after the other.
+    # The STL files are taken out and measured once for all STEP files. These are checked one after the other.
+    datum, stl, measured = os.environ["DATUM"], WORK / "stl", WORK / "measured.json"
     if prints is None:
-        prints = run([os.environ["DATUM"], "prints", "-stl", STL_DIR, "-out", WORK / "prints", BASE, HEAD], os.devnull, log, STEP_LIMIT, SLOTS)
+        prints = run([datum, "prints", "-stl", STL_DIR, "-out", stl, BASE, HEAD], os.devnull, log, STEP_LIMIT, SLOTS)
+        if not prints:
+            (WORK / "prints").mkdir()
+            prints = run_tool("prints", "prints", [datum, "measure", stl], (stl,), measured, log, STEP_LIMIT, SLOTS)
     if prints:
         return prints
+    report = RESULTS / f"{i}.{attempt}/report.json"
     with versions(i, f"{i}.prints", old, new, log, until, SLOTS) as (code, base, head):
-        return code or run([os.environ["DATUM"], "reprint", "-report", RESULTS / f"{i}.{attempt}/report.json", "-prints", WORK / "prints", base, head],
-                           RESULTS / f"{i}.reprint", log, until - time.monotonic(), SLOTS, WORK / f"{i}.prints")
+        return code or run_tool(i, f"{i}.prints", [datum, "reprint", "-report", report, "-prints", measured, base, head], (report, measured),
+                                RESULTS / f"{i}.reprint", log, until - time.monotonic(), SLOTS)
 
 
 def finish(name, text):
@@ -366,25 +438,49 @@ def stop(number, _):
     with turn:  # a tool that starts at this moment is in the list first
         processes = list(running)
     end(processes)
-    shutil.rmtree(WORK, ignore_errors=True)  # a runner of your own keeps its files
+    clear()  # a runner of your own keeps its files
     os._exit(128 + number)
 
 
+def choose_user():
+    """Find out whether the tools can run as a user of their own, and say it. GitHub's own Linux machines have to do it."""
+    global separate
+    (WORK / "root").mkdir()
+    (WORK / "try").mkdir()
+    reason = own_user.why_not(WORK / "root", WORK / "try", programs()) if sys.platform == "linux" else "this is not Linux"
+    separate = not reason
+    if separate:
+        print("The tools run as a user of their own.", file=sys.stderr, flush=True)
+        return
+    # In a job with "container:" there is no systemd.
+    inside = any(Path(mark).exists() for mark in CONTAINER)
+    reason = re.sub(r"[\r\n]", " ", reason).replace("::", ": :")
+    if sys.platform == "linux" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and not inside:
+        clear()
+        sys.exit(f"::error::Nothing was compared, because the tools could not start as a user of their own: {reason}. Run the job again. "
+                 "If that does not help, use the newest version of this Action, or report it at https://github.com/Leo-Zh9/compear/issues.")
+    print(f"The tools run as the user of this job: {reason}.", file=sys.stderr, flush=True)
+
+
 if __name__ == "__main__":
+    shutil.rmtree(RESULTS, ignore_errors=True)  # a job can use the Action twice
+    clear()
     for folder in (RESULTS, WORK):
-        shutil.rmtree(folder, ignore_errors=True)  # a job can use the Action twice
-        folder.mkdir()
+        folder.mkdir(mode=0o700)
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:  # nohup
             signal.signal(number, stop)
     os.environ["FAIL_ON"] = FAIL_ON  # review.mjs reads it from here
-    # Node keeps what it compiled for the next file. The folder is gone with the machine.
-    os.environ["NODE_COMPILE_CACHE"] = str(FOLDER / "datum-node-cache")
+    seconds = round(deadline - STARTED) if deadline < float("inf") else 0
+    print(f"{os.cpu_count()} processors, {MEMORY_KB / 800_000:.1f} GB of memory. Up to {SLOTS} file{'s' * (SLOTS > 1)} at a time. "
+          + (f"Time limit: {seconds} seconds." if seconds else "No time limit."), file=sys.stderr, flush=True)
     # The tools can print a file name in an error, and a line that starts with :: is a command to GitHub.
     token = secrets.token_hex(16)
+    if any(status not in ("A", "D") for status, *_ in read_files()):
+        choose_user()
     print(f"::stop-commands::{token}", file=sys.stderr, flush=True)
     (find_example if setup else compare_all)(Reader())
     print(f"\n::{token}::", file=sys.stderr, flush=True)
-    shutil.rmtree(WORK, ignore_errors=True)
+    clear()
     if "--report" in sys.argv:
         os.execv(sys.executable, [sys.executable, "-I", str(Path(__file__).with_name("results.py"))])

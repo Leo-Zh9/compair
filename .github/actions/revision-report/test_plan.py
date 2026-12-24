@@ -125,6 +125,7 @@ class SelectionTest(unittest.TestCase):
         self.scripts = Path(__file__).resolve().parent
         self.root = self.tmp / "repo"
         self.root.mkdir()
+        self.fake("sudo", "exit 1")  # the tools run as this user, unless a test wants something else
         self.git("init", "-q")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
@@ -147,14 +148,15 @@ class SelectionTest(unittest.TestCase):
         self.output.write_text("")
         env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_OUTPUT=str(self.output), GITHUB_EVENT_PATH="",
                    GITHUB_STEP_SUMMARY=str(self.tmp / "summary"), GITHUB_SERVER_URL="https://github.com",
-                   GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", BASE="HEAD~", HEAD="HEAD", GITHUB_WORKFLOW_REF="", PATHS=paths, FAIL_ON="") | env
+                   GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", RUNNER_ENVIRONMENT="self-hosted", PATH=self.tools(), BASE="HEAD~", HEAD="HEAD", GITHUB_WORKFLOW_REF="", PATHS=paths, FAIL_ON="") | env
         return subprocess.run(["bash", self.scripts / "report.sh", *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
 
     def with_limits(self, script="compare.py", **values):
         """Use a copy of the scripts with other limits in one of them."""
         self.scripts = self.tmp / "action/.github/actions/revision-report"
-        shutil.copytree(Path(__file__).resolve().parent, self.scripts, dirs_exist_ok=True)
-        (self.tmp / "action/site").mkdir(exist_ok=True)
+        if not self.scripts.exists():
+            shutil.copytree(Path(__file__).resolve().parent, self.scripts)
+            (self.tmp / "action/site").mkdir()
         compare = self.scripts / script
         text = compare.read_text()
         for name, value in values.items():
@@ -374,7 +376,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         for title, tool in (
             ("half of it", 'echo "{" > "$5"'), ("nested", 'printf "[%.0s" {1..200000} > "$5"'), ("a list", 'echo "[]" > "$5"'), ("null", 'echo null > "$5"'), ("a number", 'echo 7 > "$5"'),
             ("a link", f'ln -s {secret} "$5"'), ("a second name", f'ln {secret} "$5"'), ("a pipe", 'mkfifo "$5"'), ("a folder", 'mkdir "$5"'),
-            ("a link in place of the folder", f'd=$(dirname "$5"); rmdir "$d"; mkdir {self.tmp}/other; cp {secret} {self.tmp}/other/report.json; ln -s {self.tmp}/other "$d"'),
+            ("a link in place of the folder", f'd=$(dirname "$5"); mv "$d" "$d.old"; mkdir {self.tmp}/other; cp {secret} {self.tmp}/other/report.json; ln -s {self.tmp}/other "$d"'),
             ("too large", 'echo "{}" > "$5"; truncate -s 21M "$5"'), ("not a number", """echo '{"changes": [], "symmetric_spins": NaN}' > "$5" """),
             ("nothing", "true"),
         ):
@@ -438,6 +440,98 @@ if [[ "$*" == *b.step ]]; then found="$found, $found, $found, $found"; fi; echo 
                 self.fake("git-lfs", "cat")  # as with GIT_LFS_SKIP_SMUDGE
             _, _, states = self.compare({"a.step": gone.replace("%s", "") + "%s", "b.stl": gone.replace("%s", "") + "%s", "c.stl": "%s"}, engine, PATH=self.tools())
             self.assertEqual(states, ["the comparison failed"] * 2 + ["analyzed"])
+
+    def own_user(self):
+        """Let the tools run as a user of their own. Return whether that is real, as on GitHub, or a stand-in for systemd."""
+        self.with_limits(CONTAINER="()")
+        (self.tmp / "bin/sudo").unlink()
+        if Path("/run/systemd/system").is_dir() and subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0:
+            return True
+        self.with_limits("own_user.py", SYSTEMD='Path("/")')
+        units = self.tmp / "units"
+        units.mkdir(exist_ok=True)
+        self.fake("systemd-run", "")
+        self.fake("sudo", f"""shift; case "$1" in
+  systemd-run)
+    for part; do case "$part" in --unit=*) unit=${{part#*=}} ;; *=WorkingDirectory=*) cd "${{part##*=}}" ;; esac; done
+    while [[ "$1" != -- ]]; do shift; done; shift
+    set -m; "$@" <&0 & echo $! > "{units}/$unit"; wait $! ;;
+  systemctl) [[ -e "{units}/$4" ]] && kill -KILL -- -"$(cat "{units}/$4")" ;;
+  rm) "$@" ;;
+esac""")
+        return False
+
+    def test_the_tools_run_as_a_user_of_their_own(self):
+        real = self.own_user()
+        engine = """case $1 in prints) mkdir "$5"; exit ;; measure) echo measured; exit ;; reprint) echo "with $(cat "$5")"; exit ;; esac
+echo "user $(id -u), $(ls """ + str(self.root) + """ 2> /dev/null | wc -l) files, variable ${A_SECRET-gone}, $(cat "${10}") and $(cat "${11}"), unit $DATUM_UNIT"; echo '{}' > "$5" """
+        names = ["a [1]; $(id) %n.step", "b.step"]
+        _, text, states = self.compare(names, engine, STL_DIR="prints", A_SECRET="x", DATUM_UNIT="in", PATH=self.tools())
+        self.assertEqual(states, ["analyzed"] * 2)
+        self.assertEqual(text.count("with measured"), 2)
+        users = re.findall(r"user (\d+), (\d+) files, variable gone, 1 and 2, unit in\n", text)
+        self.assertEqual(len(users), 2)
+        self.assertFalse((self.tmp / "datum-work").exists())
+        if real:
+            self.assertTrue(all(int(user) not in (0, os.getuid()) and files == "0" for user, files in users))
+        else:
+            # The command line that sudo gets has no name from the repository, and no variable.
+            started = [line for line in self.log("sudo ") if "systemd-run" in line]
+            self.assertEqual(len(started), 6)  # the first one finds out whether it works
+            for line in started:
+                self.assertNotRegex(line, r"\[1\]|%n|b\.step|A_SECRET|DATUM_UNIT")
+                self.assertIn("PrivateNetwork=yes", line)
+
+    def test_a_user_of_its_own_has_the_same_limits(self):
+        real = self.own_user()
+        self.with_limits(STEP_LIMIT="3", MEMORY_KB="400000")
+        engine = """case "$*" in
+  *a.step) hang ;;
+  *b.step) python3 -c 'b = bytearray(1 << 30)' ;;
+  *c.step) echo '{"changes": [{"category": "removed", "name": "lid"}]}' > "$5"; exit 1 ;;
+  *d.step) exit 1 ;;
+  *) echo "the new file is cut off."; exit 66 ;;
+esac"""
+        _, text, states = self.compare([f"{letter}.step" for letter in "abcde"], engine, PATH=self.tools(), FAIL_ON="removed", limit=60)
+        self.assertEqual(states, [self.LATE, "needed too much memory", "review_required", "the comparison failed", "the new file is cut off."])
+        self.assertEqual(len([line for line in self.log("sudo ") if "systemd-run" in line]), 0 if real else 6)
+
+    def test_a_machine_without_a_user_of_its_own(self):
+        for text in "12":
+            self.commit({"a.step": text})
+        self.own_user()
+        self.with_limits("own_user.py", SYSTEMD='Path("/")')
+        self.fake("sudo", 'echo "sudo: a password is required" >&2; exit 1')
+        for place, container, stops in (("self-hosted", "()", False), ("github-hosted", '("/",)', False), ("github-hosted", "()", True)):
+            with self.subTest(place=place, container=container):
+                self.with_limits(CONTAINER=container)
+                env = dict(DATUM=self.fake("datum", self.DONE), RUNNER_ENVIRONMENT=place, PATH=self.tools())
+                (self.tmp / "log").write_text("")
+                if stops:
+                    with self.assertRaises(subprocess.CalledProcessError) as stopped:
+                        self.run_script("*.step", **env)
+                    self.assertRegex(stopped.exception.stderr, r"(?m)^::error::Nothing was compared, .*: sudo: a password is required\. Run the job again\.")
+                    self.assertEqual(self.log("datum "), [])
+                else:
+                    said = self.run_script("*.step", **env).stderr
+                    self.assertIn("The tools run as the user of this job: sudo: a password is required.\n", said)
+                    self.assertEqual(len(self.log("datum ")), 1)
+
+    def test_a_git_server_that_does_not_answer(self):
+        self.with_limits(GIT_LIMIT="1")
+        self.fake("git", f'if [[ "$1 $2 $3" == "cat-file -s"*b.step ]]; then exec sleep 300; fi; exec {shutil.which("git")} "$@"')
+        seconds, _, states = self.compare(["a.step", "b.step", "c.step"], self.DONE, PATH=self.tools(), limit=60)
+        self.assertEqual(states, ["analyzed"] * 3)
+        self.assertEqual([line[-6:] for line in self.log("datum ")], ["a.step", "b.step", "c.step"])
+        self.assertLess(seconds, 20)
+
+    def test_the_log_names_the_limits(self):
+        for text in "12":
+            self.commit({"a.step": text})
+        self.with_limits(SLOTS="3")
+        for limit, words in (("60", "Time limit: 60 seconds."), ("0", "No time limit.")):
+            said = self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_TIME_LIMIT=limit).stderr
+            self.assertRegex(said, rf"(?m)^\d+ processors, \d+\.\d GB of memory\. Up to 3 files at a time\. {words}$")
 
     def test_the_report_of_a_tool_stays_text(self):
         said = "### `[x](y) @leo`\n\n[x](http://evil.example) ![x](y) <img src=x> @leo owner/repo#1 www.evil.example\n| `a` | **1** → 2<br>mm² |\n"
@@ -623,7 +717,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
                 self.assertIn(f"\n**Not known which prints changed.** The print check was not finished for `a.step` ({reason}), `b.step` ({reason}), `c.step` ({reason}).\n",
                               text.split("## Detailed report")[0])
                 self.assertIn("failed=false", self.output.read_text())
-                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff"] * 3 + ["prints"] + ["reprint"] * 3 * (step == "reprint"))
+                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff"] * 3 + ["prints"] + (["measure"] + ["reprint"] * 3) * (step == "reprint"))
 
     def test_prints_are_only_mentioned_when_they_were_checked(self):
         self.fake("node", 'echo "{}" > "${!#}"')
@@ -1089,12 +1183,14 @@ esac"""
     def test_interrupt_ends_the_comparison(self):
         for text in "12":
             self.commit({"a.step": text, "b.step": text * 9})
-        for sent in (signal.SIGINT, signal.SIGTERM):
+        for sent, separate in ((signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGTERM, True)):
+            if separate and self.own_user():
+                continue  # the tool could not write down its number, and test_a_user_of_its_own_has_the_same_limits ends one too
             engine = self.fake("datum", 'if [[ "$*" == *b.step ]]; then hang; fi; ' + self.DONE)
             (self.tmp / "log").write_text("")
-            env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_EVENT_PATH="", BASE="HEAD~", HEAD="HEAD", PATHS="*.step",
+            env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_EVENT_PATH="", BASE="HEAD~", HEAD="HEAD", PATHS="*.step", RUNNER_ENVIRONMENT="self-hosted", PATH=self.tools(),
                        FAIL_ON="", DATUM=engine, GITHUB_RUN_ID="7")
-            script = Path(__file__).resolve().with_name("report.sh")
+            script = self.scripts / "report.sh"
             run = subprocess.Popen(["bash", script], cwd=self.root, env=env)
             for _ in range(200):
                 if self.log("pid "):
