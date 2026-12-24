@@ -1971,7 +1971,7 @@ test("every body of an ASCII STL is read, or the file is refused", async () => {
     second.slice(0, second.lastIndexOf("vertex")),
     second.slice(0, second.lastIndexOf("vertex") + 8),
   ]) await assert.rejects(read(body("a", 0) + broken), /ASCII STL is cut off or has a facet that cannot be read/, broken);
-  await assert.rejects(compare(file("a.stl", body("a", 0)), file("a.stl", "solid a\nendsolid a\n"), noCad), /Invalid vertices/);
+  await assert.rejects(compare(file("a.stl", body("a", 0)), file("a.stl", "solid a\nendsolid a\n"), noCad), /No surface or solid was found in this STL file/);
 });
 
 test("an ASCII STL that is cut off is refused, unless it ends after a whole facet", async () => {
