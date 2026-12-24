@@ -44,3 +44,9 @@ test("a DAE with textures is compared by its shape, and no image is fetched", as
     globalThis.fetch = fetch;
   }
 });
+
+test("a DAE without a header is read in the units and with the axis of the standard", async () => {
+  const read = async (asset) => box((await model(file("tip.dae", dae({ asset })), "mm")).parts[0]);
+  assert.deepEqual(await read(""), await read('<asset><unit meter="1"/><up_axis>Y_UP</up_axis></asset>'));
+  assert.deepEqual(await read(""), [0, 9000, 0, 9000, 0, 9000]);
+});
