@@ -29,6 +29,37 @@ async function touchFiles() {
     await browser.close();
   }
 }
+// The names of three changed files are longer than a phone is wide. They scroll, and the menu stays on the page.
+async function previewNames() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(18000);
+    const [old, next] = ["a", "b"].map((c) => c.repeat(40));
+    await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      body: readFileSync(fixture(route.request().url().includes(old) ? "arm-v1.urdf" : "arm-v2.urdf")),
+    }));
+    const link = new URLSearchParams({ repo: "owner/robot", pr: "1", run: "2", base: old, head: next, unit: "mm", t: "0.15", index: "0" });
+    for (const name of ["left_shoulder.urdf", "right_shoulder.urdf", "gripper_with_camera.urdf"]) for (const side of ["old", "new"]) link.append(side, name);
+    await p.goto(root + "compare/?preview=1#" + link);
+    await p.locator(".pr-preview .change").first().waitFor();
+    for (const [width, height] of [[320, 640], [390, 660], [660, 390], [1024, 768], [1440, 900]]) {
+      await p.setViewportSize({ width, height });
+      const right = (part) => p.locator(part).evaluate((el) => el.getBoundingClientRect().right);
+      const [names, menu, stage] = [await right(".preview-files"), await right(".mode-select"), await right(".stage")];
+      assert.ok(names < menu && menu <= stage + 0.5 && stage <= width, `${width}: names end at ${names}, menu at ${menu}, stage at ${stage}`);
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "preview overflow " + width);
+    }
+    await p.setViewportSize({ width: 390, height: 660 });
+    await p.locator(".preview-files button").last().click();
+    await p.locator(".report-title h2").filter({ hasText: "gripper_with_camera.urdf" }).waitFor();
+    console.log("the names of the changed files fit on a phone");
+  } finally {
+    await browser.close();
+  }
+}
 // Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
 async function refusedWebGL() {
   const browser = await chromium.launch({
@@ -1881,6 +1912,7 @@ async function drawings() {
     await browser.close();
   }
   await touchFiles();
+  await previewNames();
   await refusedWebGL();
   await withoutWebGL();
   await drawings();
