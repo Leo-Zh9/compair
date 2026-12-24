@@ -87,7 +87,9 @@ function hidden(
   tolerance: number, gaps: Map<Float32Array, number>, explained: Set<Float32Array>,
   sureOf: (a: ParsedPart, b: ParsedPart, shift: number[], mm: number) => number,
 ) {
-  const listed = new Set(report.changes.filter(isShape).flatMap((c) => c.occ.base));
+  const changed = report.changes.filter(isShape), listed = new Set(changed.flatMap((c) => c.occ.base));
+  const partsOf = (side: "base" | "head") => new Set(changed.flatMap((c) => c.occ[side].map((i) => scene[side][i].partOf)));
+  const [before, after] = [partsOf("base"), partsOf("head")];
   const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
   const box = boundsOf(b.parts);
   // Rounding in the files is no difference. A metre is the largest unit, so a thousandth of the
@@ -106,7 +108,9 @@ function hidden(
     const copy = [one.index.length, two.index.length, mm.toPrecision(4)].join();
     const sure = explained.has(one.positions) ? 0 : (known.get(copy) ?? sureOf(one, two, shift, mm));
     if (!explained.has(one.positions)) known.set(copy, sure);
-    found.push({ name: two.unnamed ? "" : scene.head[j].name, partOf: two.partOf, mm, sure });
+    // Another body of its part is listed.
+    const beside = (one.partOf !== undefined && before.has(one.partOf)) || (two.partOf !== undefined && after.has(two.partOf)) ? 1 : 0;
+    found.push({ name: two.unnamed ? "" : scene.head[j].name, partOf: two.partOf, beside, mm, sure });
   }
   return found;
 }

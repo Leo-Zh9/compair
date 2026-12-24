@@ -1,5 +1,5 @@
-import { LABEL, PRIORITY, type Report } from "../types.ts";
-import { delta, facts, modelShift, SAMPLED, type Decisions } from "./review.ts";
+import { LABEL, PRIORITY, type Category, type Report } from "../types.ts";
+import { bodyKey, decisionText, delta, facts, groupText, modelShift, SAMPLED, type Decisions } from "./review.ts";
 import { noChanges, onlyRemarks, partsOf } from "./remarks.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
@@ -33,14 +33,22 @@ export function markdown(
   source: string,
   stamp: string,
 ) {
-  const counts = PRIORITY.filter((c) => report.counts[c]).map((c) => `- ${report.counts[c]} ${LABEL[c]}`);
+  const said = (r: ChangeRow) => facts(r).filter((f) => f.text !== SAMPLED).map((f) => plain(f.text)).join("; ");
+  // The bodies of a part with the same change are one line, as in the list.
+  const lines = new Map<string, ChangeRow[]>();
+  for (const r of rows) {
+    const key = bodyKey(r) + said(r);
+    lines.set(key, [...(lines.get(key) ?? []), r]);
+  }
+  const groups = [...lines.values()], counted = (c: Category) => report.counts[c]! - rows.filter((r) => r.cat === c).length + groups.filter(([r]) => r.cat === c).length;
+  const counts = PRIORITY.filter((c) => report.counts[c]).map((c) => `- ${counted(c)} ${LABEL[c]}`);
   const only = onlyRemarks(report);
-  const changes = rows.map((r) =>
+  const changes = groups.map((group) =>
     "- " + [
-      `**${delta(r)}**`,
-      code(r.property ? r.part : r.name),
-      facts(r).filter((f) => f.text !== SAMPLED).map((f) => plain(f.text)).join("; "),
-      decisions[r.i],
+      `**${group.length > 1 ? groupText(group, report).label : delta(group[0])}**`,
+      code(group[0].property ? group[0].part : group[0].name),
+      said(group[0]),
+      group.length > 1 ? decisionText(group, decisions, report).toLowerCase() : decisions[group[0].i],
     ].filter(Boolean).join(" · "));
   const shift = modelShift(report);
   if (shift) changes.unshift(shift + "\n");
