@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Path, Shape, Vector3 } from "three";
 import { surfaces as measured } from "../src/formats/surface.ts";
-import { outlined, CUT } from "../src/formats/cuts.ts";
+import { outlined } from "../src/formats/cuts.ts";
+import { CUT } from "../src/lib/packed.ts";
 import { markedGeometry } from "../src/lib/marks.ts";
 
 // Marks both parts exactly after measuring them, as the page does.

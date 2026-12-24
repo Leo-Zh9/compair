@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry } from "three";
-import { CUT } from "../formats/cuts.ts";
 import type { MeshData } from "../types.ts";
+import { CUT } from "./packed.ts";
 
 // One vertex per corner, so that each triangle has its own colour. Triangles that changed only in
 // part are replaced by their pieces, which lie in the same plane and keep the same shading.
