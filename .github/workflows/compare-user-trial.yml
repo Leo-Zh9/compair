@@ -1,0 +1,50 @@
+name: Try the separate user
+on:
+  push:
+    branches: [settings/compare-user-trial]
+permissions:
+  contents: read
+jobs:
+  machine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with: { python-version: "3.12" }
+      - run: pip install -q --no-deps -r workers/geometry/requirements.lock
+      - id: files
+        run: python .github/actions/revision-report/trial.py make
+      - uses: ./
+        with:
+          base: ${{ steps.files.outputs.base }}
+          head: ${{ steps.files.outputs.head }}
+          paths: trial/all
+          comment: "false"
+          time-limit: "1200"
+      - if: always()
+        env:
+          TRIAL_BASE: ${{ steps.files.outputs.base }}
+          TRIAL_HEAD: ${{ steps.files.outputs.head }}
+        run: python .github/actions/revision-report/trial.py check
+  container:
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git git-lfs python3 ca-certificates curl xz-utils > /dev/null
+      - uses: actions/checkout@v5
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - id: files
+        run: python3 .github/actions/revision-report/trial.py make small
+      - uses: ./
+        with:
+          base: ${{ steps.files.outputs.base }}
+          head: ${{ steps.files.outputs.head }}
+          paths: trial/all
+          comment: "false"
