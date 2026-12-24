@@ -1501,8 +1501,6 @@ test("tells a file outside the supported formats from a damaged one", async () =
     for (const [name, bytes, reason] of [
       ["arm.xacro", xacro, /^Expand Xacro/],
       ["arm.urdf", '<robot name="r"><link name="${prefix}a"/></robot>', /^Expand Xacro/],
-      ["arm.gltf", gltf({ skins: [{}] }), /without skins/],
-      ["arm.gltf", gltf({ animations: [{}] }), /without animations/],
       ["arm.gltf", morph, /without morph targets/],
       ["arm.gltf", gltf({ buffers: [{ uri: "arm.bin" }] }), /^External assets/],
       // The file may call these optional. The page would still show another shape, or another place, than the file.
@@ -1513,7 +1511,8 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ]),
       ["arm.gltf", gltf({ extensions: { CESIUM_RTC: { center: [5, 0, 0] } } }), /CESIUM_RTC/],
       ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
-      ["arm.dae", dae("controller"), /^Export a static DAE/],
+      ["arm.dae", dae("morph"), /^Export the DAE without morph targets/],
+      ["arm.dae", dae("asset").replace("?>", "?><!DOCTYPE x>"), /^Export the DAE without a DOCTYPE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
       ["plate.dxf", dxf("ELLIPSE"), /^Unsupported DXF entity ELLIPSE\. /],
       ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],

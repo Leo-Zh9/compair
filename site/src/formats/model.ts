@@ -68,6 +68,7 @@ const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length
 export type Reader = () => Promise<Record<string, (bytes: Uint8Array, options: typeof OCCT_PARAMS) => CadResult>>;
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
+const atRest = "At least one model has bones or animations. It was compared at rest, and its movement was left out.";
 const manager = new LoadingManager();
 manager.setURLModifier((url) => {
   if (/^data:application\/(?:octet-stream|gltf-buffer);base64,/i.test(url)) return url;
@@ -91,7 +92,7 @@ const harmlessExtensions = new Set([
   "KHR_xmp", "KHR_xmp_json_ld", "AGI_stk_metadata", "EXT_mesh_features", "EXT_mesh_manifold", "EXT_structural_metadata",
   "FB_geometry_metadata", "FB_ngon_encoding", "GODOT_single_root", "GRIFFEL_bim_data", "CESIUM_primitive_outline",
   "KHR_node_hoverability", "KHR_node_selectability",
-  "KHR_animation_pointer", // only has an effect in animations, which are refused
+  "KHR_animation_pointer", // only has an effect in animations, which are left out
   "KHR_mesh_quantization", "KHR_meshopt_compression", "EXT_meshopt_compression",
 ]);
 
@@ -147,8 +148,10 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const partial =
         /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1].toLowerCase() ??
         (text.match(/<polygons\b[^]*?<\/polygons>/g)?.some((e) => e.match(/<ph?\b/g)?.[1]) && "polygons");
-      const refused = /<!DOCTYPE|<(?:\w+:)?controller\b/i.test(text)
-        ? "Export a static DAE without controllers."
+      const bones = Array.from(text.matchAll(/<vertex_weights\b[^]*?<vcount\b[^>]*>([^<]*)/g), ([, list]) => list.split(/\s+/)).flat();
+      const refused = /<!DOCTYPE/i.test(text) ? "Export the DAE without a DOCTYPE."
+        : /<(?:\w+:)?morph\b/i.test(text) ? "Export the DAE without morph targets."
+        : bones.some((n) => +n > 4) ? "Export the model with at most four bones for each corner."
         : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
       if (refused) {
         new SaxesParser().write(decoder.decode(bytes)).close(); // throws when the file is damaged, and names the line
@@ -160,7 +163,10 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       // The loader would fetch the images. Without them a material has no color of its own to compare.
       const textured = /<texture\b/.test(text);
       text = text.replace(/<bump\b[^>]*(?<!\/)>[^]*?<\/bump>|<texture\b[^>]*?(?:\/>|>[^]*?<\/texture>)/g, "");
-      const warning = textured ? "At least one DAE file has textures. Its colors and textures were not compared." : undefined;
+      const warning = [
+        textured && "At least one DAE file has textures. Its colors and textures were not compared.",
+        /<(?:skin|animation)\b/.test(text) && atRest,
+      ].filter(Boolean).join(" ") || undefined;
       return { ...fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, textured ? undefined : materials), warning };
     }
     case "gltf":
@@ -179,8 +185,6 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (shaping) throw new Unsupported(`Export the glTF without the extension ${shaping}.`);
       if (!extensions.every((name) => harmlessExtensions.has(name)))
         throw new Unsupported("Export the glTF without extensions. It uses one that is not supported, listed under extensionsUsed in the file.");
-      if (json.skins?.length) throw new Unsupported("Export the glTF without skins.");
-      if (json.animations?.length) throw new Unsupported("Export the glTF without animations.");
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");
@@ -217,7 +221,8 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         while (!node(mesh) && mesh.parent) mesh = mesh.parent;
         return mesh;
       };
-      return { ...fromScene(scene, 1000, owner, look), images: [...used] };
+      const warning = json.skins?.length || json.animations?.length ? atRest : undefined;
+      return { ...fromScene(scene, 1000, owner, look), images: [...used], warning };
     }
     default: {
       const step = /^ste?p$/.test(type), damaged = step ? damagedStep(bytes) : undefined;
