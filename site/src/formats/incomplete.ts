@@ -22,6 +22,13 @@ const begins: Record<string, RegExp> = {
 // Whether it begins like a file of its type, and is no web page or noise with that name.
 export const begun = (type: string, text: string) => begins[type].test(text);
 
+// A sound file in another form that its standard allows, which the kernel does not know.
+export function otherForm(type: string, text: string) {
+  if (type === "brep") return /^\s*Open CASCADE Topology V/.test(text) && "Export the BREP file as text. The binary form cannot be read.";
+  if (/^ste?p$/.test(type)) return /^\s*<\?xml\b[^]*10303/.test(text) && "Export the STEP file in the usual form. The XML form cannot be read.";
+  return /^.{72}[BC][ \d]{7}/.test(text) && "Export the IGES file as text without compression. This form cannot be read.";
+}
+
 // Whether a whole IGES file holds no curve, surface or solid, and names no other file that does.
 export function emptyIges(bytes: Uint8Array) {
   const lines = new TextDecoder("latin1").decode(bytes).split(/\r?\n/).filter((line) => line[72] === "D");
