@@ -96,6 +96,6 @@ test("a shell is compared with the solid of the same part", async () => {
   assert.deepEqual(await triangles(solid([0, 60])), [12]);
   assert.deepEqual(await changes(step([[0, 60]]), solid([0, 60])), []);
   assert.deepEqual(await changes(solid([0, 60]), step([[0, 62]])), ["geometry_modified"]);
-  // Two more bodies are no change of the first one.
-  assert.deepEqual((await changes(step([[0, 60]]), solid([0, 60], [100, 8], [120, 8]))).sort(), ["added", "added", "quantity_changed"]);
+  // Two more bodies are no change of the first one, and it is still one part.
+  assert.deepEqual(await changes(step([[0, 60]]), solid([0, 60], [100, 8], [120, 8])), ["added", "added"]);
 });

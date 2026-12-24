@@ -314,3 +314,46 @@ test("one of several bodies in an STL that moved is an edit, not a move of the w
   const table = [plate(100, 60, 5, [[80, 20, 4]]).translate(-50, -30, 40), ...[[-40, -20], [40, -20], [-40, 20], [40, 20]].map(([x, y]) => block(6, 6, 40, x - 3, y - 3))];
   assert.equal(await said(table, table.map((body) => body.clone().applyMatrix4(at(0, 0, 0, 0, 0, 180)))), "position_modified", "table");
 });
+
+test("several bodies in an STL that turned a little as a whole keep that beside an edit of one", async () => {
+  const stl = (bodies) => {
+    const { positions } = mesh(bodies), view = new DataView(new ArrayBuffer(84 + (50 * positions.length) / 9));
+    view.setUint32(80, positions.length / 9, true);
+    positions.forEach((v, i) => view.setFloat32(96 + 50 * Math.floor(i / 9) + 4 * (i % 9), v, true));
+    return { name: "bodies.stl", bytes: new Uint8Array(view.buffer) };
+  };
+  const bodies = (higher = 0, n = 48) => [block(30, 20, 12, -15, -10), prism(ring(9, n), 25 + higher, [[0, 0, 5]], n / 4).translate(70, 20, 0),
+    new CylinderGeometry(6, 6, 30, n).rotateX(Math.PI / 2).translate(130, 0, 15), block(16, 24, 20, 170, 30)];
+  const go = async (now, place) => {
+    const { changes } = (await compare(stl(bodies()), stl(now.map((body) => body.applyMatrix4(place))), noCad)).report;
+    return [changes.map((c) => c.category), changes[0]?.evidence.max_sample_mm];
+  };
+  for (const n of [48, 64]) for (const place of [at(0, 0, 0, 0, 0, 3), at(4, 9, 0, 0, 0, 1), at(0, 0, 0, 5)]) {
+    const [rows, peak] = await go(bodies(1, n), place);
+    assert.deepEqual(rows, ["geometry_modified", "position_modified"], String(n));
+    assert.ok(Math.abs(peak - 1) < 0.1, `${n} ${peak}`); // and not how far the bodies went
+    assert.deepEqual((await go(bodies(0, n), place))[0], ["position_modified"], String(n));
+  }
+});
+
+test("a small edit does not read as a move of the whole model, and a small move does", async () => {
+  // 0.05 mm shift the centre by 0.025 mm, which is enough for a move, and half of the edit then fits better.
+  const rows = async (old, now) => (await compare(obj([[old, at(), "part"]]), obj([[now, at(), "part"]]), noCad)).report;
+  const bodies = (by = [0, 0, 0], all = by, n = 48) => [block(24, 16, 20), new CylinderGeometry(7, 7, 30, n).rotateX(Math.PI / 2).translate(60, 8, 15), block(12, 20, 25, 100)]
+    .map((body, i) => body.translate(...(i ? all : by)));
+  const none = [0, 0, 0];
+  for (const e of [0.05, 0.1, 0.14]) {
+    for (const [name, old, now] of [["higher", block(20, 14, 60), block(20, 14, 60 + e)], ["one of three", bodies(), bodies([0, e, 0], none)], ["one, up", bodies(), bodies([0, 0, e], none)]]) {
+      const { changes, remarks } = await rows(old, now);
+      // It is said, or listed as reshaped when the volume or the moments tell.
+      assert.ok(changes.every((c) => c.category === "geometry_modified"), `${name} ${e}`);
+      const size = changes[0]?.evidence.max_sample_mm ?? +/up to ([\d.]+) mm/.exec(remarks[0].text)[1];
+      assert.ok(Math.abs(size - e) < 0.002, `${name} ${e} ${size}`);
+    }
+    for (const n of [48, 64]) for (const way of [[e, 0, 0], [0.6 * e, 0.8 * e, 0]]) {
+      const { changes } = await rows(bodies(), bodies(way, way, n));
+      assert.deepEqual(changes.map((c) => c.category), ["position_modified"], `all ${e} ${n}`);
+      assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - e) < 0.003, String(changes[0].evidence.centroid_moved_mm));
+    }
+  }
+});

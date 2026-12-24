@@ -16,6 +16,7 @@ export interface ParsedPart {
   name: string; // solid name, or "" when the file gives none
   node: string; // name of the component the solid was found under
   unnamed?: boolean; // the file has no name, the reader made this one up
+  partOf?: number; // the same for all bodies of a part that has several
   path: string[]; // component names from the top of the file down to the solid
   positions: Float32Array; // world space, mm
   index: Uint32Array;
@@ -278,17 +279,60 @@ function reach(a: Part, pose: Pose, shift: number[]) {
   }));
 }
 
+// The area and the centre of the surface of each body. Other facets hardly change them.
+function centresOf(part: Part, bodies: number[]) {
+  const sums = new Map<number, number[]>(), at = (i: number) => [0, 1, 2].map((k) => part.positions[3 * part.index[i] + k]);
+  bodies.forEach((body, t) => {
+    const area = areaOf(part, Uint32Array.of(t)), sum = sums.get(body) ?? sums.set(body, [0, 0, 0, 0]).get(body)!;
+    [0, 1, 2].map((k) => at(3 * t + k)).forEach((corner) => corner.forEach((v, k) => { sum[k] += (area * v) / 3; }));
+    sum[3] += area;
+  });
+  return [...sums.values()].filter((sum) => sum[3] > 0).map(([x, y, z, area]) => ({ area, c: [x / area, y / area, z / area] }));
+}
+
+// Whether the outline and every body went the way that the centre of the whole part went. Then it moved, also
+// if other facets hide that. After an edit, one side or some bodies are where they were.
+function allWent(a: Part, b: Part, shift: number[]) {
+  const way = a.d.c.map((v, i) => b.d.c[i] - v), moved = dist(shift, way, [0, 0, 0]);
+  if (boxGap(a, b, way) > 0.5 * moved) return false;
+  const old = centresOf(a, bodiesOf(a)), now = centresOf(b, bodiesOf(b));
+  return old.length === now.length && old.length <= 1000 && old.every(({ c }) => now.some((other) => dist(c, other.c, way) <= 0.25 * moved));
+}
+
+// Whether several bodies went along with a slight turn, and all but one of them at most. If only one moved,
+// that is the edit. A body in the middle of the turn stays in both cases.
+function together(a: Part, b: Part, bodies: number[], pose: Pose, shift: number[]) {
+  const old = centresOf(a, bodies), now = centresOf(b, bodiesOf(b)), noise = 0.05; // mm
+  if (old.length !== now.length || old.length > 1000) return false;
+  let moved = 0, astray = 0;
+  for (const { c } of old) {
+    const to = apply(pose, c);
+    const [from, off] = now.map((other) => [dist(c, other.c, shift), dist(to, other.c, [0, 0, 0])]).reduce((x, y) => (Math.min(...y) < Math.min(...x) ? y : x));
+    if (from > noise) moved++;
+    if (off > Math.max(noise, 0.25 * from)) astray++;
+  }
+  return moved > 1 && astray < Math.max(1, moved - 1) && astray <= 1;
+}
+
 // Whether a part can have moved to this place as a whole. When one of several bodies moved, a slight turn
 // takes that one along and hardly moves the others, and it hides in round bodies. A half turn can swap two
-// equal ones. But then other bodies still are where they were, or the surfaces do not quite agree.
-function carried(a: Part, b: Part, pose: Pose, gap: number, shift: number[]) {
+// equal ones. But then other bodies still are where they were. It is sure when several bodies went along.
+function carried(a: Part, b: Part, pose: Pose, shift: number[]): false | "maybe" | "sure" {
   const box = corners(a), size = dist(box.slice(0, 3), box.slice(3), [0, 0, 0]), slight = angleOf(pose) <= 10 * TURN;
-  if (angleOf(pose) * size <= DEFAULT_TOL.posMM) return true;
+  if (angleOf(pose) * size <= DEFAULT_TOL.posMM) return "maybe";
   const bodies = bodiesOf(a), one = bodies.every((body) => body === bodies[0]);
   const own = shift.some(Boolean) ? null : ownTriangles(a, b)[0]; // the triangles that are not where they were
   if (own && slight && own.length < 0.95 * bodies.length) return false;
-  if (slight) return one || gap <= 0.02 * reach(a, pose, shift);
-  if (one || !own) return true;
+  // With the same number of triangles this is no other export. Then the triangles of each body tell whether it
+  // went along.
+  if (own && slight && a.index.length === b.index.length) {
+    const all = new Map<number, number>(), went = new Map<number, number>();
+    for (const body of bodies) all.set(body, (all.get(body) ?? 0) + 1);
+    for (const t of own) went.set(bodies[t], (went.get(bodies[t]) ?? 0) + 1);
+    return [...all].every(([body, count]) => (went.get(body) ?? 0) > count / 2) && (one ? "maybe" : "sure");
+  }
+  if (slight) return one ? "maybe" : together(a, b, bodies, pose, shift) && "sure";
+  if (one || !own) return "maybe";
   // Bodies that are where they were, although the turn takes them elsewhere. Some fall on others by chance, but
   // not most of the model.
   const stayed = new Map<number, number[]>(), moved = new Set(own.map((t) => bodies[t]));
@@ -297,7 +341,7 @@ function carried(a: Part, b: Part, pose: Pose, gap: number, shift: number[]) {
     const centre = [0, 1, 2].map((i) => list.reduce((sum, t) => sum + [0, 1, 2].reduce((all, k) => all + a.positions[3 * a.index[3 * t + k] + i], 0), 0) / (3 * list.length));
     return dist(centre, apply(pose, centre), shift) > DEFAULT_TOL.posMM;
   });
-  return areaOf(a, Uint32Array.from(left.flat())) < 0.45 * a.d.area;
+  return areaOf(a, Uint32Array.from(left.flat())) < 0.45 * a.d.area && "maybe";
 }
 
 // Whether two parts are equally long along each axis. If not, a turn cannot be a hole that moved.
@@ -914,9 +958,12 @@ export function approximateDiff(
     const rival = alone ? shifted : best;
     // A part that stayed was more likely edited.
     const least = rival && (shifted === stay ? 0.125 : 0.25) * rival.closely().gap;
-    if (laid && least && alike && laid.gap <= least && laid.closely().gap <= least && carried(b, h, pose, laid.closely().gap, shift)) return laid.closely();
+    const along = laid && carried(b, h, pose, shift);
+    if (laid && along && least && alike && laid.gap <= least && laid.closely().gap <= least) return laid.closely();
+    // Several bodies that all went along say more than the points, of which some always fit by chance.
+    if (laid && along === "sure" && 2 * laid.share(points()) < shifted.share(points())) return laid.closely();
     if (alone) return shifted.closely();
-    if (laid && carried(b, h, pose, laid.closely().gap, shift) && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
+    if (laid && along && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
     // Two shapes that lie beside each other and fit nowhere: how far apart they are is no size of an edit.
     const from = corners(b), to = corners(h);
     return { ...shifted.closely(), unclear: shifted === stay && [0, 1, 2].some((i) => from[i] + shift[i] > to[i + 3] || to[i] > from[i + 3] + shift[i]) };
@@ -967,7 +1014,7 @@ export function approximateDiff(
     // A place that fits has to explain most of the difference as well. A shift that takes no corner further
     // than the threshold is none: a long part that turns a little gets a larger box, which looks like growth.
     // If the surfaces are further apart than that where the part was, it is not the shift but an edit.
-    const fits = (place: Place): Place => !carried(b, h, place.pose!, place.gap, shift) ? simplest([shifted]) :
+    const fits = (place: Place): Place => !carried(b, h, place.pose!, shift) ? simplest([shifted]) :
       place.kind === "shift" && !pc.isMoved && !pc.isTurned && reach(b, place.pose!, shift) <= Number(shifted.found!.threshold_mm)
         ? (measureAt(check, b, h, shift, false).found ? stayed().closely() : { ...place, kind: "stay", moved: 0 }) : simplest([place]);
     // The axes often give the turn at once. They lean a little after an edit, which can hide a small
@@ -982,7 +1029,7 @@ export function approximateDiff(
     const pose = lays(bodyOf(b), bodyOf(h));
     if (!pose) return turns.length || !(pc.isMoved || pc.isTurned) ? simplest([shifted, ...rest.map((place) => place())]) : { ...shifted, found: undefined, marks: [{}, {}], compared: false };
     const laid = lie(pose);
-    return laid.found && carried(b, h, pose, laid.gap, shift) ? simplest([shifted, laid]) : fits(laid);
+    return laid.found && carried(b, h, pose, shift) ? simplest([shifted, laid]) : fits(laid);
   };
 
   const unclear = new Set([...base, ...head].filter((p) => !paired.has(p)).map((p) => p.key));
@@ -1030,6 +1077,8 @@ export function approximateDiff(
         // A shift counts at any size when the surfaces lie further apart than the threshold without it. A long
         // part can also be turned so little that only its ends went anywhere.
         else if (place.kind === "shift" && !pc.isMoved && !pc.isTurned) also = { turned: !!place.pose && place.moved < 0.9 * reach(b, place.pose, shift), moved: place.moved };
+        // An edit shifts the centre and the axes as well. If the part fits best where it was, it did not move.
+        if (place.kind === "stay" && place.compared && !place.found && !(pc.isMoved && allWent(b, h, shift))) pc.isMoved = turned = false;
         turned ||= !place.found && place.kind === "turn";
         if (!place.compared) gap = undefined;
       }
@@ -1106,13 +1155,13 @@ export function approximateDiff(
     for (const p of ps) if (p.group !== NAMELESS || !paired.has(p)) link(nameKey(p, side), `name:${p.key || p.label}`);
   }
   for (const [b, h] of pairs) if (b.key !== h.key || b.group === NAMELESS) link(nameKey(b, "base"), nameKey(h, "head"));
-  const bom = new Map<string, BOMLine & { names: Map<string, number> }>();
+  const bom = new Map<string, BOMLine & { names: Map<string, number> }>(), whole = new Set<string>();
   for (const [ps, side] of [[base, "base"], [head, "head"]] as const) {
     for (const p of ps) {
       const k = find(nameKey(p, side));
       const l = bom.get(k) ?? { name: "", kind: "part", base_qty: 0, head_qty: 0, delta: 0, names: new Map<string, number>() };
-      if (side === "base") l.base_qty++;
-      else l.head_qty++;
+      if (p.partOf === undefined || !whole.has(side + p.partOf)) l[`${side}_qty`]++;
+      if (p.partOf !== undefined) whole.add(side + p.partOf); // its other bodies are no more parts
       const n = p.label.replace(/\s*(:\d+|\(\d+\))$/, "");
       l.names.set(n, (l.names.get(n) ?? 0) + 1);
       bom.set(k, l);
@@ -1169,6 +1218,8 @@ export function approximateDiff(
   const counts: Record<string, number> = {};
   for (const c of changes) counts[c.category] = (counts[c.category] ?? 0) + 1;
 
+  // The bodies of a part are listed below it and have its name, which is said once.
+  const pathOf = ({ path, partOf }: Part) => (partOf !== undefined && path.at(-1) === path.at(-2) ? path.slice(0, -1) : path);
   const sceneSide = (ps: Part[], side: "base" | "head", offset: number): Occurrence[] => {
     const priority: Category[] = ["removed", "added", "geometry_modified", "geometry_inconclusive", "position_modified", "hierarchy_changed"];
     const status: Category[] = [];
@@ -1179,7 +1230,7 @@ export function approximateDiff(
         if (!status[i] || rank < priority.indexOf(status[i])) status[i] = c.category;
     }
     return ps.map((p, i) => ({
-      id: String(i), def: p.shape, name: p.label, path: p.path.join(" / "), unnamed: p.unnamed,
+      id: String(i), def: p.shape, name: p.label, path: pathOf(p).join(" / "), unnamed: p.unnamed, partOf: p.partOf,
       m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s: status[i],
       undrawn: p.undrawn,
     }));

@@ -1,3 +1,4 @@
+import { mm } from "../formats/remarks.ts";
 import type { Remark, Report } from "../types.ts";
 
 const ONLY = {
@@ -9,6 +10,18 @@ const ONLY = {
 };
 const differing = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter((r) => r.differs);
 const sentences = (remarks: Remark[]) => remarks.map((r) => r.text);
+
+// The names behind a sentence that counts parts. The sentence itself never has words from a file.
+const LISTED = 12;
+export function partsOf({ remarks = [] }: Pick<Report, "remarks">, sentence: string) {
+  const parts = remarks.find((r) => r.text === sentence)?.parts;
+  return parts && {
+    listed: parts.slice(0, LISTED).map(({ name, count, mm: size }) => ({
+      name, count: count > 1 ? `${count} × ` : "", size: size ? (count > 1 ? "up to " : "") + mm(size) : "",
+    })),
+    more: parts.slice(LISTED).reduce((sum, { count }) => sum + count, 0),
+  };
+}
 
 // Smaller edits can be there, so the threshold belongs to every sentence that says nothing was found.
 export const noChanges = ({ threshold_mm }: Pick<Report, "threshold_mm">, what = "changes") =>

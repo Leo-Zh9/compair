@@ -4,7 +4,7 @@ import { recolored } from "./colors.ts";
 import { compareHelpers } from "./helpers.ts";
 import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
-import { belowThreshold, comparePieces, count, remark, type Gap } from "./remarks.ts";
+import { belowThreshold, byName, comparePieces, count, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
@@ -104,7 +104,7 @@ function hidden(
     const copy = [one.index.length, two.index.length, mm.toPrecision(4)].join();
     const sure = explained.has(one.positions) ? 0 : (known.get(copy) ?? sureOf(one, two, shift, mm));
     if (!explained.has(one.positions)) known.set(copy, sure);
-    found.push({ mm, sure });
+    found.push({ name: two.unnamed ? "" : scene.head[j].name, partOf: two.partOf, mm, sure });
   }
   return found;
 }
@@ -245,11 +245,12 @@ export async function compare(
     const flat = ours === 2 ? flatGap(one, two, shift) : 0;
     return flat >= 2 * finest ? flat : 0;
   };
-  const gaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf);
+  const gaps = perPart(hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf));
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
     const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model);
-    remark(result.report, { kind: "below_threshold", text, differs: true });
+    const parts = pairs > 1 && gaps.some((gap) => gap.name) && { parts: byName(gaps) };
+    remark(result.report, { kind: "below_threshold", text, differs: true, ...parts });
   }
   // An edit does this, but so can other rounding in an export, so it is not a change of shape.
   if (opened && !exact) {

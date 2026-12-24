@@ -5,8 +5,9 @@ import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import { compare } from "../src/formats/compare.ts";
-import { belowThreshold } from "../src/formats/remarks.ts";
+import { belowThreshold, byName, perPart } from "../src/formats/remarks.ts";
 import { flatGap } from "../src/formats/remeshed.ts";
+import { partsOf } from "../src/lib/remarks.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { facts } from "../src/lib/review.ts";
 import { besideRows } from "../src/lib/remarks.ts";
@@ -232,6 +233,33 @@ test("a part that moved by a little more than the threshold is listed", async ()
     assert.deepEqual([changes.map((c) => [c.name, c.category]), text], [[["post", "position_modified"]], ""], `${half} ${by}`);
     assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - by) < 0.0002 + 2e-7 * half * 200, String(changes[0].evidence.centroid_moved_mm));
   }
+});
+
+test("the bodies of one part count once, with the largest difference", () => {
+  const gaps = perPart([{ mm: 0.02, sure: 0.01, name: "lid", partOf: 1 }, { mm: 0.05, sure: 0, name: "lid", partOf: 1 }, { mm: 0.01, sure: 0, name: "lid" }]);
+  assert.deepEqual(byName(gaps), [{ name: "lid", count: 2, mm: 0.05 }]);
+  assert.deepEqual(gaps.map((gap) => gap.sure), [0.01, 0]);
+});
+
+test("the parts behind the count have names, the largest difference first and no more than a dozen", async () => {
+  // Posts of 100 mm that grew by some hundredths. Every fifth has the same name.
+  const post = (at, by) => bar([[at, 0], [at + 100 + by, 0], [at + 100 + by, 100], [at, 100]], 100);
+  const file = (grown, name = (i) => (i % 5 ? "post " + i : "screw_a")) => ({ name: "a.obj", bytes: strToU8(grown.map((by, i) => {
+    const triangles = post(150 * i, by);
+    return `o ${name(i)}\n` + triangles.flat().map((p) => "v " + p.join(" ")).join("\n") + "\n" +
+      triangles.map((_, k) => "f " + [1, 2, 3].map((c) => c - 1 + 3 * k - 3 * triangles.length).join(" ")).join("\n");
+  }).join("\n") + "\n") });
+  const said = async (count, name) => {
+    const { report } = await compare(file(Array(count).fill(0), name), file(Array.from({ length: count }, (_, i) => 0.03 + i / 500), name), () => {});
+    const [{ text }] = report.remarks;
+    assert.ok(!/post|screw/.test(text)); // the comment on GitHub prints the sentence
+    const { listed, more } = partsOf(report, text) ?? { listed: [], more: 0 };
+    return listed.map(({ name, count, size }) => `${count}${name} ${size}`).join(", ") + (more ? ` and ${more} more` : "");
+  };
+  assert.equal(await said(3), "post 2 0.034 mm, post 1 0.032 mm, screw_a 0.03 mm");
+  assert.equal(await said(16), "4 × screw_a up to 0.06 mm, post 14 0.058 mm, post 13 0.056 mm, post 12 0.054 mm, post 11 0.052 mm, post 9 0.048 mm, " +
+    "post 8 0.046 mm, post 7 0.044 mm, post 6 0.042 mm, post 4 0.038 mm, post 3 0.036 mm, post 2 0.034 mm and 1 more");
+  assert.equal(await said(1), ""); // the only part
 });
 
 // A STEP file with parts of one solid each: a box [corner, size] and the bumps on top of it.

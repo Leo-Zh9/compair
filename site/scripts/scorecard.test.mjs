@@ -31,6 +31,11 @@ test("a change is missed when nothing where a person looks says so", () => {
     assert.ok(faults(reshaped, page(["geometry_modified"], { said: none, rows: 0 })).includes("missed"));
   }
   assert.ok(faults(reshaped, page(["position_modified", "metadata_changed"])).includes("missed"));
+  // A new name in the list, and the sentence about the shape above it.
+  assert.deepEqual(faults(reshaped, page(["metadata_changed"], { remarks })), ["sentence"]);
+  assert.deepEqual(faults(reshaped, page(["metadata_changed"])), ["missed"]);
+  assert.deepEqual(faults(reshaped, page(["metadata_changed"], { remarks: [{ ...remarks[0], differs: false }] })), ["missed"]);
+  assert.deepEqual(faults(reshaped, page(["metadata_changed", "position_modified"], { remarks })), ["missed"]);
 });
 
 test("a model that moved as a whole is said above the list", () => {
