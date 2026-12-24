@@ -291,7 +291,7 @@ class CommentTest(unittest.TestCase):
         split["report"]["registration"].update(agreeing_occurrences=12, of_occurrences=14)
         body = render(report(split), "standard", "url")
         self.assertIn("1 file · model moved\n", body)
-        self.assertIn("| Model moved 100 mm (12 of 14 parts agree) |", body)
+        self.assertIn("| 12 of 14 parts moved 100 mm together |", body)
         self.assertNotIn("other changes", body)
         body = render(report(still), "standard", "url")
         self.assertIn("1 file · model moved as a whole, no other changes detected", body)
