@@ -18,12 +18,16 @@ const iges = (...entities) => line("Compear", "S", 1) + line("1H,,1H;,5Hplate,9H
   entities.map(([type], i) => line(String(type).padStart(8) + String(i + 1).padStart(8) + "       0".repeat(6) + "00000000", "D", 2 * i + 1) + line(String(type).padStart(8) + "       0       0       1       0", "D", 2 * i + 2)).join("") +
   entities.map(([type, numbers], i) => line(`${type},${numbers};`.padEnd(64) + String(2 * i + 1).padStart(8), "P", i + 1)).join("") + line(`S      1G      1D${String(2 * entities.length).padStart(7)}P${String(entities.length).padStart(7)}`, "T", 1);
 
-test("a file that is no STEP, IGES or BREP file says so", async () => {
+test("a file that is no STEP, IGES, BREP or OBJ file says so", async () => {
   const page = "<!DOCTYPE html><html><head><title>Page not found</title></head><body>404: Not Found</body></html>";
   const noise = Uint8Array.from({ length: 20000 }, (_, i) => (i * i * 7919 + i * 31) >> 5);
-  for (const [name, type] of [["a.step", "a STEP"], ["a.stp", "a STEP"], ["a.iges", "an IGES"], ["a.igs", "an IGES"], ["a.brep", "a BREP"]])
+  for (const [name, type] of [["a.step", "a STEP"], ["a.stp", "a STEP"], ["a.iges", "an IGES"], ["a.igs", "an IGES"], ["a.brep", "a BREP"], ["a.obj", "an OBJ"]])
     for (const bytes of [new Uint8Array(33499), noise, page])
       await refused(name, bytes, `This is not ${type} file, or it is damaged. Download or export it again.`, Damaged);
+});
+
+test("an OBJ without a face is still an OBJ", async () => {
+  for (const text of ["# empty scene", "\n\n  o tip\n", "x 1\nv 0 0 0\nv 1 0 0\n", "\ufeffg a\n"]) await refused("a.obj", text, "No supported geometry found.", Error);
 });
 
 test("a STEP or IGES file without a shape says so, also when the kernel cannot read it", async () => {

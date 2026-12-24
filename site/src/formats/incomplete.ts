@@ -16,10 +16,11 @@ function endOfBrep(text: string) {
 
 const begins: Record<string, RegExp> = {
   brep: /^\s*(?:DBRep_DrawableShape\s+)?CASCADE Topology V/, iges: /^.*S[ \d]{7}[ \t]*\r?\n/, igs: /^.*S[ \d]{7}[ \t]*\r?\n/,
+  obj: /^[ \t]*(?:#|(?:v|vt|vn|vp|f|l|p|o|g|s|usemtl|mtllib)\s)/m,
   step: /^\s*ISO-10303-21\s*;/i, stp: /^\s*ISO-10303-21\s*;/i,
 };
 // Whether it begins like a file of its type, and is no web page or noise with that name.
-export const begun = (type: string, bytes: Uint8Array) => begins[type].test(new TextDecoder().decode(bytes.subarray(0, 1000)));
+export const begun = (type: string, text: string) => begins[type].test(text);
 
 // Whether a whole IGES file holds no curve, surface or solid, and names no other file that does.
 export function emptyIges(bytes: Uint8Array) {
