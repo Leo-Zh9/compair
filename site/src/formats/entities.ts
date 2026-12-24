@@ -2,6 +2,7 @@
 // so a handle or a place in the file is a hint, never proof.
 import type { RecordItem } from "./records.ts";
 import type { Placement } from "./placements.ts";
+import type { Cut, Digits } from "./fewer.ts";
 import type { Pieces } from "./remarks.ts";
 import { curveLike, describeCurve, type Curve } from "./spline.ts";
 
@@ -25,6 +26,9 @@ export type Entity = RecordItem & {
   shape: Shape;
   cell?: string; // for an entity of a block: its place in the grid of the block
   local?: string; // and its handle in the definition
+  exact?: Entity; // as its file has it, when this one was rounded for the comparison
+  cuts?: Cut[]; // the numbers of it that were rounded
+  course: () => Point[]; // points of it that show how far the rounding took it, as many in both readings of a file
 };
 export type Drawing = {
   items: Map<string, Entity>;
@@ -32,6 +36,8 @@ export type Drawing = {
   left: Pieces;
   order: (Entity | Placement)[]; // what the drawing holds itself, as in the file
   definitions: Map<string, Entity[]>; // the entities of each block that is placed, where the block has them
+  digits: Digits;
+  scale: number; // mm for each unit of the file
 };
 
 // Old entities with the new ones that they became.
@@ -141,16 +147,16 @@ function readFrom(b: Shape, s: number): Shape {
   };
 }
 
-// Shape b in the direction and from the corner that agree with most of a.
-function ordered(a: Shape, b: Shape): Shape {
+// From which corner and in which direction to read b, so that it agrees with most of a. See readFrom.
+function begin(a: Shape, b: Shape): number {
   const n = b.points.length;
-  if (a.points.length === n && b.points.every((p, i) => samePoint(p, a.points[i])) && alike(a, b) === n) return b;
+  if (a.points.length === n && b.points.every((p, i) => samePoint(p, a.points[i])) && alike(a, b) === n) return 0;
   // Of several ways, the one with most equal arcs, and then the one whose corners stay closer
   const best = (ways: number[]) => {
     const apart = centered(a, b);
-    return ways.map((s) => readFrom(b, s))
-      .map((shape) => ({ shape, arcs: alike(a, shape), far: shape.points.reduce((sum, q, i) => sum + (a.points[i] ? apart(a.points[i], q) : 0), 0) }))
-      .reduce((one, next) => (next.arcs > one.arcs || (next.arcs === one.arcs && next.far < one.far) ? next : one)).shape;
+    return ways.map((s) => ({ s, shape: readFrom(b, s) }))
+      .map(({ s, shape }) => ({ s, arcs: alike(a, shape), far: shape.points.reduce((sum, q, i) => sum + (a.points[i] ? apart(a.points[i], q) : 0), 0) }))
+      .reduce((one, next) => (next.arcs > one.arcs || (next.arcs === one.arcs && next.far < one.far) ? next : one)).s;
   };
   // Where nothing agrees, the outline may have moved as a whole.
   for (const [from, to] of [[[0, 0], [0, 0]], [bounds(a.points)[0], bounds(b.points)[0]]]) {
@@ -195,7 +201,7 @@ function closest(a: Shape, b: Shape) {
 export function fieldsLike(a: Entity, b: Entity) {
   if (a.shape.curve && b.shape.curve) return new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
   const old = a.shape,
-    shape = { ...ordered(old, b.shape) };
+    shape = { ...readFrom(b.shape, begin(old, b.shape)) };
   shape.points = shape.points.map((p, i) => p.map((v, k) => (old.points[i] && equal(old.points[i][k], v) ? old.points[i][k] : v)) as Point);
   shape.rounds = shape.rounds?.map((r, i) => (equal(old.rounds?.[i] ?? 0, r) ? (old.rounds?.[i] ?? 0) : r));
   shape.bends = shape.bends?.map((bend, i) => {
@@ -218,6 +224,19 @@ export function fieldsLike(a: Entity, b: Entity) {
     }
   }
   return describe(b.layer, shape);
+}
+
+// The old and the new values as their files have them. Where only the rounding differs, both get the old value.
+export function valuesOf(a: Entity, b: Entity): { before: Map<string, string>; after: Map<string, string> } {
+  const now = fieldsLike(a, b);
+  if (!a.exact && !b.exact) return { before: a.fields, after: now };
+  const [old, next] = [a.exact ?? a, b.exact ?? b], before = old.fields;
+  const alike = (p: Map<string, string>, q: Map<string, string>) => p.size === q.size && [...p.keys()].every((k) => q.has(k));
+  if (alike(a.fields, now) && [...now].every(([k, v]) => a.fields.get(k) === v)) return { before, after: before };
+  if (a.shape.curve || next.shape.points.length !== b.shape.points.length) return { before, after: fieldsLike(old, next) };
+  const written = describe(b.layer, readFrom(next.shape, begin(a.shape, b.shape)));
+  if (!alike(before, a.fields) || !alike(written, now)) return { before, after: written };
+  return { before, after: new Map([...now].map(([k, v]) => [k, v === a.fields.get(k) ? before.get(k)! : written.get(k)!])) };
 }
 
 function sameShape(a: Entity, b: Entity) {

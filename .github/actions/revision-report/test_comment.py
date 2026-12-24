@@ -569,6 +569,13 @@ class CommentTest(unittest.TestCase):
         listed = body.split("<details>")[1]
         self.assertIn(f"\n- and {888 - listed.count('[before]')} more\n", listed)
 
+    def test_a_drawing_with_fewer_decimals(self):
+        text = "The new file has fewer decimals. 1600 shapes differ only by that, up to 0.0007 mm, and are not listed."
+        body = render(report(dict(file(), headPath="mask.dxf", report={"changes": [], "remarks": [{"kind": "fewer_decimals", "text": text, "differs": True}]})), "standard", "url")
+        self.assertIn("1 file · differences in the last decimals in 1 file\n", body)
+        self.assertIn(text, body)
+        self.assertNotIn("No change", body)
+
     def test_a_mesh_that_is_no_longer_closed(self):
         text = "1 part is no longer a closed mesh: faces are missing, turned inside out or do not meet."
         ring = dict(file(), report={"changes": [], "remarks": [{"kind": "open_mesh", "text": text, "differs": True}]})
