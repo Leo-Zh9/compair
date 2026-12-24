@@ -49,6 +49,7 @@ test("a DAE without a header is read in the units and with the axis of the stand
   const read = async (asset) => box((await model(file("tip.dae", dae({ asset })), "mm")).parts[0]);
   assert.deepEqual(await read(""), await read('<asset><unit meter="1"/><up_axis>Y_UP</up_axis></asset>'));
   assert.deepEqual(await read(""), [0, 9000, 0, 9000, 0, 9000]);
+  assert.deepEqual(await said(dae({ asset: "" }), dae({ asset: "" })), [[], ["At least one DAE file does not name its unit. It was read in meters."]]);
 });
 
 // A glTF with the corners above, and with four more numbers for each in every other list
