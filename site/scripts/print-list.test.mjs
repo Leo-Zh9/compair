@@ -91,14 +91,16 @@ for (const [title, old, next, categories, group] of [
   ["a new hole in a large plate that moved", stl(plate(200, 200, [50, 50, 5])), stl(by(10)(plate(200, 200, [50, 50, 5], [-50, 20, 3]))), [...reshaped, ...moved], again],
   ["a larger hole in a plate that turned and moved", stl(wide), stl(by(50)(turned(plate(60, 40, [15, 5, 4.2])))), [...reshaped, ...moved], again],
   // The engine says only "moved" here, although the shape changed.
-  ["a slightly larger hole in a plate that moved", stl(wide), stl(by(50)(plate(60, 40, [15, 5, 3.6]))), moved, unknown],
+  ["a hardly larger hole in a plate that moved", stl(wide), stl(by(50)(plate(60, 40, [15, 5, 3.41]))), moved, unknown],
+  ["a slightly larger hole in a plate that moved", stl(wide), stl(by(50)(plate(60, 40, [15, 5, 3.6]))), [...reshaped, ...moved], again],
   // It says the same for parts that really only moved.
   ["a plate that moved", stl(wide), stl(by(50)(wide)), moved, unknown],
   ["a plate that turned", stl(wide), stl(turned(wide)), moved, unknown],
   ["a square plate with its hole on the other axis", stl(bolt), stl(plate(40, 40, [0, 12, 3.4])), moved, unknown],
   ["one of two bodies that moved", threeMF([wide, by(100)(bolt)]), threeMF([wide, by(110)(bolt)]), moved, unknown],
   // Without a move the surfaces are measured, at samples and with a threshold.
-  ["a slightly larger hole", stl(wide), stl(plate(60, 40, [15, 5, 3.6])), [], unknown],
+  ["a hardly larger hole", stl(wide), stl(plate(60, 40, [15, 5, 3.41])), [], unknown],
+  ["a slightly larger hole", stl(wide), stl(plate(60, 40, [15, 5, 3.6])), reshaped, again],
   ["a larger hole", stl(wide), stl(plate(60, 40, [15, 5, 4.4])), reshaped, again],
   ["a new hole in a thin sheet", stl(body(rectangle(100, 100), 0.4)), stl(body(rectangle(100, 100), 0.4, [[20, 10, 4]])), reshaped, again],
   ["the same file", stl(wide), stl(wide), [], same],
@@ -136,7 +138,8 @@ for (const [title, old, next, categories, group] of [
   ["an OBJ that calls another file", obj(tetra), obj(tetra + "call other.obj\n"), [], unknown],
   // Bodies that moved together are measured where they are now.
   ["five bodies that moved together", threeMF(row(3.4)), threeMF(row(3.4).map(by(50))), [], unknown],
-  ["five bodies that moved together, one with a slightly larger hole", threeMF(row(3.4)), threeMF(row(3.6).map(by(50))), [], unknown],
+  ["five bodies that moved together, one with a hardly larger hole", threeMF(row(3.4)), threeMF(row(3.41).map(by(50))), [], unknown],
+  ["five bodies that moved together, one with a slightly larger hole", threeMF(row(3.4)), threeMF(row(3.6).map(by(50))), reshaped, again],
   ["five bodies that moved together, one with a larger hole", threeMF(row(3.4)), threeMF(row(4.4).map(by(50))), reshaped, again],
 ])
   test("what to print again: " + title, async () => {

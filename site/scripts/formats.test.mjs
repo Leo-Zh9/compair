@@ -2799,10 +2799,12 @@ test("a comparison without changes says what it could not see", async () => {
   });
   assert.equal(await say(step(60), step(60), reader), "No changes found above 0.15 mm.");
   assert.equal(await say(step(60), step(60), reader, { ...defaults, tolerance: 0.4 }), "No changes found above 0.4 mm.");
-  assert.equal((await compare(step(60), step(60.02), reader, { ...defaults, tolerance: 0.01 })).report.changes.length, 1);
+  // Nothing but an edit does this, so the usual threshold does not hide it. A larger one does.
+  for (const tolerance of [0.01, 0.15]) assert.equal((await compare(step(60), step(60.02), reader, { ...defaults, tolerance })).report.changes.length, 1);
+  const larger = { ...defaults, tolerance: 0.2 };
   // A difference that was seen is named instead. Drawings have a threshold of their own, robots have none.
-  assert.match(await say(step(60), step(60.02), reader), /^The surfaces differ by up to 0\.02 mm/);
-  assert.match(await say(asStl(cup({ lid: true })), asStl(cup({ lid: true, height: 60.02 }))), /^The surfaces differ by up to 0\.02 mm/);
+  assert.match(await say(step(60), step(60.02), reader, larger), /^The surfaces differ by up to 0\.02 mm/);
+  assert.match(await say(asStl(cup({ lid: true })), asStl(cup({ lid: true, height: 60.02 })), noCad, larger), /^The surfaces differ by up to 0\.02 mm/);
   assert.equal(await say(asStl(cup()), asStl(cup())), "No changes found above 0.15 mm.");
   assert.equal(await say(dxf([line(0, 0, 9, 0)]), dxf([line(0, 0, 9.00005, 0)])), "No changes found above 0.0001 mm.");
   const robot = file("arm.urdf", `<robot name="r"><link name="base"/></robot>`);
@@ -2915,7 +2917,7 @@ test("a difference below the threshold is not reported as no change", async () =
     assert.deepEqual(peak(await run(plate(0.001), edited, { base: "m", head: "m" })), [gap]);
   }
   // The size of the model does not matter. A found change needs no such text.
-  assert.match(await hidden(plate(0.005), plate(0.005, 100)), /up to 0\.03 mm \(30 µm\).* 2\.1 mm across/);
+  assert.match(await hidden(plate(0.005), plate(0.005, 100), { tolerance: 0.2 }), /up to 0\.03 mm \(30 µm\).* 2\.1 mm across/);
   const { changes, remarks } = await run(plate(1), plate(1, 100));
   assert.deepEqual([changes[0].category, remarks], ["geometry_modified", undefined]);
   // The same surfaces are unchanged, also with a new header, other triangles or rounded numbers.
@@ -3160,9 +3162,9 @@ test("a part with other colors is listed, and where colors are not read that is 
       brep_faces: ranges ?? order.map((n, i) => ({ first: 2 * i, last: 2 * i + 1, color: colors[n] ?? null })) };
   };
   const read = ([n], revisions) => ({ success: true, root: { name: "", meshes: revisions[n].map((_, i) => i), children: [] }, meshes: revisions[n].map((part) => part.mesh ?? box(part)) });
-  const review = async (old, now, names = ["a.step", "b.stp"]) => {
+  const review = async (old, now, names = ["a.step", "b.stp"], settings = {}) => {
     const reader = () => ({ ReadStepFile: (bytes) => read(bytes, [old, now]), ReadIgesFile: (bytes) => read(bytes, [old, now]) });
-    const { report } = await compare(...names.map((name, i) => file(name, new Uint8Array([i]))), reader);
+    const { report } = await compare(...names.map((name, i) => file(name, new Uint8Array([i]))), reader, { ...defaults, ...settings });
     return [report.changes.map((c) => [c.category, c.name, ...(c.field ? [c.field, c.before, c.after] : [])]), report.remarks?.map((r) => r.text)];
   };
   const red = [1, 0, 0], gray = [0.5, 0.5, 0.5], black = [0, 0, 0];
@@ -3176,16 +3178,17 @@ test("a part with other colors is listed, and where colors are not read that is 
   assert.deepEqual(await review([{ color: red, colors: [gray] }], [{ color: red, colors: [gray, gray] }]), other("#ff0000, #bcbcbc", "#bcbcbc, #ff0000 on other faces"));
   // Top and bottom were gray, now the front and the back are: the centre is the same, the share is not.
   assert.deepEqual(await review([{ color: red, colors: [gray, gray] }], [{ color: red, colors: [red, red, gray, red, gray] }]), other("#bcbcbc, #ff0000", "#ff0000, #bcbcbc on other faces"));
-  // A mark that lies a little deeper moved and took its color along. That is an edit of the shape, too small to be
-  // listed, and no face has another color. Without a depth it is the surface around it that has other colors now.
+  // A mark that lies a little deeper moved and took its color along. That is an edit of the shape, which a larger
+  // threshold hides, and no face has another color. Without a depth it is the surface around it that has other colors now.
   const marked = (x, z) => [{ color: red, colors: [,,,,,, gray], mark: { x, z } }];
-  const [rows, [below]] = await review(marked(4), marked(4.8));
+  assert.deepEqual(await review(marked(4), marked(4.8)), [[["geometry_modified", "gear"]], undefined]);
+  const [rows, [below]] = await review(marked(4), marked(4.8), undefined, { tolerance: 0.2 });
   assert.deepEqual(rows, []);
   assert.match(below, /^The surfaces differ by up to/);
   assert.deepEqual((await review(marked(4, 10), marked(14, 10)))[0], other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces")[0]);
   assert.deepEqual((await review(marked(4), [{ ...marked(4)[0], colors: [, red, , , , , gray] }]))[0], []);
   assert.deepEqual((await review(marked(4), [{ ...marked(4)[0], colors: [, , gray, , , , red] }]))[0], other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces")[0]);
-  assert.deepEqual((await review(marked(4), marked(8)))[0], []);
+  assert.deepEqual((await review(marked(4), marked(8)))[0], [["geometry_modified", "gear"]]);
   // A color can also cover many faces in one range, as in a mesh. Here one face went to the other color.
   const upTo = (n) => [{ ranges: [{ first: 0, last: 2 * n - 1, color: red }, { first: 2 * n, last: 11, color: gray }] }];
   assert.deepEqual(await review(upTo(3), upTo(4)), other("#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces"));
@@ -3200,13 +3203,14 @@ test("a part with other colors is listed, and where colors are not read that is 
   assert.deepEqual(await review(row(0), row(70)), none);
   assert.deepEqual((await review(row(0), row(70, true)))[0], [["metadata_changed", "part f", "color", "#ff0000, #bcbcbc", "#ff0000, #bcbcbc on other faces"]]);
   // Two faces swapped their colors, and the part moved, turned or shifted a little as well, or no face is quite
-  // where it was. The faces still lie on each other. Without the swap no color is listed.
+  // where it was. The faces still lie on each other. Without the swap no color is listed. A part that grew by more
+  // than 0.01 mm is listed for that as well.
   const colors = ({ report }) => [report.changes.filter((c) => c.field === "color").map((c) => c.after), report.changes.some((c) => c.field !== "color")];
   const whole = async (old, now) => compare(file("a.step", new Uint8Array([0])), file("b.step", new Uint8Array([1])),
     () => ({ ReadStepFile: (bytes) => read(bytes, [old, now]) }));
   const swapped = "#ff0000, #bcbcbc on other faces", top = [, gray], bottom = [gray];
   const turn = ([x, y, z]) => [-y, x, z], nudge = (at) => at.map((v) => v + 0.003), grow = (at) => at.map((v) => 0.003 + 1.0005 * v);
-  for (const [how, change, listed] of [["moved", { x: 50 }, true], ["shifted", { map: nudge }, false], ["grown", { map: grow }, false]]) {
+  for (const [how, change, listed] of [["moved", { x: 50 }, true], ["shifted", { map: nudge }, false], ["grown", { map: grow }, true]]) {
     const old = [{ color: red, colors: bottom }];
     assert.deepEqual(colors(await whole(old, [{ color: red, colors: top, ...change }])), [[swapped], listed], how);
     assert.deepEqual(colors(await whole(old, [{ color: red, colors: bottom, ...change }])), [[], listed], how);

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { defaults } from "../src/formats/settings.ts";
 import { model } from "../src/formats/model.ts";
 
 let cad;
@@ -45,8 +46,8 @@ function iges(parts, { gap: every = 0, groups = true, names = [] } = {}) {
   return { name: "a.igs", bytes: new TextEncoder().encode(text) };
 }
 const read = async (...args) => (await model(iges(...args), "mm", kernel)).parts.map((p) => [p.path.at(-1), p.index.length / 3]);
-const run = async (old, now) => {
-  const { report } = await compare(old, now, kernel);
+const run = async (old, now, settings) => {
+  const { report } = await compare(old, now, kernel, { ...defaults, ...settings });
   return { found: report.changes.map((c) => c.category).sort(), remarks: (report.remarks ?? []).map((r) => r.text) };
 };
 const [plate, post, lid] = [[[[0, 0, 0], [40, 30, 5]]], [[[60, 0, 0], [5, 5, 20]]], [[[0, 0, 5], [40, 30, 2]]]];
@@ -73,9 +74,11 @@ test("surfaces that do not meet stay together, and the result says so", async ()
   assert.deepEqual((await model(open, "mm", kernel)).parts.length, 1);
   assert.deepEqual(await run(open, open), { found: [], remarks: ["Both files hold loose surfaces that do not meet, so all parts read as one."] });
   // The same model with and without gaps does not fall into parts on one side only.
-  assert.deepEqual(await run(open, sound), { found: [], remarks: [
-    "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. A surface threshold of 0.001 mm shows where.",
-    "The old file holds loose surfaces that do not meet, so all parts read as one."] });
+  const loose = "The old file holds loose surfaces that do not meet, so all parts read as one.";
+  assert.deepEqual(await run(open, sound), { found: ["geometry_modified"], remarks: [loose] });
+  assert.deepEqual(await run(open, sound, { tolerance: 0.2 }), { found: [], remarks: [
+    "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.2 mm. A surface threshold of 0.001 mm shows where.",
+    loose] });
   const alone = iges([plate], { gap: 0.05, groups: false });
   assert.deepEqual(await run(alone, alone), { found: [], remarks: ["Both files hold loose surfaces that do not meet, so some surfaces read as parts of their own."] });
 });

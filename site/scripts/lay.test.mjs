@@ -4,6 +4,7 @@ import { BoxGeometry, CylinderGeometry, Euler, ExtrudeGeometry, Matrix4, Path, S
 import { layer, sameMesh } from "../src/approx/lay.ts";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
+import { defaults } from "../src/formats/settings.ts";
 import { model } from "../src/formats/model.ts";
 import { surfaces } from "../src/formats/surface.ts";
 import { delta, facts, modelShift, POSITION_UNCLEAR } from "../src/lib/review.ts";
@@ -120,11 +121,14 @@ test("growth is an edit, however the part lies", async () => {
   // The main axes of this one lean after the edit, and along them it seems to fit.
   const long = (w) => prism([[0, 0], [w, 0], [w, 40], [40, 40], [40, 400], [0, 400]], 60);
   assert.equal(await run(long(150), long(150.24), at(5)), "edited 0.2, moved 5");
-  // Below the threshold it is no edit, but no move of half as much either.
+  // Below a larger threshold it is no edit, but no move of half as much either. The usual one lists what is certain.
   for (const place of [at(), at(-0.07)]) {
-    const { changes, notes } = (await compare(obj([[angle(300)]]), obj([[angle(300.14), place]]), noCad)).report;
+    const files = [obj([[angle(300)]]), obj([[angle(300.14), place]])];
+    const { changes, notes } = (await compare(...files, noCad, { ...defaults, tolerance: 0.2 })).report;
     assert.deepEqual(changes, []);
     assert.ok(notes.some((text) => text.includes("too little to be listed as a change")));
+    const listed = (await compare(...files, noCad)).report.changes;
+    assert.deepEqual(listed.map((c) => c.category), ["geometry_modified"]);
   }
   // Other facets make a round part wider too.
   assert.equal(await run(disc(100, 64), disc(100, 90), at(50)), "moved 50");
@@ -149,11 +153,12 @@ test("a part that was exported from another place in the assembly is measured wh
 });
 
 test("a row says what is known about the shape of a part that moved", async () => {
-  const said = async (old, now, place) => {
-    const { report, scene } = await compare(obj([[old]]), obj([[now, place]]), noCad);
+  const said = async (old, now, place, tolerance = 0.15) => {
+    const { report, scene } = await compare(obj([[old]]), obj([[now, place]]), noCad, { ...defaults, tolerance });
     return changeRows(report, scene).map((row) => [row.cat, ...facts(row).map((f) => f.text).filter((text) => /shape/.test(text))]);
   };
-  assert.deepEqual(await said(angle(300), angle(300.14), at(50)), [["position_modified", "Same shape within 0.081 mm"]]);
+  assert.deepEqual(await said(angle(300), angle(300.14), at(50), 0.16), [["position_modified", "Same shape within 0.081 mm"]]);
+  assert.deepEqual(await said(angle(300), angle(300.14), at(50)), [["geometry_modified"], ["position_modified"]]);
   assert.deepEqual(await said(angle(300), angle(300), at(50)), [["position_modified"]]);
   assert.deepEqual(await said(angle(300), angle(300.2), at(50)), [["geometry_modified"], ["position_modified"]]);
   assert.deepEqual(await said(angle(300), [block(300, 60, 150, 0, 70), block(40, 200, 150, 260)], at(500)), [["geometry_modified", POSITION_UNCLEAR]]);

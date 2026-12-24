@@ -5,6 +5,7 @@
 
 import type { Vector3 } from "three";
 import { areaOf, ownTriangles, spread } from "../formats/spread.ts";
+import type { Certain } from "../formats/certain.ts";
 import type { Painted } from "../formats/colors.ts";
 import { angleOf, apply, layer, place, sameMesh, type Body, type Pose } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
@@ -656,7 +657,7 @@ function normalOf({ positions: p, index }: ParsedPart, t: number) {
   return n.map((x) => x / (Math.hypot(...n) || 1));
 }
 
-type Found = Record<string, number | boolean>;
+type Found = Record<string, number | boolean | object[]>;
 
 interface Measured {
   found?: Found; // what the surface check says, if the gap is above the threshold
@@ -691,12 +692,17 @@ export type SecondLook = (
   a: ParsedPart, b: ParsedPart, shift: number[], sampled: Found | undefined, meanGap: number, moved: boolean,
 ) => "same" | "unclear" | { exact: "here" | number } | Record<string, number> | undefined;
 
+// What certainly changed, however little, given what the threshold already marked.
+type Sure = (a: ParsedPart, b: ParsedPart, shift: number[], moved: boolean, gap: number | undefined, marks: (Uint8Array | undefined)[]) => Certain | undefined;
+
+const marked = (faces: Uint8Array | undefined, more: Uint8Array) => faces?.map((v, i) => v | more[i]) ?? more;
+
 // The old part of a pair where it lies on the new one without a turn of its own, or undefined when no such place was
 // found. Many parts fit after several turns, so a turn does not say which face became which.
 export type Laid = Pick<Measured, "from" | "offset">;
 
 export function approximateDiff(
-  baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck, look?: SecondLook,
+  baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck, look?: SecondLook, certain?: Sure,
 ): { report: Report; scene: Scene; opened: number; compared: { parts: ParsedPart[]; shift: number[]; laid: (Laid | undefined)[] } } {
   let base = prepare(baseIn);
   const old = base, head = prepare(headIn);
@@ -1103,6 +1109,19 @@ export function approximateDiff(
         if (by !== "here" && (by >= TURN || pc.isMoved)) also = { turned: by >= TURN, moved: pc.isMoved ? pc.moved : 0 };
         else if (!also) pc.isMoved = turned = false;
       } else sampled = seen ?? sampled;
+    }
+    // A small edit counts below the threshold too when nothing but an edit can do it.
+    const sure = where && !reflected ? certain?.(where.from, h, where.offset, where.from.positions !== b.positions || where.offset !== shift, gap, [b.changedFaces, h.changedFaces]) : undefined;
+    if (sure) {
+      const { mm, faces, ...sizes } = sure, seen = !meshed && sampled;
+      if (same && !sampled && !also && (pc.isMoved || turned)) also = { turned, moved: pc.isMoved ? pc.moved : 0 };
+      sampled = { ...seen, max_sample_mm: Math.max(mm, seen ? Number(seen.max_sample_mm ?? 0) : 0), ...sizes };
+      meshed = undefined;
+      [b, h].forEach((part, i) => {
+        const exact = part.outline;
+        part.changedFaces = marked(part.changedFaces, faces[i]);
+        if (exact) part.outline = () => { const marks = exact(); return { ...marks, changedFaces: marked(marks.changedFaces, faces[i]) }; };
+      });
     }
     if ((!same && meshed !== "same") || sampled || reflected) {
       // A face that only one of the two shows is no difference between them.

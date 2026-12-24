@@ -76,6 +76,7 @@ const run = async (a, b, settings) => {
   const { changes, remarks = [] } = (await compare(a, b, () => {}, { ...defaults, ...settings })).report;
   return { changes, text: remarks.map((r) => r.text).join(" "), differs: remarks.some((r) => r.differs) };
 };
+const larger = { tolerance: 0.2 }; // hides a certain edit, which the usual threshold lists at any size
 const peak = ({ changes }) => changes[0]?.evidence?.max_sample_mm;
 
 test("another export of a round part is not a change", async () => {
@@ -210,18 +211,22 @@ test("each body of a file is judged on its own", async () => {
 
 test("a difference below the threshold is named beside a change of another part", async () => {
   const plate = (half) => bar([[-half, -20], [half, -20], [half, 20], [-half, 20]], 5);
-  const found = await run(obj({ plate: plate(200), post: plate(5) }), obj({ plate: plate(200.07), post: plate(6) }));
+  const files = [obj({ plate: plate(200), post: plate(5) }), obj({ plate: plate(200.07), post: plate(6) })];
+  assert.deepEqual((await run(...files)).changes.map((c) => c.name).sort(), ["plate", "post"]);
+  const found = await run(...files, larger);
   assert.deepEqual(found.changes.map((c) => c.name), ["post"]);
   assert.match(found.text, /^The surfaces of 1 other part differ by up to 0\.07 mm \(70 µm\), too little/);
   // A mark on a chip that lies 0.01 mm deep moved, and so did the lid beside it.
   const chip = (x) => [...bar([[-8, -8], [8, -8], [8, 8], [-8, 8]], 1), ...tube(1, 0.5, 0.01, 0.01).map((t) => t.map(([a, b, z]) => [a + x, b, z + 1]))];
   const [before, after] = [obj({ chip: chip(-5), lid: plate(5) }), obj({ chip: chip(-4), lid: plate(6) })];
-  const marked = await run(before, after);
+  const marked = await run(before, after, larger);
   assert.deepEqual(marked.changes.map((c) => c.name), ["lid"]);
-  assert.equal(marked.text, "The surfaces of 1 other part differ by up to 0.01 mm (10 µm), too little to be listed as a change at the threshold of 0.15 mm. " +
+  assert.equal(marked.text, "The surfaces of 1 other part differ by up to 0.01 mm (10 µm), too little to be listed as a change at the threshold of 0.2 mm. " +
     "A surface threshold of 0.001 mm shows where.");
-  const close = await run(before, after, { tolerance: 0.001 });
-  assert.deepEqual([close.changes.map((c) => c.name).sort(), close.text], [["chip", "lid"], ""]);
+  for (const tolerance of [0.15, 0.001]) {
+    const close = await run(before, after, { tolerance });
+    assert.deepEqual([close.changes.map((c) => c.name).sort(), close.text], [["chip", "lid"], ""], String(tolerance));
+  }
 });
 
 test("a part that moved by a little more than the threshold is listed", async () => {
@@ -250,7 +255,7 @@ test("the parts behind the count have names, the largest difference first and no
       triangles.map((_, k) => "f " + [1, 2, 3].map((c) => c - 1 + 3 * k - 3 * triangles.length).join(" ")).join("\n");
   }).join("\n") + "\n") });
   const said = async (count, name) => {
-    const { report } = await compare(file(Array(count).fill(0), name), file(Array.from({ length: count }, (_, i) => 0.03 + i / 500), name), () => {});
+    const { report } = await compare(file(Array(count).fill(0), name), file(Array.from({ length: count }, (_, i) => 0.03 + i / 500), name), () => {}, { ...defaults, ...larger });
     const [{ text }] = report.remarks;
     assert.ok(!/post|screw/.test(text)); // the comment on GitHub prints the sentence
     const { listed, more } = partsOf(report, text) ?? { listed: [], more: 0 };
@@ -300,24 +305,28 @@ test("a tiny feature that is gone from a STEP part is not without changes", asyn
     const { report } = await compare(chip(bumps), head, async () => cad, { ...defaults, ...settings });
     return [report.changes.map((c) => c.name).join(), (report.remarks ?? []).map((r) => r.text).join(" ")];
   };
-  const said = (gap, others = "") => `The surfaces ${others}differ by up to ${gap}, too little to be listed as a change at the threshold of 0.15 mm. A surface threshold of 0.001 mm shows where.`;
+  const said = (gap, others = "") => `The surfaces ${others}differ by up to ${gap}, too little to be listed as a change at the threshold of 0.2 mm. A surface threshold of 0.001 mm shows where.`;
   const gone = bumps.toSpliced(7, 1), moved = bumps.with(7, [[0.01, 0, 0.75], [0.05, 0.05, 0.05]]);
   assert.deepEqual(await judge(chip(bumps)), ["", ""]);
-  assert.deepEqual(await judge(chip(gone)), ["", said("0.05 mm (50 µm)")]);
-  assert.deepEqual(await judge(chip(moved)), ["", said("0.01 mm (10 µm)")]);
-  assert.deepEqual(await judge(chip(gone, 3)), ["lid", said("0.05 mm (50 µm)", "of 1 other part ")]);
-  assert.deepEqual(await judge(chip(moved, 3)), ["lid", said("0.01 mm (10 µm)", "of 1 other part ")]);
-  assert.deepEqual(await judge(chip(gone), { tolerance: 0.001 }), ["die", ""]);
-  assert.deepEqual(await judge(chip(moved), { tolerance: 0.001 }), ["die", ""]);
+  assert.deepEqual(await judge(chip(gone), larger), ["", said("0.05 mm (50 µm)")]);
+  assert.deepEqual(await judge(chip(moved), larger), ["", said("0.01 mm (10 µm)")]);
+  assert.deepEqual(await judge(chip(gone, 3), larger), ["lid", said("0.05 mm (50 µm)", "of 1 other part ")]);
+  assert.deepEqual(await judge(chip(moved, 3), larger), ["lid", said("0.01 mm (10 µm)", "of 1 other part ")]);
+  for (const tolerance of [0.15, 0.001]) {
+    assert.deepEqual(await judge(chip(gone), { tolerance }), ["die", ""]);
+    assert.deepEqual(await judge(chip(moved), { tolerance }), ["die", ""]);
+  }
 });
 
 test("pads that moved a little are said beside a new name of the part", async () => {
   // As in a chip package: the outer pads moved by 0.05 mm, and the part got another name.
   const chip = (name, y) => solids({ [name]: [[[-1.5, -1.5, 0], [3, 3, 0.9]], ...[-1.4, 1].flatMap((x) => [-y, y - 0.35].map((at) => [[x, at, 0.9], [0.4, 0.35, 0.2]]))] });
-  const cad = await occt(), { report } = await compare(chip("DFN 6 1mm", 0.95), chip("DFN 6 0.95mm", 1), async () => cad);
+  const cad = await occt(), judge = async (settings) => (await compare(chip("DFN 6 1mm", 0.95), chip("DFN 6 0.95mm", 1), async () => cad, { ...defaults, ...settings })).report;
+  assert.deepEqual((await judge()).changes.map((c) => [c.category, c.evidence?.max_sample_mm?.toFixed(3)]), [["geometry_modified", "0.050"], ["metadata_changed", undefined]]);
+  const report = await judge(larger);
   assert.deepEqual(report.changes.map((c) => [c.category, c.field]), [["metadata_changed", "name"]]);
   // The list of a preview, and that of files whose remarks are on the page already.
-  const text = "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. A surface threshold of 0.001 mm shows where.";
+  const text = "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.2 mm. A surface threshold of 0.001 mm shows where.";
   assert.deepEqual(besideRows(report), { heading: "Only differences below the threshold", text });
   assert.deepEqual(besideRows(report, true), { heading: "Only differences below the threshold", text: "" });
   assert.deepEqual(besideRows({ threshold_mm: 0.15 }), { heading: "No design changes found above 0.15 mm", text: "" });
@@ -329,7 +338,8 @@ test("a STEP part that is hardly longer is not without changes", async () => {
   const longer = text.replaceAll("'',(360.,", "'',(360.1,");
   assert.notEqual(longer, text);
   const cad = await occt(), step = (body) => ({ name: "frame.step", bytes: strToU8(body) });
-  const { report } = await compare(step(text), step(longer), async () => cad);
+  assert.ok(Math.abs(peak((await compare(step(text), step(longer), async () => cad)).report) - 0.1) < 1e-4);
+  const { report } = await compare(step(text), step(longer), async () => cad, { ...defaults, ...larger });
   assert.deepEqual([report.changes, report.remarks.map((r) => [r.kind, r.differs])], [[], [["below_threshold", true]]]);
   assert.match(report.remarks[0].text, /^The surfaces differ by up to 0\.1 mm, too little/);
 });
@@ -373,6 +383,8 @@ test("facets that are parallel by chance are no flat faces, and an STL is not ou
   assert.ok(Math.abs(flatGap(part(plate(0, 0.3)), part(plate(0.01, 0.3)), [0, 0, 0]) - 0.01) < 1e-5);
   // The same STEP part against a mesh of it that is 0.01 mm lower.
   const cad = await occt(), step = solids({ block: [[[0, 0, 0], [20, 20, 5]]] });
-  const { report } = await compare(step, stl(bar([[0, 0], [20, 0], [20, 20], [0, 20]], 4.99)), async () => cad);
+  const lower = stl(bar([[0, 0], [20, 0], [20, 20], [0, 20]], 4.99));
+  assert.ok(Math.abs(peak((await compare(step, lower, async () => cad)).report) - 0.01) < 1e-5);
+  const { report } = await compare(step, lower, async () => cad, { ...defaults, ...larger });
   assert.match(report.remarks.map((r) => r.text).join(" "), /up to 0\.01 mm \(10 µm\), .* another export of the same shape\./);
 });

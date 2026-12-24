@@ -146,7 +146,9 @@ const written = (colors: Iterable<string>) => {
 // compared: another shape has other faces, of a part that turned only the share of each color is known, and in a large
 // model there is no time for all.
 export function recolored(a: Parsed, b: Parsed, scene: Scene, changes: Change[], laid: (Laid | undefined)[], threshold: number) {
-  const reshaped = new Set(changes.filter(({ category }) => category === "geometry_modified" || category === "geometry_inconclusive").flatMap((c) => c.occ.head));
+  // After an edit below the threshold the faces still lie on each other.
+  const reshaped = new Set(changes.filter(({ category, evidence }) => category === "geometry_inconclusive" ||
+    (category === "geometry_modified" && !(Number(evidence?.max_sample_mm) <= threshold))).flatMap((c) => c.occ.head));
   const found: Omit<Change, "level">[] = [];
   let open = 0, left = SLOW;
   const search = (triangles: number) => {

@@ -17,6 +17,7 @@ const LARGE = 0.15; // mm, the most that steep facets can cut
 export const SLACK = 0.02; // mm, how exactly a round part can be laid on its other facets after a move
 const CURVE = Math.cos((35 * Math.PI) / 180); // facets of a curve meet at less, when we make them
 const PARALLEL = 1 - 1e-7; // facets of a free-form surface can be parallel to within a degree by chance
+export const parallel = (a: Vector3, b: Vector3) => a.dot(b) > PARALLEL;
 const LIMIT = 200000; // triangles, a finer mesh has no facets that could explain a difference
 
 type Facet = { normal: Vector3; out: number; in: number; flat: boolean }; // how far it can cut on either side, and whether it is a flat face, if we made it
@@ -101,7 +102,7 @@ function facetsOf({ positions: p, index }: ParsedPart, noise: number, ofPart?: S
   return { facets, corner, touching, cut, directions };
 }
 
-function side(part: ParsedPart, noise: number) {
+export function side(part: ParsedPart, noise: number) {
   const g = new BufferGeometry(), index = part.index.slice(); // the tree sorts it
   g.setAttribute("position", new BufferAttribute(part.positions, 3));
   g.setIndex(new BufferAttribute(index, 1));
@@ -185,7 +186,7 @@ export function flatGap(a: ParsedPart, b: ParsedPart, offset: number[]) {
       for (let k = 0; k < 3; k++) point.addScaledVector(corner.fromArray(from.part.positions, 3 * from.part.index[3 * t + k]), 1 / 3);
       if (!to.tree.closestPointToPoint(point.add(step), hit) || hit.distance <= gap) continue;
       const along = Math.abs(corner.subVectors(point, hit.point).dot(normal));
-      if (along > 0.999 * hit.distance && to.facets.touching[to.facets.corner[to.index[3 * hit.faceIndex]]].some((facet) => facet.flat && facet.normal.dot(normal) > PARALLEL))
+      if (along > 0.999 * hit.distance && to.facets.touching[to.facets.corner[to.index[3 * hit.faceIndex]]].some((facet) => facet.flat && parallel(facet.normal, normal)))
         gap = hit.distance;
     }
   }

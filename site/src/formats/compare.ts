@@ -13,6 +13,7 @@ import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "
 import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
+import { certain } from "./certain.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
@@ -28,6 +29,7 @@ import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
+const brep = /\.(ste?p|ige?s|brep)$/i;
 const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
 
@@ -265,7 +267,16 @@ export async function compare(
     look.gaps.set(one.positions, 0);
     return { exact };
   };
-  const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
+  // The threshold is there for what another export can explain, unless somebody asked for a larger one.
+  const own = [base, head].map((f) => brep.test(f.name)) as [boolean, boolean];
+  let most = 1000000; // triangles
+  const small: Parameters<typeof approximateDiff>[5] = settings.tolerance > defaults.tolerance ? undefined : (one, two, shift, moved, gap, marks) => {
+    if (gap !== undefined && gap < 2 * finest) return;
+    most -= (one.index.length + two.index.length) / 3;
+    const found = most < 0 ? undefined : certain(one, two, shift, moved, own, marks);
+    return found && faces?.(one, two, shift) !== undefined ? undefined : found;
+  };
+  const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain, small);
   result.report.threshold_mm = settings.tolerance;
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +
@@ -279,7 +290,7 @@ export async function compare(
   const others = result.report.changes.some(isShape);
   // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly. At a curve, most
   // of all a free-form one, they can be off by any small amount, so they leave a doubt there.
-  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
+  const ours = own.filter(Boolean).length, exact = ours > 0;
   const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
     if (!exact) return facets(one, two, shift, false)?.explained === false ? mm : 0;
     const flat = ours === 2 ? flatGap(one, two, shift) : 0;
