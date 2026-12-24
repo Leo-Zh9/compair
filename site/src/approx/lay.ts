@@ -3,6 +3,7 @@
 
 import { BufferAttribute, BufferGeometry, Vector3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
+import { nearestOn } from "./nearest.ts";
 import { spread } from "../formats/spread.ts";
 
 export interface Body {
@@ -155,13 +156,13 @@ export function lay(a: Body, b: Body, allowance: Allowance): Pose | null {
     g.setAttribute("position", new BufferAttribute(positions, 3));
     g.setIndex(new BufferAttribute(index, 1));
     const options = { maxLeafTris: 10, indirect: true }; // leave the order of the triangles alone
-    return new MeshBVH(g, options);
+    return nearestOn(new MeshBVH(g, options));
   };
   const onto = treeOf(b), from = treeOf(a);
   const point = new Vector3(), hit = { point: new Vector3(), distance: 0, faceIndex: 0 };
-  const nearest = (tree: MeshBVH, p: number[]) => {
+  const nearest = (on: ReturnType<typeof nearestOn>, p: number[]) => {
     allowance.points--;
-    tree.closestPointToPoint(point.set(p[0], p[1], p[2]), hit);
+    on(point.set(p[0], p[1], p[2]), hit);
     return hit.distance;
   };
   // Moves the points a little closer to the surface: one least-squares step along the directions to
