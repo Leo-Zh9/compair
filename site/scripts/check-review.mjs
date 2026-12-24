@@ -1201,6 +1201,25 @@ async function drawings() {
       assert.ok((await look()).marked > large, "the changed place is not in view " + speed);
       await btn("Fit").click();
       assert.ok(near < (await camera("wipe")).distance / 20, "the click does not go to one place " + speed);
+      const goes = p.locator(".change[aria-pressed=true] + .evidence .placements");
+      if (added === strip) {
+        assert.equal(await goes.count(), 0, "one place has no list of places");
+        continue;
+      }
+      // The same control as for copies goes from one place to the next.
+      assert.match(await goes.innerText(), /^Place\s+1\s+2$/);
+      const at = [];
+      for (const n of ["1", "2"]) {
+        await goes.getByRole("button", { name: n, exact: true }).click();
+        await p.waitForTimeout(1500);
+        assert.equal(await goes.locator("[aria-pressed=true]").innerText(), n);
+        assert.ok((await look()).marked > large, `place ${n} is not in view ${speed}`);
+        const { target, distance } = await camera("wipe");
+        at.push(target[0]);
+        assert.ok(distance < near * 3, `place ${n} is far away`);
+      }
+      assert.ok(Math.abs(at[0] - at[1]) > 20, "both places are the same");
+      assert.equal(await change().count(), 1, "going to a place clears the selection");
     }
     // A slot of 0.1 mm moved by 0.5 mm. Only a thin line of it is seen from outside, so the click shows a piece of it.
     const slot = (x) => "o plate\n" + block(0, [0, 0, 0], [60, 60, 2]) + block(1, [0, 0, 2], [x, 60, 1]) + block(2, [x + 0.1, 0, 2], [59.9 - x, 60, 1]);
@@ -1228,6 +1247,32 @@ async function drawings() {
       const { marked } = await look();
       assert.ok(marked > 0.001 && marked < 0.1, `the slot is not in color after a turn by ${dx}, ${dy}: ${marked}`);
     }
+    // The outline grew, and a small block inside it is new. It has a number too.
+    await open();
+    await files(...[plate, "o plate\n" + block(0, [-1, -1, 0], [82, 82, 4]) + block(1, [55, 60, 4], [4, 4, 4])].map((text, i) =>
+      ({ name: `outline-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.waitForTimeout(1500);
+    const listed = p.locator(".change[aria-pressed=true] + .evidence .placements");
+    assert.match(await listed.innerText(), /^Place\s+1\s+2$/);
+    await listed.getByRole("button", { name: "2", exact: true }).click();
+    await p.waitForTimeout(1500);
+    assert.ok((await camera("wipe")).target.every((v, i) => Math.abs(v - [57, 62, 6][i]) < 1.5), "place 2 is not the small block");
+    // Two large blocks at the corners fill the view already, so the first click goes to one of them, and the next one clears.
+    await open();
+    await files(...[plate, plate + block(1, [0, 0, 4], [20, 20, 20]) + block(2, [60, 60, 4], [20, 20, 20])].map((text, i) =>
+      ({ name: `corners-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.waitForTimeout(1500);
+    const corners = (await camera("wipe")).distance;
+    await change().click();
+    await p.waitForTimeout(1500);
+    assert.equal(await p.locator(".placements [aria-pressed=true]").innerText(), "1");
+    assert.ok((await camera("wipe")).distance < 0.7 * corners, "the first click does not go to a place");
+    await change().click();
+    assert.equal(await change().count(), 0);
     // Hide while the search goes on: the camera does not turn to the hidden part.
     await open();
     await files(...[[plate + rib, 2], [plate + rib + added, 3]].map(([text, n], i) => ({ name: `two-v${i + 1}.obj`, mimeType: "text/plain",
