@@ -1,4 +1,5 @@
 import { textOf } from "./stepText.ts";
+import { Damaged } from "./unsupported.ts";
 
 const codes = (text: string) => new TextEncoder().encode(text);
 const [HASH, QUOTE, OPEN, COMMA, IS, SEMICOLON, SLASH, STAR] = codes("#'(,=;/*"), END = codes("end-iso-10303-21");
@@ -49,10 +50,10 @@ export function damagedStep(bytes: Uint8Array) {
       continue;
     } else if (last === SEMICOLON && END.every((v, k) => (bytes[i + k] | 32) === v)) { // in small letters, as the kernel reads both
       if (bytes.subarray(0, i).includes(0) || (missing.size && shapesMissing(bytes, missing)))
-        throw new Error("This STEP file is damaged, and parts may be missing from it. Download or export it again.");
+        throw new Damaged("This STEP file is damaged, and parts may be missing from it. Download or export it again.");
       return missing.size ? "At least one STEP file is damaged. Data such as a color or a property is missing from it." : undefined;
     }
     last = c;
   }
-  throw new Error("This STEP file is cut off. Its end is missing. Download or export it again.");
+  throw new Damaged("This STEP file is cut off. Its end is missing. Download or export it again.");
 }
