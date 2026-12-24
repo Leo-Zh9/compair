@@ -49,8 +49,10 @@ test("a DAE without a header is read in the units and with the axis of the stand
   const read = async (asset) => box((await model(file("tip.dae", dae({ asset })), "mm")).parts[0]);
   assert.deepEqual(await read(""), await read('<asset><unit meter="1"/><up_axis>Y_UP</up_axis></asset>'));
   assert.deepEqual(await read(""), [0, 9000, 0, 9000, 0, 9000]);
-  for (const asset of ["", "<asset/>", "<asset><up_axis>Y_UP</up_axis></asset>", '<asset><unit name="inch"/></asset>', '<asset/><extra><unit meter="0.001"/></extra>'])
+  for (const asset of ["", "<asset/>", "<asset><up_axis>Y_UP</up_axis></asset>", '<asset><unit name=""/></asset>', '<asset/><extra><unit meter="0.001"/></extra>'])
     assert.deepEqual(await said(dae({ asset }), dae({ asset })), [[], ["At least one DAE file does not name its unit. It was read in meters."]], asset);
+  const sizeless = dae({ asset: '<asset><unit name="millimeter"/></asset>' });
+  assert.deepEqual(await said(sizeless, sizeless), [[], ["At least one DAE file names a unit but not its size. It was read in meters."]]);
   for (const asset of ['<asset><unit name="inch" meter="0.0254"/></asset>', '<asset><unit name="meter"/></asset>', "<asset>\n<created/><unit\n meter = '1'></unit></asset>"])
     assert.deepEqual(await said(dae({ asset }), dae({ asset })), [[], []], asset);
 });
