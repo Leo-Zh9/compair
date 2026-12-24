@@ -15,7 +15,7 @@ inputs:
     description: Threshold in mm for sampled surface checks. Does not affect exact STEP checks.
     default: "0.15"
   time-limit:
-    description: Seconds for the whole review, or 0 for no limit. Keep it at least five minutes below timeout-minutes. The default is 220 seconds.
+    description: Seconds for the whole review, or 0 for no limit. Keep it at least 80 seconds below timeout-minutes, better five minutes. The default is 220 seconds.
     default: ""
   base:
     description: Base commit. Defaults to the pull request's base.

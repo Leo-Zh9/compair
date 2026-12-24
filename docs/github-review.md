@@ -68,7 +68,7 @@ The Action compares the PR head with the commit where its branch left the target
 
 ## Keep builds independent
 
-The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the comment appears before GitHub stops the job. Without `DATUM_TIME_LIMIT` a review ends after 220 seconds, because earlier versions of the workflow allowed five minutes ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
+The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the comment appears before GitHub stops the job. Without a limit of its own a review ends after 220 seconds, because earlier versions of the workflow allowed five minutes ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
 
 Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub can leave no report. None of this prevents merging when the workflow is optional.
 
@@ -88,15 +88,26 @@ A part that finishes in time gets the same result on a slow runner as on a fast 
 
 ### Give a review more time
 
-When the time was not enough, the comment and the job summary say so near the top, also when the check is green. A workflow from an earlier version has five minutes and no `DATUM_TIME_LIMIT`. Change it to what the supplied workflow has now, because raising `timeout-minutes` alone changes nothing:
+When the time was not enough, the comment and the job summary say so near the top, also when the check is green. A workflow from an earlier version has five minutes for the job and no limit of its own for the review. Give it both, because raising `timeout-minutes` alone changes nothing:
+
+```yaml
+    timeout-minutes: 60
+```
+
+```yaml
+        with:
+          time-limit: 3300
+```
+
+`time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing, and the review keeps its 220 seconds. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
+
+The input needs a commit of the Action that is newer than `4b6ad50`, which the supplied workflow pins. That commit ignores the input, and GitHub warns about an unexpected input. It reads the variable `DATUM_TIME_LIMIT` instead, as the supplied workflow sets it. The variable still works in newer commits when the input is not set:
 
 ```yaml
     timeout-minutes: 60
     env:
       DATUM_TIME_LIMIT: 3300
 ```
-
-`DATUM_TIME_LIMIT` is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
 
 ## Custom author
 

@@ -13,7 +13,8 @@ if [[ -n "${TIME_LIMIT:-}" ]]; then
   export DATUM_TIME_LIMIT="$TIME_LIMIT"
 fi
 if [[ ! "${DATUM_TIME_LIMIT:-0}" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
-  echo "::error::$limit_name must be a whole number of seconds from 1 to 999999, without a unit, or 0 for no limit. It is '$DATUM_TIME_LIMIT'." >&2
+  # On one line: GitHub reads a line that starts with :: as a command.
+  echo "::error::$limit_name must be a whole number of seconds from 1 to 999999, without a unit, or 0 for no limit. It is '${DATUM_TIME_LIMIT//[[:cntrl:]]/ }'." >&2
   exit 1
 fi
 if [[ "${DATUM_PLANNED:-}" != true ]]; then date +%s > "$RUNNER_TEMP/datum-started"; fi
