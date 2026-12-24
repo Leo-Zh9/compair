@@ -1,4 +1,4 @@
-import { Box3, MathUtils, Matrix4, Sphere, Spherical, Vector3 } from "three";
+import { Box3, MathUtils, Matrix4, Sphere, Spherical, Triangle, Vector3 } from "three";
 import type { BufferGeometry } from "three";
 
 // A drawn mesh. `hot` marks the triangles that changed, if only some of them did.
@@ -205,11 +205,14 @@ export function advance<T>(search: Generator<void, T>, time: number) {
   }
 }
 
-interface Spot {
+export interface Spot {
   box: Box3;
   area: number;
   at: Vector3;
+  triangles: Vector3[][]; // of a very fine mesh only some
 }
+
+const ROW = 1024; // of cells, more than a mark can have
 
 // The separate places where triangles are marked, the largest first, each with the middle of its largest triangle.
 export function spots({ geometry, hot }: Body): Spot[] {
@@ -224,8 +227,10 @@ export function spots({ geometry, hot }: Body): Spot[] {
   const region = new Box3();
   const triangles = marked.filter((_, i) => i % step === 0).map((face) => [0, 1, 2].map((k) => corner(face, k)));
   for (const triangle of triangles) for (const at of triangle) region.expandByPoint(at);
-  // What meets in one of 32 x 32 x 32 cells, or in two cells side by side, belongs together.
-  const size = region.getSize(new Vector3()).length() / 32 || 1;
+  // What meets in one small cell, or in two cells side by side, belongs together. If a mark goes round the whole part,
+  // the cells still have to tell a small hole from it.
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const size = Math.min(region.getSize(new Vector3()).length() / 32, geometry.boundingSphere!.radius / 50) || 1;
   const parent = new Map<number, number>();
   const root = (cell: number): number => {
     let at = cell;
@@ -235,7 +240,7 @@ export function spots({ geometry, hot }: Body): Spot[] {
   };
   const cellOf = (at: Vector3) => {
     const [x, y, z] = at.clone().sub(region.min).divideScalar(size).toArray().map(Math.floor);
-    const cell = x + 1 + 64 * (y + 1 + 64 * (z + 1));
+    const cell = x + 1 + ROW * (y + 1 + ROW * (z + 1));
     if (!parent.has(cell)) parent.set(cell, cell);
     return cell;
   };
@@ -245,17 +250,49 @@ export function spots({ geometry, hot }: Body): Spot[] {
     parent.set(root(c), root(a));
   }
   for (const cell of [...parent.keys()])
-    for (const x of [-1, 0, 1]) for (const y of [-64, 0, 64]) for (const z of [-4096, 0, 4096])
+    for (const x of [-1, 0, 1]) for (const y of [-ROW, 0, ROW]) for (const z of [-ROW * ROW, 0, ROW * ROW])
       if (parent.has(cell + x + y + z)) parent.set(root(cell + x + y + z), root(cell));
   const found = new Map<number, Spot & { largest: number }>();
   for (const triangle of triangles) {
     const [a, b, c] = triangle, key = root(cellOf(a));
-    const spot = found.get(key) ?? { box: new Box3(), area: 0, at: a, largest: 0 };
+    const spot = found.get(key) ?? { box: new Box3(), area: 0, at: a, triangles: [], largest: 0 };
     for (const at of triangle) spot.box.expandByPoint(at);
+    spot.triangles.push(triangle);
     const area = b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
     spot.area += step * area;
     if (area > spot.largest) Object.assign(spot, { largest: area, at: a.clone().add(b).add(c).divideScalar(3) });
     found.set(key, spot);
   }
   return (geometry.userData.spots = [...found.values()].sort((a, b) => b.area - a.area));
+}
+
+export interface Place extends Spot {
+  base: boolean; // marked in the old revision
+  head: boolean; // and in the new one
+}
+
+// Whether two marks come this close to each other.
+function meet(a: Spot, b: Spot, distance: number) {
+  if (!a.box.clone().expandByScalar(distance).intersectsBox(b.box)) return false;
+  const near = new Vector3(), triangle = new Triangle();
+  return [[a, b], [b, a]].some(([from, to]) => {
+    const corners = from.triangles.flat(), step = Math.ceil(corners.length / 300);
+    return corners.some((at, i) => i % step === 0 && to.triangles.some(([p, q, r]) =>
+      triangle.set(p, q, r).closestPointToPoint(at, near).distanceTo(at) <= distance));
+  });
+}
+
+// The separate places of a change, the largest first. Each revision marks an edit on its own surface, and the two are
+// no further apart than the largest distance that was found, so marks that come that close are one place.
+export function places(base: Spot[], head: Spot[], distance: number): Place[] {
+  let found: Place[] = base.map((spot) => ({ ...spot, base: true, head: false }));
+  for (const spot of head) {
+    const near = found.filter((place) => place.base && meet(place, spot, distance));
+    const all = [spot, ...near].sort((a, b) => b.area - a.area);
+    found = [...found.filter((place) => !near.includes(place)), {
+      ...all[0], box: all.reduce((box, one) => box.union(one.box), new Box3()), triangles: all.flatMap((one) => one.triangles),
+      base: near.length > 0, head: true,
+    }];
+  }
+  return found.sort((a, b) => b.area - a.area);
 }

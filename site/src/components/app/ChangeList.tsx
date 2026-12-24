@@ -10,6 +10,7 @@ export type Expanded = Partial<Record<Section, boolean>>; // the groups that are
 
 // Otherwise nobody knows why Before and After look the same after a move of the whole model.
 const LAID = "The view lays both files on each other.";
+const PLACES = 8; // to go to, the largest ones
 
 export function ChangeList({
   colors,
@@ -21,6 +22,9 @@ export function ChangeList({
   notes,
   selected,
   onSelect,
+  places: found,
+  place: chosen,
+  onPlace,
   related,
   onRelated,
   scrollKey,
@@ -41,6 +45,9 @@ export function ChangeList({
   notes?: SampleInfo["notes"];
   selected: number | null;
   onSelect: (i: number) => void;
+  places: number; // where the selected part changed
+  place: number | null;
+  onPlace: (i: number) => void;
   related: { row: number; part: number; overlap?: string }[];
   onRelated: (i: number, part: number) => void;
   scrollKey: number;
@@ -171,6 +178,19 @@ export function ChangeList({
                   <button key={p.i} aria-pressed={p.i === r.i} onClick={() => onSelect(p.i)}>
                     {p.cat === "quantity_changed" ? delta(p) : i + 1}
                   </button>
+                ))}
+              </div>
+            )}
+            {r.cat === "geometry_modified" && !(multi && repeated) && found > 1 && (
+              <div className="placements">
+                Place{" "}
+                {Array.from({ length: Math.min(found, PLACES) }, (_, i) => (
+                  <span key={i} className="whitespace-nowrap">
+                    <button aria-pressed={i === chosen} onClick={() => onPlace(i)}>
+                      {i + 1}
+                    </button>
+                    {i + 1 === PLACES && found > PLACES && " of " + found}
+                  </span>
                 ))}
               </div>
             )}
