@@ -13,6 +13,7 @@ import { fromScene, part } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { looks } from "./look.ts";
+import { sortLooseFaces } from "./looseFaces.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
@@ -214,7 +215,8 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions${/^ste?p$/.test(type) ? ", or try the GitHub Action" : ""}.`);
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
       if (method === "ReadStepFile") nameSolids(bytes, r.root, r.meshes);
-      const { root, meshes } = joinFaces(r.root, r.meshes);
+      const sorted = method === "ReadIgesFile" ? sortLooseFaces(bytes, r.root, r.meshes) : undefined;
+      const { root, meshes } = joinFaces(sorted?.root ?? r.root, sorted?.meshes ?? r.meshes);
       const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
       const read = flatten(
         root,
@@ -229,7 +231,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (short) read.short = true;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
-      return read;
+      return { ...read, loose: sorted?.loose };
     }
   }
 }
