@@ -580,22 +580,26 @@ esac"""
     PROBE = """reached() { "$@" > /dev/null 2>&1 && echo yes || echo no; }
 probe() {
   echo "user $(id -u), network $(stat -Lc %i /proc/self/ns/net)"
-  echo "port $(reached bash -c "exec 3<> /dev/tcp/127.0.0.1/$1"), users $(reached cat /etc/passwd), repository $(reached cat "$2"), shared memory $(reached touch "$3")"
+  echo "port $(reached bash -c "exec 3<> /dev/tcp/127.0.0.1/$1"), users $(reached cat /etc/passwd), repository $(reached cat "$2")"
+  echo "shared memory of the machine $(reached cat "$3"), and to write to $(reached touch "$3.own")"
 }
 """
 
     def test_what_a_real_user_of_their_own_reaches(self):
         self.real_user()
-        # Everybody on the machine can read the repository and reach this port. Only the surroundings of a tool keep it away.
+        # Everybody on the machine can read the repository and this file in the shared memory, and reach this port.
+        # Only the surroundings of a tool keep it away.
         for folder in (self.tmp, self.root):
             folder.chmod(0o755)
         listener = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(listener.close)
         shared = f"/dev/shm/datum-test-{os.getpid()}"
-        self.addCleanup(subprocess.run, ["sudo", "-n", "rm", "-rf", "--", shared, f"{shared}-other", f"/tmp/datum-test-{os.getpid()}"])
-        given = f'{listener.getsockname()[1]} "{self.root}/b.step"'
+        self.addCleanup(subprocess.run, ["sudo", "-n", "rm", "-rf", "--", shared, f"{shared}.own", f"/tmp/datum-test-{os.getpid()}"])
+        Path(shared).write_text("of the machine")
+        Path(shared).chmod(0o644)
+        given = f'{listener.getsockname()[1]} "{self.root}/b.step" {shared}'
         engine = self.PROBE + f"""case $1 in prints) mkdir "$5"; exit ;; measure) echo measured; exit ;; reprint) echo "with $(cat "$5")"; exit ;; esac
-probe {given} {shared}
+probe {given}
 echo "variable ${{A_SECRET-gone}}, $(cat "${{10}}") and $(cat "${{11}}"), unit $DATUM_UNIT"
 mkdir -p left/inside "$DATUM_CACHE/left/inside" /tmp/datum-test-{os.getpid()}/inside && echo "left folders"
 echo '{{}}' > "$5" """
@@ -604,18 +608,19 @@ echo '{{}}' > "$5" """
         self.assertEqual(states, ["analyzed"] * 2, self.said)
         self.assertEqual(text.count("with measured"), 2, self.said)
         self.assertEqual(text.count("variable gone, 1 and 2, unit in\nleft folders\n"), 2, text)
+        # What a tool wrote to its shared memory was never in that of the machine.
+        self.assertFalse(Path(f"{shared}.own").exists())
         # Another user without these surroundings reaches all of it.
-        other = subprocess.run(["sudo", "-n", "-u", "nobody", "bash", "-c", self.PROBE + f"probe {given} {shared}-other"], capture_output=True, text=True)
-        self.assertRegex(other.stdout, r"^user \d+, network \d+\nport yes, users yes, repository yes, shared memory yes\n$")
-        self.assertTrue(Path(f"{shared}-other").exists())
-        inside = re.findall(r"user (\d+), network (\d+)\nport (\w+), users (\w+), repository (\w+), shared memory (\w+)\n", text)
+        other = subprocess.run(["sudo", "-n", "-u", "nobody", "bash", "-c", self.PROBE + f"probe {given}"], capture_output=True, text=True)
+        self.assertRegex(other.stdout, r"^user \d+, network \d+\nport yes, users yes, repository yes\nshared memory of the machine yes, and to write to yes\n$")
+        self.assertTrue(Path(f"{shared}.own").exists())
+        inside = re.findall(r"user (\d+), network (\d+)\nport (\w+), users (\w+), repository (\w+)\nshared memory of the machine (\w+), and to write to (\w+)\n", text)
         self.assertEqual(len(inside), 2, text)
         for user, network, *reached in inside:
             self.assertNotIn(int(user), (0, os.getuid()))
             self.assertNotEqual(int(network), os.stat("/proc/self/ns/net").st_ino)
-            # It has a shared memory, and that is not the one of the machine.
-            self.assertEqual(reached, ["no", "no", "no", "yes"])
-        self.assertFalse(Path(shared).exists())
+            # It has a shared memory to write to, and that is not the one of the machine.
+            self.assertEqual(reached, ["no", "no", "no", "no", "yes"])
         self.assertFalse(Path(f"/tmp/datum-test-{os.getpid()}").exists())
         self.assert_nothing_left()
 
@@ -636,8 +641,8 @@ print("all of it fitted")' ;;
 started = []
 try:
     for _ in range(2000): started.append(subprocess.Popen(["sleep", "302"]))
-except OSError:
-    pass
+except OSError as error:
+    print("no more:", error)
 print(len(started), "started")'
     echo '{}' > "$5" ;;
   *e.step) echo '{"changes": [{"category": "removed", "name": "lid"}]}' > "$5"; exit 1 ;;

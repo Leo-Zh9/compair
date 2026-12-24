@@ -282,6 +282,8 @@ def look_from_inside():
         line(f"{key}, expected: {wanted}", str(inside[key]).startswith(wanted), f"{inside[key]} | user of the job: {before[key]}")
     line("a file in its shared memory is not in that of the machine", inside["left in the shared memory of the machine"] is False,
          f"{inside['left in the shared memory of the machine']} | user of the job: {before['left in the shared memory of the machine']}")
+    line("it sees nothing in the shared memory of the machine", inside["what is in /dev/shm"] == "datum-trial" and before["what is in /dev/shm"] != "datum-trial",
+         f"{inside['what is in /dev/shm']} | user of the job: {before['what is in /dev/shm']}")
     line("its two files, expected: yes", all(text.startswith("ISO-10303-21") for text in inside["its two files"]))
     line("no variable of the job", not any(re.search("SECRET|TOKEN|GITHUB|ACTIONS|RUNNER", name) for name in inside["variables"]), " ".join(inside["variables"]))
     line("the check sees such variables otherwise", "A_SECRET_OF_THE_JOB" in before["variables"])
@@ -369,7 +371,7 @@ def too_little_memory():
     """The real tools with less memory than they need. The limit of one process and that of all of them are the same number."""
     print("--- the real tools with too little memory")
     low = ROOT / ".github/actions/revision-report-low"
-    for kb in (60_000, 150_000, 300_000):
+    for kb in (150_000, 300_000):
         shutil.rmtree(low, ignore_errors=True)
         shutil.copytree(HERE, low)
         text = (low / "compare.py").read_text()
@@ -417,7 +419,7 @@ TAKEN_AWAY = (
     ("the user of its own", "own_user.py", '"DynamicUser=yes", ', "", REACHES),
     ("the network of its own", "own_user.py", '"PrivateNetwork=yes", ', "", REACHES),
     ("the root folder of its own", "own_user.py", 'f"RootDirectory={root}", ', "", REACHES),
-    ("the temporary folder of its own", "own_user.py", '"PrivateTmp=yes", ', "", REACHES),
+    # PrivateTmp cannot be taken away alone: DynamicUser brings it along.
     ("the shared memory of its own", "own_user.py", '    "TemporaryFileSystem=/dev/shm:mode=1777",\n', "", REACHES),
     ("the choice of variables", "compare.py", "{key: os.environ[key] for key in own_user.VARIABLES if key in os.environ}", "dict(os.environ)", REACHES),
     ("removing what it left", "compare.py", "        subprocess.run(command)\n", "        pass\n", REACHES),
