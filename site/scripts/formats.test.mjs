@@ -1330,10 +1330,14 @@ test("a DXF ellipse has a center, a size, a direction and an arc", async () => {
   const many = (dx, dy) => [...Array.from({ length: 12 }, (_, i) => circle(dx + 20 * i, dy + ((7 * i * i) % 50), 2 + i / 10)), ellipse(dx + 300, dy, [5, 2], 0.6, 0, 200)];
   const moved = (await compare(dxf(many(0, 0)), dxf(many(500, -20)), noCad)).report;
   assert.deepEqual([moved.changes, moved.registration.translation_mm], [[], [500, -20, 0]]);
-  // One without a size draws nothing, and one without a second axis is damaged. A tilted one is not flat.
+  // One without a size draws nothing, and one without a second axis only a line. Both are counted. A tilted one is not flat.
   const report = async (e) => (await compare(dxf([...plate, e]), dxf([...plate, e]), noCad)).report;
   assert.equal((await report(ellipse(5, 5, [0, 0], 0))).remarks[0].text, "Left out: 1 single-point ellipse. The same in both files.");
-  await assert.rejects(report(ellipse(5, 5, [5, 0], 0)), /Invalid DXF ellipse/);
+  assert.equal((await report(ellipse(5, 5, [5, 0], 0))).remarks[0].text, "Left out: 1 flat ellipse. The same in both files.");
+  // A full turn that was written with fewer decimals is still one, and a gap that one can see is not.
+  const full = (end) => ["ELLIPSE", 8, "0", 10, 50, 20, 30, 11, 5, 21, 0, 40, 0.6, 41, 0, 42, end];
+  for (const end of [6.283185, 6.2832, 6.283]) assert.deepEqual(await row(flat, full(end)), []);
+  assert.deepEqual(await row(flat, full(6.28)), [["arc (°)", undefined, "0 – 359.817495"]]);
   await assert.rejects(report(ellipse(5, 5, [5, 0], 0.5).with(14, 2)), /has a ELLIPSE outside it/);
 });
 

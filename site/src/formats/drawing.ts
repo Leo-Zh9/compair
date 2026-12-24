@@ -206,7 +206,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (type === "LWPOLYLINE" && val(90) !== data.get(10)?.length) throw new Error("Invalid polyline length."); // corners would be lost
     // A polyline with one corner draws nothing.
     if (type === "LWPOLYLINE" && val(90) === 1) return leave("single-point polyline", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
-    if (type === "ELLIPSE" && !mm(11) && !mm(21)) return leave("single-point ellipse", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
+    if (type === "ELLIPSE" && ((!mm(11) && !mm(21)) || !val(40)))
+      return leave(mm(11) || mm(21) ? "flat ellipse" : "single-point ellipse", [[get(8) ?? "0", ...[10, 20, 11, 21].map((k) => mm(k))].join("\n")], at);
     if (items.has(handle)) throw new Error("Duplicate DXF handle.");
     if (items.size >= maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
     const name = (at?.name ?? "") + (raw.label ?? type) + " " + own;
@@ -247,7 +248,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       const [x, y] = [mm(11), mm(21)], ratio = val(40) * (flipped ? -1 : 1), // seen from the back it runs the other way
         [from, to] = [41, 42].map((k) => (get(k) === undefined ? (k === 41 ? 0 : 360) : (val(k) * 180) / Math.PI));
       const [u, v] = ([[x, y], [-y * ratio, x * ratio]] as Point[]).map((p) => (here ? turned(here, p) : p));
-      const sweep = turn(to - from), closed = sweep < 1e-3 || sweep > 360 - 1e-3;
+      const sweep = turn(to - from), closed = sweep < 0.02 || sweep > 359.98; // a full turn with three decimals ends at 6.283
       const read = ellipse(put([mm(10), mm(20)]), u, v, from, closed ? 360 : sweep);
       ({ shape, path: points } = read);
       course = () => read.course;
