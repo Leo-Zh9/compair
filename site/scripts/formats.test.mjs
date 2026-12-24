@@ -1513,7 +1513,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ]),
       ["arm.gltf", gltf({ extensions: { CESIUM_RTC: { center: [5, 0, 0] } } }), /CESIUM_RTC/],
       ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
-      ["arm.dae", dae("image"), /^Export a static DAE/],
+      ["arm.dae", dae("controller"), /^Export a static DAE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
       ["plate.dxf", dxf("ELLIPSE"), /^Unsupported DXF entity ELLIPSE\. /],
       ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],
@@ -1645,7 +1645,7 @@ test("a damaged file never shows the words of a library", async () => {
   await words("part.gltf", '{"asset": {"version": "3.0"}}');
   await words("part.glb", new Uint8Array([1, 2, 3]));
   await words("part.dae", "<COLLADA><library_geometries>");
-  await words("part.dae", "<COLLADA>\n<image></COLLADA>", " The fault is at line 2, character 17.");
+  await words("part.dae", "<COLLADA>\n<tristrips></COLLADA>", " The fault is at line 2, character 21.");
   await words("arm.urdf", '<robot name="r"><link name="a"></joint></robot>', " The fault is at line 1, character 39.");
   const old = JSON.stringify({ asset: { version: "1.0" }, nodes: {} }), head = Buffer.alloc(20);
   [0x46546c67, 1, 20 + old.length, old.length, 0].forEach((n, i) => head.writeUInt32LE(n, 4 * i));
