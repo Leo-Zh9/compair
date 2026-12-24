@@ -158,12 +158,14 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         throw new Unsupported(refused);
       }
       // The loader needs this element, but not what is in it. The standard has a value for each part of it.
-      if (!/<asset\b/.test(text)) text = text.replace(/<COLLADA\b[^>]*>/, "$&<asset/>");
+      const bare = !/<asset\b/.test(text);
+      if (bare) text = text.replace(/<COLLADA\b[^>]*>/, "$&<asset/>");
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
       // The loader would fetch the images. Without them a material has no color of its own to compare.
       const textured = /<texture\b/.test(text);
       text = text.replace(/<bump\b[^>]*(?<!\/)>[^]*?<\/bump>|<texture\b[^>]*?(?:\/>|>[^]*?<\/texture>)/g, "");
       const warning = [
+        bare && "At least one DAE file does not name its unit. It was read in meters.",
         textured && "At least one DAE file has textures. Its colors and textures were not compared.",
         /<(?:skin|animation)\b/.test(text) && atRest,
       ].filter(Boolean).join(" ") || undefined;
