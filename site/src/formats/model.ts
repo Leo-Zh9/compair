@@ -12,6 +12,7 @@ import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
+import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
 import { looks } from "./look.ts";
 import { shapeIds } from "./shapes.ts";
@@ -78,6 +79,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     case "obj": {
       const text = decoder.decode(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
+      const warning = checkObj(text);
       // One line or point record makes the loader drop every face of its object.
       const faces = text.replace(/^[ \t]*[lp].*/gm, "");
       const scene = new OBJLoader(manager).parse(faces);
@@ -85,7 +87,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       // The loader skips these lines. They can hold more of the model.
       const besides = text.match(/^[ \t]*(?!(?:#|(?:v|vt|vn|f|l|p|o|g|s|usemtl|mtllib)(?!\S)))\S.*/gm)?.join("\n");
       const used = text.match(/^[ \t]*usemtl\s.*/gm)?.map((line) => line.trim()).join("\n");
-      return { ...fromScene(scene, scale), besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
+      return { ...fromScene(scene, scale), warning, besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
@@ -111,6 +113,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     }
     case "dae": {
       const text = decoder.decode(bytes);
+      checkDae(text);
       // The loader skips strips and fans, and reads only one polygon of each polygons element.
       const partial =
         /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1].toLowerCase() ??
@@ -131,9 +134,8 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const older = () => new Unsupported("Export the file as glTF 2.0. It holds glTF 1.0.");
       if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("Incomplete GLB file.");
       if (type === "glb" && new DataView(data).getUint32(4, true) === 1) throw older();
-      const json = JSON.parse(
-        decoder.decode(type === "glb" ? new Uint8Array(data, 20, new DataView(data).getUint32(12, true)) : data),
-      );
+      const length = type === "glb" ? new DataView(data).getUint32(12, true) : 0;
+      const json = JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data));
       if (/^1\./.test(json.asset?.version)) throw older();
       // A file can also use one without listing it. That is not valid, but it is no reason to skip it.
       const extensions: string[] = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? []),
@@ -155,6 +157,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         }
       if (!(unpacked <= standardBytes)) throw new Error("The compressed glTF is larger than 100 MB when unpacked.");
       for (const b of json.buffers ?? []) if (b.uri) manager.resolveURL(b.uri);
+      checkBuffers(type === "glb" ? "GLB" : "glTF", json.buffers, type === "glb" ? Math.max(0, data.byteLength - 28 - length) : undefined);
       if (!globalThis.ProgressEvent) Object.assign(globalThis, { ProgressEvent: class extends Event {} });
       const loader = new GLTFLoader(manager);
       // The loader reads every scene, but keeps the nodes of the last one only. Leave it the one to show.
