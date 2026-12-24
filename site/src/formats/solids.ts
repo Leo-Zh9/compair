@@ -237,13 +237,16 @@ export class Nodes {
     for (let i = 0; i < p.length; i += 3) {
       const at = [p[i] + shift[0], p[i + 1] + shift[1], p[i + 2] + shift[2]], known = this.near(at, POINT);
       if (known) known.times++;
-      else this.cells.set(this.key(at), { at, times: 1 });
+      else this.cells.set(this.cell(at).join(), { at, times: 1 });
     }
   }
-  private key = (p: Point) => p.map((v) => Math.floor(v / NODE)).join();
+  private cell = (p: Point) => p.map((v) => Math.floor(v / NODE));
+  // The cells around that of the point, by their numbers. A point moved by the width of a cell and divided
+  // again can land in the same cell or two further: a hair below zero it always does.
   near(p: Point, limit = NODE) {
+    const [i, j, k] = this.cell(p);
     for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
-      const found = this.cells.get(this.key([p[0] + x * NODE, p[1] + y * NODE, p[2] + z * NODE]));
+      const found = this.cells.get([i + x, j + y, k + z].join());
       if (found && far(found.at, p) <= limit) return found;
     }
   }

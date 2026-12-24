@@ -5,7 +5,7 @@ import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
-import { exactFaces, solidsOf } from "../src/formats/solids.ts";
+import { exactFaces, fits, Nodes, solidsOf, Step } from "../src/formats/solids.ts";
 
 const fixture = (path) => readFileSync(new URL(`../../fixtures/controlled/${path}.step`, import.meta.url), "utf8");
 const step = (text) => ({ name: "frame.step", bytes: strToU8(text) });
@@ -118,6 +118,57 @@ test("only what defines a shape counts, not what a file says about it", async ()
     assert.equal(compared(good, bad), undefined, knots);
   }
 });
+
+test("a node is found from every point within its reach", () => {
+  const found = (node, from) => new Nodes({ positions: new Float32Array(3) }, node).near(from)?.at;
+  // A place that was worked out lies a hair below zero, and the node of the triangles at zero.
+  assert.deepEqual(found([1.5, 0.175, 0], [1.5, 0.175, -8.4e-26]), [1.5, 0.175, 0]);
+  // The same at every border between two cells, from both sides, near zero and far from it.
+  for (const border of [0, -0, 0.003, 0.009, 3, 300, 1e6, -0.006, -1.5, -1e6]) for (const off of [0, 1e-300, 1e-26, 1e-12, 1e-4, 2.9e-3]) for (const side of [1, -1]) {
+    const [a, b] = [[border, 7, -7], [border + side * off, 7, -7]];
+    assert.ok(found(a, b) && found(b, a), `${border} and ${side * off} from it`);
+  }
+  // A corner is one corner when one of its faces has it a hair below zero.
+  const corner = new Nodes({ positions: new Float32Array([1, 1, 0, 1, 1, -8.4e-26, 1, 1, 0]) }, [0, 0, 0]);
+  assert.deepEqual(corner.corners, [[1, 1, 0]]);
+});
+
+test("a part that stands on zero is found in its file", async () => {
+  // A chip package with one corner cut, so that it fits in one way only, at several places of a board.
+  for (const [x, y] of [[0.3, 0.7], [-1.45, -1.55], [2.2, -0.6], [1.5, 0.175], [0.1, 0.1], [-0.95, 0.35]]) {
+    const bytes = strToU8(prism([[3, 0], [3, 3], [0.5, 3], [0, 2.65], [0, 0]].map(([u, v]) => [u + x, v + y]), 0.75));
+    const { parts: [part] } = await model({ name: "chip.step", bytes }, "mm", reader);
+    assert.equal(fits(new Step(bytes), part, new Nodes(part, [0, 0, 0])).length, 1, `at ${x}, ${y}`);
+  }
+});
+
+// A STEP file of one solid with flat faces: this outline of [x, y], from the floor at zero up to the height.
+function prism(outline, height) {
+  const lines = [], put = (text) => `#${lines.push(text)}`, faces = [];
+  const point = (p) => put(`CARTESIAN_POINT('',(${p.map((v) => v.toFixed(9))}))`), way = (d) => put(`DIRECTION('',(${d.map((v) => v.toFixed(9))}))`);
+  const place = (p, z, x) => put(`AXIS2_PLACEMENT_3D('',${point(p)},${way(z)},${way(x)})`);
+  const edge = (a, b, from, d) => put(`EDGE_CURVE('',${a},${b},${put(`LINE('',${point(from)},${put(`VECTOR('',${way(d)},1.)`)})`)},.T.)`);
+  const use = (e, same) => put(`ORIENTED_EDGE('',*,*,${e},.${same ? "T" : "F"}.)`);
+  const face = (edges, at, z, x) => faces.push(put(`ADVANCED_FACE('',(${put(`FACE_BOUND('',${put(`EDGE_LOOP('',(${edges}))`)},.T.)`)}),${put(`PLANE('',${place(at, z, x)})`)},.T.)`));
+  const at = outline.map(([x, y]) => [0, height].map((z) => put(`VERTEX_POINT('',${point([x, y, z])})`)));
+  const up = outline.map(([x, y], i) => edge(at[i][0], at[i][1], [x, y, 0], [0, 0, 1])), low = [], high = [];
+  outline.forEach(([x, y], i) => {
+    const k = (i + outline.length - 1) % outline.length, [px, py] = outline[k], long = Math.hypot(x - px, y - py), d = [(x - px) / long, (y - py) / long, 0];
+    const [b, t] = [0, height].map((z, side) => edge(at[k][side], at[i][side], [px, py, z], d));
+    low.push(b), high.push(t);
+    face([use(b, true), use(up[i], true), use(t, false), use(up[k], false)], [px, py, 0], [d[1], -d[0], 0], [0, 0, 1]);
+  });
+  face(low.map((e) => use(e, false)).reverse(), [0, 0, 0], [0, 0, -1], [1, 0, 0]);
+  face(high.map((e) => use(e, true)), [0, 0, height], [0, 0, 1], [1, 0, 0]);
+  const solid = put(`MANIFOLD_SOLID_BREP('',${put(`CLOSED_SHELL('',(${faces}))`)})`);
+  const units = ["LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)", "NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.)", "NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT()"].map((u) => put(`(${u})`));
+  const context = put(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((${units}))REPRESENTATION_CONTEXT('',''))`);
+  const shape = put(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${place([0, 0, 0], [0, 0, 1], [1, 0, 0])},${solid}),${context})`);
+  const app = put("APPLICATION_CONTEXT('automotive design')"), product = put(`PRODUCT('chip','chip','',(${put(`PRODUCT_CONTEXT('',${app},'mechanical')`)}))`);
+  const definition = put(`PRODUCT_DEFINITION('','',${put(`PRODUCT_DEFINITION_FORMATION('','',${product})`)},${put(`PRODUCT_DEFINITION_CONTEXT('part definition',${app},'design')`)})`);
+  put(`SHAPE_DEFINITION_REPRESENTATION(${put(`PRODUCT_DEFINITION_SHAPE('','',${definition})`)},${shape})`);
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n${lines.map((text, i) => `#${i + 1}=${text};`).join("\n")}\nENDSEC;\nEND-ISO-10303-21;\n`;
+}
 
 // All entities that one of them refers to.
 function ownEntities(text, id) {
