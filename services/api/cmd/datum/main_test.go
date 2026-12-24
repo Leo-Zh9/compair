@@ -302,7 +302,15 @@ esac
 					}
 					write("base.step", "1000 600", 0o644)
 					write("head.step", cmp.Or(c.head["a.step"], "2000 1000"), 0o644)
-					args, folder = "reprint -prints "+taken+"/prints"+options+" "+root+"/base.step "+root+"/head.step", taken
+					measured, err := datum(taken, "measure "+taken+"/prints")
+					if err != nil {
+						t.Fatalf("%v\n%s", err, measured)
+					}
+					measured, _, _ = bytes.Cut(measured, []byte("\n")) // the test program says PASS below it
+					if err := os.WriteFile(filepath.Join(taken, "measured.json"), measured, 0o644); err != nil {
+						t.Fatal(err)
+					}
+					args, folder = "reprint -prints "+taken+"/measured.json"+options+" "+root+"/base.step "+root+"/head.step", taken
 				}
 				out, err := datum(folder, args)
 				if err != nil {

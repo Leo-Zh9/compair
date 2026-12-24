@@ -199,7 +199,7 @@ func keep(path string, shape *stl.Shape) error {
 	return os.Rename(f.Name(), path)
 }
 
-// printsCmd is the first half of reprintCmd. It takes everything out of the repository that the second one needs.
+// printsCmd is the first part of reprintCmd. It takes everything out of the repository that the others need.
 func printsCmd(args []string) {
 	fs := flag.NewFlagSet("prints", flag.ExitOnError)
 	dir := fs.String("stl", "", "directory of STL files in the repository")
@@ -221,26 +221,46 @@ func printsCmd(args []string) {
 	}
 }
 
+// measureCmd is the second part. It reads the STL files and prints the list of them with their measurements.
+func measureCmd(args []string) {
+	if len(args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: datum measure FOLDER")
+		os.Exit(2)
+	}
+	p, err := readPrints(filepath.Join(args[0], "prints.json"))
+	if err != nil {
+		fail(err)
+	}
+	p.measure(args[0])
+	if err := json.NewEncoder(os.Stdout).Encode(p); err != nil {
+		fail(err)
+	}
+}
+
+func readPrints(path string) (p *prints, err error) {
+	b, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(b, &p)
+	}
+	return p, err
+}
+
 // reprintCmd answers "which printed parts do I need to make again?" between two
 // commits: STL files at REV2 whose shape matches a STEP part that changed or was
 // added, plus the two kinds of drift between STEP and STL that show up on the way.
 func reprintCmd(args []string) {
 	fs := flag.NewFlagSet("reprint", flag.ExitOnError)
 	dir := fs.String("stl", "", "directory of STL files in the repository")
-	folder := fs.String("prints", "", "folder that datum prints made; the STEP files are then given as files")
+	measured := fs.String("prints", "", "what datum measure printed; the STEP files are then given as files")
 	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
 	fs.Parse(args)
 	var err error
-	if *folder != "" && *dir == "" && fs.NArg() == 2 {
+	if *measured != "" && *dir == "" && fs.NArg() == 2 {
 		var p *prints
-		var b []byte
-		if b, err = os.ReadFile(filepath.Join(*folder, "prints.json")); err == nil {
-			err = json.Unmarshal(b, &p)
+		if p, err = readPrints(*measured); err == nil {
+			err = p.list(*from, fs.Arg(0), fs.Arg(1))
 		}
-		if err == nil {
-			err = p.list(*folder, *from, fs.Arg(0), fs.Arg(1))
-		}
-	} else if *folder == "" && *dir != "" && (fs.NArg() == 3 || fs.NArg() == 4) {
+	} else if *measured == "" && *dir != "" && (fs.NArg() == 3 || fs.NArg() == 4) {
 		r1, r2 := fs.Arg(0), fs.Arg(1)
 		err = withVersions(r1, r2, fs.Arg(2), fs.Arg(fs.NArg()-1), func(base, head string) error {
 			out, err := os.MkdirTemp(filepath.Dir(base), "prints-")
@@ -251,11 +271,12 @@ func reprintCmd(args []string) {
 			if err != nil {
 				return err
 			}
-			return p.list(out, *from, base, head)
+			p.measure(out)
+			return p.list(*from, base, head)
 		})
 	} else {
 		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
-			"       datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step")
+			"       datum reprint -prints MEASURED.json [-report FILE] BASE.step HEAD.step")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -263,8 +284,8 @@ func reprintCmd(args []string) {
 	}
 }
 
-// list prints the answer. from is the report of the comparison, or empty to compare the files here.
-func (p *prints) list(folder, from, base, head string) error {
+// list prints the answer from measured files. from is the report of the comparison, or empty to compare the files here.
+func (p *prints) list(from, base, head string) error {
 	fmt.Printf("## Reprint list: %s → %s\n\n", p.Base, p.Head)
 	if p.Outside {
 		fmt.Printf("**No prints checked.** %s is not a folder in the repository.\n", report.Code(p.Dir))
@@ -293,7 +314,6 @@ func (p *prints) list(folder, from, base, head string) error {
 		return err
 	}
 
-	p.measure(folder)
 	stls := map[string]*stlFile{}
 	var unread []string
 	for _, f := range p.Files {

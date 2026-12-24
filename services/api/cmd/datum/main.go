@@ -35,6 +35,8 @@ func main() {
 		diffCmd(command, os.Args[2:])
 	case "prints":
 		printsCmd(os.Args[2:])
+	case "measure":
+		measureCmd(os.Args[2:])
 	case "reprint":
 		reprintCmd(os.Args[2:])
 	case "analyze":
@@ -49,9 +51,10 @@ func main() {
   datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step
-In two steps, where the second one needs no repository:
+In three steps, where only the first one needs the repository:
   datum prints -stl DIR -out FOLDER REV1 REV2
-  datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step`)
+  datum measure FOLDER > MEASURED.json
+  datum reprint -prints MEASURED.json [-report FILE] BASE.step HEAD.step`)
 		os.Exit(2)
 	}
 }
