@@ -83,7 +83,7 @@ const shapingExtensions = [
 // file, so one that is in neither list is refused without repeating it.
 const harmlessExtensions = new Set([
   ...["anisotropy", "clearcoat", "diffuse_roughness", "diffuse_transmission", "dispersion", "emissive_strength", "ior", "iridescence",
-    "pbrSpecularGlossiness", "retroreflection", "sheen", "specular", "transmission", "unlit", "variants", "volume"].map((name) => "KHR_materials_" + name),
+    "pbrSpecularGlossiness", "retroreflection", "scatter", "sheen", "specular", "transmission", "unlit", "variants", "volume", "volume_scatter"].map((name) => "KHR_materials_" + name),
   "ADOBE_materials_clearcoat_specular", "ADOBE_materials_clearcoat_tint", "ADOBE_materials_thin_transparency",
   "EXT_materials_bump", "NV_materials_mdl", "KHR_lights_punctual", "EXT_lights_ies", "EXT_lights_image_based",
   "KHR_texture_basisu", "KHR_texture_transform", "EXT_texture_avif", "EXT_texture_webp", "MSFT_texture_dds",
