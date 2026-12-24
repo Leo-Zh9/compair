@@ -1436,6 +1436,17 @@ async function drawings() {
     assert.equal(await isNear(fitted, "head"), false, "a link does not keep its camera");
     assert.ok(await isNear(root + "compare/?sample=gantry-review&view=wipe&change=8", "wipe"), "a link does not show its removed part");
     await at("0"); // where it is
+    // A sample opens on the whole model. One click on its reshaped part goes closer to what changed there.
+    await p.goto(root + "compare/?sample=stealthburner-cw2");
+    await change().waitFor();
+    await p.waitForTimeout(1500);
+    const opened = await camera("wipe");
+    await change().click();
+    await p.waitForTimeout(1000);
+    assert.equal(await change().count(), 1, "the first click clears the selection of a sample");
+    assert.ok((await camera("wipe")).distance < opened.distance / 2, "the click does not go closer to the change of a sample");
+    await btn("Fit").click();
+    assert.ok(Math.abs((await camera("wipe")).distance / opened.distance - 1) < 0.01, "a sample does not open on the whole model");
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
     await change().waitFor();
     assert.ok(await inList(change()));
