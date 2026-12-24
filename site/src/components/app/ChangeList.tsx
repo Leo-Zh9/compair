@@ -8,6 +8,9 @@ import { besideRows, withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
 
+// Otherwise nobody knows why Before and After look the same after a move of the whole model.
+const LAID = "The view lays both files on each other.";
+
 export function ChangeList({
   colors,
   rows,
@@ -176,6 +179,7 @@ export function ChangeList({
             {focus === "Latch" && r.part === "Latch" && <p>STEP changed · released STL unchanged</p>}
             {said.filter((f) => !f.folded && !f.caveat && !(r.property && f.text === r.detail && (measured || label === r.detail)))
               .map(({ text }) => <p className="wrap-anywhere" key={text}>{text}</p>)}
+            {r.whole && scene.registration && <p>{LAID}</p>}
             {!r.in3d && <p>No linked 3D geometry</p>}
             {related.map(({ row, part, overlap }) => (
               <div className="related-change" key={part + "-" + row}>
@@ -239,7 +243,7 @@ export function ChangeList({
   }
 
   const shift = modelShift(report), beside = besideRows(report, said);
-  if (!rows.length) return <p className="py-6 text-muted">{shift} {withoutChanges(report, shift ? "" : undefined)}</p>;
+  if (!rows.length) return <p className="py-6 text-muted">{shift} {withoutChanges(report, shift ? "" : undefined)} {shift && scene.registration && LAID}</p>;
   return (
     <>
       {(shift || beside.text) && <p className="pt-3 text-xs text-muted">{[shift, beside.text].filter(Boolean).join(" ")}</p>}

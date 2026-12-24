@@ -1041,6 +1041,7 @@ export function approximateDiff(
 
   let agreeing = 0; // pairs that moved with the model
   const laid: (Laid | undefined)[] = [];
+  let alone: number[] | undefined; // where the only part went
   for (const [b, h] of pairs) {
     const occ = { base: [bi.get(b)!], head: [hi.get(h)!] };
     const same = sameShape(b.d, h.d, tol);
@@ -1122,6 +1123,10 @@ export function approximateDiff(
     // An edited part went along with the model if its centre is nearer to there than to where it was.
     if (!placed && (same || dist(b.d.c, h.d.c, shift) <= dist(stood(b), h.d.c, [0, 0, 0]))) agreeing++;
     if (placed) {
+      if (base.length === 1 && head.length === 1 && where) {
+        const { r, t } = where.pose ?? { r: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0] };
+        alone = r.flatMap((row, i) => [...row, t[i] + where!.offset[i]]);
+      }
       add({
         category: "position_modified", name: h.label, occ,
         before: stood(b), after: h.d.c,
@@ -1264,7 +1269,7 @@ export function approximateDiff(
   const scene: Scene = {
     pairs: pairs.map(([b, h]) => [bi.get(b)!, hi.get(h)!]),
     registration: turn ? turn.pose.r.flatMap((row, i) => [...row, turn.pose.t[i]])
-      : reg && [1, 0, 0, reg.t[0], 0, 1, 0, reg.t[1], 0, 0, 1, reg.t[2]],
+      : reg ? [1, 0, 0, reg.t[0], 0, 1, 0, reg.t[1], 0, 0, 1, reg.t[2]] : alone ?? null,
     meshes,
     base: sceneSide(base, "base", 0),
     head: sceneSide(head, "head", base.length),

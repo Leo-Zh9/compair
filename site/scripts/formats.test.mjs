@@ -2293,6 +2293,24 @@ test("an edit in place is measured once", async () => {
   assert.equal(await calls([slab(0, 120), boss(40)], [slab(0.1, 120), boss(40), [[70, 40, 6], [20, 20, 30]]]), 1); // it hardly moved
 });
 
+test("the only part of a model is drawn where the old one lies on it, also when it was edited", async () => {
+  const part = (width) => [[[0, 0, 0], [60, 30, 8]], [[5, 5, 8], [width, 12, 20]], [[40, 2, 8], [6, 20, 5]]];
+  const points = ({ bytes }) => [...new TextDecoder().decode(bytes).matchAll(/^v (.+)$/gm)].map((m) => m[1].split(" ").map(Number));
+  const [cos, sin] = [Math.cos(0.6), Math.sin(0.6)];
+  const shift = ([x, y, z]) => [x + 200, y + 100, z], turned = ([x, y, z]) => [x * cos - y * sin + 50, x * sin + y * cos - 20, z + 9];
+  const old = blocks(part(10));
+  for (const way of [shift, turned]) for (const width of [10, 12]) {
+    const now = blocks(part(width), way), { report, scene: { registration: g } } = await compare(old, now, noCad);
+    assert.equal(report.registration, null); // the list names the move as one of the part
+    assert.ok(report.changes.some((c) => c.category === "position_modified"));
+    // The plate below did not change, so its corners lie on each other.
+    const after = points(now);
+    points(old).slice(0, 8).forEach((p, i) => [0, 1, 2].forEach((k) =>
+      assert.ok(Math.abs(g[4 * k] * p[0] + g[4 * k + 1] * p[1] + g[4 * k + 2] * p[2] + g[4 * k + 3] - after[i][k]) < 0.01)));
+  }
+  assert.equal((await compare(old, blocks(part(12)), noCad)).scene.registration, null);
+});
+
 test("the shift of a whole model is found and named", async () => {
   const model = [["plate", 0, 9], ["lid", 100, 7], ["pin", 200], ["pin", 230], ["pin", 270]];
   const move = (list, d) => list.map(([name, x, s]) => [name, x + d, s]);
