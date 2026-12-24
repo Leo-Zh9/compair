@@ -134,6 +134,9 @@ export function groupText(group: ChangeRow[], report: Report) {
   };
 }
 
+// An open row is about one of its placements. The bodies of one part stay together.
+export const rowText = (group: ChangeRow[], open: boolean, report: Report) => (!open || ofOnePart(group) ? groupText(group, report) : undefined);
+
 // Different parts can have the same name and change. Those rows also show the assembly, or a
 // number when that does not tell them apart. The key is the first change of the row.
 export function tellApart(groups: ChangeRow[][], report: Report) {
@@ -178,7 +181,7 @@ function sameTurn({ evidence: a }: Change, { evidence: b }: Change) {
 }
 
 // The same for the bodies of one part that have the same change.
-export const bodyKey = (r: ChangeRow) => (r.body ? [r.body.of, r.cat, delta(r)].join() : "row" + r.i);
+const bodyKey = (r: ChangeRow) => (r.body ? [r.body.of, r.cat, delta(r)].join() : "row" + r.i);
 
 export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus?: string) {
   const groups = new Map<string, ChangeRow[]>();

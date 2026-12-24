@@ -839,7 +839,7 @@ export function CompareApp() {
       filename = SITE_NAME.toLowerCase() + "-review.json";
       mime = "application/json";
     } else {
-      content = markdown({ report, title, notes }, rows, decisions, githubLink(issue), stamp);
+      content = markdown({ report, scene: result.scene, title, notes }, rows, decisions, githubLink(issue), stamp);
       filename = SITE_NAME.toLowerCase() + "-review.md";
       mime = "text/markdown";
     }
