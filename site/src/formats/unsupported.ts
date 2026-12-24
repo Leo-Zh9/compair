@@ -4,3 +4,6 @@ export class Unsupported extends Error {}
 
 // The file is damaged. The comment shows this message as well, so it is also a fixed text.
 export class Damaged extends Error {}
+
+// When only the reader knows what is wrong, and its words say nothing to the person who chose the file.
+export const unreadable = (type: string, where = "") => `This ${type.toUpperCase()} file cannot be read. It may be damaged, incomplete or too large.${where} Export it again.`;
