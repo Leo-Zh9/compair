@@ -510,11 +510,10 @@ def other_rows(file):
         state = {"added": "Added", "deleted": "Deleted"}.get(
             file["state"], "No other changes detected" if texts else "No changes detected within supported checks")
         if file["state"] in MISSING:
-            state = f"**Not compared**, {file.get('reason', 'the comparison failed')}"
+            reason = file.get("reason", "the comparison failed")
+            state = f"**Not compared.** {reason}" if reason.endswith(".") else f"**Not compared**, {reason}"
         elif file["state"] == "analyzed" and print_group(file) == "unknown":
             state = "No other change found, but small ones can be missed" if texts else "No change found, but the file is not identical"
-        if file["state"] == "unsupported":
-            state = f"**Not compared.** {file['reason']}"
         texts.append(state)
     return [(text, "—", "—") for text in [*texts, *remarks(file, differs=False)]]
 

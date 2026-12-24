@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { compare } from "../src/formats/compare.ts";
 import { incomplete } from "../src/formats/incomplete.ts";
@@ -76,4 +80,25 @@ test("a sound BREP or IGES file is never called incomplete", () => {
     assert.equal(incomplete("iges", bytes(text)), false, text.slice(-90));
   // The kernel refuses these at once.
   for (const type of ["brep", "igs"]) for (const text of ["", "x", "\0\0", "<html></html>"]) assert.equal(incomplete(type, bytes(text)), false);
+});
+
+test("the review on GitHub gets the reason for a damaged file, as fixed words", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "incomplete-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const review = (...files) => {
+    const paths = files.map(([name, text], i) => {
+      writeFileSync(join(dir, i + name), bytes(text));
+      return join(dir, i + name);
+    });
+    const { status, stdout } = spawnSync(process.execPath, ["--no-warnings", "scripts/review.mjs", ...paths], { encoding: "utf8" });
+    return [status, stdout];
+  };
+  const half = (text) => text.slice(0, 0.7 * text.length), rest = "Download or export it again.\n";
+  const mesh = ["b.stl", "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 9 0 0\nvertex 0 9 0\nendloop\nendfacet\nendsolid a\n"];
+  const step = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=PRODUCT('secret','',$,(#2));\nENDSEC;\n";
+  assert.deepEqual(review(mesh, ["a.brep", half(brep)]), [66, "This BREP file is cut off or damaged. A part of it is missing. " + rest]);
+  assert.deepEqual(review(["a.igs", half(iges)], mesh), [66, "This IGS file is cut off or damaged. A part of it is missing. " + rest]);
+  assert.deepEqual(review(mesh, ["a.step", step]), [66, "This STEP file is cut off. Its end is missing. " + rest]);
+  assert.deepEqual(review(mesh, ["a.stp", step + "END-ISO-10303-21;"]), [66, "This STEP file is damaged, and parts may be missing from it. " + rest]);
+  assert.equal(review(mesh, ["a.stl", "x"])[0], 2);
 });

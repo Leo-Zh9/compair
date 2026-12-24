@@ -22,7 +22,7 @@ import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
 import { noShapes, partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
-import { Unsupported } from "./unsupported.ts";
+import { Damaged, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
   success: boolean;
@@ -212,7 +212,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const method =
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
       if (method !== "ReadStepFile" && incomplete(type, bytes))
-        throw new Error(`This ${type.toUpperCase()} file is cut off or damaged. A part of it is missing. Download or export it again.`);
+        throw new Damaged(`This ${type.toUpperCase()} file is cut off or damaged. A part of it is missing. Download or export it again.`);
       const { result: r, short } = watched(() => api[method](bytes, OCCT_PARAMS));
       // Without room it says that all is well and gives no shapes, or shapes without triangles, or it fails.
       const full = size(api) >= 2 ** 31 - 65536;
