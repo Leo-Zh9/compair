@@ -71,6 +71,6 @@ Run `make bench-a` through `make bench-d` after fetching the datasets and genera
 
 ## Deployment
 
-Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it. To see a branch, run it locally as above. GitHub Pages builds the same app under `/compear/` when enabled. Keep `site/out/` under 28 MB. CAD samples retain their upstream licenses. Each published sample includes source revisions and attribution.
+Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it. To see a branch, run it locally as above. GitHub Pages builds the same app under `/compair/` when enabled. Keep `site/out/` under 28 MB. CAD samples retain their upstream licenses. Each published sample includes source revisions and attribution.
 
 See the [site development guide](../site/README.md) for asset generation and sample maintenance.

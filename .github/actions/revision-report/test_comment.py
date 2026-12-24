@@ -44,7 +44,7 @@ class CommentTest(unittest.TestCase):
         # The page asks for both numbers. A push has no pull request.
         for numbers in (dict(run="1"), dict(pr="6"), dict(pr="0", run="1")):
             body = render(data, "standard", None, **numbers, **args)
-            self.assertNotIn("compear.vercel.app/compare", body)
+            self.assertNotIn("compair-cad.vercel.app/compare", body)
             self.assertIn(f"[`arm.step`](https://github.com/owner/repo/blob/{'b' * 40}/arm.step)", body)
         # One name that the page refuses must not take the link from the other files.
         data["files"][0].update(basePath="\ufffd.step", headPath="\ufffd.step")
@@ -182,7 +182,7 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        links = re.findall(r"https://compear\.vercel\.app/compare/[^ )]+", body)
+        links = re.findall(r"https://compair-cad\.vercel\.app/compare/[^ )]+", body)
         self.assertEqual(len(links), 4)
         for i, link in enumerate(links[1:]):
             self.assertEqual(link, links[0] + f"&index={i}")
@@ -200,7 +200,7 @@ class CommentTest(unittest.TestCase):
         # One more character in each path, until the third and then the second file no longer fits.
         for length in range(200, 420):
             long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
-            for link in re.findall(r"https://compear\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
+            for link in re.findall(r"https://compair-cad\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
                 self.assertIn("&total=6", link)
                 self.assertLessEqual(len(link + "&index=2"), 1800)
         brief = render(data, "brief", "url", **args)

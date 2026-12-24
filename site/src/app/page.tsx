@@ -13,7 +13,7 @@ import "./home.css";
 const viewer = asset("/compare/");
 const example = viewer + "?sample=" + DEFAULT_SAMPLE;
 const preview = viewer + "?preview=1#" + previewParams({
-  repo: "Leo-Zh9/compear", pr: "6", run: "50407352971",
+  repo: "Leo-Zh9/compair", pr: "6", run: "50407352971",
   base: "eafaae95b8683f4c4f6de52fd16fd4733c3cc0c1",
   head: "3bc2b97023d2e77eac808e07f5aa520f11a2f36c",
   files: ["arm.urdf", "mount.stl"].map(name => {

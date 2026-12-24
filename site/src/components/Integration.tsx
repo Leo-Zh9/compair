@@ -42,7 +42,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compear@ee09b757e69584b05850f264f46b620f8ffd7dcb
+      - uses: Leo-Zh9/compair@ee09b757e69584b05850f264f46b620f8ffd7dcb
         with:
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer
@@ -50,7 +50,7 @@ jobs:
         env:
           PR: \${{ github.event.pull_request.html_url }}
         run: |
-          echo "[Compare local files](https://compear.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
+          echo "[Compare local files](https://compair-cad.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
 }
 
 function Integration() {

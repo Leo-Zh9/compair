@@ -12,10 +12,10 @@ from urllib.parse import quote, urlencode
 
 MARK = "<!-- datum-revision-report -->"
 # What readers see, the same as in site/src/lib/site.ts. site/scripts/name.test.mjs finds the rest.
-NAME = "Compear"
-SITE = "https://compear.vercel.app/"
+NAME = "Compair"
+SITE = "https://compair-cad.vercel.app/"
 BRAND = f'<img src="{SITE}icon.svg" width="22" height="22" alt=""> **{NAME}**'
-GUIDE = "https://github.com/Leo-Zh9/compear/blob/main/docs/github-review.md"
+GUIDE = "https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md"
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
     "geometry_modified": "shape changed",

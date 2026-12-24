@@ -14,7 +14,7 @@ const refused = async (name, bytes, message, kind) => {
 };
 const line = (data, section, n) => data.padEnd(72) + section + String(n).padStart(7) + "\n";
 // Entities as pairs of a type and its numbers
-const iges = (...entities) => line("Compear", "S", 1) + line("1H,,1H;,5Hplate,9Hplate.igs,2HOC,1H8,32,38,6,308,15,,1.,2,2HMM,1;", "G", 1) +
+const iges = (...entities) => line("Compair", "S", 1) + line("1H,,1H;,5Hplate,9Hplate.igs,2HOC,1H8,32,38,6,308,15,,1.,2,2HMM,1;", "G", 1) +
   entities.map(([type], i) => line(String(type).padStart(8) + String(i + 1).padStart(8) + "       0".repeat(6) + "00000000", "D", 2 * i + 1) + line(String(type).padStart(8) + "       0       0       1       0", "D", 2 * i + 2)).join("") +
   entities.map(([type, numbers], i) => line(`${type},${numbers};`.padEnd(64) + String(2 * i + 1).padStart(8), "P", i + 1)).join("") + line(`S      1G      1D${String(2 * entities.length).padStart(7)}P${String(entities.length).padStart(7)}`, "T", 1);
 
@@ -27,7 +27,7 @@ test("a file that is no STEP, IGES, BREP or OBJ file says so", async () => {
 });
 
 test("a sound file in a form that the kernel does not know is not called damaged", async () => {
-  const compressed = line("", "C", 1) + line("Compear", "S", 1) + "1H,,1H;;".padEnd(72) + "G      1\nD1@1_110;110,0.,0.,0.,9.,0.,0.;\n" + line("S      1G      1D      2P      1", "T", 1);
+  const compressed = line("", "C", 1) + line("Compair", "S", 1) + "1H,,1H;;".padEnd(72) + "G      1\nD1@1_110;110,0.,0.,0.,9.,0.,0.;\n" + line("S      1G      1D      2P      1", "T", 1);
   const binary = Buffer.concat([Buffer.from("\nOpen CASCADE Topology V4, (c) Open Cascade\nLocations 0\n"), Buffer.alloc(200)]);
   const xml = (root) => `<?xml version="1.0" encoding="UTF-8"?>\n<${root}><uos/></${root.split(" ")[0]}>`;
   for (const [name, bytes, message] of [

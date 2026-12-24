@@ -1,6 +1,6 @@
 # Public reviewer
 
-The [Compear homepage](https://compear.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://compear.vercel.app/compare/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
+The [Compair homepage](https://compair-cad.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://compair-cad.vercel.app/compare/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
 
 The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is the default. The file picker also includes an authored URDF arm pair. See the [format guide](../docs/formats.md) for supported inputs and limits.
 
@@ -50,13 +50,13 @@ Decisions stay in browser storage for the revision pair. A later comparison can 
 
 ## Page views
 
-`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), on compear.vercel.app and the earlier address datum-diff.vercel.app only. It lists every page name that can be sent. A state of the site is a page only if it has its own address in the address bar, for example a sample or a pull request. Clicks, windows and errors are not counted. Queries, fragments, file names and repository names are never sent. Of the referring address only the site is sent. No cookies are set.
+`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), on compair-cad.vercel.app and the two earlier addresses in `src/lib/site.ts` only. It lists every page name that can be sent. A state of the site is a page only if it has its own address in the address bar, for example a sample or a pull request. Clicks, windows and errors are not counted. Queries, fragments, file names and repository names are never sent. Of the referring address only the site is sent. No cookies are set.
 
 ## Assets and deployment
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A reader or worker change produces a new URL.
 
-Vercel publishes `site/` from a chosen commit of `main`, not at every merge. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/compear` and enforces a 28 MB size limit. The production canonical URL is https://compear.vercel.app/. The earlier address, datum-diff.vercel.app, shows the same site, because older links and comments use it.
+Vercel publishes `site/` from a chosen commit of `main`, not at every merge. The GitHub Pages workflow builds with `NEXT_PUBLIC_BASE_PATH=/compair` and enforces a 28 MB size limit. The production canonical URL is https://compair-cad.vercel.app/. The earlier address, datum-diff.vercel.app, shows the same site, because older links and comments use it.
 
 The name of the product is in `src/lib/site.ts`.
 

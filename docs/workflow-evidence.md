@@ -19,16 +19,16 @@ These are public, mostly open-hardware examples. They are selected examples, not
 | Official posting | Reported work | Relevance and limit |
 |---|---|---|
 | [Samsara · Senior Manager, Engineering Program Management](https://www.samsara.com/company/careers/roles/8375354?gh_jid=8375354) | Mentions PLM for BOM and ECO management; asks the program team to report usage, hours saved, cycle time and quality outcomes. | Engineering changes are managed work, and time saved is measurable. The role does not say the team uses GitHub for CAD review. |
-| [Samsara · Senior Supply Chain Program Manager](https://www.samsara.com/company/careers/roles/8393540?gh_jid=8393540) | Calls for managing engineering changes, inventory disposition and production cutovers. | Design changes can cause downstream coordination work. Compear does not manage inventory or cutovers. |
+| [Samsara · Senior Supply Chain Program Manager](https://www.samsara.com/company/careers/roles/8393540?gh_jid=8393540) | Calls for managing engineering changes, inventory disposition and production cutovers. | Design changes can cause downstream coordination work. Compair does not manage inventory or cutovers. |
 | [Astranis · Harness Design Engineer](https://job-boards.greenhouse.io/astranis/jobs/4006970006) | Calls for 3D CAD, drawings, configuration management and a design-release process. | Release quality matters in a hardware team. It does not identify a GitHub workflow. |
 | [Anduril · PLM Administrator](https://boards.greenhouse.io/andurilindustries/jobs/5278611007?gh_jid=5278611007) | Describes design changes propagating to BOM, planning, work instructions, quality and supplier systems. | Large teams invest in change propagation. Their PLM stack is not the initial market. |
 | [Anduril · Senior PLM Software Engineer](https://boards.greenhouse.io/andurilindustries/jobs/5267493007?gh_jid=5267493007) | Describes automating EBOM-to-MBOM and model-definition handoffs into manufacturing and quality systems. | Manual handoffs are a recognized systems problem. This is evidence for enterprise PLM work, not GitHub PR geometry comparison. |
 
-Job listings change or expire. The quotes describe the role at the time checked; they are not customer interviews or proof that Compear fits those companies' existing systems.
+Job listings change or expire. The quotes describe the role at the time checked; they are not customer interviews or proof that Compair fits those companies' existing systems.
 
 ## The job to help with
 
-The testable task is the review just before a design handoff: open two assembly revisions, find which shapes or placements changed, check part-count effects, then explain the result to the person deciding whether to merge or build. Compear can prepare that review and put a concise summary in a GitHub PR. The likely time reduction is less manual model-to-model inspection and less repeated change-list writing.
+The testable task is the review just before a design handoff: open two assembly revisions, find which shapes or placements changed, check part-count effects, then explain the result to the person deciding whether to merge or build. Compair can prepare that review and put a concise summary in a GitHub PR. The likely time reduction is less manual model-to-model inspection and less repeated change-list writing.
 
 That saving remains a hypothesis. Measure it with engineers doing the same representative review both ways. Record review time, missed changes, false alarms, setup time and whether the report changed a merge or build decision. Do not market a time-saved figure until those trials show it.
 
