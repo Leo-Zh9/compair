@@ -3,6 +3,7 @@ import { fromGeometry, numbers } from "./parts.ts";
 import { describe, marks, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
 import { behind, blockName, counter, placed, places, polyline, tooMany, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts } from "./limits.ts";
+import { ellipse } from "./ellipse.ts";
 import { fitted, spline } from "./spline.ts";
 import { middle, outline, trace, turn } from "./outline.ts";
 import { units, type Unit } from "./settings.ts";
@@ -13,7 +14,7 @@ import { Unsupported } from "./unsupported.ts";
 
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
-  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY ELLIPSE HELIX " +
+  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY HELIX " +
     "IMAGE LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POLYLINE RAY REGION " +
     "SHAPE SUN SURFACE TOLERANCE VERTEX WIPEOUT XLINE").split(" "),
 );
@@ -169,12 +170,12 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     }
     const other = unseen.get(type);
     if (other !== undefined) return skip(type === "VIEWPORT" && !at && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
-    const shown = ["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
+    const shown = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
     if (!at && onPaper()) return skip("layout shape");
     if (!shown && !known.has(type)) throw new Error("Unknown DXF entity.");
     if (!shown) {
       const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : "");
-      return refuse("Unsupported " + what + ". Export lines, arcs, circles, splines or lightweight polylines.");
+      return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
     const val = (k: number, i = 0) => numbers(get(k, i), 1)[0];
@@ -183,15 +184,16 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       return Math.abs(v) < 1e-9 ? 0 : v; // exporters write 0 as 1e-15
     };
     // In a spline 42 is a tolerance, and its normal changes nothing because its points are never mirrored.
-    const flat = { LWPOLYLINE: [210, 220], SPLINE: [32, 33], INSERT: [210, 220] }[type] ?? [42, 210, 220];
+    const flat = { LWPOLYLINE: [210, 220], ELLIPSE: [210, 220], SPLINE: [32, 33], INSERT: [210, 220] }[type] ?? [42, 210, 220];
     // Programs leave heights of less than a thousandth of a millimeter in a flat drawing, and as little of a tilt.
     if (raw.flat === undefined) raw.flat = !(
       [30, 31, 38, 39, 67, ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
       (type !== "SPLINE" && get(230) && Math.abs(Math.abs(val(230)) - 1) > 1e-9)
     );
     if (!raw.flat) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
-    // Mirroring a part turns its entities to the back. Lines and splines have their real coordinates anyway.
-    const back = get(230) !== undefined && val(230) < 0 && !["LINE", "SPLINE"].includes(type),
+    // Mirroring a part turns its entities to the back. Lines, ellipses and splines have their real coordinates anyway.
+    const flipped = get(230) !== undefined && val(230) < 0,
+      back = flipped && !["LINE", "ELLIPSE", "SPLINE"].includes(type),
       here = at ?? whole,
       to = back ? behind(here) : here;
     const own = get(5) ?? "#" + (index + 1),
@@ -204,6 +206,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (type === "LWPOLYLINE" && val(90) !== data.get(10)?.length) throw new Error("Invalid polyline length."); // corners would be lost
     // A polyline with one corner draws nothing.
     if (type === "LWPOLYLINE" && val(90) === 1) return leave("single-point polyline", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
+    if (type === "ELLIPSE" && !mm(11) && !mm(21)) return leave("single-point ellipse", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
     if (items.has(handle)) throw new Error("Duplicate DXF handle.");
     if (items.size >= maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
     const name = (at?.name ?? "") + (raw.label ?? type) + " " + own;
@@ -240,6 +243,14 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
         : fitted(all(11, place), !!(flags & 1), [12, 13].map((k) => (data.has(k) ? direction(k, 0) : [0, 0])));
       points = shape.curve!.path;
       course = () => Array.from({ length: 33 }, (_, i) => shape.curve!.at(i / 32));
+    } else if (type === "ELLIPSE") {
+      const [x, y] = [mm(11), mm(21)], ratio = val(40) * (flipped ? -1 : 1), // seen from the back it runs the other way
+        [from, to] = [41, 42].map((k) => (get(k) === undefined ? (k === 41 ? 0 : 360) : (val(k) * 180) / Math.PI));
+      const [u, v] = ([[x, y], [-y * ratio, x * ratio]] as Point[]).map((p) => (here ? turned(here, p) : p));
+      const sweep = turn(to - from), closed = sweep < 1e-3 || sweep > 360 - 1e-3;
+      const read = ellipse(put([mm(10), mm(20)]), u, v, from, closed ? 360 : sweep);
+      ({ shape, path: points } = read);
+      course = () => read.course;
     } else {
       round();
       const center = put([mm(10), mm(20)]),
