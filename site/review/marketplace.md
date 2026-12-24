@@ -8,7 +8,7 @@ The Action compares CAD exports, meshes, robot descriptions and basic DXF drawin
 
 - Exact STEP comparison and approximate comparison for other supported formats.
 - Git LFS revisions, renamed files, additions and deletions.
-- [One updated comment](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) with brief, standard or full detail. Read-only mode skips comments.
+- [One updated comment](https://github.com/Leo-Zh9/compair/pull/6#issuecomment-7835386209) with brief, standard or full detail. Read-only mode skips comments.
 - A job summary and downloadable JSON report retained for 14 days.
 - Report-only defaults with optional failure categories.
 
@@ -16,6 +16,6 @@ The [format guide](../../docs/formats.md) describes supported subsets and limits
 
 ## Published versions
 
-[v0.4.0](https://github.com/Leo-Zh9/compear/releases/tag/v0.4.0) is the earlier STEP-focused release. It added Git LFS support and JSON report artifacts. Its release notes describe that version.
+[v0.4.0](https://github.com/Leo-Zh9/compair/releases/tag/v0.4.0) is the earlier STEP-focused release. It added Git LFS support and JSON report artifacts. Its release notes describe that version.
 
 A release containing the multi-format implementation has not been published. Verify the Marketplace listing and release category in the next release editor before publishing. GitHub release publication alone does not confirm a Marketplace listing.

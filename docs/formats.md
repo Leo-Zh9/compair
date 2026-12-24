@@ -1,6 +1,6 @@
 # Compare engineering files
 
-Open [Compare files](https://compear.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON.
+Open [Compare files](https://compair-cad.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON.
 
 ## Choose the comparison
 
@@ -86,7 +86,7 @@ For repositories that store both files, scope the Action to the generated URDF a
 
 ## Native CAD
 
-For SolidWorks, Fusion or Onshape, export both revisions as STEP from the same configuration, origin and unit system. Keep the exported path stable in Git. Use the original CAD tool to review feature history, mates, parameters or design intent. Compear does not open proprietary source files or connect to vendor accounts.
+For SolidWorks, Fusion or Onshape, export both revisions as STEP from the same configuration, origin and unit system. Keep the exported path stable in Git. Use the original CAD tool to review feature history, mates, parameters or design intent. Compair does not open proprietary source files or connect to vendor accounts.
 
 ## Command line
 

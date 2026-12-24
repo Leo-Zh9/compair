@@ -436,7 +436,7 @@ async function drawings() {
     await p.locator(".answers details p").waitFor();
     await p.getByRole("searchbox").fill("0.15 mm");
     await p.locator(".answers details[open] p").filter({ hasText: "threshold" }).waitFor();
-    const repo = "https://github.com/Leo-Zh9/compear";
+    const repo = "https://github.com/Leo-Zh9/compair";
     const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
     await p.getByRole("searchbox").fill(SITE_NAME + " free");
     assert.match(await p.locator(".answers details[open] p").textContent(), /MIT licensed and needs no account/);
@@ -457,7 +457,7 @@ async function drawings() {
     await p.getByRole("link", { name: "Download file ↓" }).click();
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
-    assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compear@[a-f0-9]{40}/);
+    assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compair@[a-f0-9]{40}/);
     assert.deepEqual(await hrefs(p.locator(".setup .workflow-note a")), [repo + "/blob/main/docs/github-review.md", repo]);
     const detail = p.getByLabel("PR comment", { exact: false });
     assert.equal(await detail.inputValue(), "standard");
@@ -1992,7 +1992,7 @@ async function drawings() {
     console.log("a lost 3D view says so and returns");
 
     // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
-    const site = "https://compear.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
+    const site = "https://compair-cad.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
     const script = `(() => {
       let edit, first = true;
       window.va = (type, value) => {

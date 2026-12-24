@@ -1,6 +1,6 @@
 # Architecture
 
-Compear has three entry points. The public reviewer and multi-format Action share one engine. The exact STEP CLI and self-hosted workbench share the Go and Python pipeline.
+Compair has three entry points. The public reviewer and multi-format Action share one engine. The exact STEP CLI and self-hosted workbench share the Go and Python pipeline.
 
 | Entry point | Runtime | Data and review state |
 | --- | --- | --- |

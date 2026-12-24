@@ -1,4 +1,4 @@
-name: Compear CAD Review
+name: Compair CAD Review
 description: Review CAD assemblies, meshes, robot descriptions and drawings in pull requests.
 author: Leo Zhang
 branding:

@@ -1,12 +1,12 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
+[See the live review](https://github.com/Leo-Zh9/compair/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
-The [first run](https://github.com/Leo-Zh9/compear/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compear/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
+The [first run](https://github.com/Leo-Zh9/compair/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compair/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
 
 ## Preview a pull request
 
-Without the workflow, open [Compare files](https://compear.vercel.app/compare/?files=1) and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
+Without the workflow, open [Compare files](https://compair-cad.vercel.app/compare/?files=1) and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
 
 Choose **🔗 Preview in browser** to compare the revisions. It opens on one of the changes, or on the whole model when there are many. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Below the filename, **before** opens the old revision on GitHub, at the commit that was compared. The filename opens the new one, or **after** does when the filename opens a preview. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 
@@ -20,7 +20,7 @@ Private repositories use **Compare local files** instead. In the comment, open t
 
 ## Choose what appears on the pull request
 
-On the [homepage](https://compear.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
+On the [homepage](https://compair-cad.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
 
 | Style | Input | Pull request |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ When the time was not enough, the comment and the job summary say so near the to
 
 By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compear%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompear.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair-cad.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
 2. Upload a square logo in the app settings. Install the app on the target repository only.
 3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `DATUM_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `DATUM_APP_CLIENT_ID` after the key is in place. Never commit the key.
 4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [the workflow of this repository](../.github/workflows/cad-report.yml). The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
@@ -174,7 +174,7 @@ Both can run side by side. The Action writes only its own comment, job summary a
 
 For workflows that pin `dbc9f4d` or an older commit. Inputs, their defaults, outputs and permissions are the same.
 
-- **The repository is called `compear` now.** Write `Leo-Zh9/compear@` and the commit after `uses:`. GitHub does not forward the earlier name there, and the job fails with `repository not found`.
+- **The repository is called `compair` now.** Write `Leo-Zh9/compair@` and the commit after `uses:`. GitHub does not forward the earlier name there, and the job fails with `repository not found`.
 - **The first comment.** List the path of the workflow itself under `on.pull_request.paths`, or the pull request that updates it gets no comment.
 - **Time.** A review stops after 220 seconds in total, and what was not finished is named. If your files are large or you raised `timeout-minutes`, set [both limits](#give-a-review-more-time) as the supplied workflow has them.
 - **The check is green without `fail-on`,** also when a file could not be compared. The comment says so at the top. If you rely on a red check for that, set `fail-on`.

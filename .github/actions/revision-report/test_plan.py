@@ -451,7 +451,7 @@ fi"""
         fork = {"number": 5, "base": {"sha": "0"}, "head": {"repo": {"full_name": "someone/fork"}}}
         public, private = {"visibility": "public"}, {"visibility": "private"}
         for event, link in (
-            (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://compear\S+)\)\*\*"),
+            (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://compair\S+)\)\*\*"),
             (dict(pull_request=fork, repository=private), r"\*\*\[🔗 Compare local files\]\(\S+/compare/\?files=1\)\*\*"),
             (dict(repository=public), None),
         ):
@@ -507,15 +507,15 @@ cp "{self.tmp}/hostile.json" "$5" """)
             rest = literal.sub("", text)
             self.assertNotIn("::", rest)
             self.assertNotIn("![", rest)
-            self.assertEqual(rest.count("<img"), rest.count('<img src="https://compear.vercel.app/icon.svg"'))
+            self.assertEqual(rest.count("<img"), rest.count('<img src="https://compair-cad.vercel.app/icon.svg"'))
             links = re.findall(r"\]\(([^) ]*)", rest)
             # One file is late, and the sentence about that has a fixed link.
-            guide = "https://github.com/Leo-Zh9/compear/blob/main/docs/github-review.md#give-a-review-more-time"
+            guide = "https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md#give-a-review-more-time"
             self.assertEqual(links.count(guide), int(text is table))
             for target in links:
                 if target == guide:
                     continue
-                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|compear\.vercel\.app/compare)/")
+                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|compair-cad\.vercel\.app/compare)/")
             for row in re.findall(r"^\|.*", text, re.M):
                 self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
         # GitHub reads commands from the log. It ignores them between these two lines.
