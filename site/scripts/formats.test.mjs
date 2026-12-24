@@ -102,7 +102,7 @@ test("3MF expands nested build transforms and units", async () => {
   assert.deepEqual(parts[0].path, ["frame", "bracket"]);
   assert.ok(Math.abs(parts[0].positions[0] - 25.4) < 1e-5);
   await assert.rejects(model(make(xml.replace('objectid="1"', 'objectid="2"')), "mm", noCad), /nested/);
-  const damaged = { message: "Could not read 3MF geometry." };
+  const damaged = { message: "This 3MF file is damaged, and parts may be missing from it. Download or export it again." };
   await assert.rejects(model(file("assembly.3mf", "not a zip"), "mm", noCad), damaged);
   await assert.rejects(model(file("assembly.3mf", make(xml).bytes.slice(0, 200)), "mm", noCad), damaged);
   await assert.rejects(model(make(xml.slice(0, 300)), "mm", noCad), damaged);
@@ -193,8 +193,8 @@ test("3MF projects of Bambu Studio keep each part in a model of its own", async 
   await refused({ "3D/Objects/Lid.model": wrap(`<resources><object id="1"><components>${use("/3D/plate.model", 5, 0)}</components></object></resources><build/>`) }, /nested 3MF assembly\. Export/, false);
   await refused(inRoot('objectid="2"', 'objectid="9"'), /Invalid or deeply nested/, false);
   await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("millimeter", "inch") }, /mixes units/, true);
-  await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("</model>", "") }, /^Could not read/, false);
-  await refused({ "3D/Objects/lid.model": project["3D/Objects/Lid.model"] }, /^Could not read/, false);
+  await refused({ "3D/Objects/Lid.model": project["3D/Objects/Lid.model"].replace("</model>", "") }, /^This 3MF file is damaged, and parts may be missing from it\. Download or export it again\.$/, false);
+  await refused({ "3D/Objects/lid.model": project["3D/Objects/Lid.model"] }, /^This 3MF file is damaged, and parts may be missing from it\. Download or export it again\.$/, false);
   // The shapes open without the settings, and that is said.
   const cut = { "Metadata/model_settings.config": project["Metadata/model_settings.config"].slice(0, -20) };
   assert.deepEqual(tree(await open(cut)), tree(await open({ "Metadata/model_settings.config": null })));
@@ -216,7 +216,7 @@ test("3MF projects of Bambu Studio keep each part in a model of its own", async 
   const bomb = Buffer.from(pack({ "3D/plate.model": root + noise }).bytes), entry = bomb.lastIndexOf("3D/plate.model") - 46;
   const start = bomb.readUInt32LE(entry + 42);
   bomb.fill(255, start + 30 + bomb.readUInt16LE(start + 26), start + 60 + bomb.readUInt16LE(start + 26));
-  await assert.rejects(model(file("project.3mf", new Uint8Array(bomb)), "mm", noCad), /^Error: Could not read/);
+  await assert.rejects(model(file("project.3mf", new Uint8Array(bomb)), "mm", noCad), /^Error: This 3MF file is damaged, and parts may be missing from it\. Download or export it again\.$/);
   bomb.writeUInt32LE(200 * 1024 * 1024, entry + 24);
   await assert.rejects(model(file("project.3mf", new Uint8Array(bomb)), "mm", noCad), /unpacks to 201 MB/);
   const many = '<item objectid="5"/>'.repeat(2501); // two visits each

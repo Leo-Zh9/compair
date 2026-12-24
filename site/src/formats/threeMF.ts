@@ -2,6 +2,7 @@ import { unzipSync } from "fflate";
 import { SaxesParser } from "saxes";
 import { Matrix4 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
+import { damaged } from "./damaged.ts";
 import { numbers, part } from "./parts.ts";
 import type { Helpers } from "./helpers.ts";
 import { Unsupported } from "./unsupported.ts";
@@ -13,8 +14,8 @@ const scales = new Map(
   Object.entries({ micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 }),
 );
 
-function damaged(): never {
-  throw new Error("Could not read 3MF geometry.");
+function refuse(): never {
+  throw damaged("3MF");
 }
 
 const limit = 200 * 1024 * 1024; // two files of 158 MB need 1 GB of memory
@@ -32,12 +33,12 @@ function unzip(bytes: Uint8Array, wanted: RegExp) {
       },
     });
   } catch {
-    damaged(); // the messages of the zip and XML readers do not name the file
+    refuse(); // the messages of the zip and XML readers do not name the file
   }
   if (size > limit) throw new Error(`The 3MF unpacks to ${Math.ceil(size / 1024 / 1024)} MB. Choose one that stays under 200 MB, or export single parts as STL.`);
   // The names of files in a package have no case.
   const found = new Map(Object.entries(files).map(([name, data]) => ["/" + name.toLowerCase(), data]));
-  if (found.size < Object.keys(files).length) damaged();
+  if (found.size < Object.keys(files).length) refuse();
   return found;
 }
 
@@ -90,7 +91,7 @@ function read(model: Uint8Array) {
     refused = "",
     production: string[] = []; // the prefixes of the extension that lets a model use another one of its package
   const parser = new SaxesParser();
-  parser.on("error", damaged);
+  parser.on("error", refuse);
   parser.on("doctype", () => {
     throw new Error("Unsupported XML declaration.");
   });
@@ -148,7 +149,7 @@ function start(rels: Uint8Array | undefined) {
   let target = "";
   if (!rels) return target;
   const parser = new SaxesParser();
-  parser.on("error", damaged);
+  parser.on("error", refuse);
   parser.on("opentag", ({ name, attributes: a }) => {
     if (name.split(":").pop() === "Relationship" && a.Type?.endsWith("/3dmodel")) target = a.Target ?? "";
   });
@@ -174,7 +175,7 @@ function settings(config: Uint8Array | undefined) {
     inside = "",
     volume: Volume | undefined;
   const parser = new SaxesParser();
-  parser.on("error", damaged);
+  parser.on("error", refuse);
   parser.on("opentag", ({ name, attributes: a }) => {
     if (name === "volume") {
       volume = { first: Number(a.firstid), last: Number(a.lastid) };
