@@ -1,7 +1,7 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
 import { describe, marks, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
-import { behind, blockName, counter, placed, places, polyline, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
+import { behind, blockName, counter, placed, places, polyline, tooMany, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts } from "./limits.ts";
 import { fitted, spline } from "./spline.ts";
 import { middle, outline, trace, turn } from "./outline.ts";
@@ -13,9 +13,9 @@ import { Unsupported } from "./unsupported.ts";
 
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
-  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY ACAD_TABLE ATTDEF ATTRIB BODY DGNUNDERLAY DWFUNDERLAY ELLIPSE HELIX " +
-    "IMAGE LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POINT POLYLINE RAY REGION SEQEND " +
-    "SHAPE SOLID SUN SURFACE TOLERANCE TRACE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
+  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY ELLIPSE HELIX " +
+    "IMAGE LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POLYLINE RAY REGION " +
+    "SHAPE SUN SURFACE TOLERANCE VERTEX WIPEOUT XLINE").split(" "),
 );
 // Left out of the comparison of shapes, and compared as they are written.
 const annotations = new Map([
@@ -24,7 +24,14 @@ const annotations = new Map([
   ["DIMENSION", "dimension"],
   ["LEADER", "leader"],
   ["HATCH", "filled area"],
+  ["SOLID", "filled area"],
+  ["TRACE", "filled area"],
+  ["POINT", "point"],
+  ["ATTRIB", "block attribute"],
+  ["ATTDEF", "attribute definition"], // what a block asks for when it is placed
 ]);
+// Not compared at all, because a part of what they show is elsewhere in the file. SEQEND ends the attributes of a block.
+const unseen = new Map([["VIEWPORT", "viewport"], ["ACAD_TABLE", "table"], ["SEQEND", ""]]);
 // Handles and references to them differ between two exports of the same drawing.
 const reference = (code: number) =>
   [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
@@ -90,6 +97,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   const order: Drawing["order"] = [],
     definitions: Drawing["definitions"] = new Map(),
     left: Drawing["left"] = new Map(),
+    skipped: Drawing["skipped"] = new Map(),
     digits: Digits = new Map(),
     cuts = new Map<Raw["data"], Cut[]>(),
     loose = new Set<Raw["data"]>(), // placed blocks whose scale or angle was rounded
@@ -123,6 +131,24 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     data = raw.data;
     return grid(70) * grid(71);
   });
+  function skip(noun: string) {
+    sound();
+    if (noun && !reading) skipped.set(noun, (skipped.get(noun) ?? 0) + 1);
+  }
+  // A paper layout has its own shapes, such as the frame around the views. Only the layout that was open last is
+  // among the entities. The others are stored as blocks that nothing places.
+  let stored = false,
+    sheets = 0; // viewports with number 1. The first one of a layout is the sheet itself.
+  const onPaper = () => stored || Number(data.get(67)?.[0] ?? 0) !== 0;
+  function layouts() {
+    stored = true;
+    for (const [name, { entities, cut }] of blocks) {
+      if (!/^[*$]PAPER_SPACE/.test(name)) continue;
+      if (cut) throw new Error(tooMany);
+      sheets = 0;
+      for (const raw of entities) entity(raw);
+    }
+  }
   // A piece that is not among the shapes. In a block it has a place.
   function leave(noun: string, piece: Piece, at?: Place) {
     if (reading) return;
@@ -141,10 +167,13 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       const style = ["DIMENSION", "LEADER"].includes(type) && styles.get(styleName(3) || "STANDARD"); // the default of the format
       return leave(noun, style ? [raw.text, style] : [raw.text], at);
     }
-    if (!["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type)) {
-      if (!known.has(type)) throw new Error("Unknown DXF entity.");
-      const what = ["ATTRIB", "ATTDEF"].includes(type) ? "block attributes" :
-        "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : "");
+    const other = unseen.get(type);
+    if (other !== undefined) return skip(type === "VIEWPORT" && !at && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
+    const shown = ["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
+    if (!at && onPaper()) return skip("layout shape");
+    if (!shown && !known.has(type)) throw new Error("Unknown DXF entity.");
+    if (!shown) {
+      const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : "");
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
@@ -256,7 +285,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (!blocks.size && lines.some((line, i) => line.trim() === "BLOCK" && lines[i - 1]?.trim() === "0"))
       throw new Error("The drawing has its blocks after the entities that use them. Save it again in the CAD program.");
     // Count first, because a small file can place a block a million times.
-    const { shapes, steps } = count(raw, (type) => annotations.has(type));
+    const { shapes, steps } = count(raw, (type) => annotations.has(type) || unseen.has(type));
     if (!outer) work += steps;
     if (items.size + shapes > maxParts || work > 10 * maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
     const read = (from: Raw["data"], code: number, otherwise = 0) =>
@@ -374,19 +403,21 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       let number = numeric(code) ? Number(value) : NaN;
       if (placeless && !Number.isNaN(number) && (type === "HATCH" || code < 30 || code === 50 || code >= 210)) continue;
       const axis = Math.floor(code / 10) - 1;
-      if (sheet && section === "ENTITIES" && (axis === 0 || axis === 1) && !free(code % 10)) number += sheet.move[axis] / scale;
+      if (sheet && section === "ENTITIES" && (axis === 0 || axis === 1) && !free(code % 10) && !onPaper()) number += sheet.move[axis] / scale;
       // Another export can differ in the last digits.
       written.push(code + " " + (Number.isNaN(number) ? (code < 10 ? lines[i + 1] : value) : +round(number, code < 40 ? 1e-4 : 1e-6)));
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.
   if (!seenEnd || section || !drawn) throw new Error("Incomplete or empty DXF.");
+  layouts();
   if (refused) throw refused;
   if (!items.size)
-    throw new Unsupported("The drawing has " + (left.size ? "only " + [...left.keys()].map((noun) => noun + "s").join(", ") + "." : "no shapes."));
+    throw new Unsupported("The drawing has " + (left.size + skipped.size ? "only " + [...left.keys(), ...skipped.keys()].map((noun) => noun + "s").join(", ") + "." : "no shapes."));
   return {
     items,
     left,
+    skipped,
     order,
     definitions,
     digits,
