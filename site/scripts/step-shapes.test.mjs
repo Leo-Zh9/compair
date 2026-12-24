@@ -53,7 +53,7 @@ ${shape}`;
   }
   // A shape that is there and that the kernel cannot read is not "no shape".
   const mesh = step(product(empty + "\n#40=TESSELLATED_SHELL('',(),$);"));
-  await assert.rejects(compare(mesh, mesh, load), { message: "No supported geometry found." });
+  await assert.rejects(compare(mesh, mesh, load), { message: "No surface or solid was found in this STP file. Export the part again." });
 });
 
 test("an assembly with some parts in other files says that they were not compared", async () => {
