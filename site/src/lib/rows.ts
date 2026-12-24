@@ -3,6 +3,7 @@
 
 import { PRIORITY } from "../types.ts";
 import type { Category, Change, Report, Scene } from "../types.ts";
+import type { RoundFaces } from "../formats/holes.ts";
 import { indexParts, onlyPart } from "./visibility.ts";
 import { colourHex, fmt, propertyDisplay } from "./format.ts";
 
@@ -29,6 +30,7 @@ export interface ChangeRow {
   recolored?: boolean; // the metadata that changed is the color, not a name
   numbers?: { count: number; lines: string[] }; // the part numbers that changed
   peak?: number; // largest sampled distance between the two surfaces, mm
+  round?: string; // which holes and cylinders changed, in words
   positionUnclear?: boolean; // reshaped, and nobody knows where the old shape lies on the new one
   placements: number;
   body?: { of: number; count: number }; // it is one of so many bodies of this part
@@ -55,6 +57,20 @@ function commonPrefix(paths: string[]) {
 }
 
 const BODIES = new Set<Category>(["added", "removed", "geometry_modified", "position_modified"]); // changes that one body of a part can have
+// At most two kinds of change are named, and the others counted.
+export function roundWords(faces: RoundFaces[], others: boolean) {
+  const mm = (v: number) => String(+v.toFixed(3));
+  const words = faces.map(({ hollow, before, after, distance, count }) => {
+    const one = hollow ? "hole" : "cylinder", some = count > 1 ? count + " " : "", sized = (d: number) => (count > 1 ? `${one}s of ${mm(d)} mm` : `${mm(d)} mm ${one}`);
+    if (before === undefined) return `${some}new ${sized(after!)}`;
+    if (after === undefined) return `removed ${some}${sized(before)}`;
+    if (before === after) return some + sized(after) + " moved" + (distance ? ` ${mm(distance)} mm` : "");
+    return `${some}${one}${count > 1 ? "s" : ""} ${mm(before)} → ${mm(after)} mm`;
+  });
+  const more = words.length - 2, list = [...words.slice(0, 2), ...(more > 0 ? [more + " more"] : []), ...(others ? ["other changes"] : [])];
+  return list.length > 1 ? list.slice(0, -1).join(", ") + " and " + list[list.length - 1] : list[0];
+}
+
 const once = new Set(["block", "joint", "link"]); // drawn in several pieces, but there only once
 
 function detail(c: Change): string {
@@ -137,6 +153,7 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
       lines: c.numbers.map(({ name, before, after }) => `${name}: ${before} → ${after}`),
     };
     if (typeof c.evidence?.max_sample_mm === "number") row.peak = c.evidence.max_sample_mm;
+    if (Array.isArray(c.evidence?.round_faces)) row.round = roundWords(c.evidence.round_faces, !!c.evidence.other_changes);
     row.positionUnclear = !!c.evidence?.position_unclear;
     if (c.category === "geometry_modified") {
       row.mirrored = c.evidence?.mirrored === true;
