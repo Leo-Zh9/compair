@@ -90,9 +90,10 @@ const harmlessExtensions = new Set([
   "KHR_mesh_quantization", "KHR_meshopt_compression", "EXT_meshopt_compression",
 ]);
 
-export async function model({ name, bytes }: Input, unit: Unit, reader: Reader): Promise<Parsed> {
-  const type = ext(name),
-    scale = units[unit];
+// The unit can come later than the file. It is asked for when it is needed, which is never for a STEP or IGES file.
+export async function model({ name, bytes }: Input, unit: Unit | (() => Promise<Unit>), reader: Reader): Promise<Parsed> {
+  const type = ext(name);
+  const scaled = async () => units[typeof unit === "string" ? unit : await unit()];
   const raw = () => bytes.slice().buffer as ArrayBuffer;
   switch (type) {
     case "3mf":
@@ -107,7 +108,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       // The loader skips these lines. They can hold more of the model.
       const besides = text.match(/^[ \t]*(?!(?:#|(?:v|vt|vn|f|l|p|o|g|s|usemtl|mtllib)(?!\S)))\S.*/gm)?.join("\n");
       const used = text.match(/^[ \t]*usemtl\s.*/gm)?.map((line) => line.trim()).join("\n");
-      return { ...fromScene(scene, scale), besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
+      return { ...fromScene(scene, await scaled()), besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
@@ -118,7 +119,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         if (count > maxTriangles) throw new Error("Choose a smaller STL.");
         const input = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const positions = new Float32Array(count * 9);
-        const index = new Uint32Array(count * 3);
+        const index = new Uint32Array(count * 3), scale = await scaled();
         for (let face = 0; face < count; face++) {
           const start = 84 + face * 50 + 12;
           for (let i = 0; i < 9; i++) positions[face * 9 + i] = input.getFloat32(start + i * 4, true) * scale;
@@ -129,7 +130,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
       if (!/^\s*solid/i.test(decoder.decode(bytes.subarray(0, 100))))
         throw new Error("Invalid STL triangle count.");
-      return { parts: [{ ...part("Mesh", [], asciiStl(decoder.decode(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
+      return { parts: [{ ...part("Mesh", [], asciiStl(decoder.decode(bytes)), undefined, new Matrix4(), await scaled()), unnamed: true }] };
     }
     case "dae": {
       const text = decoder.decode(bytes);
@@ -215,11 +216,12 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
       if (method === "ReadStepFile") nameSolids(bytes, r.root, r.meshes);
       const { root, meshes } = joinFaces(r.root, r.meshes);
+      const scale = type === "brep" ? await scaled() : 1;
       const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
       const read = flatten(
         root,
         meshes.map((m, i) => {
-          const positions = Float32Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x));
+          const positions = Float32Array.from(m.attributes.position.array, (x) => x * scale);
           const index = Uint32Array.from(m.index.array);
           const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
             [{ color: linear(m.color), indices: index.length }];

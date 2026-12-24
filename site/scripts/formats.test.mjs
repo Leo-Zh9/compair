@@ -11,7 +11,7 @@ import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { recolored } from "../src/formats/colors.ts";
 import { timeLimit } from "../src/formats/limits.ts";
-import { patience, together } from "../src/formats/limits.ts";
+import { beforeClick, patience, together } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
@@ -1642,13 +1642,13 @@ test("another reader can have the new file of a STEP pair, and what either of th
     return shape;
   } });
   const step = (height) => file("part.step", new Uint8Array([height]));
-  const run = async (old, now, second) => {
+  const run = async (old, now, head, base = () => model(step(old), "mm", load)) => {
     read.length = 0;
-    const { report } = await compare(step(old), step(now), load, defaults, undefined, second);
+    const { report } = await compare(step(old), step(now), load, defaults, undefined, head && { base, head });
     return [report.changes.map((c) => c.category), [...read]];
   };
   assert.deepEqual(await run(1, 2), [["geometry_modified"], [1, 2]]);
-  assert.deepEqual(await run(1, 2, async (spent) => { assert.ok(spent >= 0 && read.join() === "1"); return model(step(2), "mm", async () => ({ ReadStepFile: ([height]) => box(height) })); }),
+  assert.deepEqual(await run(1, 2, async () => { assert.equal(read.join(), "1"); return model(step(2), "mm", async () => ({ ReadStepFile: ([height]) => box(height) })); }),
     [["geometry_modified"], [1]]);
   const fails = async () => { throw new Error("out of memory"); };
   assert.deepEqual(await run(1, 2, fails), [["geometry_modified"], [1, 2]]);
@@ -1664,9 +1664,20 @@ test("another reader can have the new file of a STEP pair, and what either of th
   // The kernel itself may not start while the other reader has the memory.
   let starts = 0;
   const late = freshWhenFull(async () => { if (!starts++) throw new Error("no room"); return load(); });
-  assert.equal((await compare(step(1), step(2), late, defaults, undefined, other(2))).report.changes.length, 1);
+  assert.equal((await compare(step(1), step(2), late, defaults, undefined, { base: () => model(step(1), "mm", late), head: other(2) })).report.changes.length, 1);
   assert.equal(starts, 2);
   await assert.rejects(run(1, 9, fails), /^Error: no$/);
+  await assert.rejects(run(9, 1, fails), /^Error: no$/);
+});
+
+test("a BREP file is read before its unit is known, and a STEP file does not ask for one", async () => {
+  const log = [], mesh = { name: "", attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } }, index: { array: [0, 1, 2] } };
+  const read = () => (log.push("read"), { success: true, root: { name: "", meshes: [0], children: [] }, meshes: [mesh] });
+  const load = async () => ({ ReadBrepFile: read, ReadStepFile: read }), unit = async () => (log.push("unit"), "cm");
+  const { parts } = await model(file("part.brep", new Uint8Array(1)), unit, load);
+  assert.deepEqual([[...parts[0].positions], log], [[0, 0, 0, 10, 0, 0, 0, 10, 0], ["read", "unit"]]);
+  await model(file("part.step", new Uint8Array(1)), unit, load);
+  assert.deepEqual(log, ["read", "unit", "read"]);
 });
 
 test("two files are read at the same time only where that helps and there is memory for both", () => {
@@ -1677,6 +1688,10 @@ test("two files are read at the same time only where that helps and there is mem
   assert.deepEqual(range({ touches: 10 }), range({})); // a laptop with a touch screen
   for (const small of [{ memory: 4 }, { touch: true }, { memory: undefined, touches: 5 }]) assert.deepEqual(range(small), [false, true, true, false, false, false]);
   assert.ok(range({ cores: 2 }).every((both) => !both));
+  // Before the click only what takes some seconds is read, and only where the browser says that there is much memory.
+  const before = (device) => [4e6 - 1, 4e6, 24e6, 24e6 + 1].map((bytes) => beforeClick(bytes, { ...laptop, ...device }));
+  assert.deepEqual(before({}), [false, true, true, false]);
+  for (const other of [{ memory: 4 }, { memory: undefined }, { touch: true }, { cores: 2 }]) assert.ok(before(other).every((early) => !early));
   // A second file that is three times as large may take three times as long, and a little more.
   assert.ok(patience(2000, 3) > 1.5 * 6000 && patience(0, 1) >= 5000);
 });

@@ -9,7 +9,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { remark } from "@/formats/remarks";
 import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } from "@/formats/settings";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
-import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
+import { compareFiles, fingerprints, loadSample, prepareReader, readAhead, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
 import { seen, type Page } from "@/lib/analytics";
@@ -31,7 +31,7 @@ import { BomPanel } from "./BomPanel";
 import { ChangeList, type Expanded } from "./ChangeList";
 import { ViewerGuard } from "./ViewerGuard";
 import { FilesDialog } from "./FilesDialog";
-import { addFiles, placed, type Files } from "@/lib/filePair";
+import { addFiles, pairError, placed, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
 
 // three.js and the 3D view load only here, after the page is up
@@ -74,11 +74,6 @@ function revisionUrl(preview: Preview, side: Side) {
 
 function setUrl(url: string) {
   history.replaceState(history.state, "", url);
-}
-
-async function fingerprint(file: Uint8Array<ArrayBuffer>) {
-  const bytes = await crypto.subtle.digest("SHA-256", file);
-  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // The end of the slider that shows a part of one revision only.
@@ -515,6 +510,13 @@ export function CompareApp() {
   useEffect(() => {
     if (dialog) void prepareReader([files.base?.name ?? "", files.head?.name ?? ""]).then(prepareViewer);
   }, [dialog, files]);
+  // The pair that was compared last is not read again when the window opens.
+  const compared = useRef<Files>({});
+  useEffect(() => {
+    const { base, head } = files;
+    if (!dialog || !base || !head || pairError(files, defaults)) return;
+    if (base !== compared.current.base || head !== compared.current.head) return readAhead(base, head);
+  }, [dialog, files]);
 
   const add = useCallback((incoming: File[], side?: Side) => {
     setStatus(placed(incoming));
@@ -541,6 +543,7 @@ export function CompareApp() {
     if (!base || !head) return;
     const controller = new AbortController();
     pending.current = controller;
+    compared.current = { base, head };
     setBusy(true);
     setStatus("Reading revisions…");
     const title = `${base.name} → ${head.name}`;
@@ -548,13 +551,13 @@ export function CompareApp() {
       const selectedSettings = kind(base.name) === "model" ? chosen : { ...chosen, tolerance: defaults.tolerance };
       validate(selectedSettings);
       const pair = await readPair(base, head, controller.signal);
-      const ids = crypto.subtle ? await Promise.all(pair.map(file => fingerprint(file.bytes))) : null;
+      const ids = await fingerprints(pair);
       if (controller.signal.aborted) return;
       const view = incoming.current;
       if (view?.has("pair") && (!ids || view.get("pair") !== ids.join("-"))) {
         throw new Error("This link requires the original file pair in the same order.");
       }
-      const out = await compareFiles(pair, setStatus, selectedSettings, controller.signal);
+      const out = await compareFiles(pair, setStatus, selectedSettings, controller.signal, ids);
       if (controller.signal.aborted) return;
       if (ids && ids[0] === ids[1])
         remark(out.report, { kind: "check_files", text: "Both files are the same, byte for byte.", differs: false });

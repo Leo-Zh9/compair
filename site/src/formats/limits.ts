@@ -15,6 +15,11 @@ export function together(bytes: number, { cores, memory, touch, touches }: { cor
   return cores >= 4 && bytes >= 1e6 && bytes <= (small ? 6e6 : 24e6);
 }
 
+// Whether to read them before the click on Compare. Nobody may click, so it has to save some seconds, and the browser
+// has to say that there is much memory.
+export const beforeClick = (bytes: number, device: Parameters<typeof together>[1]) =>
+  bytes >= 4e6 && !device.touch && (device.memory ?? 0) >= 8 && together(bytes, device);
+
 // How long to wait for the second reader once the first file is read, which took `spent` ms. It started at the same time.
 export const patience = (spent: number, ratio: number) => 5_000 + 3 * spent * ratio;
 

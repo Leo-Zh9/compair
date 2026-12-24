@@ -22,7 +22,7 @@ import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameTriangles } from "./triangles.ts";
 import { Unsupported } from "./unsupported.ts";
-import type { Change } from "../types.ts";
+import type { Change, Side } from "../types.ts";
 
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
 const unitless = /\.(stl|obj|brep)$/i,
@@ -137,7 +137,7 @@ export async function compare(
   reader: Reader,
   settings: Settings = defaults,
   progress = (message: string) => {},
-  second?: (spent: number) => Promise<Parsed>, // the new file, if another reader has it. How long the old one took, in ms
+  read?: Record<Side, () => Promise<Parsed>>, // the files, if they are read already or by another reader
 ) {
   const start = performance.now();
   validate(settings);
@@ -180,19 +180,18 @@ export async function compare(
     progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
   // Two readers at the same time can run out of memory where one does not. What they could not read is read here
   // when they are done.
-  const beside = async (read: () => Promise<Parsed>) => {
-    const parsed = await read().catch((error) => void console.warn(error));
+  const beside = async (side: Side) => {
+    const parsed = await read?.[side]().catch((error) => void console.warn(error));
     return parsed?.parts.length && !parsed.short ? parsed : undefined;
   };
   reading("old", base);
-  const readOld = () => model(base, settings.base, reader);
-  const old = second && (await beside(readOld)), spent = performance.now() - start;
-  if (second) reading("new", head);
-  const now = second && (await beside(() => second(spent)));
-  const a = old ?? (await readable(base, readOld));
+  const old = await beside("base");
+  if (read) reading("new", head);
+  const now = await beside("head");
+  const a = old ?? (await readable(base, () => model(base, settings.base, reader)));
   check(a);
   a.parts.forEach(dropUnused);
-  if (!second) reading("new", head);
+  if (!read) reading("new", head);
   const b = now ?? (await readable(head, () => model(head, settings.head, reader)));
   check(b);
   b.parts.forEach(dropUnused);

@@ -1603,10 +1603,10 @@ async function drawings() {
     await once.page.close();
     // A browser that cannot hand it over compares anyway. One without WebAssembly says that it cannot, and the page stays.
     const parts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url)));
-    const compareParts = async (script, files = parts, argument) => {
+    const compareParts = async (script, files = parts, argument, click = true) => {
       const { page } = await visit(root + "compare/?files=1", (page) => page.addInitScript(script, argument));
       for (const [i, part] of files.entries()) await page.locator("input[type=file]").nth(i).setInputFiles(part);
-      await page.getByRole("button", { name: "Compare in this browser" }).click();
+      if (click) await page.getByRole("button", { name: "Compare in this browser" }).click();
       return page;
     };
     const own = await compareParts(() => {
@@ -1629,9 +1629,10 @@ async function drawings() {
     await bare.close();
     // Two large files have a reader each, where there is room for two. If the second one fails or is silent, the
     // first one reads both.
-    const large = await Promise.all(parts.map(async (part, i) => ({ name: `part-${i}.step`, mimeType: "text/plain",
-      buffer: Buffer.from((await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(15000))) })));
-    const reading = (files, cores, ...sources) => compareParts(({ cores, sources }) => {
+    const padded = (lines) => Promise.all(parts.map(async (part, i) => ({ name: `part-${i}.step`, mimeType: "text/plain",
+      buffer: Buffer.from((await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(lines))) })));
+    const large = await padded(15000);
+    const reading = (files, cores, sources = [], click = true) => compareParts(({ cores, sources }) => {
       Object.defineProperty(navigator, "hardwareConcurrency", { value: cores });
       Object.defineProperty(navigator, "deviceMemory", { value: 8 });
       window.readers = 0;
@@ -1643,7 +1644,7 @@ async function drawings() {
         }
         terminate() { window.stopped.add(this); super.terminate(); }
       };
-    }, files, { cores, sources });
+    }, files, { cores, sources }, click);
     const readers = (page) => page.evaluate(() => [window.readers, window.stopped.size]);
     for (const [files, cores, count] of [[large, 8, 2], [large, 2, 1], [parts, 8, 1]]) {
       const page = await reading(files, cores), warnings = [];
@@ -1653,17 +1654,58 @@ async function drawings() {
       await page.close();
     }
     for (const second of ["throw new Error('no memory')", ""]) {
-      const page = await reading(large, 8, undefined, second);
+      const page = await reading(large, 8, [undefined, second]);
       await page.locator(".change").first().waitFor();
       assert.deepEqual(await readers(page), [2, 2]);
       await page.close();
     }
-    const both = await reading(large, 8, "", "");
+    const both = await reading(large, 8, ["", ""]);
     await both.getByRole("button", { name: "Cancel comparison" }).click();
     await both.locator(".file-dialog").waitFor({ state: "hidden" });
     assert.deepEqual(await readers(both), [2, 2]);
     await both.close();
     console.log("two large files are read at the same time, with one reader left if the other fails");
+    // They are read while the window is open. The click uses that, also with another threshold, and a pair that was
+    // changed, removed or left stops.
+    const fourMB = await padded(45000);
+    const choosePair = async (files, ...sources) => {
+      const page = await reading(files, 8, sources, false);
+      await page.waitForFunction(() => window.readers === 2);
+      return page;
+    };
+    const compareNow = (page) => page.getByRole("button", { name: "Compare in this browser" }).click();
+    const ready = await choosePair(fourMB);
+    await ready.waitForFunction(() => window.stopped.size === 1); // the second reader is done
+    await ready.getByLabel("Surface threshold (mm)").fill("0.2");
+    await compareNow(ready);
+    await ready.locator(".change").first().waitFor();
+    assert.deepEqual(await readers(ready), [2, 2]);
+    await ready.getByRole("button", { name: "Compare files" }).first().click();
+    await ready.locator(".file-dialog").waitFor();
+    await ready.waitForTimeout(500);
+    assert.deepEqual(await readers(ready), [2, 2]); // the same pair again
+    await ready.getByRole("button", { name: "Swap revisions" }).click();
+    await ready.waitForFunction(() => window.readers === 4);
+    await ready.getByRole("button", { name: "Remove old revision" }).click();
+    await ready.waitForFunction(() => window.stopped.size === 4);
+    await ready.close();
+    const soon = await reading(large, 8, [], false); // read in a moment, so it waits for the click
+    await soon.waitForTimeout(500);
+    assert.deepEqual(await readers(soon), [0, 0]);
+    await soon.close();
+    const closing = await choosePair(fourMB, "", "");
+    await closing.getByRole("button", { name: "Close", exact: true }).click();
+    await closing.waitForFunction(() => window.stopped.size === 2);
+    await closing.close();
+    // A damaged file is named after the click, as for a small one.
+    const damaged = await choosePair([{ ...fourMB[0], buffer: Buffer.from("no STEP file\n".repeat(200000)) }, fourMB[1]]);
+    await damaged.waitForFunction(() => window.stopped.size === 2);
+    assert.equal(await damaged.locator(".file-status").innerText(), "");
+    await compareNow(damaged);
+    await damaged.locator(".file-status").filter({ hasText: "Could not compare." }).waitFor();
+    assert.deepEqual(await readers(damaged), [4, 4]);
+    await damaged.close();
+    console.log("two large files are read before the click, which uses what was read");
     // What could not be loaded early is loaded when it is needed.
     const lost = await visit(root + "compare/?files=1", (page) => page.route((url) => code.includes(url.href) || url.href.includes("/vendor/"), (route) => route.abort()));
     await lost.page.unrouteAll();
