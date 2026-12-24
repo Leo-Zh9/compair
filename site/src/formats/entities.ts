@@ -34,6 +34,7 @@ export type Drawing = {
   items: Map<string, Entity>;
   notes: string[];
   left: Pieces;
+  skipped: Map<string, number>; // what was not compared at all, by noun
   order: (Entity | Placement)[]; // what the drawing holds itself, as in the file
   definitions: Map<string, Entity[]>; // the entities of each block that is placed, where the block has them
   digits: Digits;

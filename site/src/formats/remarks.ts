@@ -58,6 +58,14 @@ export function leftOut(counts: [noun: string, n: number][], difference: string)
   return { kind: "left_out", text: `Left out: ${list}. ${difference || "The same in both files."}`, differs: !!difference };
 }
 
+// What a file holds and nobody compared. It cannot be called the same, and only another number is a difference.
+export function notCompared(old: Map<string, number>, now: Map<string, number>): Remark | undefined {
+  if (!old.size && !now.size) return undefined;
+  const [before, after] = [old, now].map((all) => [...all].sort().map(([noun, n]) => count(n, noun)).join(", ") || "nothing");
+  const differs = before !== after;
+  return { kind: "not_compared", text: differs ? `Not compared in the old file: ${before}. In the new one: ${after}.` : `Not compared: ${before}.`, differs };
+}
+
 // Pieces that are left out, by noun. Each is the text that the file has for it, without its handles, and the
 // style that it uses. In a block its layer and place follow. A long text is kept and compared once, however often
 // a drawing uses it.

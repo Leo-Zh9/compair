@@ -4,6 +4,7 @@ import type { Remark, Report } from "../types.ts";
 const ONLY = {
   below_threshold: "differences below the threshold",
   left_out: "differences in what was left out",
+  not_compared: "differences in what was not compared",
   open_mesh: "meshes that are no longer closed",
   large_surface: "surfaces too large to check closely",
   loose_surfaces: "surfaces that do not meet",
@@ -12,6 +13,8 @@ const ONLY = {
 };
 const differing = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter((r) => r.differs);
 const sentences = (remarks: Remark[]) => remarks.map((r) => r.text);
+// Beside a difference, the others can go, but not that something was never looked at.
+const telling = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter((r) => r.differs || r.kind === "not_compared");
 
 // The names behind a sentence that counts parts. The sentence itself never has words from a file.
 const LISTED = 12;
@@ -31,15 +34,14 @@ export const noChanges = ({ threshold_mm }: Pick<Report, "threshold_mm">, what =
 
 // What to say when a report lists no changes. A remark that differs stands in place of "no changes".
 export function withoutChanges(report: Pick<Report, "remarks" | "threshold_mm">, none = noChanges(report) + ".") {
-  const found = differing(report);
-  return (found.length ? sentences(found) : [none, ...sentences(report.remarks ?? [])]).join(" ");
+  return (differing(report).length ? sentences(telling(report)) : [none, ...sentences(report.remarks ?? [])]).join(" ");
 }
 
 // What to say above a list without design changes, such as one with only a new name. The remarks that differ are
 // said there as well, unless the page already does.
 export function besideRows(report: Pick<Report, "remarks" | "threshold_mm">, said = false) {
   const only = onlyRemarks(report);
-  return { heading: only ? "Only " + only : noChanges(report, "design changes"), text: said ? "" : sentences(differing(report)).join(" ") };
+  return { heading: only ? "Only " + only : noChanges(report, "design changes"), text: said ? "" : sentences(telling(report)).join(" ") };
 }
 
 export const onlyRemarks = (report: Pick<Report, "remarks">) =>

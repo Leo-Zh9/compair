@@ -115,6 +115,14 @@ class CommentTest(unittest.TestCase):
         self.assertLess(len(body.encode()), 65000)
         self.assertIn(f"\n{601 - body.count(text)} more files in the full report.\n", body)
 
+    def test_what_was_not_compared(self):
+        text = "Not compared in the old file: nothing. In the new one: 1 viewport."
+        item = {"fileStatus": "M", "basePath": "a.dxf", "headPath": "a.dxf", "state": "analyzed",
+                "report": {"changes": [], "remarks": [{"kind": "not_compared", "text": text, "differs": True}]}}
+        body = render(report(item), "standard", "url")
+        self.assertIn("1 file · differences in what was not compared in 1 file", body)
+        self.assertIn(f"| `a.dxf` | {text} |", body)
+
     def test_what_was_left_out(self):
         text = "Left out: 3 texts. 1 text differs."
         equal = "Left out: 3 texts. The same in both files."

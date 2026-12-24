@@ -4,7 +4,7 @@ import { recolored } from "./colors.ts";
 import { compareHelpers } from "./helpers.ts";
 import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
-import { belowThreshold, byName, comparePieces, count, perPart, remark, type Gap } from "./remarks.ts";
+import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
@@ -184,6 +184,8 @@ export async function compare(
           remark(result.report, { kind: "fewer_decimals", text, differs: true });
         }
         if (left) remark(result.report, left);
+        const skipped = notCompared(old.drawing.skipped, now.drawing.skipped);
+        if (skipped) remark(result.report, skipped);
         result.scene.flat = true;
         return result;
       },
