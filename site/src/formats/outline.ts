@@ -34,7 +34,7 @@ export const middle = ([x, y]: Point, [u, v]: Point, bulge: number): Point =>
   [(x + u) / 2 + (bulge * (v - y)) / 2, (y + v) / 2 - (bulge * (u - x)) / 2];
 
 // Where the straight edges o-p and q-r meet, if the arc from p to q rounds that corner.
-function corner(o: Point, p: Point, q: Point, r: Point, { radius, sweep }: Arc): Point | undefined {
+function corner(o: Point, p: Point, q: Point, r: Point, { radius, sweep }: Arc, unit: number): Point | undefined {
   if (Math.abs(sweep) > 172) return undefined; // the edges are close to parallel
   const reach = radius * Math.tan(Math.abs(sweep) / 2 / degrees);
   const a = Math.hypot(p[0] - o[0], p[1] - o[1]),
@@ -42,12 +42,12 @@ function corner(o: Point, p: Point, q: Point, r: Point, { radius, sweep }: Arc):
   const [ax, ay, bx, by] = [(p[0] - o[0]) / a, (p[1] - o[1]) / a, (r[0] - q[0]) / b, (r[1] - q[1]) / b];
   const from: Point = [p[0] + ax * reach, p[1] + ay * reach],
     to: Point = [q[0] - bx * reach, q[1] - by * reach];
-  // Three decimals in the file can put a tangent point this far off.
-  if (!(Math.hypot(from[0] - to[0], from[1] - to[1]) <= 0.002) || (ax * by - ay * bx) * sweep <= 0) return undefined;
+  // Three decimals in the file can put a tangent point this far off. In micrometers they mean a thousandth of that.
+  if (!(Math.hypot(from[0] - to[0], from[1] - to[1]) <= 0.002 * Math.min(1, unit)) || (ax * by - ay * bx) * sweep <= 0) return undefined;
   return [round((from[0] + to[0]) / 2), round((from[1] + to[1]) / 2)];
 }
 
-export function outline(points: Point[], bulges: number[], closed: boolean) {
+export function outline(points: Point[], bulges: number[], closed: boolean, unit = 1) {
   const repeats = points.length > 2 && samePoint(points[0], points.at(-1)!);
   if (repeats) points = points.slice(0, -1);
   const loop = closed || repeats,
@@ -71,7 +71,7 @@ export function outline(points: Point[], bulges: number[], closed: boolean) {
 
   const corners = arcs.map((bend, i) => {
     const [o, r] = [point(i - 1), point(i + 2)];
-    return bend && o && r && !arc(i - 1) && !arc(i + 1) ? corner(o, points[i], point(i + 1), r, bend) : undefined;
+    return bend && o && r && !arc(i - 1) && !arc(i + 1) ? corner(o, points[i], point(i + 1), r, bend, unit) : undefined;
   });
   const shape: Shape = {
     kind: "LWPOLYLINE",
