@@ -544,11 +544,11 @@ function closeUps(p: Pane, shared: Shared) {
 
 // Frame the change from a side where nothing stands in front of it. A change inside a closed
 // body cannot be seen from any side, so show the whole part, or else the whole model.
-function frameSelection(p: Pane, shared: Shared, resetDirection: boolean, animate: boolean) {
+function frameSelection(p: Pane, shared: Shared, resetDirection: boolean, animate: boolean, whole = false) {
   const model = shared.model.bounds, part = shared.selectionBox(p.id, false);
   if (part.isEmpty()) return;
   const current = resetDirection ? p.direction.clone().normalize() : viewDirection(p);
-  const views: Pick<CloseUp, "box" | "subjects" | "piece">[] = [...closeUps(p, shared), { box: part, subjects: shared.subjects(p.id, false) }];
+  const views: Pick<CloseUp, "box" | "subjects" | "piece">[] = [...(whole ? [] : closeUps(p, shared)), { box: part, subjects: shared.subjects(p.id, false) }];
   const show = (box: Box3, direction: Vector3) =>
     frameBox(p, model, box, box === model ? shared.framing : shared.selectionMargin, resetDirection, animate, direction);
   const away = (box: Box3) => frameDistance(p, zoomFrame(box, shared.selectionMargin, resetDirection));
@@ -1092,7 +1092,7 @@ export default function Viewer3D(props: ViewerProps) {
       p.userMoved = false;
       const selected = shared.hasSelection() && !shared.selectionBox(p.id).isEmpty();
       if (selected && shared.openOnPart) framePart(p, shared);
-      else if (selected) frameSelection(p, shared, true, false);
+      else if (selected) frameSelection(p, shared, true, false, true); // a click goes closer to the change
       else frameBox(p, model.bounds, model.bounds, 1, true, false);
     }
   }, [model, shared]);
