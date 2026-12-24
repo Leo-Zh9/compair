@@ -294,8 +294,7 @@ export async function compare(
   }
   const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
-  const warning = a.warning ?? b.warning;
-  if (warning) remark(result.report, { kind: "left_out", text: warning, differs: false });
+  for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });
   // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.
   if (look.apart > CLOSE) {
     const text = `On surfaces this large, a hole of up to ${Math.ceil(1.7 * look.apart + 2 * settings.tolerance)} mm could be missed.`;
