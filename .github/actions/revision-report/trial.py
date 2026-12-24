@@ -85,15 +85,21 @@ REAL = ("test_what_a_real_user_of_their_own_reaches", "test_the_limits_of_a_real
 def action_tests():
     """The tests of the Action as the check "action" runs them. Here the ones for a real separate user must run."""
     begin = time.monotonic()
-    run = subprocess.run([sys.executable, "-m", "unittest", "-v", "test_comment", "test_plan"], cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    said = run.stdout
-    (TEMP / "action-tests.txt").write_text(said)
-    print(f"--- the tests of the Action, code {run.returncode}, {time.monotonic() - begin:.0f} s")
+    with open(TEMP / "action-tests.txt", "w+") as out:
+        run = subprocess.Popen([sys.executable, "-m", "unittest", "-v", "test_comment", "test_plan"], cwd=HERE, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            code = run.wait(480)
+        except subprocess.TimeoutExpired:
+            code = -1
+            run.kill()
+        out.seek(0)
+        said = out.read()
+    print(f"--- the tests of the Action, code {code}, {time.monotonic() - begin:.0f} s")
     for row in said.splitlines():
         if any(name in row for name in REAL) or " ... skipped" in row or re.match(r"(Ran |OK|FAILED)", row):
             print("      " + row)
-    if run.returncode:
-        print(said[said.find("======"):][-30000:])
+    if code:
+        print(said[said.find("======"):][-30000:] if "======" in said else said[-6000:])
 
 
 def tests_done():
@@ -128,11 +134,27 @@ def environment(paths, stl="", separate=True, **more):
     return folder, env | more
 
 
-def review(*args, **more):
+def review(*args, script=HERE / "report.sh", longest=300, **more):
+    """Review as report.sh does. One that takes too long is ended, with what it started, and has the code -1."""
     folder, env = environment(*args, **more)
     begin = time.monotonic()
-    run = subprocess.run(["bash", HERE / "report.sh"], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    return folder, run.returncode, run.stdout.decode("utf-8", "replace"), time.monotonic() - begin
+    with open(folder / "log", "w+b") as log:
+        run = subprocess.Popen(["bash", script], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            code = run.wait(longest)
+        except subprocess.TimeoutExpired:
+            code = -1
+            run.terminate()
+            try:
+                run.wait(30)
+            except subprocess.TimeoutExpired:
+                run.kill()
+            subprocess.run("sudo systemctl kill --signal=KILL 'datum-*'", shell=True)
+        log.seek(0)
+        said = log.read().decode("utf-8", "replace")
+    if code == -1:
+        print(f"      a review did not end in {longest} s. The end of its log:\n{said[-3000:]}", flush=True)
+    return folder, code, said, time.monotonic() - begin
 
 
 def compare_both():
@@ -347,18 +369,16 @@ def too_little_memory():
     """The real tools with less memory than they need. The limit of one process and that of all of them are the same number."""
     print("--- the real tools with too little memory")
     low = ROOT / ".github/actions/revision-report-low"
-    for kb in (60_000, 150_000, 300_000):
+    for kb in (100_000, 400_000):
         shutil.rmtree(low, ignore_errors=True)
         shutil.copytree(HERE, low)
         text = (low / "compare.py").read_text()
         (low / "compare.py").write_text(re.sub(r"\nMEMORY_KB = .*", f"\nMEMORY_KB = {kb}", text, count=1))
         seen = {}
         for separate in (True, False):
-            folder, env = environment("trial/five :!trial/five/prints", "", separate)
-            run = subprocess.run(["bash", low / "report.sh"], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            seen[separate] = states(folder) if (folder / "compair-report.json").exists() else [f"code {run.returncode}"]
-            said = run.stdout.decode("utf-8", "replace")
-            print(f"      {kb} kB, {'separate user' if separate else 'user of the job'}: {seen[separate]}")
+            folder, code, said, seconds = review("trial/five :!trial/five/prints", "", separate, script=low / "report.sh", longest=150, DATUM_TIME_LIMIT="60")
+            seen[separate] = states(folder) if (folder / "compair-report.json").exists() else [f"code {code}"]
+            print(f"      {kb} kB, {'separate user' if separate else 'user of the job'}, {seconds:.0f} s: {seen[separate]}", flush=True)
             print("        " + " / ".join(dict.fromkeys(row[:160] for row in said.splitlines() if re.search("memory|alloc|Killed|killed|signal", row, re.I)))[:1500])
             line("nothing left in datum-work", not (folder / "datum-work").exists())
             shutil.rmtree(folder, ignore_errors=True)
@@ -390,17 +410,26 @@ echo '{}' > "$5"
     subprocess.run(["sudo", "pkill", "-f", "sleep 100[12]"])
 
 
+def too_long(*_):
+    print("\nThe trial took too long and was ended here.", flush=True)
+    subprocess.run("sudo systemctl kill --signal=KILL 'datum-*'", shell=True)
+    os._exit(1)
+
+
+sys.stdout.reconfigure(line_buffering=True)
 if sys.argv[1] == "make":
     if "small" not in sys.argv:
         action_tests()
     make("small" in sys.argv)
 else:
+    signal.signal(signal.SIGALRM, too_long)
+    signal.alarm(18 * 60)
     tests_done()
     compare_both()
     look_from_inside()
     ends()
     fills_the_disk()
-    too_little_memory()
     many_processes()
+    too_little_memory()
     print(f"\n{wrong} WRONG" if wrong else "\nEverything as expected.")
     sys.exit(wrong > 0)

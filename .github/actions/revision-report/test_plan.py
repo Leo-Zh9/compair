@@ -621,14 +621,14 @@ echo '{{}}' > "$5" """
 
     def test_the_limits_of_a_real_user_of_its_own(self):
         self.real_user()
-        self.with_limits(STEP_LIMIT="4", MEMORY_KB="400000")
+        self.with_limits(STEP_LIMIT="4", MEMORY_KB="1000000")
         engine = """case "$*" in
   *a.step) hang ;;
-  *b.step) python3 -c 'b = bytearray(1 << 30)' ;;
+  *b.step) python3 -c 'b = bytearray(1 << 31)' ;;
   *c.step) # Memory that the limit of one process does not count.
     exec python3 -c 'import mmap
-shared = mmap.mmap(-1, 1 << 30)
-for _ in range(1 << 10): shared.write(bytes(1 << 20))
+shared = mmap.mmap(-1, 1 << 31)
+for _ in range(1 << 11): shared.write(bytes(1 << 20))
 print("all of it fitted")' ;;
   *d.step) # More processes than it may have, and one that has left its group.
     (setsid sleep 301 &)
@@ -903,7 +903,13 @@ cp "{self.tmp}/hostile.json" "$5" """)
         token = re.search(r"^::stop-commands::(\w{32})$", run.stderr, re.M)
         ignored, after = run.stderr[token.end():].split(f"\n::{token[1]}::\n")
         self.assertIn("\n::error::x\n", ignored)
-        self.assertNotIn("::", run.stderr[:token.start()] + after + run.stdout)
+        # Outside of them is one command. It is ours, comes before a tool has run and names nothing of the pull request.
+        outside = run.stderr[:token.start()] + after + run.stdout
+        commands = re.findall(r"(?m)^::.*", outside)
+        self.assertEqual(len(commands), 1)
+        self.assertRegex(commands[0], r"^::notice::The tools that read the files of the pull request run as the user of this job, [\w ,.]+ "
+                                      r"Here: (systemd does not run here|it ended with code 1)\.$")
+        self.assertEqual(outside.count("::"), 2)
 
     def test_long_report_stays_within_the_limit_of_github(self):
         engine = self.DONE + '; for ((i = 0; i < 9000; i++)); do echo "| ä $i ' + "ö" * 100 + ' |"; done'
