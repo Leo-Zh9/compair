@@ -1,12 +1,19 @@
 // Puts the results of run.mjs into one table, with a column for each run:
-//   node scripts/scorecard/table.mjs [--made FOLDER] WHERE FOLDER [WHERE FOLDER ...]
+//   node scripts/scorecard/table.mjs [--files] [--made FOLDER] WHERE FOLDER [WHERE FOLDER ...]
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { table } from "./judge.mjs";
+import { table, twice } from "./judge.mjs";
 
-const { values: { made }, positionals } = parseArgs({ allowPositionals: true, options: { made: { type: "string" } } });
-const pairs = JSON.parse(readFileSync(made ? join(made, "pairs.json") : new URL("pairs.json", import.meta.url), "utf8"));
+const { values: { files, made }, positionals } = parseArgs({
+  allowPositionals: true, options: { files: { type: "boolean" }, made: { type: "string" } },
+});
+const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+const here = (name) => read(new URL(name, import.meta.url));
+const pairs = [
+  ...(files || made ? [] : here("pairs.json")), ...(files ? twice(here("files.json")) : []),
+  ...(made ? read(join(made, "pairs.json")) : []),
+];
 const runs = [];
 for (let i = 0; i < positionals.length; i += 2) {
   const [where, folder] = positionals.slice(i, i + 2);
