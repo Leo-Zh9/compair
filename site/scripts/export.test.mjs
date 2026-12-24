@@ -157,6 +157,7 @@ test("the list leaves out what says nothing to a reader", () => {
   assert.deepEqual(said(plate, { ...plate, volume_mm3: 30663.82 }, "NAUO1 / NAUO36 / plate"), []);
   assert.deepEqual(said(plate, { volume_mm3: 30600, faces: 160 }, "NAUO1 / carriage / plate"),
     ["30,663.8 → 30,600.0 mm³", "Assembly · carriage", "Faces · 163 → 160"]);
+  assert.deepEqual(said({ volume_mm3: 30663.8 }, plate, "plate"), []); // one report counts no faces
   // The areas still tell, where the volumes read the same.
   const [area] = facts(changeRows({ changes: [{ category: "geometry_modified", level: "part", name: "plate", occ,
     before: { volume_mm3: 100, area_mm2: 50 }, after: { volume_mm3: 100.01, area_mm2: 60 } }] }, { base: [{ path: "plate" }], head: [{ path: "plate" }] })[0]);

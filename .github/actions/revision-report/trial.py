@@ -1,6 +1,7 @@
 """A trial of the review with the real tools on a machine of GitHub. This file never goes to main.
 
-  trial.py make [small]   commits pairs of real files to this clone, and names the two commits as outputs
+  trial.py make [small]   commits pairs of real files to this clone, and names the two commits as outputs.
+                          Without "small" it runs the tests of the Action first, where the separate user is real
   trial.py check          reviews them as a user of its own and as the user of the job, and compares the reports
 """
 
@@ -77,6 +78,34 @@ def make(small):
         print(git("lfs", "ls-files").count("\n") + 1, "of them in Git LFS")
 
 
+REAL = ("test_what_a_real_user_of_their_own_reaches", "test_the_limits_of_a_real_user_of_its_own",
+        "test_a_cancelled_review_leaves_nothing_of_a_real_user", "test_a_real_user_ends_by_itself_when_the_review_was_killed")
+
+
+def action_tests():
+    """The tests of the Action as the check "action" runs them. Here the ones for a real separate user must run."""
+    begin = time.monotonic()
+    run = subprocess.run([sys.executable, "-m", "unittest", "-v", "test_comment", "test_plan"], cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    said = run.stdout
+    (TEMP / "action-tests.txt").write_text(said)
+    print(f"--- the tests of the Action, code {run.returncode}, {time.monotonic() - begin:.0f} s")
+    for row in said.splitlines():
+        if any(name in row for name in REAL) or " ... skipped" in row or re.match(r"(Ran |OK|FAILED)", row):
+            print("      " + row)
+    if run.returncode:
+        print(said[said.find("======"):][-30000:])
+
+
+def tests_done():
+    said = (TEMP / "action-tests.txt").read_text() if (TEMP / "action-tests.txt").exists() else ""
+    print("--- the tests of the Action")
+    line("all of them pass", bool(re.search(r"^OK", said, re.M)), " ".join(re.findall(r"^(?:Ran .*|OK.*|FAILED.*)$", said, re.M)) or "not run")
+    for name in REAL:
+        line(f"{name} ran with systemd", bool(re.search(rf"^{name} .* ok$", said, re.M)))
+    skipped = [row for row in said.splitlines() if " ... skipped" in row]
+    line("no test was skipped", not skipped, "; ".join(skipped))
+
+
 def line(what, good, found=""):
     global wrong
     wrong += not good
@@ -113,16 +142,16 @@ def compare_both():
         seen = []
         for separate in (True, False):
             folder, code, log, seconds = review(paths, stl, separate)
-            words = "The tools run as a user of their own." if separate else "The tools run as the user of this job"
+            words = "The tools run as a user of their own." if separate else "::notice::The tools that read the files of the pull request run as the user of this job"
             line(f"{'separate user' if separate else 'user of the job'}: runs", code == 0 and words in log, f"code {code}, {seconds:.0f} s")
             if code or words not in log:
                 print(log[-6000:])
                 return
-            files = json.loads((folder / "compear-report.json").read_text())["files"]
+            files = json.loads((folder / "compair-report.json").read_text())["files"]
             states = collections.Counter(f"{f['headPath'].rpartition('.')[2]}: {f.get('reason') or f['state']}" for f in files)
             print("      " + "; ".join(f"{n} {state}" for state, n in sorted(states.items())))
             print("      changes:", collections.Counter(change["category"] for f in files for change in (f.get("report") or {}).get("changes") or []))
-            seen.append(((folder / "compear-report.json").read_text(), (folder / "summary").read_text(), log))
+            seen.append(((folder / "compair-report.json").read_text(), (folder / "summary").read_text(), log))
             line("nothing left in datum-work", not (folder / "datum-work").exists())
         line("the same JSON report", seen[0][0] == seen[1][0], f"{len(seen[0][0])} characters")
         line("the same summary", seen[0][1] == seen[1][1], f"{len(seen[0][1])} characters")
@@ -185,6 +214,11 @@ seen = {
     "its two files": [Path(base).read_bytes()[:12].decode(), Path(head).read_bytes()[:12].decode()],
     "its cache": answer(write, os.environ["DATUM_CACHE"] + "/x"),
     "a temporary folder": answer(write, "/tmp/x"),
+    "shared memory of its own": answer(write, "/dev/shm/datum-trial"),
+    "what is in /": " ".join(sorted(os.listdir("/"))),
+    "what is in /etc": " ".join(sorted(os.listdir("/etc")))[:300],
+    "what is in /dev/shm": " ".join(sorted(os.listdir("/dev/shm")))[:300],
+    "the count of its memory": answer(lambda: Path("/sys/fs/cgroup" + Path("/proc/self/cgroup").read_text().strip().rpartition(":")[2] + "/memory.events").read_text().split()),
     "Node.js": answer(start, "node", "--version"),
     "the geometry program": answer(start, os.environ["DATUM_GEOM"], "version"),
 }
@@ -211,14 +245,21 @@ def look_from_inside():
             print(text[-2000:], log[-4000:])
             return
         seen[separate] = json.loads(found[1])
+        seen[separate]["left in the shared memory of the machine"] = Path("/dev/shm/datum-trial").exists()
+        subprocess.run(["sudo", "rm", "-f", "/dev/shm/datum-trial"])
         shutil.rmtree(folder, ignore_errors=True)
     inside, before = seen[True], seen[False]
     line("user", inside["user"] not in (0, os.getuid()), f"{inside['user']} | user of the job: {before['user']}")
     for key in inside:
-        if key in ("user", "variables", "its two files"):
+        if key in ("user", "variables", "its two files", "left in the shared memory of the machine"):
             continue
-        wanted = "yes" if key in ("its cache", "a temporary folder", "Node.js", "the geometry program") else "no"
+        if key.startswith(("what is in", "the count")):
+            print(f"      {key}: {inside[key]} | user of the job: {before[key]}")
+            continue
+        wanted = "yes" if key in ("its cache", "a temporary folder", "Node.js", "the geometry program", "shared memory of its own") else "no"
         line(f"{key}, expected: {wanted}", str(inside[key]).startswith(wanted), f"{inside[key]} | user of the job: {before[key]}")
+    line("a file in its shared memory is not in that of the machine", inside["left in the shared memory of the machine"] is False,
+         f"{inside['left in the shared memory of the machine']} | user of the job: {before['left in the shared memory of the machine']}")
     line("its two files, expected: yes", all(text.startswith("ISO-10303-21") for text in inside["its two files"]))
     line("no variable of the job", not any(re.search("SECRET|TOKEN|GITHUB|ACTIONS|RUNNER", name) for name in inside["variables"]), " ".join(inside["variables"]))
     line("the check sees such variables otherwise", "A_SECRET_OF_THE_JOB" in before["variables"])
@@ -246,17 +287,120 @@ def ends():
     line("a cancelled run leaves nothing", started == "2" and left() == "0" and not (folder / "datum-work").exists(),
          f"{started} started, {left()} left, code {code}, {time.monotonic() - begin:.1f} s")
     folder, code, log, seconds = review("trial/five/*.step", DATUM=str(tool), DATUM_TIME_LIMIT="20")
-    file = json.loads((folder / "compear-report.json").read_text())["files"][0]
+    file = json.loads((folder / "compair-report.json").read_text())["files"][0]
     line("a tool that never ends", file.get("reason") == "ran out of time" and left() == "0", f"{file.get('reason')}, {left()} left, {seconds:.0f} s")
     units = subprocess.run(["systemctl", "list-units", "--all", "--plain", "--no-legend", "datum-*"], stdout=subprocess.PIPE, text=True).stdout.splitlines()
     line("no unit left on the machine", not units, len(units))
 
 
+def states(folder):
+    files = json.loads((folder / "compair-report.json").read_text())["files"]
+    return [f"{f['headPath'].rpartition('/')[2]}: {f.get('reason') or f['state']}" for f in files]
+
+
+def left(pattern):
+    return subprocess.run(["pgrep", "-fc", pattern], stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def units():
+    return subprocess.run(["systemctl", "list-units", "--all", "--plain", "--no-legend", "datum-*"], stdout=subprocess.PIPE, text=True).stdout.splitlines()
+
+
+def free():
+    return shutil.disk_usage(TEMP).free // 1_000_000
+
+
+def fills_the_disk():
+    print("--- a tool that writes 3 GB")
+    tool = TEMP / "writes"
+    first = sorted(path.rpartition("/")[2] for path in git("ls-files", "trial/all").splitlines() if path.endswith(".step"))[0]
+    # One file writes 1 GB into its folder, its cache and its temporary folder, and gives no result.
+    tool.write_text("""#!/bin/bash
+report=$5
+if [[ "$1" == diff && "${!#}" == */FIRST ]]; then
+  mkdir -p "$DATUM_CACHE"
+  for place in "$PWD" "$DATUM_CACHE" /tmp; do dd if=/dev/zero of="$place/large" bs=1M count=1000 status=none || echo "could not write to $place"; done
+  echo "wrote $(du -cm "$PWD/large" "$DATUM_CACHE/large" /tmp/large | tail -1)"
+  exit 3
+fi
+echo '{}' > "$report"
+""".replace("FIRST", first))
+    tool.chmod(0o755)
+    before = free()
+    for separate in (True, False):
+        folder, code, log, seconds = review("trial/all/*.step", "", separate, DATUM=str(tool))
+        found = states(folder)
+        failed = [state for state in found if not state.endswith(": analyzed")]
+        wrote = re.findall(r"^(wrote .*|could not write.*)$", log, re.M)
+        line(f"{'separate user' if separate else 'user of the job'}: the others have their results and the report is whole",
+             code == 0 and len(failed) <= 1 and len(found) - len(failed) >= 7 and (folder / "summary").stat().st_size > 0,
+             f"code {code}, {seconds:.0f} s, {len(found) - len(failed)} analyzed, {failed}, {wrote}")
+        shutil.rmtree(folder, ignore_errors=True)
+        if not separate:
+            Path("/tmp/large").unlink(missing_ok=True)  # the user of the job writes to the temporary folder of the machine
+        line("nothing left of it", not (folder / "datum-work").exists() and abs(before - free()) < 300, f"{before - free()} MB less than before")
+    private = subprocess.run("sudo sh -c 'ls -d /tmp/systemd-private-*datum* /var/tmp/systemd-private-*datum* 2> /dev/null'", shell=True, stdout=subprocess.PIPE, text=True).stdout.split()
+    line("no temporary folder of a tool left", not private, private)
+
+
+def too_little_memory():
+    """The real tools with less memory than they need. The limit of one process and that of all of them are the same number."""
+    print("--- the real tools with too little memory")
+    low = ROOT / ".github/actions/revision-report-low"
+    for kb in (60_000, 150_000, 300_000):
+        shutil.rmtree(low, ignore_errors=True)
+        shutil.copytree(HERE, low)
+        text = (low / "compare.py").read_text()
+        (low / "compare.py").write_text(re.sub(r"\nMEMORY_KB = .*", f"\nMEMORY_KB = {kb}", text, count=1))
+        seen = {}
+        for separate in (True, False):
+            folder, env = environment("trial/five :!trial/five/prints", "", separate)
+            run = subprocess.run(["bash", low / "report.sh"], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            seen[separate] = states(folder) if (folder / "compair-report.json").exists() else [f"code {run.returncode}"]
+            said = run.stdout.decode("utf-8", "replace")
+            print(f"      {kb} kB, {'separate user' if separate else 'user of the job'}: {seen[separate]}")
+            print("        " + " / ".join(dict.fromkeys(row[:160] for row in said.splitlines() if re.search("memory|alloc|Killed|killed|signal", row, re.I)))[:1500])
+            line("nothing left in datum-work", not (folder / "datum-work").exists())
+            shutil.rmtree(folder, ignore_errors=True)
+        line(f"{kb} kB: as a separate user every file has the result of the user of the job, or needed too much memory",
+             len(seen[True]) == len(seen[False]) and all(own == job or own.endswith(": needed too much memory") for own, job in zip(seen[True], seen[False])))
+    shutil.rmtree(low, ignore_errors=True)
+    line("no unit left on the machine", not units(), len(units()))
+
+
+def many_processes():
+    print("--- a tool that starts 2,000 processes and one that leaves its group")
+    tool = TEMP / "many"
+    tool.write_text("""#!/bin/bash
+(setsid sleep 1001 &)
+python3 -c 'import subprocess
+started = []
+try:
+    for _ in range(2000): started.append(subprocess.Popen(["sleep", "1002"]))
+except OSError as error:
+    print("no more:", error)
+print(len(started), "started")'
+echo '{}' > "$5"
+""")
+    tool.chmod(0o755)
+    folder, code, log, seconds = review("trial/five/*.step", DATUM=str(tool))
+    started = re.findall(r"^(\d+ started|no more: .*)$", "".join(path.read_text(errors="replace") for path in (folder / "datum-json").glob("*.md")), re.M)
+    line("gone afterwards", code == 0 and states(folder)[0].endswith(": analyzed") and left("sleep 100[12]") == "0" and not units(),
+         f"code {code}, {seconds:.0f} s, {started}, {left('sleep 100[12]')} processes and {len(units())} units left, {states(folder)}")
+    subprocess.run(["sudo", "pkill", "-f", "sleep 100[12]"])
+
+
 if sys.argv[1] == "make":
+    if "small" not in sys.argv:
+        action_tests()
     make("small" in sys.argv)
 else:
+    tests_done()
     compare_both()
     look_from_inside()
     ends()
+    fills_the_disk()
+    too_little_memory()
+    many_processes()
     print(f"\n{wrong} WRONG" if wrong else "\nEverything as expected.")
     sys.exit(wrong > 0)

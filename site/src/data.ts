@@ -3,16 +3,9 @@
 import type { Parsed } from "./approx/diff.ts";
 import { buffersOf, sizeError, timeLimit, together } from "./formats/limits.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
+import { unpack } from "./lib/packed.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
-import type { MeshData, Report, Scene, Side } from "./types.ts";
-
-interface PackedMesh {
-  v: number;
-  i: number;
-  po: number;
-  io: number;
-  u16: boolean;
-}
+import type { Report, Scene, Side } from "./types.ts";
 
 async function get(url: string) {
   const r = await fetch(url);
@@ -27,14 +20,10 @@ export async function loadSample(name: string): Promise<{ scene: Scene; report: 
     get(dir + "report.json").then((r) => r.json()),
     get(dir + "geometry.bin").then((r) => r.arrayBuffer()),
   ]);
-  const meshes: MeshData[] = (sceneJson.meshes as PackedMesh[]).map((m) => ({
-    positions: new Float32Array(bin, m.po, m.v * 3),
-    index: m.u16 ? new Uint16Array(bin, m.io, m.i) : new Uint32Array(bin, m.io, m.i),
-  }));
   const scene: Scene = {
     pairs: sceneJson.pairs,
     registration: sceneJson.registration,
-    meshes,
+    meshes: unpack(sceneJson.meshes, bin),
     base: sceneJson.base,
     head: sceneJson.head,
   };

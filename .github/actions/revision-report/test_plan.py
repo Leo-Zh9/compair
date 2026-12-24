@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -126,6 +127,7 @@ class SelectionTest(unittest.TestCase):
         self.root = self.tmp / "repo"
         self.root.mkdir()
         self.fake("sudo", "exit 1")  # the tools run as this user, unless a test wants something else
+        self.patience = None  # seconds for a review, for a test of one that would never end
         self.git("init", "-q")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
@@ -149,7 +151,9 @@ class SelectionTest(unittest.TestCase):
         env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_OUTPUT=str(self.output), GITHUB_EVENT_PATH="",
                    GITHUB_STEP_SUMMARY=str(self.tmp / "summary"), GITHUB_SERVER_URL="https://github.com",
                    GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", RUNNER_ENVIRONMENT="self-hosted", PATH=self.tools(), BASE="HEAD~", HEAD="HEAD", GITHUB_WORKFLOW_REF="", PATHS=paths, FAIL_ON="") | env
-        return subprocess.run(["bash", self.scripts / "report.sh", *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
+        run = subprocess.run(["bash", self.scripts / "report.sh", *args], cwd=self.root, env=env, check=True, capture_output=True, text=True, timeout=self.patience)
+        self.said = run.stderr
+        return run
 
     def with_limits(self, script="compare.py", **values):
         """Use a copy of the scripts with other limits in one of them."""
@@ -253,7 +257,7 @@ echo "{name} $*" >> "$log"
 hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
 {script}
 """)
-        path.chmod(0o700)
+        path.chmod(0o755)  # a tool can run as another user
         return str(path)
 
     def log(self, start):
@@ -274,7 +278,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         seconds = time.monotonic() - start
         for line in self.log("pid "):
             self.assertFalse(running(int(line.split()[1])))
-        files = json.loads((self.tmp / "compear-report.json").read_text())["files"]
+        files = json.loads((self.tmp / "compair-report.json").read_text())["files"]
         self.assertEqual([f["headPath"] for f in files], sorted(names))
         return seconds, (self.tmp / "summary").read_text(), [f.get("reason") or f["state"] for f in files]
 
@@ -367,7 +371,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.assertEqual(states, ["analyzed"] * 3)
         link = parse_qs(urlsplit(re.search(r"Preview in browser\]\((\S+)\)", text)[1]).fragment)
         self.assertEqual((link["new"], link["total"]), (["a.step", "c.step"], ["3"]))
-        files = json.loads((self.tmp / "compear-report.json").read_text())["files"]
+        files = json.loads((self.tmp / "compair-report.json").read_text())["files"]
         self.assertEqual([f.get("previewable") for f in files], [None, False, None])
 
     def test_a_result_that_cannot_be_read(self):
@@ -388,7 +392,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                     self.assertEqual(states, ["the comparison failed", "analyzed"])
                     self.assertIn("**1 not compared**", text)
                     self.assertIn("`plate` new 8 mm hole", text)
-                    self.assertNotIn("a secret", (self.tmp / "compear-report.json").read_text())
+                    self.assertNotIn("a secret", (self.tmp / "compair-report.json").read_text())
                     self.assertLess(seconds, 20)
 
     def test_all_results_together_have_a_largest_size(self):
@@ -441,12 +445,10 @@ if [[ "$*" == *b.step ]]; then found="$found, $found, $found, $found"; fi; echo 
             _, _, states = self.compare({"a.step": gone.replace("%s", "") + "%s", "b.stl": gone.replace("%s", "") + "%s", "c.stl": "%s"}, engine, PATH=self.tools())
             self.assertEqual(states, ["the comparison failed"] * 2 + ["analyzed"])
 
-    def own_user(self):
-        """Let the tools run as a user of their own. Return whether that is real, as on GitHub, or a stand-in for systemd."""
+    def stand_in(self):
+        """Let the tools run as a user of their own, with a stand-in for systemd that notes how it was started.
+        That shows what this Action asks for. Only real_user() shows what a tool gets."""
         self.with_limits(CONTAINER="()")
-        (self.tmp / "bin/sudo").unlink()
-        if Path("/run/systemd/system").is_dir() and subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0:
-            return True
         self.with_limits("own_user.py", SYSTEMD='Path("/")')
         units = self.tmp / "units"
         units.mkdir(exist_ok=True)
@@ -459,31 +461,110 @@ if [[ "$*" == *b.step ]]; then found="$found, $found, $found, $found"; fi; echo 
   systemctl) [[ -e "{units}/$4" ]] && kill -KILL -- -"$(cat "{units}/$4")" ;;
   rm) "$@" ;;
 esac""")
-        return False
+
+    def started(self):
+        """The command lines that the stand-in for sudo got for systemd-run."""
+        return [line for line in self.log("sudo ") if "systemd-run" in line]
+
+    def real_user(self):
+        """Let the tools run as a real user of their own, or skip the test on a machine that cannot make one."""
+        if not (Path("/run/systemd/system").is_dir() and shutil.which("systemd-run") and shutil.which("sudo")
+                and subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0):
+            self.skipTest("needs systemd, and sudo without a password, as on GitHub's Ubuntu machines. Elsewhere only a stand-in is tried.")
+        (self.tmp / "bin/sudo").unlink()
+        # What a tool leaves when a test fails belongs to another user.
+        self.addCleanup(subprocess.run, ["sudo", "-n", "rm", "-rf", "--", str(self.tmp / "datum-work")])
+
+    def assert_nothing_left(self):
+        """No tool, no unit and no file of a real user is left on the machine."""
+        self.assertEqual(subprocess.run(["pgrep", "-fa", "^sleep 30[0-9]$"], capture_output=True, text=True).stdout, "")
+        units = subprocess.run(["systemctl", "list-units", "--all", "--plain", "--no-legend", "datum-*"], capture_output=True, text=True, check=True)
+        self.assertEqual(units.stdout, "")
+        self.assertFalse((self.tmp / "datum-work").exists())
 
     def test_the_tools_run_as_a_user_of_their_own(self):
-        real = self.own_user()
+        self.stand_in()
+        self.fake("node", 'echo "node sees $(cat "$2") and $(cat "$3")"; echo "{}" > "${!#}"')
         engine = """case $1 in prints) mkdir "$5"; exit ;; measure) echo measured; exit ;; reprint) echo "with $(cat "$5")"; exit ;; esac
-echo "user $(id -u), $(ls """ + str(self.root) + """ 2> /dev/null | wc -l) files, variable ${A_SECRET-gone}, $(cat "${10}") and $(cat "${11}"), unit $DATUM_UNIT"; echo '{}' > "$5" """
-        names = ["a [1]; $(id) %n.step", "b.step"]
+echo "variable ${A_SECRET-gone}, $(cat "${10}") and $(cat "${11}"), unit $DATUM_UNIT"; echo '{}' > "$5" """
+        names = ["a [1]; $(id) %n.step", "b.step", "c.stl"]
         _, text, states = self.compare(names, engine, STL_DIR="prints", A_SECRET="x", DATUM_UNIT="in", PATH=self.tools())
-        self.assertEqual(states, ["analyzed"] * 2)
+        self.assertIn("The tools run as a user of their own.\n", self.said)
+        self.assertNotIn("::notice::", self.said)
+        self.assertEqual(states, ["analyzed"] * 3)
         self.assertEqual(text.count("with measured"), 2)
-        users = re.findall(r"user (\d+), (\d+) files, variable gone, 1 and 2, unit in\n", text)
-        self.assertEqual(len(users), 2)
+        self.assertEqual(text.count("variable gone, 1 and 2, unit in\n"), 2)
+        self.assertEqual(text.count("node sees 1 and 2\n"), 1)
         self.assertFalse((self.tmp / "datum-work").exists())
-        if real:
-            self.assertTrue(all(int(user) not in (0, os.getuid()) and files == "0" for user, files in users))
-        else:
+        started = self.started()
+        # The first one finds out whether it works. Then come the three files, the prints and what they mean for two files.
+        self.assertEqual(len(started), 7)
+        work = self.tmp / "datum-work"
+        for line in started:
             # The command line that sudo gets has no name from the repository, and no variable.
-            started = [line for line in self.log("sudo ") if "systemd-run" in line]
-            self.assertEqual(len(started), 6)  # the first one finds out whether it works
-            for line in started:
-                self.assertNotRegex(line, r"\[1\]|%n|b\.step|A_SECRET|DATUM_UNIT")
-                self.assertIn("PrivateNetwork=yes", line)
+            self.assertNotRegex(line, r"\[1\]|%n|b\.step|c\.stl|A_SECRET|DATUM_UNIT")
+            for setting in ("DynamicUser=yes", "PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX", "PrivateTmp=yes", "PrivateDevices=yes",
+                            "TemporaryFileSystem=/dev/shm:mode=1777", "PrivateIPC=yes", "ProtectSystem=strict", "ProtectProc=invisible",
+                            "NoNewPrivileges=yes", "CapabilityBoundingSet=", "RestrictSUIDSGID=yes", "MemorySwapMax=0", "TasksMax=1024",
+                            "KillSignal=SIGKILL", f"RootDirectory={work}/root"):
+                self.assertIn(f" --property={setting} ", line)
+            self.assertRegex(line, r" --property=User=datum-\d+-(\d+|prints|try) ")
+            # The memory has two limits, for one process and for all of them together, and the time has one of its own.
+            memory = re.search(r" --property=MemoryMax=([1-9]\d*)K ", line)
+            self.assertTrue(line.endswith(f"/start_tool.sh {memory[1]}"), line)
+            self.assertRegex(line, r" --property=RuntimeMaxSec=[1-9]\d* ")
+        # A tool can write to its folder and its cache, and read the programs. Node.js is one file, wherever it is.
+        binds = [set(re.findall(rf' --property={kind}=(\S+)', started[1])) for kind in ("BindPaths", "BindReadOnlyPaths")]
+        site, launcher = self.tmp / "action/site", self.scripts / "start_tool.sh"
+        self.assertEqual(binds[0], {f'"{work}/0.1"', f'"{work}/cache/0"'})
+        self.assertEqual(binds[1], {'"/usr"', '-"/bin"', '-"/lib"', '-"/lib64"', '-"/etc/ld.so.cache"', '-"/etc/alternatives"',
+                                    f'"{launcher}"', f'"{site}"', f'-"{self.tmp}/bin/datum"', f'"{self.tmp}/bin/node"'})
+
+    def test_no_user_of_their_own_when_the_tools_would_read_too_much(self):
+        """Python needs the folder that it is installed in. When that also holds the files of the job, a home or the
+        repository, the tools would read them as any user."""
+        for text in "12":
+            self.commit({"a.step": text, "b.stl": text})
+        self.stand_in()
+        home = self.tmp / "home"
+        tools = self.tmp / "tools"
+        for folder in (home, tools, self.root):
+            (folder / "bin").mkdir(parents=True, exist_ok=True)
+            (folder / "bin/python").symlink_to("/usr/bin/python3")
+        linked = self.tmp / "environment/bin"
+        linked.mkdir(parents=True)
+        (linked / "python").symlink_to(home / "bin/python3")
+        (home / "bin/python3").write_text("")
+
+        def review(**env):
+            (self.tmp / "log").write_text("")
+            self.run_script("*", DATUM=self.fake("datum", self.DONE), HOME=str(home), PATH=self.tools(), **env)
+            return re.findall(r"(?m)^::notice::.* Here: (.*)$", self.said), self.started()
+
+        self.fake("node", 'echo "{}" > "${!#}"')
+        for geom, folder in ((self.tmp / "bin/datum-geom", self.tmp), (home / "bin/datum-geom", home), (self.root / "bin/datum-geom", self.root),
+                             (linked / "datum-geom", home)):
+            with self.subTest(geom=geom):
+                said, started = review(DATUM_GEOM=str(geom))
+                self.assertEqual(said, [f"they would read all of {folder}, which holds more than a program."])
+                self.assertEqual(started, [])
+                self.assertEqual(len(self.log("datum diff")), 1)
+        # A folder with Python and nothing else is given to them.
+        said, started = review(DATUM_GEOM=str(tools / "bin/datum-geom"))
+        self.assertEqual(said, [])
+        self.assertEqual(len(started), 3)
+        self.assertIn(f' --property=BindReadOnlyPaths=-"{tools}" ', started[1])
+        # Node.js has to start as that user, when a file needs it.
+        self.fake("node", 'if [[ "$1" == --version ]]; then exit 1; fi; echo "{}" > "${!#}"')
+        said, started = review()
+        self.assertEqual(said, ["Node.js does not start as that user."])
+        self.assertEqual(len(started), 1)
+        said, started = review(PATHS="*.step")
+        self.assertEqual(said, [])
+        self.assertEqual(len(started), 2)
 
     def test_a_user_of_its_own_has_the_same_limits(self):
-        real = self.own_user()
+        self.stand_in()
         self.with_limits(STEP_LIMIT="3", MEMORY_KB="400000")
         engine = """case "$*" in
   *a.step) hang ;;
@@ -494,13 +575,131 @@ echo "user $(id -u), $(ls """ + str(self.root) + """ 2> /dev/null | wc -l) files
 esac"""
         _, text, states = self.compare([f"{letter}.step" for letter in "abcde"], engine, PATH=self.tools(), FAIL_ON="removed", limit=60)
         self.assertEqual(states, [self.LATE, "needed too much memory", "review_required", "the comparison failed", "the new file is cut off."])
-        self.assertEqual(len([line for line in self.log("sudo ") if "systemd-run" in line]), 0 if real else 6)
+        self.assertEqual(len(self.started()), 6)
+
+    PROBE = """reached() { "$@" > /dev/null 2>&1 && echo yes || echo no; }
+probe() {
+  echo "user $(id -u), network $(stat -Lc %i /proc/self/ns/net)"
+  echo "port $(reached bash -c "exec 3<> /dev/tcp/127.0.0.1/$1"), users $(reached cat /etc/passwd), repository $(reached cat "$2"), shared memory $(reached touch "$3")"
+}
+"""
+
+    def test_what_a_real_user_of_their_own_reaches(self):
+        self.real_user()
+        # Everybody on the machine can read the repository and reach this port. Only the surroundings of a tool keep it away.
+        for folder in (self.tmp, self.root):
+            folder.chmod(0o755)
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        shared = f"/dev/shm/datum-test-{os.getpid()}"
+        self.addCleanup(subprocess.run, ["sudo", "-n", "rm", "-rf", "--", shared, f"{shared}-other", f"/tmp/datum-test-{os.getpid()}"])
+        given = f'{listener.getsockname()[1]} "{self.root}/b.step"'
+        engine = self.PROBE + f"""case $1 in prints) mkdir "$5"; exit ;; measure) echo measured; exit ;; reprint) echo "with $(cat "$5")"; exit ;; esac
+probe {given} {shared}
+echo "variable ${{A_SECRET-gone}}, $(cat "${{10}}") and $(cat "${{11}}"), unit $DATUM_UNIT"
+mkdir -p left/inside "$DATUM_CACHE/left/inside" /tmp/datum-test-{os.getpid()}/inside && echo "left folders"
+echo '{{}}' > "$5" """
+        _, text, states = self.compare(["a [1]; $(id) %n.step", "b.step"], engine, STL_DIR="prints", A_SECRET="x", DATUM_UNIT="in", PATH=self.tools())
+        self.assertIn("The tools run as a user of their own.\n", self.said)
+        self.assertEqual(states, ["analyzed"] * 2, self.said)
+        self.assertEqual(text.count("with measured"), 2, self.said)
+        self.assertEqual(text.count("variable gone, 1 and 2, unit in\nleft folders\n"), 2, text)
+        # Another user without these surroundings reaches all of it.
+        other = subprocess.run(["sudo", "-n", "-u", "nobody", "bash", "-c", self.PROBE + f"probe {given} {shared}-other"], capture_output=True, text=True)
+        self.assertRegex(other.stdout, r"^user \d+, network \d+\nport yes, users yes, repository yes, shared memory yes\n$")
+        self.assertTrue(Path(f"{shared}-other").exists())
+        inside = re.findall(r"user (\d+), network (\d+)\nport (\w+), users (\w+), repository (\w+), shared memory (\w+)\n", text)
+        self.assertEqual(len(inside), 2, text)
+        for user, network, *reached in inside:
+            self.assertNotIn(int(user), (0, os.getuid()))
+            self.assertNotEqual(int(network), os.stat("/proc/self/ns/net").st_ino)
+            # It has a shared memory, and that is not the one of the machine.
+            self.assertEqual(reached, ["no", "no", "no", "yes"])
+        self.assertFalse(Path(shared).exists())
+        self.assertFalse(Path(f"/tmp/datum-test-{os.getpid()}").exists())
+        self.assert_nothing_left()
+
+    def test_the_limits_of_a_real_user_of_its_own(self):
+        self.real_user()
+        self.with_limits(STEP_LIMIT="4", MEMORY_KB="400000")
+        engine = """case "$*" in
+  *a.step) hang ;;
+  *b.step) python3 -c 'b = bytearray(1 << 30)' ;;
+  *c.step) # Memory that the limit of one process does not count.
+    exec python3 -c 'import mmap
+shared = mmap.mmap(-1, 1 << 30)
+for _ in range(1 << 10): shared.write(bytes(1 << 20))
+print("all of it fitted")' ;;
+  *d.step) # More processes than it may have, and one that has left its group.
+    (setsid sleep 301 &)
+    python3 -c 'import subprocess
+started = []
+try:
+    for _ in range(2000): started.append(subprocess.Popen(["sleep", "302"]))
+except OSError:
+    pass
+print(len(started), "started")'
+    echo '{}' > "$5" ;;
+  *e.step) echo '{"changes": [{"category": "removed", "name": "lid"}]}' > "$5"; exit 1 ;;
+  *f.step) exit 1 ;;
+  *) echo "the new file is cut off."; exit 66 ;;
+esac"""
+        _, text, states = self.compare([f"{letter}.step" for letter in "abcdefg"], engine, PATH=self.tools(), FAIL_ON="removed", limit=120)
+        self.assertIn("The tools run as a user of their own.\n", self.said)
+        self.assertEqual(states, [self.LATE, "needed too much memory", "needed too much memory", "analyzed", "review_required", "the comparison failed",
+                                  "the new file is cut off."], self.said)
+        self.assertNotIn("all of it fitted", text)
+        started = int(re.search(r"(\d+) started\n", text)[1])
+        self.assertTrue(500 < started < 1024, started)
+        self.assert_nothing_left()
+
+    def review_with_a_tool_that_hangs(self):
+        """Start a review as a real user that does not end, and return it with a check of whether its tool still runs."""
+        for text in "12":
+            self.commit({"a.step": text})
+        env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_EVENT_PATH="", BASE="HEAD~", HEAD="HEAD", PATHS="*.step", RUNNER_ENVIRONMENT="self-hosted",
+                   PATH=self.tools(), FAIL_ON="", DATUM=self.fake("datum", "hang"), GITHUB_RUN_ID="7")
+        run = subprocess.Popen(["bash", self.scripts / "report.sh"], cwd=self.root, env=env, stderr=subprocess.DEVNULL)
+        self.addCleanup(run.wait)
+        self.addCleanup(run.kill)
+        unit = f"datum-{run.pid}-1.service"
+        self.addCleanup(subprocess.run, ["sudo", "-n", "systemctl", "kill", "--signal=KILL", unit], capture_output=True)
+
+        def active():
+            return subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode == 0
+
+        until = time.monotonic() + 30
+        while not active() and time.monotonic() < until:
+            time.sleep(0.1)
+        self.assertTrue(active())
+        return run, active
+
+    def test_a_cancelled_review_leaves_nothing_of_a_real_user(self):
+        self.real_user()
+        run, active = self.review_with_a_tool_that_hangs()
+        run.send_signal(signal.SIGTERM)
+        self.assertNotEqual(run.wait(20), 0)
+        self.assertFalse(active())
+        self.assert_nothing_left()
+
+    def test_a_real_user_ends_by_itself_when_the_review_was_killed(self):
+        # Nobody is left to end the tool, so its own limit of time has to.
+        self.real_user()
+        self.with_limits(STEP_LIMIT="8")
+        run, active = self.review_with_a_tool_that_hangs()
+        run.kill()
+        run.wait()
+        self.assertTrue(active())
+        until = time.monotonic() + 40
+        while active() and time.monotonic() < until:
+            time.sleep(0.5)
+        self.assertFalse(active())
+        self.assertEqual(subprocess.run(["pgrep", "-fa", "^sleep 30[0-9]$"], capture_output=True, text=True).stdout, "")
 
     def test_a_machine_without_a_user_of_its_own(self):
         for text in "12":
             self.commit({"a.step": text})
-        self.own_user()
-        self.with_limits("own_user.py", SYSTEMD='Path("/")')
+        self.stand_in()
         self.fake("sudo", 'echo "sudo: a password is required" >&2; exit 1')
         for place, container, stops in (("self-hosted", "()", False), ("github-hosted", '("/",)', False), ("github-hosted", "()", True)):
             with self.subTest(place=place, container=container):
@@ -513,9 +712,42 @@ esac"""
                     self.assertRegex(stopped.exception.stderr, r"(?m)^::error::Nothing was compared, .*: sudo: a password is required\. Run the job again\.")
                     self.assertEqual(self.log("datum "), [])
                 else:
-                    said = self.run_script("*.step", **env).stderr
-                    self.assertIn("The tools run as the user of this job: sudo: a password is required.\n", said)
+                    # GitHub shows a notice on the page of the run, and it says what this means.
+                    self.run_script("*.step", **env)
+                    self.assertRegex(self.said, r"(?m)^::notice::The tools that read the files of the pull request run as the user of this job, and can "
+                                                r"reach what the job can reach\. .* Here: sudo: a password is required\.$")
+                    self.assertNotIn("The tools run as a user of their own.", self.said)
                     self.assertEqual(len(self.log("datum ")), 1)
+
+    def without(self, name):
+        """A PATH with every program of this machine except one."""
+        folder = self.tmp / f"without-{name}"
+        folder.mkdir()
+        for place in reversed(os.get_exec_path()):
+            for program in Path(place).glob("*"):
+                if program.name != name:
+                    (folder / program.name).unlink(missing_ok=True)
+                    (folder / program.name).symlink_to(program)
+        return f"{self.tmp / 'bin'}{os.pathsep}{folder}"
+
+    def test_a_closed_folder_is_removed_without_sudo(self):
+        if os.geteuid() == 0:
+            self.skipTest("root looks into every folder, so nothing that a tool leaves is closed to it")
+        (self.tmp / "bin/sudo").unlink()
+        engine = 'if [[ $1 == diff ]]; then mkdir -p closed/inside; chmod 000 closed; fi; ' + self.DONE
+        _, text, states = self.compare(["a.step", "b.step"], engine, PATH=self.without("sudo"))
+        self.assertEqual(states, ["analyzed"] * 2)
+        self.assertEqual(re.findall("diff finished .*", text), ["diff finished a.step", "diff finished b.step"])
+        self.assertFalse((self.tmp / "datum-work").exists())
+
+    def test_a_result_that_cannot_be_kept_does_not_hold_up_the_review(self):
+        """As on a full disk. The tool of the first file puts a file where the results go."""
+        results = self.tmp / "datum-json"
+        engine = f'if [[ "$*" == *a.step ]]; then rm -rf "{results}"; touch "{results}"; fi; ' + self.DONE
+        self.patience = 60
+        _, text, states = self.compare(["a.step", "b.step", "c.step"], engine, limit=20)
+        self.assertEqual(states, ["the run was stopped"] * 3)
+        self.assertEqual(re.findall(r"(?m)^Could not keep the result of file \d", self.said), [f"Could not keep the result of file {n}" for n in "123"])
 
     def test_a_git_server_that_does_not_answer(self):
         self.with_limits(GIT_LIMIT="1")
@@ -600,7 +832,7 @@ fi"""
         fork = {"number": 5, "base": {"sha": "0"}, "head": {"repo": {"full_name": "someone/fork"}}}
         public, private = {"visibility": "public"}, {"visibility": "private"}
         for event, link in (
-            (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://compear\S+)\)\*\*"),
+            (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://compair\S+)\)\*\*"),
             (dict(pull_request=fork, repository=private), r"\*\*\[🔗 Compare local files\]\(\S+/compare/\?files=1\)\*\*"),
             (dict(repository=public), None),
         ):
@@ -656,15 +888,15 @@ cp "{self.tmp}/hostile.json" "$5" """)
             rest = literal.sub("", text)
             self.assertNotIn("::", rest)
             self.assertNotIn("![", rest)
-            self.assertEqual(rest.count("<img"), rest.count('<img src="https://compear.vercel.app/icon.svg"'))
+            self.assertEqual(rest.count("<img"), rest.count('<img src="https://compair-cad.vercel.app/icon.svg"'))
             links = re.findall(r"\]\(([^) ]*)", rest)
             # One file is late, and the sentence about that has a fixed link.
-            guide = "https://github.com/Leo-Zh9/compear/blob/main/docs/github-review.md#give-a-review-more-time"
+            guide = "https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md#give-a-review-more-time"
             self.assertEqual(links.count(guide), int(text is table))
             for target in links:
                 if target == guide:
                     continue
-                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|compear\.vercel\.app/compare)/")
+                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|compair-cad\.vercel\.app/compare)/")
             for row in re.findall(r"^\|.*", text, re.M):
                 self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
         # GitHub reads commands from the log. It ignores them between these two lines.
@@ -746,23 +978,75 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
                         self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_PLANNED=planned, **given)
                     self.assertIn(f"::error::{name} must be a whole number of seconds", stopped.exception.stderr)
                     self.assertEqual((self.output.read_text(), (self.tmp / "summary").exists()), ("", False))
+        # A value of several lines stays on the one line of the error.
+        for given in ({"TIME_LIMIT": "60\n::warning::second line"}, {"DATUM_TIME_LIMIT": "60\r\n::warning::second line", "TIME_LIMIT": ""}):
+            with self.subTest(**given):
+                with self.assertRaises(subprocess.CalledProcessError) as stopped:
+                    self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_PLANNED="false", **given)
+                said = stopped.exception.stderr.splitlines()
+                self.assertEqual([line[:2] for line in said].count("::"), 1, said)
+                self.assertRegex(said[0], r"^::error::\S+ must be a whole number .* It is '60 +::warning::second line'\.$")
 
     def test_the_input_comes_before_the_variable(self):
         for text in "12":
             self.commit({"a.step": text})
         engine = self.fake("datum", self.DONE)
-        # The Action gives an empty text when the input is not set. The engine gets the time that is left for the file.
-        for given, seconds in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), "[89]\\d\\d"), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), "5\\d\\d"),
-                               (dict(TIME_LIMIT="600"), "5\\d\\d"), (dict(TIME_LIMIT=""), "[12]\\d\\d")):
+        # The Action gives an empty text when the input is not set. The engine gets nine tenths of the time that is
+        # left, so each limit has a range that no slow machine leaves and that no other limit reaches.
+        for given, limit, below in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220),
+                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0)):
             with self.subTest(**given):
                 (self.tmp / "log").unlink(missing_ok=True)
                 self.run_script("*.step", DATUM=engine, DATUM_PLANNED="false", **given)
-                self.assertRegex(self.log("datum ")[0], rf"-time-limit {seconds}\d{{3}}ms ")
+                given_to_engine = int(re.search(r"-time-limit (\d+)ms ", self.log("datum ")[0])[1])
+                self.assertGreater(given_to_engine, below * 900)
+                self.assertLessEqual(given_to_engine, limit * 900)
         # Both steps that read it get it.
         action = (Path(__file__).resolve().parents[3] / "action.yml").read_text()
         steps = [step for step in action.split("\n    - ") if "/report.sh" in step]
         self.assertEqual([step.count("TIME_LIMIT: ${{ inputs.time-limit }}") for step in steps], [1, 1])
-        self.assertIn("/compear-report.json", action)
+        self.assertIn("/compair-report.json", action)
+
+    def test_the_steps_find_the_action_where_the_variable_says(self):
+        # GitHub writes the folder on its machine into ${{ github.action_path }}. A job with "container:" has the Action in
+        # another folder, and only the variable names that one. So the scripts of the steps run here as action.yml has
+        # them, with the Action in a folder that nothing else names. Only a run on GitHub shows what a container gets.
+        action = (Path(__file__).resolve().parents[3] / "action.yml").read_text()
+        self.assertEqual(re.findall(r".*github\.action_path.*", action), [])
+        scripts = [re.sub(r"^\|\n|^ {8}", "", script, flags=re.M) for script in re.findall(r"\n      run: (\|(?:\n {8}.*)+|.+)", action)]
+        plan, install, compare, comment = (script for script in scripts if "$GITHUB_ACTION_PATH/" in script)
+        self.assertEqual([script.count("GITHUB_ACTION_PATH") for script in (plan, install, compare, comment)], [1, 3, 1, 1])
+        folder = self.tmp / "a container" / "the action"
+        shutil.copytree(Path(__file__).resolve().parent, folder / ".github/actions/revision-report")
+        for name in ("site", "services/api", "workers/geometry"):
+            (folder / name).mkdir(parents=True)
+        output = self.tmp / "output"
+
+        def step(script, **env):
+            subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=self.root, check=True, capture_output=True, env=dict(
+                os.environ, PATH=self.tools(), RUNNER_TEMP=str(self.tmp), GITHUB_ACTION_PATH=str(folder), GITHUB_OUTPUT=str(output),
+                GITHUB_STEP_SUMMARY=str(self.tmp / "summary"), GITHUB_EVENT_PATH="", GITHUB_SERVER_URL="https://github.com",
+                GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="7", RUNNER_ENVIRONMENT="self-hosted", **env))
+
+        for text in "12":
+            self.commit({"a.step": text})
+        step(plan, BASE="HEAD~", HEAD="HEAD", PATHS="*.step")
+        out = dict(line.split("=") for line in output.read_text().splitlines())
+        self.assertEqual(out["exact"], "true")
+        # python -I -m venv FOLDER
+        self.fake("python", 'mkdir -p "$4/bin"; ln -s "$(dirname "$0")/pip" "$4/bin/pip"')
+        self.fake("pip", "")
+        self.fake("go", 'echo "in $PWD" >> "$log"')
+        step(install)
+        self.assertEqual(self.log("pip "), [f"pip install -q --no-deps -r {folder}/workers/geometry/requirements.lock",
+                                           f"pip install -q --no-deps {folder}/workers/geometry"])
+        self.assertEqual(self.log("in "), [f"in {folder}/services/api"])
+        step(compare, BASE=out["base"], HEAD=out["head"], DATUM_PLANNED="true", DATUM=self.fake("datum", self.HOLE), FAIL_ON="", STL_DIR="")
+        self.assertIn("`plate` new 8 mm hole", (self.tmp / "summary").read_text())
+        self.fake("gh", """case "$2" in */pulls/*) echo "$REPORT_HEAD" ;; -X) echo "${6#body=}" > "$RUNNER_TEMP/comment" ;; esac""")
+        step(comment, COMMENT_DETAIL="standard", REPO="owner/repo", PR="5", REPO_VISIBILITY="public", REPORT_HEAD=out["head"],
+             CHANGED_FILES="1", REPORT_FAILED="false", STL_DIR="")
+        self.assertIn("`plate` new 8 mm hole", (self.tmp / "comment").read_text())
 
     def test_setup_takes_from_the_same_time(self):
         for text in "12":
@@ -773,7 +1057,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
             clock = self.tmp / "datum-started"
             clock.write_text(str(int(clock.read_text()) - seconds))
             self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true")
-            file = json.loads((self.tmp / "compear-report.json").read_text())["files"][0]
+            file = json.loads((self.tmp / "compair-report.json").read_text())["files"][0]
             self.assertEqual((file["state"], file.get("reason")), (state, self.LATE if seconds else None))
         self.assertEqual(len(self.log("datum")), 1)
 
@@ -811,7 +1095,7 @@ esac""")
             with self.subTest(names=names, policy=policy):
                 _, text, _ = self.compare(names, "", PATH=path, FAIL_ON=policy)
                 self.assertIn(f"failed={failed}\n", self.output.read_text())
-                file = json.loads((self.tmp / "compear-report.json").read_text())["files"][0]
+                file = json.loads((self.tmp / "compair-report.json").read_text())["files"][0]
                 self.assertEqual(file, {"fileStatus": "M", "basePath": "a.xacro", "headPath": "a.xacro",
                                         "state": "unsupported", "reason": "Expand Xacro."})
                 table, details = text.split("## Detailed report")
@@ -882,7 +1166,7 @@ esac""")
         self.assertIn("## Detailed report of the example\n", summary)
         self.assertEqual((self.tmp / "method").read_text(), "POST\n")
         self.assertEqual((out["changed-files"], out["failed"], out["exact"], out["reader"]), ("0", "false", "true", "false"))
-        report = json.loads((self.tmp / "compear-report.json").read_text())
+        report = json.loads((self.tmp / "compair-report.json").read_text())
         self.assertEqual((report["files"], report["baseCommit"], report["headCommit"]), ([], out["base"], out["head"]))
         self.assertEqual([line for line in self.log("datum") if " reprint " in line], [])
         self.assertIn("-fail-on  ", self.log("datum")[0])
@@ -1184,8 +1468,8 @@ esac"""
         for text in "12":
             self.commit({"a.step": text, "b.step": text * 9})
         for sent, separate in ((signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGTERM, True)):
-            if separate and self.own_user():
-                continue  # the tool could not write down its number, and test_a_user_of_its_own_has_the_same_limits ends one too
+            if separate:
+                self.stand_in()
             engine = self.fake("datum", 'if [[ "$*" == *b.step ]]; then hang; fi; ' + self.DONE)
             (self.tmp / "log").write_text("")
             env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_EVENT_PATH="", BASE="HEAD~", HEAD="HEAD", PATHS="*.step", RUNNER_ENVIRONMENT="self-hosted", PATH=self.tools(),
@@ -1202,13 +1486,13 @@ esac"""
             self.assertFalse(running(int(self.log("pid ")[0].split()[1])))
             self.assertFalse((self.tmp / "datum-work").exists())
             # What was finished can still be reported.
-            self.assertFalse((self.tmp / "compear-report.json").exists())
+            self.assertFalse((self.tmp / "compair-report.json").exists())
             subprocess.run(["python3", "-I", script.with_name("results.py")], cwd=self.root, check=True, env=env | dict(
                 GITHUB_REPOSITORY="owner/repo", GITHUB_SERVER_URL="https://github.com", GITHUB_STEP_SUMMARY=str(self.tmp / "summary"),
                 GITHUB_OUTPUT=str(self.tmp / "output")))
-            files = json.loads((self.tmp / "compear-report.json").read_text())["files"]
+            files = json.loads((self.tmp / "compair-report.json").read_text())["files"]
             self.assertEqual([(f["state"], f.get("reason")) for f in files], [("analyzed", None), ("not_finished", "the run was stopped")])
-            (self.tmp / "compear-report.json").unlink()
+            (self.tmp / "compair-report.json").unlink()
 
     def test_renamed_and_edited_lfs_files(self):
         def pointer(content, size):

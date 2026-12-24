@@ -1804,7 +1804,7 @@ test("a large CAD file gets a kernel of its own, and one without room says so", 
     assert.ok(!(await said(1e8, [box.meshes[0], short])).some((text) => /memory/.test(text)));
   }
   assert.deepEqual(await said(out, box.meshes), []);
-  assert.equal((await run(1e8, none))[1], "No supported geometry found.");
+  assert.equal((await run(1e8, none))[1], "No surface or solid was found in this STEP file. Export the part again.");
 });
 
 test("the page says which file it reads, and that a large STEP file takes long", async () => {
@@ -1971,7 +1971,7 @@ test("every body of an ASCII STL is read, or the file is refused", async () => {
     second.slice(0, second.lastIndexOf("vertex")),
     second.slice(0, second.lastIndexOf("vertex") + 8),
   ]) await assert.rejects(read(body("a", 0) + broken), /ASCII STL is cut off or has a facet that cannot be read/, broken);
-  await assert.rejects(compare(file("a.stl", body("a", 0)), file("a.stl", "solid a\nendsolid a\n"), noCad), /Invalid vertices/);
+  await assert.rejects(compare(file("a.stl", body("a", 0)), file("a.stl", "solid a\nendsolid a\n"), noCad), /No surface or solid was found in this STL file/);
 });
 
 test("an ASCII STL that is cut off is refused, unless it ends after a whole facet", async () => {

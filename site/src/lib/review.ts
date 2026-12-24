@@ -44,7 +44,7 @@ export function delta(row: ChangeRow): string {
         ? (row.whole ? "Whole model turned" : "Turned") + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
         : (row.whole ? "Whole model moved" : "Moved") + (move.length ? " " + move.join(" · ") : "");
     case "geometry_modified":
-      return row.mirrored ? "Mirrored" : "Reshaped" + (row.peak ? " · up to " + sampled(row.peak) : "");
+      return row.mirrored ? "Mirrored" : "Reshaped" + (row.round ? " · " + row.round : row.peak ? " · up to " + sampled(row.peak) : "");
     case "geometry_inconclusive":
       return "Shape inconclusive";
     case "unresolved_identity":
@@ -75,6 +75,7 @@ export function facts(r: ChangeRow) {
   const list: { text: string; folded: boolean; caveat: boolean }[] = [];
   const add = (text: string, folded = false, caveat = false) => list.push({ text, folded, caveat });
   if (r.property) add(r.detail);
+  if (r.round && r.peak) add(`Up to ${sampled(r.peak)} apart`); // else delta() says it
   if (r.peak !== undefined) add(SAMPLED, false, true);
   if (r.placements > 1) add(`${r.placements} placements`);
   const [before, after] = [r.volBefore, r.volAfter].map((v) => (v === undefined ? "" : fmt(v)));
@@ -90,7 +91,7 @@ export function facts(r: ChangeRow) {
   const needed = r.cat === "geometry_modified" && (r.mirrored || (r.peak === undefined && before === after));
   if (r.detail && !r.property && !isUncertain(r) && r.cat !== "quantity_changed") add(r.detail, !needed, r.mirrored); // delta() has the quantity
   for (const line of r.numbers?.lines ?? []) add(line, true);
-  if (r.facesBefore !== r.facesAfter) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
+  if (r.facesBefore !== undefined && r.facesAfter !== undefined && r.facesBefore !== r.facesAfter) add(`Faces · ${r.facesBefore} → ${r.facesAfter}`, true);
   return list;
 }
 
@@ -295,8 +296,13 @@ export function firstChange(rows: ChangeRow[], scene: Scene, report: Report) {
   const first = groups.length > 12
     ? visible.map(({ row }) => row).filter((r) => r.cat === "geometry_modified")
     : sections.map((name) => visible.filter(({ section }) => section === name).map(({ row }) => row)).find((list) => list.length);
+  return largest(first ?? []);
+}
+
+// Of rows of one kind, the one with the largest difference. Almost equal: the first.
+export function largest(rows: ChangeRow[]) {
   const size = (r: ChangeRow) => r.peak ?? r.movedMm ?? 0;
-  return first?.length ? first.reduce((most, r) => (size(r) > size(most) * 1.01 ? r : most)).i : undefined; // almost equal: the first
+  return rows.length ? rows.reduce((most, r) => (size(r) > size(most) * 1.01 ? r : most)).i : undefined;
 }
 
 export function revision(sample: SampleInfo) {

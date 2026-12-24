@@ -33,8 +33,8 @@ import {
 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { COLOR, NEUTRAL, PRIORITY, SELECTED } from "@/types";
-import { advance, arc, clearView, spots } from "@/lib/clearView";
-import type { Body, Subject } from "@/lib/clearView";
+import { advance, arc, clearView, places, spots } from "@/lib/clearView";
+import type { Body, Place, Subject } from "@/lib/clearView";
 import { markedGeometry } from "@/lib/marks";
 import { centerLine, constantWidth, pickLine, viewHeight } from "@/lib/lines";
 import type { Mask } from "@/lib/visibility";
@@ -62,7 +62,11 @@ export interface ViewerProps {
   selectionMargin?: number;
   frameKey: number; // changes when the selection should be framed, 0 for a new result and after a fit
   fitKey: number; // changes when the whole model should be framed, 0 for a new result
+  peak: number; // the largest distance between the two surfaces of the selected part
+  place: number | null; // of the places that onPlaces told, the one to frame
+  onPlaces: (places: Place[]) => void; // where the selected part changed
   openOnPart: boolean; // a new model starts on the whole part with its selected change
+  whole: boolean; // the selected part has one color, not only where it changed
   onOpen: (closer: boolean) => void; // it did, and a click can go closer to the change
   onPick: (side: Side, index: number | null) => void;
   onHover: (side: Side, index: number | null) => void; // the part under the mouse, for the caption
@@ -323,7 +327,7 @@ function applyVisibility(model: Model, hidden: Mask) {
 
 const contour = new LineBasicMaterial({ color: 0x101010, transparent: true, opacity: 0.27, depthWrite: false });
 const edgeMaterial = new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false });
-function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks }: ViewerProps) {
+function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks, whole }: ViewerProps) {
   const m = model.materials;
   const any = selected.base.size + selected.head.size > 0;
   for (const it of model.items) {
@@ -335,7 +339,7 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
     const primary = stack?.find(i => selected[it.side].has(i)) ?? stack?.find(i => !hidden[it.side].has(i));
     if (primary !== undefined && primary !== it.index && !focused) mt = m.ghost;
     else if (old) mt = focused && category ? (m.byCatFaded.get(category) ?? m.ghost) : m.ghost;
-    else if ((focused || !any) && category === "geometry_modified" && it.mesh.geometry.hasAttribute("color"))
+    else if ((focused || !any) && category === "geometry_modified" && it.mesh.geometry.hasAttribute("color") && !(focused && whole))
       mt = focused ? m.focusedSurface : m.surface;
     else if (focused) mt = (category && m.focused.get(category)) || m.selected;
     else if (!any && category && category !== "metadata_changed" && category !== "hierarchy_changed")
@@ -515,12 +519,19 @@ interface CloseUp {
   piece?: (share: number) => Pick<CloseUp, "box" | "subjects"> | null; // of the place, if so much of its marks is seen
 }
 
+const placed = ({ mesh }: Item) => spots({ geometry: mesh.geometry, matrix: mesh.matrixWorld, hot: mesh.geometry.userData.hot })
+  .map((spot) => ({
+    ...spot, box: spot.box.clone().applyMatrix4(mesh.matrixWorld), at: spot.at.clone().applyMatrix4(mesh.matrixWorld),
+    triangles: spot.triangles.map((triangle) => triangle.map((v) => v.clone().applyMatrix4(mesh.matrixWorld))),
+  }));
+
 // The closest views of the selection: all that changed or, if that is far apart or a few pixels small, one place
 // after the other. If only a long thin line of it is seen, such as a chamfer
 // or the floor of a slot, there is a view of one piece.
 function closeUps(p: Pane, shared: Shared) {
   const box = shared.selectionBox(p.id), subjects = shared.subjects(p.id, true);
-  const places = subjects.flatMap(({ targets }) => targets.flatMap((body) =>
+  const chosen = shared.place();
+  const places = chosen ? [chosen] : subjects.flatMap(({ targets }) => targets.flatMap((body) =>
     spots(body).map(({ box, area, at }) =>
       ({ box: box.clone().applyMatrix4(body.matrix), area, at: at.clone().applyMatrix4(body.matrix) }))))
     .sort((a, b) => b.area - a.area);
@@ -528,7 +539,7 @@ function closeUps(p: Pane, shared: Shared) {
   const near = frameDistance(p, zoomFrame(box, shared.selectionMargin, false));
   const inside = (within: Box3) =>
     subjects.map((s) => ({ ...s, targets: s.targets.map((body): Body => ({ ...body, within })) }));
-  const together = !places.length || (around(places[0].box).radius * 8 > around(box).radius && reach(p, total, NOTICED) > near);
+  const together = !chosen && (!places.length || (around(places[0].box).radius * 8 > around(box).radius && reach(p, total, NOTICED) > near));
   const views: CloseUp[] = together ? [{ box, subjects, area: total, total }] : places.slice(0, 4).map((place) => (
     { ...place, total, subjects: inside(place.box.clone().expandByScalar(around(place.box).radius * 0.01)) }));
   if (places.length) {
@@ -554,7 +565,7 @@ function frameSelection(p: Pane, shared: Shared, resetDirection: boolean, animat
   const away = (box: Box3) => frameDistance(p, zoomFrame(box, shared.selectionMargin, resetDirection));
   function* search() {
     for (const { box, subjects, piece } of views) {
-      const seen = yield* clearView(subjects, around(box), away(box), current);
+      const seen = yield* clearView(subjects, around(box), away(box), current, shared.place() ? SHARE : undefined);
       if (!seen) continue;
       const near = piece?.(seen.share);
       // One of the best sides, because little is seen from any. Seen from as far as the whole place. From close by, the camera could be inside the part and look out through it.
@@ -613,6 +624,7 @@ interface Shared {
   selectionBox: (paneId: string, patches?: boolean) => Box3;
   subjects: (paneId: string, patches: boolean) => Subject[];
   hasSelection: () => boolean;
+  place: () => Place | undefined; // the one that the reader chose
   openOnPart: boolean;
   onOpen: (closer: boolean) => void;
   margin: number; // around all that is shown
@@ -968,6 +980,7 @@ export default function Viewer3D(props: ViewerProps) {
       selectionBox: () => new Box3(),
       subjects: () => [],
       hasSelection: () => false,
+      place: () => undefined,
       openOnPart: false,
       onOpen: () => {},
       margin: 1,
@@ -1004,6 +1017,17 @@ export default function Viewer3D(props: ViewerProps) {
       if (linked) break;
     }
   };
+  // A few copies can have the same edit, and then the list goes from one to the next.
+  const found = useMemo(() => {
+    const [base, head] = (["base", "head"] as const).map((side) =>
+      model.items.filter((it) => !it.overlay && it.side === side && selSets[side].has(it.index)));
+    const single = props.active === "geometry_modified" && props.peak > 0 && base.length < 2 && head.length < 2;
+    if (!single) return [];
+    const size = Math.max(...[...base, ...head].map((it) => it.mesh.geometry.boundingSphere!.radius));
+    return places(base.flatMap(placed), head.flatMap(placed), Math.min(1.5 * props.peak, size / 25));
+  }, [model, selSets, props.active, props.peak]);
+  useEffect(() => props.onPlaces(found), [found]);
+  shared.place = () => (props.place === null ? undefined : found[props.place]);
   // linked panes share one camera view, so they frame the selection on both sides
   const sidesOf = (paneId: string): Side[] =>
     paneId === "overlay" || paneId === "wipe" || linked ? ["base", "head"] : [paneId as Side];
@@ -1079,7 +1103,7 @@ export default function Viewer3D(props: ViewerProps) {
     model.recolor(props.colors);
     restyle(model, props);
     for (const p of shared.panes.values()) p.invalidate();
-  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks, props.colors]);
+  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks, props.colors, props.whole]);
 
   // a new model: frame every pane
   const firstModel = useRef(model);

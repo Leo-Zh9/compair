@@ -143,22 +143,40 @@ def run_tool(i, name, command, readable, output, log, seconds, slots):
 
 def programs():
     """The tools and what they need, as far as it is not in /usr."""
-    def around(program):  # the folder with its bin and lib
-        return Path(program).resolve().parents[1]
     found = [SITE, "-" + os.environ.get("DATUM", "/usr")]
+    # Node.js is one file. Where it is installed says nothing about the folders around it.
     if node := shutil.which("node"):
-        found.append(around(node))
+        found += dict.fromkeys((node, str(Path(node).resolve())))
     if geom := os.environ.get("DATUM_GEOM"):
+        # Python needs the folder with its bin and lib, and that of the Python it was made from.
         environment = Path(geom).parents[1]
-        found += [f"-{environment}", f"-{around(environment / 'bin/python')}"]
+        found += [f"-{environment}", f"-{(environment / 'bin/python').resolve().parents[1]}"]
     return [path for path in found if Path("/usr") not in (Path(str(path).removeprefix("-")), *Path(str(path).removeprefix("-")).parents)]
+
+
+def too_much(paths):
+    """Why the tools must not read all of these, or nothing. A folder that is a program and nothing else is fine. One that
+    holds the repository, the files of the job or a home is not, and neither is a whole folder of the machine such as /opt."""
+    kept = [Path(place).resolve() for place in (Path.cwd(), FOLDER, Path.home(), os.environ.get("GITHUB_WORKSPACE")) if place]
+    for path in (Path(str(path).removeprefix("-")).resolve() for path in paths):
+        if len(path.parts) < 3 or any(path in (place, *place.parents) for place in kept):
+            return f"they would read all of {path}, which holds more than a program"
+    return ""
 
 
 def clear():
     """Remove the files of the review. What the tools made as other users needs sudo."""
+    # A tool can take away the right to look into a folder that it made.
+    for place, folders, _ in os.walk(WORK):
+        for folder in folders:
+            with contextlib.suppress(OSError):
+                if not os.path.islink(path := os.path.join(place, folder)):
+                    os.chmod(path, 0o700)
     shutil.rmtree(WORK, ignore_errors=True)
+    if WORK.exists() and (command := own_user.remove(WORK)):
+        subprocess.run(command)
     if WORK.exists():
-        subprocess.run(["sudo", "-n", "rm", "-rf", "--", WORK])
+        print(f"Could not remove {WORK}.", file=sys.stderr, flush=True)
 
 
 def session(leader):
@@ -321,23 +339,28 @@ def keep(i, attempt, code, seconds):
 
 def work(i, kind, slots, job, *args):
     """Do one job for a file, show what the tools said, and say that the result is there."""
-    with open(RESULTS / f"{i}.{kind}.log", "w+b", buffering=0) as log:
-        begin = time.monotonic()
-        try:
-            code = job(*args, log)
-        except Exception as error:
-            code = 2
-            log.write(f"{type(error).__name__}: {error}\n".encode("utf-8", "replace"))
-        log.seek(max(log.seek(0, os.SEEK_END) - 100_000, 0))
-        said = log.read().replace(b"\r", b"")
-    with turn:
-        sys.stderr.buffer.write(said)
-        sys.stderr.flush()
-        if not stopping:
-            if kind == "prints":
-                finish(f"{i}.prints", str(code))
-            else:
-                keep(i, kind, code, time.monotonic() - begin)
+    try:
+        with open(RESULTS / f"{i}.{kind}.log", "w+b", buffering=0) as log:
+            begin = time.monotonic()
+            try:
+                code = job(*args, log)
+            except Exception as error:
+                code = 2
+                log.write(f"{type(error).__name__}: {error}\n".encode("utf-8", "replace"))
+            log.seek(max(log.seek(0, os.SEEK_END) - 100_000, 0))
+            said = log.read().replace(b"\r", b"")
+        with turn:
+            sys.stderr.buffer.write(said)
+            sys.stderr.flush()
+            if not stopping:
+                if kind == "prints":
+                    finish(f"{i}.prints", str(code))
+                else:
+                    keep(i, kind, code, time.monotonic() - begin)
+    except OSError as error:
+        # A full disk, for one. The file has no result then, and the others still get their turn.
+        print(f"Could not keep the result of file {i + 1}: {error}", file=sys.stderr, flush=True)
+    finally:
         give_back(slots)
 
 
@@ -447,7 +470,11 @@ def choose_user():
     global separate
     (WORK / "root").mkdir()
     (WORK / "try").mkdir()
-    reason = own_user.why_not(WORK / "root", WORK / "try", programs()) if sys.platform == "linux" else "this is not Linux"
+    if sys.platform != "linux":
+        reason = "this is not Linux"
+    else:
+        node = shutil.which("node") if any(status not in ("A", "D") and not is_step(old, new) for status, old, new in read_files()) else None
+        reason = too_much(programs()) or own_user.why_not(WORK / "root", WORK / "try", programs(), node)
     separate = not reason
     if separate:
         print("The tools run as a user of their own.", file=sys.stderr, flush=True)
@@ -458,8 +485,11 @@ def choose_user():
     if sys.platform == "linux" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and not inside:
         clear()
         sys.exit(f"::error::Nothing was compared, because the tools could not start as a user of their own: {reason}. Run the job again. "
-                 "If that does not help, use the newest version of this Action, or report it at https://github.com/Leo-Zh9/compear/issues.")
-    print(f"The tools run as the user of this job: {reason}.", file=sys.stderr, flush=True)
+                 "If that does not help, use the newest version of this Action, or report it at https://github.com/Leo-Zh9/compair/issues.")
+    # On the page of the run, where somebody reads it.
+    print("::notice::The tools that read the files of the pull request run as the user of this job, and can reach what the job can reach. "
+          f"A user of their own, without the repository and the network, needs Linux with systemd, and sudo without a password. Here: {reason}.",
+          file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

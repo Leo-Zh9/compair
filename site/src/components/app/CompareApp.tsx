@@ -33,6 +33,7 @@ import { ViewerGuard } from "./ViewerGuard";
 import { FilesDialog } from "./FilesDialog";
 import { addFiles, placed, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
+import type { Place } from "@/lib/clearView";
 
 // three.js and the 3D view load only here, after the page is up
 const loadViewer = () => import("./Viewer3D");
@@ -186,6 +187,8 @@ export function CompareApp() {
   const [opening, setOpening] = useState(false); // on the whole part with the first change
   const closer = useRef<boolean | null>(null); // and one click goes closer to that change, null before the view is there
   const [tab, setTab] = useState<Tab>("changes");
+  const [places, setPlaces] = useState<Place[]>([]); // where the selected part changed
+  const [goal, setGoal] = useState<{ row: number; place: number } | null>(null); // the one that the reader went to
 
   // A change may cover several placements. Picking a mesh targets just one.
   const [row, setRow] = useState<number | null>(null);
@@ -304,6 +307,10 @@ export function CompareApp() {
       if (i >= 0) {
         setRow(i);
         setScrollKey((k) => k + 1);
+        // From here the changed place of a reshaped part can be hidden, so all of it has the color. One click goes closer.
+        const { category, occ } = r.report.changes[i];
+        closer.current = category === "geometry_modified" && occ.head.some((k) => r.scene.meshes[r.scene.head[k].g]?.changedFaces);
+        setOpening(closer.current);
       }
     }
     // your files and pull requests open on the part with their first change
@@ -695,9 +702,22 @@ export function CompareApp() {
     return () => window.removeEventListener("keydown", escape);
   }, [row, pick, clearSelection]);
 
+  const place = goal && goal.row === row && goal.place < places.length ? goal.place : null;
+  const goTo = (next: number) => {
+    if (row === null || !result) return;
+    setOpening(false);
+    setGoal({ row, place: next });
+    setShown(onlySide(places[next].base, places[next].head) ?? changeSide(result.report.changes[row], result.scene));
+    setDim(true);
+    setFrameKey((k) => k + 1);
+  };
+
   const selectRow = (i: number) => {
+    // The first click on what is open already goes closer to the change. The next one clears it.
+    if (row === i && opening && !stopped && places.length > 1) return goTo(0);
     if (row === i && !(opening && !stopped && (closer.current ?? (mode === "wipe" && !noView)))) return clearSelection();
     setOpening(false);
+    setGoal(null);
     setRow(i);
     setLarge(false);
     const c = result?.report.changes[i];
@@ -711,8 +731,12 @@ export function CompareApp() {
 
   const onPick = useCallback(
     (side: Side, occurrence: number | null) => {
-      if (!result || occurrence === null || (selected[side].has(occurrence) && !(opening && closer.current))) return clearSelection();
+      if (!result || occurrence === null) return clearSelection();
+      const chosen = selected[side].has(occurrence);
+      if (chosen && opening && places.length > 1) return goTo(0);
+      if (chosen && !(opening && closer.current)) return clearSelection();
       setOpening(false);
+      setGoal(null);
       const best = changeAt(side, occurrence);
       const id = index?.lookup[side][occurrence];
       setPick(id ?? null);
@@ -727,7 +751,7 @@ export function CompareApp() {
         setScrollKey((k) => k + 1);
       }
     },
-    [result, index, tab, changeAt, clearSelection, selected, opening],
+    [result, index, tab, changeAt, clearSelection, selected, opening, places, goTo],
   );
 
   // a part as the caption names it: the change and the part's own name, as in the table
@@ -968,6 +992,9 @@ export function CompareApp() {
                   dim={dim}
                   cutaway={sampleName === "voron-tap-r6-r8" && row !== null && rows[row].part.includes("belt cover")}
                   active={active}
+                  peak={row === null ? 0 : rows[row]?.peak ?? 0}
+                  place={place}
+                  onPlaces={setPlaces}
                   framing={
                     preview && mode === "split"
                       ? 0.94
@@ -988,7 +1015,8 @@ export function CompareApp() {
                   hidden={hiddenMask}
                   frameKey={frameKey}
                   fitKey={fitKey}
-                  openOnPart={opening && mode === "wipe" && !fitKey}
+                  openOnPart={opening && !sample && mode === "wipe" && !fitKey}
+                  whole={opening && !!sample}
                   onOpen={(near) => {
                     closer.current = near;
                   }}
@@ -1224,6 +1252,9 @@ export function CompareApp() {
                 focus={sample?.focus}
                 notes={sample?.notes}
                 onSelect={selectRow}
+                places={places.length}
+                place={place}
+                onPlace={goTo}
                 related={related}
                 onRelated={(i, part) => {
                   setOpening(false);

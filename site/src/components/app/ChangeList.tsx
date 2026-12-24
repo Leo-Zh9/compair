@@ -3,13 +3,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type SampleInfo, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { copies, decisionText, delta, displayName, facts, groupsFor, isPart, isUncertain, modelShift, ofOnePart, partName, rowText, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
+import { copies, decisionText, delta, displayName, facts, groupsFor, isPart, isUncertain, largest, modelShift, ofOnePart, partName, rowText, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { besideRows, withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
 
 // Otherwise nobody knows why Before and After look the same after a move of the whole model.
 const LAID = "The view lays both files on each other.";
+const PLACES = 8; // to go to, the largest ones
 
 export function ChangeList({
   colors,
@@ -21,6 +22,9 @@ export function ChangeList({
   notes,
   selected,
   onSelect,
+  places: found,
+  place: chosen,
+  onPlace,
   related,
   onRelated,
   scrollKey,
@@ -41,6 +45,9 @@ export function ChangeList({
   notes?: SampleInfo["notes"];
   selected: number | null;
   onSelect: (i: number) => void;
+  places: number; // where the selected part changed
+  place: number | null;
+  onPlace: (i: number) => void;
   related: { row: number; part: number; overlap?: string }[];
   onRelated: (i: number, part: number) => void;
   scrollKey: number;
@@ -158,7 +165,7 @@ export function ChangeList({
             </>
           ) : (
             <span style={{ color: current || isUncertain(r) ? colors[r.cat] : undefined }}>
-              {label.replace(/up to (\S+) mm$/, "up\u00a0to\u00a0$1\u00a0mm") /* a line break would split the amount */}
+              {(r.round ? label.replace(/(\d) (mm|→)/g, "$1\u00a0$2").replace(/→ /g, "→\u00a0") : label.replace(/up to (\S+) mm$/, "up\u00a0to\u00a0$1\u00a0mm")) /* a line break would split the amount */}
             </span>
           )}
         </button>
@@ -171,6 +178,19 @@ export function ChangeList({
                   <button key={p.i} aria-pressed={p.i === r.i} onClick={() => onSelect(p.i)}>
                     {p.cat === "quantity_changed" ? delta(p) : i + 1}
                   </button>
+                ))}
+              </div>
+            )}
+            {r.cat === "geometry_modified" && !(multi && repeated) && found > 1 && (
+              <div className="placements">
+                Place{" "}
+                {Array.from({ length: Math.min(found, PLACES) }, (_, i) => (
+                  <span key={i} className="whitespace-nowrap">
+                    <button aria-pressed={i === chosen} onClick={() => onPlace(i)}>
+                      {i + 1}
+                    </button>
+                    {i + 1 === PLACES && found > PLACES && " of " + found}
+                  </span>
                 ))}
               </div>
             )}
@@ -298,6 +318,9 @@ export function ChangeList({
               <button aria-expanded={open} onClick={() => {
                 if (selectedSection === name) onClear();
                 setExpanded((prev) => ({ ...prev, [name]: !open }));
+                // On a phone all groups can be closed at first. Then one tap shows a change, and not only its row.
+                const change = largest(items.flatMap((group) => group.find((r) => r.in3d) ?? []));
+                if (selected === null && change !== undefined && !lists.some((list) => list.open)) onSelect(change);
               }}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
                   <path d="m6 3 5 5-5 5" />

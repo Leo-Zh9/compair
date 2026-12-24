@@ -1,12 +1,12 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
+[See the live review](https://github.com/Leo-Zh9/compair/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
-The [first run](https://github.com/Leo-Zh9/compear/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compear/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
+The [first run](https://github.com/Leo-Zh9/compair/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compair/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
 
 ## Preview a pull request
 
-Without the workflow, open [Compare files](https://compear.vercel.app/compare/?files=1) and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
+Without the workflow, open [Compare files](https://compair-cad.vercel.app/compare/?files=1) and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
 
 Choose **🔗 Preview in browser** to compare the revisions. It opens on one of the changes, or on the whole model when there are many. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Below the filename, **before** opens the old revision on GitHub, at the commit that was compared. The filename opens the new one, or **after** does when the filename opens a preview. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 
@@ -20,7 +20,7 @@ Private repositories use **Compare local files** instead. In the comment, open t
 
 ## Choose what appears on the pull request
 
-On the [homepage](https://compear.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
+On the [homepage](https://compair-cad.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
 
 | Style | Input | Pull request |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ The Action compares the PR head with the commit where its branch left the target
 
 ## Keep builds independent
 
-The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the comment appears before GitHub stops the job. Without `DATUM_TIME_LIMIT` a review ends after 220 seconds, because earlier versions of the workflow allowed five minutes ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
+The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the comment appears before GitHub stops the job. Without a limit of its own a review ends after 220 seconds, because earlier versions of the workflow allowed five minutes ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
 
 Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub can leave no report. None of this prevents merging when the workflow is optional.
 
@@ -88,7 +88,20 @@ A part that finishes in time gets the same result on a slow runner as on a fast 
 
 ### Give a review more time
 
-When the time was not enough, the comment and the job summary say so near the top, also when the check is green. A workflow from an earlier version has five minutes and no `DATUM_TIME_LIMIT`. Change it to what the supplied workflow has now, because raising `timeout-minutes` alone changes nothing:
+When the time was not enough, the comment and the job summary say so near the top, also when the check is green. A workflow from an earlier version has five minutes for the job and no limit of its own for the review. Give it both, because raising `timeout-minutes` alone changes nothing:
+
+```yaml
+    timeout-minutes: 60
+```
+
+```yaml
+        with:
+          time-limit: 3300
+```
+
+`time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing, and the review keeps its 220 seconds. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
+
+The input needs a commit of the Action that is newer than `4b6ad50`, which the supplied workflow pins. That commit ignores the input, and GitHub warns about an unexpected input. It reads the variable `DATUM_TIME_LIMIT` instead, as the supplied workflow sets it. The variable still works in newer commits when the input is not set:
 
 ```yaml
     timeout-minutes: 60
@@ -96,13 +109,11 @@ When the time was not enough, the comment and the job summary say so near the to
       DATUM_TIME_LIMIT: 3300
 ```
 
-`DATUM_TIME_LIMIT` is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
-
 ## Custom author
 
 By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compear%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompear.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair-cad.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
 2. Upload a square logo in the app settings. Install the app on the target repository only.
 3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `DATUM_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `DATUM_APP_CLIENT_ID` after the key is in place. Never commit the key.
 4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [the workflow of this repository](../.github/workflows/cad-report.yml). The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
@@ -174,7 +185,7 @@ Both can run side by side. The Action writes only its own comment, job summary a
 
 For workflows that pin `dbc9f4d` or an older commit. Inputs, their defaults, outputs and permissions are the same.
 
-- **The repository is called `compear` now.** Write `Leo-Zh9/compear@` and the commit after `uses:`. GitHub does not forward the earlier name there, and the job fails with `repository not found`.
+- **The repository is called `compair` now.** Write `Leo-Zh9/compair@` and the commit after `uses:`. GitHub does not forward the earlier name there, and the job fails with `repository not found`.
 - **The first comment.** List the path of the workflow itself under `on.pull_request.paths`, or the pull request that updates it gets no comment.
 - **Time.** A review stops after 220 seconds in total, and what was not finished is named. If your files are large or you raised `timeout-minutes`, set [both limits](#give-a-review-more-time) as the supplied workflow has them.
 - **The check is green without `fail-on`,** also when a file could not be compared. The comment says so at the top. If you rely on a red check for that, set `fail-on`.
@@ -183,6 +194,14 @@ For workflows that pin `dbc9f4d` or an older commit. Inputs, their defaults, out
 - **Scripts that read [the JSON](#the-json-report).** `baseCommit` is the commit where the branch left its target. The states `unsupported` and `not_finished` are new, and so are `reason`, `printCheck` and `timeLimitSeconds`. `changed-files` counts a moved file once and leaves out files that cannot be read. A newer commit had the state `not_compared`, which is `comparison_failed` now.
 - **Git LFS.** The address of the LFS server comes from the target branch. Merge a new address in `.lfsconfig` before the files that need it.
 - **glTF.** A file with an unknown extension is listed as **Not compared**. Export it without that extension.
+
+From `ee09b75`, the inputs, outputs, file names and categories are the same. Some results are different:
+
+- **The table.** Every changed file has a row, and changed shapes come before names. Before, only three files had rows.
+- **Drawings.** An outline with several edits is one `property_changed`. A drawing that moved as a whole is said once and matches no category, so `fail-on: property_changed` no longer stops it.
+- **Robots.** A renamed joint is `metadata_changed`, and no longer `removed` and `added`.
+- **3MF and older drawings.** Slicer projects and drawings in an older code page were not compared before. Now their changes count for `fail-on` too.
+- **STEP files with rounded numbers.** A part that differs by no more than the rounding is `geometry_inconclusive`, and no longer `geometry_modified`.
 
 ## Remove the review
 

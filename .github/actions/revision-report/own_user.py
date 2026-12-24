@@ -1,4 +1,5 @@
-"""Run a program as a user of its own. It sees the programs and its folders, and nothing else of the machine.
+"""Run a program as a user of its own. It sees the programs, its folders and what the kernel shows of itself in /proc
+and /sys, and no other file of the machine.
 
 systemd starts it, so this needs Linux with systemd, and sudo without a password. The command line of systemd-run
 holds only words from here, folders of the runner and numbers. The command of the program, with names from the
@@ -16,6 +17,8 @@ SYSTEMD = Path("/run/systemd/system")  # is there when systemd runs the machine
 SYSTEM = ("/usr", "-/bin", "-/lib", "-/lib64", "-/etc/ld.so.cache", "-/etc/alternatives")
 SETTINGS = (
     "DynamicUser=yes", "PrivateNetwork=yes", "PrivateTmp=yes", "PrivateDevices=yes", "PrivateIPC=yes", "MountAPIVFS=yes",
+    # PrivateDevices leaves the shared memory of the machine in /dev/shm, where every user can write.
+    "TemporaryFileSystem=/dev/shm:mode=1777",
     "ProtectSystem=strict", "ProtectProc=invisible", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
     "ProtectKernelLogs=yes", "ProtectControlGroups=yes", "ProtectClock=yes", "ProtectHostname=yes",
     "NoNewPrivileges=yes", "CapabilityBoundingSet=", "RestrictNamespaces=yes", "RestrictSUIDSGID=yes", "RestrictRealtime=yes",
@@ -59,16 +62,23 @@ def stop(unit):
     return ["sudo", "-n", "systemctl", "kill", "--signal=KILL", unit]
 
 
-def why_not(root, folder, readable):
-    """Why it does not work on this machine, or nothing when a small program could start and read what it has to."""
+def remove(folder):
+    """The command that removes a folder with what programs left in it as other users, or nothing without sudo."""
+    return ["sudo", "-n", "rm", "-rf", "--", str(folder)] if shutil.which("sudo") else None
+
+
+def why_not(root, folder, readable, node):
+    """Why it does not work on this machine, or nothing when a small program could start and read what it has to.
+    node is the path of Node.js when the review needs it. It has to start there too."""
     if not SYSTEMD.is_dir():
         return "systemd does not run here"
     for program in ("sudo", "systemd-run"):
         if not shutil.which(program):
             return f"{program} is not installed"
     folder.chmod(0o777)
-    test = ["/bin/bash", "-c", 'for path; do [[ -r "$path" ]] || { echo "$path cannot be read" >&2; exit 3; }; done; echo works > answer', "-",
-            *(str(path) for path in readable if not str(path).startswith("-"))]
+    test = ["/bin/bash", "-c", 'node=$1; shift; for path; do [[ -r "$path" ]] || { echo "$path cannot be read" >&2; exit 3; }; done; '
+            '[[ -z "$node" ]] || "$node" --version > /dev/null 2>&1 || { echo "Node.js does not start as that user" >&2; exit 3; }; echo works > answer',
+            "-", node or "", *(str(path) for path in readable if not str(path).startswith("-"))]
     start = command(f"datum-{os.getpid()}-try", f"datum-{os.getpid()}-try", root, [folder], readable, 500_000, 20)
     try:
         run = subprocess.run(start, input=data(test, {}), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)

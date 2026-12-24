@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { OLD_SITE_URL, SITE_NAME, SITE_URL } from "../src/lib/site.ts";
+import { OLD_SITE_URLS, SITE_NAME, SITE_URL } from "../src/lib/site.ts";
 
 // Every name and address that the product has had. The Go module, the command and DATUM_ settings keep theirs.
-const names = /\b(?:Dat[ua]m|Apart|Compear)\b|(?:\/\/|%2F)datum-diff|Leo-Zh9\/datum(?!\/services\/api)/g;
+const names = /\b(?:Dat[ua]m|Apart|Compear|Compair)\b|(?:\/\/|%2F)(?:datum-diff|compear)|Leo-Zh9\/(?:datum(?!\/services\/api)|compear)/g;
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 function files(path) {
@@ -29,7 +29,7 @@ test("no page or guide has an earlier name", () => {
 
 test("code takes the name from one place for each language", () => {
   const constants = {
-    "site/src/lib/site.ts": [`SITE_NAME = "${SITE_NAME}";`, `OLD_SITE_URL = "${OLD_SITE_URL}";`],
+    "site/src/lib/site.ts": [`SITE_NAME = "${SITE_NAME}";`, `OLD_SITE_URLS = ${JSON.stringify(OLD_SITE_URLS).replace(",", ", ")};`],
     ".github/actions/revision-report/render_comment.py": [`NAME = "${SITE_NAME}"`],
     // Programs that read the JSON report may look for this one.
     ".github/actions/revision-report/results.py": ['"tool": "Datum CAD Review"'],

@@ -1,4 +1,4 @@
-name: Compear CAD Review
+name: Compair CAD Review
 description: Review CAD assemblies, meshes, robot descriptions and drawings in pull requests.
 author: Leo Zhang
 branding:
@@ -15,7 +15,7 @@ inputs:
     description: Threshold in mm for sampled surface checks. Does not affect exact STEP checks.
     default: "0.15"
   time-limit:
-    description: Seconds for the whole review, or 0 for no limit. Keep it at least five minutes below timeout-minutes. The default is 220 seconds.
+    description: Seconds for the whole review, or 0 for no limit. Keep it at least 80 seconds below timeout-minutes, better five minutes. The default is 220 seconds.
     default: ""
   base:
     description: Base commit. Defaults to the pull request's base.
@@ -110,8 +110,8 @@ runs:
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: compear-cad-review-${{ github.job }}-${{ strategy.job-index }}
-        path: ${{ runner.temp }}/compear-report.json
+        name: compair-cad-review-${{ github.job }}-${{ strategy.job-index }}
+        path: ${{ runner.temp }}/compair-report.json
         if-no-files-found: warn
         retention-days: 14
     - name: Comment on the pull request

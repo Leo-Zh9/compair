@@ -1,6 +1,6 @@
 # Compare engineering files
 
-Open [Compare files](https://compear.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON.
+Open [Compare files](https://compair-cad.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON. The link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
 
 ## Choose the comparison
 
@@ -14,13 +14,13 @@ Open [Compare files](https://compear.vercel.app/compare/?files=1) and choose the
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. Default values and the order of visual and collision elements do not count as changes. A joint with a new name between the same two links is listed as renamed. |
 | ASCII DXF | Layer, coordinates and sizes for lines, circles, arcs, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities are refused. |
 
-Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
+Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
 These are upper bounds. Browser memory, tessellation and model structure can limit a comparison first. For a large assembly, export the same affected subassembly from both revisions with the same origin and units. Keep full-resolution CAD for verification. The browser stops comparisons after two minutes, or later for STEP, IGES and BREP: 6 seconds more for each MB of both files. The CAD kernel can use 2 GB of memory in the browser.
 
 A STEP file that is cut off, or in which something is missing that belongs to a shape or to the assembly, is refused when the text of the file shows it. The CAD kernel would leave out parts of it, and they would seem to be removed. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. Parts of an assembly that are STEP files of their own are not opened, and the report says so. Export the assembly as one file to compare them.
 
-A DAE, glTF or GLB file that holds less than it announces is refused too, and so is an OBJ file that ends within a line. Zero bytes in the text of a DAE, OBJ, 3MF or URDF file are damage as well. A STEP, IGES, BREP or OBJ file that is something else, such as the error page of a website, is refused as such. A STEP or IGES file without a shape says so. A STEP file in XML, a compressed IGES file and a binary BREP file are sound, but cannot be read. An OBJ file does not say how much it holds. When it ends with corners that no face uses, the report says that it may be cut off. A cut between two faces cannot be seen.
+A DAE, glTF or GLB file that holds less than it announces is refused too, and so is an OBJ file that ends within a line. Zero bytes in the text of a DAE, OBJ, 3MF or URDF file are damage as well. A STEP, IGES, BREP or OBJ file that is something else, such as the error page of a website, is refused as such. A STEP, IGES, BREP, OBJ, DAE or glTF file without a shape says so, and so does one that holds only lines or points. A STEP file in XML, a compressed IGES file and a binary BREP file are sound, but cannot be read. An OBJ file does not say how much it holds. When it ends with corners that no face uses, the report says that it may be cut off. A cut between two faces cannot be seen.
 
 ## Read the evidence
 
@@ -39,6 +39,8 @@ A part with other colors is listed in STEP, IGES and DAE, with the colors by the
 A hint says when two files are probably not two versions of one part. One file is 10, 25.4 or 1,000 times as large, or two units apart in another way: check the units. On the site, a link then compares again in the unit that fits. Two single parts share almost no surface: check that you chose the right files. The changes are listed all the same.
 
 The browser makes the triangles of a STEP file itself, and across a thread they can be off by half a millimetre. When both files are STEP, it therefore looks up the exact faces of a part in both files before it lists the part as reshaped. The part is unchanged only when every face has the same kind and the same numbers, within 0.001 mm for points, and the same edges and corners. If a part cannot be found for certain, for example one that is only round, the triangles decide as in other formats.
+
+From the same faces, the row of a reshaped STEP part names its round holes: `hole 7.25 → 7.55 mm`, `new 8 mm hole`, `3 holes of 3.3 mm moved 0.9 mm`. A hole is a round wall that goes at least 240° around its axis, with nothing on the axis, so a rounded edge or the end of a slot is none. The triangles have to show it too. It ends with `and other changes` unless every other face of the part has the same surface and the same outline in both files. When this is not certain, the row says how far the surfaces are apart, as for other formats.
 
 ## Drawings
 
@@ -86,7 +88,7 @@ For repositories that store both files, scope the Action to the generated URDF a
 
 ## Native CAD
 
-For SolidWorks, Fusion or Onshape, export both revisions as STEP from the same configuration, origin and unit system. Keep the exported path stable in Git. Use the original CAD tool to review feature history, mates, parameters or design intent. Compear does not open proprietary source files or connect to vendor accounts.
+For SolidWorks, Fusion or Onshape, export both revisions as STEP from the same configuration, origin and unit system. Keep the exported path stable in Git. Use the original CAD tool to review feature history, mates, parameters or design intent. Compair does not open proprietary source files or connect to vendor accounts.
 
 ## Command line
 

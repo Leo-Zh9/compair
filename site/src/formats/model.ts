@@ -15,16 +15,18 @@ import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
 import { looks } from "./look.ts";
+import { noMesh, noShape } from "./noShape.ts";
 import { sortLooseFaces } from "./looseFaces.ts";
-import { begun, emptyIges, incomplete, otherForm } from "./incomplete.ts";
+import { begun, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
-import { noShapes, partsElsewhere } from "./stepShapes.ts";
+import { partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
+import { checkGltf, checkGroups } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
@@ -70,6 +72,9 @@ export type Reader = () => Promise<Record<string, (bytes: Uint8Array, options: t
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
 const another = (kind: string) => new Damaged(`This is not ${kind} file, or it is damaged. Download or export it again.`);
+function say(why?: string) {
+  if (why) throw new Unsupported(why);
+}
 const atRest = "At least one model has bones or animations. It was compared at rest, and its movement was left out.";
 const manager = new LoadingManager();
 manager.setURLModifier((url) => {
@@ -110,14 +115,18 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
       if (!begun("obj", text)) throw another("an OBJ");
       const warning = checkObj(text);
-      // One line or point record makes the loader drop every face of its object.
-      const faces = text.replace(/^[ \t]*[lp].*/gm, "");
+      // One line or point record makes the loader drop every face of its object. It would also make a material for each
+      // name, and only the shape is needed.
+      const faces = text.replace(/^[ \t]*(?:[lp]|usemtl\s).*/gm, "");
+      checkGroups(faces);
       const scene = new OBJLoader(manager).parse(faces);
       repairFaces(faces, scene);
       // The loader skips these lines. They can hold more of the model.
       const besides = text.match(/^[ \t]*(?!(?:#|(?:v|vt|vn|f|l|p|o|g|s|usemtl|mtllib)(?!\S)))\S.*/gm)?.join("\n");
       const used = text.match(/^[ \t]*usemtl\s.*/gm)?.map((line) => line.trim()).join("\n");
-      return { ...fromScene(scene, scale), warning, besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
+      const { parts } = fromScene(scene, scale);
+      if (!parts.length) say(noShape(type, bytes, text));
+      return { parts, warning, besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
@@ -173,7 +182,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         textured && "At least one DAE file has textures. Its colors and textures were not compared.",
         /<(?:skin|animation)\b/.test(text) && atRest,
       ].filter(Boolean).join(" ") || undefined;
-      return { ...fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, textured ? undefined : materials), warning };
+      const { parts } = fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, textured ? undefined : materials);
+      if (!parts.length) say(noShape(type, bytes, text));
+      return { parts, warning };
     }
     case "gltf":
     case "glb": {
@@ -194,6 +205,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");
+      checkGltf(json);
       let unpacked = 0;
       for (const view of json.bufferViews ?? [])
         for (const name of ["EXT_meshopt_compression", "KHR_meshopt_compression"]) {
@@ -228,7 +240,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         return mesh;
       };
       const warning = json.skins?.length || json.animations?.length ? atRest : undefined;
-      return { ...fromScene(scene, 1000, owner, look), images: [...used], warning };
+      const { parts } = fromScene(scene, 1000, owner, look);
+      if (!parts.length) say(noMesh(type === "glb" ? "GLB" : "glTF", json.meshes));
+      return { parts, images: [...used], warning };
     }
     default: {
       const step = /^ste?p$/.test(type), damaged = step ? damagedStep(bytes) : undefined;
@@ -242,15 +256,11 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const full = size(api) >= 2 ** 31 - 65536;
       if (full && !r?.meshes?.some((m) => m.index.array.length))
         throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions${step ? ", or try the GitHub Action" : ""}.`);
-      const noPart = () => {
-        const why = step ? noShapes(bytes) : type !== "brep" && emptyIges(bytes) && "This IGES file has no shape. Export the part again.";
-        if (why) throw new Unsupported(why);
-      };
       if (!r?.success) {
         const head = decoder.decode(bytes.subarray(0, 1000)), other = otherForm(type, head);
         if (other) throw new Unsupported(other);
         if (!begun(type, head)) throw another(type === "brep" ? "a BREP" : step ? "a STEP" : "an IGES");
-        noPart();
+        say(noShape(type, bytes));
         throw new Error(unreadable(type));
       }
       if (step) nameSolids(bytes, r.root, r.meshes);
@@ -268,7 +278,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         }),
       );
       if (short) read.short = true;
-      if (!read.parts.length) noPart();
+      if (!read.parts.length) say(noShape(type, bytes));
       const elsewhere = step && partsElsewhere(bytes) && "Parts that are in other STEP files were not compared.";
       read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))

@@ -1,14 +1,14 @@
-# Compear
+# Compair
 
 See what changed between two versions of a CAD file, in the browser or on a GitHub pull request.
 
-[Compare files](https://compear.vercel.app/compare/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compear/pull/6#issuecomment-7835386209) · [Documentation](docs/README.md)
+[Compare files](https://compair-cad.vercel.app/compare/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/6#issuecomment-7835386209) · [Documentation](docs/README.md)
 
-![A changed Jubilee extruder in Compear](docs/screenshots/review.png)
+![A changed Jubilee extruder in Compair](docs/screenshots/review.png)
 
 ## In the browser
 
-Open [Compare files](https://compear.vercel.app/compare/?files=1) and drop in the old and new file, or paste the link of a public pull request. Check the units for STL, OBJ and BREP. Your files stay on your device.
+Open [Compare files](https://compair-cad.vercel.app/compare/?files=1) and drop in the old and new file, or paste the link of a public pull request. Check the units for STL, OBJ and BREP. Your files stay on your device.
 
 ## On pull requests
 
@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compear@ee09b757e69584b05850f264f46b620f8ffd7dcb
+      - uses: Leo-Zh9/compair@4b6ad50d81c44a55578da7f9ff1c473b8c7dd954
 ```
 
 </details>

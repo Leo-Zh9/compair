@@ -12,10 +12,10 @@ from urllib.parse import quote, urlencode
 
 MARK = "<!-- datum-revision-report -->"
 # What readers see, the same as in site/src/lib/site.ts. site/scripts/name.test.mjs finds the rest.
-NAME = "Compear"
-SITE = "https://compear.vercel.app/"
+NAME = "Compair"
+SITE = "https://compair-cad.vercel.app/"
 BRAND = f'<img src="{SITE}icon.svg" width="22" height="22" alt=""> **{NAME}**'
-GUIDE = "https://github.com/Leo-Zh9/compear/blob/main/docs/github-review.md"
+GUIDE = "https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md"
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
     "geometry_modified": "shape changed",
@@ -499,7 +499,7 @@ def other_rows(file):
     items = changes(file)
     shift, whole = model_shift(file)
     if shift and any(c["category"] == "position_modified" for c in items):
-        shift += "<br>Moves below are relative to it"
+        shift += "<br>Moves below are relative to that"
     if shift and file["report"]["registration"].get("drawing") and any(c.get("before") is not None for c in items):
         shift += "<br>Old places below are given after that move"
     texts = [shift] if shift else []
@@ -654,7 +654,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     lines.append(BRAND + " · " + " · ".join(parts))
     if limit := report.get("timeLimitSeconds"):
         lines += ["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
-                      f"`timeout-minutes` and set `time-limit` in the workflow. [Example]({GUIDE}#give-a-review-more-time)"]
+                      f"`timeout-minutes` and set the input `time-limit`. [Example]({GUIDE}#give-a-review-more-time)"]
     if preview:
         lines.extend(["", preview])
     lines.extend(print_list(files, detail))
@@ -720,7 +720,7 @@ if __name__ == "__main__":
     if summary:
         os.environ.update(summary_settings())
     folder = Path(os.environ["RUNNER_TEMP"])
-    data = json.loads((folder / "compear-report.json").read_text())
+    data = json.loads((folder / "compair-report.json").read_text())
     # These two are empty, except in the pull request that sets up the review.
     setup, example = (json.loads(path.read_text()) if path.is_file() and path.stat().st_size else None
                       for path in (folder / "datum-setup.json", folder / "datum-example.json"))

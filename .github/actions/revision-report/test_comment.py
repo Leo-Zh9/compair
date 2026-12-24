@@ -44,7 +44,7 @@ class CommentTest(unittest.TestCase):
         # The page asks for both numbers. A push has no pull request.
         for numbers in (dict(run="1"), dict(pr="6"), dict(pr="0", run="1")):
             body = render(data, "standard", None, **numbers, **args)
-            self.assertNotIn("compear.vercel.app/compare", body)
+            self.assertNotIn("compair-cad.vercel.app/compare", body)
             self.assertIn(f"[`arm.step`](https://github.com/owner/repo/blob/{'b' * 40}/arm.step)", body)
         # One name that the page refuses must not take the link from the other files.
         data["files"][0].update(basePath="\ufffd.step", headPath="\ufffd.step")
@@ -166,9 +166,12 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("time", render(report(file(category="geometry_inconclusive")), "standard", "url"))
         for detail, url in (("brief", "url"), ("standard", "url"), ("standard", None)):
             body = render(dict(report(file()), timeLimitSeconds=90), detail, url)
-            self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set `time-limit` .*\]\(https://\S+#give-a-review-more-time\)\n")
+            self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set the input `time-limit`\. \[Example\]\(https://\S+#give-a-review-more-time\)\n")
         guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
-        self.assertTrue("\n### Give a review more time\n" in guide)
+        # The linked part shows what the sentence names, to copy.
+        example = guide.split("\n### Give a review more time\n")[1].split("\n## ")[0]
+        self.assertIn("\n    timeout-minutes: 60\n```\n\n```yaml\n        with:\n          time-limit: 3300\n```\n", example)
+        self.assertIn("\n    env:\n      DATUM_TIME_LIMIT: 3300\n```\n", example)
 
     def test_rounded_files(self):
         part = file(category="geometry_inconclusive")
@@ -182,7 +185,7 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        links = re.findall(r"https://compear\.vercel\.app/compare/[^ )]+", body)
+        links = re.findall(r"https://compair-cad\.vercel\.app/compare/[^ )]+", body)
         self.assertEqual(len(links), 4)
         for i, link in enumerate(links[1:]):
             self.assertEqual(link, links[0] + f"&index={i}")
@@ -200,7 +203,7 @@ class CommentTest(unittest.TestCase):
         # One more character in each path, until the third and then the second file no longer fits.
         for length in range(200, 420):
             long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
-            for link in re.findall(r"https://compear\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
+            for link in re.findall(r"https://compair-cad\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
                 self.assertIn("&total=6", link)
                 self.assertLessEqual(len(link + "&index=2"), 1800)
         brief = render(data, "brief", "url", **args)
@@ -298,7 +301,7 @@ class CommentTest(unittest.TestCase):
         self.assertIn("| Whole model moved 100 mm |\n|  | No other changes detected |", body)
         body = render(report(moved), "standard", "url")
         self.assertIn("1 file · 1 change\n", body)
-        self.assertIn("| Whole model rotated 90°<br>Moves below are relative to it |\n|  | `Joint` moved 5 mm", body)
+        self.assertIn("| Whole model rotated 90°<br>Moves below are relative to that |\n|  | `Joint` moved 5 mm", body)
         self.assertNotIn("Whole model", render(report(file()), "standard", "url"))
 
     def test_files_beyond_the_size_limit_are_counted(self):
@@ -493,7 +496,7 @@ class CommentTest(unittest.TestCase):
         noted["report"]["registration"] = {"translation_mm": [5, 0, 0], "rotation_deg": 0}
         body = render(report(*many[:11], noted, *mixed[1:3]), "standard", "url")
         self.assertEqual((len(names(body)), len(self.rows(body)[0])), (12, 12))
-        self.assertIn("| `08.step` | Whole model moved 5 mm<br>Moves below are relative to it<br>`08.step 0` · placement changed |", body)
+        self.assertIn("| `08.step` | Whole model moved 5 mm<br>Moves below are relative to that<br>`08.step 0` · placement changed |", body)
         self.assertIn("\n34 more changes and 2 more files in the full report: 22 reshaped, 7 moved, 5 with another quantity.\n", body)
         body = render(report(*[noted] * 9), "standard", "url")
         self.assertEqual((len(names(body)), len(self.rows(body)[0])), (9, 12))
@@ -867,7 +870,7 @@ class CommentTest(unittest.TestCase):
     def test_fallback_and_older_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "compear-report.json").write_text(json.dumps(report(file())))
+            (root / "compair-report.json").write_text(json.dumps(report(file())))
             gh = root / "gh"
             gh.write_text("""#!/bin/bash
 case "$2" in
@@ -898,7 +901,7 @@ esac
     def test_comment_with_an_earlier_name_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "compear-report.json").write_text(json.dumps(report(file())))
+            (root / "compair-report.json").write_text(json.dumps(report(file())))
             gh = root / "gh"
             # The filter of the script runs on real comments.
             gh.write_text("""#!/bin/bash

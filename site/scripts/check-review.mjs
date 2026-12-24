@@ -436,7 +436,7 @@ async function drawings() {
     await p.locator(".answers details p").waitFor();
     await p.getByRole("searchbox").fill("0.15 mm");
     await p.locator(".answers details[open] p").filter({ hasText: "threshold" }).waitFor();
-    const repo = "https://github.com/Leo-Zh9/compear";
+    const repo = "https://github.com/Leo-Zh9/compair";
     const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
     await p.getByRole("searchbox").fill(SITE_NAME + " free");
     assert.match(await p.locator(".answers details[open] p").textContent(), /MIT licensed and needs no account/);
@@ -457,7 +457,7 @@ async function drawings() {
     await p.getByRole("link", { name: "Download file ↓" }).click();
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
-    assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compear@[a-f0-9]{40}/);
+    assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compair@[a-f0-9]{40}/);
     assert.deepEqual(await hrefs(p.locator(".setup .workflow-note a")), [repo + "/blob/main/docs/github-review.md", repo]);
     const detail = p.getByLabel("PR comment", { exact: false });
     assert.equal(await detail.inputValue(), "standard");
@@ -1201,6 +1201,25 @@ async function drawings() {
       assert.ok((await look()).marked > large, "the changed place is not in view " + speed);
       await btn("Fit").click();
       assert.ok(near < (await camera("wipe")).distance / 20, "the click does not go to one place " + speed);
+      const goes = p.locator(".change[aria-pressed=true] + .evidence .placements");
+      if (added === strip) {
+        assert.equal(await goes.count(), 0, "one place has no list of places");
+        continue;
+      }
+      // The same control as for copies goes from one place to the next.
+      assert.match(await goes.innerText(), /^Place\s+1\s+2$/);
+      const at = [];
+      for (const n of ["1", "2"]) {
+        await goes.getByRole("button", { name: n, exact: true }).click();
+        await p.waitForTimeout(1500);
+        assert.equal(await goes.locator("[aria-pressed=true]").innerText(), n);
+        assert.ok((await look()).marked > large, `place ${n} is not in view ${speed}`);
+        const { target, distance } = await camera("wipe");
+        at.push(target[0]);
+        assert.ok(distance < near * 3, `place ${n} is far away`);
+      }
+      assert.ok(Math.abs(at[0] - at[1]) > 20, "both places are the same");
+      assert.equal(await change().count(), 1, "going to a place clears the selection");
     }
     // A slot of 0.1 mm moved by 0.5 mm. Only a thin line of it is seen from outside, so the click shows a piece of it.
     const slot = (x) => "o plate\n" + block(0, [0, 0, 0], [60, 60, 2]) + block(1, [0, 0, 2], [x, 60, 1]) + block(2, [x + 0.1, 0, 2], [59.9 - x, 60, 1]);
@@ -1228,6 +1247,32 @@ async function drawings() {
       const { marked } = await look();
       assert.ok(marked > 0.001 && marked < 0.1, `the slot is not in color after a turn by ${dx}, ${dy}: ${marked}`);
     }
+    // The outline grew, and a small block inside it is new. It has a number too.
+    await open();
+    await files(...[plate, "o plate\n" + block(0, [-1, -1, 0], [82, 82, 4]) + block(1, [55, 60, 4], [4, 4, 4])].map((text, i) =>
+      ({ name: `outline-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.waitForTimeout(1500);
+    const listed = p.locator(".change[aria-pressed=true] + .evidence .placements");
+    assert.match(await listed.innerText(), /^Place\s+1\s+2$/);
+    await listed.getByRole("button", { name: "2", exact: true }).click();
+    await p.waitForTimeout(1500);
+    assert.ok((await camera("wipe")).target.every((v, i) => Math.abs(v - [57, 62, 6][i]) < 1.5), "place 2 is not the small block");
+    // Two large blocks at the corners fill the view already, so the first click goes to one of them, and the next one clears.
+    await open();
+    await files(...[plate, plate + block(1, [0, 0, 4], [20, 20, 20]) + block(2, [60, 60, 4], [20, 20, 20])].map((text, i) =>
+      ({ name: `corners-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await p.waitForTimeout(1500);
+    const corners = (await camera("wipe")).distance;
+    await change().click();
+    await p.waitForTimeout(1500);
+    assert.equal(await p.locator(".placements [aria-pressed=true]").innerText(), "1");
+    assert.ok((await camera("wipe")).distance < 0.7 * corners, "the first click does not go to a place");
+    await change().click();
+    assert.equal(await change().count(), 0);
     // Hide while the search goes on: the camera does not turn to the hidden part.
     await open();
     await files(...[[plate + rib, 2], [plate + rib + added, 3]].map(([text, n], i) => ({ name: `two-v${i + 1}.obj`, mimeType: "text/plain",
@@ -1379,8 +1424,17 @@ async function drawings() {
       await p.getByRole("tab", { name: "Changes", exact: true }).click();
       await headings.first().waitFor();
     };
+    // No group fits open on this phone. One tap on the first one opens it and shows its largest change.
+    assert.equal(await p.locator(".change").count(), 0);
     await headings.first().getByRole("button").click();
     assert.equal(await p.locator(".change").count(), 15);
+    assert.match(await change().innerText(), /part.44\b/i);
+    assert.ok(await inList(change()), "the change is out of view");
+    // With a group open, a heading opens its group and nothing else.
+    await btn("Clear selection").click();
+    await headings.nth(1).getByRole("button").click();
+    assert.equal(await change().count(), 0);
+    await headings.nth(1).getByRole("button").click();
     await visitParts();
     assert.equal(await p.locator(".change").count(), 15);
     await btn("Stealthburner").click();
@@ -1470,6 +1524,18 @@ async function drawings() {
     assert.equal(await isNear(fitted, "head"), false, "a link does not keep its camera");
     assert.ok(await isNear(root + "compare/?sample=gantry-review&view=wipe&change=8", "wipe"), "a link does not show its removed part");
     await at("0"); // where it is
+    // A sample opens on the whole model, with all of its reshaped part in color. One click goes closer to what changed there.
+    await p.goto(root + "compare/?sample=stealthburner-cw2");
+    await change().waitFor();
+    await p.waitForTimeout(1500);
+    const { distance: sampleOpens } = await camera("wipe");
+    assert.ok((await look()).marked > 0.005, "a sample opens without color");
+    await change().click();
+    await p.waitForTimeout(1000);
+    assert.equal(await change().count(), 1, "the first click clears the selection of a sample");
+    assert.ok((await camera("wipe")).distance < sampleOpens / 2, "the click does not go closer to the change of a sample");
+    await btn("Fit").click();
+    assert.ok(Math.abs((await camera("wipe")).distance / sampleOpens - 1) < 0.01, "a sample does not open on the whole model");
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
     await change().waitFor();
     assert.ok(await inList(change()));
@@ -1938,7 +2004,7 @@ async function drawings() {
     console.log("a lost 3D view says so and returns");
 
     // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
-    const site = "https://compear.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
+    const site = "https://compair-cad.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
     const script = `(() => {
       let edit, first = true;
       window.va = (type, value) => {

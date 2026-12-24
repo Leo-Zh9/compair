@@ -18,12 +18,14 @@ import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGap, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
-import { exactFaces } from "./solids.ts";
+import { changedHoles } from "./holes.ts";
+import { exactFaces, solidsOf } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
+import { nameCounter } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
@@ -31,11 +33,13 @@ const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", 
 const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
 
-function check(parsed: Parsed) {
-  if (!parsed.parts.length) throw new Error("No supported geometry found.");
+function check(parsed: Parsed, name: string) {
+  if (!parsed.parts.some((part) => part.index.length)) throw new Error(`No surface or solid was found in this ${ext(name).toUpperCase()} file. Export the part again.`);
   if (parsed.parts.length > maxParts) throw new Error("Choose an assembly with at most 5,000 parts.");
   let total = 0;
-  for (const { index, positions } of parsed.parts) {
+  const countName = nameCounter();
+  for (const { index, positions, path } of parsed.parts) {
+    countName(path);
     total += index.length;
     if (total > maxTriangles * 3) throw new Error("Choose a model with at most four million triangles.");
     if (
@@ -205,11 +209,11 @@ export async function compare(
   if (second) reading("new", head);
   const now = second && (await beside(() => second(spent)));
   const a = old ?? (await readable(base, readOld));
-  check(a);
+  check(a, base.name);
   a.parts.forEach(dropUnused);
   if (!second) reading("new", head);
   const b = now ?? (await readable(head, () => model(head, settings.head, reader)));
-  check(b);
+  check(b, head.name);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
   const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
@@ -258,14 +262,23 @@ export async function compare(
     return "same";
   };
   // The triangles of a STEP file are made here. Before they call a part changed, the exact faces in both files count.
-  const faces = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? exactFaces(base.bytes, head.bytes) : undefined;
+  const solids = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? solidsOf(base.bytes, head.bytes) : undefined;
+  const faces = solids && exactFaces(solids), edited = new Map<Float32Array, [ParsedPart, ParsedPart, number[]]>();
   const lookAgain: SecondLook = (one, two, shift, ...rest) => {
     const seen = lookAtFacets(one, two, shift, ...rest), exact = seen === "same" ? undefined : faces?.(one, two, shift);
-    if (exact === undefined) return seen;
+    if (exact === undefined) {
+      edited.set(two.positions, [one, two, shift]);
+      return seen;
+    }
     look.gaps.set(one.positions, 0);
     return { exact };
   };
   const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
+  for (const change of solids ? result.report.changes : []) {
+    const pair = change.category === "geometry_modified" && !change.evidence?.mirrored && edited.get(b.parts[change.occ.head[0]]?.positions);
+    const said = pair && changedHoles(solids!)(...pair);
+    if (said) change.evidence = { ...change.evidence, round_faces: said.faces, ...(said.others && { other_changes: true }) };
+  }
   result.report.threshold_mm = settings.tolerance;
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Box3, BoxGeometry, CylinderGeometry, Matrix4, PlaneGeometry, Sphere, Vector3 } from "three";
-import { advance, arc, clearView as search, spots } from "../src/lib/clearView.ts";
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Matrix4, PlaneGeometry, Sphere, Vector3 } from "three";
+import { advance, arc, clearView as search, places, spots } from "../src/lib/clearView.ts";
 
 const clearView = (...args) => advance(search(...args), Infinity).value?.direction ?? null;
 
@@ -122,6 +122,37 @@ test("a view of a piece of a long mark counts what is seen of that piece", () =>
   const see = (within) => clearView([{ targets: [{ ...rail, within }], blockers: [wall] }], at, 60, low);
   assert.equal(see(), low);
   assert.notEqual(see(new Box3().setFromCenterAndSize(at.center, new Vector3(10, 10, 10))), low);
+});
+
+test("what both revisions mark at one spot is one place, and the largest comes first", () => {
+  const spot = (at, size, area) => {
+    const g = new BoxGeometry(...size).translate(...at).toNonIndexed(), v = g.getAttribute("position");
+    const triangles = Array.from({ length: v.count / 3 }, (_, i) => [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(v, 3 * i + k)));
+    return { box: new Box3().setFromPoints(triangles.flat()), area, at: new Vector3(...at), triangles };
+  };
+  const told = (base, head) => places(base, head, 1).map(({ box, base, head }) => [Math.round(box.getCenter(new Vector3()).x), base, head]);
+  const text = spot([0, 0, 0], [12, 1, 6], 50), hole = spot([80, 0, 0], [8, 8, 8], 15);
+  // A hole that got wider is marked in both files, in the old one with a few triangles only.
+  assert.deepEqual(told([text, spot([84.5, 2, 0], [0.4, 0.4, 0.4], 0.1)], [spot([1, 0, 0], [6, 1, 6], 38), hole]), [[0, true, true], [80, true, true]]);
+  // A boss that went to another place, one on each side of the slider.
+  assert.deepEqual(told([hole], [spot([20, 0, 0], [8, 8, 8], 15)]), [[80, true, false], [20, false, true]]);
+  assert.deepEqual(told([], [text, hole]), [[0, false, true], [80, false, true]]);
+  assert.deepEqual(told([], []), []);
+});
+
+test("a small change inside an outline that changed too is a place of its own", () => {
+  // Four thin walls round a plate of 200 mm, and small blocks in the middle, near a corner and near an edge.
+  const parts = (grown, sizes) => {
+    const [w, d] = [200 + grown, 100 + grown];
+    const list = [[[w, 1, 6], [0, d / 2, 0]], [[w, 1, 6], [0, -d / 2, 0]], [[1, d, 6], [w / 2, 0, 0]], [[1, d, 6], [-w / 2, 0, 0]],
+      ...sizes.map(([x, y, s]) => [[s, s, 6], [x, y, 0]])].map(([size, at]) => new BoxGeometry(...size).translate(...at).toNonIndexed());
+    const positions = new Float32Array(list.flatMap((g) => [...g.getAttribute("position").array]));
+    const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3));
+    return spots(body(geometry, undefined, new Uint8Array(positions.length / 9).fill(1)));
+  };
+  const found = places(parts(0, [[0, 0, 12]]), parts(2, [[0, 0, 14], [-85, -35, 6], [90, 20, 5]]), 3);
+  assert.deepEqual(found.map(({ box, base, head }) => [Math.round(box.getSize(new Vector3()).x), base, head]),
+    [[203, true, true], [14, true, true], [6, false, true], [5, false, true]]);
 });
 
 test("one mark across many cells is one spot", () => {
