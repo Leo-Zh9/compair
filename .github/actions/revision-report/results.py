@@ -25,7 +25,9 @@ PREVIEW = 100 * 1024 * 1024  # bytes. The page does not open a larger file from 
 STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
 WHY = {"65": "It is outside the supported formats.", "66": "a file is damaged",  # unless the tool says more
        "124": "ran out of time", "137": "needed too much memory", "many": "has too many changes to show",
-       "": "the run was stopped"}
+       "": "the run was stopped", "lost": "the result could not be written"}
+# The results that compare.py had and could not write, as on a full disk: numbers of files, and NUMBER.prints.
+NOT_KEPT = set(os.environ.get("DATUM_NOT_KEPT", "").split())
 
 
 def read(path, largest=5_000_000):
@@ -68,6 +70,8 @@ def collect(files, policy, prints, example=False):
             records.append({**record, gone: None, "state": word.lower()})
             continue
         code, _, attempt = read(RESULTS / f"{i}.done").partition(" ")
+        if not code and str(i) in NOT_KEPT:
+            code = "lost"
         details = read(RESULTS / f"{i}.{attempt}.md")
         compared = code in ("0", "1")
         if (RESULTS / f"{i}.large").exists():
@@ -107,7 +111,7 @@ def collect(files, policy, prints, example=False):
             text.append(f"\n**Not compared:** {name(new)}. {record['reason'][:1].upper()}{record['reason'][1:].removesuffix('.')}.\n")
         if prints and compared and is_step(old, new):
             # No policy is about prints, so a slow Git LFS store does not fail the check.
-            code = read(RESULTS / f"{i}.prints.done")
+            code = read(RESULTS / f"{i}.prints.done") or "lost" * (f"{i}.prints" in NOT_KEPT)
             if code == "0":
                 text.append("\n" + result_file.plain(read(RESULTS / f"{i}.reprint")))
             else:
