@@ -486,6 +486,10 @@ const (
 	worldRotationRad   = 1e-5
 	// A round part whose axis turned no further only turned about it.
 	sameAxisRad = 4.4e-5
+	// The moments that are equal on a round part, as a share of the largest one. A modelled thread
+	// makes them differ by up to 1e-4 on real screws and inserts, and its axis is less exact.
+	roundMoments, threadMoments = 1e-6, 1e-4
+	threadAxisRad               = 0.1 * math.Pi / 180
 	// Two lengths of a part. An export with 4 decimals of an inch can change one by 0.003 mm.
 	sameLengthMM = 0.01
 	// A part whose own placement did not change inherits the error of every placement
@@ -753,7 +757,7 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		// p.eff places the old shape, so the axis and the centre are those of the old part.
 		lean := dr
 		old := b.Defs[p.was].Props
-		if _, turn, round := axisTurn(old, want, p.eff); round && p.anchor {
+		if _, turn, round := axisTurn(old, want, p.eff, roundMoments); round && p.anchor {
 			lean = turn
 			c := translation(old.Centroid)
 			if moved && turn <= sameAxisRad && graph.TranslationDistance(want.Mul(c), p.eff.Mul(c)) <= worldTranslationMM {
@@ -792,6 +796,38 @@ func worldMoves(b, h *graph.Assembly, m *match.Result, geo map[GeomPair]GeomResu
 		if own, ok := align[p.def]; ok && onePart {
 			ws.under[p.path[len(p.path)-1]].sameShape = lean > worldRotationRad &&
 				graph.RotationAngle(own, graph.Identity) > worldRotationRad && sameBox(old, h.Defs[p.def].Props)
+		}
+	}
+	// Equal screws that went to other places can point the same ways as before, only in another
+	// order. Then each was held against the place of another one, and nobody turned them.
+	byPlace := map[string]bool{}
+	for _, e := range m.Edges {
+		byPlace[e.Head] = e.Method == "placement"
+	}
+	alike := map[string][]int{}
+	for i, mv := range moves {
+		last, old, want := len(mv.path)-1, b.Defs[mv.was].Props, reg.Mul(mv.base)
+		if _, turn, round := axisTurn(old, want, mv.eff, threadMoments); round && turn <= threadAxisRad && mv.anchor && byPlace[mv.path[last]] {
+			c := translation(old.Centroid)
+			if graph.TranslationDistance(want.Mul(c), mv.eff.Mul(c)) > old.Dims[1] { // further than it is wide
+				k := strings.Join(append(slices.Clone(mv.path[:last]), mv.def), "/")
+				alike[k] = append(alike[k], i)
+			}
+		}
+	}
+	for _, group := range alike {
+		before := slices.Clone(group)
+		for _, i := range group {
+			if j := slices.IndexFunc(before, func(j int) bool {
+				return graph.RotationAngle(reg.Mul(moves[j].base), moves[i].eff) <= threadAxisRad
+			}); j >= 0 {
+				before = slices.Delete(before, j, j+1)
+			}
+		}
+		for _, i := range group {
+			if len(before) == 0 && moves[i].lean > threadAxisRad {
+				moves[i].lean = 0
+			}
 		}
 	}
 	changed := func(k string) bool { return !samePlacement(b.Edges[hb[k]].Transform, h.Edges[k].Transform) }
@@ -895,7 +931,7 @@ func (c *centre) add(pb, ph *extraction.Props, want, eff graph.Mat, anchor bool)
 	}
 	by := eff.Mul(want.RigidInverse())
 	t := turning{by: by, weight: w}
-	if axis, _, round := axisTurn(pb, want, eff); round && anchor {
+	if axis, _, round := axisTurn(pb, want, eff, roundMoments); round && anchor {
 		t.axis = &axis
 	}
 	if i := slices.IndexFunc(c.turns, func(t turning) bool { return graph.RotationAngle(t.by, by) <= scatterRad }); i >= 0 {
@@ -983,19 +1019,19 @@ func coarse(m graph.Mat) (out [12]float64) {
 // axisTurn says how far a part turned from a to b, apart from any turn about its own axis,
 // and where that axis pointed. round is false for a part without one.
 // The axis is that of mass symmetry (the one whose moment differs from the other two, which
-// are equal). Shape symmetry is not checked, so a hex head counts as round. The two ends are
-// the same if the centre of mass is in the middle of the box, as in a dowel pin. A bolt
-// turned end for end would have its head on the other side.
-func axisTurn(p *extraction.Props, a, b graph.Mat) (axis [3]float64, turn float64, round bool) {
+// are equal, give or take a share of the largest). Shape symmetry is not checked, so a hex head
+// counts as round. The two ends are the same if the centre of mass is in the middle of the box,
+// as in a dowel pin. A bolt turned end for end would have its head on the other side.
+func axisTurn(p *extraction.Props, a, b graph.Mat, equal float64) (axis [3]float64, turn float64, round bool) {
 	if p == nil || p.PrincipalAxes == nil {
 		return axis, 0, false
 	}
 	m := p.PrincipalMoments
 	scale := math.Max(math.Abs(m[2]), 1e-12)
 	switch {
-	case math.Abs(m[0]-m[1]) <= 1e-6*scale && math.Abs(m[2]-m[1]) > 1e-3*scale:
+	case math.Abs(m[0]-m[1]) <= equal*scale && math.Abs(m[2]-m[1]) > 1e-3*scale:
 		axis = p.PrincipalAxes[2]
-	case math.Abs(m[1]-m[2]) <= 1e-6*scale && math.Abs(m[0]-m[1]) > 1e-3*scale:
+	case math.Abs(m[1]-m[2]) <= equal*scale && math.Abs(m[0]-m[1]) > 1e-3*scale:
 		axis = p.PrincipalAxes[0]
 	default:
 		return axis, 0, false
