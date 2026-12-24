@@ -60,6 +60,36 @@ async function previewNames() {
     await browser.close();
   }
 }
+// The CAD kernel never ends on some damaged BREP files. This worker stays silent in the same way.
+async function endlessBrep() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const [type, progress, message] of [
+      ["brep", "Reading the new revision…", "The BREP files could not be read in time. One of them may be damaged. Export it again."],
+      ["brep", "Comparing revisions…", "Comparison timed out. Try a smaller model."],
+      ["step", "Reading the new revision…", "Comparison timed out. Try a smaller model."],
+    ]) {
+      const p = await browser.newPage();
+      p.setDefaultTimeout(18000);
+      await p.clock.install();
+      await p.route("**/parse-worker.js", (route) => route.fulfill({ contentType: "text/javascript", body: `self.onmessage=()=>self.postMessage({progress:${JSON.stringify(progress)}})` }));
+      await p.goto(root + "compare/?files=1");
+      for (const i of [0, 1]) await p.locator("input[type=file]").nth(i).setInputFiles({ name: `part-${i}.${type}`, mimeType: "text/plain", buffer: Buffer.from("a") });
+      await p.getByRole("button", { name: "Compare in this browser" }).click();
+      await p.getByText(progress).waitFor();
+      await p.clock.fastForward(115_000);
+      await p.waitForTimeout(300);
+      assert.equal(await p.getByText("Could not compare.").count(), 0, "it stops too early");
+      await p.clock.fastForward(6000);
+      await p.getByText("Could not compare. " + message).waitFor();
+      await p.close();
+    }
+    console.log("a BREP file that is never read ends with a reason");
+  } finally {
+    await browser.close();
+  }
+}
 // Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
 async function refusedWebGL() {
   const browser = await chromium.launch({
@@ -1976,6 +2006,7 @@ async function drawings() {
   }
   await touchFiles();
   await previewNames();
+  await endlessBrep();
   await refusedWebGL();
   await withoutWebGL();
   await drawings();
