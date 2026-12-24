@@ -1260,6 +1260,40 @@ async function drawings() {
       await btn("Clear selection").click();
       await at("100");
     }
+    // The whole part moved: both revisions lie on each other, so Fit frames one part and the slider keeps it in place.
+    const elsewhere = plate.replace(/^v (\S+)/gm, (_, x) => "v " + (+x + 900));
+    await p.getByLabel("Comparison mode").selectOption("wipe");
+    await open();
+    await files(...[plate, elsewhere].map((text, i) => ({ name: `moved-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
+    await compare().click();
+    await picker().waitFor({ state: "hidden" });
+    await btn("Fit").click();
+    await p.waitForTimeout(500);
+    assert.ok((await camera("wipe")).distance < 1.5 * whole.distance, "Fit frames the place where the part was as well");
+    const shown = [];
+    for (const side of ["100", "0"]) {
+      await p.locator(".revisions input").fill(side);
+      await p.waitForTimeout(300);
+      shown.push((await p.locator(".viewport canvas").screenshot()).toString("base64"));
+    }
+    const jumps = await p.evaluate(async (images) => {
+      const [a, b] = await Promise.all(images.map(async (image) => {
+        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      }));
+      return a.filter((v, i) => Math.abs(v - b[i]) > 60).length / a.length;
+    }, shown);
+    assert.ok(jumps < 0.002, "the part jumps between Before and After: " + jumps);
+    await p.locator(".evidence").getByText("The view lays both files on each other.", { exact: true }).waitFor();
+    // The same for a model of several parts, where no row stands for the move.
+    const threeParts = (x) => [[80, 80, 4], [20, 20, 20], [10, 30, 5]].map((size, n) => `o part${n}\n` + block(n, [x, 100 * n, 0], size)).join("");
+    await open();
+    await files(...[0, 900].map((x, i) => ({ name: `model-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(threeParts(x)) })));
+    await compare().click();
+    await p.getByText(/^Whole model moved 900 mm\..* The view lays both files on each other\.$/).waitFor();
+    await picker().waitFor({ state: "hidden" });
     // The same rib as a part of its own is faded, so it is no reason to turn.
     await select(plate + "o rib\n" + rib, plate + added.replaceAll(/f .*/g, (f) => f.replaceAll(/\d+/g, (n) => n - 8)) +
       "o rib\n" + block(2, [0, 30, 4], [80, 4, 24]));
