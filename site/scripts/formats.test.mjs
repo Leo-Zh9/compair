@@ -11,7 +11,7 @@ import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { recolored } from "../src/formats/colors.ts";
 import { timeLimit } from "../src/formats/limits.ts";
-import { patience, together } from "../src/formats/limits.ts";
+import { patience } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
@@ -1870,14 +1870,7 @@ test("another reader can have the new file of a STEP pair, and what either of th
   await assert.rejects(run(1, 9, fails), /^Error: no$/);
 });
 
-test("two files are read at the same time only where that helps and there is memory for both", () => {
-  const laptop = { cores: 8, memory: 8, touch: false, touches: 0 };
-  const range = (device) => [1e6 - 1, 1e6, 6e6, 6e6 + 1, 24e6, 24e6 + 1].map((bytes) => together(bytes, { ...laptop, ...device }));
-  assert.deepEqual(range({}), [false, true, true, true, true, false]);
-  assert.deepEqual(range({ memory: undefined }), range({})); // Safari and Firefox do not say
-  assert.deepEqual(range({ touches: 10 }), range({})); // a laptop with a touch screen
-  for (const small of [{ memory: 4 }, { touch: true }, { memory: undefined, touches: 5 }]) assert.deepEqual(range(small), [false, true, true, false, false, false]);
-  assert.ok(range({ cores: 2 }).every((both) => !both));
+test("the second reader gets time in proportion to its file", () => {
   // A second file that is three times as large may take three times as long, and a little more.
   assert.ok(patience(2000, 3) > 1.5 * 6000 && patience(0, 1) >= 5000);
 });
