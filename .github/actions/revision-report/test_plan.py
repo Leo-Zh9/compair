@@ -9,11 +9,14 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
+import own_user
 from render_comment import NAME, render
 from result_file import CATEGORIES, check, plain, sentence
 
@@ -467,13 +470,25 @@ esac""")
         return [line for line in self.log("sudo ") if "systemd-run" in line]
 
     def real_user(self):
-        """Let the tools run as a real user of their own, or skip the test on a machine that cannot make one."""
+        """Let the tools run as a real user of their own, or skip the test on a machine that cannot make one.
+        GitHub's own Linux machines can. There the test fails instead, or nothing would show what a tool gets."""
         if not (Path("/run/systemd/system").is_dir() and shutil.which("systemd-run") and shutil.which("sudo")
                 and subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0):
-            self.skipTest("needs systemd, and sudo without a password, as on GitHub's Ubuntu machines. Elsewhere only a stand-in is tried.")
+            needs = "needs systemd, and sudo without a password, as on GitHub's Ubuntu machines"
+            if sys.platform == "linux" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+                self.fail(f"This test {needs}, and this is one of them.")
+            self.skipTest(f"{needs}. Elsewhere only a stand-in is tried.")
         (self.tmp / "bin/sudo").unlink()
         # What a tool leaves when a test fails belongs to another user.
         self.addCleanup(subprocess.run, ["sudo", "-n", "rm", "-rf", "--", str(self.tmp / "datum-work")])
+
+    def test_a_machine_of_github_does_not_skip_the_tests_of_a_real_user(self):
+        for place, system, answer in (("github-hosted", "linux", self.failureException), ("self-hosted", "linux", unittest.SkipTest),
+                                      ("github-hosted", "darwin", unittest.SkipTest)):
+            with self.subTest(place=place, system=system), mock.patch("shutil.which", return_value=None), \
+                    mock.patch.dict(os.environ, RUNNER_ENVIRONMENT=place), mock.patch.object(sys, "platform", system):
+                with self.assertRaisesRegex(answer, "needs systemd, and sudo without a password"):
+                    self.real_user()
 
     def assert_nothing_left(self):
         """No tool, no unit and no file of a real user is left on the machine."""
@@ -535,17 +550,22 @@ echo "variable ${A_SECRET-gone}, $(cat "${10}") and $(cat "${11}"), unit $DATUM_
         linked.mkdir(parents=True)
         (linked / "python").symlink_to(home / "bin/python3")
         (home / "bin/python3").write_text("")
+        # Two links to the home: one for the tools, and one that the machine names as the home.
+        for link in ("link", "named"):
+            (self.tmp / link).symlink_to(home)
 
         def review(**env):
             (self.tmp / "log").write_text("")
-            self.run_script("*", DATUM=self.fake("datum", self.DONE), HOME=str(home), PATH=self.tools(), **env)
+            self.run_script("*", **dict(DATUM=self.fake("datum", self.DONE), HOME=str(home), PATH=self.tools()) | env)
             return re.findall(r"(?m)^::notice::.* Here: (.*)$", self.said), self.started()
 
         self.fake("node", 'echo "{}" > "${!#}"')
-        for geom, folder in ((self.tmp / "bin/datum-geom", self.tmp), (home / "bin/datum-geom", home), (self.root / "bin/datum-geom", self.root),
-                             (linked / "datum-geom", home)):
-            with self.subTest(geom=geom):
-                said, started = review(DATUM_GEOM=str(geom))
+        for geom, folder, named in ((self.tmp / "bin/datum-geom", self.tmp, home), (home / "bin/datum-geom", home, home), (self.root / "bin/datum-geom", self.root, home),
+                                    (linked / "datum-geom", home, home), (self.tmp / "link/bin/datum-geom", home, home), (home / "bin/datum-geom", home, self.tmp / "named"),
+                                    # A whole folder of the machine, although nothing of the job is in it.
+                                    ("/opt/bin/datum-geom", "/opt", home)):
+            with self.subTest(geom=geom, named=named):
+                said, started = review(DATUM_GEOM=str(geom), HOME=str(named))
                 self.assertEqual(said, [f"they would read all of {folder}, which holds more than a program."])
                 self.assertEqual(started, [])
                 self.assertEqual(len(self.log("datum diff")), 1)
@@ -626,7 +646,7 @@ echo '{{}}' > "$5" """
 
     def test_the_limits_of_a_real_user_of_its_own(self):
         self.real_user()
-        self.with_limits(STEP_LIMIT="4", MEMORY_KB="1000000")
+        self.with_limits(STEP_LIMIT="2", MEMORY_KB="1000000")
         engine = """case "$*" in
   *a.step) hang ;;
   *b.step) python3 -c 'b = bytearray(1 << 31)' ;;
@@ -690,14 +710,15 @@ esac"""
     def test_a_real_user_ends_by_itself_when_the_review_was_killed(self):
         # Nobody is left to end the tool, so its own limit of time has to.
         self.real_user()
-        self.with_limits(STEP_LIMIT="8")
+        # The review would end the tool after 6 seconds. Without it the tool ends one second later.
+        self.with_limits(STEP_LIMIT="6", LONGER="1")
         run, active = self.review_with_a_tool_that_hangs()
         run.kill()
         run.wait()
         self.assertTrue(active())
-        until = time.monotonic() + 40
+        until = time.monotonic() + 30
         while active() and time.monotonic() < until:
-            time.sleep(0.5)
+            time.sleep(0.2)
         self.assertFalse(active())
         self.assertEqual(subprocess.run(["pgrep", "-fa", "^sleep 30[0-9]$"], capture_output=True, text=True).stdout, "")
 
@@ -723,6 +744,14 @@ esac"""
                                                 r"reach what the job can reach\. .* Here: sudo: a password is required\.$")
                     self.assertNotIn("The tools run as a user of their own.", self.said)
                     self.assertEqual(len(self.log("datum ")), 1)
+
+    def test_files_of_other_users_are_removed_with_sudo_where_there_is_one(self):
+        tools = {"PATH": str(self.tmp / "bin")}
+        with mock.patch.dict(os.environ, tools):
+            self.assertEqual(own_user.remove(self.tmp / "left"), ["sudo", "-n", "rm", "-rf", "--", f"{self.tmp}/left"])
+        (self.tmp / "bin/sudo").unlink()
+        with mock.patch.dict(os.environ, tools):
+            self.assertIsNone(own_user.remove(self.tmp / "left"))
 
     def without(self, name):
         """A PATH with every program of this machine except one."""
@@ -751,8 +780,17 @@ esac"""
         engine = f'if [[ "$*" == *a.step ]]; then rm -rf "{results}"; touch "{results}"; fi; ' + self.DONE
         self.patience = 60
         _, text, states = self.compare(["a.step", "b.step", "c.step"], engine, limit=20)
-        self.assertEqual(states, ["the run was stopped"] * 3)
+        self.assertEqual(states, ["the result could not be written"] * 3)
+        self.assertEqual(json.loads((self.tmp / "compair-report.json").read_text())["files"][0]["state"], "comparison_failed")
+        self.assertEqual(text.count("**Not compared**, the result could not be written |"), 3)
+        self.assertNotIn("the run was stopped", text)
         self.assertEqual(re.findall(r"(?m)^Could not keep the result of file \d", self.said), [f"Could not keep the result of file {n}" for n in "123"])
+        # The same for the check of the prints: a folder is where its result goes.
+        results.unlink()
+        engine = f'if [[ $1 == reprint ]]; then mkdir "{results}/0.prints.part"; fi; ' + self.DONE
+        _, text, states = self.compare(["a.step"], engine, STL_DIR="prints")
+        self.assertEqual(states, ["analyzed"])
+        self.assertIn("**Print check not finished.** Reason: the result could not be written.", text)
 
     def test_a_git_server_that_does_not_answer(self):
         self.with_limits(GIT_LIMIT="1")

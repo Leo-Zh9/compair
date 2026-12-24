@@ -86,7 +86,7 @@ def action_tests():
     """The tests of the Action as the check "action" runs them. Here the ones for a real separate user must run."""
     begin = time.monotonic()
     with open(TEMP / "action-tests.txt", "w+") as out:
-        run = subprocess.Popen([sys.executable, "-m", "unittest", "-v", "test_comment", "test_plan"], cwd=HERE, stdout=out, stderr=subprocess.STDOUT)
+        run = subprocess.Popen([sys.executable, "-m", "unittest", "-v", "--durations", "30", "test_comment", "test_plan"], cwd=HERE, stdout=out, stderr=subprocess.STDOUT)
         try:
             code = run.wait(480)
         except subprocess.TimeoutExpired:
@@ -96,7 +96,7 @@ def action_tests():
         said = out.read()
     print(f"--- the tests of the Action, code {code}, {time.monotonic() - begin:.0f} s")
     for row in said.splitlines():
-        if any(name in row for name in REAL) or " ... skipped" in row or re.match(r"(Ran |OK|FAILED)", row):
+        if any(name in row for name in REAL) or " ... skipped" in row or re.match(r"(Ran |OK|FAILED|\d+\.\d+s )", row):
             print("      " + row)
     if code:
         print(said[said.find("======"):][-30000:] if "======" in said else said[-6000:])

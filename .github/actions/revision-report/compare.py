@@ -38,6 +38,8 @@ OTHER_LIMIT = 600
 FIRST_TRY = 180
 # Asking Git for the size of a file. It only takes long when a server has to be asked and does not answer.
 GIT_LIMIT = 20
+# A tool that runs as a user of its own ends by itself so many seconds after the time that it has here.
+LONGER = 10
 LATE, MEMORY = 124, 137
 CONTAINER = ("/.dockerenv", "/run/.containerenv")  # one of these is there in a container
 NO_MEMORY = re.compile(rb"out of memory|allocation failed|cannot allocate|bad_alloc|MemoryError", re.I)
@@ -71,6 +73,7 @@ cut = set()  # files that ran out of time, or a part of them did, and that can h
 prints = None  # the exit code of taking the STL files out of the repository
 stopping = False
 git_answers = True
+lost = set()  # the results that could not be written
 
 
 def commits(i):
@@ -137,7 +140,7 @@ def run_tool(i, name, command, readable, output, log, seconds, slots):
     unit = f"datum-{os.getpid()}-{next(units)}"
     # The limit of time is there twice, for the case that this program is killed.
     start = own_user.command(unit, f"datum-{os.getpid()}-{i}", WORK / "root", [folder, cache], [*programs(), *readable],
-                             MEMORY_KB * slots // SLOTS, int(max(min(seconds, deadline - time.time()), 0)) + 10)
+                             MEMORY_KB * slots // SLOTS, int(max(min(seconds, deadline - time.time()), 0)) + LONGER)
     return run(start, output, log, seconds, slots, given=given, unit=unit)
 
 
@@ -360,6 +363,7 @@ def work(i, kind, slots, job, *args):
     except OSError as error:
         # A full disk, for one. The file has no result then, and the others still get their turn.
         print(f"Could not keep the result of file {i + 1}: {error}", file=sys.stderr, flush=True)
+        lost.add(f"{i}.prints" if kind == "prints" else str(i))
     finally:
         give_back(slots)
 
@@ -513,4 +517,5 @@ if __name__ == "__main__":
     print(f"\n::{token}::", file=sys.stderr, flush=True)
     clear()
     if "--report" in sys.argv:
+        os.environ["DATUM_NOT_KEPT"] = " ".join(sorted(lost))  # nothing on the disk could say it
         os.execv(sys.executable, [sys.executable, "-I", str(Path(__file__).with_name("results.py"))])
