@@ -63,6 +63,7 @@ export interface ViewerProps {
   frameKey: number; // changes when the selection should be framed, 0 for a new result and after a fit
   fitKey: number; // changes when the whole model should be framed, 0 for a new result
   openOnPart: boolean; // a new model starts on the whole part with its selected change
+  whole: boolean; // the selected part has one color, not only where it changed
   onOpen: (closer: boolean) => void; // it did, and a click can go closer to the change
   onPick: (side: Side, index: number | null) => void;
   onHover: (side: Side, index: number | null) => void; // the part under the mouse, for the caption
@@ -323,7 +324,7 @@ function applyVisibility(model: Model, hidden: Mask) {
 
 const contour = new LineBasicMaterial({ color: 0x101010, transparent: true, opacity: 0.27, depthWrite: false });
 const edgeMaterial = new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false });
-function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks }: ViewerProps) {
+function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks, whole }: ViewerProps) {
   const m = model.materials;
   const any = selected.base.size + selected.head.size > 0;
   for (const it of model.items) {
@@ -335,7 +336,7 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
     const primary = stack?.find(i => selected[it.side].has(i)) ?? stack?.find(i => !hidden[it.side].has(i));
     if (primary !== undefined && primary !== it.index && !focused) mt = m.ghost;
     else if (old) mt = focused && category ? (m.byCatFaded.get(category) ?? m.ghost) : m.ghost;
-    else if ((focused || !any) && category === "geometry_modified" && it.mesh.geometry.hasAttribute("color"))
+    else if ((focused || !any) && category === "geometry_modified" && it.mesh.geometry.hasAttribute("color") && !(focused && whole))
       mt = focused ? m.focusedSurface : m.surface;
     else if (focused) mt = (category && m.focused.get(category)) || m.selected;
     else if (!any && category && category !== "metadata_changed" && category !== "hierarchy_changed")
@@ -1079,7 +1080,7 @@ export default function Viewer3D(props: ViewerProps) {
     model.recolor(props.colors);
     restyle(model, props);
     for (const p of shared.panes.values()) p.invalidate();
-  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks, props.colors]);
+  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks, props.colors, props.whole]);
 
   // a new model: frame every pane
   const firstModel = useRef(model);
