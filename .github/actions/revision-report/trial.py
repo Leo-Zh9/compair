@@ -89,14 +89,14 @@ def environment(paths, stl="", separate=True, **more):
     env = dict(os.environ, RUNNER_TEMP=str(folder), GITHUB_OUTPUT=str(folder / "output"), GITHUB_STEP_SUMMARY=str(folder / "summary"), GITHUB_EVENT_PATH="",
                GITHUB_WORKFLOW_REF="", BASE=os.environ["TRIAL_BASE"], HEAD=os.environ["TRIAL_HEAD"], PATHS=paths, STL_DIR=stl, FAIL_ON="removed", DATUM_UNIT="mm",
                DATUM_THRESHOLD="0.15", DATUM_TIME_LIMIT="1500", DATUM=str(TEMP / "datum"), DATUM_GEOM=str(TEMP / "datum-venv/bin/datum-geom"),
-               DATUM_CACHE=str(folder / "cache"), GITHUB_ACTION_PATH="", A_SECRET_OF_THE_JOB="1") | more
+               DATUM_CACHE=str(folder / "cache"), GITHUB_ACTION_PATH="", A_SECRET_OF_THE_JOB="1")
     if not separate:
         stub = folder / "bin/sudo"
         stub.parent.mkdir()
         stub.write_text("#!/bin/sh\nexit 1\n")
         stub.chmod(0o755)
         env |= dict(PATH=f"{stub.parent}{os.pathsep}{env['PATH']}", RUNNER_ENVIRONMENT="self-hosted")
-    return folder, env
+    return folder, env | more
 
 
 def review(*args, **more):

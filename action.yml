@@ -65,7 +65,7 @@ runs:
         HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         PATHS: ${{ inputs.paths }}
         TIME_LIMIT: ${{ inputs.time-limit }}
-      run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh" --plan
+      run: bash "$GITHUB_ACTION_PATH/.github/actions/revision-report/report.sh" --plan
     - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
       if: steps.plan.outputs.exact == 'true'
       with:
@@ -86,9 +86,9 @@ runs:
         PIP_DISABLE_PIP_VERSION_CHECK: "1"
       run: |
         python -I -m venv "$RUNNER_TEMP/datum-venv"
-        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps -r "${{ github.action_path }}/workers/geometry/requirements.lock"
-        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps "${{ github.action_path }}/workers/geometry"
-        cd "${{ github.action_path }}/services/api" && go build -o "$RUNNER_TEMP/datum" ./cmd/datum
+        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps -r "$GITHUB_ACTION_PATH/workers/geometry/requirements.lock"
+        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps "$GITHUB_ACTION_PATH/workers/geometry"
+        cd "$GITHUB_ACTION_PATH/services/api" && go build -o "$RUNNER_TEMP/datum" ./cmd/datum
     - id: report
       name: Compare CAD files
       shell: bash
@@ -104,7 +104,7 @@ runs:
         TIME_LIMIT: ${{ inputs.time-limit }}
         FAIL_ON: ${{ inputs.fail-on }}
         STL_DIR: ${{ inputs.stl-dir }}
-      run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
+      run: bash "$GITHUB_ACTION_PATH/.github/actions/revision-report/report.sh"
     - name: Upload structured report
       id: artifact
       if: always()
@@ -131,7 +131,7 @@ runs:
         COMMENT_DETAIL: ${{ inputs.comment-detail }}
         REPORT_FAILED: ${{ steps.report.outputs.failed }}
         STL_DIR: ${{ inputs.stl-dir }}
-      run: bash "${{ github.action_path }}/.github/actions/revision-report/comment.sh"
+      run: bash "$GITHUB_ACTION_PATH/.github/actions/revision-report/comment.sh"
     - name: Check review policy
       if: steps.report.outputs.failed == 'true'
       shell: bash
