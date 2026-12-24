@@ -15,3 +15,12 @@ export function textOf(bytes: Uint8Array) {
     return new TextDecoder("latin1").decode(bytes);
   }
 }
+
+// The entities of some types, with their texts and the numbers of the entities that they name.
+export function entitiesOf(bytes: Uint8Array, types: string[]) {
+  const all = textOf(bytes), text = all.includes("/*") ? all.replace(/'[^']*'|\/\*[^]*?\*\//g, (found) => (found[0] === "'" ? found : " ")) : all;
+  const entity = new RegExp(String.raw`#(\d+)\s*=\s*(${types.join("|")})\s*\(([^';]*(?:'[^']{0,9999}'[^';]*){0,99})\)\s*;`, "gi");
+  return new Map(Array.from(text.matchAll(entity), ([, id, type, rest]) => [+id, {
+    type: type.toUpperCase(), rest, refs: Array.from(rest.replace(/'[^']*'/g, "").matchAll(/#(\d+)/g), ([, ref]) => +ref),
+  }]));
+}

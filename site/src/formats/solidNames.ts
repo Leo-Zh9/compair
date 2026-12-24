@@ -1,7 +1,7 @@
 import { GENERIC } from "../approx/diff.ts";
 import { unbroken, type OcctNode } from "../approx/flatten.ts";
 import type { CadMesh } from "./shells.ts";
-import { decoded, textOf } from "./stepText.ts";
+import { decoded, entitiesOf } from "./stepText.ts";
 
 type Component = { name: string; faces: number; children: Component[] };
 
@@ -12,34 +12,30 @@ const TYPES = ["PRODUCT", "PRODUCT_DEFINITION_FORMATION", "PRODUCT_DEFINITION_FO
 
 // The tree of assemblies in a STEP file, down to how many faces each part has.
 function components(bytes: Uint8Array): Component[] {
-  const entities = new Map<string, { type: string; strings: string[]; refs: string[] }>();
-  const entity = new RegExp(String.raw`#(\d+)\s*=\s*(${TYPES.join("|")})\s*\(([^';]*(?:'[^']{0,9999}'[^';]*){0,99})\)\s*;`, "g");
-  for (const [, id, type, rest] of textOf(bytes).matchAll(entity)) {
-    const refs = rest.replace(/'[^']*'/g, "").match(/#\d+/g)?.map((ref) => ref.slice(1)) ?? [];
-    entities.set(id, { type, strings: type === "PRODUCT" ? [...rest.matchAll(/'((?:[^']|'')*)'/g)].map((m) => decoded(m[1])) : [], refs });
-  }
+  const entities = entitiesOf(bytes, TYPES);
   const of = (...types: string[]) => [...entities].filter(([, e]) => types.includes(e.type));
-  const linked = new Map<string, string[]>(), link = (from: string, to: string) => linked.set(from, [...(linked.get(from) ?? []), to]);
-  for (const [, { refs: [shape, representation] }] of of("SHAPE_DEFINITION_REPRESENTATION")) link(entities.get(shape)?.refs[0] ?? "", representation);
+  const linked = new Map<number, number[]>(), link = (from: number, to: number) => linked.set(from, [...(linked.get(from) ?? []), to]);
+  for (const [, { refs: [shape, representation] }] of of("SHAPE_DEFINITION_REPRESENTATION")) link(entities.get(shape)?.refs[0] ?? -1, representation);
   for (const [, { refs: [one, two] }] of of("SHAPE_REPRESENTATION_RELATIONSHIP")) link(one, two), link(two, one);
   // A representation has solids, a solid has shells, and a hollow one names them by another entity.
-  const faces = (id: string, depth = 4): number => {
+  const faces = (id: number, depth = 4): number => {
     const { type = "", refs = [] } = entities.get(id) ?? {};
     if (type === "CLOSED_SHELL" || type === "OPEN_SHELL") return refs.length;
     return depth ? refs.reduce((sum, ref) => sum + faces(ref, depth - 1), 0) : 0;
   };
-  const shape = (definition: string) => {
-    const seen = new Set<string>(), next = [...(linked.get(definition) ?? [])];
+  const shape = (definition: number) => {
+    const seen = new Set<number>(), next = [...(linked.get(definition) ?? [])];
     for (let id; (id = next.pop()); ) if (!seen.has(id)) seen.add(id), next.push(...(linked.get(id) ?? []));
     return [...seen].reduce((sum, id) => sum + faces(id), 0);
   };
-  const uses = new Map<string, string[]>(), used = new Set<string>();
+  const uses = new Map<number, number[]>(), used = new Set<number>();
   for (const [, { refs: [whole, part] }] of of("NEXT_ASSEMBLY_USAGE_OCCURRENCE")) uses.set(whole, [...(uses.get(whole) ?? []), part]), used.add(part);
-  const known = new Map<string, Component>();
-  const component = (id: string): Component => {
+  const known = new Map<number, Component>();
+  const component = (id: number): Component => {
     if (!known.has(id)) {
-      const product = entities.get(entities.get(entities.get(id)?.refs[0] ?? "")?.refs[0] ?? "");
-      const found: Component = { name: product?.strings[1] || product?.strings[0] || "", faces: shape(id), children: [] };
+      const product = entities.get(entities.get(entities.get(id)?.refs[0] ?? -1)?.refs[0] ?? -1);
+      const [number, name] = Array.from(product?.rest.matchAll(/'((?:[^']|'')*)'/g) ?? [], ([, text]) => decoded(text));
+      const found: Component = { name: name || number || "", faces: shape(id), children: [] };
       known.set(id, found);
       found.children = (uses.get(id) ?? []).map(component);
     }

@@ -24,6 +24,7 @@ import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
+import { nameCounter } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
@@ -35,7 +36,9 @@ function check(parsed: Parsed) {
   if (!parsed.parts.length) throw new Error("No supported geometry found.");
   if (parsed.parts.length > maxParts) throw new Error("Choose an assembly with at most 5,000 parts.");
   let total = 0;
-  for (const { index, positions } of parsed.parts) {
+  const countName = nameCounter();
+  for (const { index, positions, path } of parsed.parts) {
+    countName(path);
     total += index.length;
     if (total > maxTriangles * 3) throw new Error("Choose a model with at most four million triangles.");
     if (
