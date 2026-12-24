@@ -353,9 +353,9 @@ echo '{}' > "$report"
         folder, code, log, seconds = review("trial/all/*.step", "", separate, DATUM=str(tool))
         found = states(folder)
         failed = [state for state in found if not state.endswith(": analyzed")]
-        wrote = re.findall(r"^(wrote .*|could not write.*)$", log, re.M)
+        wrote = re.findall(r"^(wrote .*|could not write.*)$", "".join(path.read_text(errors="replace") for path in (folder / "datum-json").glob("*.md")), re.M)
         line(f"{'separate user' if separate else 'user of the job'}: the others have their results and the report is whole",
-             code == 0 and len(failed) <= 1 and len(found) - len(failed) >= 7 and (folder / "summary").stat().st_size > 0,
+             code == 0 and len(failed) <= 1 and len(found) - len(failed) >= 7 and (folder / "summary").stat().st_size > 0 and any(re.match(r"wrote 300\d\s", row) for row in wrote),
              f"code {code}, {seconds:.0f} s, {len(found) - len(failed)} analyzed, {failed}, {wrote}")
         shutil.rmtree(folder, ignore_errors=True)
         if not separate:
@@ -369,14 +369,14 @@ def too_little_memory():
     """The real tools with less memory than they need. The limit of one process and that of all of them are the same number."""
     print("--- the real tools with too little memory")
     low = ROOT / ".github/actions/revision-report-low"
-    for kb in (100_000, 400_000):
+    for kb in (60_000, 150_000, 300_000):
         shutil.rmtree(low, ignore_errors=True)
         shutil.copytree(HERE, low)
         text = (low / "compare.py").read_text()
         (low / "compare.py").write_text(re.sub(r"\nMEMORY_KB = .*", f"\nMEMORY_KB = {kb}", text, count=1))
         seen = {}
         for separate in (True, False):
-            folder, code, said, seconds = review("trial/five :!trial/five/prints", "", separate, script=low / "report.sh", longest=150, DATUM_TIME_LIMIT="60")
+            folder, code, said, seconds = review("trial/five :!trial/five/prints", "", separate, script=low / "report.sh", longest=70, DATUM_TIME_LIMIT="30")
             seen[separate] = states(folder) if (folder / "compair-report.json").exists() else [f"code {code}"]
             print(f"      {kb} kB, {'separate user' if separate else 'user of the job'}, {seconds:.0f} s: {seen[separate]}", flush=True)
             print("        " + " / ".join(dict.fromkeys(row[:160] for row in said.splitlines() if re.search("memory|alloc|Killed|killed|signal", row, re.I)))[:1500])
@@ -410,6 +410,59 @@ echo '{}' > "$5"
     subprocess.run(["sudo", "pkill", "-f", "sleep 100[12]"])
 
 
+REACHES, LIMITS, CANCELLED, KILLED = REAL
+# What is taken away, the file, its text, what comes in its place, and the test that has to fail then.
+TAKEN_AWAY = (
+    ("the right of the user to run the stand-in tool", "test_plan.py", "path.chmod(0o755)", "path.chmod(0o700)", REACHES),
+    ("the user of its own", "own_user.py", '"DynamicUser=yes", ', "", REACHES),
+    ("the network of its own", "own_user.py", '"PrivateNetwork=yes", ', "", REACHES),
+    ("the root folder of its own", "own_user.py", 'f"RootDirectory={root}", ', "", REACHES),
+    ("the temporary folder of its own", "own_user.py", '"PrivateTmp=yes", ', "", REACHES),
+    ("the shared memory of its own", "own_user.py", '    "TemporaryFileSystem=/dev/shm:mode=1777",\n', "", REACHES),
+    ("the choice of variables", "compare.py", "{key: os.environ[key] for key in own_user.VARIABLES if key in os.environ}", "dict(os.environ)", REACHES),
+    ("removing what it left", "compare.py", "        subprocess.run(command)\n", "        pass\n", REACHES),
+    ("the limit of memory for all its processes", "own_user.py", 'f"MemoryMax={memory_kb}K", ', "", LIMITS),
+    ("the limit of processes", "own_user.py", '"TasksMax=1024", ', "", LIMITS),
+    ("the limit of time of its own", "own_user.py", 'f"RuntimeMaxSec={seconds}", ', "", KILLED),
+    ("ending it when the review is cancelled", "own_user.py", 'return ["sudo", "-n", "systemctl", "kill", "--signal=KILL", unit]', 'return ["true"]', CANCELLED),
+)
+
+
+def taken_away():
+    """Every property of the separate user has a test that fails without it. Shown with copies of the Action that lack one."""
+    print("--- the tests, with one property taken away each time")
+    top = TEMP / "taken-away"
+    copy = top / ".github/actions/revision-report"
+
+    def tests(*names):
+        try:
+            run = subprocess.run([sys.executable, "-m", "unittest", *(f"test_plan.SelectionTest.{name}" for name in names)], cwd=copy,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=240)
+        except subprocess.TimeoutExpired:
+            return None, "did not end in 240 s"
+        why = re.findall(r"^(?:\w+\.)*\w*(?:Error|Expired|Exception)\b.*$", run.stdout, re.M)
+        return run.returncode, (why[-1][:260] if why else run.stdout.strip().splitlines()[-1])
+
+    for what, name, old, new, test in ((None, None, None, None, None), *TAKEN_AWAY):
+        shutil.rmtree(top, ignore_errors=True)
+        shutil.copytree(HERE, copy)
+        (top / "site").mkdir()
+        if what is None:
+            code, said = tests(*REAL)
+            line("a copy of the Action passes the four tests", code == 0, said)
+            continue
+        text = (copy / name).read_text()
+        if text.count(old) != 1:
+            line(f"without {what}", False, f"{name} has the text {text.count(old)} times")
+            continue
+        (copy / name).write_text(text.replace(old, new))
+        code, said = tests(test)
+        line(f"without {what}, {test} fails", code == 1, said)
+        subprocess.run("sudo systemctl kill --signal=KILL 'datum-*' 2> /dev/null; sudo pkill -f '^sleep 30[0-9]$'", shell=True)
+    shutil.rmtree(top, ignore_errors=True)
+    line("no unit left on the machine", not units(), len(units()))
+
+
 def too_long(*_):
     print("\nThe trial took too long and was ended here.", flush=True)
     subprocess.run("sudo systemctl kill --signal=KILL 'datum-*'", shell=True)
@@ -423,13 +476,14 @@ if sys.argv[1] == "make":
     make("small" in sys.argv)
 else:
     signal.signal(signal.SIGALRM, too_long)
-    signal.alarm(18 * 60)
+    signal.alarm(20 * 60)
     tests_done()
     compare_both()
     look_from_inside()
     ends()
     fills_the_disk()
     many_processes()
+    taken_away()
     too_little_memory()
     print(f"\n{wrong} WRONG" if wrong else "\nEverything as expected.")
     sys.exit(wrong > 0)
