@@ -1,13 +1,17 @@
 import json
 import math
 import os
+import re
 import sys
 
 import numpy as np
 import pytest
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+from OCP.Interface import Interface_Static
+from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -49,6 +53,7 @@ def test_a_damaged_file_is_refused(tmp_path):
     lines, middle, end = sound.splitlines(True), len(sound) // 2, b"ENDSEC;\nEND-ISO-10303-21;"
     plane = sound.index(b"= PLANE(")
     more = lambda text: sound.replace(end, text + end)
+    shape_of = re.search(rb"#\d+ = PRODUCT_DEFINITION_SHAPE\('','',#5\);", sound)[0]
 
     def read(data):
         path.write_bytes(data)
@@ -57,12 +62,26 @@ def test_a_damaged_file_is_refused(tmp_path):
         except ImportError_ as error:
             return error.code, error.message
 
-    cut_off = ("damaged", "the file is cut off, and its end is missing")
-    lost = ("damaged", "the file is damaged, and parts may be missing from it")
+    def without(start):  # the last line of this type
+        at = [m.start() for m in re.finditer(rb"\n#\d+ ?= ?" + start, sound)][-1]
+        return sound[:at] + sound[sound.index(b";", at) + 1:]
+
+    cut_off = ("damaged", "the file is cut off, and its end is missing. Download or export it again.")
+    lost = ("damaged", "the file is damaged, and parts may be missing from it. Download or export it again.")
     for data, want in (
         (sound[:middle], cut_off),
         (sound[:-30], cut_off),
         (sound[:middle] + b"\0" * 500 + sound[middle + 500:], lost),
+        # Nothing names the line that gives a part its shape, or a placement its place.
+        (without(b"SHAPE_DEFINITION_REPRESENTATION"), lost),
+        (without(b"CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"), lost),
+        # Some programs tie the solids to the part with a line of their own.
+        (more(b"#9000 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11),#5);\n"), lost),
+        (more(b"#9000 = PRODUCT_DEFINITION_SHAPE('','',#9001);\n#9001 = SHAPE_ASPECT('','',#9000,.T.);\n"), False),
+        # Triangles or a sketch beside the solid, and a second shape definition for a property, are no damage.
+        (more(b"#9000 = TESSELLATED_SHAPE_REPRESENTATION('',(#11),#5);\n"), False),
+        (more(b"#9000 = SHAPE_REPRESENTATION('sketch',(#11),#5);\n"), False),
+        (sound.replace(shape_of, shape_of + b"\n#9000 = PRODUCT_DEFINITION_SHAPE('','',#5);"), False),
         (sound.replace(b"M4 bolt", b"M4\0\0\0lt"), lost),
         (b"".join(lines[:200] + lines[230:]), lost),
         (sound[:plane] + b"= PLAN(" + sound[plane + 8:], False),  # nothing is missing here, so the kernel decides
@@ -76,6 +95,21 @@ def test_a_damaged_file_is_refused(tmp_path):
         (sound.replace(b"END-ISO-10303-21;", b"End-ISO-10303-21;") + b"\n" + b"\0" * 100, False),
     ):
         assert read(data) == want
+
+
+def test_a_file_with_triangles_beside_the_solids_is_read(tmp_path):
+    path, box = str(tmp_path / "box.step"), BRepPrimAPI_MakeBox(4, 5, 6).Shape()
+    BRepMesh_IncrementalMesh(box, 0.1)
+    writer, before = STEPControl_Writer(), Interface_Static.IVal_s("write.step.tessellated")
+    Interface_Static.SetIVal_s("write.step.tessellated", 1)
+    try:
+        writer.Transfer(box, STEPControl_AsIs)
+        writer.Write(path)
+    finally:
+        Interface_Static.SetIVal_s("write.step.tessellated", before)
+    with open(path) as f:
+        assert "= TESSELLATED_SHAPE_REPRESENTATION(" in f.read()
+    assert not read_step(path).damaged
 
 
 def test_equivalence_three_states():

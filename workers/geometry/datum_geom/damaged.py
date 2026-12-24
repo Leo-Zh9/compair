@@ -19,9 +19,30 @@ SHAPE = re.compile(
     rb"|^PRODUCT(?:_DEFINITION(?:_FORMATION.*|_WITH.*)?)?$")
 OTHER = re.compile(rb"STYLE|(?<!RE)PRESENTATION|ANNOTATION|DRAUGHTING|TOLERANCE|DATUM|DIMENSION|CONSTRUCTIVE")
 
-CUT_OFF = "the file is cut off, and its end is missing"
-SHAPES_LOST = "the file is damaged, and parts may be missing from it"
+# These two tie the shape of a part, or its place in the assembly, to a representation. Nothing names them.
+TIE = re.compile(rb"=\s*(?:SHAPE_DEFINITION|CONTEXT_DEPENDENT_SHAPE)_REPRESENTATION\s*\(([^;]*);", re.I)
+SHAPE_OF = re.compile(rb"#0*(\d+)\s*=\s*PRODUCT_DEFINITION_SHAPE\s*\(((?:[^';]|'[^']*')*);", re.I)
+OWNER = re.compile(rb"#0*(\d+)\s*=\s*(?:PRODUCT_DEFINITION(?:_WITH_ASSOCIATED_DOCUMENTS)?|NEXT_ASSEMBLY_USAGE_OCCURRENCE)\s*\(", re.I)
+# Only what holds solids or surfaces. Triangles, sketches and the like can stand beside the part, and nothing names them.
+REPRESENTATION = re.compile(rb"#0*(\d+)\s*=\s*(?:(?:ADVANCED|FACETED|ELEMENTARY)_BREP|(?:NON_)?MANIFOLD_SURFACE"
+                            rb"|GEOMETRICALLY_BOUNDED_SURFACE)_SHAPE_REPRESENTATION\s*\(", re.I)
+NUMBER = re.compile(rb"#0*(\d+)")
+
+CUT_OFF = "the file is cut off, and its end is missing. Download or export it again."
+SHAPES_LOST = "the file is damaged, and parts may be missing from it. Download or export it again."
 OTHER_LOST = "data such as a color or a property is missing from the file"
+
+
+def untied(data: bytes, named: set[bytes]) -> bool:
+    """Whether a part has lost its shape, or a placement its place, with the one line that says it."""
+    tied = {n for line in TIE.findall(data) for n in NUMBER.findall(line)}
+    owners, whole, lost = set(OWNER.findall(data)), set(), set()
+    for shape, line in SHAPE_OF.findall(data):
+        of = NUMBER.findall(IGNORED.sub(b"", line))
+        if of and of[-1] in owners:
+            (whole if shape in tied else lost).add(of[-1])
+    # A part can have another shape definition, for a property.
+    return bool(lost - whole) or any(i not in named for i in REPRESENTATION.findall(data))
 
 
 def damage(data: bytes) -> tuple[str | None, bool]:
@@ -34,7 +55,10 @@ def damage(data: bytes) -> tuple[str | None, bool]:
     if b"\0" in data:
         return SHAPES_LOST, True
     # Texts can hold numbers as well, but reading around them takes long, and nearly every file is sound.
-    if not set(NAMED.findall(data)) - set(KNOWN.findall(data)):
+    named = set(NAMED.findall(data))
+    if untied(data, named):
+        return SHAPES_LOST, True
+    if not named - set(KNOWN.findall(data)):
         return None, False
     entities = [IGNORED.sub(b"", e) for e in ENTITY.split(data)]
     known = {n for e in entities for n in KNOWN.findall(e)}

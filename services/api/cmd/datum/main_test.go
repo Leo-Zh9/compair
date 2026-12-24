@@ -123,6 +123,9 @@ esac
 	git("commit", "-qm", "Damaged")
 	git("tag", "damaged")
 	git("checkout", "-q", "HEAD~")
+	if err := os.WriteFile(filepath.Join(root, "lost.step"), []byte("lost"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		args, want string
 		code       int
@@ -138,6 +141,7 @@ esac
 		{"git damaged damaged old.step lost.step", "the new file is cut off\n", 66},
 		{"git damaged damaged lost.step old.step", "the old file is cut off\n", 66},
 		{"git damaged damaged old.step pale.step", "At least one STEP file is damaged.", 0},
+		{"analyze ../lost.step", "lost.step: the file is cut off", 66},
 	} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestTimeLimit$")
 		cmd.Dir = repo
