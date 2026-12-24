@@ -1,5 +1,5 @@
 import { maxParts } from "./limits.ts";
-import { BufferGeometry, Matrix4, Mesh, Object3D, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Matrix4, Mesh, Object3D, SkinnedMesh, Vector3 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Painted } from "./colors.ts";
 import type { Look } from "./look.ts";
@@ -47,6 +47,15 @@ export function join(parts: ParsedPart[]): ParsedPart {
   return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
 }
 
+// Bones move the corners of a mesh. This is where they are before any animation.
+function atRest(mesh: Mesh) {
+  if (!(mesh instanceof SkinnedMesh)) return mesh.geometry;
+  const { position, joints_1: more } = mesh.geometry.attributes, positions = new Float32Array(3 * position.count), corner = new Vector3();
+  if (more) throw new Unsupported("Export the model with at most four bones for each corner.");
+  for (let i = 0; i < position.count; i++) mesh.getVertexPosition(i, corner).toArray(positions, 3 * i);
+  return new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3)).setIndex(mesh.geometry.index);
+}
+
 // Meshes with the same owner make one part, which takes its name and place in the tree.
 export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh, look?: (mesh: Mesh) => Look, painted?: (mesh: Mesh) => Painted) {
   const parts = new Map<Object3D, ParsedPart[]>();
@@ -54,14 +63,14 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
   let vertices = 0;
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
-    if ("isSkinnedMesh" in o || "isInstancedMesh" in o || o.morphTargetInfluences?.length)
+    if ("isInstancedMesh" in o || o.morphTargetInfluences?.length)
       throw new Unsupported("Export the model without morph targets.");
     vertices += o.geometry.attributes.position.count;
     const top = owner(o);
     if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw new Error("The scene is too large.");
     const path: string[] = [];
     for (let node = top.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
-    const mesh = fromGeometry(o.geometry, top.name || "Mesh", o.matrixWorld, scale, path);
+    const mesh = fromGeometry(atRest(o), top.name || "Mesh", o.matrixWorld, scale, path);
     if (!top.name) mesh.unnamed = true;
     if (look) mesh.look = [look(o)];
     if (painted) mesh.painted = painted(o);

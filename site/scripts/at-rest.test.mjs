@@ -51,13 +51,13 @@ test("a DAE without a header is read in the units and with the axis of the stand
   assert.deepEqual(await read(""), [0, 9000, 0, 9000, 0, 9000]);
 });
 
-// A glTF with the corners above, and with more numbers after them for bones
+// A glTF with the corners above, and with four more numbers for each in every other list
 function gltf(change = () => {}, ...more) {
-  const lists = [corners(0.009).flat(), ...more].map((list) => new Float32Array(list)), index = new Uint16Array(sides);
+  const lists = [corners(0.009).flat(), ...more].map((list) => Array.isArray(list) ? new Float32Array(list) : list), index = new Uint16Array(sides);
   const data = Buffer.concat([...lists, index].map((list) => Buffer.from(list.buffer)));
   let at = 0;
   const bufferViews = [...lists, index].map(({ byteLength }) => ({ buffer: 0, byteOffset: (at += byteLength) - byteLength, byteLength }));
-  const accessors = [...lists.map((list, i) => ({ bufferView: i, componentType: 5126, count: i ? list.length : 4, type: i ? "SCALAR" : "VEC3" })), { bufferView: lists.length, componentType: 5123, count: 12, type: "SCALAR" }];
+  const accessors = [...lists.map((list, i) => ({ bufferView: i, componentType: list instanceof Uint16Array ? 5123 : 5126, count: 4, type: i ? "VEC4" : "VEC3" })), { bufferView: lists.length, componentType: 5123, count: 12, type: "SCALAR" }];
   const json = { asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ name: "tip", mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: lists.length }] }],
     accessors, bufferViews, buffers: [{ byteLength: data.length, uri: "data:application/octet-stream;base64," + data.toString("base64") }] };
   change(json);
@@ -67,4 +67,54 @@ function gltf(change = () => {}, ...more) {
 test("extensions that scatter light in a material leave the shape alone", async () => {
   for (const name of ["KHR_materials_scatter", "KHR_materials_volume_scatter"])
     assert.deepEqual(await said(gltf(), gltf((json) => { json.extensionsUsed = [name]; json.materials = [{ extensions: { [name]: {} } }]; json.meshes[0].primitives[0].material = 0; }), "tip.gltf"), [[], []]);
+});
+
+const atRest = "At least one model has bones or animations. It was compared at rest, and its movement was left out.";
+const tooMany = { message: "Export the model with at most four bones for each corner." };
+
+// The first bone is 10 to the right, the second one 20 up. The last corner hangs on both.
+const joints = new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]), weights = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0.5, 0.5, 0, 0];
+const posed = [5, 19, 0, 10, 0, 9];
+const figure = (up = 0.02, change = () => {}) => gltf((json) => {
+  json.nodes = [{ name: "tip", mesh: 0, skin: 0, translation: [5, 5, 5] }, { translation: [0.01, 0, 0] }, { translation: [0, up, 0] }]; // the place of the mesh itself does not count
+  json.scenes[0].nodes = [0, 1, 2];
+  json.skins = [{ joints: [1, 2] }];
+  Object.assign(json.meshes[0].primitives[0].attributes, { JOINTS_0: 1, WEIGHTS_0: 2 });
+  change(json);
+}, joints, weights);
+
+test("a glTF with bones is compared at rest", async () => {
+  const { parts } = await model(file("tip.gltf", figure()), "mm");
+  assert.deepEqual([parts.length, parts[0].name, box(parts[0])], [1, "tip", posed]);
+  assert.deepEqual(await said(figure(), figure(), "tip.gltf"), [[], [atRest]]);
+  assert.deepEqual(await said(figure(), figure(0.06), "tip.gltf"), [["geometry_modified"], [atRest]]);
+  const more = figure(0.02, (json) => Object.assign(json.meshes[0].primitives[0].attributes, { JOINTS_1: 1, WEIGHTS_1: 2 }));
+  await assert.rejects(compare(file("tip.gltf", figure()), file("tip.gltf", more)), tooMany);
+});
+
+test("a glTF with an animation is compared where its nodes stand", async () => {
+  const moving = (x) => gltf((json) => {
+    json.nodes[0].translation = [x, 0, 0];
+    json.accessors[1] = { ...json.accessors[1], count: 2, type: "SCALAR" };
+    json.accessors[2] = { ...json.accessors[2], count: 2, type: "VEC3" };
+    json.animations = [{ channels: [{ sampler: 0, target: { node: 0, path: "translation" } }], samplers: [{ input: 1, output: 2 }] }];
+  }, [0, 1], [7, 7, 7, 8, 8, 8]);
+  const still = gltf((json) => { json.nodes[0].translation = [0.001, 0, 0]; });
+  assert.deepEqual(box((await model(file("tip.gltf", moving(0.001)), "mm")).parts[0]), [1, 10, 0, 9, 0, 9]);
+  assert.deepEqual(await said(still, moving(0.001), "tip.gltf"), [[], [atRest]]);
+  assert.deepEqual(await said(still, moving(0.05), "tip.gltf"), [["position_modified"], [atRest]]);
+});
+
+test("a DAE with bones or an animation is compared at rest", async () => {
+  const one = "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1";
+  const nodes = '<node id="a" sid="a" type="JOINT"><translate>10 0 0</translate></node><node id="b" sid="b" type="JOINT"><translate>0 20 0</translate></node><node id="n" name="tip"><instance_controller url="#k"><skeleton>#a</skeleton><skeleton>#b</skeleton></instance_controller></node>';
+  const skin = (counts, list) => `<library_controllers><controller id="k"><skin source="#g"><bind_shape_matrix>${one}</bind_shape_matrix>${source("j", "a b", "JOINT", "Name_array")}${source("i", `${one} ${one}`, "A B C D E F G H I J K L M N O P")}${source("w", "1 0.5 0.2", "WEIGHT")}
+    <joints><input semantic="JOINT" source="#j"/><input semantic="INV_BIND_MATRIX" source="#i"/></joints><vertex_weights count="4"><input semantic="JOINT" source="#j" offset="0"/><input semantic="WEIGHT" source="#w" offset="1"/><vcount>${counts}</vcount><v>${list}</v></vertex_weights></skin></controller></library_controllers>`;
+  const boned = dae({ nodes, libraries: skin("1 1 1 2", "0 0 0 0 0 0 0 1 1 1") });
+  assert.deepEqual((await model(file("tip.dae", boned), "mm")).parts.map(box), [posed]);
+  assert.deepEqual(await said(boned, boned), [[], [atRest]]);
+  await assert.rejects(model(file("tip.dae", dae({ nodes, libraries: skin("1 1 1 5", "0 0 0 0 0 0 0 2 1 2 0 2 1 2 0 2") })), "mm"), tooMany);
+  await assert.rejects(model(file("tip.dae", dae({ libraries: '<library_controllers><controller id="k"><morph source="#g"/></controller></library_controllers>' })), "mm"), /without morph targets/);
+  const animation = `<library_animations><animation>${source("t", "0 1", "TIME")}${source("o", "5 8", "X")}<sampler id="q"><input semantic="INPUT" source="#t"/><input semantic="OUTPUT" source="#o"/></sampler><channel source="#q" target="n/x.X"/></animation></library_animations>`;
+  assert.deepEqual(await said(dae(), dae({ libraries: animation })), [[], [atRest]]);
 });
