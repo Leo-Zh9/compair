@@ -4,6 +4,7 @@ import type { RecordItem } from "./records.ts";
 import type { Placement } from "./placements.ts";
 import type { Cut, Digits } from "./fewer.ts";
 import type { Pieces } from "./remarks.ts";
+import { describeEllipse, ellipseLike, type Axes } from "./ellipse.ts";
 import { curveLike, describeCurve, type Curve } from "./spline.ts";
 
 export type Point = [number, number];
@@ -14,6 +15,7 @@ export type Shape = {
   bends?: { radius: number; sweep: number }[]; // the arc after each corner, 0 where the edge is straight
   extents?: [Point, Point];
   curve?: Curve; // a spline, whose points are its control or fit points
+  axes?: Axes; // of an ellipse, whose angles are counted from the first one as if it were a circle
   loop?: boolean;
   closed?: boolean; // the flag in the file
   radius?: number;
@@ -79,6 +81,7 @@ export function describe(layer: string, shape: Shape) {
   const { kind, points, rounds, bends, loop, closed, radius, start = 0, span } = shape;
   const fields = new Map([["layer", layer]]);
   if (shape.curve) return fields.set("curve", describeCurve(shape));
+  if (shape.axes) return new Map([...fields, ["center (mm)", points[0].join(", ")], ...describeEllipse(shape)]);
   if (radius === undefined) {
     const listed = loop && !closed ? [...points, points[0]] : points;
     listed.forEach((p, i) => {
@@ -202,7 +205,7 @@ function closest(a: Shape, b: Shape) {
 export function fieldsLike(a: Entity, b: Entity) {
   if (a.shape.curve && b.shape.curve) return new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
   const old = a.shape,
-    shape = { ...readFrom(b.shape, begin(old, b.shape)) };
+    shape = old.axes && b.shape.axes ? ellipseLike(old, b.shape) : { ...readFrom(b.shape, begin(old, b.shape)) };
   shape.points = shape.points.map((p, i) => p.map((v, k) => (old.points[i] && equal(old.points[i][k], v) ? old.points[i][k] : v)) as Point);
   shape.rounds = shape.rounds?.map((r, i) => (equal(old.rounds?.[i] ?? 0, r) ? (old.rounds?.[i] ?? 0) : r));
   shape.bends = shape.bends?.map((bend, i) => {
@@ -234,7 +237,7 @@ export function valuesOf(a: Entity, b: Entity): { before: Map<string, string>; a
   const [old, next] = [a.exact ?? a, b.exact ?? b], before = old.fields;
   const alike = (p: Map<string, string>, q: Map<string, string>) => p.size === q.size && [...p.keys()].every((k) => q.has(k));
   if (alike(a.fields, now) && [...now].every(([k, v]) => a.fields.get(k) === v)) return { before, after: before };
-  if (a.shape.curve || next.shape.points.length !== b.shape.points.length) return { before, after: fieldsLike(old, next) };
+  if (a.shape.curve || a.shape.axes || next.shape.points.length !== b.shape.points.length) return { before, after: fieldsLike(old, next) };
   const written = describe(b.layer, readFrom(next.shape, begin(a.shape, b.shape)));
   if (!alike(before, a.fields) || !alike(written, now)) return { before, after: written };
   return { before, after: new Map([...now].map(([k, v]) => [k, v === a.fields.get(k) ? before.get(k)! : written.get(k)!])) };

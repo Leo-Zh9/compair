@@ -951,7 +951,7 @@ test("a drawing with a layout, points or block attributes is read, and the repor
   const { registration, remarks } = (await compare(dxf(lots(0)), dxf(lots(500)), noCad)).report;
   assert.deepEqual([registration.translation_mm, remarks.map((r) => r.text)], [[500, 0, 0], ["Left out: 1 text. The same in both files."]]);
   // Shapes in space are still refused, and so are a drawing with nothing else and a damaged number.
-  for (const [more, why] of [[["3DFACE"], /Unsupported DXF entity 3DFACE/], [["ELLIPSE"], /Unsupported DXF entity ELLIPSE/], [["VIEWPORT", 10, "1x"], /invalid numeric value/], [["NEWSHAPE"], /Unknown DXF entity/]])
+  for (const [more, why] of [[["3DFACE"], /Unsupported DXF entity 3DFACE/], [["REGION"], /Unsupported DXF entity REGION/], [["VIEWPORT", 10, "1x"], /invalid numeric value/], [["NEWSHAPE"], /Unknown DXF entity/]])
     await assert.rejects(run([...plate, more], plate), why);
   assert.deepEqual(await run(withBlocks([], [...plate, put("GONE", 0, 0, 67, 1)]), plate), [0, ["Not compared in the old file: 1 layout shape. In the new one: nothing.", true]]);
   await assert.rejects(run([point(1), view(2)], plate), /^Error: The drawing has only points, viewports\.$/);
@@ -1277,6 +1277,61 @@ test("a policy sees what was added to a DXF block or removed from it", () => {
   }
 });
 
+const degree = Math.PI / 180;
+// An ellipse as DXF has it: half of its first axis, and how long the other one is next to that
+const ellipse = (x, y, [u, v], ratio, from = 0, to = 360, ...more) =>
+  ["ELLIPSE", 8, "0", 10, x, 20, y, 30, 0, 11, u, 21, v, 31, 0, 40, ratio, 41, from * degree, 42, to * degree, ...more];
+
+test("a DXF ellipse has a center, a size, a direction and an arc", async () => {
+  const flat = ellipse(50, 30, [5, 0], 0.6), row = async (a, b) => (await drawn([...plate, a], [...plate, b])).map(([name, ...rest]) => (assert.equal(name, "ELLIPSE 34"), rest));
+  assert.deepEqual(await row(flat, ellipse(50, 30, [6, 0], 0.5)), [["size (mm)", "10 × 6", "12 × 6"]]);
+  assert.deepEqual(await row(flat, ellipse(50, 32, [5, 0], 0.6)), [["center (mm)", "50, 30", "50, 32"]]);
+  assert.deepEqual(await row(flat, ellipse(50, 30, [3, 4], 0.6)), [["turned (°)", "0", "53.130102"]]);
+  assert.deepEqual(await row(flat, ellipse(50, 30, [0, 5], 0.6)), [["turned (°)", "0", "90"]]);
+  // The side that was the shorter one stays the second number when it grows, and 179 degrees are 1 degree from 0.
+  assert.deepEqual(await row(flat, ellipse(50, 30, [0, 6], 5 / 6)), [["size (mm)", "10 × 6", "10 × 12"]]);
+  const at = (angle, ...more) => ellipse(50, 30, [5 * Math.cos(angle * degree), 5 * Math.sin(angle * degree)], 0.6, ...more);
+  assert.deepEqual(await row(flat, at(179)), [["turned (°)", "0", "-1"]]);
+  const half = at(30, 0, 90);
+  assert.deepEqual(await row(half, at(30, 0, 100)), [["arc (°)", "0 – 90", "0 – 100"]]);
+  assert.deepEqual(await row(half, at(30)), [["arc (°)", "0 – 90", undefined]]);
+  // Other words for the same curve: from the other end of the axis, from the other axis, and from the back
+  for (const same of [at(210, 180, 270), ellipse(50, 30, [-3 * Math.sin(30 * degree), 3 * Math.cos(30 * degree)], 5 / 3, -90, 0), at(30, 270, 360, 230, -1)])
+    assert.deepEqual(await row(half, same), []);
+  assert.deepEqual(await row(at(30), at(210)), []);
+  // A round one has no direction, and 0.0001 mm is no edit.
+  assert.deepEqual(await row(ellipse(50, 30, [5, 0], 1), ellipse(50, 30, [3, 4], 1)), []);
+  assert.deepEqual(await row(flat, ellipse(50.00005, 30, [5.00005, 0], 0.6)), []);
+  assert.deepEqual(await row(flat, ellipse(50, 30, [5.001, 0], 3 / 5.001)), [["size (mm)", "10 × 6", "10.002 × 6"]]);
+  // It is drawn where it is: 10 wide and 6 high, and the arc of a quarter reaches one end of each axis.
+  const across = async (e) => {
+    const { positions } = (await compare(dxf([e]), dxf([e]), noCad)).scene.meshes[0], xs = positions.filter((_, i) => i % 3 === 0), ys = positions.filter((_, i) => i % 3 === 1);
+    return [xs, ys].flatMap((list) => [Math.min(...list), Math.max(...list)]);
+  };
+  for (const [e, box] of [[flat, [45, 55, 27, 33]], [ellipse(50, 30, [5, 0], 0.6, 90, 180), [45, 50, 30, 33]]])
+    (await across(e)).forEach((v, i) => assert.ok(Math.abs(v - box[i]) < 0.16, `${v} is not ${box[i]}`));
+  // In a block it is stretched, turned and mirrored with it, and on a sheet it moves along.
+  const inBlock = (...more) => withBlocks([["E", [0, 0], [at(30, 0, 90)]]], [frame, put("E", 0, 0, ...more)]);
+  const [cos, sin] = [Math.cos(30 * degree), Math.sin(30 * degree)], wide = [[10 * cos, 5 * sin], [-6 * sin, 3 * cos]];
+  const points = [0, 45, 90].map((t) => wide[0].map((v, k) => [100, 30][k] + v * Math.cos(t * degree) + wide[1][k] * Math.sin(t * degree)));
+  const { items: [, stretched] } = { items: [...drawing(new TextDecoder().decode(inBlock(41, 2).bytes), "mm").items.values()] };
+  const { axes: { size, turned }, start, span } = stretched.shape;
+  points.forEach((p, i) => {
+    const t = (start + (span * i) / 2) * degree, [a, b, w] = [size[0] / 2, size[1] / 2, turned * degree];
+    const q = [100 + a * Math.cos(t) * Math.cos(w) - b * Math.sin(t) * Math.sin(w), 30 + a * Math.cos(t) * Math.sin(w) + b * Math.sin(t) * Math.cos(w)];
+    if (i !== 1) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-5, `${q} is not ${p}`);
+  });
+  assert.deepEqual(await drawn(inBlock(41, -1), [frame, ellipse(-50, 30, [-5 * cos, 5 * sin], 0.6, 270, 360)]), []);
+  const many = (dx, dy) => [...Array.from({ length: 12 }, (_, i) => circle(dx + 20 * i, dy + ((7 * i * i) % 50), 2 + i / 10)), ellipse(dx + 300, dy, [5, 2], 0.6, 0, 200)];
+  const moved = (await compare(dxf(many(0, 0)), dxf(many(500, -20)), noCad)).report;
+  assert.deepEqual([moved.changes, moved.registration.translation_mm], [[], [500, -20, 0]]);
+  // One without a size draws nothing, and one without a second axis is damaged. A tilted one is not flat.
+  const report = async (e) => (await compare(dxf([...plate, e]), dxf([...plate, e]), noCad)).report;
+  assert.equal((await report(ellipse(5, 5, [0, 0], 0))).remarks[0].text, "Left out: 1 single-point ellipse. The same in both files.");
+  await assert.rejects(report(ellipse(5, 5, [5, 0], 0)), /Invalid DXF ellipse/);
+  await assert.rejects(report(ellipse(5, 5, [5, 0], 0.5).with(14, 2)), /has a ELLIPSE outside it/);
+});
+
 test("a DXF block that is stretched in one direction has no circles", async () => {
   const wide = (...list) => withBlocks([["WIDE", [0, 0], list]], [frame, put("WIDE", 50, 30, 41, 2, 42, 1)]);
   const flat = [line(0, 0, 5, 5), outline(1, [0, 0], [4, 0], [4, 3]), spline([[0, 0], [4, 9], [8, 2], [11, 4]])];
@@ -1572,7 +1627,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
       ["arm.dae", dae("image"), /^Export a static DAE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
-      ["plate.dxf", dxf("ELLIPSE"), /^Unsupported DXF entity ELLIPSE\. /],
+      ["plate.dxf", dxf("REGION"), /^Unsupported DXF entity REGION\. /],
       ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],
       ["plate.dxf", binary, /ASCII DXF/],
       ["plate.3mf", zip(extended), /needs an extension/],
@@ -1619,8 +1674,8 @@ test("tells a file outside the supported formats from a damaged one", async () =
       const part = file("plate.dxf", binary.slice(0, i));
       await fails(part, part, "DXF cut at " + i);
     }
-    const ellipse = dxf("ELLIPSE", "10", "0", "70", "8");
-    for (const text of [ellipse.replace("ELLIPSE", "ELL?PSE"), ellipse.replace("10\n0", "10\n0..1"), ellipse.replace("70\n8", "70\n"),
+    const region = dxf("REGION", "10", "0", "70", "8");
+    for (const text of [region.replace("REGION", "REG?ON"), region.replace("10\n0", "10\n0..1"), region.replace("70\n8", "70\n"),
       dxf("LINE", "10", "0", "20", "0", "30", "5"), dxf("LINE", "30", "x", "10", "0", "20", "0", "11", "1", "21", "1")]) {
       const part = file("plate.dxf", text);
       await fails(part, part, text);
