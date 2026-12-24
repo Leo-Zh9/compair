@@ -37,6 +37,7 @@ export interface Parsed {
   warning?: string; // what could not be read, for the reader of the report
   unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
+  loose?: "sorted" | "apart"; // an IGES file without solids: its surfaces were sorted into parts, or they do not meet
 }
 
 export interface Tolerances {

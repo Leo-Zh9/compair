@@ -36,6 +36,7 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
       parts.push({
         name,
         node,
+        unnamed: !name && !node,
         path: [...here, name || node || "unnamed"],
         positions: m.positions,
         index: m.index,

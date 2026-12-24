@@ -14,7 +14,7 @@ function rim(mesh: CadMesh) {
   return edges;
 }
 
-function join(meshes: CadMesh[]): CadMesh {
+export function join(meshes: CadMesh[]): CadMesh {
   const positions: number[] = [], index: number[] = [], brep_faces: Range[] = [];
   for (const mesh of meshes) {
     const corners = positions.length / 3, triangles = index.length / 3;

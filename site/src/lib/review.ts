@@ -8,6 +8,7 @@ export const isUncertain = (row: ChangeRow) => row.cat === "unresolved_identity"
 
 // Display names only. Identity always comes from the report and occurrence index.
 const names: Record<string, string> = {
+  unnamed: "Unnamed part",
   v6_hotend_fan_with_shroud: "Hotend fan and shroud",
   "bondtech_direct_drive_extruder_base_tool_plate_tool plate": "Tool plate",
   m3_8mm_flathead_screw_92125A128_92125A128: "M3 flat head screws",
