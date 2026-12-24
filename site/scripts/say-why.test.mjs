@@ -1,11 +1,52 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
+import { Damaged, Unsupported } from "../src/formats/unsupported.ts";
 
 const kernel = await occt(), load = async () => kernel;
 const file = (name, bytes) => ({ name, bytes: typeof bytes === "string" ? strToU8(bytes) : new Uint8Array(bytes) });
+const refused = async (name, bytes, message, kind) => {
+  const one = file(name, bytes), error = await compare(one, one, load).then(() => assert.fail(name + " opens"), (error) => error);
+  assert.deepEqual([error.message, error.constructor], [message, kind], name);
+};
+const line = (data, section, n) => data.padEnd(72) + section + String(n).padStart(7) + "\n";
+// Entities as pairs of a type and its numbers
+const iges = (...entities) => line("Compear", "S", 1) + line("1H,,1H;,5Hplate,9Hplate.igs,2HOC,1H8,32,38,6,308,15,,1.,2,2HMM,1;", "G", 1) +
+  entities.map(([type], i) => line(String(type).padStart(8) + String(i + 1).padStart(8) + "       0".repeat(6) + "00000000", "D", 2 * i + 1) + line(String(type).padStart(8) + "       0       0       1       0", "D", 2 * i + 2)).join("") +
+  entities.map(([type, numbers], i) => line(`${type},${numbers};`.padEnd(64) + String(2 * i + 1).padStart(8), "P", i + 1)).join("") + line(`S      1G      1D${String(2 * entities.length).padStart(7)}P${String(entities.length).padStart(7)}`, "T", 1);
+
+test("a file that is no STEP, IGES or BREP file says so", async () => {
+  const page = "<!DOCTYPE html><html><head><title>Page not found</title></head><body>404: Not Found</body></html>";
+  const noise = Uint8Array.from({ length: 20000 }, (_, i) => (i * i * 7919 + i * 31) >> 5);
+  for (const [name, type] of [["a.step", "a STEP"], ["a.stp", "a STEP"], ["a.iges", "an IGES"], ["a.igs", "an IGES"], ["a.brep", "a BREP"]])
+    for (const bytes of [new Uint8Array(33499), noise, page])
+      await refused(name, bytes, `This is not ${type} file, or it is damaged. Download or export it again.`, Damaged);
+});
+
+test("a STEP or IGES file without a shape says so, also when the kernel cannot read it", async () => {
+  const header = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
+  assert.equal(kernel.ReadStepFile(strToU8(header), null).success, false);
+  await refused("a.step", header, "This STEP file has no shape. Export the part again.", Unsupported);
+  const group = [402, "0"], place = [124, "1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0."];
+  for (const entities of [[group], [group, place]]) await refused("a.iges", iges(...entities), "This IGES file has no shape. Export the part again.", Unsupported);
+  // Something is there, or in another file, so nobody says that there is no shape.
+  for (const entity of [[110, "0.,0.,0.,9.,0.,0."], [416, "8Hpart.igs"]]) {
+    const one = file("a.iges", iges(group, entity));
+    await assert.rejects(compare(one, one, load), (error) => !/no shape/.test(error.message));
+  }
+});
+
+test("a file that only the kernel cannot read gets a sentence that says what to do", async () => {
+  const sound = readFileSync(new URL("../../fixtures/controlled/c16_hole_shift/base.step", import.meta.url));
+  const fails = Object.fromEntries(["ReadStepFile", "ReadIgesFile"].map((name) => [name, () => ({ success: false })]));
+  for (const [name, bytes, type] of [["a.step", sound, "STEP"], ["a.igs", iges([110, "0.,0.,0.,9.,0.,0."]), "IGS"]]) {
+    const one = file(name, bytes);
+    await assert.rejects(compare(one, one, async () => fails), { message: `This ${type} file cannot be read. It may be damaged, incomplete or too large. Export it again.` });
+  }
+});
 
 test("a mesh in UTF-16 is read like one in UTF-8", async () => {
   const obj = "o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 9\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n";
