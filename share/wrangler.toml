@@ -1,0 +1,34 @@
+# The share service: one Worker, one KV namespace, one Durable Object with SQLite storage.
+# All of it is on the Workers Free plan. Nothing in this file is confidential.
+name = "compair-share"
+main = "src/index.mjs"
+compatibility_date = "2026-12-17"
+workers_dev = true
+# No public addresses for old versions.
+preview_urls = false
+
+# No stored logs: a log line would hold the network address of a request beside the id of a share.
+[observability]
+enabled = false
+
+# The encrypted pieces. Put the id that `kv namespace create` printed here (README, "Deploying").
+[[kv_namespaces]]
+binding = "SHARES"
+id = "replace-with-the-id-of-the-namespace"
+
+# The gate: the counts behind the limits of the service.
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[exports.Gate]
+type = "durable-object"
+storage = "sqlite"
+
+[vars]
+VERSION = "1"
+# "on" lets anybody store pieces within the limits. Reading and deleting work either way.
+UPLOADS = "off"
+SIGNIN = "off"
+ORIGINS = "https://compair-cad.vercel.app"
+GITHUB_CLIENT_ID = ""
