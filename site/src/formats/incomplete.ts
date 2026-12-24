@@ -29,13 +29,6 @@ export function otherForm(type: string, text: string) {
   return /^.{72}[BC][ \d]{7}/.test(text) && "Export the IGES file as text without compression. This form cannot be read.";
 }
 
-// Whether a whole IGES file holds no curve, surface or solid, and names no other file that does.
-export function emptyIges(bytes: Uint8Array) {
-  const lines = new TextDecoder("latin1").decode(bytes).split(/\r?\n/).filter((line) => line[72] === "D");
-  const types = lines.filter((_, i) => i % 2 === 0).map((line) => parseInt(line.slice(0, 8)));
-  return types.every((type) => type !== 416 && (type < 100 || type >= 200 || type === 124)); // 124 is a place
-}
-
 // The CAD kernel takes what is left of an IGES file for the whole, and on some BREP files it never ends. A file that
 // does not begin like one of them is left to the kernel, which refuses it.
 export function incomplete(type: string, bytes: Uint8Array) {

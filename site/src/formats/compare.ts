@@ -31,8 +31,8 @@ const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", 
 const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
 
-function check(parsed: Parsed) {
-  if (!parsed.parts.length) throw new Error("No supported geometry found.");
+function check(parsed: Parsed, name: string) {
+  if (!parsed.parts.some((part) => part.index.length)) throw new Error(`No surface or solid was found in this ${ext(name).toUpperCase()} file. Export the part again.`);
   if (parsed.parts.length > maxParts) throw new Error("Choose an assembly with at most 5,000 parts.");
   let total = 0;
   for (const { index, positions } of parsed.parts) {
@@ -205,11 +205,11 @@ export async function compare(
   if (second) reading("new", head);
   const now = second && (await beside(() => second(spent)));
   const a = old ?? (await readable(base, readOld));
-  check(a);
+  check(a, base.name);
   a.parts.forEach(dropUnused);
   if (!second) reading("new", head);
   const b = now ?? (await readable(head, () => model(head, settings.head, reader)));
-  check(b);
+  check(b, head.name);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
   const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
