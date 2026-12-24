@@ -499,7 +499,7 @@ def other_rows(file):
     items = changes(file)
     shift, whole = model_shift(file)
     if shift and any(c["category"] == "position_modified" for c in items):
-        shift += "<br>Moves below are relative to it"
+        shift += "<br>Moves below are relative to that"
     if shift and file["report"]["registration"].get("drawing") and any(c.get("before") is not None for c in items):
         shift += "<br>Old places below are given after that move"
     texts = [shift] if shift else []
