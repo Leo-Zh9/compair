@@ -19,7 +19,8 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_NurbsConvert,
 )
 from OCP.BRepFeat import BRepFeat_SplitShape
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol, BRepPrimAPI_MakeSphere
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.Geom import Geom_CylindricalSurface
 from OCP.Geom2d import Geom2d_Line
@@ -28,7 +29,7 @@ from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Dir2d, gp_Elips, gp_Pnt, g
 from OCP.BRepLib import BRepLib
 from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader, STEPControl_Writer
-from OCP.TopAbs import TopAbs_EDGE
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound
@@ -37,6 +38,7 @@ from test_holes import UP, box, cut, drill, rod
 from datum_geom import equivalence
 from datum_geom.equivalence import _moved, compare
 from datum_geom.props import part_properties
+from datum_geom.step_import import read_step
 
 
 def states(a, b):
@@ -280,23 +282,27 @@ def alignment(a, b):
     return np.array(result["evidence"]["transform"]).reshape(4, 4)
 
 
-def rounded(shape, digits, unit="MM"):
-    """The shape after a STEP export with this many decimals."""
+def export(shape, path, digits, unit="MM"):
     writer = STEPControl_Writer()  # the first one resets the unit
     Interface_Static.SetCVal_s("write.step.unit", unit)
     try:
         writer.Transfer(shape, STEPControl_AsIs)
     finally:
         Interface_Static.SetCVal_s("write.step.unit", "MM")
+    writer.Write(str(path))
+
+    def cut_off(m):
+        places = digits if m[1].startswith("CARTESIAN") else max(digits, 6)
+        return m[1] + ",".join(f"{float(x):.{places}f}" for x in m[2].split(",")) + ")"
+
+    path.write_text(re.sub(r"((?:CARTESIAN_POINT|DIRECTION)\('[^']*',\()([^)]*)\)", cut_off, path.read_text()))
+
+
+def rounded(shape, digits, unit="MM"):
+    """The shape after a STEP export with this many decimals."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder, "part.step")
-        writer.Write(str(path))
-
-        def cut_off(m):
-            places = digits if m[1].startswith("CARTESIAN") else max(digits, 6)
-            return m[1] + ",".join(f"{float(x):.{places}f}" for x in m[2].split(",")) + ")"
-
-        path.write_text(re.sub(r"((?:CARTESIAN_POINT|DIRECTION)\('[^']*',\()([^)]*)\)", cut_off, path.read_text()))
+        export(shape, path, digits, unit)
         reader = STEPControl_Reader()
         reader.ReadFile(str(path))
         reader.TransferRoots()
@@ -654,3 +660,47 @@ def test_an_edit_of_a_cone_that_is_not_drawn():
     assert states(slanted, countersunk()) == states(slanted, moved(countersunk(slant=1e-14), 30)) == {"equivalent"}
     for edited in ((3.205, 1.5), (3.22, 1.5), (3.2, 1.52), (3.3, 1.5)):
         assert states(slanted, countersunk(*edited, slant=1e-14)) == {"different"}
+
+
+def cone_pocket(more=0.0):
+    return cut(box(40, 30, 20), BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(20, 15, 20), gp_Dir(0, 0, -1)), 4 + more, 0, 6).Shape())
+
+
+def ball_pocket(more=0.0):
+    return cut(box(40, 30, 20), BRepPrimAPI_MakeSphere(gp_Pnt(20, 15, 20), 6 + more).Shape())
+
+
+def round_box(more=0.0):
+    shape = box(40, 30, 20)
+    fillet, edges = BRepFilletAPI_MakeFillet(shape), TopExp_Explorer(shape, TopAbs_EDGE)
+    while edges.More():
+        fillet.Add(3 + more, TopoDS.Edge(edges.Current()))
+        edges.Next()
+    return fillet.Shape()
+
+
+def imported(shape, folder, digits, unit="MM"):
+    export(shape, folder / "part.step", digits, unit)
+    return next(iter(read_step(str(folder / "part.step")).definitions.values())).shape
+
+
+@pytest.mark.parametrize("make", [cone_pocket, ball_pocket, round_box])
+@pytest.mark.parametrize("unit", ["MM", "INCH"])
+def test_a_part_that_was_only_turned(make, unit, tmp_path):
+    # Its numbers have 6 decimals, and the file declares more. Cones have a tip, balls and round corners a pole.
+    part = imported(make(), tmp_path, 6, unit)
+    for seed in range(6):
+        turned_part = imported(placed(make(), random.Random(seed)), tmp_path, 6, unit)
+        assert part_properties(turned_part)["volume"] == pytest.approx(part_properties(part)["volume"], rel=1e-5)
+        assert states(part, turned_part) == {"equivalent"}
+        assert states(part, imported(placed(make(0.05), random.Random(seed)), tmp_path, 6, unit)) == {"different"}
+
+
+def test_a_check_does_not_change_the_part(tmp_path):
+    part = imported(placed(cone_pocket(), random.Random(77)), tmp_path, 15)
+    for seed in range(6):  # the kernel gives a corner of this part a tolerance of 1 mm
+        assert states(part, imported(placed(cone_pocket(), random.Random(seed)), tmp_path, 15)) == {"equivalent"}
+    corners = TopExp_Explorer(part, TopAbs_VERTEX)
+    while corners.More():
+        assert BRep_Tool.Tolerance_s(TopoDS.Vertex(corners.Current())) < 1e-6
+        corners.Next()

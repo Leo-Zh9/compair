@@ -10,12 +10,14 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import re
 from dataclasses import dataclass, field
 
 from OCP.BinTools import BinTools, BinTools_FormatVersion
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Quantity import Quantity_Color
+from OCP.StepBasic import StepBasic_UncertaintyMeasureWithUnit
 from OCP.STEPCAFControl import STEPCAFControl_Reader
 from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
@@ -36,6 +38,10 @@ from OCP.collections import Sequence_TCollection_AsciiString, Sequence_TDF_Label
 
 from . import limits
 from .damaged import damage
+
+
+FINE_NUMBER = re.compile(rb"CARTESIAN_POINT\s*\([^;]*?\.\d{7}")
+UNIT_MM = {"millimetre": 1.0, "inch": 25.4}
 
 
 class ImportError_(Exception):
@@ -88,8 +94,9 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def verify_step_file(path: str) -> bool:
-    """Refuses what cannot be read. True when data is lost that no shape needs, such as a color."""
+def verify_step_file(path: str) -> tuple[bool, bool]:
+    """Refuses what cannot be read. The first value is True when data is lost that no shape needs, such
+    as a color, the second one when no point in the file has more than 6 decimals."""
     size = os.path.getsize(path)
     if size == 0:
         raise ImportError_("empty_file", "file is empty")
@@ -103,10 +110,22 @@ def verify_step_file(path: str) -> bool:
     if b"HEADER;" not in text:
         raise ImportError_("not_step", "STEP header section missing")
     with open(path, "rb") as f:
-        what, shapes = damage(f.read())
+        data = f.read()
+    what, shapes = damage(data)
     if shapes:
         raise ImportError_("damaged", what)
-    return what is not None
+    return what is not None, not FINE_NUMBER.search(data)
+
+
+def _expect_rounding(reader: STEPCAFControl_Reader, unit: float) -> None:
+    """Some files declare an accuracy of 1e-7 mm although their numbers have 6 decimals. The kernel
+    then does not see that an edge ends at the tip of a cone or the pole of a sphere. It gives that
+    face a wrong outline or splits it, and volume and area can be 1 % off."""
+    model = reader.Reader().StepModel()
+    for i in range(1, model.NbEntities() + 1):
+        entity = model.Value(i)
+        if isinstance(entity, StepBasic_UncertaintyMeasureWithUnit):
+            entity.SetValueComponent(max(entity.ValueComponent(), limits.LIN_TOL / unit))
 
 
 def _label_name(label: TDF_Label) -> str:
@@ -167,7 +186,7 @@ def _instance_name(label: TDF_Label) -> str:
 
 
 def read_step(path: str) -> Extraction:
-    damaged = verify_step_file(path)
+    damaged, rounded = verify_step_file(path)
     file_hash = sha256_file(path)
     warnings: list[str] = []
 
@@ -196,6 +215,8 @@ def read_step(path: str) -> Extraction:
     except Exception:
         warnings.append("could not read declared file units")
 
+    if rounded and len(units) == 1 and units[0].lower() in UNIT_MM:
+        _expect_rounding(reader, UNIT_MM[units[0].lower()])
     if not reader.Transfer(doc):
         raise ImportError_("transfer_failed", "STEP transfer to XDE document failed")
 

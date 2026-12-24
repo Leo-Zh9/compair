@@ -17,7 +17,7 @@ import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Transform
 from OCP.Bnd import Bnd_OBB
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepGProp import BRepGProp
@@ -55,6 +55,12 @@ def _trsf(m: np.ndarray) -> gp_Trsf:
 
 def _moved(shape: TopoDS_Shape, m: np.ndarray) -> TopoDS_Shape:
     return BRepBuilderAPI_Transform(shape, _trsf(m), True).Shape()
+
+
+def _common(a: TopoDS_Shape, b: TopoDS_Shape) -> BRepAlgoAPI_Common:
+    """The overlap of copies. The kernel can raise the tolerance of a corner to a millimetre in the shapes
+    that it is given, and a later check of the same part can then go wrong."""
+    return BRepAlgoAPI_Common(*(BRepBuilderAPI_Copy(shape, False, False).Shape() for shape in (a, b)))
 
 
 def _frame(props: dict) -> np.ndarray:
@@ -365,7 +371,7 @@ def _fills(a: _Faces, b: _Faces, shape_a: TopoDS_Shape, shape_b: TopoDS_Shape, m
     Then one of the two measurements is wrong."""
     if max(_nearest(a, b, m)[1].max(), _nearest(b, a, np.linalg.inv(m))[1].max()) > limits.FACE_TOL:
         return False  # some face is somewhere else
-    op = BRepAlgoAPI_Common(shape_a, _moved(shape_b, m))
+    op = _common(shape_a, _moved(shape_b, m))
     return op.IsDone() and abs(_volume(op.Shape()) - volume) <= limits.SAME_VOLUME * volume
 
 
@@ -554,6 +560,18 @@ def _decide(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         ev["candidates"] = tried
         return {"state": EQUIVALENT, "evidence": ev}
 
+    def surfaces_agree(entry: dict, m: np.ndarray, note: str) -> dict | None:
+        dev, refined = surface_deviation(a, b, m, budget)
+        entry["surface_deviation_mm"] = dev if np.isfinite(dev) else None
+        if budget.spent():
+            entry["error"] = "work budget exceeded"
+        if dev > limits.LIN_TOL:
+            return None
+        ev["method"] = "sampled_surface_deviation"
+        ev["surface_deviation_mm"] = dev
+        ev["note"] = note + "; surfaces agree at every sampled point"
+        return equivalent(entry["alignment"], refined)
+
     for name, m in cands:
         if budget.spent():
             tried.append({"alignment": name, "error": "work budget exceeded"})
@@ -568,8 +586,14 @@ def _decide(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
                 entry["same_surface"] = same_surface
                 if same_surface is False:
                     continue
+                # The result is the same if the boolean comes first and fails, but on faces that are almost
+                # in the same place it can run for minutes or crash.
+                if same_surface and _nearest(*faces, m)[1].max() > limits.FACE_EXACT:
+                    result = surfaces_agree(entry, m, "faces meet to within rounding, so no boolean was needed")
+                    if result:
+                        return result
             moved = b if np.array_equal(m, np.eye(4)) else _moved(b, m)
-            op = BRepAlgoAPI_Common(a, moved)
+            op = _common(a, moved)
             if not op.IsDone():
                 entry["error"] = "boolean failed"
                 continue
@@ -582,19 +606,13 @@ def _decide(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         impossible = common > min(va, vb) + skin
         symdiff = max(0.0, va + vb - 2 * common)
         entry["symdiff_mm3"] = None if impossible else symdiff
-        if (impossible or symdiff > skin) and same_surface:
+        if (impossible or symdiff > skin) and same_surface and "surface_deviation_mm" not in entry:
             # Booleans cannot resolve exactly coincident faces from two separate
             # topologies (they report no overlap). The faces already agree, so
             # check the surfaces directly.
-            dev, refined = surface_deviation(a, b, m, budget)
-            entry["surface_deviation_mm"] = dev if np.isfinite(dev) else None
-            if budget.spent():
-                entry["error"] = "work budget exceeded"
-            if dev <= limits.LIN_TOL:
-                ev["method"] = "sampled_surface_deviation"
-                ev["surface_deviation_mm"] = dev
-                ev["note"] = "boolean overlap failed on coincident faces; surfaces agree at every sampled point"
-                return equivalent(name, refined)
+            result = surfaces_agree(entry, m, "boolean overlap failed on coincident faces")
+            if result:
+                return result
         if impossible:
             entry["error"] = "overlap larger than the part"
             continue

@@ -64,9 +64,9 @@ HOLE_MAX_FACES = 1000
 
 # Bumped whenever an algorithm's output can change; part of every cache key.
 ALGO_VERSIONS = {
-    "extract": "4",
+    "extract": "5",
     "part_props": "4",
     "mesh": "3",
-    "equivalence": "16",
+    "equivalence": "17",
     "interference": "2",
 }
