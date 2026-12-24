@@ -83,7 +83,7 @@
    "metadata_changed": 50,
    "position_modified": 14
   },
-  "bytes": 1773893
+  "bytes": 1990747
  },
  {
   "name": "jubilee-groovemount",
@@ -110,7 +110,7 @@
    "metadata_changed": 1,
    "position_modified": 9
   },
-  "bytes": 3772840
+  "bytes": 3843172
  },
  {
   "name": "stealthchanger-sb-backplate",
@@ -136,7 +136,7 @@
    "geometry_modified": 1,
    "metadata_changed": 1
   },
-  "bytes": 388088
+  "bytes": 411490
  },
  {
   "name": "voron-tap-r6-r8",
@@ -168,6 +168,6 @@
    "removed": 41,
    "unresolved_identity": 5
   },
-  "bytes": 2278385
+  "bytes": 2632312
  }
 ]
