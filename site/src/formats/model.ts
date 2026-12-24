@@ -13,6 +13,7 @@ import { fromScene, part } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { looks } from "./look.ts";
+import { incomplete } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
@@ -207,6 +208,8 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const api = await reader();
       const method =
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
+      if (method !== "ReadStepFile" && incomplete(type, bytes))
+        throw new Error(`This ${type.toUpperCase()} file is cut off or damaged. A part of it is missing. Download or export it again.`);
       const { result: r, short } = watched(() => api[method](bytes, OCCT_PARAMS));
       // Without room it says that all is well and gives no shapes, or shapes without triangles, or it fails.
       const full = size(api) >= 2 ** 31 - 65536;

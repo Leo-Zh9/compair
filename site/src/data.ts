@@ -84,7 +84,12 @@ export async function compareFiles(
       // The helper reads the new file while the worker reads the old one. It starts here and not in the worker,
       // because a worker that is busy cannot start another.
       const helper = both ? new Worker(VENDOR + "parse-worker.js") : undefined;
-      const timer = setTimeout(() => done("Comparison timed out. Try a smaller model."), timeLimit(base.bytes.length + head.bytes.length, needsKernel([base.name, head.name])));
+      // The kernel never ends on some damaged BREP files.
+      let reading = [base, head].every(({ name }) => /\.brep$/i.test(name));
+      const timer = setTimeout(
+        () => done(reading ? "The BREP files could not be read in time. One of them may be damaged. Export it again." : "Comparison timed out. Try a smaller model."),
+        timeLimit(base.bytes.length + head.bytes.length, needsKernel([base.name, head.name])),
+      );
       const cancel = () => done("Comparison cancelled.");
       signal?.addEventListener("abort", cancel, { once: true });
       function done(error?: string) {
@@ -95,7 +100,10 @@ export async function compareFiles(
         if (error) reject(new Error(error));
       }
       worker.onmessage = ({ data }) => {
-        if (data.progress) return progress(data.progress);
+        if (data.progress) {
+          reading &&= data.progress.startsWith("Reading");
+          return progress(data.progress);
+        }
         if (data.alone) return helper?.terminate();
         if (!data.result) return done(data.error || "Could not read the model.");
         done();
