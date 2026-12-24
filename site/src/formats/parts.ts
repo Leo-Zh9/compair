@@ -3,6 +3,7 @@ import { BufferGeometry, Matrix4, Mesh, Object3D, Vector3 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Painted } from "./colors.ts";
 import type { Look } from "./look.ts";
+import { atRest } from "./bones.ts";
 import { instanceId } from "./shapes.ts";
 import { Unsupported } from "./unsupported.ts";
 
@@ -54,14 +55,14 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
   let vertices = 0;
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
-    if ("isSkinnedMesh" in o || "isInstancedMesh" in o || o.morphTargetInfluences?.length)
+    if ("isInstancedMesh" in o || o.morphTargetInfluences?.length)
       throw new Unsupported("Export the model without morph targets.");
     vertices += o.geometry.attributes.position.count;
     const top = owner(o);
     if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw new Error("The scene is too large.");
     const path: string[] = [];
     for (let node = top.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
-    const mesh = fromGeometry(o.geometry, top.name || "Mesh", o.matrixWorld, scale, path);
+    const mesh = fromGeometry(atRest(o), top.name || "Mesh", o.matrixWorld, scale, path);
     if (!top.name) mesh.unnamed = true;
     if (look) mesh.look = [look(o)];
     if (painted) mesh.painted = painted(o);
