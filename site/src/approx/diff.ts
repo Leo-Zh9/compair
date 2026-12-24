@@ -1180,21 +1180,33 @@ export function approximateDiff(
   // BOM by identical mesh: parts grouped by shape. A changed part counts in the
   // group of its head counterpart, as in `datum diff`, so a reshaped part is not
   // listed as one shape gone and another arrived.
-  type Cluster = { rep: Desc; names: Map<string, number>; base: number; head: number };
+  // A part with several bodies is one piece.
+  type Cluster = { rep: Desc[]; names: Map<string, number>; base: number; head: number };
   const clusters: Cluster[] = [];
   const clusterOf = new Map<Part, Cluster>();
   const partner = new Map(pairs.map(([b, h]) => [b, h]));
+  const samePieces = (one: Desc[], two: Desc[]) => {
+    if (one.length !== two.length) return false;
+    const rest = [...two];
+    return one.every((d) => {
+      const i = rest.findIndex((other) => sameShape(d, other, tol));
+      if (i >= 0) rest.splice(i, 1);
+      return i >= 0;
+    });
+  };
   for (const [ps, side] of [[head, "head"], [base, "base"]] as const) {
-    for (const p of ps) {
-      const h = side === "base" ? partner.get(p) : undefined;
-      let cl = h ? clusterOf.get(h) : clusters.find((c) => sameShape(c.rep, p.d, tol));
+    const pieces = new Map<number | Part, Part[]>();
+    for (const p of ps) pieces.set(p.partOf ?? p, [...(pieces.get(p.partOf ?? p) ?? []), p]);
+    for (const bodies of pieces.values()) {
+      const h = side === "base" ? bodies.map((p) => partner.get(p)).find(Boolean) : undefined, shape = bodies.map((p) => p.d);
+      let cl = h ? clusterOf.get(h) : clusters.find((c) => samePieces(c.rep, shape));
       if (!cl) {
-        cl = { rep: p.d, names: new Map(), base: 0, head: 0 };
+        cl = { rep: shape, names: new Map(), base: 0, head: 0 };
         clusters.push(cl);
       }
-      clusterOf.set(p, cl);
+      for (const p of bodies) clusterOf.set(p, cl);
       cl[side]++;
-      cl.names.set(p.label, (cl.names.get(p.label) ?? 0) + 1);
+      cl.names.set(bodies[0].label, (cl.names.get(bodies[0].label) ?? 0) + 1);
     }
   }
   const geometryBom: BOMLine[] = clusters

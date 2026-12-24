@@ -84,5 +84,21 @@ test("the bodies of one part that went are one row", () => {
   const changes = [0, 1, 2, 3, 5].map((i) => ({ category: "removed", level: "part", name: base[i].name, occ: { base: [i], head: [] } }));
   const report = { changes, counts: { removed: 5 }, registration: null }, scene = { base, head: [], pairs: [], registration: null };
   assert.deepEqual(groupsFor(changeRows(report, scene), scene, report).map((group) => [groupText(group, report).label, group.map(delta).join(", ")]),
-    [["Removed", "Body removed, Body removed"], ["2 bodies removed", "Body removed, Body removed"], ["Body removed", "Body removed"]]);
+    [["Removed", "Body removed, Body removed"], ["2 of 3 bodies removed", "Body removed, Body removed"], ["Body removed", "Body removed"]]);
+});
+
+test("a move of one body is no move of its part, and equal parts are one row", () => {
+  // Two equal parts of two bodies, and one of three.
+  const head = [1, 1, 2, 2, 3, 3, 3].map((partOf, i) => ({ id: String(i), name: partOf < 3 ? "Rail" : "Frame", path: "", def: partOf < 3 ? "rail " + (i % 2) : "frame " + i, partOf, m: [], g: i }));
+  const label = (moved, by = () => 3) => {
+    const changes = moved.map((i) => ({ category: "position_modified", level: "part", name: head[i].name, occ: { base: [i], head: [i] }, before: [i, 0, 0], after: [i + by(i), 0, 0], evidence: { centroid_moved_mm: by(i) } }));
+    const report = { changes, counts: {}, registration: null }, scene = { base: head, head, pairs: [], registration: null };
+    return groupsFor(changeRows(report, scene), scene, report).map((group) => groupText(group, report).label);
+  };
+  assert.deepEqual(label([0]), ["Body moved 3 mm"]);
+  assert.deepEqual(label([0, 1]), ["Moved 3 mm"]);
+  assert.deepEqual(label([0, 1, 2, 3]), ["2 moved 3 mm"]);
+  assert.deepEqual(label([0, 2]), ["2 bodies moved 3 mm"]);
+  assert.deepEqual(label([4, 6]), ["2 of 3 bodies moved 3 mm"]);
+  assert.deepEqual(label([4, 5, 6], (i) => (i === 5 ? 1 : 3)), ["2 of 3 bodies moved 3 mm", "Body moved 1 mm"]);
 });

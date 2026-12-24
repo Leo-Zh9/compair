@@ -31,7 +31,7 @@ export interface ChangeRow {
   peak?: number; // largest sampled distance between the two surfaces, mm
   positionUnclear?: boolean; // reshaped, and nobody knows where the old shape lies on the new one
   placements: number;
-  body?: { of: number; count: number }; // this body came or went, and that part has so many
+  body?: { of: number; count: number }; // it is one of so many bodies of this part
   detail: string;
   property?: ReturnType<typeof propertyDisplay>;
   in3d: boolean;
@@ -54,6 +54,7 @@ function commonPrefix(paths: string[]) {
   return out.join(" / ");
 }
 
+const BODIES = new Set<Category>(["added", "removed", "geometry_modified", "position_modified"]); // changes that one body of a part can have
 const once = new Set(["block", "joint", "link"]); // drawn in several pieces, but there only once
 
 function detail(c: Change): string {
@@ -126,9 +127,10 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
       in3d: c.occ.base.length + c.occ.head.length > 0,
     };
     if (c.category === "metadata_changed") row.recolored = c.field === "color";
-    if (c.category === "added" || c.category === "removed") {
-      const side = c.category === "added" ? "head" : "base", { partOf } = scene[side][c.occ[side][0]] ?? {};
-      if (partOf !== undefined) row.body = { of: partOf, count: scene[side].filter((o) => o.partOf === partOf).length };
+    if (BODIES.has(c.category)) {
+      const side = c.category === "removed" ? "base" : "head", partOf = scene[side][c.occ[side][0]]?.partOf;
+      const count = partOf === undefined ? 0 : scene[side].filter((o) => o.partOf === partOf).length;
+      if (count > 1) row.body = { of: partOf!, count };
     }
     if (c.numbers) row.numbers = {
       count: c.numbers.reduce((sum, { count }) => sum + count, 0),
