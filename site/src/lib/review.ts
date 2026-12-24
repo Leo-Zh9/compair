@@ -28,7 +28,9 @@ const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : Str
 // Samples can miss the farthest point, so more digits would only look exact.
 const sampled = (n: number) => +(n < 1 ? n.toPrecision(2) : n.toFixed(1)) + " mm";
 export const SAMPLED = "Sampled, so the true distance can be larger";
-export function delta(row: ChangeRow) {
+const lower = (text: string) => text[0].toLowerCase() + text.slice(1);
+export function delta(row: ChangeRow): string {
+  if (row.body && row.cat !== "geometry_modified") return "Body " + lower(delta({ ...row, body: undefined }));
   // Kernel noise next to a real turn is not a distance.
   const movedMm = (row.movedDeg || row.turned) && (row.movedMm ?? 0) < 0.0005 ? 0 : row.movedMm;
   const move = [
@@ -56,7 +58,7 @@ export function delta(row: ChangeRow) {
     case "quantity_changed":
       return row.detail.replace("quantity", "Quantity");
     default:
-      return row.body ? "Body " + row.cat : row.cat === "added" ? "Added" : "Removed";
+      return row.cat === "added" ? "Added" : "Removed";
   }
 }
 
@@ -119,7 +121,11 @@ export function groupText(group: ChangeRow[], report: Report) {
   const name = displayName(r.part);
   if (rows.length < 2) return { name, label: delta(r) };
   if (!isPart(r, report)) return { name, label: rows.length + " " + LABEL[r.cat] };
-  if (r.body) return { name, label: ofOnePart(rows) && rows.length === r.body.count ? delta({ ...r, body: undefined }) : `${rows.length} bodies ${r.cat}` };
+  if (r.body) {
+    const parts = new Set(rows.map((other) => other.body!.of)).size, what = delta({ ...r, body: undefined });
+    const whole = rows.length === parts * r.body.count, bodies = rows.length + (parts > 1 ? "" : " of " + r.body.count) + " bodies ";
+    return { name, label: !whole ? bodies + lower(what) : parts > 1 ? parts + " " + lower(what) : what };
+  }
   return {
     name: rows.every((other) => other.part === r.part) ? name : displayName(withoutCounter(r.part)),
     label: rows.length + " " + delta(r).toLowerCase(), // the same for every placement
@@ -169,6 +175,9 @@ function sameTurn({ evidence: a }: Change, { evidence: b }: Change) {
   return along("turn", 0.99999) || along("own_axis", 0.9999); // half a degree
 }
 
+// The same for the bodies of one part that have the same change.
+export const bodyKey = (r: ChangeRow) => (r.body ? [r.body.of, r.cat, delta(r)].join() : "row" + r.i);
+
 export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus?: string) {
   const groups = new Map<string, ChangeRow[]>();
   const definitions = new Map<string, string>();
@@ -190,6 +199,8 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
   const together = (a: Change, b: Change) => a.category !== "position_modified" || (
     sameTurn(a, b) &&
     [0, 1, 2].every((k) => Math.abs(went(a, k) - went(b, k)) <= 0.02)); // less does not count as a move
+  const bodiesOf = new Map<string, ChangeRow[]>();
+  for (const r of rows) if (r.body) bodiesOf.set(bodyKey(r), [...(bodiesOf.get(bodyKey(r)) ?? []), r]);
   const parts = new Map<string, ChangeRow[]>();
   const keys = new Map<ChangeRow, string>();
   // A quantity has a name and no placement. It joins the part that came or went if only one has that name.
@@ -197,11 +208,12 @@ export function groupsFor(rows: ChangeRow[], scene: Scene, report: Report, focus
   for (const r of rows) {
     if (!isPart(r, report)) continue;
     const c = report.changes[r.i], defs = defsOf(c);
-    // Several bodies of a part that came or went are one row.
-    const several = !!r.body && rows.some((o) => o !== r && o.cat === r.cat && o.body?.of === r.body!.of);
-    const text = JSON.stringify(several ? [r.body!.of, r.cat] : [defs, normaliseName(r.part), r.cat, delta(r), r.cat === "geometry_modified" ? "" : r.detail]);
+    // The bodies of a part with the same change are one row, and so are equal parts.
+    const bodies = bodiesOf.get(bodyKey(r)) ?? [], several = bodies.length > 1;
+    const what = several ? bodies.map((body) => defsOf(report.changes[body.i]).join()).sort() : defs;
+    const text = JSON.stringify([what, normaliseName(r.part), r.cat, delta(r), r.cat === "geometry_modified" ? "" : r.detail]);
     const firsts = parts.get(text) ?? [];
-    const first = defs.includes(null) && !several ? undefined : firsts.find((o) => together(report.changes[o.i], c));
+    const first = firsts.find((o) => (defs.includes(null) ? several && o.body!.of === r.body!.of : true) && together(report.changes[o.i], c));
     if (!first) firsts.push(r);
     parts.set(text, firsts);
     keys.set(r, "part" + (first ?? r).i);
