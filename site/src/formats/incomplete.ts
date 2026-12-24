@@ -1,0 +1,24 @@
+// Both return where the last line begins, when all that the file announces is there.
+
+// An IGES file ends with the number of lines in each section.
+function endOfIges(text: string) {
+  const end = /^S *(\d+)G *(\d+)D *(\d+)P *(\d+)/m.exec(text), found = new Map<string, number>();
+  for (const [, section] of text.matchAll(/([SGDP])[ \d]{7}[ \t\r]*$/gm)) found.set(section, (found.get(section) ?? 0) + 1);
+  return ["S", "G", "D", "P"].every((section, i) => (found.get(section) ?? 0) >= +(end?.[i + 1] ?? Infinity)) ? end!.index : -1;
+}
+
+// A BREP file ends with its shapes, after their number. The last line names the shape that holds the others.
+function endOfBrep(text: string) {
+  const [, announced, shapes = ""] = /^TShapes (\d+)\s*$([^]*)/m.exec(text) ?? [];
+  const count = shapes.match(/^(?:Ve|Ed|Wi|Fa|Sh|So|CS|Co)\s*$/gm)?.length;
+  return count === +announced && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
+}
+
+// The CAD kernel takes what is left of an IGES file for the whole, and on some BREP files it never ends. A file that
+// does not begin like one of them is left to the kernel, which refuses it.
+export function incomplete(type: string, bytes: Uint8Array) {
+  const brep = type === "brep", text = new TextDecoder("latin1").decode(bytes);
+  if (!(brep ? /^\s*(?:DBRep_DrawableShape\s+)?CASCADE Topology V/ : /^.*S[ \d]{7}[ \t]*\r?\n/).test(text)) return false;
+  const end = brep ? endOfBrep(text) : endOfIges(text);
+  return end < 0 || text.slice(0, end).includes("\0");
+}
