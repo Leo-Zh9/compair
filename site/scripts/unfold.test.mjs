@@ -45,7 +45,46 @@ test("a small file that places its parts a million times is refused before the c
   for (const check of [() => checkStep(assemblies(12)), () => checkStep(mapped(12)), () => checkBrep(brep(12)), () => checkIges(iges(figures(12))), () => checkIges(iges(groups(12)))]) check();
   // Assemblies that contain themselves
   await assert.rejects(open("a.dae", dae(1).replace('url="#n0"', 'url="#n1"')), many);
-  assert.throws(() => checkStep(step("#1=NEXT_ASSEMBLY_USAGE_OCCURRENCE('','','',#5,#6,$);\n#2=NEXT_ASSEMBLY_USAGE_OCCURRENCE('','','',#6,#5,$);\n")), many);
+  assert.throws(() => checkBrep(bytes("\nTShapes 1\nCo\n\n0\n+1 0 *\n\n+1 0")), many);
+  // A long chain is no reason to stop
+  checkStep(step(steps(30000, (i) => `#${i + 60001}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('','','',#${i + 1},#${i + 2},$);\n`)));
+  assert.throws(() => checkStep(step(steps(60000, (i) => `#${i + 60002}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('','','',#${i + 1},#${i + 2},$);\n`))), many);
+});
+
+test("another way of writing the same file hides no copies", () => {
+  const twist = (make, ...changes) => {
+    let text = new TextDecoder().decode(make);
+    for (const [from, to] of changes) assert.notEqual(text, (text = text.replaceAll(from, to)));
+    return bytes(text);
+  };
+  for (const changes of [
+    [["=MAPPED_ITEM", "=MPPITM"], ["=REPRESENTATION_MAP", "=RPRMP"], ["=SHAPE_REPRESENTATION", "=SHPRPR"]],
+    [["=SHAPE_REPRESENTATION", "=SHAPE_REPRESENTATION_WITH_PARAMETERS"]],
+    [[/=SHAPE_REPRESENTATION(.*);/g, "=(REPRESENTATION$1SHAPE_REPRESENTATION());"]],
+    [["MAPPED_ITEM(''", `MAPPED_ITEM('${"n".repeat(10001)}'`]],
+    [["MAPPED_ITEM(''", `MAPPED_ITEM(${"'a',".repeat(100)}''`]],
+    [["HEADER;", "HEADER;\n/* ' */ ' ;\nFILE_NAME('');"], ["=MAPPED_ITEM(", "/**/=/* it's */MAPPED_ITEM/* ( */("]],
+    [["MAPPED_ITEM(''", "MAPPED_ITEM('it's;#7=('"]],
+    [["=MAPPED_ITEM(''", "\r\n=\tMapped_Item\n( ''"], [",#", " ,\n#"]],
+    [["ENDSEC;\nEND-ISO", "#20=DIRECTION('',(0.));#020=PLANE('',$);ENDSEC;\nEND-ISO"]],
+  ]) {
+    assert.throws(() => checkStep(twist(mapped(20), ...changes)), many, String(changes));
+    checkStep(twist(mapped(8), ...changes));
+  }
+  assert.throws(() => checkStep(twist(assemblies(20), [/NEXT_ASSEMBLY_USAGE_OCCURRENCE/gi, "NAUO"])), many);
+  for (const space of ["\n", "\t", "\r\n  "]) assert.throws(() => checkBrep(twist(brep(20), [/(\+\d+) (\d)/g, "$1" + space + "$2"])), many);
+});
+
+test("representations that are linked to each other do not hold each other", () => {
+  const rep = (id, items) => `#${id}=SHAPE_REPRESENTATION('',(${items}),$);\n`, link = (id, one, two) => `#${id}=SHAPE_REPRESENTATION_RELATIONSHIP('','',#${one},#${two});\n`;
+  const product = "#4=PRODUCT_DEFINITION_SHAPE('','',#5);\n#5=PRODUCT_DEFINITION('','',$,$);\n#6=SHAPE_DEFINITION_REPRESENTATION(#4,#9);\n";
+  checkStep(step(`${product}${rep(9, "#10")}#10=MAPPED_ITEM('',#11,$);\n#11=REPRESENTATION_MAP($,#12);\n${rep(12, "#13")}#13=MANIFOLD_SOLID_BREP('',$);\n${link(14, 9, 12)}`));
+  // Many linked to one, each with a product of its own
+  checkStep(step(steps(8000, (i) => `#${i + 100000}=PRODUCT_DEFINITION_SHAPE('','',#${i + 200000});\n#${i + 300000}=SHAPE_DEFINITION_REPRESENTATION(#${i + 100000},#${i + 400000});\n${rep(i + 400000, "$")}${link(i + 500000, i + 400000, 1)}`) + rep(1, "$")));
+  // What a product gets by a link counts for each place
+  const shell = (n) => step(`${product}${rep(9, "$")}${link(8, 9, 12)}${rep(12, "#13")}#13=CLOSED_SHELL('',(${Array(n).fill("#7").join()}));\n${steps(4000, (i) => `#${i + 100}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('','','',#50,#5,$);\n`)}`);
+  checkStep(shell(1000));
+  assert.throws(() => checkStep(shell(1001)), many);
 });
 
 test("one part with many faces is refused when its copies have more than four million", () => {

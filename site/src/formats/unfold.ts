@@ -10,13 +10,23 @@ export function refuseCopies(nodes: number, faces = 0) {
   if (nodes > maxNodes || faces > maxTriangles) throw new Error("The file places its parts too many times. Choose an assembly with at most 5,000 parts.");
 }
 
-// How much one node holds with everything inside it. What contains itself never ends.
-export function sizes<T>(own: (one: T) => number, inside: (one: T) => T[]) {
-  const known = new Map<T, number>();
+// How much one node holds with everything inside it. What contains itself never ends, unless a circle counts as less.
+export function sizes<T>(own: (one: T) => number, inside: (one: T) => T[], circle = Infinity) {
+  const known = new Map<T, number>(), open = new Set<T>();
   return function size(one: T): number {
-    if (!known.has(one)) {
-      known.set(one, Infinity);
-      known.set(one, inside(one).reduce((sum, child) => sum + size(child), own(one)));
+    // Without calls inside each other, because a chain can be long
+    for (const next = [one]; next.length; ) {
+      const node = next.at(-1)!;
+      if (known.has(node) && !open.has(node)) next.pop();
+      else if (!open.has(node)) {
+        open.add(node);
+        known.set(node, circle);
+        for (const child of inside(node)) if (!known.has(child)) next.push(child);
+      } else {
+        known.set(node, inside(node).reduce((sum, child) => sum + known.get(child)!, own(node)));
+        open.delete(node);
+        next.pop();
+      }
     }
     return known.get(one)!;
   };
@@ -64,47 +74,48 @@ export function nameCounter() {
 }
 
 type Placed = { inside: number[]; nodes: number; faces: number };
-function checkCopies(all: Map<number, Placed>) {
+function checkCopies(all: Map<number, Placed>, circle?: number, most = 1) {
   const inside = (id: number) => all.get(id)?.inside ?? [];
-  const nodes = sizes((id: number) => all.get(id)?.nodes ?? 0, inside), faces = sizes((id: number) => all.get(id)?.faces ?? 0, inside);
-  for (const id of all.keys()) refuseCopies(nodes(id), faces(id));
+  const nodes = sizes((id: number) => all.get(id)?.nodes ?? 0, inside, circle), faces = sizes((id: number) => all.get(id)?.faces ?? 0, inside, circle);
+  for (const id of all.keys()) refuseCopies(nodes(id) / most, faces(id));
 }
 
-// Products hold others and have representations, and a representation can hold others as mapped items.
+// The kernel knows a short name for each type as well. What it does not know by name counts like any other entity,
+// except the points, curves and looks, which hold nothing and are most of a file.
+const NONE = /^(?:CARTESIAN_POINT|DIRECTION|VECTOR|LINE|CIRCLE|ELLIPSE|PLANE|AXIS\w*|VERTEX_\w+|ORIENTED_EDGE|EDGE_(?:CURVE|LOOP)|FACE_\w*BOUND|ADVANCED_FACE|(?!SHELL_)\w*(?:SURFACE|CURVE)(?:_WITH_KNOTS)?|\w*(?:STYLE|COLOU?R|UNIT|CONTEXT|MEASURE)\w*)$/;
+const PART = /^(?:NEXT_ASSEMBLY_USAGE_OCCURRENCE|NAUO|SPECIFIED_HIGHER_USAGE_OCCURRENCE|SHUO)$/, SHAPE = /^(?:SHAPE_DEFINITION_REPRESENTATION|SHDFRP)$/;
+const LINK = /^(?:SHAPE_REPRESENTATION_RELATIONSHIP|SHRPRL)$/, SHELL = /^(?:(?:CLOSED|OPEN)_SHELL|CLSSHL|OPNSHL)$/;
+
+// A product has parts and representations. Each representation holds what it names, such as solids and mapped items,
+// which name another representation. A product also gets those that are linked to its own, but only one step far. The
+// number of a representation with its links is the negative one.
 export function checkStep(bytes: Uint8Array) {
-  const entities = entitiesOf(bytes, ["NEXT_ASSEMBLY_USAGE_OCCURRENCE", "PRODUCT_DEFINITION_SHAPE", "SHAPE_DEFINITION_REPRESENTATION", "SHAPE_REPRESENTATION_RELATIONSHIP",
-    "MAPPED_ITEM", "REPRESENTATION_MAP", "MANIFOLD_SOLID_BREP", "FACETED_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL", "CLOSED_SHELL", "OPEN_SHELL", "ORIENTED_CLOSED_SHELL", "\\w*SHAPE_REPRESENTATION"]);
   const all = new Map<number, Placed>(), linked = new Map<number, number[]>();
-  const put = (id: number) => all.get(id) ?? all.set(id, { inside: [], nodes: 0, faces: 0 }).get(id)!;
-  const link = (from: number, to: number) => linked.get(from)?.push(to) ?? linked.set(from, [to]);
-  for (const { type, refs: [one, two] } of entities.values()) if (type === "SHAPE_REPRESENTATION_RELATIONSHIP") link(one, two), link(two, one);
-  const together = (id: number) => {
-    const found = new Set([id]);
-    for (const one of found) for (const other of linked.get(one) ?? []) found.add(other);
-    return [...found];
-  };
-  for (const [id, { type, refs }] of entities) {
-    if (type === "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
-      const whole = put(refs[0]);
-      whole.nodes++;
-      whole.inside.push(refs[1]);
-    } else if (type === "SHAPE_DEFINITION_REPRESENTATION") put(entities.get(refs[0])?.refs[0] ?? -1).inside.push(...together(refs[1]));
-    else if (type === "CLOSED_SHELL" || type === "OPEN_SHELL") put(id).faces = refs.length;
-    else if (type === "MAPPED_ITEM") Object.assign(put(id), { nodes: 1, inside: together(entities.get(refs[0])?.refs[1] ?? -1) });
-    else if (!/^(?:PRODUCT_DEFINITION_SHAPE|SHAPE_REPRESENTATION_RELATIONSHIP|REPRESENTATION_MAP|CONTEXT_DEPENDENT.*)$/.test(type)) put(id).inside = refs;
+  const add = (map: Map<number, number[]>, from: number, to: number) => map.get(from)?.push(to) ?? map.set(from, [to]);
+  const entities = entitiesOf(bytes, (type) => !NONE.test(type)), parts = new Map<number, number[]>();
+  for (const [id, { types, refs }] of entities) {
+    const is = (type: RegExp) => types.some((name) => type.test(name)), [one = -1, two = -1] = refs;
+    if (is(PART)) add(parts, one, two);
+    else if (is(SHAPE)) add(parts, entities.get(one)?.refs[0] ?? -1, -two);
+    else if (is(LINK) && !types.some((name) => name.endsWith("TRANSFORMATION"))) add(linked, one, two), add(linked, two, one);
+    else all.set(id, is(SHELL) ? { inside: [], nodes: 1, faces: refs.length } : { inside: refs, nodes: 1, faces: 0 });
   }
-  checkCopies(all);
+  for (const [id, inside] of parts) {
+    all.set(id, { inside, nodes: 6, faces: 0 });
+    for (const one of inside) if (one < 0) all.set(one, { inside: [-one, ...(linked.get(-one) ?? [])], nodes: 0, faces: 0 });
+  }
+  checkCopies(all, 0, 6); // a product counts as six, about as much as the representations, solids and shells of a part
 }
 
 // Every shape is written after what it holds. The last one has number 1.
 export function checkBrep(bytes: Uint8Array) {
-  const text = new TextDecoder("latin1").decode(bytes), from = text.lastIndexOf("\nTShapes ");
+  const text = new TextDecoder("latin1").decode(bytes), from = text.search(/^TShapes\s/m);
   if (from < 0) return;
   const starts = Array.from(text.slice(from).matchAll(/^(Ve|Ed|Wi|Fa|Sh|So|CS|Co)\s*$/gm), ({ 1: type, index }) => ({ type, at: from + index }));
   const all = new Map<number, Placed>();
   starts.forEach(({ type, at }, i) => {
     if (!["Sh", "So", "CS", "Co"].includes(type)) return;
-    const inside = Array.from(text.slice(at, starts[i + 1]?.at).split("*")[0].matchAll(/[-+ie](\d+) \d+/g), ([, id]) => +id);
+    const inside = Array.from(text.slice(at, starts[i + 1]?.at).split("*")[0].matchAll(/[-+ie](\d+)\s+\d+/g), ([, id]) => +id);
     all.set(starts.length - i, { inside, nodes: type === "Sh" ? 0 : 1, faces: type === "Sh" ? inside.length : 0 });
   });
   checkCopies(all);

@@ -16,11 +16,48 @@ export function textOf(bytes: Uint8Array) {
   }
 }
 
-// The entities of some types, with their texts and the numbers of the entities that they name.
-export function entitiesOf(bytes: Uint8Array, types: string[]) {
-  const all = textOf(bytes), text = all.includes("/*") ? all.replace(/'[^']*'|\/\*[^]*?\*\//g, (found) => (found[0] === "'" ? found : " ")) : all;
-  const entity = new RegExp(String.raw`#(\d+)\s*=\s*(${types.join("|")})\s*\(([^';]*(?:'[^']{0,9999}'[^';]*){0,99})\)\s*;`, "gi");
-  return new Map(Array.from(text.matchAll(entity), ([, id, type, rest]) => [+id, {
-    type: type.toUpperCase(), rest, refs: Array.from(rest.replace(/'[^']*'/g, "").matchAll(/#(\d+)/g), ([, ref]) => +ref),
-  }]));
+// The entities of a STEP file that have a wanted type, with the numbers of those that they name. Read letter by letter
+// as the CAD kernel does: a text only ends where a comma or a bracket follows, and a comment can stand anywhere.
+export type StepEntity = { types: string[]; refs: number[]; text: string };
+export function entitiesOf(bytes: Uint8Array, wanted: (type: string) => boolean) {
+  const all = textOf(bytes), code = (i: number) => all.charCodeAt(i), found = new Map<number, StepEntity>();
+  const digit = (c: number) => c >= 48 && c < 58, word = (c: number) => digit(c) || c === 95 || ((c | 32) >= 97 && (c | 32) <= 122);
+  // Where the blanks and comments end that begin at i
+  const skip = (i: number) => {
+    while (i < all.length) {
+      if (code(i) <= 32) i++;
+      else if (code(i) === 47 && all[i + 1] === "*") i = all.indexOf("*/", i + 2) < 0 ? all.length : all.indexOf("*/", i + 2) + 2;
+      else break;
+    }
+    return i;
+  };
+  let id = 0, start = 0, types: string[] = [], refs: number[] = [];
+  const close = (end: number) => {
+    if (!types.some(wanted)) return;
+    const before = found.get(id); // a second entity with this number does not hide the first
+    if (before) before.types.push(...types), refs.forEach((ref) => before.refs.push(ref));
+    else found.set(id, { types, refs, text: all.slice(start, end) });
+  };
+  for (let i = skip(0); i < all.length; i = skip(i)) {
+    const c = code(i), from = i++;
+    if (c === 39) {
+      for (let next = 0; next !== 41 && next !== 44; next = code(i)) {
+        i = all.indexOf("'", i) + 1;
+        if (!i) i = all.length;
+        const end = i;
+        while (code(i) === 32 || code(i) === 10 || code(i) === 13) i++;
+        if (end === all.length) break;
+      }
+    } else if (c === 35) {
+      let number = 0;
+      for (; digit(code(i)); i++) number = 10 * number + code(i) - 48;
+      if (all[skip(i)] === "=") close(from), ([id, start, types, refs] = [number, from, [], []]);
+      else refs.push(number);
+    } else if (word(c)) {
+      while (word(code(i))) i++;
+      if (all[skip(i)] === "(") types.push(all.slice(from, i).toUpperCase());
+    }
+  }
+  close(all.length);
+  return found;
 }

@@ -5,21 +5,21 @@ import { decoded, entitiesOf } from "./stepText.ts";
 
 type Component = { name: string; faces: number; children: Component[] };
 
-const TYPES = ["PRODUCT", "PRODUCT_DEFINITION_FORMATION", "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE", "PRODUCT_DEFINITION",
+const TYPES = new Set(["PRODUCT", "PRODUCT_DEFINITION_FORMATION", "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE", "PRODUCT_DEFINITION",
   "NEXT_ASSEMBLY_USAGE_OCCURRENCE", "PRODUCT_DEFINITION_SHAPE", "SHAPE_DEFINITION_REPRESENTATION", "SHAPE_REPRESENTATION_RELATIONSHIP",
   "SHAPE_REPRESENTATION", "ADVANCED_BREP_SHAPE_REPRESENTATION", "MANIFOLD_SURFACE_SHAPE_REPRESENTATION", "MANIFOLD_SOLID_BREP",
-  "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL", "CLOSED_SHELL", "OPEN_SHELL", "ORIENTED_CLOSED_SHELL"];
+  "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL", "CLOSED_SHELL", "OPEN_SHELL", "ORIENTED_CLOSED_SHELL"]);
 
 // The tree of assemblies in a STEP file, down to how many faces each part has.
 function components(bytes: Uint8Array): Component[] {
-  const entities = entitiesOf(bytes, TYPES);
-  const of = (...types: string[]) => [...entities].filter(([, e]) => types.includes(e.type));
+  const entities = entitiesOf(bytes, (type) => TYPES.has(type));
+  const of = (...types: string[]) => [...entities].filter(([, e]) => types.includes(e.types[0]));
   const linked = new Map<number, number[]>(), link = (from: number, to: number) => linked.set(from, [...(linked.get(from) ?? []), to]);
   for (const [, { refs: [shape, representation] }] of of("SHAPE_DEFINITION_REPRESENTATION")) link(entities.get(shape)?.refs[0] ?? -1, representation);
   for (const [, { refs: [one, two] }] of of("SHAPE_REPRESENTATION_RELATIONSHIP")) link(one, two), link(two, one);
   // A representation has solids, a solid has shells, and a hollow one names them by another entity.
   const faces = (id: number, depth = 4): number => {
-    const { type = "", refs = [] } = entities.get(id) ?? {};
+    const { types: [type] = [], refs = [] } = entities.get(id) ?? {};
     if (type === "CLOSED_SHELL" || type === "OPEN_SHELL") return refs.length;
     return depth ? refs.reduce((sum, ref) => sum + faces(ref, depth - 1), 0) : 0;
   };
@@ -34,7 +34,7 @@ function components(bytes: Uint8Array): Component[] {
   const component = (id: number): Component => {
     if (!known.has(id)) {
       const product = entities.get(entities.get(entities.get(id)?.refs[0] ?? -1)?.refs[0] ?? -1);
-      const [number, name] = Array.from(product?.rest.matchAll(/'((?:[^']|'')*)'/g) ?? [], ([, text]) => decoded(text));
+      const [number, name] = Array.from(product?.text.matchAll(/'((?:[^']|'')*)'/g) ?? [], ([, text]) => decoded(text));
       const found: Component = { name: name || number || "", faces: shape(id), children: [] };
       known.set(id, found);
       found.children = (uses.get(id) ?? []).map(component);
