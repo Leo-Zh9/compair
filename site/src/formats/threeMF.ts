@@ -5,6 +5,7 @@ import type { ParsedPart } from "../approx/diff.ts";
 import { damaged } from "./damaged.ts";
 import { numbers, part } from "./parts.ts";
 import type { Helpers } from "./helpers.ts";
+import { nameCounter } from "./unfold.ts";
 import { Unsupported } from "./unsupported.ts";
 
 type Ref = { id: string; m: Matrix4; path?: string };
@@ -241,6 +242,7 @@ export function threeMF(bytes: Uint8Array) {
   };
   let size = 0,
     visits = 0;
+  const countName = nameCounter();
   function visit(ref: Ref, from: Model3MF, world: Matrix4, path: string[], copy: number, top?: string, inside = new Matrix4()) {
     const at = ref.path === undefined ? from : models.get(ref.path.toLowerCase());
     if (!at) throw new Error("The 3MF uses a model that is not in the file. Export the parts as STL.");
@@ -252,6 +254,7 @@ export function threeMF(bytes: Uint8Array) {
       within = top === undefined ? inside : inside.clone().multiply(ref.m), // in its object
       number = top === undefined ? ref.id : top + "/" + ref.id,
       name = names.get(number) ?? o.name;
+    countName([...path, name]);
     if (o.index.length) {
       size += o.p.length + o.index.length;
       if (size > 24000000) throw new Error("3MF assembly is too large.");
