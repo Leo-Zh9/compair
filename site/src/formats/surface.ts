@@ -3,6 +3,7 @@ import { MeshBVH } from "three-mesh-bvh";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Marks } from "../types.ts";
 import { flats } from "../approx/lay.ts";
+import { nearestOn } from "../approx/nearest.ts";
 import { cut, outline } from "./cuts.ts";
 import { remeshed, SLACK } from "./remeshed.ts";
 import { allTriangles, areaOf, ownTriangles, spread } from "./spread.ts";
@@ -41,7 +42,7 @@ function sample(src: ParsedPart, target: ParsedPart, own: Uint32Array, shift: Ve
   g.setAttribute("position", new BufferAttribute(target.positions, 3));
   g.setIndex(new BufferAttribute(target.index, 1));
   const options = { maxLeafTris: 10, indirect: true }; // leave the order of the triangles alone
-  const tree = new MeshBVH(g, options);
+  const tree = new MeshBVH(g, options), nearest = nearestOn(tree);
   const v = new Vector3(),
     t = new Vector3();
   const hit = { point: new Vector3(), distance: 0, faceIndex: 0 };
@@ -52,11 +53,11 @@ function sample(src: ParsedPart, target: ParsedPart, own: Uint32Array, shift: Ve
   let max = 0,
     samples = 0;
   // Marking a change only needs to know whether a point is off, and then the search can stop early.
-  const beyond = (point: Vector3) => (tree.closestPointToPoint(point, hit, tolerance, 1.001 * tolerance)?.distance ?? Infinity) > tolerance;
+  const beyond = (point: Vector3) => (nearest(point, hit, tolerance, 1.001 * tolerance)?.distance ?? Infinity) > tolerance;
   // The search stops at a distance that changes nothing: at most the largest one so far, and at most
   // the limit that the caller asks about.
   function check(limit: number) {
-    const d = tree.closestPointToPoint(v.add(shift), hit, Math.max(tolerance / 1000, Math.min(max, limit)))?.distance;
+    const d = nearest(v.add(shift), hit, Math.max(tolerance / 1000, Math.min(max, limit)))?.distance;
     if (d === undefined || !Number.isFinite(d)) throw new Error("Could not measure a surface.");
     samples++;
     max = Math.max(max, d);

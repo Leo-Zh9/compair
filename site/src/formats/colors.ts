@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, Vector3, type Material, type Mesh } from "three";
 import { MeshBVH } from "three-mesh-bvh";
+import { nearestOn } from "../approx/nearest.ts";
 import type { Laid, Parsed, ParsedPart } from "../approx/diff.ts";
 import type { Change, Scene } from "../types.ts";
 
@@ -50,7 +51,7 @@ function facing(part: Colored, other: Colored, reach: number) {
   g.setAttribute("position", new BufferAttribute(other.positions, 3));
   g.setIndex(new BufferAttribute(other.index, 1));
   const options = { maxLeafTris: 10, indirect: true }; // leave the order of the triangles alone
-  const tree = new MeshBVH(g, options);
+  const tree = new MeshBVH(g, options), nearest = nearestOn(tree);
   const owner = other.painted!.flatMap(({ indices }, face) => Array<number>(indices / 3).fill(face));
   const { positions, index, colors, each } = part;
   const at = new Vector3(), corner = new Vector3(), near = new Vector3(), hit = { point: new Vector3(), distance: 0, faceIndex: 0 };
@@ -63,7 +64,7 @@ function facing(part: Colored, other: Colored, reach: number) {
       whole += each[t];
       at.set(0, 0, 0);
       for (let k = 0; k < 3; k++) at.add(corner.fromArray(positions, 3 * index[3 * t + k]));
-      const distance = tree.closestPointToPoint(at.divideScalar(3), hit, 0, reach)?.distance ?? Infinity;
+      const distance = nearest(at.divideScalar(3), hit, 0, reach)?.distance ?? Infinity;
       if (distance > reach) continue;
       lies.set(owner[hit.faceIndex], (lies.get(owner[hit.faceIndex]) ?? 0) + each[t]);
       // Of two faces that touch, one with this color will do.
