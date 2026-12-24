@@ -859,9 +859,6 @@ dialog::backdrop {
 .evidence summary {
   min-height: 34px;
 }
-.evidence pre {
-  overflow-wrap: anywhere;
-}
 .record {
   clear: both;
 }

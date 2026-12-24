@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { COLOR, LABEL, PRIORITY, type Category, type Report, type Scene } from "@/types";
+import { COLOR, LABEL, PRIORITY, type Category, type Report, type SampleInfo, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
 import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, ofOnePart, partName, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { besideRows, withoutChanges } from "@/lib/remarks";
@@ -18,6 +18,7 @@ export function ChangeList({
   report,
   said,
   focus,
+  notes,
   selected,
   onSelect,
   related,
@@ -37,6 +38,7 @@ export function ChangeList({
   report: Report;
   said: boolean; // whether the page already shows the remarks
   focus?: string;
+  notes?: SampleInfo["notes"];
   selected: number | null;
   onSelect: (i: number) => void;
   related: { row: number; part: number; overlap?: string }[];
@@ -120,7 +122,6 @@ export function ChangeList({
   function renderGroup(group: ChangeRow[]) {
     const current = group.find((r) => r.i === selected);
     const r = current ?? group[0];
-    const c = report.changes[r.i];
     const multi = group.length > 1;
     const repeated = multi && (isPart(group[0], report) || group.every((other) => other.cat === "position_modified"));
     const def = group.find(
@@ -173,10 +174,7 @@ export function ChangeList({
                 ))}
               </div>
             )}
-            {focus === "6mm belt cover (1)" && r.part.includes("belt cover") && (
-              <p>Center carriage shown transparent</p>
-            )}
-            {focus === "Latch" && r.part === "Latch" && <p>STEP changed · released STL unchanged</p>}
+            {notes?.[r.part] && <p>{notes[r.part]}</p>}
             {said.filter((f) => !f.folded && !f.caveat && !(r.property && f.text === r.detail && (measured || label === r.detail)))
               .map(({ text }) => <p className="wrap-anywhere" key={text}>{text}</p>)}
             {r.whole && scene.registration && <p>{LAID}</p>}
@@ -227,12 +225,6 @@ export function ChangeList({
                 )}
                 <p>{r.name}</p>
                 {said.filter((f) => f.folded).map(({ text }) => <p key={text}>{text}</p>)}
-                {c.evidence && Object.keys(c.evidence).length > 0 && (
-                  <details>
-                    <summary>Comparison data</summary>
-                    <pre>{JSON.stringify(c.evidence, null, 2)}</pre>
-                  </details>
-                )}
               </div>
             </details>
             {said.filter((f) => f.caveat).map(({ text }) => <p className="clear-both" key={text}>{text}</p>)}

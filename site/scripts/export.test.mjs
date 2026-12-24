@@ -148,3 +148,17 @@ test("the export names the parts behind a count, whatever they are called", () =
   const text = markdown({ report: { mode: "approximate", counts: {}, changes: [], remarks }, title: "a", notes: ["Small.", "Other."] }, [], {}, "", "now");
   assert.match(text, /\n> Small\. Parts: 2 × `` a`<b>@me `` up to 0\.12 mm, `Unnamed part`\.\n> Other\.\n/);
 });
+
+test("the list leaves out what says nothing to a reader", () => {
+  const said = (before, after, path) => facts(changeRows(
+    { changes: [{ category: "geometry_modified", level: "definition", name: "plate", occ, before, after }] },
+    { base: [{ path }], head: [{ path }] })[0]).map(({ text }) => text);
+  const plate = { volume_mm3: 30663.819055, faces: 163 };
+  assert.deepEqual(said(plate, { ...plate, volume_mm3: 30663.82 }, "NAUO1 / NAUO36 / plate"), []);
+  assert.deepEqual(said(plate, { volume_mm3: 30600, faces: 160 }, "NAUO1 / carriage / plate"),
+    ["30,663.8 → 30,600.0 mm³", "Assembly · carriage", "Faces · 163 → 160"]);
+  // The areas still tell, where the volumes read the same.
+  const [area] = facts(changeRows({ changes: [{ category: "geometry_modified", level: "part", name: "plate", occ,
+    before: { volume_mm3: 100, area_mm2: 50 }, after: { volume_mm3: 100.01, area_mm2: 60 } }] }, { base: [{ path: "plate" }], head: [{ path: "plate" }] })[0]);
+  assert.deepEqual(area, { text: "area 50.0 → 60.0 mm²", folded: false, caveat: false });
+});

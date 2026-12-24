@@ -206,12 +206,12 @@ test("a model that turned as a whole is one line, and other changes are told apa
   // One part was edited and another one moved in the turned model.
   const edited = standing.with(1, [plate(80, 50, 6, [[60, 35, 5]]), spots[1]]).with(2, [kinds[2], at(212, 5, 150)]);
   const both = await go(standing, by(turn, edited));
-  assert.match(both.said, /^Model moved [\d.]+ mm · 90° \(5 of 6 parts agree\)\. Moves below are relative to it\.$/);
+  assert.match(both.said, /^5 of 6 parts moved [\d.]+ mm · 90° together\. Moves below are relative to that\.$/);
   assert.deepEqual(both.rows, ["part 1 geometry", "part 2 position"]);
   assert.ok(Math.abs(both.report.changes[1].evidence.centroid_moved_mm - 12) < 0.01);
   // One part stayed behind.
   const behind = await go(standing, by(turn).with(3, standing[3]));
-  assert.match(behind.said, /^Model .* \(5 of 6 parts agree\)/);
+  assert.match(behind.said, /^5 of 6 parts .* together\./);
   assert.deepEqual(behind.rows, ["part 3 position"]);
 });
 
