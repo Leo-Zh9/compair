@@ -18,7 +18,7 @@ Compare two files from the same family. A STEP plate and an STL print can be com
 
 These are upper bounds. Browser memory, tessellation and model structure can limit a comparison first. For a large assembly, export the same affected subassembly from both revisions with the same origin and units. Keep full-resolution CAD for verification. The browser stops comparisons after two minutes, or later for STEP, IGES and BREP: 6 seconds more for each MB of both files. The CAD kernel can use 2 GB of memory in the browser.
 
-A STEP file that is cut off, or in which something is missing that belongs to a shape or to the assembly, is refused. The CAD kernel would leave out parts of it, and they would seem to be removed. When only other data is missing, such as a color, the files are compared and the report says that one is damaged.
+A STEP file that is cut off, or in which something is missing that belongs to a shape or to the assembly, is refused. The CAD kernel would leave out parts of it, and they would seem to be removed. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. Parts of an assembly that are STEP files of their own are not opened, and the report says so. Export the assembly as one file to compare them.
 
 ## Read the evidence
 
