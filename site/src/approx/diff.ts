@@ -289,6 +289,15 @@ function centresOf(part: Part, bodies: number[]) {
   return [...sums.values()].filter((sum) => sum[3] > 0).map(([x, y, z, area]) => ({ area, c: [x / area, y / area, z / area] }));
 }
 
+// Whether the outline and every body went the way that the centre of the whole part went. Then it moved, also
+// if other facets hide that. After an edit, one side or some bodies are where they were.
+function allWent(a: Part, b: Part, shift: number[]) {
+  const way = a.d.c.map((v, i) => b.d.c[i] - v), moved = dist(shift, way, [0, 0, 0]);
+  if (boxGap(a, b, way) > 0.5 * moved) return false;
+  const old = centresOf(a, bodiesOf(a)), now = centresOf(b, bodiesOf(b));
+  return old.length === now.length && old.length <= 1000 && old.every(({ c }) => now.some((other) => dist(c, other.c, way) <= 0.25 * moved));
+}
+
 // Whether several bodies went along with a slight turn, and all but one of them at most. If only one moved,
 // that is the edit. A body in the middle of the turn stays in both cases.
 function together(a: Part, b: Part, bodies: number[], pose: Pose, shift: number[]) {
@@ -1067,6 +1076,8 @@ export function approximateDiff(
         // A shift counts at any size when the surfaces lie further apart than the threshold without it. A long
         // part can also be turned so little that only its ends went anywhere.
         else if (place.kind === "shift" && !pc.isMoved && !pc.isTurned) also = { turned: !!place.pose && place.moved < 0.9 * reach(b, place.pose, shift), moved: place.moved };
+        // An edit shifts the centre and the axes as well. If the part fits best where it was, it did not move.
+        if (place.kind === "stay" && place.compared && !place.found && !(pc.isMoved && allWent(b, h, shift))) pc.isMoved = turned = false;
         turned ||= !place.found && place.kind === "turn";
         if (!place.compared) gap = undefined;
       }
