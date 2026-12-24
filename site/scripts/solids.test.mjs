@@ -5,7 +5,7 @@ import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
-import { exactFaces } from "../src/formats/solids.ts";
+import { exactFaces, solidsOf } from "../src/formats/solids.ts";
 
 const fixture = (path) => readFileSync(new URL(`../../fixtures/controlled/${path}.step`, import.meta.url), "utf8");
 const step = (text) => ({ name: "frame.step", bytes: strToU8(text) });
@@ -13,7 +13,7 @@ let cad;
 const reader = async () => (cad ??= await occt());
 // Where each part of the new file lies against the part with the same number in the old one.
 async function look(old, now, names) {
-  const [a, b] = [await model(step(old), "mm", reader), await model(step(now), "mm", reader)], exact = exactFaces(strToU8(old), strToU8(now));
+  const [a, b] = [await model(step(old), "mm", reader), await model(step(now), "mm", reader)], exact = exactFaces(solidsOf(strToU8(old), strToU8(now)));
   const at = (parts, name) => parts.filter((p) => p.name === name || p.node === name);
   return names.map((name) => exact(at(a.parts, name)[0], at(b.parts, name)[0], [0, 0, 0]));
 }
@@ -73,10 +73,10 @@ test("the unit of a file and the way an edge runs count", async () => {
   assert.deepEqual(await look(metre(frame), metre(frame), ["motor_mount"]), ["here"]);
   const [a, b] = [frame, metre(frame)].map((text) => strToU8(text)), { parts } = await model(step(frame), "mm", reader);
   const mount = parts.find((p) => p.name === "motor_mount");
-  assert.equal(exactFaces(a, a)(mount, mount, [0, 0, 0]), "here");
-  assert.equal(exactFaces(a, b)(mount, mount, [0, 0, 0]), undefined);
+  assert.equal(exactFaces(solidsOf(a, a))(mount, mount, [0, 0, 0]), "here");
+  assert.equal(exactFaces(solidsOf(a, b))(mount, mount, [0, 0, 0]), undefined);
   // The other half of a circle has the same ends, and a hole that became a disc the same edges.
-  const other = (from, to) => exactFaces(a, strToU8(edit(from, to)));
+  const other = (from, to) => exactFaces(solidsOf(a, strToU8(edit(from, to))));
   const holes = [...frame.matchAll(/#(\d+) = EDGE_CURVE\('',#(\d+),#(\d+),#(\d+),\.T\.\);/g)].map(([text, , , , curve]) => [text, curve]);
   const own = new Set(ownEntities(frame, 1737)), circles = holes.filter(([text, curve]) => own.has(Number(curve)) && new RegExp(`#${curve} = CIRCLE`).test(frame));
   assert.ok(circles.length);
@@ -85,7 +85,7 @@ test("the unit of a file and the way an edge runs count", async () => {
 
 test("only what defines a shape counts, not what a file says about it", async () => {
   const { parts } = await model(step(frame), "mm", reader), mount = parts.find((p) => p.name === "motor_mount");
-  const compared = (old, now) => exactFaces(strToU8(old), strToU8(now))(mount, mount, [0, 0, 0]);
+  const compared = (old, now) => exactFaces(solidsOf(strToU8(old), strToU8(now)))(mount, mount, [0, 0, 0]);
   // Fusion writes the metre of a density beside the millimetre of the shapes.
   const add = (text, entity) => text.replace(/ENDSEC;\s*END-ISO/, (end) => entity + end);
   const density = add(frame, "#900001=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));");
