@@ -1504,6 +1504,7 @@ dialog[open] {
   color: white;
 }
 .preview-files {
+  flex: 0 1 auto; /* long names scroll here, so that the menu beside them stays on the page */
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
