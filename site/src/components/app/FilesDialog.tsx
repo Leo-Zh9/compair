@@ -228,7 +228,7 @@ export function FilesDialog({
         {empty && (
           <>
             <p className="file-formats">
-              STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE without textures, URDF, expanded Xacro and basic DXF.
+              STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.
             </p>
             <form
               onSubmit={(e) => {
