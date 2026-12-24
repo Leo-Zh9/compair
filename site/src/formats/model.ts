@@ -69,6 +69,7 @@ const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length
 export type Reader = () => Promise<Record<string, (bytes: Uint8Array, options: typeof OCCT_PARAMS) => CadResult>>;
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
+const another = (kind: string) => new Damaged(`This is not ${kind} file, or it is damaged. Download or export it again.`);
 const atRest = "At least one model has bones or animations. It was compared at rest, and its movement was left out.";
 const manager = new LoadingManager();
 manager.setURLModifier((url) => {
@@ -107,6 +108,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     case "obj": {
       const text = meshText(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
+      if (!begun("obj", text)) throw another("an OBJ");
       const warning = checkObj(text);
       // One line or point record makes the loader drop every face of its object.
       const faces = text.replace(/^[ \t]*[lp].*/gm, "");
@@ -244,7 +246,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         if (why) throw new Unsupported(why);
       };
       if (!r?.success) {
-        if (!begun(type, bytes)) throw new Damaged(`This is not ${type === "brep" ? "a BREP" : step ? "a STEP" : "an IGES"} file, or it is damaged. Download or export it again.`);
+        if (!begun(type, decoder.decode(bytes.subarray(0, 1000)))) throw another(type === "brep" ? "a BREP" : step ? "a STEP" : "an IGES");
         noPart();
         throw new Error(unreadable(type));
       }
