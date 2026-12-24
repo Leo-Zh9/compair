@@ -184,6 +184,14 @@ For workflows that pin `dbc9f4d` or an older commit. Inputs, their defaults, out
 - **Git LFS.** The address of the LFS server comes from the target branch. Merge a new address in `.lfsconfig` before the files that need it.
 - **glTF.** A file with an unknown extension is listed as **Not compared**. Export it without that extension.
 
+From `ee09b75`, the inputs, outputs, file names and categories are the same. Some results are different:
+
+- **The table.** Every changed file has a row, and changed shapes come before names. Before, only three files had rows.
+- **Drawings.** An outline with several edits is one `property_changed`. A drawing that moved as a whole is said once and matches no category, so `fail-on: property_changed` no longer stops it.
+- **Robots.** A renamed joint is `metadata_changed`, and no longer `removed` and `added`.
+- **3MF and older drawings.** Slicer projects and drawings in an older code page were not compared before. Now their changes count for `fail-on` too.
+- **STEP files with rounded numbers.** A part that differs by no more than the rounding is `geometry_inconclusive`, and no longer `geometry_modified`.
+
 ## Remove the review
 
 Delete `.github/workflows/cad-review.yml` from every branch that receives pull requests. GitHub runs the workflow from the merge of a pull request with its target branch.
