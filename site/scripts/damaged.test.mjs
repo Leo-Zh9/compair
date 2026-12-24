@@ -42,6 +42,12 @@ test("a DAE is read with all lists of its triangles", async () => {
   }
 });
 
+test("an empty list of triangles does not reach into what follows", async () => {
+  const input = '<input semantic="VERTEX" source="#v0" offset="0"/>';
+  const text = dae.replace("<triangles ", `<triangles count="0"/><polygons count="2">${input}<p>0 1 2</p><p>0 2 3</p></polygons>$&`);
+  await assert.rejects(read("tips.dae", text), /^Error: Export the DAE with triangles\. Its "polygons" elements/);
+});
+
 test("comments and spaces in a DAE are no damage", async () => {
   const odd = dae.replaceAll("<p>0 2 1", "<p ><!-- first -->0 <!-- 9 9 --> 2 1").replaceAll("59 0 0", "59 <!-- x --> 0 0").replace("<library_geometries>", "<extra><![CDATA[<!--]]></extra>$&<!-- <polygons><p>1</p><p>2</p></polygons> -->");
   assert.equal(odd.match(/<!--/g).length, 7);
