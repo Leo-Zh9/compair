@@ -1,5 +1,6 @@
 import { Box3, BufferAttribute, BufferGeometry, Vector3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
+import { nearestOn } from "../approx/nearest.ts";
 import { cornerNumbers } from "../approx/corners.ts";
 import type { ParsedPart } from "../approx/diff.ts";
 import { OCCT_PARAMS } from "../approx/flatten.ts";
@@ -107,7 +108,7 @@ function side(part: ParsedPart, noise: number) {
   g.setIndex(new BufferAttribute(index, 1));
   let facets: ReturnType<typeof facetsOf> | undefined; // slow to find, and an edit often shows with those of one side
   return {
-    part, tree: new MeshBVH(g), index,
+    part, nearest: nearestOn(new MeshBVH(g)), index,
     get facets() { return (facets ??= facetsOf(part, noise)); },
     leaveOut(ofPart: Set<string>) { facets = facetsOf(part, noise, ofPart); },
   };
@@ -130,7 +131,7 @@ export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points:
       const { corner, touching } = to.facets;
       const check = (point: Vector3, triangle?: number) => {
         if (!explained && !distance) return;
-        if (!to.tree.closestPointToPoint(moved.copy(point).add(step), hit)) throw new Error("Could not measure a surface.");
+        if (!to.nearest(moved.copy(point).add(step), hit)) throw new Error("Could not measure a surface.");
         samples++;
         gap = Math.max(gap, hit.distance);
         if (hit.distance <= noise + slack || !explained) return;
@@ -183,7 +184,7 @@ export function flatGap(a: ParsedPart, b: ParsedPart, offset: number[]) {
       if (!flat) continue;
       point.set(0, 0, 0);
       for (let k = 0; k < 3; k++) point.addScaledVector(corner.fromArray(from.part.positions, 3 * from.part.index[3 * t + k]), 1 / 3);
-      if (!to.tree.closestPointToPoint(point.add(step), hit) || hit.distance <= gap) continue;
+      if (!to.nearest(point.add(step), hit) || hit.distance <= gap) continue;
       const along = Math.abs(corner.subVectors(point, hit.point).dot(normal));
       if (along > 0.999 * hit.distance && to.facets.touching[to.facets.corner[to.index[3 * hit.faceIndex]]].some((facet) => facet.flat && facet.normal.dot(normal) > PARALLEL))
         gap = hit.distance;

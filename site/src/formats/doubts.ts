@@ -1,5 +1,6 @@
 import { Box3, BufferAttribute, BufferGeometry, Vector3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
+import { nearestOn } from "../approx/nearest.ts";
 import type { Parsed, ParsedPart } from "../approx/diff.ts";
 import { units, type Settings, type Unit } from "./settings.ts";
 
@@ -46,7 +47,7 @@ function tree(p: ParsedPart) {
   g.setAttribute("position", new BufferAttribute(p.positions, 3));
   g.setIndex(new BufferAttribute(p.index, 1));
   const options = { maxLeafTris: 10, indirect: true }; // leave the order of the triangles alone
-  return new MeshBVH(g, options);
+  return nearestOn(new MeshBVH(g, options));
 }
 
 // The largest share of one surface that lies on the other, with the two laid on each other at the origin, at the
@@ -65,7 +66,7 @@ function shared(a: ParsedPart, b: ParsedPart, areas: Float64Array[]) {
       probe = points(part, area);
     for (const shift of shifts) {
       const on = probe.filter((q) => {
-        const found = search.closestPointToPoint(v.copy(q.at).addScaledVector(shift, sign), hit, 0, tolerance);
+        const found = search(v.copy(q.at).addScaledVector(shift, sign), hit, 0, tolerance);
         return found && found.distance <= tolerance;
       });
       // Any two flat faces can be laid on each other, so those that face the most common way do not count.
