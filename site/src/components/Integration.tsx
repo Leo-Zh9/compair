@@ -98,7 +98,7 @@ function Integration() {
           download="cad-review.yml"
           href={"data:text/yaml;charset=utf-8," + encodeURIComponent(workflow + "\n")}
         >
-          Download YAML ↓
+          Download file ↓
         </a>
       </div>
       <details>
@@ -108,8 +108,9 @@ function Integration() {
         </pre>
       </details>
       <p className="workflow-note">
-        {detail === "quiet" ? "Read-only access. See results in GitHub Actions." : "One updated comment per PR. It needs write access to pull requests and uses it only for this comment. Forks get a job summary."}{" "}
-        {detail !== "quiet" && "Public reviews include preview links. For private files, compare locally."}{" "}
+        {detail === "quiet"
+          ? "Read-only access. The report is in the Actions tab, and private repositories work too."
+          : "One comment per pull request. It needs write access to pull requests and uses it only for this comment. Pull requests from forks get the report in the Actions tab. Private repositories work too, without the link to the 3D view. For that, compare the files on this site."}{" "}
         Read the <a className="link" href={DOCS_URL + "github-review.md"} target="_blank" rel="noopener noreferrer">guide</a>{" "}
         or the <a className="link" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">source</a>.
       </p>

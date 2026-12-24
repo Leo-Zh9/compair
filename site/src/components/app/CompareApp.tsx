@@ -1141,7 +1141,7 @@ export function CompareApp() {
                 title={
                   sample || preview
                     ? "Share this view"
-                    : "Recipients need the same two files. Only view settings, file hashes and the linked issue are shared."
+                    : "The link does not hold the two files, so send them too. It shares only view settings, file hashes and the linked issue."
                 }
                 className="copy-view"
                 aria-label={copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy link"}
@@ -1163,7 +1163,7 @@ export function CompareApp() {
                   {copied === "ok"
                     ? sample || preview
                       ? "Copied"
-                      : "Copied · files required"
+                      : "Copied · send files too"
                     : copied === "fail"
                       ? "Copy failed"
                       : "Copy link"}
@@ -1222,6 +1222,7 @@ export function CompareApp() {
                 said={!preview && !sample}
                 selected={row}
                 focus={sample?.focus}
+                notes={sample?.notes}
                 onSelect={selectRow}
                 related={related}
                 onRelated={(i, part) => {

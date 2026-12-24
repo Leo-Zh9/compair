@@ -121,6 +121,7 @@ export interface SampleInfo {
   hook?: string;
   label?: string;
   focus?: string;
+  notes?: Record<string, string>; // by part, shown in the row of its change
   repo: string;
   license: string;
   license_url: string;

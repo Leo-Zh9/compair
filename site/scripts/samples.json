@@ -25,16 +25,22 @@
     "summary": "The STEP latch changed shape. The released latch STL stayed the same.",
     "focus": "Latch",
     "hook": "Six parts changed shape, including the latch.",
-    "label": "Stealthburner"
+    "label": "Stealthburner",
+    "notes": {
+      "Latch": "STEP changed \u00b7 released STL unchanged"
+    }
   },
   {
     "name": "jubilee-groovemount",
     "project": "Jubilee",
     "title": "Bondtech extruder",
-    "summary": "The wedge plate turned 180\u00b0, and three holes in the tool plate moved with it.",
+    "summary": "The wedge plate turned 180\u00b0, and so did three holes and a pocket in the tool plate.",
     "focus": "v6_hotend_fan_with_shroud",
     "hook": "The hotend fan moved 19.6 mm and turned 180\u00b0.",
-    "label": "Jubilee"
+    "label": "Jubilee",
+    "notes": {
+      "bondtech_direct_drive_extruder_base_tool_plate_tool plate": "Three holes and the pocket around them turned with the wedge plate."
+    }
   },
   {
     "name": "stealthchanger-sb-backplate",
@@ -52,6 +58,10 @@
     "summary": "The R8 export includes two mirrored belt covers. Five matches need review.",
     "hook": "Two 6 mm belt covers appear in R8.",
     "focus": "6mm belt cover (1)",
-    "label": "Voron Tap"
+    "label": "Voron Tap",
+    "notes": {
+      "6mm belt cover (1)": "Center carriage shown transparent",
+      "6mm belt cover (1)(Mirror)": "Center carriage shown transparent"
+    }
   }
 ]

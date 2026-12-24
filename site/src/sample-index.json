@@ -66,6 +66,9 @@
   "focus": "Latch",
   "hook": "Six parts changed shape, including the latch.",
   "label": "Stealthburner",
+  "notes": {
+   "Latch": "STEP changed · released STL unchanged"
+  },
   "repo": "VoronDesign/Voron-Stealthburner",
   "license": "GPL-3.0",
   "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
@@ -89,10 +92,13 @@
   "name": "jubilee-groovemount",
   "project": "Jubilee",
   "title": "Bondtech extruder",
-  "summary": "The wedge plate turned 180°, and three holes in the tool plate moved with it.",
+  "summary": "The wedge plate turned 180°, and so did three holes and a pocket in the tool plate.",
   "focus": "v6_hotend_fan_with_shroud",
   "hook": "The hotend fan moved 19.6 mm and turned 180°.",
   "label": "Jubilee",
+  "notes": {
+   "bondtech_direct_drive_extruder_base_tool_plate_tool plate": "Three holes and the pocket around them turned with the wedge plate."
+  },
   "repo": "machineagency/jubilee",
   "license": "CC-BY-4.0",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -146,6 +152,10 @@
   "hook": "Two 6 mm belt covers appear in R8.",
   "focus": "6mm belt cover (1)",
   "label": "Voron Tap",
+  "notes": {
+   "6mm belt cover (1)": "Center carriage shown transparent",
+   "6mm belt cover (1)(Mirror)": "Center carriage shown transparent"
+  },
   "repo": "VoronDesign/Voron-Tap",
   "license": "GPL-3.0",
   "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",

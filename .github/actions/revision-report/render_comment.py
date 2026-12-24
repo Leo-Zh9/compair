@@ -110,7 +110,7 @@ def model_shift(file):
     together, total = shift.get("agreeing_occurrences", 0), shift.get("of_occurrences", 0)
     if together == total:
         return f"Whole {'drawing' if shift.get('drawing') else 'model'} {words}", True
-    return f"Model {words} ({together} of {total} parts agree)", False
+    return f"{together} of {total} {'entities' if shift.get('drawing') else 'parts'} {words} together", False
 
 
 def spins(file):
