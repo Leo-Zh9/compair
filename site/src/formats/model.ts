@@ -113,8 +113,10 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     }
     case "dae": {
       // Without comments, which can lie between the numbers. A CDATA section can hold the signs of one.
-      const text = decoder.decode(bytes).replace(/(<!\[CDATA\[[^]*?\]\]>)|<!--[^]*?-->/g, "$1");
+      let text = decoder.decode(bytes).replace(/(<!\[CDATA\[[^]*?\]\]>)|<!--[^]*?-->/g, "$1");
       checkDae(text);
+      // The loader keeps only the last list of the triangles.
+      text = text.replace(/<(triangles|polylist)\b[^]*?<\/\1>/g, (all) => all.replace(/<\/p\s*>\s*<p\b[^>]*>/g, " "));
       // The loader skips strips and fans, and reads only one polygon of each polygons element.
       const partial =
         /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1].toLowerCase() ??

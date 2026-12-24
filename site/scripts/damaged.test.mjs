@@ -33,6 +33,15 @@ test("a damaged DAE is refused and does not list a removed part", async () => {
   }
 });
 
+test("a DAE is read with all lists of its triangles", async () => {
+  const lists = (between) => dae.replace(/<p>0 2 1 0 1 3 1 2 3 2 0 3<\/p>/g, `<p>0 2 1</p>${between}<p>0 1 3 1 2 3</p>${between}<p>2 0 3</p>`);
+  for (const between of ["", "\n  ", " <!-- the <p> of the lid --> "]) {
+    assert.notEqual(lists(between), dae);
+    assert.deepEqual((await read("tips.dae", lists(between))).parts.map((p) => p.index.length), [12, 12]);
+    assert.deepEqual((await compare(file("tips.dae", dae), file("tips.dae", lists(between)))).report.changes, []);
+  }
+});
+
 test("comments and spaces in a DAE are no damage", async () => {
   const odd = dae.replaceAll("<p>0 2 1", "<p ><!-- first -->0 <!-- 9 9 --> 2 1").replaceAll("59 0 0", "59 <!-- x --> 0 0").replace("<library_geometries>", "<extra><![CDATA[<!--]]></extra>$&<!-- <polygons><p>1</p><p>2</p></polygons> -->");
   assert.equal(odd.match(/<!--/g).length, 7);
