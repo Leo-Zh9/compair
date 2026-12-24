@@ -990,6 +990,34 @@ test("a drawing moved as a whole only when enough of it says so, and in the simp
   assert.deepEqual(await run(placed(same), placed(flip, 41, 1, 42, -1)), ["top to bottom and moved 60 mm", 1]);
 });
 
+test("a drawing is read in the unit that it names, also in micrometers", async () => {
+  const inUnit = (unit, entities) => {
+    const { name, bytes } = dxf(entities);
+    return file(name, ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", unit, "0", "ENDSEC", new TextDecoder().decode(bytes)].join("\n"));
+  };
+  const drawn = (unit, scale, edit = 0) => {
+    const at = (v) => +(v / scale).toPrecision(12), cut = ([x, y]) => outline(1, ...[[x, y], [x + 0.02, y], [x + 0.02, y + 0.1], [x, y + 0.1]].map((p) => p.map(at)));
+    return inUnit(unit, [cut([0, 0]), cut([0.15 + edit, 0]), cut([0.3, 0]), circle(at(0.2), at(0.3), at(0.05))]);
+  };
+  const rows = async (...pair) => (await compare(...pair, noCad)).report.changes.map((c) => [c.name, c.field, c.before, c.after]);
+  for (const [unit, scale] of [[1, 25.4], [2, 304.8], [5, 10], [6, 1000], [9, 0.0254], [10, 914.4], [13, 0.001], [14, 100]]) {
+    assert.deepEqual(await rows(drawn(4, 1), drawn(unit, scale)), []);
+    assert.deepEqual(await rows(drawn(unit, scale), drawn(unit, scale, 0.01)), [["LWPOLYLINE 30", "center (mm)", "0.16, 0.05", "0.17, 0.05"]]);
+  }
+  for (const [unit, name] of [[3, "miles"], [7, "kilometers"], [8, "microinches"], [11, "angstroms"], [12, "nanometers"]])
+    await assert.rejects(rows(drawn(unit, 1), drawn(4, 1)), (error) => error.message === `The drawing is in ${name}. Export it in millimeters or micrometers.`);
+  await assert.rejects(rows(drawn(99, 1), drawn(4, 1)), /Unsupported DXF units/);
+  // An arc that does not touch its edges smoothly is no rounded corner, however small it is.
+  const at = (v) => +(v / 0.001).toPrecision(12), cut = (bulge) => inUnit(13, [bent(1, [at(0), at(0)], [at(0.018), at(0), bulge], [at(0.02), at(0.002)], [at(0.02), at(0.03)], [at(0), at(0.03)])]);
+  const [[, field, before, after]] = await rows(cut(Math.tan(Math.PI / 8)), cut(0.3));
+  assert.deepEqual([field, before, after], ["outline", "4 corners", "5 corners: 2 corners added, 1 corner removed"]);
+  // Rounding to whole micrometers is listed. Rounding to thousandths of one is no difference.
+  const holes = (digits) => inUnit(13, Array.from({ length: 12 }, (_, i) => circle(...[60, 40, 5].map((v, k) => (v + 37.1234567 * i + k * Math.sqrt(i + 2)).toFixed(digits)))));
+  assert.equal(new Set((await rows(holes(3), holes(0))).map(([name]) => name)).size, 12);
+  const { changes, remarks } = (await compare(holes(6), holes(3), noCad)).report;
+  assert.deepEqual([changes, remarks], [[], undefined]);
+});
+
 test("a drawing with fewer decimals has no edits, and an edit does not hide behind them", async () => {
   // Numbers without an end, of every kind of shape, and a block and a text
   const wild = (n) => 7 + ((n * 61.803398875) % 90), long = (v) => v.toFixed(8), brief = (digits) => (v) => v.toFixed(digits);
