@@ -33,12 +33,19 @@ test("a damaged DAE is refused and does not list a removed part", async () => {
   }
 });
 
+test("comments and spaces in a DAE are no damage", async () => {
+  const odd = dae.replaceAll("<p>0 2 1", "<p ><!-- first -->0 <!-- 9 9 --> 2 1").replaceAll("59 0 0", "59 <!-- x --> 0 0").replace("<library_geometries>", "<extra><![CDATA[<!--]]></extra>$&<!-- <polygons><p>1</p><p>2</p></polygons> -->");
+  assert.equal(odd.match(/<!--/g).length, 7);
+  assert.deepEqual((await compare(file("tips.dae", dae), file("tips.dae", odd))).report.changes, []);
+});
+
 test("a sound DAE is not called damaged", () => {
   const input = '<input semantic="VERTEX" source="#v" offset="0"/><input semantic="NORMAL" source="#n" offset="1"/>';
   for (const text of [
     dae, dae + "\0\0\0\n", dae.split("").join("\0"), // after the end, and the letters of UTF-16
     '<float_array id="a" count="0"/><p>1</p>', '<float_array count="0"></float_array>', '<float_array count="3">1 2 3 4 5 6</float_array>', '<float_array count="2">1\n\t2 </float_array>',
-    '<float_array count="3">1 <!-- x --> 2 3</float_array>',
+    `<triangles count="1">${input}<p >0 0 1 0 2 0</p></triangles>`, `<polylist count="1">${input}<vcount >3</vcount><p>0 0 1 0 2 0</p></polylist>`,
+    `<triangles count="1">${input}<p><![CDATA[0 0 1 0 2 0]]></p></triangles>`, `<!-- <triangles count="9"/> --><triangles count="0"/>`,
     '<triangles count="0"/><triangles count="0"></triangles>', `<triangles count="2">${input}<p>0 0 1 0 2 0</p><p>0 0 2 0 3 0</p></triangles>`,
     `<polylist count="2">${input}<vcount>3 4</vcount><p>0 0 1 0 2 0 0 0 2 0 3 0 4 0</p></polylist>`,
   ]) assert.doesNotThrow(() => checkDae(text), text.slice(0, 80));
@@ -53,7 +60,7 @@ test("an OBJ that ends within a line is refused", async () => {
   for (const end of ["v", "v 1 2", "v 1 2 -", "v 1 2 3.5e-", "vn 0 1", "vt", "f", "f 5 6", "f 5/1/1 6/1/1 7", "f 5//1 6//1 7/", "f 5 6 7 8/"])
     await assert.rejects(compare(file("tips.obj", obj), file("tips.obj", obj + end)), cut, end);
   await assert.rejects(read("tips.obj", obj.replace("o tip_1", "\0\0\0\0")), damaged("OBJ"));
-  const sound = ["", "f 5 6 7", "f 5 6 7 8", "f 5//1 6//1 7//1", "f -1 -2 3", "f 5 6 7 # f 1", "v 1. 2. 3.\nf 5 6 9", "vt 0.5", "# End", "l 5 6", "p 5", "o", "s off", "f 5 6\nf 6 7", "\0\0\n"];
+  const sound = ["", "f 5 6 7", "f 5 6 7 8", "f 5//1 6//1 7//1", "f -1 -2 3", "f 5 6 7 # f 1", "v 1. 2. 3.\nf 5 6 9", "vt 0.5", "# End", "l 5 6", "p 5", "o", "s off", "f 5 6\nf 6 7", "\0\0\n", "f 5 6 7\x1a", "f 5/1 6 7", "f 5//1 6/1/1 7/1/1", "f 5/ 6/ 7/"];
   for (const end of sound) assert.equal(checkObj(obj + end), undefined, end);
   assert.equal(checkObj(obj.trimEnd()), undefined);
 });
@@ -65,7 +72,7 @@ test("an OBJ that ends with corners without a face is compared, and the report s
   const { report } = await compare(file("tips.obj", obj), file("tips.obj", short));
   assert.deepEqual([report.changes.filter((c) => c.category === "removed").length, report.remarks.map((r) => r.text)], [1, [told]]);
   // Points, corners that come after their faces, and corners alone are meant like that.
-  for (const text of [short + "p 5 6 7 8\n", "f 1 2 4\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n", "v 0 0 0\nv 1 0 0\n", obj.replace("o tip_1", "o empty\nv 1 1 1\no tip_1").replace(/f ([5-8]) ([5-8]) ([5-8])/g, (_, ...n) => "f " + n.slice(0, 3).map((i) => +i + 1).join(" "))])
+  for (const text of [short + "p 5 6 7 8\n", short + "l -4 -3 -2 -1\n", short + "curv 0 1 5 6 7 8\nend\n", "f 1 2 4\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n", "v 0 0 0\nv 1 0 0\n", obj.replace("o tip_1", "o empty\nv 1 1 1\no tip_1").replace(/f ([5-8]) ([5-8]) ([5-8])/g, (_, ...n) => "f " + n.slice(0, 3).map((i) => +i + 1).join(" "))])
     assert.equal(checkObj(text), undefined, text);
 });
 
@@ -82,6 +89,11 @@ test("a glTF with less data than it announces is refused", async () => {
     [bytes.length, 0x004e4942].forEach((n, i) => chunk.writeUInt32LE(n, 4 * i));
     return new Uint8Array(Buffer.concat([head, words, chunk, bytes]));
   };
+  const rounded = JSON.parse(text(data)), short = JSON.parse(text(data));
+  rounded.buffers[0].byteLength += 3;
+  short.buffers[0].byteLength += 4;
+  assert.equal((await read("tip.gltf", JSON.stringify(rounded))).parts.length, 1);
+  await assert.rejects(read("tip.gltf", JSON.stringify(short)), damaged("glTF"));
   const less = Buffer.concat([data.subarray(0, 12), data.subarray(24)]);
   for (const [name, make, type] of [["tip.gltf", text, "glTF"], ["tip.glb", binary, "GLB"]]) {
     assert.equal((await read(name, make(data))).parts[0].index.length, 12, name);

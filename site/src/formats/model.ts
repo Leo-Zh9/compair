@@ -112,7 +112,8 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       return { parts: [{ ...part("Mesh", [], asciiStl(decoder.decode(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
     }
     case "dae": {
-      const text = decoder.decode(bytes);
+      // Without comments, which can lie between the numbers. A CDATA section can hold the signs of one.
+      const text = decoder.decode(bytes).replace(/(<!\[CDATA\[[^]*?\]\]>)|<!--[^]*?-->/g, "$1");
       checkDae(text);
       // The loader skips strips and fans, and reads only one polygon of each polygons element.
       const partial =
@@ -122,7 +123,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         ? "Export a static DAE without textures or controllers."
         : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
       if (refused) {
-        new SaxesParser().write(text).close(); // throws when the file is damaged
+        new SaxesParser().write(decoder.decode(bytes)).close(); // throws when the file is damaged, and names the line
         throw new Unsupported(refused);
       }
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
