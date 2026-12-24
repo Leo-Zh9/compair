@@ -26,7 +26,12 @@ def read(path):
 
 
 def look_into(path):
-    os.listdir(path)
+    """Whether there is any file. The folders above the ones that it was given exist, and are empty."""
+    given = (str(folder), str(Path(__file__).parent))
+    for place, _, files in os.walk(path):
+        if files and not place.startswith(given):
+            return None
+    return "no, not one file"
 
 
 def write(path):

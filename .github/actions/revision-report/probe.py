@@ -94,8 +94,8 @@ def compare_users():
     line("user id", "neither 0 nor the runner's", unit["user"], unit["user"] not in (0, os.getuid()), runner["user"])
     line("other groups", "none", unit["groups"], not unit["groups"], runner["groups"])
     for key, what in (
-        ("sudo", "become root with sudo"), ("workspace", "look into the repository"), ("home", "look into the home folder"),
-        ("temp", "look into the runner's temporary folder"), ("token", f"read {kept.name} of the checkout"),
+        ("sudo", "become root with sudo"), ("workspace", "see files of the repository"), ("home", "see files in the home folder"),
+        ("temp", "see files in the runner's temporary folder"), ("token", f"read {kept.name} of the checkout"),
         ("environ", "read the variables of another process"), ("outside", "connect to a public address"), ("names", "look up a public name"),
         ("aws", "connect to 169.254.169.254"), ("azure", "connect to 168.63.129.16"), ("local", "connect to a server on this machine"),
         ("docker", "talk to Docker"), ("dbus", "talk to D-Bus"), ("resolver", "talk to the name service"), ("namespace", "make a user namespace"),
@@ -131,8 +131,8 @@ def check_limits():
 def check_ends():
     code, out, seconds, _ = run("/bin/bash", "-c", "setsid sleep 250 & echo $!; setsid bash -c 'trap \"\" TERM; sleep 251; sleep 252' & echo $!; sleep 0.3")
     left = alive(out.split())
-    line("processes that it leaves behind", "2 started, none left", f"{len(out.split())} started, {len(left)} left, code {code}, {seconds:.1f} s",
-         len(out.split()) == 2 and not left)
+    line("processes that it leaves behind", "2 started, none left, code 0, below 2 s", f"{len(out.split())} started, {len(left)} left, code {code}, {seconds:.1f} s",
+         len(out.split()) == 2 and not left and code == 0 and seconds < 2)
     code, _, seconds, _ = run("/bin/bash", "-c", "trap '' TERM; while :; do sleep 1; done", seconds=2)
     line("a tool that does not end, with a limit of 2 s", "ends within 8 s, not with code 0", f"{seconds:.1f} s, code {code}", seconds < 8 and code != 0)
     process, unit, _ = start("/bin/bash", "-c", "trap '' TERM; setsid sleep 253 & echo $!; sleep 60")

@@ -19,6 +19,8 @@ SETTINGS = (
     "SystemCallErrorNumber=EPERM", "KeyringMode=private", "UMask=0022", "TasksMax=1024", "MemorySwapMax=0",
     # When the memory is used up, the tool ends and the launcher can say so.
     "OOMPolicy=continue", "TimeoutStopSec=2",
+    # What the tool leaves behind ends at once, and the exit code stays that of the tool.
+    "KillSignal=SIGKILL",
 )
 
 
