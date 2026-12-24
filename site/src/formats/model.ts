@@ -16,7 +16,7 @@ import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
 import { looks } from "./look.ts";
 import { sortLooseFaces } from "./looseFaces.ts";
-import { begun, emptyIges, incomplete } from "./incomplete.ts";
+import { begun, emptyIges, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
@@ -246,7 +246,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         if (why) throw new Unsupported(why);
       };
       if (!r?.success) {
-        if (!begun(type, decoder.decode(bytes.subarray(0, 1000)))) throw another(type === "brep" ? "a BREP" : step ? "a STEP" : "an IGES");
+        const head = decoder.decode(bytes.subarray(0, 1000)), other = otherForm(type, head);
+        if (other) throw new Unsupported(other);
+        if (!begun(type, head)) throw another(type === "brep" ? "a BREP" : step ? "a STEP" : "an IGES");
         noPart();
         throw new Error(unreadable(type));
       }

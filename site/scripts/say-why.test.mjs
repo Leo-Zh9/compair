@@ -26,6 +26,19 @@ test("a file that is no STEP, IGES, BREP or OBJ file says so", async () => {
       await refused(name, bytes, `This is not ${type} file, or it is damaged. Download or export it again.`, Damaged);
 });
 
+test("a sound file in a form that the kernel does not know is not called damaged", async () => {
+  const compressed = line("", "C", 1) + line("Compear", "S", 1) + "1H,,1H;;".padEnd(72) + "G      1\nD1@1_110;110,0.,0.,0.,9.,0.,0.;\n" + line("S      1G      1D      2P      1", "T", 1);
+  const binary = Buffer.concat([Buffer.from("\nOpen CASCADE Topology V4, (c) Open Cascade\nLocations 0\n"), Buffer.alloc(200)]);
+  const xml = (root) => `<?xml version="1.0" encoding="UTF-8"?>\n<${root}><uos/></${root.split(" ")[0]}>`;
+  for (const [name, bytes, message] of [
+    ["a.brep", binary, "Export the BREP file as text. The binary form cannot be read."],
+    ["a.igs", compressed, "Export the IGES file as text without compression. This form cannot be read."],
+    ["a.step", xml('iso_10303_28 version="2.0"'), "Export the STEP file in the usual form. The XML form cannot be read."],
+    ["a.stp", xml('n0:Uos xmlns:n0="http://standards.iso.org/iso/ts/10303/-3001"'), "Export the STEP file in the usual form. The XML form cannot be read."],
+  ]) await refused(name, bytes, message, Unsupported); // the check on GitHub does not call these damaged
+  await refused("a.step", '<?xml version="1.0"?><html/>', "This is not a STEP file, or it is damaged. Download or export it again.", Damaged);
+});
+
 test("an OBJ without a face is still an OBJ", async () => {
   for (const text of ["# empty scene", "\n\n  o tip\n", "x 1\nv 0 0 0\nv 1 0 0\n", "\ufeffg a\n"]) await refused("a.obj", text, "No supported geometry found.", Error);
 });
