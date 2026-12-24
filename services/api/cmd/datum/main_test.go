@@ -72,7 +72,9 @@ version) echo '{}' ;;
 extract)
   shape=$(cat "$2")
   if [ "$shape" = stuck ]; then sleep 300; fi
-  printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":{"volume":1}}]}' "$shape" > "$3/extraction.json" ;;
+  if [ "$shape" = lost ]; then echo '{"error": {"code": "damaged", "message": "the file is cut off"}}'; exit 2; fi
+  if [ "$shape" = pale ]; then pale='"damaged":true,'; shape=old; fi
+  printf '{"format":"datum.extraction/1",%s"roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":{"volume":1}}]}' "$pale" "$shape" > "$3/extraction.json" ;;
 *) sleep 300 ;;
 esac
 `
@@ -112,6 +114,15 @@ esac
 		git("add", ".")
 		git("commit", "-qm", "Next")
 	}
+	for name, text := range map[string]string{"old.step": "old", "lost.step": "lost", "pale.step": "pale"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", ".")
+	git("commit", "-qm", "Damaged")
+	git("tag", "damaged")
+	git("checkout", "-q", "HEAD~")
 	for _, c := range []struct {
 		args, want string
 		code       int
@@ -124,6 +135,9 @@ esac
 		{"reprint -stl prints HEAD~ HEAD lfs.step", "\n- `prints/![x](y).stl`\n", 0},
 		{"git -time-limit 2s HEAD~ HEAD b.step", "datum: reading head.step: ran out of time", 124},
 		{"git -time-limit -1s HEAD~ HEAD b.step", "ran out of time", 124},
+		{"git damaged damaged old.step lost.step", "the new file is cut off\n", 66},
+		{"git damaged damaged lost.step old.step", "the old file is cut off\n", 66},
+		{"git damaged damaged old.step pale.step", "At least one STEP file is damaged.", 0},
 	} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestTimeLimit$")
 		cmd.Dir = repo

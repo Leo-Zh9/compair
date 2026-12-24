@@ -57,6 +57,7 @@ type Extraction struct {
 	Definitions []Definition `json:"definitions"`
 	Instances   []Instance   `json:"instances"`
 	Warnings    []string     `json:"warnings"`
+	Damaged     bool         `json:"damaged"` // data is missing that no shape needs, such as a color
 }
 
 func Load(path string) (*Extraction, error) {

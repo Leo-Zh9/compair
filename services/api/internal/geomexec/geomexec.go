@@ -38,6 +38,11 @@ type Runner struct {
 // ErrTime means the worker was stopped because it ran out of time.
 var ErrTime = errors.New("ran out of time")
 
+// Damaged is a file in which something is lost that belongs to a shape or to the assembly.
+type Damaged struct{ File, Text string }
+
+func (d *Damaged) Error() string { return filepath.Base(d.File) + ": " + d.Text }
+
 func (r *Runner) left() time.Duration {
 	if r.Deadline.IsZero() {
 		return math.MaxInt64
@@ -126,6 +131,12 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 		os.RemoveAll(tmp)
 		if errors.Is(err, ErrTime) {
 			return nil, "", fmt.Errorf("reading %s: %w", filepath.Base(step), err)
+		}
+		var said struct {
+			Error struct{ Code, Message string }
+		}
+		if json.Unmarshal([]byte(lastLine(out)), &said) == nil && said.Error.Code == "damaged" {
+			return nil, "", &Damaged{step, said.Error.Message}
 		}
 		return nil, "", fmt.Errorf("extract %s: %w: %s", filepath.Base(step), err, lastLine(out))
 	}

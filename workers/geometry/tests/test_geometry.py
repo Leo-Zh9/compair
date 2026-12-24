@@ -41,6 +41,43 @@ def test_rejects_non_step(tmp_path):
     assert err.value.code == "not_step"
 
 
+def test_a_damaged_file_is_refused(tmp_path):
+    """The kernel leaves out what it cannot read, or crashes. A part would then seem to be reshaped or removed."""
+    path = tmp_path / "frame.step"
+    bracket_assembly(str(path))
+    sound = path.read_bytes()
+    lines, middle, end = sound.splitlines(True), len(sound) // 2, b"ENDSEC;\nEND-ISO-10303-21;"
+    plane = sound.index(b"= PLANE(")
+    more = lambda text: sound.replace(end, text + end)
+
+    def read(data):
+        path.write_bytes(data)
+        try:
+            return read_step(str(path)).damaged
+        except ImportError_ as error:
+            return error.code, error.message
+
+    cut_off = ("damaged", "the file is cut off, and its end is missing")
+    lost = ("damaged", "the file is damaged, and parts may be missing from it")
+    for data, want in (
+        (sound[:middle], cut_off),
+        (sound[:-30], cut_off),
+        (sound[:middle] + b"\0" * 500 + sound[middle + 500:], lost),
+        (sound.replace(b"M4 bolt", b"M4\0\0\0lt"), lost),
+        (b"".join(lines[:200] + lines[230:]), lost),
+        (sound[:plane] + b"= PLAN(" + sound[plane + 8:], False),  # nothing is missing here, so the kernel decides
+        (more(b"#9000 = ADVANCED_FACE('',(#9001),#9002,.T.);\n"), lost),
+        # Some programs leave a color without what it refers to.
+        (more(b"#9000 = STYLED_ITEM('color',(#9001),#9002);\n"), True),
+        # A number in a text or in a comment is no entity, and neither are zeros after the end.
+        (more(b"#9000 = PROPERTY_DEFINITION('',(#9001),#5);\n").replace(b"(#9001)", b"'M4 (#9001), it''s one'"), False),
+        (more(b"/* see (#9001) */\n"), False),
+        (more(b"#0009000 = DIRECTION('',(0.,0.,1.));\n#9001=AXIS1_PLACEMENT('',#11,#9000);\n"), False),
+        (sound.replace(b"END-ISO-10303-21;", b"End-ISO-10303-21;") + b"\n" + b"\0" * 100, False),
+    ):
+        assert read(data) == want
+
+
 def test_equivalence_three_states():
     plate = BRepPrimAPI_MakeBox(40, 40, 5).Shape()
     p = props(plate)

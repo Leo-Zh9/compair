@@ -3,7 +3,7 @@
 report.sh starts this with the commits in BASE and HEAD and the list of files in $RUNNER_TEMP/datum-files.
 A file goes by its number in that list. Its result is there as soon as datum-json/NUMBER.done exists. That holds the
 exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65 for a file in a format that cannot be read,
-124 when the time ran out and 137 when the memory did. The tool writes
+66 for a damaged file, 124 when the time ran out and 137 when the memory did. The tool writes
 datum-json/NUMBER.ATTEMPT/report.json and no other result.
 A file that fails, never ends or needs too much memory does not stop the others.
 """
@@ -154,7 +154,7 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
         return LATE if code == LATE else 2  # the other codes are answers of the comparison
     else:
         code = run(["node", SITE / "scripts/review.mjs", "--git", old, new, *commits(i), report], text, log, min(OTHER_LIMIT, longest), slots)
-    if code in (65, LATE):
+    if code in (65, 66, LATE):
         return code
     if code in (0, 1):
         try:
