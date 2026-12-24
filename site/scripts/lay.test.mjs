@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BoxGeometry, CylinderGeometry, Euler, ExtrudeGeometry, Matrix4, Path, Shape } from "three";
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, ExtrudeGeometry, Matrix4, Path, Shape } from "three";
 import { layer, sameMesh } from "../src/approx/lay.ts";
 import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
@@ -355,5 +355,38 @@ test("a small edit does not read as a move of the whole model, and a small move 
       assert.deepEqual(changes.map((c) => c.category), ["position_modified"], `all ${e} ${n}`);
       assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - e) < 0.003, String(changes[0].evidence.centroid_moved_mm));
     }
+  }
+});
+
+test("a pipe bend or a cone that moved is not called edited for its other facets", async () => {
+  // Facets shift the centre of a bend, but not its flat ends.
+  // A quarter of a pipe bend with flat ends.
+  const elbow = (along, around, bend = 30, r = 9) => {
+    const list = [], at = (i, k) => {
+      const [u, w] = [(Math.PI / 2) * (i / along), (2 * Math.PI * (k % around)) / around], far = bend + r * Math.cos(w);
+      return [far * Math.cos(u), far * Math.sin(u), r * Math.sin(w)];
+    }, end = (i) => [bend * Math.cos((Math.PI / 2) * (i / along)), bend * Math.sin((Math.PI / 2) * (i / along)), 0];
+    for (let k = 0; k < around; k++) {
+      list.push(end(0), at(0, k), at(0, k + 1), end(along), at(along, k + 1), at(along, k));
+      for (let i = 0; i < along; i++) list.push(at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k), at(i + 1, k + 1), at(i, k + 1));
+    }
+    return new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(list.flat()), 3));
+  };
+  const cone = (n) => new CylinderGeometry(6, 14, 40, n).rotateX(Math.PI / 2), foot = [block(20, 20, 5), at(300), "foot"];
+  for (const [name, old, now] of [["24", elbow(24, 64), elbow(10, 28)], ["12", elbow(12, 36), elbow(7, 22)], ["finer", elbow(10, 24), elbow(20, 48)], ["cone", cone(64), cone(36)]])
+    for (const [place, by] of [[at(0, 1), 1], [at(0, 0, 0.5), 0.5], [at(3, 4), 5]]) {
+      const { changes } = (await compare(obj([[old, at(), "part"], foot]), obj([[now, place, "part"], foot]), noCad)).report;
+      const moved = changes.find((c) => c.category === "position_modified");
+      assert.ok(moved && changes.every((c) => c === moved || c.category === "geometry_inconclusive"), `${name} ${by} ${changes.map((c) => c.category)}`);
+      assert.ok(Math.abs(moved.evidence.centroid_moved_mm - by) < 0.03, `${name} ${moved.evidence.centroid_moved_mm}`);
+    }
+});
+
+test("half of an edit on each side is no half turn", async () => {
+  // Turned over, a block that is 0.17 mm thicker is off by 0.085 mm on both sides, which is within the threshold.
+  for (const [size, edit] of [[[6.1, 19.8, 2.1], 0.17], [[14.6, 8.8, 3.5], -0.16], [[12, 9, 4], 0.2]]) {
+    const { changes } = (await compare(obj([[block(...size), at(), "part"]]), obj([[block(size[0], size[1], size[2] + edit), at(), "part"]]), noCad)).report;
+    assert.deepEqual(changes.map((c) => c.category), ["geometry_modified"], String(size));
+    assert.ok(Math.abs(changes[0].evidence.max_sample_mm - Math.abs(edit)) < 0.01, `${size} ${changes[0].evidence.max_sample_mm}`);
   }
 });

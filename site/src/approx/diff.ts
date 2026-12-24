@@ -363,6 +363,16 @@ function boxShifts(a: Part, b: Part, shift: number[]) {
   }, [[]]);
 }
 
+// Where a part with other facets can have gone. A flat end tells it exactly. Facets pull in two round ends by the
+// same, so there it is the middle.
+function facetShifts(a: Part, b: Part) {
+  const from = corners(a), to = corners(b);
+  return [0, 1, 2].reduce<number[][]>((all, i) => {
+    const [near, far] = [to[i] - from[i], to[i + 3] - from[i + 3]], ways = Math.abs(near - far) > 1e-3 ? [near, far, (near + far) / 2] : [near];
+    return all.flatMap((t) => ways.map((v) => [...t, v]));
+  }, [[]]);
+}
+
 // A copy of a, placed on b with the given flips of their principal axes.
 function turnTo(a: Part, b: Part, fa: Frame, fb: Frame, s: Signs): Pose {
   const r = [0, 1, 2].map((i) => [0, 1, 2].map((j) => [0, 1, 2].reduce((sum, k) => sum + fb.axes[k][i] * s[k] * fa.axes[k][j], 0)));
@@ -933,25 +943,36 @@ export function approximateDiff(
     const apart = boxGap(b, h, shift), stay = measure(shift, apart > 1 && shifts.some((t) => 2 * boxGap(b, h, t) <= apart)); // in mm
     const places = shifts.filter((t) => 2 * boxGap(b, h, t) <= stay.gap && stay.share(points(t.map((v, i) => v - shift[i]))) > 0.5)
       .map((t) => measure(t, true));
+    const close = (x: number, y: number) => rel(x, y) < 0.05;
+    const alike = close(b.d.area, h.d.area) && b.d.moments.every((v, i) => close(v, h.d.moments[i]));
     // Other facets leave a round part a little smaller on some sides, but its centre stays.
     if (places.length) {
       const quick = measure([0, 1, 2].map((i) => h.d.c[i] - b.d.c[i]), true), middle = quick.found ? quick : quick.closely();
+      // The centre is only right to within some hundredths of a millimetre. A place where the facets explain
+      // all that is left is better. They may leave a doubt there, but no edit.
+      const volume = b.d.vol === undefined || h.d.vol === undefined ? 0 : Math.abs(b.d.vol - h.d.vol) / Math.max(b.d.area, h.d.area);
+      const tried = look && alike && stay.found ? [quick, ...facetShifts(b, h).filter((t) => dist(shift, t, [0, 0, 0]) > tol.posMM).map((t) => measure(t, true))]
+        .sort((x, y) => x.gap - y.gap).slice(0, 4).map((place) => ({ place, seen: look(b, h, place.offset, place.closely().found, volume, true) })) : [];
+      const only = tried.find(({ seen }) => seen === "same") ?? tried.find(({ seen }) => seen === "unclear");
+      if (only) return only.place.closely();
       if (!middle.found && !middle.grown?.()) return middle;
     }
+    // Where all is within the threshold, no point is off. Half of an edit fits as well, so the place has to
+    // explain most of the difference.
+    const halves = (place: Place) => !place.found && !place.closely().found && place.closely().gap > 0.45 * stay.closely().gap;
     const fewest = Math.min(...places.map((p) => p.share(points(p.along))));
     const best = places.filter((p) => p.share(points(p.along)) <= fewest + 0.02).sort((x, y) => x.moved - y.moved)[0];
     const better = (now: Place, before: Place, list: Points) => {
       const [off, was] = [now.off(list), before.off(list)], few = 2 * now.share(list);
       return before.share(list) > few && off.filter((v, i) => v && !was[i]).length <= 0.05 * few * list.length;
     };
-    const clear = best && [points(best.along), points()].some((list) => better(best, stay, list) &&
+    const clear = best && !halves(best) && [points(best.along), points()].some((list) => better(best, stay, list) &&
       places.every((p) => 3 * dist(p.along, best.along, [0, 0, 0]) <= best.moved || p.share(list) > 2 * best.share(list)));
     const shifted = clear ? best : stay;
     const left = shifted.share(points());
     // Small features turned with a round part leave most of it as it was. Then the turn has to explain
     // nearly all of the difference, and it only can if the sizes are nearly the same.
-    const alone = left <= 0.3, close = (x: number, y: number) => rel(x, y) < 0.05;
-    const alike = close(b.d.area, h.d.area) && b.d.moments.every((v, i) => close(v, h.d.moments[i]));
+    const alone = left <= 0.3;
     if (alone && !(shifted.found && alike)) return shifted.closely();
     // A place only a little beside the other one can be a middle way that brings more within the threshold.
     const pose = lays(bodyOf(b), bodyOf(h)), near = 4 * Number(shifted.found?.threshold_mm ?? 0);
@@ -960,7 +981,7 @@ export function approximateDiff(
     const rival = alone ? shifted : best;
     // A part that stayed was more likely edited.
     const least = rival && (shifted === stay ? 0.125 : 0.25) * rival.closely().gap;
-    const along = laid && carried(b, h, pose, shift);
+    const along = laid && !halves(laid) && carried(b, h, pose, shift);
     if (laid && along && least && alike && laid.gap <= least && laid.closely().gap <= least) return laid.closely();
     // Several bodies that all went along say more than the points, of which some always fit by chance.
     if (laid && along === "sure" && 2 * laid.share(points()) < shifted.share(points())) return laid.closely();
