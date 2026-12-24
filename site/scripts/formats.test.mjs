@@ -23,7 +23,7 @@ import { fmt, propertyDisplay } from "../src/lib/format.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 import { markdown } from "../src/lib/markdown.ts";
-import { noChanges, partsOf, withoutChanges } from "../src/lib/remarks.ts";
+import { besideRows, noChanges, partsOf, withoutChanges } from "../src/lib/remarks.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import { surfaces } from "../src/formats/surface.ts";
 import { delta, facts, modelShift, partName, SAME_AFTER_TURN } from "../src/lib/review.ts";
@@ -899,6 +899,64 @@ test("DXF texts, dimensions, leaders and filled areas are left out, counted and 
   await assert.rejects(run([...plate, ["NEWTEXT"]], plate), /Unknown DXF entity/);
 });
 
+test("a drawing with a layout, points or block attributes is read, and the report says what was not compared", async () => {
+  const run = async (a, b) => {
+    const [x, y] = [a, b].map((list) => (Array.isArray(list) ? dxf(list) : list));
+    const { changes, remarks = [] } = (await compare(x, y, noCad)).report;
+    assert.ok(remarks.every((r) => r.kind === (r.text.startsWith("Left") ? "left_out" : "not_compared")));
+    return [changes.length, ...remarks.map((r) => [r.text, r.differs])];
+  };
+  // The first viewport of a layout is the sheet itself. The frame of the layout is a shape there, and its texts are texts.
+  const view = (id, height = 210) => ["VIEWPORT", 67, 1, 8, "0", 10, 150, 20, 100, 30, 0, 40, 297, 41, height, 69, id];
+  const paper = ([type, ...codes]) => [type, 67, 1, ...codes], note = (words) => paper(text(words));
+  const sheet = [...plate, view(1), view(2), paper(line(0, 0, 297, 0)), paper(["INSERT", 8, "0", 2, "FRAME", 66, 1, 10, 0, 20, 0]),
+    paper(["ATTRIB", 8, "0", 10, 5, 20, 5, 40, 3, 1, "REV A", 2, "REV", 70, 0]), paper(["SEQEND", 8, "0"]), note("PLATE")];
+  const found = "Left out: 1 block attribute, 1 text. ", skipped = "Not compared: 2 layout shapes, 1 viewport";
+  assert.deepEqual(await run([...plate, view(1)], plate), [0]);
+  assert.deepEqual(await run(sheet, sheet), [0, [found + "The same in both files.", false], [skipped + ".", false]]);
+  // Nobody can say that these are the same, so the report does not.
+  assert.deepEqual(await run(sheet, sheet.with(6, view(2, 100))), [0, [found + "The same in both files.", false], [skipped + ".", false]]);
+  assert.deepEqual(await run(sheet, sheet.with(1, circle(17, 30)).with(9, paper(["ATTRIB", 8, "0", 10, 5, 20, 5, 40, 3, 1, "REV B", 2, "REV", 70, 0]))),
+    [1, [found + "1 block attribute differs.", true], [skipped + ".", false]]);
+  // Only the first viewport with number 1 is the sheet.
+  assert.deepEqual(await run([...plate, view(1), view(1)], [...plate, view(1), view(1)]), [0, ["Not compared: 1 viewport.", false]]);
+  // The page keeps saying it beside another difference.
+  const { report } = await compare(dxf(sheet), dxf([...sheet, note("B")]), noCad);
+  assert.equal(withoutChanges(report), "Left out: 1 block attribute, 2 texts. 1 text differs. Not compared: 2 layout shapes, 1 viewport.");
+  assert.equal(besideRows(report).text, withoutChanges(report));
+  // Layouts that were not open are stored as blocks, each with its own sheet. Which one was open makes no difference.
+  const stored = (...lists) => withBlocks(lists.map((list, i) => ["*Paper_Space" + (i || ""), [0, 0], list]), plate);
+  const [one, other] = [sheet.slice(plate.length), [view(1), view(2), paper(circle(5, 5)), note("PLATE")]];
+  const both = [0, ["Left out: 1 block attribute, 2 texts. The same in both files.", false], ["Not compared: 3 layout shapes, 2 viewports.", false]];
+  assert.deepEqual(await run(stored(one, other), stored(one, other)), both);
+  assert.deepEqual(await run(stored(one, other), withBlocks([["*Paper_Space", [0, 0], []], ["*Paper_Space0", [0, 0], one]], [...plate, ...other])), both);
+  assert.deepEqual(await run(stored(one, other), stored(one, other.with(3, note("B")).with(2, paper(circle(5, 9))))),
+    [0, ["Left out: 1 block attribute, 2 texts. 1 text differs.", true], both[2]]);
+  assert.deepEqual(await run(plate, stored([paper(circle(5, 5)), paper(["NEWSHAPE"])])), [0, ["Not compared in the old file: nothing. In the new one: 2 layout shapes.", true]]);
+  await assert.rejects(run(plate, stored(Array(50_001).fill(text("A")))), /at most 50,000 entities/);
+  assert.deepEqual(await run(sheet, sheet.toSpliced(6, 1)), [0, [found + "The same in both files.", false], ["Not compared in the old file: 2 layout shapes, 1 viewport. In the new one: 2 layout shapes.", true]]);
+  assert.deepEqual(await run(plate, [...plate, ["ACAD_TABLE", 8, "0", 10, 0, 20, 0]]), [0, ["Not compared in the old file: nothing. In the new one: 1 table.", true]]);
+  // Points and filled corners are compared as they are written, also in a block, where each place counts.
+  const point = (x) => ["POINT", 8, "0", 10, x, 20, 5, 30, 0], solid = (x) => ["SOLID", 8, "0", ...[[x, 1], [9, 1], [9, 4], [9, 4]].flatMap(([u, v], i) => [10 + i, u, 20 + i, v])];
+  const marked = (x, y) => [...plate, point(x), point(8), solid(y)];
+  assert.deepEqual(await run(marked(5, 6), marked(5, 6)), [0, ["Left out: 1 filled area, 2 points. The same in both files.", false]]);
+  assert.deepEqual(await run(marked(5, 6), marked(5.01, 7)), [0, ["Left out: 1 filled area, 2 points. 1 filled area differs, 1 point differs.", true]]);
+  const tagged = (x, value) => withBlocks([["TAG", [0, 0], [circle(0, 0), point(x), ["ATTDEF", 8, "0", 10, 0, 20, 0, 40, 3, 1, "?", 2, "NAME"], ["ACAD_TABLE", 8, "0"]]]],
+    [frame, ...[20, 60].flatMap((at) => [put("TAG", at, 30, 66, 1), ["ATTRIB", 8, "0", 10, at, 20, 30, 40, 3, 1, value, 2, "NAME"], ["SEQEND", 8, "0"]])]);
+  const inBlocks = "Left out: 2 attribute definitions, 2 block attributes, 2 points. ", tables = ["Not compared: 2 tables.", false];
+  assert.deepEqual(await run(tagged(1, "A"), tagged(1, "A")), [0, [inBlocks + "The same in both files.", false], tables]);
+  assert.deepEqual(await run(tagged(1, "A"), tagged(2, "B")), [0, [inBlocks + "2 block attributes differ, 2 points differ.", true], tables]);
+  // The texts of a layout stay when the drawing moves.
+  const lots = (dx) => [...Array.from({ length: 12 }, (_, i) => circle(dx + 20 * i, (7 * i * i) % 50, 2 + i / 10)), note("PLATE")];
+  const { registration, remarks } = (await compare(dxf(lots(0)), dxf(lots(500)), noCad)).report;
+  assert.deepEqual([registration.translation_mm, remarks.map((r) => r.text)], [[500, 0, 0], ["Left out: 1 text. The same in both files."]]);
+  // Shapes in space are still refused, and so are a drawing with nothing else and a damaged number.
+  for (const [more, why] of [[["3DFACE"], /Unsupported DXF entity 3DFACE/], [["ELLIPSE"], /Unsupported DXF entity ELLIPSE/], [["VIEWPORT", 10, "1x"], /invalid numeric value/], [["NEWSHAPE"], /Unknown DXF entity/]])
+    await assert.rejects(run([...plate, more], plate), why);
+  assert.deepEqual(await run(withBlocks([], [...plate, put("GONE", 0, 0, 67, 1)]), plate), [0, ["Not compared in the old file: 1 layout shape. In the new one: nothing.", true]]);
+  await assert.rejects(run([point(1), view(2)], plate), /^Error: The drawing has only points, viewports\.$/);
+});
+
 test("the command line does not say that nothing changed when a DXF text did", () => {
   const folder = mkdtempSync(join(tmpdir(), "datum-text-"));
   const say = (a, b) => {
@@ -1256,7 +1314,7 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([["A", [0, 0], [put("B", 0, 0)]], ["B", [0, 0], [put("A", 0, 0)]]], [frame, put("A", 0, 0)], /contains itself/);
   await refuses([[...hole, 70, 4]], [frame, put("HOLE", 0, 0)], /in another file/);
   await refuses([hole], [frame, put("HOLE", 0, 0, 41, 0)], /Invalid DXF block/);
-  await refuses([hole], [frame, put("HOLE", 0, 0, 67, 1)], /has a INSERT outside it/);
+  await refuses([["A", [0, 0], [[...circle(0, 0), 67, 1]]]], [frame, put("A", 0, 0)], /has a CIRCLE outside it/);
   await refuses([hole], [frame, put("HOLE", 0, 0, 230, 0.5)], /has a INSERT outside it/);
   await refuses([["A", [0, 0], [["REGION"]]]], [frame, put("A", 0, 0)], /Unsupported DXF entity REGION/);
   await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /has no shapes/);
@@ -1287,7 +1345,6 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   const many = [["MANY", [0, 0], Array(50_001).fill(text("A"))]];
   await refuses(many, [frame, put("MANY", 0, 0)], /at most 50,000 entities and 325,000 polyline corners in its blocks/);
   assert.deepEqual(await drawn(withBlocks(many, [frame]), [frame]), []);
-  await refuses([["TAG", [0, 0], [circle(0, 0), ["ATTDEF"]]]], [frame, put("TAG", 0, 0)], /^Error: Unsupported block attributes/);
   const texts = [["T", [0, 0], Array(500).fill(text("A"))]];
   await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 5,000 entities/);
 });

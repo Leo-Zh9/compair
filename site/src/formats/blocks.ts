@@ -54,6 +54,7 @@ export function polyline({ data, written }: Raw, corners: Raw["data"][]): Raw {
   return { type: plain ? "LWPOLYLINE" : "POLYLINE", data: all, written, label: "POLYLINE" };
 }
 
+export const tooMany = "Choose a drawing with at most 50,000 entities and 325,000 polyline corners in its blocks.";
 // How many shapes one INSERT places, and how many steps that takes.
 export function counter(blocks: Map<string, Block>, copies: (raw: Raw) => number) {
   type Count = { shapes: number; steps: number; height: number };
@@ -62,7 +63,7 @@ export function counter(blocks: Map<string, Block>, copies: (raw: Raw) => number
     const name = blockName(raw.data),
       block = blocks.get(name);
     if (!block) throw new Error("The drawing places a DXF block that it does not define.");
-    if (block.cut) throw new Error("Choose a drawing with at most 50,000 entities and 325,000 polyline corners in its blocks.");
+    if (block.cut) throw new Error(tooMany);
     if (known.has(name) && !known.get(name)) throw new Error("A DXF block contains itself.");
     let all = known.get(name);
     if (depth + (all?.height ?? 0) > deepest) throw new Error("Choose a drawing with at most 20 blocks inside each other.");
