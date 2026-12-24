@@ -103,6 +103,8 @@ function match(old: Shape, now: Shape, reach: number, exact: (Shape | undefined)
 const same = (x: Corner, y: Corner, ends: boolean) =>
   Math.abs(x.round - y.round) <= near && arcLength(x.bend.sweep - y.bend.sweep, Math.max(x.bend.radius, y.bend.radius)) <= near &&
   (ends || Math.abs(x.bend.radius - y.bend.radius) <= near);
+// How far the middle of the arc after a corner is from the straight line between its ends
+const height = ({ bend: { radius, sweep } }: Corner) => Math.sign(sweep) * radius * (1 - Math.cos((sweep * Math.PI) / 360));
 const arc = (corner: Corner, { round, bend } = corner.exact ?? corner) => (bend.sweep ? `radius ${bend.radius}, ${bend.sweep}°` : round ? "corner radius " + round : "straight");
 const exact = (p: Point) => p.map((v) => String(+v.toFixed(6))).join(", ");
 const own = (corner: Corner) => corner.exact ?? corner;
@@ -154,6 +156,7 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
   const note = (field: string, before?: string, after?: string) => entities.push({ name, category: "property_changed", field, before, after });
   let [added, removed, arcs] = [0, 0, 0];
   const moves: number[] = [], turns: [number, number][] = []; // how far corners moved, and the radii that corners had and have
+  const bulges: number[] = []; // how far the middle of an arc moved when its ends stayed
   const far = Math.hypot(...shift);
   const steps: [number, number][] = [];
   for (const [p, q] of [...run, [left.length, right.length]]) {
@@ -164,6 +167,7 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
   const edit = (x: Corner, y: Corner, ends: boolean) => {
     const round = !same(x, y, ends);
     if (round) arcs++;
+    if (round && ends && !x.round && !y.round) bulges.push(Math.abs(height(own(x)) - height(own(y))));
     if (round && x.round && y.round) turns.push([own(x).round, own(y).round]);
     if (stayed(x, y)) {
       const words = (corner: Corner, { round } = own(corner)) => (round ? "radius " + round : "sharp");
@@ -202,7 +206,8 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
     told.length && `${count(told.length, "corner")} moved, up to ${mm(told.reduce((a, b) => Math.max(a, b)))}`,
     added && count(added, "corner") + " added",
     removed && count(removed, "corner") + " removed",
-    arcs && ((turns.length === arcs && radii(turns, rounds)) || (arcs === 1 ? "1 arc or radius" : arcs + " arcs or radii") + " changed"),
+    arcs && (bulges.length === arcs ? `${count(arcs, "arc")} changed, up to ${mm(Math.max(...bulges))}` :
+      (turns.length === arcs && radii(turns, rounds)) || (arcs === 1 ? "1 arc or radius" : arcs + " arcs or radii") + " changed"),
   ].filter(Boolean);
   return say("outline", total[0], total[1] + (said.length ? ": " + said.join(", ") : ""), entities);
 }

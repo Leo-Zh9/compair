@@ -486,7 +486,12 @@ test("DXF arcs that do not round a corner keep their radius, side and angle", as
     ["LWPOLYLINE 2f", "arc after point 4", "radius 6.25, 106.260205°", "radius 5, 180°"],
   ]);
   assert.deepEqual(await drawn(slot(1), slot(-1)), [
-    ["LWPOLYLINE 2f", "outline", "4 corners", "4 corners: 2 arcs or radii changed"],
+    ["LWPOLYLINE 2f", "outline", "4 corners", "4 corners: 2 arcs changed, up to 10 mm"],
+  ]);
+  // A small step in the angle of a long arc is a long way in its middle, however little the corners moved.
+  const long = (x, bulge) => [bent(1, [x, 0, bulge], [x + 1414, 0], [x + 1414, 900], [x, 900])];
+  assert.deepEqual(await drawn(long(0, 0.4142136), long(0.0005, 0.414)), [
+    ["LWPOLYLINE 2f", "outline", "4 corners", "4 corners: moved 0.0005 mm, 1 arc changed, up to 0.151 mm"],
   ]);
   // A straight edge that becomes an arc, and back.
   const arched = [["LWPOLYLINE 2f", "arc after point 2", "straight", "radius 5, 180°"]];
