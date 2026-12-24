@@ -1,5 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { SaxesParser } from "saxes";
+import { maxParts } from "./limits.ts";
 import { numbers, fromGeometry } from "./parts.ts";
 import { Unsupported } from "./unsupported.ts";
 import type { Document, RecordItem } from "./records.ts";
@@ -242,7 +243,8 @@ export function robot(text: string): Document {
     }
     return world.get(name)!;
   }
-  let references = false;
+  let references = false,
+    shapes = 0;
   for (const [name, tag] of links) {
     const item = items.get("link:" + name)!,
       matrix = frame(name);
@@ -267,6 +269,7 @@ export function robot(text: string): Document {
     }
     for (const t of tag.children.filter((t) => t.name === "visual" || t.name === "collision")) {
       const geo = child(t, "geometry")?.children[0];
+      if (++shapes > maxParts) throw new Error("Choose a robot with at most 5,000 shapes.");
       if (!geo) throw new Error("Missing link geometry.");
       if (geo.name === "mesh") {
         required(geo.a.filename);

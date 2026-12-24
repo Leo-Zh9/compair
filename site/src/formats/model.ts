@@ -26,6 +26,7 @@ import { joinFaces, type CadMesh } from "./shells.ts";
 import { partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
+import { checkGltf, checkGroups } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
@@ -114,8 +115,10 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
       if (!begun("obj", text)) throw another("an OBJ");
       const warning = checkObj(text);
-      // One line or point record makes the loader drop every face of its object.
-      const faces = text.replace(/^[ \t]*[lp].*/gm, "");
+      // One line or point record makes the loader drop every face of its object. It would also make a material for each
+      // name, and only the shape is needed.
+      const faces = text.replace(/^[ \t]*(?:[lp]|usemtl\s).*/gm, "");
+      checkGroups(faces);
       const scene = new OBJLoader(manager).parse(faces);
       repairFaces(faces, scene);
       // The loader skips these lines. They can hold more of the model.
@@ -202,6 +205,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");
+      checkGltf(json);
       let unpacked = 0;
       for (const view of json.bufferViews ?? [])
         for (const name of ["EXT_meshopt_compression", "KHR_meshopt_compression"]) {
