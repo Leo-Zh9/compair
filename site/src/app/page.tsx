@@ -27,7 +27,7 @@ const formats = [
   ["STEP / STP", "Compare parts, shapes, placement and assembly quantities."],
   ["IGES / IGS / BREP", "Inspect solids and surfaces. Check the units for BREP."],
   ["STL / OBJ / 3MF", "Compare meshes with each other or with a CAD export. Check STL and OBJ units."],
-  ["GLB / glTF / DAE", "Use static models with embedded geometry. Textures of a DAE are not compared."],
+  ["GLB / glTF / DAE", "Use models with embedded geometry. Textures of a DAE are not compared. Bones and animations are left out."],
   ["URDF / Xacro", "Check mass, joint limits and collision properties. Expand Xacro first and compare external meshes separately."],
   ["DXF", "Compare lines, circles, arcs, splines and lightweight polylines in ASCII model space."],
 ];
