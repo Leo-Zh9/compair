@@ -12,6 +12,7 @@ import { tolerance } from "./entities.ts";
 import { approximateDiff, type Parsed, type ParsedPart } from "../approx/diff.ts";
 import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
+import { sameSplit } from "./sameSplit.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
@@ -191,9 +192,12 @@ export async function compare(
     if (a.parts.length > 1) combine(a);
     if (b.parts.length > 1) combine(b);
   }
-  // Where the loose surfaces of one file cannot be sorted into parts, those of the other one are no parts either.
   const heaps = [a, b].filter((file) => file.loose === "apart");
-  if (heaps.some((file) => file.parts.length === 1) && [a, b].every((file) => file.loose)) [a, b].forEach(combine);
+  if ([a, b].every((file) => file.loose)) {
+    // Where all surfaces of one file are one part, those of the other one are no parts either.
+    if (heaps.some((file) => file.parts.length === 1)) [a, b].forEach(combine);
+    [a.parts, b.parts] = sameSplit([a.parts, b.parts]);
+  }
   // Format conversion can replace a part name with an exporter default.
   if (
     a.parts.length === 1 &&
@@ -277,9 +281,10 @@ export async function compare(
     if (result.report.changes.length) result.report.notes.push(text);
     else remark(result.report, { kind: "left_out", text, differs: false });
   }
-  if (heaps.length) {
+  const heap = a.parts.length === 1 && b.parts.length === 1;
+  if (heaps.some(({ parts }) => heap || parts.some((p) => p.painted?.length === 1))) {
     const which = heaps.length === 2 ? "Both files hold" : `The ${heaps[0] === a ? "old" : "new"} file holds`;
-    const text = `${which} loose surfaces that do not meet, so ${a.parts.length === 1 && b.parts.length === 1 ? "all parts read as one" : "each surface reads as a part of its own"}.`;
+    const text = `${which} loose surfaces that do not meet, so ${heap ? "all parts read as one" : "some surfaces read as parts of their own"}.`;
     remark(result.report, { kind: "loose_surfaces", text, differs: false });
   }
   const undrawn = notDrawn(result.scene);

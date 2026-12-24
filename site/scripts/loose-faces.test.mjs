@@ -8,10 +8,11 @@ let cad;
 const kernel = () => (cad ??= occt());
 
 // An IGES file as many programs write it, with a flat surface for each side of a box and no solids. A part is a
-// list of boxes [corner, size]; `gap` keeps the sides of a box apart. The groups can have names, and can be left out.
-function iges(parts, { gap = 0, groups = true, names = [] } = {}) {
+// list of boxes [corner, size]; `gap` keeps the sides of all boxes apart, and [corner, size, gap] those of one.
+// The groups can have names, and can be left out.
+function iges(parts, { gap: every = 0, groups = true, names = [] } = {}) {
   const entries = [], add = (type, form, params) => entries.push({ type, form, params }) * 2 - 1;
-  const sides = ([at, size]) => [0, 1, 2].flatMap((k) => [0, 1].map((far) => {
+  const sides = ([at, size, gap = every]) => [0, 1, 2].flatMap((k) => [0, 1].map((far) => {
     const [i, j] = [(k + 1) % 3, (k + 2) % 3], point = (u, v) => {
       const p = [...at];
       p[k] += far ? size[k] + gap : -gap;
@@ -73,8 +74,27 @@ test("surfaces that do not meet stay together, and the result says so", async ()
   assert.deepEqual(await run(open, open), { found: [], remarks: ["Both files hold loose surfaces that do not meet, so all parts read as one."] });
   // The same model with and without gaps does not fall into parts on one side only.
   assert.deepEqual(await run(open, sound), { found: [], remarks: [
-    "The surfaces differ by up to 0.05 mm, too little to be listed as a change at the threshold of 0.15 mm.",
+    "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. A surface threshold of 0.001 mm shows where.",
     "The old file holds loose surfaces that do not meet, so all parts read as one."] });
   const alone = iges([plate], { gap: 0.05, groups: false });
-  assert.deepEqual(await run(alone, alone), { found: [], remarks: ["Both files hold loose surfaces that do not meet, so each surface reads as a part of its own."] });
+  assert.deepEqual(await run(alone, alone), { found: [], remarks: ["Both files hold loose surfaces that do not meet, so some surfaces read as parts of their own."] });
+});
+
+test("the same surfaces in other parts are no change", async () => {
+  const none = { found: [], remarks: [] };
+  const one = [[...plate, ...post, ...lid]], own = [plate, post, lid];
+  assert.deepEqual(await run(iges(own), iges(one)), none);
+  assert.deepEqual(await run(iges([[...plate, ...post], lid]), iges(own, { groups: false })), none);
+  // Rounding can be a gap in only one of the files. Two sides of the plate and the lid lie on each other.
+  assert.deepEqual(await run(iges(own, { groups: false, gap: 0.0003 }), iges(own, { groups: false, gap: 0.0008 })), none);
+  // One box in the row falls into its six sides.
+  const row = (gap) => iges([Array.from({ length: 12 }, (_, i) => [[30 * i, 0, 0], [9, 9, 9], i ? 0 : gap])]);
+  assert.equal((await model(row(0.05), "mm", kernel)).parts.length, 17);
+  assert.deepEqual(await run(row(0.0003), row(0.0008)), none);
+  // An edit beside that is one change. The edited part did not go, it is in a larger group now.
+  const far = [[[90, 0, 0], [5, 5, 5]]], taller = [[[60, 0, 0], [5, 5, 22]]], moved = [[[63, 0, 0], [5, 5, 20]]];
+  for (const now of [taller, moved])
+    assert.deepEqual((await run(iges([...own, far]), iges([[...plate, ...lid, ...now], far]))).found, ["geometry_modified"]);
+  assert.deepEqual((await run(iges(own), iges([[...plate, ...lid, ...moved]]))).found, ["position_modified"]);
+  assert.deepEqual((await run(iges(own), iges([...one, far]))).found, ["added", "quantity_changed"]);
 });
