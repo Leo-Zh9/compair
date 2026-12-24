@@ -18,7 +18,8 @@ import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGap, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
-import { exactFaces } from "./solids.ts";
+import { changedHoles } from "./holes.ts";
+import { exactFaces, solidsOf } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
@@ -258,14 +259,23 @@ export async function compare(
     return "same";
   };
   // The triangles of a STEP file are made here. Before they call a part changed, the exact faces in both files count.
-  const faces = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? exactFaces(base.bytes, head.bytes) : undefined;
+  const solids = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? solidsOf(base.bytes, head.bytes) : undefined;
+  const faces = solids && exactFaces(solids), edited = new Map<Float32Array, [ParsedPart, ParsedPart, number[]]>();
   const lookAgain: SecondLook = (one, two, shift, ...rest) => {
     const seen = lookAtFacets(one, two, shift, ...rest), exact = seen === "same" ? undefined : faces?.(one, two, shift);
-    if (exact === undefined) return seen;
+    if (exact === undefined) {
+      edited.set(two.positions, [one, two, shift]);
+      return seen;
+    }
     look.gaps.set(one.positions, 0);
     return { exact };
   };
   const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
+  for (const change of solids ? result.report.changes : []) {
+    const pair = change.category === "geometry_modified" && !change.evidence?.mirrored && edited.get(b.parts[change.occ.head[0]]?.positions);
+    const said = pair && changedHoles(solids!)(...pair);
+    if (said) change.evidence = { ...change.evidence, round_faces: said.faces, ...(said.others && { other_changes: true }) };
+  }
   result.report.threshold_mm = settings.tolerance;
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +

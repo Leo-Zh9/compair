@@ -7,40 +7,44 @@ import type { ParsedPart } from "../approx/diff.ts";
 const POINT = 1e-3; // mm, how far two points of the files may be apart
 const NUMBER = 1e-5; // the same for radii, angles, knots and directions
 const NODE = 3e-3; // mm, how far a corner may be from a node of the triangles
+const MIDDLE = [0.25, 0.5];
 const MOST = 3000; // corners of a part, beyond this the search for its place takes too long
 
-type Point = number[];
-interface Edge { ends: Point[]; along: () => Point[] | undefined } // in the direction in which the face lies on its left
-interface Face { surface: (string | number | Point)[]; edges: Edge[] }
-interface Solid { faces: Face[]; corners: Point[]; meets: Point[] } // meets are the corners of three faces or more
+export type Point = number[];
+interface Edge { ends: Point[]; along: (at?: number[]) => Point[] | undefined } // in the direction in which the face lies on its left
+export interface Face { surface: (string | number | Point)[]; edges: Edge[] }
+export interface Solid { faces: Face[]; corners: Point[]; meets: Point[] } // meets are the corners of three faces or more
 
-const sub = (a: Point, b: Point) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const plus = (a: Point, b: Point, k = 1) => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
-const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Point, b: Point) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a: Point) => a.map((v) => v / (Math.hypot(...a) || 1));
-const far = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+export const sub = (a: Point, b: Point) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const plus = (a: Point, b: Point, k = 1) => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
+export const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a: Point, b: Point) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const unit = (a: Point) => a.map((v) => v / (Math.hypot(...a) || 1));
+export const far = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 class Unknown extends Error {}
 
 // The entities of a file by number, as their place in the text.
-class Step {
+export class Step {
   scale: number; // to mm
+  angle = 1; // to radians
   solids: Solid[] = [];
   private text: string;
   private from = new Map<number, number>();
   constructor(bytes: Uint8Array) {
     const text = (this.text = new TextDecoder("latin1").decode(bytes)), solids: number[] = [];
-    const statement = /#(\d+)\s*=\s*(?:[^;']|'[^']*')*;/g, lengths = new Map<number, number>(), used: string[] = [];
+    const statement = /#(\d+)\s*=\s*(?:[^;']|'[^']*')*;/g, lengths = new Map<number, number>(), degrees = new Set<number>(), used: string[] = [];
     for (let m; (m = statement.exec(text)); ) {
       const at = m.index + m[0].indexOf("=") + 1, start = text.slice(at, at + 40).trimStart();
       this.from.set(Number(m[1]), at);
       if (/^(MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS)\b/.test(start)) solids.push(Number(m[1]));
       if (start[0] === "(" && /LENGTH_UNIT\s*\(/.test(m[0])) lengths.set(Number(m[1]), unitOf(m[0]));
+      if (start[0] === "(" && /PLANE_ANGLE_UNIT\s*\(/.test(m[0]) && /CONVERSION_BASED_UNIT/.test(m[0])) degrees.add(Number(m[1]));
       used.push(.../GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)/.exec(m[0])?.[1].match(/\d+/g) ?? []);
     }
     // A file can have more units, for example the metre of a density. Only those of a shape count.
     const units = new Set(used.flatMap((id) => lengths.get(Number(id)) ?? []));
+    if (used.some((id) => degrees.has(Number(id)))) this.angle = Math.PI / 180;
     this.scale = units.size === 1 ? [...units][0] : NaN;
     for (const id of solids) {
       try {
@@ -81,10 +85,10 @@ class Step {
     if (tokens.some((t) => /^B_SPLINE_(CURVE|SURFACE)/.test(String(t)))) tokens = tokens.filter((t) => !/^\./.test(String(t)));
     return tokens.flatMap((t) => (typeof t === "string" && t[0] === "#" ? this.surface(ref(t)) : [t]));
   }
-  // Points along a curve at a quarter and at half of the way from one end to the other.
-  private along(id: number, a: Point, b: Point, forward: boolean): Point[] {
+  // Points along a curve at these parts of the way from one end to the other. A line needs none.
+  private along(id: number, a: Point, b: Point, forward: boolean, at: number[]): Point[] {
     const tokens = this.read(id), kind = tokens[0];
-    if (kind === "SURFACE_CURVE" || kind === "SEAM_CURVE") return this.along(ref(tokens[1]), a, b, forward);
+    if (kind === "SURFACE_CURVE" || kind === "SEAM_CURVE") return this.along(ref(tokens[1]), a, b, forward, at);
     if (kind === "LINE") return [];
     if (kind === "CIRCLE" || kind === "ELLIPSE") {
       const [, centre, axis, direction] = this.read(ref(tokens[1]));
@@ -93,7 +97,7 @@ class Step {
       const angle = (p: Point) => Math.atan2(dot(sub(p, c), y) / s, dot(sub(p, c), x) / r), from = angle(a), full = 2 * Math.PI;
       const turn = (((forward ? 1 : -1) * (angle(b) - from)) % full + full) % full;
       const whole = (far(a, b) < POINT ? full : turn) * (forward ? 1 : -1);
-      return [0.25, 0.5].map((part) => plus(plus(c, x, r * Math.cos(from + part * whole)), y, s * Math.sin(from + part * whole)));
+      return at.map((part) => plus(plus(c, x, r * Math.cos(from + part * whole)), y, s * Math.sin(from + part * whole)));
     }
     // Another program can write other poles for the same curve, so these are points of the curve itself.
     const section = (word: string) => {
@@ -112,7 +116,7 @@ class Step {
     if (j <= i && far(points[0], points[points.length - 1]) > POINT) throw new Unknown();
     const way = [a, ...(j > i ? points.slice(i + 1, j) : [...points.slice(i + 1), ...points.slice(1, j)]), b];
     const steps = way.slice(1).map((p, i) => far(p, way[i])), length = steps.reduce((sum, v) => sum + v, 0);
-    return [0.25, 0.5].map((part) => {
+    return at.map((part) => {
       let left = part * length, i = 0;
       while (i < steps.length - 1 && left > steps[i]) left -= steps[i++];
       return plus(way[i], sub(way[i + 1], way[i]), left / (steps[i] || 1));
@@ -132,19 +136,20 @@ class Step {
       if (kind !== "EDGE_CURVE") throw new Unknown();
       const ends = [corner(this.point(ref(t[0]))), corner(this.point(ref(t[1])))], sense = t[3] === ".T.";
       if (!forward) ends.reverse();
-      let known: Point[] | undefined;
-      const along = () => {
+      const known = new Map<number[], Point[]>();
+      const along = (at = MIDDLE) => {
         try {
-          return (known ??= this.along(ref(t[2]), ends[0], ends[1], forward === sense));
+          if (!known.has(at)) known.set(at, this.along(ref(t[2]), ends[0], ends[1], forward === sense, at));
+          return known.get(at);
         } catch (error) {
           if (!(error instanceof Unknown)) throw error;
         }
       };
       return { ends, along };
     };
-    const shell = (id: number) => {
+    const shell = (id: number, outward = true) => {
       const [kind, ...t] = this.read(id);
-      if (kind === "ORIENTED_CLOSED_SHELL") return shell(ref(t[2]));
+      if (kind === "ORIENTED_CLOSED_SHELL") return shell(ref(t[1]), outward === (t[2] === ".T.")); // a void in the solid
       if (kind !== "CLOSED_SHELL") throw new Unknown();
       for (const face of t) {
         const [name, ...parts] = this.read(ref(face)), sense = parts.pop()!, surface = parts.pop()!;
@@ -156,7 +161,7 @@ class Step {
           if (type !== "EDGE_LOOP") throw new Unknown();
           return items.map((item) => edge(ref(item), same === ".T."));
         });
-        faces.push({ surface: [sense, ...this.surface(ref(surface))], edges });
+        faces.push({ surface: [(sense === ".T.") === outward ? ".T." : ".F.", ...this.surface(ref(surface))], edges });
       }
     };
     this.read(id).slice(1).forEach((t) => { if (typeof t === "string" && t[0] === "#") shell(ref(t)); });
@@ -166,7 +171,7 @@ class Step {
 }
 
 // Points on a B-spline, sixteen for each piece between two knots. A pole is [x, y, z, 1] times its weight.
-function spline(degree: number, knots: number[], poles: number[][]): Point[] {
+export function spline(degree: number, knots: number[], poles: number[][]): Point[] {
   const points: Point[] = [];
   for (let k = degree; k < poles.length; k++) {
     if (!(knots[k + 1] > knots[k])) continue;
@@ -213,7 +218,7 @@ function sameFace(a: Face, b: Face) {
   });
 }
 
-function sameSolid(a: Solid, b: Solid) {
+export function sameSolid(a: Solid, b: Solid) {
   if (a.faces.length !== b.faces.length || a.corners.length !== b.corners.length) return false;
   const used = new Set<number>();
   return a.faces.every((face, i) => {
@@ -222,11 +227,11 @@ function sameSolid(a: Solid, b: Solid) {
   });
 }
 
-type Pose = { x: Point; y: Point; z: Point; at: Point }; // where the axes and the origin of the solid go
-const put = (pose: Pose, p: Point) => plus(plus(plus(pose.at, pose.x, p[0]), pose.y, p[1]), pose.z, p[2]);
+export type Pose = { x: Point; y: Point; z: Point; at: Point }; // where the axes and the origin of the solid go
+export const put = (pose: Pose, p: Point) => plus(plus(plus(pose.at, pose.x, p[0]), pose.y, p[1]), pose.z, p[2]);
 
 // The nodes of the triangles, by place. Every face has nodes of its own, so a corner is there for each.
-class Nodes {
+export class Nodes {
   private cells = new Map<string, { at: Point; times: number }>();
   constructor({ positions: p }: ParsedPart, shift: number[]) {
     for (let i = 0; i < p.length; i += 3) {
@@ -252,7 +257,7 @@ const frame = (a: Point, b: Point, c: Point) => {
 };
 
 // All places where every corner of the solid lies on a node. Three corners give a place.
-function* places(solid: Solid, nodes: Nodes): Generator<Pose> {
+export function* places(solid: Solid, nodes: Nodes): Generator<Pose> {
   const { meets } = solid, all = nodes.corners;
   if (meets.length < 4 || all.length > MOST) return;
   const furthest = (measure: (p: Point) => number) => meets.reduce((x, y) => (measure(y) > measure(x) ? y : x));
@@ -273,18 +278,23 @@ function* places(solid: Solid, nodes: Nodes): Generator<Pose> {
   }
 }
 
+// The solids of two STEP files, read when a part is first looked up.
+export function solidsOf(base: Uint8Array, head: Uint8Array) {
+  let files: Step[] | undefined;
+  return () => (files ??= [new Step(base), new Step(head)]);
+}
+
+// Every solid that a part could be, with a place of it.
+export const fits = (file: Step, part: ParsedPart, nodes: Nodes) => file.solids.filter((s) => s.faces.length === part.faces)
+  .flatMap((solid) => { const pose = places(solid, nodes).next().value; return pose ? [{ solid, pose }] : []; });
+
 // Says where a new part with the same exact faces lies: here, where the old part is after this shift, or
 // elsewhere, turned by so many radians. Says nothing when it is not certain that the faces are the same.
-export function exactFaces(base: Uint8Array, head: Uint8Array) {
-  let files: Step[] | undefined;
+export function exactFaces(files: ReturnType<typeof solidsOf>) {
   return (a: ParsedPart, b: ParsedPart, shift: number[]): "here" | number | undefined => {
-    const [old, now] = (files ??= [new Step(base), new Step(head)]);
+    const [old, now] = files();
     if (!(old.scale === now.scale)) return;
-    const [before, after] = [new Nodes(a, shift), new Nodes(b, [0, 0, 0])];
-    // Every solid that a part could be has to be the same one.
-    const fits = (file: Step, part: ParsedPart, nodes: Nodes) => file.solids.filter((s) => s.faces.length === part.faces)
-      .flatMap((solid) => { const pose = places(solid, nodes).next().value; return pose ? [{ solid, pose }] : []; });
-    const [ones, others] = [fits(old, a, before), fits(now, b, after)];
+    const [before, after] = [new Nodes(a, shift), new Nodes(b, [0, 0, 0])], [ones, others] = [fits(old, a, before), fits(now, b, after)];
     if (!ones.length || !others.length) return;
     const [{ solid, pose }] = ones, [{ solid: other }] = others;
     if (![...ones, ...others].every((one) => one.solid === solid || sameSolid(solid, one.solid))) return;

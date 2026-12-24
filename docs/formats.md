@@ -40,6 +40,8 @@ A hint says when two files are probably not two versions of one part. One file i
 
 The browser makes the triangles of a STEP file itself, and across a thread they can be off by half a millimetre. When both files are STEP, it therefore looks up the exact faces of a part in both files before it lists the part as reshaped. The part is unchanged only when every face has the same kind and the same numbers, within 0.001 mm for points, and the same edges and corners. If a part cannot be found for certain, for example one that is only round, the triangles decide as in other formats.
 
+From the same faces, the row of a reshaped STEP part names its round holes: `hole 7.25 → 7.55 mm`, `new 8 mm hole`, `3 holes of 3.3 mm moved 0.9 mm`. A hole is a round wall that goes at least 240° around its axis, with nothing on the axis, so a rounded edge or the end of a slot is none. The triangles have to show it too. If other places of the part changed as well, the row ends with `and other changes`. When this is not certain, the row says how far the surfaces are apart, as for other formats.
+
 ## Drawings
 
 Entities with equal geometry match first, whatever their handle, order, direction, start corner or angle notation. Coordinates that differ by 0.0001 mm or less count as equal. Handles then explain edits where the unchanged entities around them kept theirs. The rest match only when they share a type and layer, are clearly nearest to each other and moved by no more than their own size. Anything else is listed as removed and added, so keep handles stable to see a long move as one change.

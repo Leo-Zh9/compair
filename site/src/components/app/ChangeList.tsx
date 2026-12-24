@@ -158,7 +158,7 @@ export function ChangeList({
             </>
           ) : (
             <span style={{ color: current || isUncertain(r) ? colors[r.cat] : undefined }}>
-              {label.replace(/up to (\S+) mm$/, "up\u00a0to\u00a0$1\u00a0mm") /* a line break would split the amount */}
+              {(r.round ? label.replace(/(\d) (mm|→)/g, "$1\u00a0$2").replace(/→ /g, "→\u00a0") : label.replace(/up to (\S+) mm$/, "up\u00a0to\u00a0$1\u00a0mm")) /* a line break would split the amount */}
             </span>
           )}
         </button>
