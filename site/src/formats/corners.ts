@@ -4,16 +4,22 @@ import type { EntityChange } from "../types.ts";
 import { arcLength, bounds, tolerance as near, type Entity, type Point, type Shape } from "./entities.ts";
 import { count } from "./remarks.ts";
 
-type Corner = { at: Point; round: number; bend: { radius: number; sweep: number }; number: number };
+type Corner = { at: Point; round: number; bend: { radius: number; sweep: number }; number: number; exact?: Corner }; // as its file has it
 const sharp = { radius: 0, sweep: 0 };
-const corners = ({ points, rounds, bends }: Shape): Corner[] =>
-  points.map((at, i) => ({ at, round: rounds?.[i] ?? 0, bend: bends?.[i] ?? sharp, number: i + 1 }));
+const corners = ({ points, rounds, bends }: Shape, exact?: Shape): Corner[] => {
+  const written = exact?.points.length === points.length ? corners(exact) : [];
+  return points.map((at, i) => ({ at, round: rounds?.[i] ?? 0, bend: bends?.[i] ?? sharp, number: i + 1, exact: written[i] }));
+};
 // Read backward, the arc after a corner is the one that came before it.
 const backward = (list: Corner[]) =>
   list.map((_, i) => {
     const corner = list[list.length - 1 - i], { radius, sweep } = list.at(list.length - 2 - i)!.bend;
     return { ...corner, bend: { radius, sweep: sweep && -sweep } };
   });
+const bothWays = (list: Corner[]) => {
+  const exact = list.every((corner) => corner.exact) ? backward(list.map((corner) => corner.exact!)) : [];
+  return [list, backward(list).map((corner, i) => ({ ...corner, exact: exact[i] }))];
+};
 const from = <T>(list: T[], i: number) => [...list.slice(i), ...list.slice(0, i)];
 
 const apart = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -76,12 +82,12 @@ function shared(gone: Corner[], come: Corner[], shift: Point): [number, number][
 }
 
 type Match = { a: Corner[]; b: Corner[]; run: [number, number][]; shift: Point };
-function match(old: Shape, now: Shape, reach: number): Match | undefined {
-  const a = corners(old), b = corners(now), [was, is] = [old, now].map(size);
+function match(old: Shape, now: Shape, reach: number, exact: (Shape | undefined)[]): Match | undefined {
+  const a = corners(old, exact[0]), b = corners(now, exact[1]), [was, is] = [old, now].map(size);
   const shifts: Point[] = [[0, 0], [is.low[0] - was.low[0], is.low[1] - was.low[1]], [is.high[0] - was.high[0], is.high[1] - was.high[1]]];
   let best: Match | undefined;
   for (const shift of shifts)
-    for (const way of [b, backward(b)]) {
+    for (const way of bothWays(b)) {
       const pairs = kept(a, way, shift, reach);
       if (!pairs.length) continue;
       // A closed line has no first corner. Begin both at one that is in both.
@@ -97,9 +103,10 @@ function match(old: Shape, now: Shape, reach: number): Match | undefined {
 const same = (x: Corner, y: Corner, ends: boolean) =>
   Math.abs(x.round - y.round) <= near && arcLength(x.bend.sweep - y.bend.sweep, Math.max(x.bend.radius, y.bend.radius)) <= near &&
   (ends || Math.abs(x.bend.radius - y.bend.radius) <= near);
-const arc = ({ round, bend }: Corner) => (bend.sweep ? `radius ${bend.radius}, ${bend.sweep}°` : round ? "corner radius " + round : "straight");
+const arc = (corner: Corner, { round, bend } = corner.exact ?? corner) => (bend.sweep ? `radius ${bend.radius}, ${bend.sweep}°` : round ? "corner radius " + round : "straight");
 const exact = (p: Point) => p.map((v) => String(+v.toFixed(6))).join(", ");
-const text = (corner: Corner) => exact(corner.at) + (arc(corner) === "straight" ? "" : (corner.round ? ", " : ", then an arc of ") + arc(corner));
+const own = (corner: Corner) => corner.exact ?? corner;
+const text = (corner: Corner) => exact(own(corner).at) + (arc(corner) === "straight" ? "" : (corner.round ? ", " : ", then an arc of ") + arc(corner));
 // Whether the two have other radii or arcs, wherever these are
 function rounded(a: Shape, b: Shape) {
   const list = (shape: Shape) => corners(shape).flatMap(({ round, bend }) => (round || bend.sweep ? [[round, bend.radius, Math.abs(bend.sweep)]] : []))
@@ -129,7 +136,7 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
   const flag = old.closed === now.closed ? "" : now.closed ? ", now closed" : ", now open";
   const say = (field: string, before: string, after: string, entities: EntityChange[]) =>
     ({ name, category: "property_changed" as const, field, before, after: after + flag, entities });
-  const found = match(old, now, 2 * near) ?? match(old, now, 0.005);
+  const written = [a, b].map((e) => e.exact?.shape), found = match(old, now, 2 * near, written) ?? match(old, now, 0.005, written);
   const total = [old, now].map(({ points }) => points.length + " corners"), rounds = old.rounds?.filter((r) => r).length;
   if (!found) {
     const sizes = (digits: number) => [was, is].map(({ width, height }) => [width, height].map((v) => +v.toFixed(digits)).join(" × "));
@@ -156,9 +163,9 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
   const edit = (x: Corner, y: Corner, ends: boolean) => {
     const round = !same(x, y, ends);
     if (round) arcs++;
-    if (round && x.round && y.round) turns.push([x.round, y.round]);
+    if (round && x.round && y.round) turns.push([own(x).round, own(y).round]);
     if (stayed(x, y)) {
-      const words = ({ round }: Corner) => (round ? "radius " + round : "sharp");
+      const words = (corner: Corner, { round } = own(corner)) => (round ? "radius " + round : "sharp");
       if (round && (x.bend.sweep || y.bend.sweep)) note("arc after point " + x.number, arc(x), arc(y));
       else if (round) note("corner at point " + x.number, words(x), words(y));
       return;
@@ -184,7 +191,7 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
     }
     [i, j] = [p + 1, q + 1];
   });
-  if (!entities.length && !flag) return far > near ? say("center (mm)", exact(was.middle), exact(is.middle), []) : undefined;
+  if (!entities.length && !flag) return far > near ? say("center (mm)", ...([a, b].map((e) => exact(size((e.exact ?? e).shape).middle)) as [string, string]), []) : undefined;
   if (entities.length === 1 && !moves.length && !added && !removed && far <= near && !flag) return { ...entities[0], entities };
   if (far > near) entities.unshift({ name, category: "property_changed", field: "whole outline (mm)", before: "0, 0", after: exact(shift) });
   // What only another way of writing the numbers can do is not worth a word next to an edit. The details have it.

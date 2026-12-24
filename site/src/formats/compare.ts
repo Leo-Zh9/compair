@@ -20,6 +20,7 @@ import { areaOf } from "./spread.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
 import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
+import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
 import { Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
@@ -161,14 +162,20 @@ export async function compare(
       (bytes, side) => {
         refuseBinary(bytes);
         const text = drawingText(bytes);
-        return { drawing: drawing(text, settings[side]), again: (sheet?: Sheet, placeless?: boolean) => drawing(text, settings[side], sheet, placeless) };
+        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) => drawing(text, settings[side], sheet, placeless, fewer);
+        return { drawing: again(), text, again };
       },
       (old, now) => {
-        const { a, b, found } = laidOut(old, now);
-        const result = records(a, matchDrawings(a, b)),
+        const rounded = sameDecimals(old, now), { a, b, found } = rounded ? { ...rounded, found: undefined } : laidOut(old, now);
+        const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
           left = comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
         if (found) tellSheet(result, found);
+        if (rounded) {
+          const { side, count: n, most } = rounded;
+          const text = `The ${side} file has fewer decimals. ${count(n, "shape")} ${n === 1 ? "differs" : "differ"} only by that, up to ${+most.toPrecision(2)} mm, and ${n === 1 ? "is" : "are"} not listed. An edit as small as this would not show.`;
+          remark(result.report, { kind: "fewer_decimals", text, differs: true });
+        }
         if (left) remark(result.report, left);
         result.scene.flat = true;
         return result;

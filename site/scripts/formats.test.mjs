@@ -990,6 +990,63 @@ test("a drawing moved as a whole only when enough of it says so, and in the simp
   assert.deepEqual(await run(placed(same), placed(flip, 41, 1, 42, -1)), ["top to bottom and moved 60 mm", 1]);
 });
 
+test("a drawing with fewer decimals has no edits, and an edit does not hide behind them", async () => {
+  // Numbers without an end, of every kind of shape, and a block and a text
+  const wild = (n) => 7 + ((n * 61.803398875) % 90), long = (v) => v.toFixed(8), brief = (digits) => (v) => v.toFixed(digits);
+  // The places are shown one way, and after an edit, and the sizes another way.
+  const plan = (show, edit = (i, p) => p, size = show) => {
+    const spot = (code, i, dx = 0, dy = 0) => { const [x, y] = edit(i, [wild(i) + dx, wild(3 * i + 1) + dy]); return [code, show(x), code + 10, show(y)]; };
+    const shapes = Array.from({ length: 24 }, (_, i) => [
+      () => ["CIRCLE", 8, "0", ...spot(10, i), 40, size(1 + wild(i) / 40)],
+      () => ["LINE", 8, "0", ...spot(10, i), ...spot(11, i, 5.1234567, 3.7654321)],
+      () => ["LWPOLYLINE", 8, "0", 90, 4, 70, 1, ...spot(10, i), 42, size(0.41421356), ...spot(10, i, 6.0123456), ...spot(10, i, 6.0123456, 4.3210987), ...spot(10, i, 0, 4.3210987)],
+      () => ["ARC", 8, "0", ...spot(10, i), 40, size(2 + wild(i) / 30), 50, size(wild(i)), 51, size(100 + wild(i))],
+    ][i % 4]());
+    const text = ["TEXT", 8, "0", 10, size(5.5555555), 20, size(6.6666666), 40, size(2.5), 1, "A"];
+    return withBlocks([["PART", [0, 0], [circle(size(1.2345678), size(2.3456789), size(0.7654321))]]], [...shapes, put("PART", size(33.3333333), size(44.4444444)), text]);
+  };
+  const run = async (a, b) => (await compare(a, b, noCad)).report;
+  const sentence = (side, n) => new RegExp(`^The ${side} file has fewer decimals\\. ${n} shapes differ only by that, up to 0\\.00\\d+ mm, and are not listed\\.`);
+  for (const [a, b, side] of [[plan(long), plan(brief(3)), "new"], [plan(brief(3)), plan(long), "old"]]) {
+    const { changes, remarks } = await run(a, b);
+    assert.deepEqual([changes, remarks.map((r) => [r.kind, r.differs])], [[], [["fewer_decimals", true], ["left_out", false]]]);
+    assert.match(remarks[0].text, sentence(side, 25));
+  }
+  // One circle moved by 0.002 mm, a corner by 0.3 mm. They are listed with the numbers of the files, and nothing else is.
+  const moved = (i, [x, y]) => (i === 4 ? [x + 0.002, y] : i === 6 ? [x + 0.3, y] : [x, y]);
+  const { changes, remarks } = await run(plan(long), plan(brief(3), moved)), at = [wild(4), wild(13)];
+  assert.deepEqual(changes.map((c) => [c.name, c.field]), [["CIRCLE 33", "center (mm)"], ["LWPOLYLINE 35", "center (mm)"]]);
+  assert.deepEqual([changes[0].before, changes[0].after], [at.map((v) => String(+v.toFixed(8))).join(", "), `${+(at[0] + 0.002).toFixed(3)}, ${+at[1].toFixed(3)}`]);
+  assert.match(remarks[0].text, sentence("new", 23));
+  // Edits that a file with more decimals can hold: a drawing that moved, was stretched or turned a little, and a few shapes
+  const tiny = [([x, y]) => [x + 0.0003, y], ([x, y]) => [x * 1.000004, y * 1.000004], ([x, y]) => [x - y * 4e-6, y + x * 4e-6]];
+  const round = (i, p) => p.map((v) => +v.toFixed(3));
+  for (const edit of [...tiny.map((move) => (i, p) => move(round(i, p))), ...[(v, n) => v + 0.0001 * (1 + (n % 4)), (v, n) => v + 0.0004 * Math.sin(1 + n * v)].map((own) => (i, p) => (i < 9 ? round(i, p).map((v, k) => own(v, i + k)) : round(i, p)))]) {
+    const report = await run(plan(brief(3)), plan(long, edit, brief(3)));
+    assert.ok((report.changes.length >= 5 || report.registration) && !report.remarks?.some((r) => r.kind === "fewer_decimals"));
+  }
+  // A rounded bulge, angle or scale takes a point far away, so such a shape is listed and the others are not.
+  const many = (show) => Array.from({ length: 12 }, (_, i) => circle(show(wild(i)), show(wild(i + 20)), show(1 + wild(i) / 40)));
+  const wide = (...bulges) => [long, brief(3)].map((show) => dxf([...many(show), bent(1, [0, 0, show(bulges.at(show === long ? 0 : -1))], [1414, 0], [1414, 900], [0, 900])]));
+  const scaled = [long, brief(3)].map((show) => withBlocks([["ARM", [0, 0], [circle(800, 0, 5)]]], [...many(show), put("ARM", 10, 10, 41, show(1.00049), 42, show(1.00049))]));
+  const turned = [long, brief(3)].map((show) => dxf([...many(show), ["ARC", 8, "0", 10, 0, 20, 0, 40, 1500, 50, show(10.00049), 51, show(80)]]));
+  for (const [pair, name, field] of [[wide(0.4142136), "LWPOLYLINE 3b", /^arc after point 1/], [wide(0.4142, 0.4139), "LWPOLYLINE 3b", /^arc after point 1/], [wide(0.10049), "LWPOLYLINE 3b", /^arc after point 1/], [scaled, "ARM 3b", /^place/], [turned, "ARC 3b", /^arc/]]) {
+    const { changes, remarks } = await run(...pair);
+    assert.ok(changes.length && changes.every((c) => c.name === name && (field.test(c.field) || c.field === "outline")), JSON.stringify(changes));
+    assert.match(remarks[0].text, sentence("new", "1[12]"));
+  }
+  // What was rounded can be a radius alone, or the scale of a block that holds only a text.
+  const radii = await run(...[long, brief(3)].map((show) => dxf(Array.from({ length: 12 }, (_, i) => circle(20 * i, 5, show(1 + wild(i) / 40))))));
+  assert.match(radii.remarks[0].text, /\d+ shapes differ only by that, up to 0\.000[1-5]\d* mm/);
+  const label = await run(...[long, brief(3)].map((show) => withBlocks([["TAG", [0, 0], [["TEXT", 8, "0", 10, 800, 20, 0, 40, 3, 1, "A"]]]], [...many(show), put("TAG", 10, 10, 41, show(1.00049), 42, show(1.00049))])));
+  assert.equal(label.remarks[1].text, "Left out: 1 text. 1 text differs.");
+  // Too few numbers to be sure, cut off and not rounded, and two decimals
+  const small = (show) => [outline(1, ...corners), circle(show(15.12345678), show(30.87654321))];
+  assert.equal((await run(dxf(small(long)), dxf(small(brief(3))))).changes.length, 1);
+  assert.ok((await run(plan(long), plan((v) => (Math.trunc(v * 1000) / 1000).toFixed(3)))).changes.length > 5);
+  assert.ok((await run(plan(long), plan(brief(2)))).changes.length > 20);
+});
+
 test("a DXF block is compared by the geometry that it places", async () => {
   const port = (r = 4) => ["PORT", [0, 0], [circle(0, 0, r), line(-9, 0, 9, 0)]];
   const same = async (a, b) => assert.deepEqual(await drawn(a, b), []);

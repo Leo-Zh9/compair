@@ -19,6 +19,7 @@ export type Place = {
   handle: string;
   cell: string; // the place in the grid of the outermost block
   inner: string; // the handles of the blocks inside that one
+  loose?: boolean; // its scale or angle was rounded, so what it holds can be elsewhere
 };
 
 const times = ([a, b, c, d, e, f]: Matrix, [u, v, w, x, y, z]: Matrix): Matrix => [
