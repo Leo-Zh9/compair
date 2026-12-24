@@ -14,11 +14,25 @@ function endOfBrep(text: string) {
   return count === +announced && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
 }
 
+const begins: Record<string, RegExp> = {
+  brep: /^\s*(?:DBRep_DrawableShape\s+)?CASCADE Topology V/, iges: /^.*S[ \d]{7}[ \t]*\r?\n/, igs: /^.*S[ \d]{7}[ \t]*\r?\n/,
+  step: /^\s*ISO-10303-21\s*;/i, stp: /^\s*ISO-10303-21\s*;/i,
+};
+// Whether it begins like a file of its type, and is no web page or noise with that name.
+export const begun = (type: string, bytes: Uint8Array) => begins[type].test(new TextDecoder().decode(bytes.subarray(0, 1000)));
+
+// Whether a whole IGES file holds no curve, surface or solid, and names no other file that does.
+export function emptyIges(bytes: Uint8Array) {
+  const lines = new TextDecoder("latin1").decode(bytes).split(/\r?\n/).filter((line) => line[72] === "D");
+  const types = lines.filter((_, i) => i % 2 === 0).map((line) => parseInt(line.slice(0, 8)));
+  return types.every((type) => type !== 416 && (type < 100 || type >= 200 || type === 124)); // 124 is a place
+}
+
 // The CAD kernel takes what is left of an IGES file for the whole, and on some BREP files it never ends. A file that
 // does not begin like one of them is left to the kernel, which refuses it.
 export function incomplete(type: string, bytes: Uint8Array) {
   const brep = type === "brep", text = new TextDecoder("latin1").decode(bytes);
-  if (!(brep ? /^\s*(?:DBRep_DrawableShape\s+)?CASCADE Topology V/ : /^.*S[ \d]{7}[ \t]*\r?\n/).test(text)) return false;
+  if (!begins[type].test(text)) return false;
   const end = brep ? endOfBrep(text) : endOfIges(text);
   return end < 0 || text.slice(0, end).includes("\0");
 }

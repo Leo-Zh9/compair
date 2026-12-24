@@ -24,7 +24,7 @@ import { drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
-import { Damaged, Unsupported } from "./unsupported.ts";
+import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
@@ -134,7 +134,7 @@ async function readable<T>(file: Input, read: () => T) {
       place = /^(\d+):(\d+): /.exec(message); // from the XML reader
     if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) throw error;
     const where = place ? ` The fault is at line ${place[1]}, character ${place[2]}.` : "";
-    throw new Error(`This ${ext(file.name).toUpperCase()} file cannot be read. It may be damaged, incomplete or too large.${where} Export it again.`, { cause: error });
+    throw new Error(unreadable(ext(file.name), where), { cause: error });
   }
 }
 

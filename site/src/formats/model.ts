@@ -16,7 +16,7 @@ import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
 import { looks } from "./look.ts";
 import { sortLooseFaces } from "./looseFaces.ts";
-import { incomplete } from "./incomplete.ts";
+import { begun, emptyIges, incomplete } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
@@ -25,7 +25,7 @@ import { joinFaces, type CadMesh } from "./shells.ts";
 import { noShapes, partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
-import { Damaged, Unsupported } from "./unsupported.ts";
+import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
   success: boolean;
@@ -239,7 +239,15 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const full = size(api) >= 2 ** 31 - 65536;
       if (full && !r?.meshes?.some((m) => m.index.array.length))
         throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions${step ? ", or try the GitHub Action" : ""}.`);
-      if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
+      const noPart = () => {
+        const why = step ? noShapes(bytes) : type !== "brep" && emptyIges(bytes) && "This IGES file has no shape. Export the part again.";
+        if (why) throw new Unsupported(why);
+      };
+      if (!r?.success) {
+        if (!begun(type, bytes)) throw new Damaged(`This is not ${type === "brep" ? "a BREP" : step ? "a STEP" : "an IGES"} file, or it is damaged. Download or export it again.`);
+        noPart();
+        throw new Error(unreadable(type));
+      }
       if (step) nameSolids(bytes, r.root, r.meshes);
       const sorted = method === "ReadIgesFile" ? sortLooseFaces(bytes, r.root, r.meshes) : undefined;
       const { root, meshes } = joinFaces(sorted?.root ?? r.root, sorted?.meshes ?? r.meshes);
@@ -255,10 +263,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         }),
       );
       if (short) read.short = true;
-      if (step && !read.parts.length) {
-        const why = noShapes(bytes);
-        if (why) throw new Unsupported(why);
-      }
+      if (!read.parts.length) noPart();
       const elsewhere = step && partsElsewhere(bytes) && "Parts that are in other STEP files were not compared.";
       read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
