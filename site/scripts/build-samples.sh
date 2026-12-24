@@ -47,6 +47,7 @@ for n in "${names[@]}"; do
     --base-cache "$DATUM_CACHE/extract/$version/$bsum" \
     --head-cache "$DATUM_CACHE/extract/$version/$hsum" --out "$out"
 done
+node "$here/mark-samples.ts" "$out" "${names[@]}"
 
 python3 "$here/build_index.py" "$here/samples.json" "$repo/datasets/manifest.json" "$out" "$repo/site/src/sample-index.json"
 du -sh "$out"

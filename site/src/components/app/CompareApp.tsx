@@ -307,6 +307,10 @@ export function CompareApp() {
       if (i >= 0) {
         setRow(i);
         setScrollKey((k) => k + 1);
+        // From here the changed place of a reshaped part can be hidden, so all of it has the color. One click goes closer.
+        const { category, occ } = r.report.changes[i];
+        closer.current = category === "geometry_modified" && occ.head.some((k) => r.scene.meshes[r.scene.head[k].g]?.changedFaces);
+        setOpening(closer.current);
       }
     }
     // your files and pull requests open on the part with their first change
@@ -1011,7 +1015,8 @@ export function CompareApp() {
                   hidden={hiddenMask}
                   frameKey={frameKey}
                   fitKey={fitKey}
-                  openOnPart={opening && mode === "wipe" && !fitKey}
+                  openOnPart={opening && !sample && mode === "wipe" && !fitKey}
+                  whole={opening && !!sample}
                   onOpen={(near) => {
                     closer.current = near;
                   }}

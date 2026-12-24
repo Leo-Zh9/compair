@@ -1,15 +1,13 @@
 import { Box3, Line3, Triangle, Vector3 } from "three";
 import type { MeshBVH } from "three-mesh-bvh";
 import type { ParsedPart } from "../approx/diff.ts";
+import { CUT } from "../lib/packed.ts";
 import type { Scene } from "../types.ts";
 
 // A flat face is often two large triangles, so marking whole triangles marks far more than a small
 // change. The outline of the change is already there in the other revision: the edge of a new hole
 // lies on the old face. Triangles are cut along such edges, and each piece is marked by itself.
 // Without such edges, as on most curved faces, whole triangles stay marked.
-
-// Rows of a changedCuts array: triangle, 1 if changed, then two weights for each of three corners.
-export const CUT = 8;
 
 // Marks all changes exactly, for a viewer. Parts share one limit on cutting, so pairs keep their order.
 export function outlined({ meshes, base, pairs }: Pick<Scene, "meshes" | "pairs"> & { base: { g: number }[] }) {
