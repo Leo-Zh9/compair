@@ -21,7 +21,8 @@ RENDER = Path(__file__).with_name("render_comment.py")
 DEFAULT = 220
 TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or DEFAULT)
 STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
-WHY = {"124": "ran out of time", "137": "needed too much memory", "": "the run was stopped"}
+WHY = {"65": "It is outside the supported formats.", "66": "a file is damaged",  # unless the tool says more
+       "124": "ran out of time", "137": "needed too much memory", "": "the run was stopped"}
 
 
 def read(path, largest=5_000_000):
@@ -89,9 +90,8 @@ def collect(files, policy, prints, example=False):
             failed = failed or policy
             record["state"] = {"65": "unsupported", "": "not_finished"}.get(code, "comparison_failed")
             record["reason"] = WHY.get(code, "the comparison failed")
-            if code == "65":
-                said = details.strip()
-                record["reason"] = said if result_file.sentence(said) else "It is outside the supported formats."
+            if code in ("65", "66") and result_file.sentence(details.strip()):
+                record["reason"] = details.strip()
             text.append(f"\n**Not compared:** {name(new)}. {record['reason'][:1].upper()}{record['reason'][1:].removesuffix('.')}.\n")
         if prints and compared and is_step(old, new):
             # No policy is about prints, so a slow Git LFS store does not fail the check.

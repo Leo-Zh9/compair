@@ -97,11 +97,15 @@ func deadline(limit time.Duration) time.Time {
 	return time.Now().Add(limit)
 }
 
-// fail reports err and exits: 124, as timeout(1) does, when the time ran out, and 2 otherwise.
+// fail reports err and exits: 124, as timeout(1) does, when the time ran out, 66 when a file is damaged,
+// and 2 otherwise.
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "datum:", err)
 	if errors.Is(err, geomexec.ErrTime) {
 		os.Exit(124)
+	}
+	if damaged := (&geomexec.Damaged{}); errors.As(err, &damaged) {
+		os.Exit(66)
 	}
 	os.Exit(2)
 }
@@ -140,6 +144,10 @@ func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (
 	}
 	m := match.Match(ab, ah, opts)
 	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
+	if err == nil && (eb.Damaged || eh.Damaged) {
+		r.Remarks = append(r.Remarks, diff.Remark{Kind: "left_out",
+			Text: "At least one STEP file is damaged. Data such as a color or a property is missing from it."})
+	}
 	return r, ab, ah, err
 }
 
@@ -283,6 +291,14 @@ func gitCmd(args []string) {
 	}
 	r, err := run(base, head, "combined", until)
 	if err != nil {
+		var damaged *geomexec.Damaged
+		if errors.As(err, &damaged) { // the Action shows this sentence
+			which := "the new file"
+			if damaged.File == base {
+				which = "the old file"
+			}
+			fmt.Println(strings.Replace(damaged.Text, "the file", which, 1))
+		}
 		fail(err)
 	}
 	if *jsonOutput != "" {

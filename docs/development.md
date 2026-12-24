@@ -42,7 +42,7 @@ services/api/bin/datum git BASE HEAD CAD/frame.step
 services/api/bin/datum analyze -exhaustive assembly.step
 ```
 
-For a renamed file, provide both paths after the revisions. `-format json|csv` exports a report. `-fail-on geometry_modified,removed` exits with status 1 for the selected categories. `-time-limit 90s` stops after that time. A part whose shape check did not finish is then reported as inconclusive, and the command exits with status 124 if the files could not be read in time. There is no limit by default.
+For a renamed file, provide both paths after the revisions. `-format json|csv` exports a report. `-fail-on geometry_modified,removed` exits with status 1 for the selected categories. `-time-limit 90s` stops after that time. A part whose shape check did not finish is then reported as inconclusive, and the command exits with status 124 if the files could not be read in time. Status 66 means that a file is damaged. There is no limit by default.
 
 ```sh
 services/api/bin/datum git BASE HEAD CAD/old.step CAD/new.step
