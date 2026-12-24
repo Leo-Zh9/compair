@@ -20,7 +20,7 @@ These are upper bounds. Browser memory, tessellation and model structure can lim
 
 A STEP file that is cut off, or in which something is missing that belongs to a shape or to the assembly, is refused when the text of the file shows it. The CAD kernel would leave out parts of it, and they would seem to be removed. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. Parts of an assembly that are STEP files of their own are not opened, and the report says so. Export the assembly as one file to compare them.
 
-A DAE, glTF or GLB file that holds less than it announces is refused too, and so is an OBJ file that ends within a line. Zero bytes in the text of a DAE, OBJ, 3MF or URDF file are damage as well. A STEP, IGES or BREP file that is something else, such as the error page of a website, is refused as such. A STEP or IGES file without a shape says so. An OBJ file does not say how much it holds. When it ends with corners that no face uses, the report says that it may be cut off. A cut between two faces cannot be seen.
+A DAE, glTF or GLB file that holds less than it announces is refused too, and so is an OBJ file that ends within a line. Zero bytes in the text of a DAE, OBJ, 3MF or URDF file are damage as well. A STEP, IGES, BREP or OBJ file that is something else, such as the error page of a website, is refused as such. A STEP or IGES file without a shape says so. An OBJ file does not say how much it holds. When it ends with corners that no face uses, the report says that it may be cut off. A cut between two faces cannot be seen.
 
 ## Read the evidence
 
