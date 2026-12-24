@@ -107,7 +107,7 @@ test("a part with several bodies is one part in the sentence, the parts list and
   const adapter = (...boxes) => step(boxes, { solid: true });
   const review = async (old, now, decisions = {}) => {
     const { report, scene } = await compare(old, now, reader);
-    const text = markdown({ report, title: "", notes: [] }, changeRows(report, scene), decisions, "", "");
+    const text = markdown({ report, scene, title: "", notes: [] }, changeRows(report, scene), decisions, "", "");
     return { report, counts: text.split("## Counts\n")[1].split("\n\n")[0], lines: text.split("## Changes\n")[1].split("\n\n")[0].split("\n") };
   };
   const old = adapter([0, 60], [100, 8], [120, 6], [140, 4]);

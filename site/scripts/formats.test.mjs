@@ -76,7 +76,7 @@ test("an only part without a name in its file is shown with the name of the new 
     assert.ok(report.changes.length);
     const rows = changeRows(report, scene, head.name);
     // The report and the export keep the name that the comparison used.
-    assert.ok(!markdown({ report, title: "", notes: [] }, rows, {}, "", "").includes(head.name));
+    assert.ok(!markdown({ report, scene, title: "", notes: [] }, rows, {}, "", "").includes(head.name));
     return [...new Set(rows.map(partName))];
   };
   assert.deepEqual(await show(ascii("a.stl", 10), ascii("my_mount-v2.stl", 20)), ["my_mount-v2.stl"]);
