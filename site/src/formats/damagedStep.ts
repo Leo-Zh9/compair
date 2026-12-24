@@ -27,6 +27,25 @@ function shapesMissing(bytes: Uint8Array, missing: Set<number>) {
   return false;
 }
 
+const numbers = (text: string) => [...text.replace(/'[^']*'/g, "").matchAll(/#0*(\d+)/g)].map(([, id]) => id);
+
+// One line ties a part to its shape, and one gives a placement its place. Nothing names these lines, so when one is
+// lost, no number is missing. What it was about is still there. The exact check has the same rules in damaged.py.
+function untied(bytes: Uint8Array) {
+  const text = textOf(bytes), tied = new Set<string>(), owners = new Set<string>(), whole = new Set<string>(), lost = new Set<string>();
+  for (const [, line] of text.matchAll(/=\s*(?:SHAPE_DEFINITION|CONTEXT_DEPENDENT_SHAPE)_REPRESENTATION\s*\(([^;]*);/gi)) for (const id of numbers(line)) tied.add(id);
+  for (const [, id] of text.matchAll(/#0*(\d+)\s*=\s*(?:PRODUCT_DEFINITION(?:_WITH_ASSOCIATED_DOCUMENTS)?|NEXT_ASSEMBLY_USAGE_OCCURRENCE)\s*\(/gi)) owners.add(id);
+  for (const [, id, line] of text.matchAll(/#0*(\d+)\s*=\s*PRODUCT_DEFINITION_SHAPE\s*\(((?:[^';]|'[^']*')*);/gi)) {
+    const owner = numbers(line).at(-1) ?? "";
+    if (owners.has(owner)) (tied.has(id) ? whole : lost).add(owner);
+  }
+  if ([...lost].some((id) => !whole.has(id))) return true; // a part can have another one, for a property
+  // Only what holds solids or surfaces. Triangles, sketches and the like can stand beside the part, and nothing names them.
+  const shapes = new Set([...text.matchAll(/#0*(\d+)\s*=\s*(?:(?:ADVANCED|FACETED|ELEMENTARY)_BREP|(?:NON_)?MANIFOLD_SURFACE|GEOMETRICALLY_BOUNDED_SURFACE)_SHAPE_REPRESENTATION\s*\(/gi)].map(([, id]) => id));
+  if (shapes.size) for (const [, id] of text.matchAll(/[(,]\s*#0*(\d+)/g)) if (shapes.delete(id) && !shapes.size) break;
+  return shapes.size > 0;
+}
+
 // The CAD kernel drops what it cannot read in a STEP file and says that all is well, so a part would seem to be
 // removed. Entities name each other by number. Where one is named that is nowhere in the file, something is lost.
 // Then the file is refused. When no shape is lost, the text to show beside the result is returned.
@@ -49,7 +68,7 @@ export function damagedStep(bytes: Uint8Array) {
       i = skip(bytes, i) - 1;
       continue;
     } else if (last === SEMICOLON && END.every((v, k) => (bytes[i + k] | 32) === v)) { // in small letters, as the kernel reads both
-      if (bytes.subarray(0, i).includes(0) || (missing.size && shapesMissing(bytes, missing)))
+      if (bytes.subarray(0, i).includes(0) || (missing.size && shapesMissing(bytes, missing)) || untied(bytes.subarray(0, i)))
         throw new Damaged("This STEP file is damaged, and parts may be missing from it. Download or export it again.");
       return missing.size ? "At least one STEP file is damaged. Data such as a color or a property is missing from it." : undefined;
     }
