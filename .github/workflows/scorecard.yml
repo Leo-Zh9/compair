@@ -1,6 +1,6 @@
 name: Scorecard
 # Opens files with known changes in the real page and puts what it says into one table: public files, or
-# pairs that a script makes for the run.
+# pairs that a script makes for the run. Public files come from their own repositories at fixed commits.
 # It only runs when somebody starts it, and it never blocks a pull request.
 on:
   workflow_dispatch:
@@ -11,6 +11,10 @@ on:
         description: Commit or branch to show beside it. It gets the same pairs. Leave it empty for one column.
       made:
         description: Use the 710 made pairs instead of the public files
+        type: boolean
+        default: false
+      files:
+        description: Use 300 public files, each beside itself, and 138 broken files instead
         type: boolean
         default: false
       phone:
@@ -41,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "site-${{ matrix.version }}", path: site/out, retention-days: 1, if-no-files-found: error }
   files:
-    if: inputs.made
+    if: inputs.made || inputs.files
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -50,7 +54,9 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with: { python-version: "3.12" }
       - run: pip install -q --no-deps -r workers/geometry/requirements.lock
-      - run: python site/scripts/scorecard/made.py made
+      - run: python "site/scripts/scorecard/$SCRIPT" made
+        env:
+          SCRIPT: ${{ inputs.files && 'broken.py' || 'made.py' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: made, path: made, retention-days: 14, if-no-files-found: error }
   pairs:
@@ -76,17 +82,18 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: "site-${{ matrix.version }}", path: site/out }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.made
+        if: inputs.made || inputs.files
         with: { name: made, path: site/made }
       - name: Open the pairs
         env:
           ADDRESS: ${{ matrix.version == 'now' && inputs.address || '' }}
           PART: ${{ matrix.part }}/15
           PHONE: ${{ inputs.phone && '--phone' || '' }}
-          MADE: ${{ inputs.made && '--made=made' || '' }}
+          MADE: ${{ (inputs.made || inputs.files) && '--made=made' || '' }}
+          FILES: ${{ inputs.files && '--files' || '' }}
         run: |
           python3 -m http.server 3000 --bind 127.0.0.1 --directory out > /dev/null 2>&1 &
-          BASE="${ADDRESS:-http://127.0.0.1:3000/}" node scripts/scorecard/run.mjs results --part "$PART" ${PHONE:+"$PHONE"} ${MADE:+"$MADE"}
+          BASE="${ADDRESS:-http://127.0.0.1:3000/}" node scripts/scorecard/run.mjs results --part "$PART" ${PHONE:+"$PHONE"} ${MADE:+"$MADE"} ${FILES:+"$FILES"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() # also what was done before the time ran out
         with: { name: "${{ matrix.version }}-${{ matrix.part }}", path: site/results, retention-days: 14 }
@@ -104,17 +111,18 @@ jobs:
         if: inputs.before != ''
         with: { pattern: "before-*", path: before, merge-multiple: true }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.made
+        if: inputs.made || inputs.files
         with: { name: made, path: made }
       - name: Put the table together
         env:
           BEFORE: ${{ inputs.before }}
           NOW: ${{ inputs.address || github.sha }}
-          MADE: ${{ inputs.made && '--made=made' || '' }}
+          MADE: ${{ (inputs.made || inputs.files) && '--made=made' || '' }}
+          FILES: ${{ inputs.files && '--files' || '' }}
         shell: bash # with pipefail
         run: |
           old=()
           if [[ -n "$BEFORE" ]]; then old=("$BEFORE" before); fi
-          node site/scripts/scorecard/table.mjs ${MADE:+"$MADE"} "${old[@]}" "$NOW" now | tee table.md >> "$GITHUB_STEP_SUMMARY"
+          node site/scripts/scorecard/table.mjs ${MADE:+"$MADE"} ${FILES:+"$FILES"} "${old[@]}" "$NOW" now | tee table.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: table, path: table.md, retention-days: 90 }
