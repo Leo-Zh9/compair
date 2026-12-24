@@ -38,6 +38,7 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
         name,
         node,
         partOf: m.partOf,
+        unnamed: !name && !node,
         path: [...here, name || node || "unnamed"],
         positions: m.positions,
         index: m.index,
