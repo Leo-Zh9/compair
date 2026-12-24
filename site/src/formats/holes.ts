@@ -128,6 +128,7 @@ class Side {
   rounds: Round[] = [];
   private part: ParsedPart;
   private shift: number[];
+  private arcs?: { shape: Shape; p: Point; into: Point }[]; // the bent edges of flat faces, and the way into the face
   constructor(solid: Solid, pose: Pose, file: Step, part: ParsedPart, shift: number[]) {
     [this.part, this.shift] = [part, shift];
     const moved = (p: Point) => put(pose, p);
@@ -177,6 +178,17 @@ class Side {
     }
     return seen.size >= 4;
   }
+  // The planes that end a hole or a shaft: the flat face lies on the inside of the wall. Around an opening it lies outside.
+  floors(r: Round): Shape[] {
+    this.arcs ??= this.skins.flatMap(({ face, shape }) => (shape?.kind !== "PLANE" ? [] : face.edges.flatMap(({ along }) => {
+      const [p, q] = along([0.5, 0.51]) ?? [];
+      return p ? [{ shape, p, into: cross(shape.axis, sub(q, p)) }] : [];
+    })));
+    return this.arcs.filter(({ p, into }) => {
+      const height = above(r, p);
+      return Math.abs(beside(r, p) - r.radius) <= SAME && height >= -SAME && height <= r.high + SAME && dot(into, sub(plus(r.at, r.axis, height), p)) > 0;
+    }).map(({ shape }) => shape);
+  }
   // Whether there is material all along the axis, or none.
   has(material: boolean, { at, axis, high }: Round) {
     return [0.2, 0.5, 0.8].every((part) => Math.abs(winding(this.part, this.shift, plus(at, axis, part * high + 1e-4)) - Number(material)) < 0.2);
@@ -220,6 +232,11 @@ function compareSides(before: Side, after: Side): { faces: RoundFaces[]; others:
     if (known) known.count++;
     else faces.push({ ...one, count: 1 });
   };
+  // The flat floors of each hole in words, so that two holes with the same words end in the same planes.
+  const planes: Shape[] = [], floors = new Map([before, after].flatMap((side) => side.rounds.map((r) => [r, [...new Set(side.floors(r).map((s) => {
+    const known = planes.findIndex((p) => sameShape(p, s));
+    return known < 0 ? planes.push(s) - 1 : known;
+  }))].sort().join()] as const)));
   // A step of the same radius that moved a little is not the one that got another radius.
   const near = (r: Round) => (o: Round) => o.outside === r.outside && sameAxis(r, o, 0.1 * Math.min(r.radius, o.radius));
   const shifted = (r: Round, list: Round[]) => list.some((o) => near(r)(o) && Math.abs(o.radius - r.radius) <= SAME);
@@ -229,7 +246,7 @@ function compareSides(before: Side, after: Side): { faces: RoundFaces[]; others:
     const [found, more] = to.filter(near(r));
     if (!found || more || from.filter(near(r)).length > 1 || !overlap(r, found)) continue;
     named.push({ r, as: [found] }, { r: found, as: [r] });
-    others ||= !sameAxis(r, found);
+    others ||= !sameAxis(r, found) || floors.get(r) !== floors.get(found);
     add({ hollow: !r.outside, before: 2 * r.radius, after: 2 * found.radius });
     gone = gone.filter((o) => o !== r);
     come = come.filter((o) => o !== found);
@@ -245,11 +262,20 @@ function compareSides(before: Side, after: Side): { faces: RoundFaces[]; others:
     // When a row of holes moves by its own spacing, only its ends seem to come and go.
     const stayed = before.rounds.filter((r) => !gone.includes(r) && !r.outside && Math.abs(r.radius - wide / 2) <= SAME);
     const nearest = (r: Round, list: Round[]) => list.reduce((least, o) => Math.min(least, beside(r, o.at)), Infinity);
-    if (from.length === to.length && same.every((r) => parallel(r.axis, first.axis)) && from.every((r) => nearest(r, to) < nearest(r, stayed))) {
+    // A hole without a floor and one with a floor are only the same one if they are close. Up to one diameter the new
+    // one still touches the place of the old one. Further away it is as likely another hole.
+    const flat = (r: Round) => floors.get(r) !== "", more = Math.abs(from.filter(flat).length - to.filter(flat).length);
+    const close = !more || from.filter((r) => to.some((o) => flat(r) !== flat(o) && beside(r, o.at) <= wide)).length >= more;
+    if (close && from.length === to.length && same.every((r) => parallel(r.axis, first.axis)) && from.every((r) => nearest(r, to) < nearest(r, stayed))) {
+      const partner = (r: Round) => to.reduce((x, o) => (beside(r, o.at) < beside(r, x.at) ? o : x));
       // Then the part moved, and the rest of it is what changed.
       const across = (r: Round, o: Round) => { const d = sub(o.at, r.at); return plus(d, r.axis, -dot(d, r.axis)); };
-      if (from.some((r) => wentAlong(across(r, to.reduce((x, o) => (beside(r, o.at) < beside(r, x.at) ? o : x)))))) return;
-      const by = distance(from, to);
+      if (from.some((r) => wentAlong(across(r, partner(r))))) return;
+      // Which hole went where is not known. Something else changed if the floors of all of them are not the same as before.
+      const [a, b] = [from, to].map((list) => list.map((r) => floors.get(r)).sort().join(" ")), sure = distance(from, to);
+      // Where the nearest one has another floor, they changed places or depths, and the distance is not certain.
+      const crossed = a === b && sure !== undefined && !from.every((r) => floors.get(r) === floors.get(partner(r))), by = crossed ? undefined : sure;
+      others ||= a !== b || crossed;
       named.push(...from.map((r) => ({ r, as: to })), ...to.map((r) => ({ r, as: from })));
       from.forEach(() => add({ hollow: true, before: wide, after: wide, ...(by && { distance: by }) }));
     } else {

@@ -41,6 +41,8 @@ function freeform(text) {
 }
 // A plate as a STEP file. An outline is a list of [x, y], or [x, y, cx, cy] for an arc about that centre to
 // the point, against the clock when "left" follows. The first outline is the plate, the others are openings.
+// One with a floor or a roof is closed at that height. One can also end in another: "above" its roof, or "below"
+// its floor. A pin with a floor hangs under the plate, and one with a roof stands on it.
 function plate(outlines, height = 5, floor = 0, first = 0) {
   let n = first, faces = [];
   const lines = [], put = (text) => (lines.push(`#${++n}=${text};`), "#" + n), num = (v) => v.toFixed(9);
@@ -50,20 +52,33 @@ function plate(outlines, height = 5, floor = 0, first = 0) {
   const loop = (edges) => put(`FACE_BOUND('',${put(`EDGE_LOOP('',(${edges}))`)},.T.)`), face = (loops, surface, same) => faces.push(put(`ADVANCED_FACE('',(${loops}),${surface},.${same ? "T" : "F"}.)`));
   const line = (p, d) => put(`LINE('',${point(p)},${put(`VECTOR('',${way(d)},1.)`)})`);
   const ends = outlines.map((outline) => {
-    const at = outline.map(([x, y]) => [floor, height].map((z) => put(`VERTEX_POINT('',${point([x, y, z])})`)));
-    const up = outline.map(([x, y], i) => edge(at[i][0], at[i][1], line([x, y, floor], [0, 0, 1]))), low = [], high = [];
+    const { pin } = outline, bottom = outline.floor ?? outline.above?.roof ?? (pin ? height : floor), top = outline.roof ?? outline.below?.floor ?? (pin ? floor : height);
+    const at = outline.map(([x, y]) => [bottom, top].map((z) => put(`VERTEX_POINT('',${point([x, y, z])})`)));
+    const up = outline.map(([x, y], i) => edge(at[i][0], at[i][1], line([x, y, bottom], [0, 0, 1]))), low = [], high = [];
     outline.forEach(([x, y, cx, cy, left], i) => {
       const k = (i + outline.length - 1) % outline.length, [px, py] = outline[k], d = [x - px, y - py], long = Math.hypot(...d), r = Math.hypot(x - cx, y - cy);
       const curve = (z) => cx === undefined ? line([px, py, z], [d[0] / long, d[1] / long, 0]) : put(`CIRCLE('',${place([cx, cy, z], [0, 0, left ? 1 : -1], [1, 0, 0])},${num(r)})`);
-      const [b, t] = [0, 1].map((side) => edge(at[k][side], at[i][side], curve(side ? height : floor)));
+      const [b, t] = [0, 1].map((side) => edge(at[k][side], at[i][side], curve(side ? top : bottom)));
       low.push(b), high.push(t);
       const surface = cx === undefined ? put(`PLANE('',${place([px, py, 0], [d[1] / long, -d[0] / long, 0], [0, 0, 1])})`) : put(`CYLINDRICAL_SURFACE('',${place([cx, cy, 0], [0, 0, 1], [1, 0, 0])},${num(r)})`);
       face([loop([use(b, true), use(up[i], true), use(t, false), use(up[k], false)])], surface, cx === undefined || left);
     });
+    if (outline.tip) {
+      // Each half of the round wall goes on as half a cone.
+      const [[x, y, cx, cy]] = outline, r = Math.hypot(x - cx, y - cy), end = [cx, cy, bottom - outline.tip], sharp = put(`VERTEX_POINT('',${point(end)})`);
+      const down = outline.map(([u, v], i) => edge(at[i][0], sharp, line([u, v, bottom], [cx - u, cy - v, -outline.tip].map((c) => c / Math.hypot(r, outline.tip)))));
+      low.forEach((e, i) => face([loop([use(e, false), use(down[(i + 1) % 2], true), use(down[i], false)])], put(`CONICAL_SURFACE('',${place([cx, cy, bottom], [0, 0, 1], [1, 0, 0])},${num(r)},${num(Math.atan(r / outline.tip))})`), false));
+    }
     return [loop(low.map((e) => use(e, false)).reverse()), loop(high.map((e) => use(e, true)))];
   });
-  face(ends.map(([low]) => low), put(`PLANE('',${place([0, 0, floor], [0, 0, -1], [1, 0, 0])})`), true);
-  face(ends.map(([, high]) => high), put(`PLANE('',${place([0, 0, height], [0, 0, 1], [1, 0, 0])})`), true);
+  const flat = (z, up, loops) => face(loops, put(`PLANE('',${place([0, 0, z], [0, 0, up], [1, 0, 0])})`), true);
+  const pick = (side, which) => ends.filter((_, i) => which(outlines[i])).map((loops) => loops[side]);
+  outlines.forEach((one, i) => {
+    if (one.floor !== undefined && !one.tip) flat(one.floor, one.pin ? -1 : 1, [ends[i][0], ...pick(1, (o) => o.below === one)]);
+    if (one.roof !== undefined) flat(one.roof, one.pin ? 1 : -1, [ends[i][1], ...pick(0, (o) => o.above === one)]);
+  });
+  flat(floor, -1, [...pick(0, (o) => o.floor === undefined && !o.above && !o.pin), ...pick(1, (o) => o.pin && o.floor !== undefined)]);
+  flat(height, 1, [...pick(1, (o) => o.roof === undefined && !o.below && !o.pin), ...pick(0, (o) => o.pin && o.roof !== undefined)]);
   const solid = put(`MANIFOLD_SOLID_BREP('',${put(`CLOSED_SHELL('',(${faces}))`)})`);
   const units = ["LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)", "NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.)", "NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT()"].map((u) => put(`(${u})`));
   const context = put(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((${units}))REPRESENTATION_CONTEXT('',''))`);
@@ -75,6 +90,11 @@ function plate(outlines, height = 5, floor = 0, first = 0) {
 }
 const around = [[0, 0], [60, 0], [60, 40], [0, 40]];
 const hole = (x, y, d) => [[x + d / 2, y, x, y], [x - d / 2, y, x, y]];
+const blind = (x, y, d, floor) => Object.assign(hole(x, y, d), { floor });
+const tip = (x, y, d, floor) => Object.assign(blind(x, y, d, floor), { tip: 2 }); // as a drill leaves it, 2 mm deep
+const joined = (x, y, d, ends) => Object.assign(hole(x, y, d), ends);
+const stepped = (x, y, d, wide, floor) => { const step = blind(x, y, wide, floor); return [step, joined(x, y, d, { below: step })]; };
+const box = (x, y, long, wide, ends) => Object.assign([[x, y], [x, y + wide], [x + long, y + wide], [x + long, y]], ends);
 const slot = (x, y, d, long) => [[x, y - d / 2], [x, y + d / 2, x, y], [x + long, y + d / 2], [x + long, y - d / 2, x + long, y]];
 
 test("a reshaped STEP part says which holes changed", async () => {
@@ -139,6 +159,76 @@ test("where more than one reading fits, the row says only what is certain", asyn
   // They did not all go equally far.
   const three = (up) => plate([[[0, 0], [60, 0], [60, 30], [50, 40], [0, 40]], hole(20, 20 + 3 * up, 5), hole(40, 20 + 3 * up, 5), hole(30, 20 - 6 * up, 5)]);
   assert.deepEqual(await said(three(1), three(-1)), ["Reshaped · 3 holes of 5 mm moved"]);
+});
+
+test("a hole that got deeper or less deep has other changes, wherever its floor is", async () => {
+  // The floors of the holes that stay are level with the old and the new floor.
+  const all = (...some) => plate([around, blind(50, 10, 4, 6), blind(50, 30, 4, 3), joined(35, 32, 4, { roof: 3 }), ...some], 10);
+  const says = async (old, now, words) => assert.deepEqual(await said(all(...old), all(...now)), ["Reshaped · " + words]);
+  const more = " and other changes", through = hole(20, 20, 8), low = blind(20, 20, 8, 6);
+  await says([low], [blind(20, 20, 9, 3)], "hole 8 → 9 mm" + more);
+  await says([low], [hole(20, 20, 9)], "hole 8 → 9 mm" + more);
+  await says([through], [blind(20, 20, 9, 6)], "hole 8 → 9 mm" + more);
+  await says([low], [blind(23, 20, 8, 3)], "8 mm hole moved 3 mm" + more);
+  await says([through], [blind(23, 20, 8, 6)], "8 mm hole moved 3 mm" + more);
+  await says(stepped(20, 20, 6, 11, 6), stepped(20, 20, 6, 13, 3), "hole 11 → 13 mm" + more);
+  await says([low, blind(35, 20, 8, 6)], [blind(23, 20, 8, 6), blind(38, 20, 8, 3)], "2 holes of 8 mm moved 3 mm" + more);
+  // Each of them went 3 mm and got the depth of the other one, or they changed places.
+  await says([low, blind(35, 20, 8, 3)], [blind(23, 20, 8, 3), blind(38, 20, 8, 6)], "2 holes of 8 mm moved" + more);
+  // Nothing but the diameter or the place.
+  await says([low], [blind(20, 20, 9, 6)], "hole 8 → 9 mm");
+  await says([low], [blind(23, 20, 8, 6)], "8 mm hole moved 3 mm");
+  await says([through], [hole(20, 20, 9)], "hole 8 → 9 mm");
+  await says([low, hole(35, 20, 8)], [blind(23, 20, 8, 6), hole(38, 20, 8)], "2 holes of 8 mm moved 3 mm");
+  await says(stepped(20, 20, 6, 11, 6), stepped(20, 20, 6, 13, 6), "hole 11 → 13 mm");
+  // From both sides, and then only from above. In the middle nothing but the smaller hole tells.
+  const back = joined(20, 20, 11, { roof: 3 }), twice = (d) => { const step = blind(20, 20, d, 6); return [step, back, joined(20, 20, 6, { below: step, above: back })]; };
+  await says(twice(11), stepped(20, 20, 6, 12, 6), "hole 11 → 12 mm" + more);
+  await says(stepped(20, 20, 6, 12, 6), twice(11), "hole 12 → 11 mm" + more);
+  // Wider on both sides, and the file has them in another order.
+  const wide = [joined(20, 20, 12, { roof: 3 }), blind(20, 20, 12, 6)];
+  await says(twice(11), [...wide, joined(20, 20, 6, { below: wide[1], above: wide[0] })], "hole 11 → 12 mm");
+  // A pin of the same width under the hole has no part in it.
+  const pin = (ends) => Object.assign([[24, 20, 20, 20, "left"], [16, 20, 20, 20, "left"]], { pin: true, ...ends }), under = pin({ floor: -4 }), over = pin({ roof: 14 });
+  await says([low, under], [blind(20, 20, 9, 6), under], "hole 8 → 9 mm");
+  await says([joined(20, 20, 8, { roof: 3 }), over], [joined(20, 20, 9, { roof: 3 }), over], "hole 8 → 9 mm");
+  // Out of a pocket, and with half of it in a pocket of the same depth.
+  const pocket = box(33, 12, 12, 16, { floor: 6 }), half = Math.sqrt(7);
+  await says([pocket, joined(39, 20, 8, { below: pocket })], [pocket, hole(20, 20, 8)], "8 mm hole moved 19 mm");
+  await says([pocket, low], [Object.assign([[33, 20 - half], [33, 20 + half, 30, 20], [33, 28], [45, 28], [45, 12], [33, 12]], { floor: 6 })], "8 mm hole moved 10 mm");
+});
+
+test("holes of two depths that all moved have no other changes, also by more than half of their pitch", async () => {
+  const rest = [hole(10, 5, 3), hole(50, 5, 3), hole(10, 35, 3)];
+  const says = async (old, now, words) => assert.deepEqual(await said(plate([around, ...rest, ...old], 10), plate([around, ...rest, ...now], 10)), ["Reshaped · " + words]);
+  await says([tip(12, 20, 8, 6), hole(32, 20, 8)], [tip(24, 20, 8, 6), hole(44, 20, 8)], "2 holes of 8 mm moved");
+  await says([tip(12, 20, 5, 7), hole(24, 20, 5)], [tip(20, 20, 5, 7), hole(32, 20, 5)], "2 holes of 5 mm moved");
+  await says([tip(12, 20, 5, 3), tip(32, 20, 5, 8)], [tip(24, 20, 5, 3), tip(44, 20, 5, 8)], "2 holes of 5 mm moved");
+  await says([blind(12, 20, 8, 6), hole(32, 20, 8)], [blind(24, 20, 8, 6), hole(44, 20, 8)], "2 holes of 8 mm moved");
+  const room = box(5, 10, 50, 20, { floor: 3, roof: 6 }), entry = joined(8, 14, 4, { above: room }), into = (x) => joined(x, 20, 8, { above: room }), on = (x) => [into(x), joined(x, 20, 8, { below: room })];
+  await says([room, entry, into(12), ...on(32)], [room, entry, into(24), ...on(44)], "2 holes of 8 mm moved");
+});
+
+test("a hole in one flange has nothing to do with a screw hole in the flange below it", async () => {
+  const gap = box(5, 5, 50, 30, { floor: 5, roof: 25 }), at = (x, y) => joined(x, y, 8, { above: gap });
+  const says = async (old, now, words) => {
+    const [a, b] = [old, now].map((some) => plate([around, gap, joined(12, 20, 3, { below: gap }), joined(12, 30, 3, { below: gap }), ...some], 30));
+    assert.deepEqual(await said(a, b), ["Reshaped · " + words]);
+  };
+  await says([at(12, 20)], [at(45, 20)], "8 mm hole moved 33 mm");
+  await says([at(45, 20)], [at(12, 20)], "8 mm hole moved 33 mm");
+  await says([at(12, 20), at(45, 20)], [at(12, 12), at(45, 12)], "2 holes of 8 mm moved 8 mm");
+});
+
+test("a through hole and a blind one far apart are not one hole that moved", async () => {
+  const all = (...some) => plate([around, hole(50, 10, 4), blind(50, 30, 4, 6), ...some], 10), words = ["Reshaped · new 8 mm hole and removed 8 mm hole"];
+  assert.deepEqual(await said(all(hole(10, 10, 8)), all(blind(35, 30, 8, 6))), words);
+  assert.deepEqual(await said(all(blind(35, 30, 8, 6)), all(hole(10, 10, 8))), words);
+  // One went a little and stayed open, so the blind one is not near a hole that it could have been.
+  assert.deepEqual(await said(all(hole(10, 10, 8), hole(10, 30, 8)), all(hole(10, 16.5, 8), blind(35, 20, 8, 6))), ["Reshaped · 2 new holes of 8 mm and removed 2 holes of 8 mm"]);
+  // Only one of the two can have become blind where it was.
+  assert.deepEqual(await said(all(hole(10, 10, 8), hole(10, 30, 8)), all(blind(10, 16.5, 8, 6), blind(35, 20, 8, 6))), ["Reshaped · 2 new holes of 8 mm and removed 2 holes of 8 mm"]);
+  assert.deepEqual(await said(all(hole(10, 10, 8)), all(hole(35, 30, 8))), ["Reshaped · 8 mm hole moved 32.016 mm"]);
 });
 
 test("the words for holes", () => {
