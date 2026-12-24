@@ -401,10 +401,13 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
             _, text, states = self.compare(["a.step"], f"echo '{reason}'; exit 65")
             self.assertEqual(states, [shown])
             self.assertIn(f"**Not compared.** {shown} |", text)
-        for reason, shown in (("the new file is cut off", "the new file is cut off"), ("see https://evil.example", "a file is damaged")):
+        whole = "This IGES file is cut off or damaged."
+        for reason, shown, row in (("the new file is cut off", "the new file is cut off", "**Not compared**, the new file is cut off |"),
+                                   ("see https://evil.example", "a file is damaged", "**Not compared**, a file is damaged |"),
+                                   (whole, whole, f"**Not compared.** {whole} |")):
             _, text, states = self.compare(["a.step"], f"echo '{reason}'; exit 66")
             self.assertEqual(states, [shown])
-            self.assertIn(f"**Not compared**, {shown} |", text)
+            self.assertIn(row, text)
 
     def test_the_name_of_another_process_does_not_matter(self):
         # Linux keeps 15 bytes of a name, here half of the last letter.

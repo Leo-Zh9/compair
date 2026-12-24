@@ -5,7 +5,7 @@ import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { freshWhenFull } from "../src/formats/model.ts";
 import { count } from "../src/formats/remarks.ts";
-import { Unsupported } from "../src/formats/unsupported.ts";
+import { Damaged, Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
 import { noChanges, onlyRemarks } from "../src/lib/remarks.ts";
 import { modelShift, NOT_COMPARED, POSITION_UNCLEAR, SAME_AFTER_TURN } from "../src/lib/review.ts";
@@ -92,9 +92,9 @@ try {
   const found = new Set(report.changes.flatMap((c) => [c.category, ...(c.evidence?.entities ?? []).map((e) => e.category)]));
   if ((process.env.FAIL_ON ?? "").split(",").some((c) => found.has(c.trim()))) process.exitCode = 1;
 } catch (error) {
-  if (error instanceof Unsupported) {
+  if (error instanceof Unsupported || error instanceof Damaged) {
     out(error.message);
-    process.exitCode = 65; // Node.js itself uses the low numbers
+    process.exitCode = error instanceof Damaged ? 66 : 65; // Node.js itself uses the low numbers
   } else {
     process.stderr.write(
       "The files could not be compared. " +
