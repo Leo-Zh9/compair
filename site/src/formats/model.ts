@@ -147,15 +147,19 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const partial =
         /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1].toLowerCase() ??
         (text.match(/<polygons\b[^]*?<\/polygons>/g)?.some((e) => e.match(/<ph?\b/g)?.[1]) && "polygons");
-      const refused = /<!DOCTYPE|<(?:\w+:)?(?:image|controller)\b/i.test(text)
-        ? "Export a static DAE without textures or controllers."
+      const refused = /<!DOCTYPE|<(?:\w+:)?controller\b/i.test(text)
+        ? "Export a static DAE without controllers."
         : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
       if (refused) {
         new SaxesParser().write(decoder.decode(bytes)).close(); // throws when the file is damaged, and names the line
         throw new Unsupported(refused);
       }
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
-      return fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, materials);
+      // The loader would fetch the images. Without them a material has no color of its own to compare.
+      const textured = /<texture\b/.test(text);
+      text = text.replace(/<bump\b[^>]*(?<!\/)>[^]*?<\/bump>|<texture\b[^>]*?(?:\/>|>[^]*?<\/texture>)/g, "");
+      const warning = textured ? "At least one DAE file has textures. Its colors and textures were not compared." : undefined;
+      return { ...fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, textured ? undefined : materials), warning };
     }
     case "gltf":
     case "glb": {
