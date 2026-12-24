@@ -335,3 +335,25 @@ test("several bodies in an STL that turned a little as a whole keep that beside 
     assert.deepEqual((await go(bodies(0, n), place))[0], ["position_modified"], String(n));
   }
 });
+
+test("a small edit does not read as a move of the whole model, and a small move does", async () => {
+  // 0.05 mm shift the centre by 0.025 mm, which is enough for a move, and half of the edit then fits better.
+  const rows = async (old, now) => (await compare(obj([[old, at(), "part"]]), obj([[now, at(), "part"]]), noCad)).report;
+  const bodies = (by = [0, 0, 0], all = by, n = 48) => [block(24, 16, 20), new CylinderGeometry(7, 7, 30, n).rotateX(Math.PI / 2).translate(60, 8, 15), block(12, 20, 25, 100)]
+    .map((body, i) => body.translate(...(i ? all : by)));
+  const none = [0, 0, 0];
+  for (const e of [0.05, 0.1, 0.14]) {
+    for (const [name, old, now] of [["higher", block(20, 14, 60), block(20, 14, 60 + e)], ["one of three", bodies(), bodies([0, e, 0], none)], ["one, up", bodies(), bodies([0, 0, e], none)]]) {
+      const { changes, remarks } = await rows(old, now);
+      // It is said, or listed as reshaped when the volume or the moments tell.
+      assert.ok(changes.every((c) => c.category === "geometry_modified"), `${name} ${e}`);
+      const size = changes[0]?.evidence.max_sample_mm ?? +/up to ([\d.]+) mm/.exec(remarks[0].text)[1];
+      assert.ok(Math.abs(size - e) < 0.002, `${name} ${e} ${size}`);
+    }
+    for (const n of [48, 64]) for (const way of [[e, 0, 0], [0.6 * e, 0.8 * e, 0]]) {
+      const { changes } = await rows(bodies(), bodies(way, way, n));
+      assert.deepEqual(changes.map((c) => c.category), ["position_modified"], `all ${e} ${n}`);
+      assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - e) < 0.003, String(changes[0].evidence.centroid_moved_mm));
+    }
+  }
+});
