@@ -1014,6 +1014,56 @@ func TestTheTurnOfARoundPartIsThatOfItsAxis(t *testing.T) {
 	}
 }
 
+// The matcher holds equal parts against the nearest place. A screw then seems to have turned about its
+// own axis when it is held against the place of another one. Every other turn is real.
+func TestEqualScrewsThatMovedDidNotTurn(t *testing.T) {
+	way := func(degrees float64) graph.Mat { return turned(degrees * math.Pi / 180) }
+	side := graph.Mat{1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1}
+	for _, c := range []struct {
+		name          string
+		part          [2]string
+		differ        float64 // by which share of the largest the equal moments differ
+		before, after [2]graph.Mat
+		want          []string
+	}{
+		{"two screws in another order", [2]string{"pin", "pin#2"}, 7e-5,
+			[2]graph.Mat{way(0), at(30, 0, 0).Mul(way(100))}, [2]graph.Mat{at(12, 0, 0).Mul(way(100)), at(42, 0, 0).Mul(way(0))},
+			[]string{"pin 12.000 mm 0.000°", "pin#2 12.000 mm 0.000°"}},
+		{"both were turned", [2]string{"pin", "pin#2"}, 7e-5,
+			[2]graph.Mat{way(0), at(30, 0, 0)}, [2]graph.Mat{at(12, 0, 0).Mul(way(90)), at(42, 0, 0).Mul(way(90))},
+			[]string{"pin 12.000 mm 90.000°", "pin#2 12.000 mm 90.000°"}},
+		{"one was turned like the other", [2]string{"pin", "pin#2"}, 7e-5,
+			[2]graph.Mat{way(0), at(30, 0, 0).Mul(way(90))}, [2]graph.Mat{at(12, 0, 0).Mul(way(90)), at(42, 0, 0).Mul(way(90))},
+			[]string{"pin 12.000 mm 90.000°", "pin#2 12.000 mm 0.000°"}},
+		{"two that point to different sides", [2]string{"pin", "pin#2"}, 7e-5,
+			[2]graph.Mat{way(0), at(30, 0, 0).Mul(side)}, [2]graph.Mat{at(12, 0, 0).Mul(side), at(42, 0, 0)},
+			[]string{"pin 12.728 mm 90.000°", "pin#2 12.728 mm 90.000°"}},
+		{"names that say which is which", [2]string{"pin", "pin#left"}, 7e-5,
+			[2]graph.Mat{way(0), at(30, 0, 0).Mul(way(100))}, [2]graph.Mat{at(12, 0, 0).Mul(way(100)), at(42, 0, 0).Mul(way(0))},
+			[]string{"pin 12.000 mm 100.000°", "pin#left 12.000 mm 100.000°"}},
+		{"two that are not round", [2]string{"pin", "pin#2"}, 3e-4,
+			[2]graph.Mat{way(0), at(30, 0, 0).Mul(way(100))}, [2]graph.Mat{at(12, 0, 0).Mul(way(100)), at(42, 0, 0).Mul(way(0))},
+			[]string{"pin 12.000 mm 100.000°", "pin#2 12.000 mm 100.000°"}},
+		// The flat of a shaft puts its centre a little off the axis, so it moves when the shaft turns.
+		{"two shafts with a flat, turned in their places", [2]string{"pin", "pin#2"}, 7e-5,
+			[2]graph.Mat{way(0), at(30, 0, 0).Mul(way(90))}, [2]graph.Mat{at(0.17, 0, 0).Mul(way(90)), at(30.17, 0, 0).Mul(way(0))},
+			[]string{"pin 0.170 mm 90.000°", "pin#2 0.170 mm 90.000°"}},
+	} {
+		thread := func(d *extraction.Definition) {
+			if d.Name == "pin" {
+				d.Props.PrincipalMoments = [3]float64{1, 1 + 2*c.differ, 2}
+				d.Props.BBox, d.Props.Dims = [6]float64{-3, -3, -3, 3, 3, 9}, [3]float64{6, 6, 12}
+			}
+		}
+		model := func(at [2]graph.Mat) []placement {
+			return []placement{{"root", "frame", graph.Identity}, {"root", "plate", graph.Identity}, {"root", c.part[0], at[0]}, {"root", c.part[1], at[1]}}
+		}
+		if _, got := moves(t, model(c.before), model(c.after), thread); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
 // boxAfter is the bounding box of a box that was moved.
 func boxAfter(m graph.Mat, box [6]float64) (out [6]float64) {
 	for r := range 3 {
