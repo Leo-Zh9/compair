@@ -654,7 +654,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     lines.append(BRAND + " · " + " · ".join(parts))
     if limit := report.get("timeLimitSeconds"):
         lines += ["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
-                      f"`timeout-minutes` and set `time-limit` in the workflow. [Example]({GUIDE}#give-a-review-more-time)"]
+                      f"`timeout-minutes` and set the input `time-limit`. [Example]({GUIDE}#give-a-review-more-time)"]
     if preview:
         lines.extend(["", preview])
     lines.extend(print_list(files, detail))

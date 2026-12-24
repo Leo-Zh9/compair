@@ -652,18 +652,29 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
                         self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_PLANNED=planned, **given)
                     self.assertIn(f"::error::{name} must be a whole number of seconds", stopped.exception.stderr)
                     self.assertEqual((self.output.read_text(), (self.tmp / "summary").exists()), ("", False))
+        # A value of several lines stays on the one line of the error.
+        for given in ({"TIME_LIMIT": "60\n::warning::second line"}, {"DATUM_TIME_LIMIT": "60\r\n::warning::second line", "TIME_LIMIT": ""}):
+            with self.subTest(**given):
+                with self.assertRaises(subprocess.CalledProcessError) as stopped:
+                    self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_PLANNED="false", **given)
+                said = stopped.exception.stderr.splitlines()
+                self.assertEqual([line[:2] for line in said].count("::"), 1, said)
+                self.assertRegex(said[0], r"^::error::\S+ must be a whole number .* It is '60 +::warning::second line'\.$")
 
     def test_the_input_comes_before_the_variable(self):
         for text in "12":
             self.commit({"a.step": text})
         engine = self.fake("datum", self.DONE)
-        # The Action gives an empty text when the input is not set. The engine gets the time that is left for the file.
-        for given, seconds in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), "[89]\\d\\d"), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), "5\\d\\d"),
-                               (dict(TIME_LIMIT="600"), "5\\d\\d"), (dict(TIME_LIMIT=""), "[12]\\d\\d")):
+        # The Action gives an empty text when the input is not set. The engine gets nine tenths of the time that is
+        # left, so each limit has a range that no slow machine leaves and that no other limit reaches.
+        for given, limit, below in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220),
+                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0)):
             with self.subTest(**given):
                 (self.tmp / "log").unlink(missing_ok=True)
                 self.run_script("*.step", DATUM=engine, DATUM_PLANNED="false", **given)
-                self.assertRegex(self.log("datum ")[0], rf"-time-limit {seconds}\d{{3}}ms ")
+                given_to_engine = int(re.search(r"-time-limit (\d+)ms ", self.log("datum ")[0])[1])
+                self.assertGreater(given_to_engine, below * 900)
+                self.assertLessEqual(given_to_engine, limit * 900)
         # Both steps that read it get it.
         action = (Path(__file__).resolve().parents[3] / "action.yml").read_text()
         steps = [step for step in action.split("\n    - ") if "/report.sh" in step]

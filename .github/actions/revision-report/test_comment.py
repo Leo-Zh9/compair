@@ -166,9 +166,12 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("time", render(report(file(category="geometry_inconclusive")), "standard", "url"))
         for detail, url in (("brief", "url"), ("standard", "url"), ("standard", None)):
             body = render(dict(report(file()), timeLimitSeconds=90), detail, url)
-            self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set `time-limit` .*\]\(https://\S+#give-a-review-more-time\)\n")
+            self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set the input `time-limit`\. \[Example\]\(https://\S+#give-a-review-more-time\)\n")
         guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
-        self.assertTrue("\n### Give a review more time\n" in guide)
+        # The linked part shows what the sentence names, to copy.
+        example = guide.split("\n### Give a review more time\n")[1].split("\n## ")[0]
+        self.assertIn("\n    timeout-minutes: 60\n```\n\n```yaml\n        with:\n          time-limit: 3300\n```\n", example)
+        self.assertIn("\n    env:\n      DATUM_TIME_LIMIT: 3300\n```\n", example)
 
     def test_rounded_files(self):
         part = file(category="geometry_inconclusive")
