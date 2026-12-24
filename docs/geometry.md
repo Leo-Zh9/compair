@@ -21,7 +21,7 @@ Read with the XDE reader (`STEPCAFControl_Reader`), names, colours and product m
 
 Native SolidWorks, CATIA, Inventor or Fusion files are not read. External references (assemblies split across files) are not followed.
 
-A damaged file is refused before the kernel reads it. The kernel leaves out what it cannot read, or crashes, and a part would then seem to be reshaped or removed. A file counts as damaged when its end is missing, when it holds zero bytes, or when a shape or the assembly names an entity that is nowhere in the file. The pull request comment then says which file it is, and the other files are still compared. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. None of 5,647 sound STEP files was refused. The check takes about 1.5 s for 74 MB.
+Most damage to a file is found before the kernel reads it, and the file is then refused. The kernel leaves out what it cannot read, or crashes, and a part would then seem to be reshaped or removed. A file counts as damaged when its end is missing, when it holds zero bytes, when a shape or the assembly names an entity that is nowhere in the file, or when a part has lost the line that gives it a shape or a place. Damage that leaves a sound text, such as a changed digit or a whole part that is gone with everything about it, cannot be seen. The pull request comment then says which file it is, and the other files are still compared. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. None of 6,784 sound STEP files was refused. The check takes about 1.5 s for 74 MB.
 
 ## Per-part properties
 

@@ -162,8 +162,7 @@ func analyzeCmd(args []string) {
 	g := geomexec.New()
 	e, dir, err := g.Extract(fs.Arg(0))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "datum:", err)
-		os.Exit(2)
+		fail(err)
 	}
 	a, err := graph.New(e)
 	if err != nil {
