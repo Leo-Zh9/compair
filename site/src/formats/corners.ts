@@ -119,7 +119,7 @@ function rounded(a: Shape, b: Shape) {
 function radii(changes: [number, number][], rounds = 0) {
   const kinds = new Map<string, number>();
   for (const [a, b] of changes) {
-    const digits = a.toFixed(3) === b.toFixed(3) ? 6 : 3, kind = `${+a.toFixed(digits)} → ${+b.toFixed(digits)} mm`;
+    const digits = Math.min(a, b) < 0.1 || a.toFixed(3) === b.toFixed(3) ? 6 : 3, kind = `${+a.toFixed(digits)} → ${+b.toFixed(digits)} mm`;
     kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
   }
   if (!kinds.size || kinds.size > 2) return undefined;
@@ -140,7 +140,8 @@ export function outlineChange(a: Entity, b: Entity, values: EntityChange[]): (En
   const total = [old, now].map(({ points }) => points.length + " corners"), rounds = old.rounds?.filter((r) => r).length;
   if (!found) {
     const sizes = (digits: number) => [was, is].map(({ width, height }) => [width, height].map((v) => +v.toFixed(digits)).join(" × "));
-    const measures = sizes(3)[0] === sizes(3)[1] ? sizes(4) : sizes(3); // a small difference shows
+    const small = Math.min(was.width, was.height, is.width, is.height) < 0.1;
+    const measures = small ? sizes(6) : sizes(3)[0] === sizes(3)[1] ? sizes(4) : sizes(3); // a small difference shows
     const about = values.filter(({ field }) => /radius|arc/.test(field!)), both = about.every(({ field, before, after }) => /corner radius/.test(field!) && before && after);
     const same = total[0] === total[1] && both ? radii(about.map(({ before, after }) => [+before!, +after!]), rounds) : undefined;
     const moved = apart(was.middle, is.middle),
