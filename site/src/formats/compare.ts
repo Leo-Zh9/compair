@@ -186,6 +186,9 @@ export async function compare(
     if (a.parts.length > 1) combine(a);
     if (b.parts.length > 1) combine(b);
   }
+  // Where the loose surfaces of one file cannot be sorted into parts, those of the other one are no parts either.
+  const heaps = [a, b].filter((file) => file.loose === "apart");
+  if (heaps.some((file) => file.parts.length === 1) && [a, b].every((file) => file.loose)) [a, b].forEach(combine);
   // Format conversion can replace a part name with an exporter default.
   if (
     a.parts.length === 1 &&
@@ -260,6 +263,11 @@ export async function compare(
   if (colors.open) {
     const text = `Whether the same colors are on other faces of ${count(colors.open, "part")} was not compared.`;
     remark(result.report, { kind: "left_out", text, differs: false });
+  }
+  if (heaps.length) {
+    const which = heaps.length === 2 ? "Both files hold" : `The ${heaps[0] === a ? "old" : "new"} file holds`;
+    const text = `${which} loose surfaces that do not meet, so ${a.parts.length === 1 && b.parts.length === 1 ? "all parts read as one" : "each surface reads as a part of its own"}.`;
+    remark(result.report, { kind: "loose_surfaces", text, differs: false });
   }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {
