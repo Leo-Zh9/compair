@@ -7,6 +7,7 @@ const ONLY = {
   open_mesh: "meshes that are no longer closed",
   large_surface: "surfaces too large to check closely",
   loose_surfaces: "surfaces that do not meet",
+  fewer_decimals: "differences in the last decimals",
   check_files: "files that may not belong together",
 };
 const differing = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter((r) => r.differs);
