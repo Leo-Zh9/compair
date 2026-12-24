@@ -41,6 +41,21 @@ test("a STEP file counts as damaged only when something in it is missing", () =>
   assert.equal(damagedStep(bytes("no STEP file (#1)")), undefined); // the kernel refuses it
 });
 
+test("a STEP file in which a part has lost its shape or its place is refused", async () => {
+  const kernel = await occt();
+  for (const type of ["SHAPE_DEFINITION_REPRESENTATION", "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"]) {
+    const lines = [...sound.matchAll(new RegExp(String.raw`#\d+ = ${type}\([^;]*;\r?\n`, "g"))], text = sound.replace(lines.at(-1)[0], "");
+    await assert.rejects(compare(file(sound), file(text), async () => kernel), { message: damaged }, type);
+  }
+  const more = (data) => bytes(sound.replace(/ENDSEC;\s*END-ISO/, (end) => data + "\n" + end));
+  assert.throws(() => damagedStep(more("#900001=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11),#10);")), { message: damaged });
+  // Triangles or a sketch beside the solid, and a second shape definition for a property, are no damage.
+  const part = sound.match(/#(\d+) = PRODUCT_DEFINITION\(/)[1], place = sound.match(/#(\d+) = NEXT_ASSEMBLY_USAGE_OCCURRENCE\(/)[1];
+  for (const data of ["#900001=TESSELLATED_SHAPE_REPRESENTATION('',(#11),#10);", "#900001=SHAPE_REPRESENTATION('sketch',(#11),#10);", `#900001=PRODUCT_DEFINITION_SHAPE('','',#${part});`,
+    `#900001=PRODUCT_DEFINITION_SHAPE('','',#${place});`, "#900001=PRODUCT_DEFINITION_SHAPE('','',#900002);\n#900002=SHAPE_ASPECT('','',#900001,.T.);"])
+    assert.equal(damagedStep(more(data)), undefined, data);
+});
+
 test("a STEP file without a color or a property is compared, and the report says that it is damaged", async () => {
   const told = "At least one STEP file is damaged. Data such as a color or a property is missing from it.";
   const step = (data) => bytes(`ISO-10303-21;\nDATA;\n${data}\nENDSEC;\nEND-ISO-10303-21;`);
