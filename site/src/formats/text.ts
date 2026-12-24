@@ -18,6 +18,12 @@ export function drawingText(bytes: Uint8Array) {
   return text.replace(/\\U\+([\dA-F]{4})/gi, (written, hex) => (parseInt(hex, 16) < 128 ? written : String.fromCharCode(parseInt(hex, 16))));
 }
 
+// A mesh in UTF-16 begins with a mark. Any other letters are only in names, and what cannot be read of them is replaced.
+export function meshText(bytes: Uint8Array) {
+  const mark = bytes[0] << 8 | bytes[1];
+  return new TextDecoder(mark === 0xfffe ? "utf-16le" : mark === 0xfeff ? "utf-16be" : "utf-8").decode(bytes);
+}
+
 export function xmlText(bytes: Uint8Array) {
   const head = start(bytes);
   let named = /^[^>]*\sencoding\s*=\s*["']([^"']+)/.exec(head)?.[1];

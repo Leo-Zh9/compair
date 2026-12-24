@@ -24,6 +24,7 @@ import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
 import { noShapes, partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
+import { meshText } from "./text.ts";
 import { Damaged, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
@@ -104,7 +105,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
     case "3mf":
       return threeMF(bytes);
     case "obj": {
-      const text = decoder.decode(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
+      const text = meshText(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
       const warning = checkObj(text);
       // One line or point record makes the loader drop every face of its object.
@@ -134,13 +135,13 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         return { parts: [{ name: "Mesh", node: "Mesh", unnamed: true, path: ["Mesh"], positions, index }] };
       }
       if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
-      if (!/^\s*solid/i.test(decoder.decode(bytes.subarray(0, 100))))
+      if (!/^\s*solid/i.test(meshText(bytes.subarray(0, 100))))
         throw new Error("Invalid STL triangle count.");
-      return { parts: [{ ...part("Mesh", [], asciiStl(decoder.decode(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
+      return { parts: [{ ...part("Mesh", [], asciiStl(meshText(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
     }
     case "dae": {
       // Without comments, which can lie between the numbers. A CDATA section can hold the signs of one.
-      let text = decoder.decode(bytes).replace(/(<!\[CDATA\[[^]*?\]\]>)|<!--[^]*?-->/g, "$1");
+      let text = meshText(bytes).replace(/(<!\[CDATA\[[^]*?\]\]>)|<!--[^]*?-->/g, "$1");
       checkDae(text);
       // The loader keeps only the last list of the triangles.
       text = text.replace(/<(triangles|polylist)\b[^>]*(?<!\/)>[^]*?<\/\1>/g, (all) => all.replace(/<\/p\s*>\s*<p\b[^>]*>/g, " "));
@@ -154,7 +155,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         : bones.some((n) => +n > 4) ? "Export the model with at most four bones for each corner."
         : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
       if (refused) {
-        new SaxesParser().write(decoder.decode(bytes)).close(); // throws when the file is damaged, and names the line
+        new SaxesParser().write(meshText(bytes)).close(); // throws when the file is damaged, and names the line
         throw new Unsupported(refused);
       }
       // The loader needs this element, but not what is in it. The standard has a value for each part of it.
