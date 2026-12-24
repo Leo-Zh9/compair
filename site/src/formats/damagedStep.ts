@@ -7,9 +7,18 @@ const [HASH, QUOTE, OPEN, COMMA, IS, SEMICOLON, SLASH, STAR] = codes("#'(,=;/*")
 const SHAPE = /FACE|SHELL|SOLID|BREP|EDGE|VERTEX|LOOP|CURVE|PLANE|LINE|CIRCLE|ELLIPSE|HYPERBOLA|PARABOLA|VECTOR|PLACEMENT|TRANSFORMATION|SHAPE_REPRESENTATION|SHAPE_DEFINITION|DEFINITION_SHAPE|REPRESENTATION_RELATIONSHIP|REPRESENTATION_MAP|MAPPED|GEOMETRIC|LENGTH|CONVERSION|GLOBAL|USAGE|^PRODUCT(?:_DEFINITION(?:_FORMATION.*|_WITH.*)?)?$/;
 const OTHER = /STYLE|(?<!RE)PRESENTATION|ANNOTATION|DRAUGHTING|TOLERANCE|DATUM|DIMENSION|CONSTRUCTIVE/;
 
+// Where the blanks and comments end that begin here.
+function skip(bytes: Uint8Array, i: number) {
+  for (; i < bytes.length; i++) {
+    if (bytes[i] === SLASH && bytes[i + 1] === STAR) for (i += 3; i < bytes.length && !(bytes[i - 1] === STAR && bytes[i] === SLASH); ) i++;
+    else if (bytes[i] > 32) break;
+  }
+  return i;
+}
+
 // Some programs leave a color or a property without what it refers to, and everything else is there.
 function shapesMissing(bytes: Uint8Array, missing: Set<number>) {
-  for (const written of textOf(bytes).split(/;\s*(?=#\d+\s*=)/)) {
+  for (const written of textOf(bytes).split(/;\s*(?=#\d+\s*(?:=|\/\*))/)) {
     const entity = written.replace(/'[^']*'/g, "");
     if (!entity.match(/#\d+/g)?.some((ref) => missing.has(+ref.slice(1)))) continue;
     if (entity.toUpperCase().match(/[A-Z]\w*(?=\s*\()/g)?.some((type) => SHAPE.test(type) && !OTHER.test(type))) return true;
@@ -23,27 +32,23 @@ function shapesMissing(bytes: Uint8Array, missing: Set<number>) {
 export function damagedStep(bytes: Uint8Array) {
   if (!/^\s*ISO-10303-21\s*;/i.test(new TextDecoder().decode(bytes.subarray(0, 100)))) return; // the kernel refuses it
   const known = new Set<number>(), missing = new Set<number>();
-  let text = false, last = 0, zero = false;
+  let text = false, last = 0;
   for (let i = 0; i < bytes.length; i++) {
     const c = bytes[i];
-    zero ||= !c;
     if (c <= 32) continue;
     if (c === HASH) {
       let id = 0, end = i + 1;
       for (; bytes[end] >= 48 && bytes[end] < 58; end++) id = 10 * id + bytes[end] - 48;
-      let next = end;
-      while (bytes[next] <= 32) next++;
       // A new entity also ends a text, because some programs do not double a quote in a name.
-      if (last === SEMICOLON && bytes[next] === IS) known.add(id), missing.delete(id), text = false;
+      if (last === SEMICOLON && bytes[skip(bytes, end)] === IS) known.add(id), missing.delete(id), text = false;
       else if (!text && end > i + 1 && (last === OPEN || last === COMMA) && !known.has(id)) missing.add(id);
       i = end - 1;
     } else if (c === QUOTE) text = !text;
     else if (!text && c === SLASH && bytes[i + 1] === STAR) {
-      for (i += 2; i < bytes.length && !(bytes[i] === STAR && bytes[i + 1] === SLASH); ) i++;
-      i++;
+      i = skip(bytes, i) - 1;
       continue;
     } else if (last === SEMICOLON && END.every((v, k) => (bytes[i + k] | 32) === v)) { // in small letters, as the kernel reads both
-      if (zero || (missing.size && shapesMissing(bytes, missing)))
+      if (bytes.subarray(0, i).includes(0) || (missing.size && shapesMissing(bytes, missing)))
         throw new Error("This STEP file is damaged, and parts may be missing from it. Download or export it again.");
       return missing.size ? "At least one STEP file is damaged. Data such as a color or a property is missing from it." : undefined;
     }
