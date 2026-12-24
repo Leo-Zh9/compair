@@ -13,7 +13,7 @@ const review = (changes, { title = "a.step → b.step", notes = [], decisions = 
   const counts = {};
   for (const c of changes) counts[c.category] = (counts[c.category] ?? 0) + 1;
   const report = { mode: "approximate", counts, changes };
-  return markdown({ report, title, notes }, changeRows(report, scene), decisions, "", "2026-01-02 03:04");
+  return markdown({ report, scene, title, notes }, changeRows(report, scene), decisions, "", "2026-01-02 03:04");
 };
 const lines = (text) => text.split("## Changes\n")[1].split("\n\n")[0].split("\n");
 
@@ -68,7 +68,7 @@ test("an undecided change says what is open and asks for a check", () => {
 
 test("the Markdown export names a shift of the whole model", () => {
   const registration = { translation_mm: [100, 50, 0], rotation_deg: 0, agreeing_occurrences: 8, of_occurrences: 8 };
-  const text = markdown({ report: { mode: "approximate", registration, counts: {}, changes: [] }, title: "", notes: [] }, [], {}, "", "");
+  const text = markdown({ scene: { base: [], head: [] }, report: { mode: "approximate", registration, counts: {}, changes: [] }, title: "", notes: [] }, [], {}, "", "");
   assert.match(text, /## Changes\nWhole model moved 111\.803 mm\. No other changes found\.\n/);
   // What only the threshold hides stands in place of "no other changes". The list shows it after the shift.
   const said = (differs) => modelShift({ registration, changes: [], remarks: [{ kind: "below_threshold", text: "The surfaces differ.", differs }] });
@@ -111,7 +111,7 @@ test("text from a file cannot break the Markdown", () => {
 });
 
 test("the export does not say that nothing changed when the threshold hides a difference", () => {
-  const text = (report) => markdown({ report: { mode: "approximate", counts: {}, changes: [], ...report }, title: "a", notes: [] }, [], {}, "", "");
+  const text = (report) => markdown({ scene: { base: [], head: [] }, report: { mode: "approximate", counts: {}, changes: [], ...report }, title: "a", notes: [] }, [], {}, "", "");
   assert.match(text({}), /\n_No changes found_\n/);
   assert.match(text({ threshold_mm: 0.15 }), /\n_No changes found above 0\.15 mm_\n/);
   const remark = (kind, differs) => ({ kind, text: "The surfaces differ.", differs });
@@ -145,7 +145,7 @@ test("the limits are those of the open formats", () => {
 
 test("the export names the parts behind a count, whatever they are called", () => {
   const remarks = [{ kind: "below_threshold", text: "Small.", differs: true, parts: [{ name: "a`<b>@me", count: 2, mm: 0.1234 }, { name: "", count: 1, mm: 0 }] }];
-  const text = markdown({ report: { mode: "approximate", counts: {}, changes: [], remarks }, title: "a", notes: ["Small.", "Other."] }, [], {}, "", "now");
+  const text = markdown({ scene: { base: [], head: [] }, report: { mode: "approximate", counts: {}, changes: [], remarks }, title: "a", notes: ["Small.", "Other."] }, [], {}, "", "now");
   assert.match(text, /\n> Small\. Parts: 2 × `` a`<b>@me `` up to 0\.12 mm, `Unnamed part`\.\n> Other\.\n/);
 });
 
@@ -161,4 +161,15 @@ test("the list leaves out what says nothing to a reader", () => {
   const [area] = facts(changeRows({ changes: [{ category: "geometry_modified", level: "part", name: "plate", occ,
     before: { volume_mm3: 100, area_mm2: 50 }, after: { volume_mm3: 100.01, area_mm2: 60 } }] }, { base: [{ path: "plate" }], head: [{ path: "plate" }] })[0]);
   assert.deepEqual(area, { text: "area 50.0 → 60.0 mm²", folded: false, caveat: false });
+});
+
+test("the export has one line for the bodies that are one row in the list", () => {
+  const side = [0, 1, 2].map((i) => ({ name: "Frame", path: "Frame", def: "body " + i, partOf: 1 }));
+  const body = (category, i, more) => ({ category, level: "part", name: "Frame", occ: { base: [i], head: [i] }, ...more });
+  const said = (...changes) => lines(review(changes, { scene: { base: side, head: side, pairs: [], registration: null } }));
+  const moved = (i, after) => body("position_modified", i, { before: [0, 0, 0], after, evidence: { centroid_moved_mm: 3 } });
+  assert.deepEqual(said(moved(0, [3, 0, 0]), moved(1, [3, 0, 0])), ["- **2 of 3 bodies moved 3 mm** · `Frame`"]);
+  assert.deepEqual(said(moved(0, [3, 0, 0]), moved(1, [0, 3, 0])), ["- **Body moved 3 mm** · `Frame`", "- **Body moved 3 mm** · `Frame`"]);
+  const reshaped = (i, volume_mm3) => body("geometry_modified", i, { before: { volume_mm3 }, after: { volume_mm3: volume_mm3 + 1 }, evidence: { max_sample_mm: 1 } });
+  assert.deepEqual(said(reshaped(0, 10), reshaped(1, 20)), ["- **2 of 3 bodies reshaped · up to 1 mm** · `Frame` · 10.0 → 11.0 mm³; 20.0 → 21.0 mm³"]);
 });
