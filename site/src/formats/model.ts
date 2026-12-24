@@ -162,13 +162,14 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       }
       // The loader needs this element, but not what is in it. The standard has a value for each part of it.
       if (!/<asset\b/.test(text)) text = text.replace(/<COLLADA\b[^>]*>/, "$&<asset/>");
-      const unit = /<unit\b[^>]*\s(?:meter\s*=|name\s*=\s*["']meter["'])/.test(/<asset\b[^>]*(?<!\/)>[^]*?<\/asset>/.exec(text)?.[0] ?? "");
+      const unit = /<unit\b[^>]*/.exec(/<asset\b[^>]*(?<!\/)>[^]*?<\/asset>/.exec(text)?.[0] ?? "")?.[0] ?? "";
+      const named = /\sname\s*=\s*["']\s*[^\s"']/.test(unit), sized = /\s(?:meter\s*=|name\s*=\s*["']meter["'])/.test(unit);
       if (!globalThis.DOMParser) Object.assign(globalThis, { DOMParser, Node });
       // The loader would fetch the images. Without them a material has no color of its own to compare.
       const textured = /<texture\b/.test(text);
       text = text.replace(/<bump\b[^>]*(?<!\/)>[^]*?<\/bump>|<texture\b[^>]*?(?:\/>|>[^]*?<\/texture>)/g, "");
       const warning = [
-        !unit && "At least one DAE file does not name its unit. It was read in meters.",
+        !sized && `At least one DAE file ${named ? "names a unit but not its size" : "does not name its unit"}. It was read in meters.`,
         textured && "At least one DAE file has textures. Its colors and textures were not compared.",
         /<(?:skin|animation)\b/.test(text) && atRest,
       ].filter(Boolean).join(" ") || undefined;
