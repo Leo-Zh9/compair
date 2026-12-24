@@ -577,6 +577,15 @@ class CommentTest(unittest.TestCase):
         listed = body.split("<details>")[1]
         self.assertIn(f"\n- and {888 - listed.count('[before]')} more\n", listed)
 
+    def test_a_part_that_is_switched_off(self):
+        gone, total = "1 part is no longer printed.", "Set to not print: 1 of 3 parts in the new file, none in the old file. Such parts are still compared, shown and counted like the others."
+        remarks = [{"kind": "not_printed", "text": text, "differs": True} for text in (gone, total)]
+        body = render(report(dict(file(), headPath="plate.3mf", report={"changes": [], "remarks": remarks})), "standard", "url")
+        self.assertIn("1 file · differences in which parts are printed in 1 file\n", body)
+        self.assertIn(gone, body)
+        self.assertIn(total, body)
+        self.assertNotIn("no changes", body.lower())
+
     def test_a_drawing_with_fewer_decimals(self):
         text = "The new file has fewer decimals. 1600 shapes differ only by that, up to 0.0007 mm, and are not listed."
         body = render(report(dict(file(), headPath="mask.dxf", report={"changes": [], "remarks": [{"kind": "fewer_decimals", "text": text, "differs": True}]})), "standard", "url")

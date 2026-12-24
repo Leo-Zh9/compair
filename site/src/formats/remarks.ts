@@ -46,7 +46,7 @@ export function perPart(gaps: Gap[]) {
   return [...parts.values()];
 }
 
-export function byName(gaps: Gap[]) {
+export function byName(gaps: Pick<Gap, "name" | "mm">[]) {
   const parts = new Map<string, { name: string; count: number; mm: number }>();
   for (const { name, mm } of gaps)
     if (!parts.has(name)) parts.set(name, { name, count: 1, mm });

@@ -9,6 +9,7 @@ const ONLY = {
   large_surface: "surfaces too large to check closely",
   loose_surfaces: "surfaces that do not meet",
   fewer_decimals: "differences in the last decimals",
+  not_printed: "differences in which parts are printed",
   check_files: "files that may not belong together",
 };
 const differing = ({ remarks = [] }: Pick<Report, "remarks">) => remarks.filter((r) => r.differs);

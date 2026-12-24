@@ -30,6 +30,7 @@ export interface ParsedPart {
   shape?: string; // the same for all copies of a part in one file
   undrawn?: number; // faces that the CAD kernel could not make triangles for
   faces?: number; // of a part from an exact format
+  off?: boolean; // the slicer does not print it
 }
 
 export interface Parsed {
@@ -409,7 +410,7 @@ const dist = (a: number[], b: number[], s: number[]) =>
 // name says more. "Part001"-style names are kept: they still tell a person which part.
 export const GENERIC = /^(solid|body|shape|brep)?\s*\d*$/i;
 // Names that a program made up. Their number says little: one more part shifts all that follow.
-const MADE_UP = /^(unnamed|((solid|body|shape|brep|object|mesh|part__feature|open cascade step translator [\d.]+)[\s_]*)?[\d.]*)$/;
+export const MADE_UP = /^(unnamed|((solid|body|shape|brep|object|mesh|part__feature|open cascade step translator [\d.]+)[\s_]*)?[\d.]*)$/;
 const NAMELESS = "#";
 
 function prepare(parsed: Parsed): Part[] {

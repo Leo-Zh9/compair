@@ -8,7 +8,7 @@ import type { Helpers } from "./helpers.ts";
 import { nameCounter } from "./unfold.ts";
 import { Unsupported } from "./unsupported.ts";
 
-type Ref = { id: string; m: Matrix4; path?: string };
+type Ref = { id: string; m: Matrix4; path?: string; off?: boolean };
 type Object3MF = { name: string; unnamed: boolean; p: number[]; index: number[]; refs: Ref[] };
 type Model3MF = ReturnType<typeof read>;
 const scales = new Map(
@@ -133,7 +133,7 @@ function read(model: Uint8Array) {
           const t = numbers(a.transform, 12);
           m.set(t[0], t[3], t[6], t[9], t[1], t[4], t[7], t[10], t[2], t[5], t[8], t[11], 0, 0, 0, 1);
         }
-        (current?.refs ?? build).push({ id: a.objectid, m, path: a[paths[0]] });
+        (current?.refs ?? build).push({ id: a.objectid, m, path: a[paths[0]], off: /^\s*(0|false)\s*$/.test(a.printable ?? "") });
         break;
       }
     }
@@ -243,7 +243,7 @@ export function threeMF(bytes: Uint8Array) {
   let size = 0,
     visits = 0;
   const countName = nameCounter();
-  function visit(ref: Ref, from: Model3MF, world: Matrix4, path: string[], copy: number, top?: string, inside = new Matrix4()) {
+  function visit(ref: Ref, from: Model3MF, world: Matrix4, path: string[], copy: number, off?: boolean, top?: string, inside = new Matrix4()) {
     const at = ref.path === undefined ? from : models.get(ref.path.toLowerCase());
     if (!at) throw new Error("The 3MF uses a model that is not in the file. Export the parts as STL.");
     const o = at.objects.get(ref.id);
@@ -269,10 +269,10 @@ export function threeMF(bytes: Uint8Array) {
           // The object that it belongs to counts, and where it is in there, but not where the object stands on the plate.
           const helper = { ...part(name, [], p, index, within, scale), owner: [...parents, copy].join("\n") };
           if (!helpers.get(help)?.push(helper)) helpers.set(help, [helper]);
-        } else parts.push({ ...part(own || name, parents, p, index, transform, scale), unnamed: o.unnamed && !own && !names.has(number) });
+        } else parts.push({ ...part(own || name, parents, p, index, transform, scale), unnamed: o.unnamed && !own && !names.has(number), off });
       }
     }
-    for (const child of o.refs) visit(child, at, transform, [...path, name], copy, top ?? ref.id, within);
+    for (const child of o.refs) visit(child, at, transform, [...path, name], copy, off, top ?? ref.id, within);
   }
   const copies = new Map<string, number>(); // how many objects of a name there were before, as in two cubes
   for (const item of build) {
@@ -280,8 +280,8 @@ export function threeMF(bytes: Uint8Array) {
       name = names.get(copied?.id ?? item.id) ?? "",
       copy = copies.get(name) ?? 0;
     copies.set(name, copy + 1);
-    if (copied) visit(copied, root, item.m, [], copy);
-    else visit(item, root, new Matrix4(), [], copy);
+    if (copied) visit(copied, root, item.m, [], copy, item.off);
+    else visit(item, root, new Matrix4(), [], copy, item.off);
   }
   const text = besides(bytes);
   return { parts, helpers, warning, besides: text, unread: { what: "Colors, materials and slicer settings", text } };

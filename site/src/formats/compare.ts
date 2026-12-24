@@ -12,6 +12,7 @@ import { tolerance } from "./entities.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
+import { notPrinted } from "./printed.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
@@ -216,6 +217,7 @@ export async function compare(
   check(b, head.name);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
+  const off = notPrinted(a, b, [ext(base.name) === "3mf", ext(head.name) === "3mf"]);
   const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
   if (merged) {
     if (a.parts.length > 1) combine(a);
@@ -340,6 +342,7 @@ export async function compare(
     const text = `The 3D view leaves out ${count(faces, "face")} of ${count(undrawn.length, "part")} that could not be drawn.`;
     remark(result.report, { kind: "left_out", text, differs: false });
   }
+  for (const found of off(result.scene)) remark(result.report, found);
   const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
   for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });

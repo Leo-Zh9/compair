@@ -122,7 +122,7 @@ def spins(file):
 MISSING = ("comparison_failed", "not_finished", "unsupported")
 REMARKS = {"below_threshold": "differences below the threshold", "left_out": "differences in what was left out",
            "not_compared": "differences in what was not compared", "open_mesh": "meshes that are no longer closed", "large_surface": "surfaces too large to check closely",
-           "fewer_decimals": "differences in the last decimals"}
+           "fewer_decimals": "differences in the last decimals", "not_printed": "differences in which parts are printed"}
 
 
 def remarks(file, differs=True):
