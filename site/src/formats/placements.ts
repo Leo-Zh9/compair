@@ -3,7 +3,7 @@ import type { Joined, Document, RecordItem } from "./records.ts";
 import type { EntityChange } from "../types.ts";
 import { outlineChange } from "./corners.ts";
 import { count } from "./remarks.ts";
-import { bounds, fieldsLike, marks, pairEqual, pairRest, Pairs, type Drawing, type Entity, type Point } from "./entities.ts";
+import { bounds, marks, pairEqual, pairRest, Pairs, valuesOf, type Drawing, type Entity, type Point } from "./entities.ts";
 
 // A block that is placed in the drawing itself, not in another block.
 export type Placement = {
@@ -17,6 +17,7 @@ export type Placement = {
   scale: Point;
   grid: string; // rows and columns, or empty
   members: Entity[];
+  exact?: Placement; // as its file has it, when this one was rounded for the comparison
 };
 
 const inBlock = (e: Entity) => e.cell + "|" + e.local;
@@ -27,15 +28,15 @@ function differences(base: Entity[], head: Entity[], pairs: Pairs) {
     const b = pairs.get(a);
     if (!b) list.push({ name: a.name, category: "removed" });
     else
-      for (const [field, after] of fieldsOf(a, b))
-        if (a.fields.get(field) !== after) list.push({ name: b.name, category: "property_changed", field, before: a.fields.get(field), after });
+      list.push(...changesOf(a, b));
   }
   for (const b of head) if (!pairs.old(b)) list.push({ name: b.name, category: "added" });
   return list;
 }
-function fieldsOf(a: Entity, b: Entity) {
-  const now = fieldsLike(a, b);
-  return [...new Set([...a.fields.keys(), ...now.keys()])].map((field) => [field, now.get(field)] as const);
+function changesOf(a: Entity, b: Entity): EntityChange[] {
+  const { before, after } = valuesOf(a, b);
+  return [...new Set([...before.keys(), ...after.keys()])].filter((field) => before.get(field) !== after.get(field))
+    .map((field) => ({ name: b.name, category: "property_changed", field, before: before.get(field), after: after.get(field) }));
 }
 
 type Twin = { key: string; pairs: Pairs; changes: EntityChange[] };
@@ -62,7 +63,7 @@ function twins(base: Drawing["definitions"], head: Drawing["definitions"]) {
 function asEntity({ handle, layer, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
   const points: Point[] = [[e, f], [e + a * reach, f + b * reach], [e + c * reach, f + d * reach]];
   const fields = new Map(points.map((p, i) => ["point " + (i + 1) + " (mm)", p.join(", ")]));
-  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points } };
+  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points }, course: () => points };
 }
 function reach(list: Entity[]) {
   const [low, high] = bounds(list.flatMap(({ shape }) => marks(shape)));
@@ -146,9 +147,9 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   const items = new Map<string, RecordItem>();
   for (const [key, a] of base.items) {
     const b = pairs.get(a);
-    if (b) items.set(key, { ...b, fields: fieldsLike(a, b) });
+    if (b) items.set(key, { ...(b.exact ?? b), fields: valuesOf(a, b).after });
   }
-  for (const b of now) if (!pairs.old(b)) items.set("new " + b.handle, b);
+  for (const b of now) if (!pairs.old(b)) items.set("new " + b.handle, b.exact ?? b);
 
   const id = (e: Entity) => (base.items.get(e.handle) === e ? e.handle : pairs.old(e) ? pairs.old(e)!.handle : "new " + e.handle);
   const title = (p: Placement) => p.name + " " + p.handle;
@@ -176,7 +177,7 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
     const both = (one: string) => base.items.has(one) && items.has(one);
     const carried = [...mine].filter((one) => both(one) || !edited.has(one));
     if (moved) {
-      const [before, after] = placeWords(p, q);
+      const [before, after] = placeWords(p.exact ?? p, q.exact ?? q);
       joined.push({ name: title(q), category: "property_changed", field: "place (mm)", before, after, ids: carried });
     }
     if (p.layer !== q.layer)
@@ -217,13 +218,10 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   for (const [key, a] of base.items) {
     const b = pairs.get(a);
     if (!b || spoken.has(key)) continue;
-    const { fields } = items.get(key)!,
-      changed = [...new Set([...a.fields.keys(), ...fields.keys()])].filter((field) => a.fields.get(field) !== fields.get(field));
-    const row = outlineChange(a, b, changed.filter((field) => field !== "layer")
-      .map((field) => ({ name: b.name, category: "property_changed", field, before: a.fields.get(field), after: fields.get(field) })));
+    const values = changesOf(a, b), row = outlineChange(a, b, values.filter(({ field }) => field !== "layer"));
     if (!row) continue;
     joined.push({ ...row, ids: [key] });
-    if (changed.includes("layer")) joined.push({ name: b.name, category: "property_changed", field: "layer", before: a.layer, after: b.layer, ids: [key], entities: [] });
+    if (a.layer !== b.layer) joined.push({ name: b.name, category: "property_changed", field: "layer", before: a.layer, after: b.layer, ids: [key], entities: [] });
   }
   return { items, notes: head.notes, joined };
 }

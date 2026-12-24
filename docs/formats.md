@@ -54,6 +54,8 @@ Texts, dimensions, leaders and filled areas (hatches) are left out of the previe
 
 Letters are read as UTF-8, or else in the code page that the drawing names. Heights of up to 0.001 mm count as flat.
 
+A program that writes fewer decimals moves every corner by up to half of the last one. When rounding the longer numbers gives exactly the shorter ones, this is said in one sentence with the number of shapes and the largest distance, and these shapes are not listed. A rounded angle or bulge can take a long arc much further. So a shape with any point more than 0.005 mm away stays in the list. Every other number is an edit and is listed. This holds for three or more decimals of a millimeter, or four of an inch, and when at least eight different numbers were rounded. When the new file has more decimals, at least half of the drawing has to differ in this way, and not as if it was moved, turned or stretched. Otherwise the shapes are listed one by one. Numbers that were cut off instead of rounded are listed too.
+
 A drawing is shown from straight above. Drag or use the arrow keys to move it, and scroll to zoom to the pointer. Lines keep their width at every zoom.
 
 A drawing can have up to 5,000 entities and 325,000 preview points. A circle takes 65 of them. Its blocks can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.

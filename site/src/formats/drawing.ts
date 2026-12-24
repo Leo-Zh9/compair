@@ -1,13 +1,14 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
-import { describe, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
+import { describe, marks, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
 import { behind, blockName, counter, placed, places, polyline, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts } from "./limits.ts";
 import { fitted, spline } from "./spline.ts";
-import { outline, trace, turn } from "./outline.ts";
+import { middle, outline, trace, turn } from "./outline.ts";
 import { units, type Unit } from "./settings.ts";
 import type { Long, Piece } from "./remarks.ts";
 import { sheetPlace, type Sheet } from "./sheet.ts";
+import { decimals, shorter, valueOf, type Cut, type Digits, type Fewer } from "./fewer.ts";
 import { Unsupported } from "./unsupported.ts";
 
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
@@ -63,8 +64,8 @@ class Path extends Curve<Vector3> {
 
 // Restricted ASCII model space reader. Reject unknown entities instead of
 // silently treating changes to unsupported objects as a clean comparison.
-// With a sheet, the drawing is read as it lies on that one.
-export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = false): Drawing {
+// With a sheet, the drawing is read as it lies on that one, and with fewer decimals, as if the file had no more.
+export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = false, fewer?: Fewer): Drawing {
   const whole = sheet && sheetPlace(sheet);
   const lines = text.trim().split(/\r?\n/);
   let section = "",
@@ -86,6 +87,9 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   const order: Drawing["order"] = [],
     definitions: Drawing["definitions"] = new Map(),
     left: Drawing["left"] = new Map(),
+    digits: Digits = new Map(),
+    cuts = new Map<Raw["data"], Cut[]>(),
+    loose = new Set<Raw["data"]>(), // placed blocks whose scale or angle was rounded
     blocks = new Map<string, Block>(),
     styles = new Map<string, Long>(), // a dimension takes its tolerance and scale from its style
     sounds = new Set<Raw["data"]>();
@@ -122,7 +126,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (!left.has(noun)) left.set(noun, []);
     // A thousandth of a millimeter is no move. The offset keeps round numbers off the edges.
     const place = at?.matrix.map((v, i) => Math.floor(v * (i < 4 ? 1e6 : 1e3) + 0.37)).join();
-    left.get(noun)!.push(at ? [...piece, at.layer, place!] : piece);
+    left.get(noun)!.push(at ? [...piece, at.layer, place!, ...(at.loose ? ["rounded"] : [])] : piece);
   }
   // Read one entity. Inside a block, at says where the block puts it and index is its place there.
   function entity(raw: Raw, at?: Place, index = items.size) {
@@ -176,7 +180,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     const round = () => {
       if (!scaled) refuse("A block is stretched in one direction. That makes an ellipse of its " + type + ".");
     };
-    let shape: Shape, points: Point[];
+    let shape: Shape, points: Point[], course = () => marks(shape);
     if (type === "LINE") {
       points = [put([mm(10), mm(20)]), put([mm(11), mm(21)])];
       shape = { kind: type, points };
@@ -188,6 +192,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       if (bulges.some((b) => b)) round();
       const flags = get(70) === undefined ? 0 : val(70);
       ({ shape, path: points } = outline(corners, bulges, !!(flags & 1)));
+      course = () => corners.flatMap((p, i) => [p, middle(p, corners[(i + 1) % n], bulges[i])]);
     } else if (type === "SPLINE") {
       const all = <T>(k: number, read: (k: number, i: number) => T) => (data.get(k) ?? []).map((_, i) => read(k, i));
       const place = (k: number, i: number) => put([mm(k, i), mm(k + 10, i)]);
@@ -202,6 +207,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
         ? spline(control, val(71), all(40, val), data.has(41) ? all(41, val) : control.map(() => 1))
         : fitted(all(11, place), !!(flags & 1), [12, 13].map((k) => (data.has(k) ? direction(k, 0) : [0, 0])));
       points = shape.curve!.path;
+      course = () => Array.from({ length: 33 }, (_, i) => shape.curve!.at(i / 32));
     } else {
       round();
       const center = put([mm(10), mm(20)]),
@@ -218,6 +224,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
         shape.start = +turn(start).toPrecision(12);
         shape.span = +turn(val(51) - val(50)).toPrecision(12) || 360;
       }
+      if (type === "CIRCLE") course = () => [[-radius, 0], [radius, 0], [0, -radius], [0, radius]].map(([x, y]) => [center[0] + x, center[1] + y]);
       points = trace({ center, radius, start: shape.start ?? 0, sweep: shape.span ?? 360 });
     }
     if (!reading) segments += Math.max(points.length, data.get(10)?.length ?? 0);
@@ -231,6 +238,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       handle,
       layer,
       shape,
+      cuts: cuts.get(raw.data),
+      course,
       cell: at?.cell,
       local: at && at.inner + own,
     };
@@ -271,7 +280,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     };
     const key = blockName(data);
     if (!outer) members = [];
-    const laid = (place: Place) => (whole && !outer ? through(whole, place) : place);
+    const laid = (place: Place) => ({ ...(whole && !outer ? through(whole, place) : place), loose: outer?.loose || loose.has(raw.data) });
     for (const at of places(placed, outer).map(laid)) definition!.entities.forEach((raw, i) => entity(raw, at, i));
     if (outer || !members.length) return;
     const { columns, rows, name } = placed,
@@ -299,13 +308,14 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     return list;
   }
   for (let i = 0; i < lines.length; i += 2) {
-    const code = Number(lines[i]),
-      value = lines[i + 1]?.trim();
+    const code = Number(lines[i]);
+    let value = lines[i + 1]?.trim();
     if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF.");
     if (code === 0) {
       let raw: Raw = { type, data, written };
       if (chain && type === "SEQEND") {
         raw = polyline(chain.raw, chain.corners);
+        if (cuts.size) cuts.set(raw.data, [chain.raw.data, ...chain.corners].flatMap((from) => cuts.get(from) ?? []));
         chain = undefined;
       } else if (chain && type !== "VERTEX") throw new Error("Incomplete DXF polyline.");
       if (chain) {
@@ -347,6 +357,14 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       scale = factor;
     } else if (type) {
       if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value.");
+      if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
+        const name = valueOf(type, code), short = fewer?.digits.get(name);
+        const whole = value;
+        if (short !== undefined) value = shorter(value, short, fewer!.known);
+        if (Number(value) !== Number(whole) && type === "INSERT" && code > 40) loose.add(data);
+        if (Number(value) !== Number(whole) && !cuts.get(data)?.push([Number(whole), Number(value)])) cuts.set(data, [[Number(whole), Number(value)]]);
+        digits.set(name, Math.max(digits.get(name) ?? 0, decimals(value)));
+      }
       if (!data.has(code)) data.set(code, []);
       const list = data.get(code)!;
       // A bulge belongs to the corner before it, and straight edges may leave theirs out.
@@ -374,6 +392,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     left,
     order,
     definitions,
+    digits,
+    scale,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
       ...([...items.values()].some(({ shape }) => shape.curve?.ends)

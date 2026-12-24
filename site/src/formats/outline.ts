@@ -29,6 +29,10 @@ function arcFrom([x, y]: Point, [u, v]: Point, bulge: number): Arc | undefined {
   };
 }
 
+// The point halfway along an edge, also when it is an arc
+export const middle = ([x, y]: Point, [u, v]: Point, bulge: number): Point =>
+  [(x + u) / 2 + (bulge * (v - y)) / 2, (y + v) / 2 - (bulge * (u - x)) / 2];
+
 // Where the straight edges o-p and q-r meet, if the arc from p to q rounds that corner.
 function corner(o: Point, p: Point, q: Point, r: Point, { radius, sweep }: Arc): Point | undefined {
   if (Math.abs(sweep) > 172) return undefined; // the edges are close to parallel
