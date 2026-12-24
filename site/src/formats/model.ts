@@ -12,6 +12,7 @@ import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
+import { damagedStep } from "./damagedStep.ts";
 import { looks } from "./look.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
@@ -180,6 +181,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       return { ...fromScene(scene, 1000, owner, look), images: [...used] };
     }
     default: {
+      const step = /^ste?p$/.test(type), damaged = step ? damagedStep(bytes) : undefined;
       const api = await reader();
       const method =
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
@@ -187,9 +189,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       // Without room it says that all is well and gives no shapes, or shapes without triangles, or it fails.
       const full = size(api) >= 2 ** 31 - 65536;
       if (full && !r?.meshes?.some((m) => m.index.array.length))
-        throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions${/^ste?p$/.test(type) ? ", or try the GitHub Action" : ""}.`);
+        throw new Error(`This ${type.toUpperCase()} file needs more memory than a browser gives to it. Export the changed subassembly from both revisions${step ? ", or try the GitHub Action" : ""}.`);
       if (!r?.success) throw new Error("Could not read " + type.toUpperCase() + " geometry.");
-      if (method === "ReadStepFile") nameSolids(bytes, r.root, r.meshes);
+      if (step) nameSolids(bytes, r.root, r.meshes);
       const { root, meshes } = joinFaces(r.root, r.meshes);
       const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
       const read = flatten(
@@ -202,6 +204,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
           return { name: m.name || "", positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), painted };
         }),
       );
+      read.warning = damaged;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
       return read;
