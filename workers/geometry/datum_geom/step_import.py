@@ -35,6 +35,7 @@ from OCP.XCAFDoc import (
 from OCP.collections import Sequence_TCollection_AsciiString, Sequence_TDF_Label
 
 from . import limits
+from .damaged import damage
 
 
 class ImportError_(Exception):
@@ -76,6 +77,7 @@ class Extraction:
     definitions: dict[str, Definition]
     instances: list[Instance]
     warnings: list[str]
+    damaged: bool = False
 
 
 def sha256_file(path: str) -> str:
@@ -86,7 +88,8 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def verify_step_file(path: str) -> None:
+def verify_step_file(path: str) -> bool:
+    """Refuses what cannot be read. True when data is lost that no shape needs, such as a color."""
     size = os.path.getsize(path)
     if size == 0:
         raise ImportError_("empty_file", "file is empty")
@@ -99,6 +102,11 @@ def verify_step_file(path: str) -> None:
         raise ImportError_("not_step", "file does not start with ISO-10303-21; (STEP Part 21 header)")
     if b"HEADER;" not in text:
         raise ImportError_("not_step", "STEP header section missing")
+    with open(path, "rb") as f:
+        what, shapes = damage(f.read())
+    if shapes:
+        raise ImportError_("damaged", what)
+    return what is not None
 
 
 def _label_name(label: TDF_Label) -> str:
@@ -159,7 +167,7 @@ def _instance_name(label: TDF_Label) -> str:
 
 
 def read_step(path: str) -> Extraction:
-    verify_step_file(path)
+    damaged = verify_step_file(path)
     file_hash = sha256_file(path)
     warnings: list[str] = []
 
@@ -266,4 +274,5 @@ def read_step(path: str) -> Extraction:
         definitions=definitions,
         instances=instances,
         warnings=warnings,
+        damaged=damaged,
     )

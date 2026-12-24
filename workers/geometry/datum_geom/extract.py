@@ -48,6 +48,7 @@ def extract(step_path: str, out_dir: str, with_meshes: bool = True) -> dict:
         "definitions": defs,
         "instances": [i.__dict__ for i in e.instances],
         "warnings": e.warnings,
+        **({"damaged": True} if e.damaged else {}),
         "timing_s": {"parse": round(t_parse, 4), "total": round(time.perf_counter() - t0, 4)},
     }
     with open(os.path.join(out_dir, "extraction.json"), "w") as f:
