@@ -5,7 +5,7 @@ import occt from "occt-import-js";
 import { flatten } from "../src/approx/flatten.ts";
 import { compare } from "../src/formats/compare.ts";
 import { nameSolids } from "../src/formats/solidNames.ts";
-import { delta, facts, groupsFor, groupText } from "../src/lib/review.ts";
+import { delta, facts, groupsFor, groupText, rowText } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 const gantry = readFileSync("../fixtures/controlled/c05_add_hole/base.step", "latin1");
@@ -88,17 +88,20 @@ test("the bodies of one part that went are one row", () => {
 });
 
 test("a move of one body is no move of its part, and equal parts are one row", () => {
-  // Two equal parts of two bodies, and one of three.
+  // Two equal parts of two bodies, and one of three. The open row says the same, but shows only one of two parts.
   const head = [1, 1, 2, 2, 3, 3, 3].map((partOf, i) => ({ id: String(i), name: partOf < 3 ? "Rail" : "Frame", path: "", def: partOf < 3 ? "rail " + (i % 2) : "frame " + i, partOf, m: [], g: i }));
   const label = (moved, by = () => 3) => {
     const changes = moved.map((i) => ({ category: "position_modified", level: "part", name: head[i].name, occ: { base: [i], head: [i] }, before: [i, 0, 0], after: [i + by(i), 0, 0], evidence: { centroid_moved_mm: by(i) } }));
     const report = { changes, counts: {}, registration: null }, scene = { base: head, head, pairs: [], registration: null };
-    return groupsFor(changeRows(report, scene), scene, report).map((group) => groupText(group, report).label);
+    return groupsFor(changeRows(report, scene), scene, report).map((group) => {
+      const { label } = groupText(group, report), open = rowText(group, true, report)?.label;
+      return open === label ? label : label + " | " + open;
+    });
   };
   assert.deepEqual(label([0]), ["Body moved 3 mm"]);
   assert.deepEqual(label([0, 1]), ["Moved 3 mm"]);
-  assert.deepEqual(label([0, 1, 2, 3]), ["2 moved 3 mm"]);
-  assert.deepEqual(label([0, 2]), ["2 bodies moved 3 mm"]);
+  assert.deepEqual(label([0, 1, 2, 3]), ["2 moved 3 mm | undefined"]);
+  assert.deepEqual(label([0, 2]), ["2 bodies moved 3 mm | undefined"]);
   assert.deepEqual(label([4, 6]), ["2 of 3 bodies moved 3 mm"]);
   assert.deepEqual(label([4, 5, 6], (i) => (i === 5 ? 1 : 3)), ["2 of 3 bodies moved 3 mm", "Body moved 1 mm"]);
 });

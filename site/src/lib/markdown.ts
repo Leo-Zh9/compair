@@ -1,5 +1,5 @@
-import { LABEL, PRIORITY, type Category, type Report } from "../types.ts";
-import { bodyKey, decisionText, delta, facts, groupText, modelShift, SAMPLED, type Decisions } from "./review.ts";
+import { LABEL, PRIORITY, type Category, type Report, type Scene } from "../types.ts";
+import { decisionText, delta, facts, groupsFor, groupText, modelShift, SAMPLED, type Decisions } from "./review.ts";
 import { noChanges, onlyRemarks, partsOf } from "./remarks.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
@@ -27,17 +27,18 @@ function names(report: Report, sentence: string) {
 
 // The exported review: one line per change, with everything the list says about it.
 export function markdown(
-  { report, title, notes }: { report: Report; title: string; notes: string[] },
+  { report, scene, title, notes }: { report: Report; scene: Scene; title: string; notes: string[] },
   rows: ChangeRow[],
   decisions: Decisions,
   source: string,
   stamp: string,
 ) {
-  const said = (r: ChangeRow) => facts(r).filter((f) => f.text !== SAMPLED).map((f) => plain(f.text)).join("; ");
-  // The bodies of a part with the same change are one line, as in the list.
+  const said = (group: ChangeRow[]) => [...new Set(group.flatMap((r) => facts(r)).map((f) => f.text))].filter((text) => text !== SAMPLED).map(plain).join("; ");
+  // The bodies of a part that are one row in the list are one line. Everything else has its own.
+  const rowOf = new Map(groupsFor(rows, scene, report).flatMap((group, i) => group.map((r) => [r, i] as const)));
   const lines = new Map<string, ChangeRow[]>();
   for (const r of rows) {
-    const key = bodyKey(r) + said(r);
+    const key = r.body ? `${rowOf.get(r)} ${r.body.of}` : "row" + r.i;
     lines.set(key, [...(lines.get(key) ?? []), r]);
   }
   const groups = [...lines.values()], counted = (c: Category) => report.counts[c]! - rows.filter((r) => r.cat === c).length + groups.filter(([r]) => r.cat === c).length;
@@ -47,7 +48,7 @@ export function markdown(
     "- " + [
       `**${group.length > 1 ? groupText(group, report).label : delta(group[0])}**`,
       code(group[0].property ? group[0].part : group[0].name),
-      said(group[0]),
+      said(group),
       group.length > 1 ? decisionText(group, decisions, report).toLowerCase() : decisions[group[0].i],
     ].filter(Boolean).join(" · "));
   const shift = modelShift(report);

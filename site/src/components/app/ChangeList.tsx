@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { COLOR, LABEL, PRIORITY, type Category, type Report, type SampleInfo, type Scene } from "@/types";
 import type { ChangeRow } from "@/lib/rows";
-import { copies, decisionText, delta, displayName, facts, groupsFor, groupText, isPart, isUncertain, modelShift, ofOnePart, partName, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
+import { copies, decisionText, delta, displayName, facts, groupsFor, isPart, isUncertain, modelShift, ofOnePart, partName, rowText, sectionFor, sections, tellApart, type Section, type Decision, type Decisions } from "@/lib/review";
 import { besideRows, withoutChanges } from "@/lib/remarks";
 
 export type Expanded = Partial<Record<Section, boolean>>; // the groups that are open, once that was decided
@@ -128,8 +128,8 @@ export function ChangeList({
       ? r.detail
       : delta(r);
     const said = facts(r);
-    const closed = multi && !current && !def ? groupText(group, report) : undefined;
-    const label = closed?.label ?? hint;
+    const all = multi && !def ? rowText(group, !!current, report) : undefined;
+    const label = all?.label ?? hint;
     const place = places.get(group[0].i);
     const decided = current ? "" : decisionText(whole.get(r.i)!, decisions, report);
     return (
@@ -144,7 +144,7 @@ export function ChangeList({
           <strong>
             {measured && r.property
               ? <>{displayName(r.name)}<small>{r.property.field}</small></>
-              : closed?.name ?? partName(r)}
+              : all?.name ?? partName(r)}
             {place && <small> · {place}</small>}
             {decided && <small> · {decided}</small>}
           </strong>
