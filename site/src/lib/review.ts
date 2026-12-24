@@ -44,7 +44,7 @@ export function delta(row: ChangeRow): string {
         ? (row.whole ? "Whole model turned" : "Turned") + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
         : (row.whole ? "Whole model moved" : "Moved") + (move.length ? " " + move.join(" · ") : "");
     case "geometry_modified":
-      return row.mirrored ? "Mirrored" : "Reshaped" + (row.peak ? " · up to " + sampled(row.peak) : "");
+      return row.mirrored ? "Mirrored" : "Reshaped" + (row.round ? " · " + row.round : row.peak ? " · up to " + sampled(row.peak) : "");
     case "geometry_inconclusive":
       return "Shape inconclusive";
     case "unresolved_identity":
@@ -75,6 +75,7 @@ export function facts(r: ChangeRow) {
   const list: { text: string; folded: boolean; caveat: boolean }[] = [];
   const add = (text: string, folded = false, caveat = false) => list.push({ text, folded, caveat });
   if (r.property) add(r.detail);
+  if (r.round && r.peak) add(`Up to ${sampled(r.peak)} apart`); // else delta() says it
   if (r.peak !== undefined) add(SAMPLED, false, true);
   if (r.placements > 1) add(`${r.placements} placements`);
   const [before, after] = [r.volBefore, r.volAfter].map((v) => (v === undefined ? "" : fmt(v)));
