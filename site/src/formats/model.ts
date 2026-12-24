@@ -20,6 +20,7 @@ import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
+import { noShapes, partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { Unsupported } from "./unsupported.ts";
 
@@ -232,7 +233,12 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         }),
       );
       if (short) read.short = true;
-      read.warning = damaged;
+      if (step && !read.parts.length) {
+        const why = noShapes(bytes);
+        if (why) throw new Unsupported(why);
+      }
+      const elsewhere = step && partsElsewhere(bytes) && "Parts that are in other STEP files were not compared.";
+      read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
       return read;
