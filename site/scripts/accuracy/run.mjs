@@ -44,7 +44,9 @@ const formats = [...new Set(rows.map((r) => r.format))];
 const perFormat = Object.fromEntries(formats.map((f) => [f, summarize(rows.filter((r) => r.format === f))]));
 const summary = summarize(rows), accepted = rows.filter(passes).length;
 console.table(formats.map((format) => ({ format, total: perFormat[format].total, ...perFormat[format].counts,
-  numeric_ok: perFormat[format].measurements.within_error })));
+  numeric_ok: perFormat[format].measurements.within_error, identity_ok: perFormat[format].identity.match,
+  direction_ok: perFormat[format].direction.match, partial: perFormat[format].coverage.partial,
+  incomplete: perFormat[format].coverage.inconclusive })));
 console.log("Accepted " + accepted + "/" + rows.length + " cases; " + JSON.stringify(summary));
-if (values.json) writeFileSync(values.json, JSON.stringify({ schema: 1, revision, node: process.version, summary, perFormat, accepted, rows }, null, 2) + "\n");
+if (values.json) writeFileSync(values.json, JSON.stringify({ schema: 2, revision, node: process.version, summary, perFormat, accepted, rows }, null, 2) + "\n");
 if (values.gate && accepted !== rows.length) process.exitCode = 1;
