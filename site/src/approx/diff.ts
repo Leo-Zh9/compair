@@ -6,7 +6,7 @@
 import type { Vector3 } from "three";
 import { areaOf, ownTriangles, spread } from "../formats/spread.ts";
 import type { Painted } from "../formats/colors.ts";
-import { angleOf, apply, layer, place, sameMesh, type Body, type Pose } from "./lay.ts";
+import { angleOf, apply, eigenSym3, layer, place, sameMesh, type Body, type Pose, type Triple } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
 import type { Helpers } from "../formats/helpers.ts";
 import { renderCoordinates, type Coordinates } from "./precision.ts";
@@ -158,42 +158,7 @@ export function describe(positions: Coordinates, index: Uint32Array): Desc {
   };
 }
 
-type Triple = [number, number, number];
-
-// Eigenvalues of a symmetric 3x3 matrix (xx yy zz xy xz yz), ascending, and their unit
-// eigenvectors as a right-handed frame. Jacobi sweeps.
-function eigenSym3(m: number[]): { values: Triple; axes: number[][] } {
-  const a = [
-    [m[0], m[3], m[4]],
-    [m[3], m[1], m[5]],
-    [m[4], m[5], m[2]],
-  ];
-  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-  for (let sweep = 0; sweep < 50; sweep++) {
-    const off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
-    if (off < 1e-14 * (Math.abs(a[0][0]) + Math.abs(a[1][1]) + Math.abs(a[2][2]) + 1e-300)) break;
-    for (const [p, q] of [[0, 1], [0, 2], [1, 2]] as const) {
-      if (a[p][q] === 0) continue;
-      const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
-      const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
-      const c = 1 / Math.sqrt(t * t + 1), s = t * c;
-      for (const n of [a, v]) for (const row of n) {
-        const x = row[p], y = row[q];
-        row[p] = c * x - s * y;
-        row[q] = s * x + c * y;
-      }
-      for (let k = 0; k < 3; k++) {
-        const apk = a[p][k], aqk = a[q][k];
-        a[p][k] = c * apk - s * aqk;
-        a[q][k] = s * apk + c * aqk;
-      }
-    }
-  }
-  const order = [0, 1, 2].sort((i, j) => a[i][i] - a[j][j]);
-  const [x, y] = order.map((i) => v.map((row) => row[i]));
-  const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
-  return { values: order.map((i) => a[i][i]) as Triple, axes: [x, y, z] };
-}
+// Eigenvalues/axes of symmetric 3x3 inertia matrices come from `eigenSym3` in ./lay.ts.
 
 // The ten products x_i x_j x_k that make up a third moment, and how often each occurs.
 const CUBIC = [[0, 0, 0, 1], [1, 1, 1, 1], [2, 2, 2, 1], [0, 0, 1, 3], [0, 0, 2, 3], [0, 1, 1, 3], [1, 1, 2, 3], [0, 2, 2, 3], [1, 2, 2, 3], [0, 1, 2, 6]];
@@ -304,19 +269,23 @@ function allWent(a: Part, b: Part, shift: number[]) {
   return old.length === now.length && old.length <= 1000 && old.every(({ c }) => now.some((other) => dist(c, other.c, way) <= 0.25 * moved));
 }
 
-// Whether several bodies went along with a slight turn, and all but one of them at most. If only one moved,
-// that is the edit. A body in the middle of the turn stays in both cases.
+// Whether several bodies went along with a slight turn, with at most one astray. If only one moved,
+// that is the edit. For exactly two moved bodies with one astray, the astray body must still move
+// meaningfully closer under the pose so two unrelated single-body edits are not taken as a turn.
 function together(a: Part, b: Part, bodies: number[], pose: Pose, shift: number[]) {
   const old = centresOf(a, bodies), now = centresOf(b, bodiesOf(b)), noise = 0.05; // mm
   if (old.length !== now.length || old.length > 1000) return false;
-  let moved = 0, astray = 0;
+  let moved = 0, astray = 0, astrayCloser = true;
   for (const { c } of old) {
     const to = apply(pose, c);
     const [from, off] = now.map((other) => [dist(c, other.c, shift), dist(to, other.c, [0, 0, 0])]).reduce((x, y) => (Math.min(...y) < Math.min(...x) ? y : x));
     if (from > noise) moved++;
-    if (off > Math.max(noise, 0.25 * from)) astray++;
+    if (off > Math.max(noise, 0.25 * from)) {
+      astray++;
+      if (!(off < 0.8 * from)) astrayCloser = false;
+    }
   }
-  return moved > 1 && astray < moved && astray <= 1;
+  return moved > 1 && astray <= 1 && (moved - astray >= 2 || (moved === 2 && astray === 1 && astrayCloser));
 }
 
 // Whether a part can have moved to this place as a whole. When one of several bodies moved, a slight turn
@@ -944,15 +913,23 @@ export function approximateDiff(
     }
     const fewest = Math.min(...places.map((p) => p.share(points(p.along))));
     const best = places.filter((p) => p.share(points(p.along)) <= fewest + 0.02).sort((x, y) => x.moved - y.moved)[0];
-    const multi = (() => { const tags = bodiesOf(b); return tags.some((id) => id !== tags[0]); })();
     const better = (now: Place, before: Place, list: Points) => {
       const [off, was] = [now.off(list), before.off(list)], few = 2 * now.share(list);
       return before.share(list) > few && off.filter((v, i) => v && !was[i]).length <= 0.05 * few * list.length;
     };
+    const isMulti = () => {
+      if (multi === undefined) {
+        const tags = bodiesOf(b);
+        multi = tags.some((id) => id !== tags[0]);
+      }
+      return multi;
+    };
+    let multi: boolean | undefined;
     const turnedBetter = (now: Place, before: Place, list: Points) => {
+      if (!now.turned || !isMulti()) return false;
       const [off, was] = [now.off(list), before.off(list)];
-      return multi && now.turned && before.share(list) > 0.9 && now.share(list) < 0.7 &&
-        off.filter((v, i) => v && !was[i]).length <= 0.05 * list.length;
+      return before.share(list) > 0.9 && now.share(list) < 0.65 &&
+        off.filter((v, i) => v && !was[i]).length <= 0.02 * list.length;
     };
     const clear = best && [points(best.along), points()].some((list) => better(best, stay, list) &&
       places.every((p) => 3 * dist(p.along, best.along, [0, 0, 0]) <= best.moved || p.share(list) > 2 * best.share(list)));
