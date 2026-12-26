@@ -119,6 +119,10 @@ test("the export does not say that nothing changed when the threshold hides a di
   assert.match(text({ remarks: [remark("left_out", true), remark("below_threshold", true)] }),
     /\n_Only differences in what was left out and differences below the threshold_\n/);
   assert.match(text({ remarks: [remark("large_surface", true)] }), /\n_Only surfaces too large to check closely_\n/);
+  const uncertain = text({ remarks: [remark("cad_threshold_unverified", true)], coverage: {method: "mesh", state: "inconclusive"} });
+  assert.match(uncertain, /_Reported: CAD differences with unverified threshold_/);
+  assert.match(uncertain, /Some results are inconclusive/);
+  assert.doesNotMatch(uncertain, /Only differences below the threshold/);
   assert.match(text({ remarks: [remark("left_out", false)] }), /_No changes found_/);
   // The list on the site shows the sentence itself.
   const [same, differs] = [{ kind: "left_out", text: "Left out: 1 text.", differs: false }, remark("below_threshold", true)];

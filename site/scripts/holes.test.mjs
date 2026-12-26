@@ -114,8 +114,8 @@ test("a reshaped STEP part says which holes changed", async () => {
 test("a plate that grew by less than its exact faces can tell stays among the small differences", async () => {
   const small = [[0, 0], [20, 0], [20, 10], [0, 10]];
   const { report } = await compare(step(plate([small])), step(plate([small], 5.0009)), async () => (cad ??= await occt()));
-  const text = "The surfaces differ by up to 0.0009 mm (0.9 µm), too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
-  assert.deepEqual([report.changes, report.remarks.map((r) => r.text)], [[], [text]]);
+  const text = "Largest measured mesh gap is 0.0009 mm (0.9 µm). Whether the source CAD exceeds the threshold of 0.15 mm is unverified. That can be a small edit or another export of the same shape.";
+  assert.deepEqual([report.changes, report.remarks.map((r) => [r.kind, r.text])], [[], [["cad_threshold_unverified", text]]]);
 });
 
 test("other changes of the part are never left out", async () => {

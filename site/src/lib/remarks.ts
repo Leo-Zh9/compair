@@ -4,6 +4,7 @@ import type { Remark, Report } from "../types.ts";
 
 const ONLY = {
   below_threshold: "differences below the threshold",
+  cad_threshold_unverified: "CAD differences with unverified threshold",
   printable_items: "changes to which items are printed",
   left_out: "differences in what was left out",
   not_compared: "differences in what was not compared",

@@ -88,6 +88,19 @@ class CommentTest(unittest.TestCase):
                 self.assertIn("Mesh comparison does not prove complete surface equivalence.", body)
                 self.assertIn("Some results are inconclusive.", body)
 
+    def test_cad_threshold_uncertainty_is_not_below_threshold(self):
+        text = "Largest measured mesh gap is 0.13 mm. Whether the source CAD exceeds the threshold of 0.15 mm is unverified."
+        item = dict(file(), basePath="a.step", headPath="a.step",
+                    report={"changes": [], "coverage": {"method": "mesh", "state": "inconclusive"},
+                            "remarks": [{"kind": "cad_threshold_unverified", "text": text, "differs": True}]})
+        for mode in ("brief", "standard", "full"):
+            body = render(report(item), mode, "url")
+            self.assertIn("CAD differences with unverified threshold in 1 file", body)
+            self.assertNotIn("differences below the threshold", body)
+            if mode != "brief":
+                self.assertIn(text, body)
+                self.assertIn("Some results are inconclusive.", body)
+
     def test_differences_below_the_threshold(self):
         text = "The surfaces differ by up to 0.006 mm, too little to be listed as a change at the threshold of 0.15 mm."
         def stl(name, **more):

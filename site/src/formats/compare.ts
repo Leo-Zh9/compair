@@ -310,12 +310,17 @@ export async function compare(
     const flat = ours === 2 ? flatGap(one, two, shift) : 0;
     return flat >= 2 * finest ? flat : 0;
   };
-  const gaps = perPart(hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids)));
+  const observedGaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids));
+  const cadUnverified = exact && observedGaps.some((gap) => !gap.sure);
+  const gaps = perPart(observedGaps);
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
-    const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model);
+    // A CAD surface sampled from its tessellation can be farther away than the
+    // observed gap. Where the mesh difference is itself uncertain, do not assert
+    // that the native revision is below the selected threshold (#357).
+    const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model, cadUnverified);
     const parts = pairs > 1 && gaps.some((gap) => gap.name) && { parts: byName(gaps) };
-    remark(result.report, { kind: "below_threshold", text, differs: true, ...parts });
+    remark(result.report, { kind: cadUnverified ? "cad_threshold_unverified" : "below_threshold", text, differs: true, ...parts });
   }
   // An edit does this, but so can other rounding in an export, so it is not a change of shape.
   if (opened && !exact) {

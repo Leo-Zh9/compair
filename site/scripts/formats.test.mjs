@@ -2954,8 +2954,9 @@ test("a difference below the threshold is not reported as no change", async () =
   const path = "../fixtures/controlled/c03_reexport_nurbs/";
   let cad;
   const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
-  const text = "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
-  assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "below_threshold", text, differs: true, parts: report.remarks[0].parts }]]);
+  const text = "Largest measured mesh gap is 0.05 mm (50 µm). Whether the source CAD exceeds the threshold of 0.15 mm is unverified. That can be a small edit or another export of the same shape.";
+  assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "cad_threshold_unverified", text, differs: true, parts: report.remarks[0].parts }]]);
+  assert.equal(report.coverage.state, "inconclusive");
   assert.deepEqual(partsOf(report, text).listed.map(({ name, count, size }) => count + name + " " + size), ["4 × foot_pad up to 0.05 mm", "2 × motor_mount up to 0.049 mm", "4 × leg_tube up to 0.049 mm",
     "base_plate 0.021 mm", "12 × m5_screw up to 0.018 mm", "2 × carriage_plate up to 0.018 mm", "2 × linear_rail up to 0.016 mm", "8 × m3_screw up to 0.012 mm"]);
 });

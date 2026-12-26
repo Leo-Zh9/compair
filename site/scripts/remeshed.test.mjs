@@ -375,5 +375,5 @@ test("facets that are parallel by chance are no flat faces, and an STL is not ou
   // The same STEP part against a mesh of it that is 0.01 mm lower.
   const cad = await occt(), step = solids({ block: [[[0, 0, 0], [20, 20, 5]]] });
   const { report } = await compare(step, stl(bar([[0, 0], [20, 0], [20, 20], [0, 20]], 4.99)), async () => cad);
-  assert.match(report.remarks.map((r) => r.text).join(" "), /up to 0\.01 mm \(10 µm\), .* another export of the same shape\./);
+  assert.match(report.remarks.map((r) => r.text).join(" "), /Largest measured mesh gap is 0\.01 mm \(10 µm\)\. Whether the source CAD exceeds the threshold of 0\.15 mm is unverified\. .* another export of the same shape\./);
 });
