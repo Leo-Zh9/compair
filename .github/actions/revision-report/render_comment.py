@@ -654,7 +654,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     lines.append(BRAND + " · " + " · ".join(parts))
     if limit := report.get("timeLimitSeconds"):
         lines += ["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
-                      f"`timeout-minutes` and set `DATUM_TIME_LIMIT` in the workflow. [Example]({GUIDE}#give-a-review-more-time)"]
+                      f"`timeout-minutes` and set the input `time-limit`. [Example]({GUIDE}#give-a-review-more-time)"]
     if preview:
         lines.extend(["", preview])
     lines.extend(print_list(files, detail))
@@ -720,7 +720,7 @@ if __name__ == "__main__":
     if summary:
         os.environ.update(summary_settings())
     folder = Path(os.environ["RUNNER_TEMP"])
-    data = json.loads((folder / "datum-report.json").read_text())
+    data = json.loads((folder / "compair-report.json").read_text())
     # These two are empty, except in the pull request that sets up the review.
     setup, example = (json.loads(path.read_text()) if path.is_file() and path.stat().st_size else None
                       for path in (folder / "datum-setup.json", folder / "datum-example.json"))
