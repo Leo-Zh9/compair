@@ -5,7 +5,7 @@ import type { Placement } from "./placements.ts";
 import type { Cut, Digits } from "./fewer.ts";
 import type { Pieces } from "./remarks.ts";
 import { describeEllipse, ellipseLike, type Axes } from "./ellipse.ts";
-import { curveLike, describeCurve, type Curve } from "./spline.ts";
+import { alikeSplineKey, buildSplineIndex, curveLike, curveStackKey, describeCurve, sameCurve, type Curve } from "./spline.ts";
 
 export type Point = [number, number];
 export type Shape = {
@@ -21,6 +21,7 @@ export type Shape = {
   radius?: number;
   start?: number; // degrees, from 0 to 360
   span?: number;
+  thickness?: number; // DXF group code 39, in mm
 };
 export type Entity = RecordItem & {
   handle: string;
@@ -78,10 +79,11 @@ export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1]
 const tidy = (v: number) => String(+v.toPrecision(12));
 
 export function describe(layer: string, shape: Shape) {
-  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span } = shape;
+  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span, thickness } = shape;
   const fields = new Map([["layer", layer]]);
-  if (shape.curve) return fields.set("curve", describeCurve(shape));
-  if (shape.axes) return new Map([...fields, ["center (mm)", points[0].join(", ")], ...describeEllipse(shape)]);
+  const withThickness = (map: Map<string, string>) => (thickness !== undefined ? map.set("thickness (mm)", String(thickness)) : map);
+  if (shape.curve) return withThickness(fields.set("curve", describeCurve(shape)));
+  if (shape.axes) return withThickness(new Map([...fields, ["center (mm)", points[0].join(", ")], ...describeEllipse(shape)]));
   if (radius === undefined) {
     const listed = loop && !closed ? [...points, points[0]] : points;
     listed.forEach((p, i) => {
@@ -100,7 +102,7 @@ export function describe(layer: string, shape: Shape) {
     fields.set("radius (mm)", String(radius));
     if (span !== undefined) fields.set("arc (°)", tidy(start) + " – " + tidy(start + span));
   }
-  return fields;
+  return withThickness(fields);
 }
 
 // Find equal numbers without comparing all of them. Each entry is stored in one cell and looked up
@@ -203,7 +205,12 @@ function closest(a: Shape, b: Shape) {
 
 // The fields of b, written the way a writes them, so that only real differences differ.
 export function fieldsLike(a: Entity, b: Entity) {
-  if (a.shape.curve && b.shape.curve) return new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
+  if (a.shape.curve && b.shape.curve) {
+    const fields = new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
+    const thickness = equal(a.shape.thickness ?? 0, b.shape.thickness ?? 0) ? a.shape.thickness : b.shape.thickness;
+    if (thickness !== undefined) fields.set("thickness (mm)", String(thickness));
+    return fields;
+  }
   const old = a.shape,
     shape = old.axes && b.shape.axes ? ellipseLike(old, b.shape) : { ...readFrom(b.shape, begin(old, b.shape)) };
   shape.points = shape.points.map((p, i) => p.map((v, k) => (old.points[i] && equal(old.points[i][k], v) ? old.points[i][k] : v)) as Point);
@@ -227,6 +234,7 @@ export function fieldsLike(a: Entity, b: Entity) {
       if (arcLength(old.span! - shape.span!, old.radius) <= tolerance) shape.span = old.span;
     }
   }
+  if (equal(old.thickness ?? 0, shape.thickness ?? 0)) shape.thickness = old.thickness;
   return describe(b.layer, shape);
 }
 
@@ -322,11 +330,32 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
   now = now.filter((b) => !pairs.old(b));
   // Entities on top of each other are grouped, so that a stack of them is compared once.
   const cells = new Map<string, Map<string, Set<Entity>>>();
+  const splineCells = new Map<
+    string,
+    Map<string, { stacks: Map<string, Set<Entity>>; index?: ((shape: Shape) => Set<Entity>[]) | null }>
+  >();
   const signature = ({ shape }: Entity) =>
     [...(shape.kind === "LINE" ? bounds(shape.points) : marks(shape)).flat(), shape.radius ?? 0];
   for (const b of now) {
-    const key = b.shape.kind + cellOf(signature(b)),
-      shape = JSON.stringify(b.shape);
+    const key = b.shape.kind + cellOf(signature(b));
+    if (b.shape.curve) {
+      let groups = splineCells.get(key);
+      if (!groups) {
+        groups = new Map();
+        splineCells.set(key, groups);
+      }
+      const alike = alikeSplineKey(b.shape);
+      let group = groups.get(alike);
+      if (!group) {
+        group = { stacks: new Map() };
+        groups.set(alike, group);
+      }
+      const shape = curveStackKey(b.shape);
+      if (!group.stacks.has(shape)) group.stacks.set(shape, new Set());
+      group.stacks.get(shape)!.add(b);
+      continue;
+    }
+    const shape = JSON.stringify(b.shape);
     if (!cells.has(key)) cells.set(key, new Map());
     const stacks = cells.get(key)!;
     if (!stacks.has(shape)) stacks.set(shape, new Set());
@@ -334,11 +363,34 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
   }
   const equals = new Map<string, Set<Entity>[]>();
   const places = old.map((a) => {
-    const shape = JSON.stringify(a.shape);
-    if (!equals.has(shape))
-      equals.set(shape, cellsNear(signature(a))
-        .flatMap((key) => [...(cells.get(a.shape.kind + key)?.values() ?? [])])
-        .filter(([b]) => sameShape(a, b)));
+    const shape = a.shape.curve ? "SPLINE|" + curveStackKey(a.shape) : JSON.stringify(a.shape);
+    if (!equals.has(shape)) {
+      if (a.shape.curve) {
+        const alike = alikeSplineKey(a.shape);
+        const matches: Set<Entity>[] = [];
+        for (const key of cellsNear(signature(a))) {
+          const group = splineCells.get(a.shape.kind + key)?.get(alike);
+          if (!group) continue;
+          if (group.index === undefined) {
+            const sets = [...group.stacks.values()];
+            const list = sets.map((set) => [...set]);
+            const stackOf = new Map(list.map((arr, i) => [arr, sets[i]]));
+            const idx = buildSplineIndex(list);
+            group.index = idx ? (s: Shape) => idx(s).map((arr) => stackOf.get(arr)!) : null;
+          }
+          const candidates = group.index ? group.index(a.shape) : [...group.stacks.values()];
+          for (const set of candidates) {
+            const [b] = set;
+            if (b && sameCurve(a.shape, b.shape)) matches.push(set);
+          }
+        }
+        equals.set(shape, matches);
+      } else {
+        equals.set(shape, cellsNear(signature(a))
+          .flatMap((key) => [...(cells.get(a.shape.kind + key)?.values() ?? [])])
+          .filter(([b]) => sameShape(a, b)));
+      }
+    }
     return equals.get(shape)!;
   });
   for (const likeness of [3, 2, 1, 0])
