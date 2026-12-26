@@ -3,6 +3,7 @@
 ## Product and setup
 
 - [Supported formats and limits](formats.md)
+- [Release quality criteria](release-quality.md)
 - [Development, CLI and self-hosted setup](development.md)
 - [Public reviewer](../site/README.md)
 - [GitHub review guide](github-review.md) — current Action behavior and proposed extensions
@@ -15,6 +16,7 @@
 - [Revision matching](revisions.md) — exact STEP identity and placement handling
 - [Geometry checks](geometry.md) — exact STEP comparison and interference analysis
 - [Browser comparison evaluation](browser-evaluation.md)
+- [Controlled accuracy diagnostic](accuracy-benchmark.md) — known edits, precision limits and per-format measurement fidelity
 - [Benchmark summary](benchmarks.md) and [recorded evidence](EVIDENCE.md)
 
 ## Interface and media

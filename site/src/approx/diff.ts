@@ -6,9 +6,10 @@
 import type { Vector3 } from "three";
 import { areaOf, ownTriangles, spread } from "../formats/spread.ts";
 import type { Painted } from "../formats/colors.ts";
-import { angleOf, apply, layer, place, sameMesh, type Body, type Pose } from "./lay.ts";
+import { angleOf, apply, eigenSym3, layer, place, sameMesh, type Body, type Pose, type Triple } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
 import type { Helpers } from "../formats/helpers.ts";
+import { renderCoordinates, type Coordinates } from "./precision.ts";
 import { bodiesOf, cornerNumbers, mix } from "./corners.ts";
 import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
 
@@ -18,7 +19,7 @@ export interface ParsedPart {
   unnamed?: boolean; // the file has no name, the reader made this one up
   partOf?: number; // the same for all bodies of a part that has several
   path: string[]; // component names from the top of the file down to the solid
-  positions: Float32Array; // world space, mm
+  positions: Coordinates; // world space, mm
   index: Uint32Array;
   changedFaces?: Uint8Array;
   outline?: () => Marks;
@@ -35,6 +36,7 @@ export interface ParsedPart {
 export interface Parsed {
   parts: ParsedPart[];
   images?: string[]; // the images on the parts of a glTF file
+  disabledItems?: number; // 3MF build items excluded from printing
   helpers?: Helpers; // the volumes of a slicer project that are no bodies
   warning?: string; // what could not be read, for the reader of the report
   short?: boolean; // the reader got less memory than it asked for, so parts or triangles can be missing
@@ -86,7 +88,7 @@ export function normaliseName(s: string): string {
 
 // Whether every edge is used as often in one direction as in the other. The edges are not kept: each
 // adds a number made from its two ends, and takes it off again in the other direction.
-function isClosed(positions: Float32Array, index: Uint32Array): boolean {
+function isClosed(positions: Coordinates, index: Uint32Array): boolean {
   const place = cornerNumbers(positions);
   let sum = 0;
   for (let t = 0; t < index.length; t += 3) {
@@ -99,7 +101,7 @@ function isClosed(positions: Float32Array, index: Uint32Array): boolean {
   return sum === 0;
 }
 
-export function describe(positions: Float32Array, index: Uint32Array): Desc {
+export function describe(positions: Coordinates, index: Uint32Array): Desc {
   // Accumulate relative to the first vertex to keep precision far from the origin.
   const ox = positions[0] ?? 0, oy = positions[1] ?? 0, oz = positions[2] ?? 0;
   let vol = 0, area = 0, cx = 0, cy = 0, cz = 0;
@@ -156,42 +158,7 @@ export function describe(positions: Float32Array, index: Uint32Array): Desc {
   };
 }
 
-type Triple = [number, number, number];
-
-// Eigenvalues of a symmetric 3x3 matrix (xx yy zz xy xz yz), ascending, and their unit
-// eigenvectors as a right-handed frame. Jacobi sweeps.
-function eigenSym3(m: number[]): { values: Triple; axes: number[][] } {
-  const a = [
-    [m[0], m[3], m[4]],
-    [m[3], m[1], m[5]],
-    [m[4], m[5], m[2]],
-  ];
-  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-  for (let sweep = 0; sweep < 50; sweep++) {
-    const off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
-    if (off < 1e-14 * (Math.abs(a[0][0]) + Math.abs(a[1][1]) + Math.abs(a[2][2]) + 1e-300)) break;
-    for (const [p, q] of [[0, 1], [0, 2], [1, 2]] as const) {
-      if (a[p][q] === 0) continue;
-      const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
-      const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
-      const c = 1 / Math.sqrt(t * t + 1), s = t * c;
-      for (const n of [a, v]) for (const row of n) {
-        const x = row[p], y = row[q];
-        row[p] = c * x - s * y;
-        row[q] = s * x + c * y;
-      }
-      for (let k = 0; k < 3; k++) {
-        const apk = a[p][k], aqk = a[q][k];
-        a[p][k] = c * apk - s * aqk;
-        a[q][k] = s * apk + c * aqk;
-      }
-    }
-  }
-  const order = [0, 1, 2].sort((i, j) => a[i][i] - a[j][j]);
-  const [x, y] = order.map((i) => v.map((row) => row[i]));
-  const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
-  return { values: order.map((i) => a[i][i]) as Triple, axes: [x, y, z] };
-}
+// Eigenvalues/axes of symmetric 3x3 inertia matrices come from `eigenSym3` in ./lay.ts.
 
 // The ten products x_i x_j x_k that make up a third moment, and how often each occurs.
 const CUBIC = [[0, 0, 0, 1], [1, 1, 1, 1], [2, 2, 2, 1], [0, 0, 1, 3], [0, 0, 2, 3], [0, 1, 1, 3], [1, 1, 2, 3], [0, 2, 2, 3], [1, 2, 2, 3], [0, 1, 2, 6]];
@@ -302,26 +269,30 @@ function allWent(a: Part, b: Part, shift: number[]) {
   return old.length === now.length && old.length <= 1000 && old.every(({ c }) => now.some((other) => dist(c, other.c, way) <= 0.25 * moved));
 }
 
-// Whether several bodies went along with a slight turn, and all but one of them at most. If only one moved,
-// that is the edit. A body in the middle of the turn stays in both cases.
+// Whether several bodies went along with a slight turn, with at most one astray. If only one moved,
+// that is the edit. For exactly two moved bodies with one astray, the astray body must still move
+// meaningfully closer under the pose so two unrelated single-body edits are not taken as a turn.
 function together(a: Part, b: Part, bodies: number[], pose: Pose, shift: number[]) {
   const old = centresOf(a, bodies), now = centresOf(b, bodiesOf(b)), noise = 0.05; // mm
   if (old.length !== now.length || old.length > 1000) return false;
-  let moved = 0, astray = 0;
+  let moved = 0, astray = 0, astrayCloser = true;
   for (const { c } of old) {
     const to = apply(pose, c);
     const [from, off] = now.map((other) => [dist(c, other.c, shift), dist(to, other.c, [0, 0, 0])]).reduce((x, y) => (Math.min(...y) < Math.min(...x) ? y : x));
     if (from > noise) moved++;
-    if (off > Math.max(noise, 0.25 * from)) astray++;
+    if (off > Math.max(noise, 0.25 * from)) {
+      astray++;
+      if (!(off < 0.8 * from)) astrayCloser = false;
+    }
   }
-  return moved > 1 && astray < Math.max(1, moved - 1) && astray <= 1;
+  return moved > 1 && astray <= 1 && (moved - astray >= 2 || (moved === 2 && astray === 1 && astrayCloser));
 }
 
 // Whether a part can have moved to this place as a whole. When one of several bodies moved, a slight turn
 // takes that one along and hardly moves the others, and it hides in round bodies. A half turn can swap two
 // equal ones. But then other bodies still are where they were. It is sure when several bodies went along.
 function carried(a: Part, b: Part, pose: Pose, shift: number[]): false | "maybe" | "sure" {
-  const box = corners(a), size = dist(box.slice(0, 3), box.slice(3), [0, 0, 0]), slight = angleOf(pose) <= 10 * TURN;
+  const box = corners(a), size = dist(box.slice(0, 3), box.slice(3), [0, 0, 0]), slight = angleOf(pose) <= 10 * TURN + 1e-6;
   if (angleOf(pose) * size <= DEFAULT_TOL.posMM) return "maybe";
   const bodies = bodiesOf(a), one = bodies.every((body) => body === bodies[0]);
   const own = shift.some(Boolean) ? null : ownTriangles(a, b)[0]; // the triangles that are not where they were
@@ -946,6 +917,20 @@ export function approximateDiff(
       const [off, was] = [now.off(list), before.off(list)], few = 2 * now.share(list);
       return before.share(list) > few && off.filter((v, i) => v && !was[i]).length <= 0.05 * few * list.length;
     };
+    const isMulti = () => {
+      if (multi === undefined) {
+        const tags = bodiesOf(b);
+        multi = tags.some((id) => id !== tags[0]);
+      }
+      return multi;
+    };
+    let multi: boolean | undefined;
+    const turnedBetter = (now: Place, before: Place, list: Points) => {
+      if (!now.turned || !isMulti()) return false;
+      const [off, was] = [now.off(list), before.off(list)];
+      return before.share(list) > 0.9 && now.share(list) < 0.65 &&
+        off.filter((v, i) => v && !was[i]).length <= 0.02 * list.length;
+    };
     const clear = best && [points(best.along), points()].some((list) => better(best, stay, list) &&
       places.every((p) => 3 * dist(p.along, best.along, [0, 0, 0]) <= best.moved || p.share(list) > 2 * best.share(list)));
     const shifted = clear ? best : stay;
@@ -957,17 +942,17 @@ export function approximateDiff(
     if (alone && !(shifted.found && alike)) return shifted.closely();
     // A place only a little beside the other one can be a middle way that brings more within the threshold.
     const pose = lays(bodyOf(b), bodyOf(h)), near = 4 * Number(shifted.found?.threshold_mm ?? 0);
-    const other = pose && points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near);
+    const along = pose && carried(b, h, pose, shift);
+    const other = pose && (along === "sure" || points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near));
     const laid = other && measure([0, 0, 0], true, pose);
     const rival = alone ? shifted : best;
     // A part that stayed was more likely edited.
     const least = rival && (shifted === stay ? 0.125 : 0.25) * rival.closely().gap;
-    const along = laid && carried(b, h, pose, shift);
     if (laid && along && least && alike && laid.gap <= least && laid.closely().gap <= least) return laid.closely();
     // Several bodies that all went along say more than the points, of which some always fit by chance.
     if (laid && along === "sure" && 2 * laid.share(points()) < shifted.share(points())) return laid.closely();
     if (alone) return shifted.closely();
-    if (laid && along && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
+    if (laid && along && (better(laid, shifted, points()) || turnedBetter(laid, shifted, points())) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
     // Two shapes that lie beside each other and fit nowhere: how far apart they are is no size of an edit.
     const from = corners(b), to = corners(h);
     return { ...shifted.closely(), unclear: shifted === stay && [0, 1, 2].some((i) => from[i] + shift[i] > to[i + 3] || to[i] > from[i + 3] + shift[i]) };
@@ -1258,13 +1243,14 @@ export function approximateDiff(
     }
     return ps.map((p, i) => ({
       id: String(i), def: p.shape, name: p.label, path: pathOf(p).join(" / "), unnamed: p.unnamed, partOf: p.partOf,
-      m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], g: offset + i, s: status[i],
+      m: render[side === "base" ? i : base.length + i].m, g: offset + i, s: status[i],
       undrawn: p.undrawn,
     }));
   };
 
-  const meshes: MeshData[] = [...base, ...head].map((p) => ({
-    positions: (oldOf.get(p) ?? p).positions, index: p.index, changedFaces: p.changedFaces, outline: p.outline,
+  const render = [...base, ...head].map((p) => renderCoordinates((oldOf.get(p) ?? p).positions));
+  const meshes: MeshData[] = [...base, ...head].map((p, i) => ({
+    positions: render[i].positions, index: p.index, changedFaces: p.changedFaces, outline: p.outline,
   }));
   const scene: Scene = {
     pairs: pairs.map(([b, h]) => [bi.get(b)!, hi.get(h)!]),

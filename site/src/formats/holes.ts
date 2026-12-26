@@ -1,5 +1,6 @@
 import type { ParsedPart } from "../approx/diff.ts";
-import { cross, dot, far, fits, Nodes, plus, put, sameSolid, spline, sub, unit, type Face, type Point, type Pose, type Solid, type Step, type solidsOf } from "./solids.ts";
+import { above, beside, held, parallel, SAME, sameFree, sameShape, sameSolid, sameSurface, shapeOf, type Shape, type Skin } from "./exact.ts";
+import { cross, dot, far, fits, Nodes, plus, put, sub, unit, type Point, type Pose, type Solid, type Step, type solidsOf } from "./solids.ts";
 
 // Names the round holes of a reshaped STEP part that came, went, moved or have another diameter. Both
 // the text of the file and the triangles have to show them. In doubt it says nothing.
@@ -8,72 +9,12 @@ import { cross, dot, far, fits, Nodes, plus, put, sameSolid, spline, sub, unit, 
 // has the same twice, with the distance if that is certain.
 export interface RoundFaces { hollow: boolean; before?: number; after?: number; distance?: number; count: number }
 
-const SAME = 2e-3; // mm, how far two axes, planes or ends may be apart
-const TILT = 1e-5; // the same for directions
 const SECTORS = 36;
 const MOST = 24; // of them have a wall. A rounded edge has a quarter of a turn and the end of a slot half of it, but a flat side or a key can cut a hole.
 const STEPS = Array.from({ length: 63 }, (_, i) => (i + 1) / 64); // of an edge
 
-// A plane, cylinder, cone, sphere or torus where the part lies. "at" is a point of it, or on its axis.
-interface Shape { kind: string; at: Point; axis: Point; sizes: number[] }
-interface Skin { face: Face; shape?: Shape; corners: Point[] }
 // All walls of one radius about one axis that go around it, from low to high along it.
 interface Round { radius: number; outside: boolean; at: Point; axis: Point; low: number; high: number; walls: Set<Skin> }
-
-const turned = (pose: Pose, d: Point) => sub(put(pose, d), pose.at);
-const above = (r: { at: Point; axis: Point }, p: Point) => dot(sub(p, r.at), r.axis);
-const beside = (r: { at: Point; axis: Point }, p: Point) => Math.hypot(...cross(r.axis, sub(p, r.at)));
-const parallel = (a: Point, b: Point) => Math.hypot(...cross(a, b)) <= TILT;
-
-function shapeOf({ surface: [sense, kind, ...rest] }: Face, pose: Pose, { scale, angle }: Step): Shape | undefined {
-  const lengths = { PLANE: 0, CYLINDRICAL_SURFACE: 1, CONICAL_SURFACE: 1, SPHERICAL_SURFACE: 1, TOROIDAL_SURFACE: 2 }[String(kind)];
-  const [, at, word, ...d] = rest;
-  if (kind === "BOUNDED_SURFACE") return cylinder(sense === ".T.", rest, pose);
-  if (lengths === undefined || !Array.isArray(at)) return;
-  const axis = unit(turned(pose, word === "DIRECTION" ? d.slice(0, 3).map(Number) : [0, 0, 1])), numbers = kind === "PLANE" ? [] : rest.slice(kind === "SPHERICAL_SURFACE" || kind === "CYLINDRICAL_SURFACE" ? -1 : -2).map(Number);
-  const place = put(pose, at), sizes = numbers.map((v, i) => (i < lengths ? v * scale : v));
-  // Where a plane or a cylinder starts and which way it looks can differ between two exports.
-  if (kind === "PLANE") return { kind: "PLANE", at: place, axis: axis.map((v) => (sense === ".T." ? v : -v)), sizes };
-  if (kind === "CONICAL_SURFACE") {
-    const slope = Math.tan(sizes[1] * angle);
-    return { kind: sense + kind, at: plus(place, axis, -sizes[0] / slope), axis, sizes: [slope] };
-  }
-  return { kind: sense + String(kind), at: place, axis, sizes };
-}
-
-// A cylinder can be written as a free-form face: an arc with weights, and the same arc again further along the axis.
-function cylinder(sense: boolean, rest: Face["surface"], pose: Pose): Shape | undefined {
-  const section = (word: string) => {
-    const from = rest.indexOf(word) + 1, to = rest.findIndex((t, i) => i >= from && typeof t === "string");
-    return from ? rest.slice(from, to < 0 ? undefined : to).filter((t) => typeof t === "number") : [];
-  };
-  const [p, q] = section("B_SPLINE_SURFACE"), numbers = section("B_SPLINE_SURFACE_WITH_KNOTS"), weights = section("RATIONAL_B_SPLINE_SURFACE");
-  const poles = rest.filter((t) => Array.isArray(t)), n = poles.length / 2, k = (numbers.length - 4) / 2, long = p === 1;
-  if ((p === 1) === (q === 1) || !Number.isInteger(n) || !Number.isInteger(k) || k < 2 || weights.length !== poles.length) return;
-  // The numbers are the counts of the knots, first those of one direction and then the other, and the knots in the same order.
-  const counts = long ? numbers.slice(2, 2 + k) : numbers.slice(0, k), single = long ? numbers.slice(-k) : numbers.slice(k + 2, 2 * k + 2);
-  const pick = <T,>(list: T[], row: number) => Array.from({ length: n }, (_, i) => list[long ? row * n + i : 2 * i + row]);
-  const [near, away] = [pick(poles, 0), pick(poles, 1)], [w, same] = [pick(weights, 0), pick(weights, 1)], along = sub(away[0], near[0]), degree = long ? q : p;
-  if (!near.every((v, i) => far(plus(v, along), away[i]) <= SAME && Math.abs(w[i] - same[i]) <= 1e-6)) return;
-  if (!counts.every((c) => Number.isInteger(c) && c > 0 && c <= degree + 1) || counts.reduce((a, b) => a + b, 0) !== n + degree + 1) return;
-  const arc = spline(degree, single.flatMap((v, i) => Array<number>(counts[i]).fill(v)), near.map((v, i) => [...v, 1].map((x) => x * w[i])));
-  if (arc.length < 9) return;
-  const [a, b, c] = [arc[0], arc[Math.floor(arc.length / 3)], arc[Math.floor((2 * arc.length) / 3)]], [u, v] = [sub(b, a), sub(c, a)], up = cross(u, v), size = dot(up, up);
-  if (size < 1e-12) return;
-  const centre = plus(a, plus(cross(up, u).map((x) => x * dot(v, v)), cross(v, up), dot(u, u)), 1 / (2 * size)), radius = far(centre, a), axis = unit(along);
-  if (!parallel(axis, unit(up)) || !arc.every((x) => Math.abs(far(x, centre) - radius) <= SAME / 2)) return;
-  const turn = cross(sub(a, centre), sub(arc[1], a)), outward = dot(turn, along) > 0 === !long;
-  return { kind: (outward === sense ? ".T." : ".F.") + "CYLINDRICAL_SURFACE", at: put(pose, centre), axis: unit(turned(pose, axis)), sizes: [radius] };
-}
-
-function sameShape(a: Shape, b: Shape) {
-  if (a.kind !== b.kind || a.sizes.length !== b.sizes.length || !a.sizes.every((v, i) => Math.abs(v - b.sizes[i]) <= SAME)) return false;
-  if (a.kind.endsWith("SPHERICAL_SURFACE")) return far(a.at, b.at) <= SAME;
-  if (!parallel(a.axis, b.axis)) return false;
-  if (a.kind === "PLANE") return dot(a.axis, b.axis) > 0 && Math.abs(above(a, b.at)) <= SAME;
-  if (a.kind.endsWith("CYLINDRICAL_SURFACE")) return beside(a, b.at) <= SAME;
-  return far(a.at, b.at) <= SAME && (dot(a.axis, b.axis) > 0 || a.kind.endsWith("TOROIDAL_SURFACE"));
-}
 
 const sameAxis = (a: Round, b: Round, by = SAME) => parallel(a.axis, b.axis) && beside(a, b.at) <= by && beside(a, plus(b.at, b.axis, b.high)) <= by;
 
@@ -128,6 +69,7 @@ class Side {
   rounds: Round[] = [];
   private part: ParsedPart;
   private shift: number[];
+  private arcs?: { shape: Shape; p: Point; into: Point }[]; // the bent edges of flat faces, and the way into the face
   constructor(solid: Solid, pose: Pose, file: Step, part: ParsedPart, shift: number[]) {
     [this.part, this.shift] = [part, shift];
     const moved = (p: Point) => put(pose, p);
@@ -177,6 +119,17 @@ class Side {
     }
     return seen.size >= 4;
   }
+  // The planes that end a hole or a shaft: the flat face lies on the inside of the wall. Around an opening it lies outside.
+  floors(r: Round): Shape[] {
+    this.arcs ??= this.skins.flatMap(({ face, shape }) => (shape?.kind !== "PLANE" ? [] : face.edges.flatMap(({ along }) => {
+      const [p, q] = along([0.5, 0.51]) ?? [];
+      return p ? [{ shape, p, into: cross(shape.axis, sub(q, p)) }] : [];
+    })));
+    return this.arcs.filter(({ p, into }) => {
+      const height = above(r, p);
+      return Math.abs(beside(r, p) - r.radius) <= SAME && height >= -SAME && height <= r.high + SAME && dot(into, sub(plus(r.at, r.axis, height), p)) > 0;
+    }).map(({ shape }) => shape);
+  }
   // Whether there is material all along the axis, or none.
   has(material: boolean, { at, axis, high }: Round) {
     return [0.2, 0.5, 0.8].every((part) => Math.abs(winding(this.part, this.shift, plus(at, axis, part * high + 1e-4)) - Number(material)) < 0.2);
@@ -220,6 +173,11 @@ function compareSides(before: Side, after: Side): { faces: RoundFaces[]; others:
     if (known) known.count++;
     else faces.push({ ...one, count: 1 });
   };
+  // The flat floors of each hole in words, so that two holes with the same words end in the same planes.
+  const planes: Shape[] = [], floors = new Map([before, after].flatMap((side) => side.rounds.map((r) => [r, [...new Set(side.floors(r).map((s) => {
+    const known = planes.findIndex((p) => sameShape(p, s));
+    return known < 0 ? planes.push(s) - 1 : known;
+  }))].sort().join()] as const)));
   // A step of the same radius that moved a little is not the one that got another radius.
   const near = (r: Round) => (o: Round) => o.outside === r.outside && sameAxis(r, o, 0.1 * Math.min(r.radius, o.radius));
   const shifted = (r: Round, list: Round[]) => list.some((o) => near(r)(o) && Math.abs(o.radius - r.radius) <= SAME);
@@ -229,7 +187,7 @@ function compareSides(before: Side, after: Side): { faces: RoundFaces[]; others:
     const [found, more] = to.filter(near(r));
     if (!found || more || from.filter(near(r)).length > 1 || !overlap(r, found)) continue;
     named.push({ r, as: [found] }, { r: found, as: [r] });
-    others ||= !sameAxis(r, found);
+    others ||= !sameAxis(r, found) || floors.get(r) !== floors.get(found);
     add({ hollow: !r.outside, before: 2 * r.radius, after: 2 * found.radius });
     gone = gone.filter((o) => o !== r);
     come = come.filter((o) => o !== found);
@@ -245,11 +203,20 @@ function compareSides(before: Side, after: Side): { faces: RoundFaces[]; others:
     // When a row of holes moves by its own spacing, only its ends seem to come and go.
     const stayed = before.rounds.filter((r) => !gone.includes(r) && !r.outside && Math.abs(r.radius - wide / 2) <= SAME);
     const nearest = (r: Round, list: Round[]) => list.reduce((least, o) => Math.min(least, beside(r, o.at)), Infinity);
-    if (from.length === to.length && same.every((r) => parallel(r.axis, first.axis)) && from.every((r) => nearest(r, to) < nearest(r, stayed))) {
+    // A hole without a floor and one with a floor are only the same one if they are close. Up to one diameter the new
+    // one still touches the place of the old one. Further away it is as likely another hole.
+    const flat = (r: Round) => floors.get(r) !== "", more = Math.abs(from.filter(flat).length - to.filter(flat).length);
+    const close = !more || from.filter((r) => to.some((o) => flat(r) !== flat(o) && beside(r, o.at) <= wide)).length >= more;
+    if (close && from.length === to.length && same.every((r) => parallel(r.axis, first.axis)) && from.every((r) => nearest(r, to) < nearest(r, stayed))) {
+      const partner = (r: Round) => to.reduce((x, o) => (beside(r, o.at) < beside(r, x.at) ? o : x));
       // Then the part moved, and the rest of it is what changed.
       const across = (r: Round, o: Round) => { const d = sub(o.at, r.at); return plus(d, r.axis, -dot(d, r.axis)); };
-      if (from.some((r) => wentAlong(across(r, to.reduce((x, o) => (beside(r, o.at) < beside(r, x.at) ? o : x)))))) return;
-      const by = distance(from, to);
+      if (from.some((r) => wentAlong(across(r, partner(r))))) return;
+      // Which hole went where is not known. Something else changed if the floors of all of them are not the same as before.
+      const [a, b] = [from, to].map((list) => list.map((r) => floors.get(r)).sort().join(" ")), sure = distance(from, to);
+      // Where the nearest one has another floor, they changed places or depths, and the distance is not certain.
+      const crossed = a === b && sure !== undefined && !from.every((r) => floors.get(r) === floors.get(partner(r))), by = crossed ? undefined : sure;
+      others ||= a !== b || crossed;
       named.push(...from.map((r) => ({ r, as: to })), ...to.map((r) => ({ r, as: from })));
       from.forEach(() => add({ hollow: true, before: wide, after: wide, ...(by && { distance: by }) }));
     } else {
@@ -347,25 +314,6 @@ const overlap = (a: Round, b: Round) => {
   const ends = [above(a, b.at), above(a, plus(b.at, b.axis, b.high))];
   return Math.min(a.high, Math.max(...ends)) - Math.max(0, Math.min(...ends)) > 0.5 * Math.min(a.high, b.high);
 };
-
-// Free-form faces with the same numbers and poles.
-const sameFree = (a: Skin, b: Skin) => !a.shape && !b.shape && a.face.surface.length === b.face.surface.length && a.face.surface.every((v, i) => {
-  const w = b.face.surface[i];
-  return Array.isArray(v) ? Array.isArray(w) && far(v, w) <= SAME : typeof v === "number" ? Math.abs(v - Number(w)) <= 1e-5 : v === w;
-});
-const sameSurface = (a: Skin, b: Skin) => (a.shape && b.shape ? sameShape(a.shape, b.shape) : sameFree(a, b));
-
-// Whether these faces leave the part no way to slide or to turn. A part on one pin can still turn about it.
-function held(skins: Skin[]) {
-  const sum = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const fixed = skins.flatMap(({ shape }) => (shape && (shape.kind === "PLANE" || shape.kind.endsWith("CYLINDRICAL_SURFACE")) ? [shape] : []));
-  for (const { kind, axis } of fixed) for (const i of [0, 1, 2]) for (const j of [0, 1, 2]) {
-    sum[i][j] += kind === "PLANE" ? axis[i] * axis[j] : (i === j ? 1 : 0) - axis[i] * axis[j];
-  }
-  const [pin] = fixed.filter(({ kind }) => kind !== "PLANE");
-  const turns = fixed.every(({ axis }) => Math.hypot(...cross(axis, fixed[0].axis)) < 0.1) && !fixed.some((s) => s.kind !== "PLANE" && beside(pin, s.at) > 1);
-  return !turns && dot(sum[0], cross(sum[1], sum[2])) > 0.01;
-}
 
 // How far all of these holes went, if that is the same for each of them and only one new hole is that near.
 function distance(from: Round[], to: Round[]) {
