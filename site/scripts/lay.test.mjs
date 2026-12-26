@@ -359,3 +359,219 @@ test("a small edit does not read as a move of the whole model, and a small move 
     }
   }
 });
+
+function multiStl(bodies, place = new Matrix4()) {
+  const { positions } = mesh(bodies, place);
+  const view = new DataView(new ArrayBuffer(84 + (50 * positions.length) / 9));
+  view.setUint32(80, positions.length / 9, true);
+  positions.forEach((v, i) => view.setFloat32(96 + 50 * Math.floor(i / 9) + 4 * (i % 9), v, true));
+  return { name: "multi.stl", bytes: new Uint8Array(view.buffer) };
+}
+
+const spacerBody = (rOut, rIn, h, n = 48) => prism(ring(rOut, n), h, [[0, 0, rIn]], Math.max(12, Math.floor(n / 2)));
+
+function seededRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("multi-body STLs turned up to 5 degrees with one edited body report the edit size, not a half turn", async () => {
+  const check = async (label, base, head, place, edit) => {
+    const { changes } = (await compare(multiStl(base), multiStl(head, place), noCad)).report;
+    const geom = changes.find((c) => c.category === "geometry_modified");
+    const pos = changes.find((c) => c.category === "position_modified");
+    assert.ok(geom && pos, `${label}: got ${changes.map((c) => c.category).join(",")}`);
+    assert.equal(pos.evidence.turned, true, `${label}: expected turned=true`);
+    const peak = geom.evidence.max_sample_mm;
+    assert.ok(typeof peak === "number" && Math.abs(peak - edit) <= 0.15, `${label}: expected ${edit}, got ${peak}`);
+  };
+  for (const [deg, tx, ty] of [[1, 0, 0], [2, 0, 0], [3, 4, 9], [5, -6, 3]]) {
+    const place = at(tx, ty, 0, 0, 0, deg);
+    for (const edit of [0.5, 1]) {
+      // Nearly symmetric spacers (same and changed triangle counts)
+      await check(`2spacer-same-${deg}-${edit}`,
+        [spacerBody(10, 5, 25, 48).translate(-40, 0, 0), spacerBody(10.5, 5, 25, 48).translate(40, 0, 0)],
+        [spacerBody(10, 5, 25, 48).translate(-40, 0, 0), spacerBody(10.5, 5, 25 + edit, 48).translate(40, 0, 0)],
+        place, edit);
+      await check(`2spacer-remesh-${deg}-${edit}`,
+        [spacerBody(10, 5, 25, 48).translate(-40, 0, 0), spacerBody(10.5, 5, 25, 48).translate(40, 0, 0)],
+        [spacerBody(10, 5, 25, 64).translate(-40, 0, 0), spacerBody(10.5, 5, 25 + edit, 64).translate(40, 0, 0)],
+        place, edit);
+      // Nearly symmetric boxes
+      await check(`2box-same-${deg}-${edit}`,
+        [block(30, 20, 15, -45, -10, 0), block(30, 20, 15, 15, -10, 0)],
+        [block(30, 20, 15, -45, -10, 0), block(30, 20, 15 + edit, 15, -10, 0)],
+        place, edit);
+      // 3-body mixed mesh, remeshed
+      await check(`3mix-remesh-${deg}-${edit}`,
+        [block(30, 20, 12, -15, -10, 0), spacerBody(9, 5, 25, 48).translate(50, 10, 0), new CylinderGeometry(6, 6, 30, 48).rotateX(Math.PI / 2).translate(100, -5, 15)],
+        [block(30, 20, 12, -15, -10, 0), spacerBody(9, 5, 25 + edit, 64).translate(50, 10, 0), new CylinderGeometry(6, 6, 30, 64).rotateX(Math.PI / 2).translate(100, -5, 15)],
+        place, edit);
+    }
+  }
+  // Exact 5 degree boundary with 2 bodies and changed triangle counts (widened hole)
+  for (const deg of [3, 5]) {
+    await check(`2plate-hole-${deg}`,
+      [plate(50, 30, 8, [[35, 15, 4]], 24).translate(-50, -15, 0), block(20, 24, 18, 20, -12, 0)],
+      [plate(50, 30, 8, [[35, 15, 4.5]], 32).translate(-50, -15, 0), block(20, 24, 18, 20, -12, 0)],
+      at(0, 0, 0, 0, 0, deg), 0.5);
+  }
+  // Unchanged controls remain position_modified only; single-body shifts remain geometry_modified only.
+  const pair = [spacerBody(10, 5, 25, 48).translate(-40, 0, 0), spacerBody(10.5, 5, 25, 48).translate(40, 0, 0)];
+  for (const place of [at(0, 0, 0, 0, 0, 1), at(4, 9, 0, 0, 0, 3), at(0, 0, 0, 0, 0, 5), at(12, -8, 4, 0, 0, 35), at(0, 0, 0, 0, 0, 90), at(0, 0, 0, 0, 0, 170)]) {
+    const { changes } = (await compare(multiStl(pair), multiStl(pair, place), noCad)).report;
+    assert.deepEqual(changes.map((c) => c.category), ["position_modified"]);
+  }
+  for (const n of [48, 64]) {
+    const shifted = [spacerBody(10, 5, 25, n).translate(-40, 0, 0), spacerBody(10.5, 5, 25, n).translate(40, 0.8, 0)];
+    const { changes } = (await compare(multiStl(pair), multiStl(shifted), noCad)).report;
+    assert.deepEqual(changes.map((c) => c.category), ["geometry_modified"]);
+  }
+  // Negative 2-body control for together(): body 1 grows +0.4 mm in Z, body 2 shifts +2 mm in Y, remeshed, no turn.
+  const editedTwo = [
+    spacerBody(10, 5, 25.4, 64).translate(-40, 0, 0),
+    spacerBody(10.5, 5, 25, 64).translate(40, 2, 0),
+  ];
+  const { changes: twoEdits } = (await compare(multiStl(pair), multiStl(editedTwo), noCad)).report;
+  assert.deepEqual(twoEdits.map((c) => c.category), ["geometry_modified"]);
+});
+
+test("multi-body STLs turned 10 degrees or more with one edited body report the edit size accurately", async () => {
+  const rand = seededRng(2722026);
+  for (let i = 0; i < 60; i++) {
+    const count = 2 + (i % 4);
+    const editIdx = Math.floor(rand() * count);
+    const editKind = ["resize", "elongate", "hole", "shift"][i % 4];
+    const edit = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0][Math.floor(rand() * 6)];
+    const remesh = i % 5 === 0;
+    const baseBodies = [], headBodies = [];
+    for (let j = 0; j < count; j++) {
+      const x = (j - (count - 1) / 2) * (40 + Math.round(rand() * 35));
+      const y = Math.round((rand() - 0.5) * 60);
+      const z = Math.round((rand() - 0.5) * 30);
+      const shapeKind = Math.floor(rand() * 4);
+      const isEdit = j === editIdx;
+      const seg = remesh ? 32 : 24;
+      const radSeg = remesh ? 48 : 36;
+      if (shapeKind === 0 || (isEdit && editKind === "hole")) {
+        const w = 25 + Math.round(rand() * 30), h = 18 + Math.round(rand() * 20), d = 6 + Math.round(rand() * 10);
+        const r = 3 + Math.round(rand() * 2), hx = Math.round(w * 0.65), hy = Math.round(h * 0.5);
+        baseBodies.push(plate(w, h, d, [[hx, hy, r]], 24).translate(x, y, z));
+        if (!isEdit) headBodies.push(plate(w, h, d, [[hx, hy, r]], seg).translate(x, y, z));
+        else if (editKind === "hole") headBodies.push(plate(w, h, d, [[hx, hy, r + edit]], seg).translate(x, y, z));
+        else if (editKind === "resize") headBodies.push(plate(w + edit, h, d, [[hx, hy, r]], seg).translate(x, y, z));
+        else if (editKind === "elongate") headBodies.push(plate(w, h, d + edit, [[hx, hy, r]], seg).translate(x, y, z));
+        else headBodies.push(plate(w, h, d, [[hx, hy, r]], seg).translate(x + edit, y, z));
+      } else if (shapeKind === 1) {
+        const w = 15 + Math.round(rand() * 25), d = 15 + Math.round(rand() * 25), h = 10 + Math.round(rand() * 25);
+        baseBodies.push(block(w, d, h, x, y, z));
+        if (!isEdit) headBodies.push(block(w, d, h, x, y, z));
+        else if (editKind === "resize") headBodies.push(block(w + edit, d, h, x, y, z));
+        else if (editKind === "elongate") headBodies.push(block(w, d, h + edit, x, y, z));
+        else headBodies.push(block(w, d, h, x + edit, y, z));
+      } else if (shapeKind === 2) {
+        const r = 5 + Math.round(rand() * 7), h = 18 + Math.round(rand() * 25);
+        baseBodies.push(new CylinderGeometry(r, r, h, 36).rotateX(Math.PI / 2).translate(x, y, z + h / 2));
+        if (!isEdit) headBodies.push(new CylinderGeometry(r, r, h, radSeg).rotateX(Math.PI / 2).translate(x, y, z + h / 2));
+        else if (editKind === "elongate") headBodies.push(new CylinderGeometry(r, r, h + edit, radSeg).rotateX(Math.PI / 2).translate(x, y, z + (h + edit) / 2));
+        else if (editKind === "resize") headBodies.push(new CylinderGeometry(r + edit, r + edit, h, radSeg).rotateX(Math.PI / 2).translate(x, y, z + h / 2));
+        else headBodies.push(new CylinderGeometry(r, r, h, radSeg).rotateX(Math.PI / 2).translate(x, y + edit, z + h / 2));
+      } else {
+        const rOut = 9 + Math.round(rand() * 6), rIn = Math.max(3, rOut - 4 - Math.round(rand() * 2)), h = 16 + Math.round(rand() * 24);
+        baseBodies.push(spacerBody(rOut, rIn, h, 36).translate(x, y, z));
+        if (!isEdit) headBodies.push(spacerBody(rOut, rIn, h, radSeg).translate(x, y, z));
+        else if (editKind === "elongate") headBodies.push(spacerBody(rOut, rIn, h + edit, radSeg).translate(x, y, z));
+        else if (editKind === "resize") headBodies.push(spacerBody(rOut + edit, rIn, h, radSeg).translate(x, y, z));
+        else headBodies.push(spacerBody(rOut, rIn, h, radSeg).translate(x, y, z + edit));
+      }
+    }
+    const axisMode = i % 5, deg = 10 + Math.round(rand() * 165);
+    let rx = 0, ry = 0, rz = 0;
+    if (axisMode === 0) rx = deg;
+    else if (axisMode === 1) ry = deg;
+    else if (axisMode === 2) rz = deg;
+    else {
+      rx = Math.round((rand() * 2 - 1) * deg);
+      ry = Math.round((rand() * 2 - 1) * deg);
+      rz = Math.round((rand() * 2 - 1) * deg);
+    }
+    const place = at(Math.round((rand() - 0.5) * 80), Math.round((rand() - 0.5) * 80), Math.round((rand() - 0.5) * 80), rx, ry, rz);
+    const { changes } = (await compare(multiStl(baseBodies), multiStl(headBodies, place), noCad)).report;
+    const geom = changes.find((c) => c.category === "geometry_modified");
+    const pos = changes.find((c) => c.category === "position_modified");
+    assert.ok(geom && pos, `case ${i} (${count}b ${editKind} e=${edit} remesh=${remesh}): got ${changes.map((c) => c.category).join(",")}`);
+    assert.equal(pos.evidence.turned, true, `case ${i}: expected turned=true`);
+    const peak = geom.evidence.max_sample_mm;
+    assert.ok(typeof peak === "number" && Math.abs(peak - edit) <= Math.max(0.25, 0.25 * edit),
+      `case ${i} (${count}b ${editKind} e=${edit} remesh=${remesh}): expected ${edit}, got ${peak}`);
+  }
+});
+
+test("multi-body edge cases: negative turnedBetter, degenerate bodies, 3-body triples, body cap, tolerances, and tight budget", async () => {
+  // Negative 2-body control for turnedBetter(): tiny stationary body (<= 5% area) + large edited body (>= 95% area), no turn.
+  const tiny = block(5, 5, 5, -60, 0, 0);
+  const largeBase = block(60, 40, 20, 0, -20, 0);
+  const largeHead = block(60, 40, 22, 0, -20, 0);
+  const { changes: uneven } = (await compare(multiStl([tiny, largeBase]), multiStl([tiny, largeHead]), noCad)).report;
+  assert.deepEqual(uneven.map((c) => c.category), ["geometry_modified"]);
+
+  // Symmetric/coaxial 3-body cubes (all moments equal -> exercises bodyStarts triple branch) + zero-area triangle guard.
+  const cubes = (extra = 0) => [block(12, 12, 12, 0, 0, 0), block(12, 12, 12, 40, 0, 0), block(12, 12, 12 + extra, 18, 35, 0)];
+  const cubePlace = at(15, -10, 8, 25, -40, 70);
+  const { changes: cubeChanges } = (await compare(multiStl(cubes(0)), multiStl(cubes(1.5), cubePlace), noCad)).report;
+  const cubeGeom = cubeChanges.find((c) => c.category === "geometry_modified");
+  const cubePos = cubeChanges.find((c) => c.category === "position_modified");
+  assert.ok(cubeGeom && cubePos && cubePos.evidence.turned === true);
+  assert.ok(Math.abs(cubeGeom.evidence.max_sample_mm - 1.5) <= 0.25, String(cubeGeom.evidence.max_sample_mm));
+
+  // Collinear and coplanar 3-body meshes (degenerate triple frames must never emit NaN/Infinity).
+  const collinear = [block(10, 10, 10, 0, 0, 0), block(10, 10, 10, 25, 0, 0), block(10, 10, 10, 50, 0, 0)];
+  const collinearHead = [block(10, 10, 10, 0, 0, 0), block(10, 10, 10, 25, 0, 0), block(10, 10, 11, 50, 0, 0)];
+  const { changes: colChanges } = (await compare(multiStl(collinear), multiStl(collinearHead, at(5, 3, -2, 0, 0, 3)), noCad)).report;
+  assert.ok(colChanges.every((c) => !c.evidence?.max_sample_mm || Number.isFinite(c.evidence.max_sample_mm)));
+
+  // Zero-area triangle mixed into a valid multi-body mesh must not produce NaN.
+  const baseWithDegen = mesh([block(12, 12, 12, 0, 0, 0), block(12, 12, 12, 30, 0, 0)]);
+  const degenPos = new Float32Array(baseWithDegen.positions.length + 9);
+  degenPos.set(baseWithDegen.positions);
+  degenPos.set([5, 5, 5, 5, 5, 5, 5, 5, 5], baseWithDegen.positions.length);
+  const degenBody = {
+    positions: degenPos,
+    index: Uint32Array.from({ length: degenPos.length / 3 }, (_, i) => i),
+    c: [15, 6, 6],
+    axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    moments: [1, 2, 3],
+  };
+  const sameDegen = layer({ points: 50 })(degenBody, degenBody);
+  assert.ok(sameDegen && sameDegen.r.flat().every((v, i) => Math.abs(v - (i % 4 === 0 ? 1 : 0)) < 1e-12) && sameDegen.t.every((v) => Math.abs(v) < 1e-12));
+  const otherDegen = { ...degenBody, positions: new Float32Array(degenPos.map((v, i) => (i % 3 === 0 ? v + 1 : v))) };
+  const degenPose = layer({ points: 50000 })(degenBody, otherDegen);
+  assert.ok(degenPose && degenPose.r.flat().every(Number.isFinite) && degenPose.t.every(Number.isFinite));
+
+  // 200-body vs 201-body shellBodies cap boundary.
+  for (const n of [200, 201]) {
+    const grid = (extra = 0) => Array.from({ length: n }, (_, i) =>
+      block(4, 4, 4 + (i === 0 ? extra : 0), (i % 15) * 10, Math.floor(i / 15) * 10, 0));
+    const { changes } = (await compare(multiStl(grid(0)), multiStl(grid(1), at(3, 2, 0, 0, 0, 2)), noCad)).report;
+    const geom = changes.find((c) => c.category === "geometry_modified");
+    assert.ok(geom && Number.isFinite(geom.evidence.max_sample_mm), `n=${n}`);
+  }
+
+  // Non-default tolerances (0.01 mm and 1.0 mm) on turned 2-body STL with 0.5 mm edit.
+  const basePair = [spacerBody(10, 5, 25, 48).translate(-40, 0, 0), spacerBody(10.5, 5, 25, 48).translate(40, 0, 0)];
+  const editPair = [spacerBody(10, 5, 25, 48).translate(-40, 0, 0), spacerBody(10.5, 5, 25.5, 48).translate(40, 0, 0)];
+  const tight = (await compare(multiStl(basePair), multiStl(editPair, at(0, 0, 0, 0, 0, 3)), noCad, { base: "mm", head: "mm", tolerance: 0.01 })).report.changes;
+  assert.ok(tight.some((c) => c.category === "geometry_modified" && Math.abs(c.evidence.max_sample_mm - 0.5) <= 0.1));
+  const loose = (await compare(multiStl(basePair), multiStl(editPair, at(0, 0, 0, 0, 0, 3)), noCad, { base: "mm", head: "mm", tolerance: 1.0 })).report.changes;
+  assert.ok(loose.some((c) => c.category === "position_modified"));
+
+  // Tight turnPoints budget on multi-body STL terminates deterministically and returns null.
+  const bodyA = { ...mesh(cubes(0)), c: [19, 17, 6], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], moments: [1, 2, 3] };
+  const bodyB = { ...mesh(cubes(1.5), cubePlace), c: [19, 17, 6], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], moments: [1, 2, 3] };
+  assert.equal(layer({ points: 500 })(bodyA, bodyB), null);
+});
