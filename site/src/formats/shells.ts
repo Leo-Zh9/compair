@@ -6,7 +6,7 @@ export type CadMesh = { name: string; partOf?: number; attributes: { position: {
 
 // The edges that one triangle uses alone, by the place of their ends to 0.0001 mm.
 function rim(mesh: CadMesh) {
-  const place = cornerNumbers(Float32Array.from(mesh.attributes.position.array, (v) => Math.round(v * 1e4))), { array: index } = mesh.index, edges = new Set<number>();
+  const place = cornerNumbers(Float64Array.from(mesh.attributes.position.array, (v) => Math.round(v * 1e4))), { array: index } = mesh.index, edges = new Set<number>();
   index.forEach((from, i) => {
     const [a, b] = [place[from], place[index[i % 3 === 2 ? i - 2 : i + 1]]].sort((x, y) => x - y), edge = mix(mix(7, a), b);
     if (a !== b && !edges.delete(edge)) edges.add(edge);
