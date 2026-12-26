@@ -137,5 +137,19 @@ export function cases() {
   add("URDF", "mass-0.00001", urdf("1"), urdf("1.00001"), "property_changed", property("mass (kg)", 0.00001, "kg"));
   add("URDF", "limit-0.001", urdf("1"), urdf("1", "1.001"), "property_changed", property("limit upper (rad)", 0.001, "rad"));
   add("URDF", "numeric-spelling", urdf("1"), urdf("1.0000", "1.0000"));
+  // Named source entities and before/after values below are prescribed by
+  // the constructors, not derived from any comparator output.
+  const expectedDetails = {
+    "OBJ/move-0.5": { identity: "part", direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },
+    "glTF/node-move-0.5": { identity: "part", direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },
+    "STEP/move-0.5": { direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },
+    "IGES/move-0.5": { direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },
+    "BREP/move-0.5": { direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },
+    "DXF/radius-0.02": { identity: "CIRCLE A", direction: { before: 5, after: 5.02 } },
+    "DXF/radius-0.02-at-1000000": { identity: "CIRCLE A", direction: { before: 5, after: 5.02 } },
+    "URDF/mass-0.00001": { identity: "base", direction: { before: 1, after: 1.00001 } },
+    "URDF/limit-0.001": { identity: "joint", direction: { before: 1, after: 1.001 } },
+  };
+  for (const test of all) Object.assign(test.expected, expectedDetails[test.id] ?? {});
   return all;
 }
