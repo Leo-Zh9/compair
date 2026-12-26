@@ -123,7 +123,11 @@ export function laidOut(old: Read, now: Read): { a: Drawing; b: Drawing; found?:
   if (!sheet.turn && !sheet.mirrored) return { a: drawing, b, found: how };
   // Texts are written the right way round again, so only what they say is compared. The view shows both as they are.
   const bare = { ...drawing, left: old.again(sheet, true).left };
-  for (const [key, item] of bare.items) item.parts = a.items.get(key)!.parts;
+  for (const [key, item] of bare.items) {
+    const original = a.items.get(key)!;
+    item.parts = original.parts;
+    item.stroke = original.stroke;
+  }
   return { a: bare, b: { ...b, left: now.again(undefined, true).left }, found: how };
 }
 
