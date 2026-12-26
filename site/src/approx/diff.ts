@@ -35,6 +35,7 @@ export interface ParsedPart {
 export interface Parsed {
   parts: ParsedPart[];
   images?: string[]; // the images on the parts of a glTF file
+  disabledItems?: number; // 3MF build items excluded from printing
   helpers?: Helpers; // the volumes of a slicer project that are no bodies
   warning?: string; // what could not be read, for the reader of the report
   short?: boolean; // the reader got less memory than it asked for, so parts or triangles can be missing
