@@ -1478,7 +1478,7 @@ test("a DXF polyline with one corner is left out", async () => {
   assert.match(await said(inBlock(0), inBlock(9)), /1 single-point polyline differs/);
   await assert.rejects(drawn([point(5)], plate), /has only single-point polylines/);
   // Corners that are not in the count would be lost without a word.
-  for (const n of [1, 3, 5]) await assert.rejects(drawn([outline(1, ...corners).with(4, n)], plate), /Invalid polyline length/);
+  for (const n of [1, 3, 5]) await assert.rejects(drawn([outline(1, ...corners).with(4, n)], plate), /wrong number of corners/);
 });
 
 // The form before LWPOLYLINE: each corner is an entity. The handles do not matter, and the first point is a dummy.
@@ -1504,7 +1504,7 @@ test("an old-style DXF polyline is the outline that it draws", async () => {
   await refused(oldStyle(1, corners, { more: [40, 2] }), /Unsupported DXF entity POLYLINE/);
   await refused(oldStyle(1, corners, { corner: [41, 2] }), /Unsupported DXF entity POLYLINE/);
   await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 100, 20, 0, 30, 5]), /has a POLYLINE outside it/);
-  await refused(oldStyle(1, corners, { more: [39, 5] }), /has a POLYLINE outside it/);
+  assert.deepEqual(await drawn(oldStyle(1, corners, { more: [39, 5] }), oldStyle(1, corners, { more: [39, 8] })), [["POLYLINE 2f", "thickness (mm)", "5", "8"]]);
   // Real drawings hold such heights and directions. They are flat.
   await same([...oldStyle(1, corners, { corner: [30, -0.0003915553], more: [210, 0, 220, 5.8e-7, 230, 0.9999999999998319] })], [outline(1, ...corners)]);
   await refused(oldStyle(1, corners, { corner: [30, 0.002] }), /has a POLYLINE outside it/);
@@ -1513,8 +1513,8 @@ test("an old-style DXF polyline is the outline that it draws", async () => {
   for (const end of [[], [circle(1, 1)]]) await refused(oldStyle(1, corners, { end }), /Incomplete DXF polyline/);
   await refused([...oldStyle(1, corners), ["VERTEX", 10, 0, 20, 0]], /Unsupported DXF entity VERTEX/);
   await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 5]), /invalid numeric value/);
-  await refused(oldStyle(1, []), /Invalid polyline length/);
-  await refused(oldStyle(0, Array(20_000).fill([1, 1])), /Invalid polyline length/);
+  await refused(oldStyle(1, []), /wrong number of corners/);
+  await refused(oldStyle(0, Array(20_000).fill([1, 1])), /too many corners/);
   // The corners of a block that is too large to keep are not kept either.
   const large = [["MANY", [0, 0], [...Array(50_001).fill(text("A")), ...oldStyle(1, corners)]]];
   assert.deepEqual(await drawn(withBlocks(large, [frame]), [frame]), []);
@@ -1550,7 +1550,7 @@ test("a DXF entity that was mirrored to the back of the sheet is where one sees 
     [["K 30", "place (mm)", "-50, 30", "-60, 30"]]);
   for (const entity of [circle(1, 1), line(1, 1, 2, 2), outline(1, ...corners)])
     await assert.rejects(drawn([back(entity, 0.7)], plate), new RegExp("has a " + entity[0] + " outside it"));
-  await assert.rejects(drawn([[...back(circle(1, 1)), 39, 2]], plate), /has a CIRCLE outside it/);
+  assert.deepEqual(await drawn([[...back(circle(1, 1)), 39, 2]], [[...back(circle(1, 1)), 39, 4]]), [["CIRCLE 2f", "thickness (mm)", "2", "4"]]);
 });
 
 test("a stack of equal DXF lines takes about as long as separate ones", async () => {

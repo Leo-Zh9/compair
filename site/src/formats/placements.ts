@@ -218,10 +218,12 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   for (const [key, a] of base.items) {
     const b = pairs.get(a);
     if (!b || spoken.has(key)) continue;
-    const values = changesOf(a, b), row = outlineChange(a, b, values.filter(({ field }) => field !== "layer"));
+    const values = changesOf(a, b), row = outlineChange(a, b, values.filter(({ field }) => field !== "layer" && field !== "thickness (mm)"));
     if (!row) continue;
     joined.push({ ...row, ids: [key] });
     if (a.layer !== b.layer) joined.push({ name: b.name, category: "property_changed", field: "layer", before: a.layer, after: b.layer, ids: [key], entities: [] });
+    const thickness = values.find(({ field }) => field === "thickness (mm)");
+    if (thickness) joined.push({ ...thickness, ids: [key], entities: [] });
   }
   return { items, notes: head.notes, joined };
 }
