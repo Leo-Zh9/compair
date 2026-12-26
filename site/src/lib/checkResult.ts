@@ -87,7 +87,7 @@ function free(value: unknown, depth = 0): unknown {
 const name = text(300), words = text(2000), count = whole(), amount = number(), place = number(-FAR, FAR), flag = only(true, false);
 const category = only(...PRIORITY), unit = only(...(Object.keys(units) as Unit[]));
 const KINDS: Record<Remark["kind"], true> = {
-  below_threshold: true, left_out: true, not_compared: true, open_mesh: true, large_surface: true, loose_surfaces: true, fewer_decimals: true, check_files: true,
+  below_threshold: true, printable_items: true, left_out: true, not_compared: true, open_mesh: true, large_surface: true, loose_surfaces: true, fewer_decimals: true, check_files: true,
 };
 const lines = list(record<BOMLine>({ name, kind: name, base_qty: amount, head_qty: amount, delta: amount }), LINES);
 const occurrences = list(record<Occurrence>({

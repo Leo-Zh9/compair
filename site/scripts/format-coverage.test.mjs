@@ -28,6 +28,14 @@ test("incorrect, uncertain, refused, timeout and absent comparisons remain visib
   assert.deepEqual(result, { cases: 6, compared: 3, incorrect: 1, uncertain: 1, manual: 2, visual: 1, refused: 1, timeout: 1, missing: 1, p95: 3000, longest: 3000 });
 });
 
+test("a known change beside an unresolved match does not conceal uncertainty", () => {
+  const cases = [pair("a", "base.glb", "head.glb", { changed: true })];
+  const results = new Map([["a", seen({ rows: 2, said: "Two changes", changes: [
+    { category: "geometry_modified", name: "housing" }, { category: "unresolved_identity", name: "pin" },
+  ] })]]);
+  assert.equal(formatMetrics(cases, results).uncertain, 1);
+});
+
 test("an untested format is reported as zero coverage rather than omitted or passed", () => {
   const cases = [pair("a", "base.step", "head.step")];
   const table = formatTable(cases, [{ where: "release", results: new Map([["a", seen()]]) }]);

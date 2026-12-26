@@ -23,7 +23,7 @@ export function formatMetrics(pairs, results) {
     cases: rows.length,
     compared: count((r) => r.compared),
     incorrect: count((r) => r.missed || r.alarm || r.wrongPart || r.counts.length > 0 || r.quiet),
-    uncertain: count((r) => r.uncertain || r.unsure),
+    uncertain: count((r) => r.uncertain || r.unsure || r.seen?.changes?.some(({ category }) => category === "geometry_inconclusive" || category === "unresolved_identity")),
     manual: count((r) => r.open || r.sentence),
     visual: count((r) => r.unseen || r.lost || r.broken || (r.seen?.faults?.length ?? 0) > 0),
     refused: count((r) => r.seen?.answer === "refused" && !r.late),
