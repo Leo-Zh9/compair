@@ -214,6 +214,37 @@ function unitOf(text: string) {
   return { $: 1000, ".MILLI.": 1, ".CENTI.": 10, ".MICRO.": 1e-3 }[prefix ?? ""] ?? NaN;
 }
 
+// Points may be this far apart in mm, other numbers as they are written, and a point on the way along an edge by
+// this part of its distance from the end of the edge besides.
+function sameFace(a: Face, b: Face, point: number, number: number, slack: number) {
+  if (a.surface.length !== b.surface.length || a.edges.length !== b.edges.length) return false;
+  const equal = a.surface.every((x, i) => {
+    const y = b.surface[i];
+    if (Array.isArray(x)) return Array.isArray(y) && far(x, y) <= point;
+    return x === y || (typeof x === "number" && typeof y === "number" && Math.abs(x - y) <= number);
+  });
+  if (!equal) return false;
+  const left = [...b.edges];
+  return a.edges.every((x) => {
+    const i = left.findIndex((y) => {
+      if (x.ends.length !== y.ends.length || !x.ends.every((p, k) => far(p, y.ends[k]) <= point)) return false;
+      const [one, two] = [x.along(), y.along()];
+      return one && two && one.length === two.length && one.every((p, k) => far(p, two[k]) <= slack * far(p, x.ends[0]) + point);
+    });
+    return i >= 0 && left.splice(i, 1).length > 0;
+  });
+}
+
+function sameWrittenSolid(a: Solid, b: Solid, point: number, number: number, slack: number) {
+  if (a.faces.length !== b.faces.length || a.corners.length !== b.corners.length) return false;
+  const used = new Set<number>();
+  return a.faces.every((face, i) => {
+    const same = (other: Face) => sameFace(face, other, point, number, slack);
+    const at = !used.has(i) && same(b.faces[i]) ? i : b.faces.findIndex((other, k) => !used.has(k) && same(other));
+    return at >= 0 && used.add(at);
+  });
+}
+
 export type Pose = { x: Point; y: Point; z: Point; at: Point }; // where the axes and the origin of the solid go
 export const put = (pose: Pose, p: Point) => plus(plus(plus(pose.at, pose.x, p[0]), pose.y, p[1]), pose.z, p[2]);
 
@@ -297,5 +328,30 @@ export function exactFaces(files: ReturnType<typeof solidsOf>) {
       const cos = (dot(pose.x, place.x) + dot(pose.y, place.y) + dot(pose.z, place.z) - 1) / 2;
       return Math.acos(Math.min(1, Math.max(-1, cos)));
     }));
+  };
+}
+
+// How far the numbers of an untouched solid are apart in two exports of it, in mm. In three real assemblies 206 of
+// 222 such solids agree to 0.00000003 mm. The other 16 are 0.0000007 mm to 0.001 mm apart, and so is a small edit.
+const WRITTEN = 1e-7;
+
+// Whether nothing of a part changed: both files give its solid the same numbers, and every corner of it is the same
+// node in the old triangles and in the new ones, to the last digit. What exactFaces calls the same can still be an
+// edit of a thousandth of a millimetre, or a move of three.
+export function untouched(files: ReturnType<typeof solidsOf>) {
+  return (a: ParsedPart, b: ParsedPart, shift: number[]) => {
+    const [old, now] = files();
+    if (!(old.scale === now.scale)) return false;
+    const [before, after] = [new Nodes(a, shift), new Nodes(b, [0, 0, 0])], [ones, others] = [fits(old, a, before), fits(now, b, after)];
+    if (!ones.length || !others.length) return false;
+    const [{ solid, pose }] = ones, points = [...solid.corners, ...solid.faces.flatMap((face) => face.surface.filter((t): t is Point => Array.isArray(t)))];
+    // A number that is no point can be a length in the unit of the file, or a direction that turns a face about a
+    // point far away, so it counts with the larger of the two.
+    const reach = 2 * points.reduce((most, p) => Math.max(most, Math.hypot(...p)), old.scale);
+    if (![...ones, ...others].every((one) => one.solid === solid || sameWrittenSolid(solid, one.solid, WRITTEN, WRITTEN / reach, 0))) return false;
+    return others[0].solid.corners.every((p) => {
+      const at = put(pose, p), [from, to] = [before.near(at), after.near(at)];
+      return !!from && !!to && far(from.at, to.at) === 0;
+    });
   };
 }
