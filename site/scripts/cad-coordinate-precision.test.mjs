@@ -5,6 +5,9 @@ import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
+import { outlined } from "../src/formats/cuts.ts";
+import { pack } from "../src/lib/packed.ts";
+import { openResult } from "../src/lib/checkResult.ts";
 
 let cad;
 const reader = () => (cad ??= occt());
@@ -62,4 +65,21 @@ test("loose CAD faces stay separate when parallel edges differ at a far origin",
   const root = { name: "", meshes: [0, 1], children: [] };
   assert.deepEqual(joinFaces(root, [mesh(1e6), mesh(1e6 + .02)]).root.meshes, [0, 1]);
   assert.deepEqual(joinFaces(root, [mesh(1e6), mesh(1e6, true)]).root.meshes, [0]);
+});
+
+test("a packed far-origin CAD review retains world placement and measurement", async () => {
+  const { report, scene } = await compare(file("step", 1e6, "base"), file("step", 1e6, "head"), reader, settings);
+  outlined(scene);
+  const result = openResult(pack({
+    made: { by: "site", app: "12a94134", at: "2026-12-24T10:15Z" },
+    title: "Precision control", files: { old: "base.step", new: "head.step" }, formats: ["step", "step"],
+    settings, notes: report.notes ?? [], report, scene,
+  }));
+  near(result.report.changes[0].evidence.max_sample_mm, .02);
+  for (const side of ["base", "head"]) {
+    assert.deepEqual(result.scene[side][0].m, scene[side][0].m);
+    const actual = result.scene.meshes[result.scene[side][0].g];
+    const original = scene.meshes[scene[side][0].g];
+    assert.deepEqual(actual.positions, original.positions);
+  }
 });

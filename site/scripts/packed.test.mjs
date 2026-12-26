@@ -212,7 +212,10 @@ test("meshes with the same numbers are stored once", async () => {
   const { head } = parse(pack(was)), meshes = head.scene.meshes;
   const distinct = new Set(meshes.map((m) => m.po));
   assert.equal(meshes.length, 90);
-  assert.equal(distinct.size, 45); // each part of the old file, which the new file has again
+  // Native CAD parts that need rebasing can now share a local mesh at different placements.
+  // The occurrence matrices still preserve each copy's world coordinates.
+  assert.equal(distinct.size, 33);
+  same(open(pack(was)), was);
   const once = [...distinct].map((po) => was.scene.meshes[meshes.findIndex((m) => m.po === po)]);
   assert.equal(head.geometry.bytes, parse(pack(scene(once))).head.geometry.bytes);
   // Not the same: other marks on the same triangles, a zero with another sign, or the same numbers in another order.
