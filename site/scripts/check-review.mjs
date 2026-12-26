@@ -1,3 +1,4 @@
+import "./check-discovery.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
