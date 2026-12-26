@@ -9,6 +9,7 @@ import { cut, outline } from "./cuts.ts";
 import { remeshed, SLACK } from "./remeshed.ts";
 import { allTriangles, areaOf, ownTriangles, spread } from "./spread.ts";
 import { samePlane, verifySurface } from "./coverage.ts";
+import { planarFaceLimit, planarRectangles } from "./planarRectangles.ts";
 
 // Middle on middle, a part that grew is only half as far off as it grew, and may even seem to fit. If a
 // size changed by more than the threshold, and not only because the facets differ, this gives the two
@@ -120,7 +121,8 @@ export type Closeness = {
 export function surfaces(tolerance: number, count: number, area = 0, look: Closeness = { apart: 0, gaps: new Map() }, least = 2000) {
   const budget = Math.max(512, Math.min(100000, Math.floor(500000 / count)));
   const allowance = { pieces: 20000 }; // shared by all parts, so that many edits stay fast
-  const verification = { remaining: 240000 }; // bounded extra work for the entire comparison
+  const verification = { remaining: 240000 };
+  let planarFaces = 40000; // bounded extra work for the entire comparison
   const v = new Vector3(), t = new Vector3();
   return (a: ParsedPart, b: ParsedPart, offset: number[], quick = false): Record<string, number> | undefined => {
     const shift = new Vector3().fromArray(offset);
@@ -164,6 +166,23 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
       (a.index.length * b.index.length) / 9 <= 8192;
     let bounds: Record<string, number> = {};
     let planar = false;
+    const faces = (a.index.length + b.index.length) / 3;
+    const eligible = !quick && !bounded && faces <= planarFaceLimit && faces <= planarFaces;
+    if (eligible) planarFaces -= faces;
+    const proof = eligible ? planarRectangles(a, b, shift, tolerance) : undefined;
+    if (proof && Math.max(left.max, right.max) <= proof.upper + proof.pad) {
+      const valid = proof.witnesses.every(w => {
+        const seen = (w.from === 0 ? left : right).witness(w.point, w.face);
+        return Math.abs(seen.distance - w.distance) <= proof.pad * 2;
+      });
+      if (valid) {
+        planar = true;
+        const lower = Math.max(proof.lower, Math.max(left.measured().max, right.measured().max) - 2 * proof.pad);
+        bounds = { surface_lower_mm: lower, surface_upper_mm: Math.max(lower, proof.upper), surface_refinement_complete: Number(proof.complete), surface_planar: 1 };
+        if (lower <= tolerance && proof.upper > tolerance) (look.unverified ??= new Set()).add(b.positions);
+        else if (proof.upper <= tolerance) verified();
+      }
+    }
     if (bounded) {
       const local = { remaining: Math.min(60000, Math.max(0, verification.remaining)) };
       const start = local.remaining;
@@ -207,6 +226,6 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
       b.outline = () => (marks ??= exact())[1];
       return { max_sample_mm: max, threshold_mm: tolerance, samples: left.measured().samples + right.measured().samples, ...bounds };
     }
-    if (!quick && !bounded) look.apart = Math.max(look.apart, ...sizes.map((size, i) => Math.sqrt(size / points[i])));
+    if (!quick && !bounded && !planar) look.apart = Math.max(look.apart, ...sizes.map((size, i) => Math.sqrt(size / points[i])));
   };
 }
