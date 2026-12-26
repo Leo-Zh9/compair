@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { strToU8, zipSync } from "fflate";
 import { compare } from "../src/formats/compare.ts";
 import { coverageText, setCoverage } from "../src/lib/coverage.ts";
 import { withoutChanges, besideRows } from "../src/lib/remarks.ts";
@@ -42,4 +43,40 @@ test("robot comparison states that external mesh contents were not compared", as
   const { report } = await compare(robot, robot, noCad);
   assert.equal(report.coverage.method, "robot");
   assert.match(coverageText(report), /not the contents of external meshes/);
+});
+const make3mf = (unit, scale, extra = "", resourcesExtra = "") => ({
+  name: "part.3mf",
+  bytes: zipSync({
+    "3D/3dmodel.model": strToU8(
+      `<?xml version="1.0" encoding="UTF-8"?>` +
+      `<!-- comment mentioning <model unit="inch"> is ignored -->` +
+      `<model unit="${unit}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">${extra}` +
+      `<resources>${resourcesExtra}<object id="1" name="tri" type="model"><mesh><vertices>` +
+      `<vertex x="0" y="0" z="0"/><vertex x="${scale}" y="0" z="0"/><vertex x="0" y="${scale}" z="0"/>` +
+      `</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>` +
+      `<build><item objectid="1"/></build></model>`,
+    ),
+  }),
+});
+test("plain 3MF unit re-export with identical geometry stays limited without left_out remark", async () => {
+  const { report } = await compare(make3mf("millimeter", 25.4), make3mf("inch", 1), noCad);
+  assert.equal((report.remarks ?? []).some((r) => r.kind === "left_out"), false);
+  assert.equal(report.coverage.state, "limited");
+  assert.equal(report.coverage.parsed_triangles_match, true);
+});
+test("3MF pair with differing metadata still reports left_out and partial coverage", async () => {
+  const base = make3mf("millimeter", 10, '<metadata name="Title">Old</metadata>');
+  const head = make3mf("millimeter", 10, '<metadata name="Title">New</metadata>');
+  const { report } = await compare(base, head, noCad);
+  assert.ok(report.remarks.some((r) => r.kind === "left_out" && r.differs === false &&
+    r.text === "Colors, materials and slicer settings were not compared."));
+  assert.equal(report.coverage.state, "partial");
+});
+test("3MF pair with both unit change and differing basematerials stays partial", async () => {
+  const base = make3mf("millimeter", 25.4, "", '<basematerials id="2"><base name="Red" displaycolor="#FF0000FF"/></basematerials>');
+  const head = make3mf("inch", 1, "", '<basematerials id="2"><base name="Blue" displaycolor="#0000FFFF"/></basematerials>');
+  const { report } = await compare(base, head, noCad);
+  assert.ok(report.remarks.some((r) => r.kind === "left_out" && r.differs === false &&
+    r.text === "Colors, materials and slicer settings were not compared."));
+  assert.equal(report.coverage.state, "partial");
 });
