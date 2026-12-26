@@ -60,6 +60,8 @@ def collect(files, policy, prints, example=False):
     records, text, failed = [], [], False
     room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
     left = CHANGES
+    combined_done = read(RESULTS / "prints.done") if prints else ""
+    combined_steps = []
     for i, (status, old, new) in files:
         record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
         if status in ("A", "D"):
@@ -107,13 +109,23 @@ def collect(files, policy, prints, example=False):
             text.append(f"\n**Not compared:** {name(new)}. {record['reason'][:1].upper()}{record['reason'][1:].removesuffix('.')}.\n")
         if prints and compared and is_step(old, new):
             # No policy is about prints, so a slow Git LFS store does not fail the check.
-            code = read(RESULTS / f"{i}.prints.done")
-            if code == "0":
-                text.append("\n" + result_file.plain(read(RESULTS / f"{i}.reprint")))
+            if combined_done:
+                combined_steps.append(record)
+                if combined_done != "0":
+                    record["printCheck"] = WHY.get(combined_done, "it failed")
             else:
-                record["printCheck"] = WHY.get(code, "it failed")
-                text.append(f"\n**Print check not finished.** Reason: {record['printCheck']}.\n")
+                code = read(RESULTS / f"{i}.prints.done")
+                if code == "0":
+                    text.append("\n" + result_file.plain(read(RESULTS / f"{i}.reprint")))
+                else:
+                    record["printCheck"] = WHY.get(code, "it failed")
+                    text.append(f"\n**Print check not finished.** Reason: {record['printCheck']}.\n")
         records.append(record)
+    if combined_steps:
+        if combined_done == "0":
+            text.append("\n" + result_file.plain(read(RESULTS / "reprint")))
+        else:
+            text.append(f"\n**Print check not finished.** Reason: {WHY.get(combined_done, 'it failed')}.\n")
     return records, "".join(text), failed
 
 

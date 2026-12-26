@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -97,7 +98,7 @@ func takePrints(r1, r2, dir, out string) (*prints, error) {
 		p.Before = len(before)
 		return p, err
 	}
-	if p.Changed, err = gitNames("diff", "-z", "--name-only", "-M", r1, r2, "--", dir); err != nil {
+	if p.Changed, err = changedSTL(r1, r2, dir); err != nil {
 		return nil, err
 	}
 	same := map[string][]*stlFile{}
@@ -220,6 +221,93 @@ func printsCmd(args []string) {
 	}
 }
 
+// changedSTL returns paths inside dir whose content changed between r1 and r2.
+// Rename detection runs across the whole repository so moves into dir (for example,
+// renaming the STL folder itself) are recognized and pure renames (identical blob)
+// are left out.
+func changedSTL(r1, r2, dir string) ([]string, error) {
+	prefixOut, err := exec.Command("git", "rev-parse", "--show-prefix").Output()
+	if err != nil {
+		return nil, fmt.Errorf("git rev-parse: %w", err)
+	}
+	cwdPrefix := strings.TrimSuffix(string(prefixOut), "\n")
+	cleanDir := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(dir)), "/")
+	tokens, err := gitNames("diff", "-z", "--raw", "-M", "--no-abbrev", r1, r2)
+	if err != nil {
+		return nil, err
+	}
+	var changed []string
+	for i := 0; i < len(tokens); i++ {
+		meta := tokens[i]
+		if !strings.HasPrefix(meta, ":") {
+			continue
+		}
+		fields := strings.Fields(meta[1:])
+		if len(fields) < 5 {
+			continue
+		}
+		oldBlob, newBlob, status := fields[2], fields[3], fields[4]
+		var path string
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			if i+2 >= len(tokens) {
+				break
+			}
+			// tokens[i+1] is the old path, tokens[i+2] is the new path.
+			path = tokens[i+2]
+			i += 2
+		} else {
+			if i+1 >= len(tokens) {
+				break
+			}
+			path = tokens[i+1]
+			i++
+		}
+		if status == "D" {
+			continue
+		}
+		// Pure renames and mode-only changes keep the same blob; skip them.
+		if oldBlob == newBlob && !strings.HasPrefix(status, "T") {
+			continue
+		}
+		if cwdPrefix != "" {
+			if !strings.HasPrefix(path, cwdPrefix) {
+				continue
+			}
+			path = strings.TrimPrefix(path, cwdPrefix)
+		}
+		if cleanDir == "." || cleanDir == "" || path == cleanDir || strings.HasPrefix(path, cleanDir+"/") {
+			changed = append(changed, path)
+		}
+	}
+	return changed, nil
+}
+
+// reprintStep describes one STEP pair in a combined multi-STEP print check.
+// When Reason is non-empty, the STEP file was not compared and is disclosed
+// rather than treated as explaining no STL changes.
+type reprintStep struct {
+	Name   string `json:"name,omitempty"`
+	Report string `json:"report,omitempty"`
+	Base   string `json:"base,omitempty"`
+	Head   string `json:"head,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func readReprintSteps(path string) ([]reprintStep, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var steps []reprintStep
+	if err := json.Unmarshal(b, &steps); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if len(steps) == 0 {
+		return nil, fmt.Errorf("%s: no STEP files listed", path)
+	}
+	return steps, nil
+}
+
 // reprintCmd answers "which printed parts do I need to make again?" between two
 // commits: STL files at REV2 whose shape matches a STEP part that changed or was
 // added, plus the two kinds of drift between STEP and STL that show up on the way.
@@ -228,9 +316,35 @@ func reprintCmd(args []string) {
 	dir := fs.String("stl", "", "directory of STL files in the repository")
 	folder := fs.String("prints", "", "folder that datum prints made; the STEP files are then given as files")
 	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
+	stepsFile := fs.String("steps", "", "JSON file listing STEP pairs (and any uncompared STEP files) for one combined check")
 	fs.Parse(args)
 	var err error
-	if *folder != "" && *dir == "" && fs.NArg() == 2 {
+	if *stepsFile != "" && *from == "" && *folder != "" && *dir == "" && fs.NArg() == 0 {
+		var p *prints
+		var b []byte
+		var steps []reprintStep
+		if b, err = os.ReadFile(filepath.Join(*folder, "prints.json")); err == nil {
+			err = json.Unmarshal(b, &p)
+		}
+		if err == nil {
+			steps, err = readReprintSteps(*stepsFile)
+		}
+		if err == nil {
+			err = p.listAll(*folder, steps)
+		}
+	} else if *stepsFile != "" && *from == "" && *folder == "" && *dir != "" && fs.NArg() == 2 {
+		var steps []reprintStep
+		if steps, err = readReprintSteps(*stepsFile); err == nil {
+			var out string
+			if out, err = os.MkdirTemp("", "datum-prints-"); err == nil {
+				defer os.RemoveAll(out)
+				var p *prints
+				if p, err = takePrints(fs.Arg(0), fs.Arg(1), *dir, out); err == nil {
+					err = p.listAll(out, steps)
+				}
+			}
+		}
+	} else if *stepsFile == "" && *folder != "" && *dir == "" && fs.NArg() == 2 {
 		var p *prints
 		var b []byte
 		if b, err = os.ReadFile(filepath.Join(*folder, "prints.json")); err == nil {
@@ -239,7 +353,7 @@ func reprintCmd(args []string) {
 		if err == nil {
 			err = p.list(*folder, *from, fs.Arg(0), fs.Arg(1))
 		}
-	} else if *folder == "" && *dir != "" && (fs.NArg() == 3 || fs.NArg() == 4) {
+	} else if *stepsFile == "" && *folder == "" && *dir != "" && (fs.NArg() == 3 || fs.NArg() == 4) {
 		r1, r2 := fs.Arg(0), fs.Arg(1)
 		err = withVersions(r1, r2, fs.Arg(2), fs.Arg(fs.NArg()-1), func(base, head string) error {
 			out, err := os.MkdirTemp(filepath.Dir(base), "prints-")
@@ -254,7 +368,9 @@ func reprintCmd(args []string) {
 		})
 	} else {
 		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
-			"       datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step")
+			"       datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step\n"+
+			"       datum reprint -prints FOLDER -steps MANIFEST.json\n"+
+			"       datum reprint -stl DIR -steps MANIFEST.json REV1 REV2")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -262,8 +378,13 @@ func reprintCmd(args []string) {
 	}
 }
 
-// list prints the answer. from is the report of the comparison, or empty to compare the files here.
+// list prints the answer for a single STEP file. from is the report of the comparison, or empty to compare the files here.
 func (p *prints) list(folder, from, base, head string) error {
+	return p.listAll(folder, []reprintStep{{Report: from, Base: base, Head: head}})
+}
+
+// listAll prints one combined answer across all given STEP files.
+func (p *prints) listAll(folder string, steps []reprintStep) error {
 	fmt.Printf("## Reprint list: %s → %s\n\n", p.Base, p.Head)
 	if p.Outside {
 		fmt.Printf("**No prints checked.** %s is not a folder in the repository.\n", report.Code(p.Dir))
@@ -277,19 +398,37 @@ func (p *prints) list(folder, from, base, head string) error {
 		fmt.Printf("**No prints checked.** %s holds no STL file in %s. %s\n", report.Code(p.Dir), p.Head, hint)
 		return nil
 	}
-	var done *diff.Report
-	if from != "" {
-		b, err := os.ReadFile(from)
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(b, &done); err != nil {
-			return err
+
+	var toCheck, uncompared []reprintStep
+	for _, s := range steps {
+		if s.Reason != "" {
+			uncompared = append(uncompared, s)
+		} else {
+			toCheck = append(toCheck, s)
 		}
 	}
-	rep, ab, ah, err := runGraphs(base, head, "combined", time.Time{}, done)
-	if err != nil {
-		return err
+	formatUncompared := func() {
+		if n := len(uncompared); n == 0 {
+			return
+		} else {
+			items := make([]string, min(n, 10))
+			for i, s := range uncompared[:len(items)] {
+				name := cmp.Or(s.Name, filepath.Base(s.Head))
+				reason := strings.ReplaceAll(s.Reason, "\n", " ")
+				items[i] = fmt.Sprintf("%s (%s)", report.Code(name), reason)
+			}
+			more := ""
+			if n > 10 {
+				more = fmt.Sprintf(" and %d more", n-10)
+			}
+			fmt.Printf("**Incomplete print check.** Could not check parts from: %s%s.\n\n",
+				strings.Join(items, ", "), more)
+		}
+	}
+	if len(toCheck) == 0 {
+		fmt.Printf("**No prints checked.** No STEP file could be compared.\n\n")
+		formatUncompared()
+		return nil
 	}
 
 	p.measure(folder)
@@ -328,8 +467,8 @@ func (p *prints) list(folder, from, base, head string) error {
 		return hits
 	}
 
-	q := ah.Quantities()
-	type line struct{ part, why, stls string }
+	multi := len(steps) > 1
+	type line struct{ step, part, why, stls string }
 	files := func(paths []string) string {
 		quoted := make([]string, len(paths))
 		for i, p := range paths {
@@ -339,70 +478,112 @@ func (p *prints) list(folder, from, base, head string) error {
 	}
 	var changedPrints, unchangedPrints, stale, noSTL, unknown []line
 	explained := map[string]bool{}
-	for _, c := range rep.Changes {
-		unmatched := c.Level == "definition" && c.Category == diff.UnresolvedIdentity && ah.Defs[c.Head].Kind == "part"
-		if unmatched || c.Level == "definition" && c.Category == diff.GeometryUnknown {
-			why := "the shape check gave no clear answer"
-			if c.TimedOut() {
-				why = "the shape check ran out of time"
+	comparedCount := 0
+	var lastErr error
+	for _, s := range toCheck {
+		label := report.Code(cmp.Or(s.Name, filepath.Base(s.Head)))
+		var done *diff.Report
+		if s.Report != "" {
+			b, err := os.ReadFile(s.Report)
+			if err == nil {
+				err = json.Unmarshal(b, &done)
 			}
-			hits := match(ah.Defs[c.Head].Props)
-			if unmatched {
-				why = "more than one plausible match; needs confirmation"
-				var pairs []struct{ Head string }
-				b, _ := json.Marshal(c.Evidence) // a list of pairs, also when it was read from a file
-				json.Unmarshal(b, &pairs)
-				for _, p := range pairs {
-					hits = append(hits, match(ah.Defs[p.Head].Props)...)
+			if err != nil {
+				if !multi {
+					return err
 				}
-				slices.Sort(hits)
-				hits = slices.Compact(hits)
-			}
-			for _, p := range hits {
-				explained[p] = true
-			}
-			unknown = append(unknown, line{report.Code(c.Name), why, files(hits)})
-			continue
-		}
-		if c.Level != "definition" || c.Head == "" || (c.Category != diff.GeometryModified && c.Category != diff.Added) {
-			continue
-		}
-		d := ah.Defs[c.Head]
-		if d.Kind != "part" {
-			continue
-		}
-		why := "new part"
-		if c.Category == diff.GeometryModified {
-			why = "shape changed"
-		}
-		name := fmt.Sprintf("%s (×%d)", report.Code(d.Name), q[c.Head])
-		now := match(d.Props)
-		for _, path := range now {
-			explained[path] = true
-			row := line{name, why, report.Code(path)}
-			if changedInGit[path] {
-				changedPrints = append(changedPrints, row)
-			} else {
-				unchangedPrints = append(unchangedPrints, row)
+				fmt.Fprintln(os.Stderr, "datum:", err)
+				lastErr = err
+				uncompared = append(uncompared, reprintStep{Name: s.Name, Head: s.Head, Reason: "the comparison report could not be read"})
+				continue
 			}
 		}
-		var oldOnly []string
-		if c.Category == diff.GeometryModified {
-			for _, path := range match(ab.Defs[c.Base].Props) {
-				if _, present := slices.BinarySearch(now, path); !present {
-					explained[path] = true
-					oldOnly = append(oldOnly, path)
+		rep, ab, ah, err := runGraphs(s.Base, s.Head, "combined", time.Time{}, done)
+		if err != nil {
+			if !multi {
+				return err
+			}
+			fmt.Fprintln(os.Stderr, "datum:", err)
+			lastErr = err
+			reason := "it failed"
+			if errors.Is(err, geomexec.ErrTime) {
+				reason = "ran out of time"
+			}
+			uncompared = append(uncompared, reprintStep{Name: s.Name, Head: s.Head, Reason: reason})
+			continue
+		}
+		comparedCount++
+
+		q := ah.Quantities()
+		for _, c := range rep.Changes {
+			unmatched := c.Level == "definition" && c.Category == diff.UnresolvedIdentity && ah.Defs[c.Head].Kind == "part"
+			if unmatched || c.Level == "definition" && c.Category == diff.GeometryUnknown {
+				why := "the shape check gave no clear answer"
+				if c.TimedOut() {
+					why = "the shape check ran out of time"
+				}
+				hits := match(ah.Defs[c.Head].Props)
+				if unmatched {
+					why = "more than one plausible match; needs confirmation"
+					var pairs []struct{ Head string }
+					b, _ := json.Marshal(c.Evidence) // a list of pairs, also when it was read from a file
+					json.Unmarshal(b, &pairs)
+					for _, p := range pairs {
+						hits = append(hits, match(ah.Defs[p.Head].Props)...)
+					}
+					slices.Sort(hits)
+					hits = slices.Compact(hits)
+				}
+				for _, p := range hits {
+					explained[p] = true
+				}
+				unknown = append(unknown, line{label, report.Code(c.Name), why, files(hits)})
+				continue
+			}
+			if c.Level != "definition" || c.Head == "" || (c.Category != diff.GeometryModified && c.Category != diff.Added) {
+				continue
+			}
+			d := ah.Defs[c.Head]
+			if d.Kind != "part" {
+				continue
+			}
+			why := "new part"
+			if c.Category == diff.GeometryModified {
+				why = "shape changed"
+			}
+			name := fmt.Sprintf("%s (×%d)", report.Code(d.Name), q[c.Head])
+			now := match(d.Props)
+			for _, path := range now {
+				explained[path] = true
+				row := line{label, name, why, report.Code(path)}
+				if changedInGit[path] {
+					changedPrints = append(changedPrints, row)
+				} else {
+					unchangedPrints = append(unchangedPrints, row)
 				}
 			}
-			if len(oldOnly) > 0 {
-				stale = append(stale, line{name, "Size fits the previous revision only", files(oldOnly)})
+			var oldOnly []string
+			if c.Category == diff.GeometryModified {
+				for _, path := range match(ab.Defs[c.Base].Props) {
+					if _, present := slices.BinarySearch(now, path); !present {
+						explained[path] = true
+						oldOnly = append(oldOnly, path)
+					}
+				}
+				if len(oldOnly) > 0 {
+					stale = append(stale, line{label, name, "Size fits the previous revision only", files(oldOnly)})
+				}
 			}
+			if len(now) > 0 || len(oldOnly) > 0 {
+				continue
+			}
+			noSTL = append(noSTL, line{label, name, why, ""})
 		}
-		if len(now) > 0 || len(oldOnly) > 0 {
-			continue
-		}
-		noSTL = append(noSTL, line{name, why, ""})
 	}
+	if comparedCount == 0 && lastErr != nil {
+		return lastErr
+	}
+
 	var unexplained []string
 	for p := range changedInGit {
 		if p != "" && strings.EqualFold(filepath.Ext(p), ".stl") && !explained[p] {
@@ -423,13 +604,21 @@ func (p *prints) list(folder, from, base, head string) error {
 			n, len(p.Files), files(unread[:min(n, 10)]), more)
 		missing += ", or it could not be read"
 	}
+	formatUncompared()
 	table := func(title string, ls []line, col string) {
 		if len(ls) == 0 {
 			return
 		}
-		fmt.Printf("**%s**\n\n| Part | Why | %s |\n|---|---|---|\n", title, col)
-		for _, l := range ls {
-			fmt.Printf("| %s | %s | %s |\n", l.part, l.why, l.stls)
+		if multi {
+			fmt.Printf("**%s**\n\n| STEP | Part | Why | %s |\n|---|---|---|---|\n", title, col)
+			for _, l := range ls {
+				fmt.Printf("| %s | %s | %s | %s |\n", l.step, l.part, l.why, l.stls)
+			}
+		} else {
+			fmt.Printf("**%s**\n\n| Part | Why | %s |\n|---|---|---|\n", title, col)
+			for _, l := range ls {
+				fmt.Printf("| %s | %s | %s |\n", l.part, l.why, l.stls)
+			}
 		}
 		fmt.Println()
 	}
@@ -439,13 +628,20 @@ func (p *prints) list(folder, from, base, head string) error {
 	table("Changed parts with no matching STL ("+missing+")", noSTL, "STL")
 	table("Not known (the part may or may not have changed)", unknown, "STL")
 	if len(unexplained) > 0 {
-		fmt.Printf("**STL files changed in git with no matching part change in the STEP** (re-exported only, or the STEP was not updated)\n\n")
+		switch {
+		case len(uncompared) > 0:
+			fmt.Printf("**STL files changed in git with no matching part change in the compared STEP files** (some STEP files were not compared, so these may belong to them)\n\n")
+		case multi:
+			fmt.Printf("**STL files changed in git with no matching part change in the compared STEP files** (re-exported only, or the STEP was not updated)\n\n")
+		default:
+			fmt.Printf("**STL files changed in git with no matching part change in the STEP** (re-exported only, or the STEP was not updated)\n\n")
+		}
 		for _, p := range unexplained {
 			fmt.Printf("- %s\n", report.Code(p))
 		}
 		fmt.Println()
 	}
-	if len(changedPrints)+len(unchangedPrints)+len(stale)+len(noSTL)+len(unknown)+len(unexplained) == 0 {
+	if len(uncompared) == 0 && len(changedPrints)+len(unchangedPrints)+len(stale)+len(noSTL)+len(unknown)+len(unexplained) == 0 {
 		fmt.Println("No print to make again was found.")
 	}
 	return nil

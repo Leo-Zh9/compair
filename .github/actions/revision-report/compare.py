@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from result_file import load
-from results import DEFAULT, FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, is_step, read_files, tells, timed_out
+from results import DEFAULT, FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, WHY, is_step, read_files, tells, timed_out
 
 WORK = FOLDER / "datum-work"
 SITE = Path(__file__).resolve().parents[3] / "site"
@@ -60,7 +60,6 @@ running = set()
 threads = []
 results = {}  # the exit code and the attempt of each file that has a result
 cut = set()  # files that ran out of time, or a part of them did, and that can have more
-prints = None  # the exit code of taking the STL files out of the repository
 stopping = False
 
 
@@ -207,20 +206,38 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
     return MEMORY if NO_MEMORY.search(log.read()) else 2
 
 
-def check_prints(i, old, new, log):
-    global prints
-    code, attempt = results[i]
-    if code not in (0, 1):
-        return 2
+def check_prints(step_files, log):
     until = time.monotonic() + STEP_LIMIT
-    # The STL files are taken out once for all STEP files. These are checked one after the other.
-    if prints is None:
-        prints = run([os.environ["DATUM"], "prints", "-stl", STL_DIR, "-out", WORK / "prints", BASE, HEAD], os.devnull, log, STEP_LIMIT, SLOTS)
-    if prints:
-        return prints
-    with versions(i, f"{i}.prints", old, new, log, until, SLOTS) as (code, base, head):
-        return code or run([os.environ["DATUM"], "reprint", "-report", RESULTS / f"{i}.{attempt}/report.json", "-prints", WORK / "prints", base, head],
-                           RESULTS / f"{i}.reprint", log, until - time.monotonic(), SLOTS, WORK / f"{i}.prints")
+    # The STL files are taken out once for all STEP files.
+    code = run([os.environ["DATUM"], "prints", "-stl", STL_DIR, "-out", WORK / "prints", BASE, HEAD], os.devnull, log, STEP_LIMIT, SLOTS)
+    if code:
+        return code
+    with contextlib.ExitStack() as stack:
+        manifest, compared = [], []
+        last_err = 2
+        for i, old, new in sorted(step_files, key=lambda item: item[0]):
+            res_code, attempt = results.get(i, ("", 0))
+            if res_code not in (0, 1):
+                manifest.append({"name": new, "reason": WHY.get(str(res_code), "the comparison failed")})
+                continue
+            take_code, base, head = stack.enter_context(versions(i, f"{i}.prints", old, new, log, until, SLOTS))
+            if take_code:
+                last_err = LATE if take_code == LATE else 2
+                manifest.append({"name": new, "reason": WHY.get(str(last_err), "the comparison failed")})
+                continue
+            entry = {"name": new, "report": str(RESULTS / f"{i}.{attempt}/report.json"), "base": str(base), "head": str(head)}
+            manifest.append(entry)
+            compared.append(entry)
+        if not compared:
+            return last_err
+        if len(manifest) == 1:
+            only = compared[0]
+            return run([os.environ["DATUM"], "reprint", "-report", only["report"], "-prints", WORK / "prints", only["base"], only["head"]],
+                       RESULTS / "reprint", log, until - time.monotonic(), SLOTS, Path(only["base"]).parents[1])
+        manifest_path = WORK / "reprint-steps.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        return run([os.environ["DATUM"], "reprint", "-prints", WORK / "prints", "-steps", manifest_path],
+                   RESULTS / "reprint", log, until - time.monotonic(), SLOTS, WORK)
 
 
 def finish(name, text):
@@ -263,7 +280,7 @@ def work(i, kind, slots, job, *args):
         sys.stderr.flush()
         if not stopping:
             if kind == "prints":
-                finish(f"{i}.prints", str(code))
+                finish("prints", str(code))
             else:
                 keep(i, kind, code, time.monotonic() - begin)
         give_back(slots)
@@ -351,9 +368,9 @@ def compare_all(reader):
             start(i, 2, slots, compare, reader, i, 2, old, new, slots, STEP_LIMIT)
     join()
     # Loading the prints from a slow Git LFS store must not hold up a comparison.
-    for *_, i, old, new in files if STL_DIR else ():
-        if is_step(old, new):
-            start(i, "prints", wait_for_slots((old, new)), check_prints, i, old, new)
+    step_files = [(i, old, new) for *_, i, old, new in files if is_step(old, new)]
+    if STL_DIR and any(i in results and results[i][0] in (0, 1) for i, _, _ in step_files):
+        start("all", "prints", wait_for_slots(step_files[0][1:]), check_prints, step_files)
     join()
     if cut:
         (RESULTS / "review-limit").touch()

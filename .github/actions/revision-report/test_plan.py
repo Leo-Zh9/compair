@@ -295,7 +295,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                     self.assertRegex(table, rf"\| \[`{re.escape(name)}`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, ran out of time \|")
                     self.assertIn(f"**Not compared:** `{name}`. Ran out of time.", details)
                 self.assertEqual(re.findall("(?:diff|reprint|node) finished .*", text),
-                                 ["diff finished a.step", "reprint finished a.step", "diff finished c.step", "reprint finished c.step", "node finished c.stl"])
+                                 ["diff finished a.step", "diff finished c.step", "node finished c.stl", "reprint finished reprint-steps.json"])
                 self.assertIn(f"failed={failed}\n", self.output.read_text())
 
     def test_a_slow_file_waits_until_the_others_are_done(self):
@@ -411,7 +411,20 @@ if [[ "$*" == *b.step ]]; then found="$found, $found, $found, $found"; fi; echo 
         self.fake("git-lfs", '[[ "$(cat)" == *sha256:gone* ]] && exit 2; echo "from the store"')
         show = """git rev-parse --show-toplevel && [[ $1 != prints ]] && exit 2; shown() { echo "= ${1##*/}: $(cat "$1")"; }; """
         self.fake("node", show + 'shown "$2"; shown "$3"; echo "named $4, $5"; echo "{}" > "$6"')
-        engine = show + 'case $1 in prints) mkdir "$5" ;; diff) shown "${10}"; shown "${11}"; echo "{}" > "$5" ;; reprint) shown "$6"; shown "$7"; ls -d "$5" ;; esac'
+        engine = show + """case $1 in
+  prints) mkdir "$5" ;;
+  diff) shown "${10}"; shown "${11}"; echo "{}" > "$5" ;;
+  reprint)
+    if [[ $4 == -steps ]]; then
+      python3 -c 'import json, os, sys
+for s in json.load(open(sys.argv[1], encoding="utf-8")):
+    for p in (s["base"], s["head"]):
+        sys.stdout.buffer.write(b"= " + os.fsencode(os.path.basename(p)) + b": " + open(p, "rb").read() + b"\\n")' "$5"
+    else
+      shown "$6"; shown "$7"
+    fi
+    ls -d "$3" ;;
+esac"""
         pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize 9\n"
         names = ["-x y.stl", "Gehäuse/a [1]\t$(id).step", 'quote"d\'s\\.STP', "line\nbreak.stl", ":(top)*.stl"]
         for text, stored in (("text %s", "text %s"), (pointer, "from the store")):
@@ -619,17 +632,45 @@ cp "{self.tmp}/hostile.json" "$5" """)
             for policy in ("", "removed"):
                 _, text, states = self.compare(names, engine, STL_DIR="prints", FAIL_ON=policy)
                 self.assertEqual(states, ["analyzed"] * 3)
-                self.assertEqual(text.count(f"**Print check not finished.** Reason: {reason}."), 3)
+                self.assertEqual(text.count(f"**Print check not finished.** Reason: {reason}."), 1)
                 self.assertIn(f"\n**Not known which prints changed.** The print check was not finished for `a.step` ({reason}), `b.step` ({reason}), `c.step` ({reason}).\n",
                               text.split("## Detailed report")[0])
                 self.assertIn("failed=false", self.output.read_text())
-                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff"] * 3 + ["prints"] + ["reprint"] * 3 * (step == "reprint"))
+                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff"] * 3 + ["prints"] + ["reprint"] * (step == "reprint"))
 
     def test_prints_are_only_mentioned_when_they_were_checked(self):
         self.fake("node", 'echo "{}" > "${!#}"')
         for name, mentioned in (("a.step", True), ("a.STP", True), ("a.stl", False)):
             _, text, _ = self.compare([name], self.DONE, STL_DIR="prints", PATH=f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}")
             self.assertEqual("See print checks below" in text, mentioned, name)
+
+    def test_two_step_files_produce_one_combined_print_check(self):
+        engine = """case $1 in
+  prints) mkdir "$5" ;;
+  diff) echo '{"changes": []}' > "$5" ;;
+  reprint)
+    [[ $4 == -steps ]] || exit 2
+    python3 -c 'import json, sys; steps = json.load(open(sys.argv[1])); print("## Reprint list: a -> b\\n"); print(" | ".join(s["name"] for s in steps))' "$5"
+    ;;
+esac"""
+        _, text, states = self.compare(["a.step", "b.step"], engine, STL_DIR="prints")
+        self.assertEqual(states, ["analyzed", "analyzed"])
+        self.assertEqual(text.count("## Reprint list:"), 1)
+        self.assertIn("a.step | b.step", text)
+        self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff", "diff", "prints", "reprint"])
+        # Partial failure: b.step fails, so a.step is compared and b.step is disclosed in the manifest.
+        engine_partial = """case $1 in
+  prints) mkdir "$5" ;;
+  diff) if [[ "$*" == *b.step ]]; then exit 2; fi; echo '{"changes": []}' > "$5" ;;
+  reprint)
+    [[ $4 == -steps ]] || exit 2
+    python3 -c 'import json, sys; steps = json.load(open(sys.argv[1])); print("## Reprint list: a -> b\\n"); [print("MISSING:" + s["name"] + ":" + s["reason"]) for s in steps if "reason" in s]' "$5"
+    ;;
+esac"""
+        _, text, states = self.compare(["a.step", "b.step"], engine_partial, STL_DIR="prints")
+        self.assertEqual(states, ["analyzed", "the comparison failed"])
+        self.assertEqual(text.count("## Reprint list:"), 1)
+        self.assertIn("MISSING:b.step:the comparison failed", text)
 
     def test_unfinished_part_does_not_fail_the_check(self):
         engine = """last=${!#}; echo "$1 finished ${last##*/}"
