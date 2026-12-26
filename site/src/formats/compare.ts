@@ -254,6 +254,11 @@ export async function compare(
     return left < 0 ? undefined : remeshed(one, two, shift, points, distance, slack);
   };
   const lookAtFacets = (...[one, two, shift, sampled, meanGap, moved]: Parameters<SecondLook>) => {
+    // A deviation witnessed between two coplanar polygon meshes is a change
+    // in the uploaded surfaces, even if area sampling missed it. Do not
+    // reinterpret a planar polygon opening as a curved tessellation artifact.
+    if (sampled?.surface_planar === 1 && Number(sampled.surface_lower_mm) > settings.tolerance &&
+      [base, head].every((f) => /\.(obj|stl|3mf)$/i.test(f.name))) return sampled as Record<string, number>;
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
@@ -349,6 +354,12 @@ export async function compare(
   const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
   for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });
+  // Bounded refinement can hit its work limit before proving that a candidate
+  // surface fit is within the threshold. Never present that as no difference.
+  if (look.unverified?.size) {
+    const text = "Some triangle regions could not be verified at the selected surface threshold within the comparison work limit.";
+    remark(result.report, { kind: "large_surface", text, differs: true });
+  }
   // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.
   if (look.apart > CLOSE) {
     const text = `On surfaces this large, a hole of up to ${Math.ceil(1.7 * look.apart + 2 * settings.tolerance)} mm could be missed.`;
