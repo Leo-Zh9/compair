@@ -79,6 +79,10 @@ class Path extends Curve<Vector3> {
   }
 }
 
+export function strokePart(points: Point[], radius: number, name: string) {
+  return fromGeometry(new TubeGeometry(new Path(points), points.length - 1, radius, 6, false), name, new Matrix4(), 1);
+}
+
 // Restricted ASCII model space reader. Reject unknown entities instead of
 // silently treating changes to unsupported objects as a clean comparison.
 // With a sheet, the drawing is read as it lies on that one, and with fewer decimals, as if the file had no more.
@@ -287,12 +291,13 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (Math.abs(thickness) > 1e-3) shape.thickness = thickness;
     if (!reading) segments += Math.max(points.length, data.get(10)?.length ?? 0);
     if (segments > maxPoints) throw new Error("Drawing is too complex. It has too many line segments or points to compare. Simplify it and export again.");
-    const preview = () => fromGeometry(new TubeGeometry(new Path(points), points.length - 1, 0.15 * Math.min(1, scale), 6, false), name, new Matrix4(), 1);
+    const radius = 0.15 * Math.min(1, scale);
     const item: Entity = {
       name,
       level: "entity",
       fields: describe(layer, shape),
-      parts: reading ? [] : [preview()],
+      parts: reading ? [] : [strokePart(points, radius, name)],
+      stroke: reading ? undefined : { points, radius },
       handle,
       layer,
       shape,
