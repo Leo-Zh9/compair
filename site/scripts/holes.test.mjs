@@ -111,6 +111,13 @@ test("a reshaped STEP part says which holes changed", async () => {
   assert.ok(facts(row).some(({ text }) => text === "Up to 1 mm apart"));
 });
 
+test("a plate that grew by less than its exact faces can tell stays among the small differences", async () => {
+  const small = [[0, 0], [20, 0], [20, 10], [0, 10]];
+  const { report } = await compare(step(plate([small])), step(plate([small], 5.0009)), async () => (cad ??= await occt()));
+  const text = "The surfaces differ by up to 0.0009 mm (0.9 µm), too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
+  assert.deepEqual([report.changes, report.remarks.map((r) => r.text)], [[], [text]]);
+});
+
 test("other changes of the part are never left out", async () => {
   const old = plate([around, hole(10, 10, 5), slot(30, 20, 6, 12)]);
   assert.deepEqual(await said(old, plate([around, hole(10, 10, 6), slot(30, 20, 6, 14)])), ["Reshaped · hole 5 → 6 mm and other changes"]);
