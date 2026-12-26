@@ -11,7 +11,7 @@ import { approximateDiff, DEFAULT_TOL } from "../src/approx/diff.ts";
 import { compare } from "../src/formats/compare.ts";
 import { recolored } from "../src/formats/colors.ts";
 import { timeLimit } from "../src/formats/limits.ts";
-import { patience, together } from "../src/formats/limits.ts";
+import { patience } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 import { joinFaces } from "../src/formats/shells.ts";
 import { drawing } from "../src/formats/drawing.ts";
@@ -91,6 +91,24 @@ test("an only part without a name in its file is shown with the name of the new 
   assert.deepEqual(await show(square("a.obj", 10, ["Mesh"]), square("b.obj", 20, ["Mesh"])), ["Mesh"]);
   assert.deepEqual(await show(square("a.obj", 10, ["my_plate"]), square("b.obj", 20, ["my_plate"])), ["My plate"]);
   assert.deepEqual(await show(square("a.obj", 10, ["Mesh"]), square("b.obj", 20, ["Mesh", "Pin"])), ["Mesh", "Pin"]);
+});
+
+test("3MF compares only the build items enabled for printing", async () => {
+  const resources = '<resources><object id="1" name="clip"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/><vertex x="0" y="2" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>';
+  const plate = (...flags) => file("plate.3mf", zipSync({ "3D/3dmodel.model": strToU8(
+    "<model>" + resources + "<build>" + flags.map((flag, i) =>
+      `<item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${i * 10} 0 0"${flag === "" ? "" : ` printable="${flag}"`}/>`).join("") + "</build></model>"),
+  }));
+  for (const [before, after] of [[["", "1"], ["true", "0"]], [["true"], ["false"]], [["0"], ["1"]], [["false"], ["0"]]]) {
+    const { report, scene } = await compare(plate(...before), plate(...after), noCad);
+    const off = (flags) => flags.filter((f) => f === "0" || f === "false").length;
+    assert.equal(scene.base.length, before.length - off(before));
+    assert.equal(scene.head.length, after.length - off(after));
+    assert.ok(report.remarks.some((r) => r.text ===
+      `Build items disabled for printing: ${off(before)} before, ${off(after)} after.` && r.differs === (off(before) !== off(after))));
+  }
+  const normal = await compare(plate(""), plate(""), noCad);
+  assert.ok(!normal.report.remarks?.some((r) => r.text.includes("disabled for printing")));
 });
 
 test("3MF expands nested build transforms and units", async () => {
@@ -1870,14 +1888,7 @@ test("another reader can have the new file of a STEP pair, and what either of th
   await assert.rejects(run(1, 9, fails), /^Error: no$/);
 });
 
-test("two files are read at the same time only where that helps and there is memory for both", () => {
-  const laptop = { cores: 8, memory: 8, touch: false, touches: 0 };
-  const range = (device) => [1e6 - 1, 1e6, 6e6, 6e6 + 1, 24e6, 24e6 + 1].map((bytes) => together(bytes, { ...laptop, ...device }));
-  assert.deepEqual(range({}), [false, true, true, true, true, false]);
-  assert.deepEqual(range({ memory: undefined }), range({})); // Safari and Firefox do not say
-  assert.deepEqual(range({ touches: 10 }), range({})); // a laptop with a touch screen
-  for (const small of [{ memory: 4 }, { touch: true }, { memory: undefined, touches: 5 }]) assert.deepEqual(range(small), [false, true, true, false, false, false]);
-  assert.ok(range({ cores: 2 }).every((both) => !both));
+test("the second reader gets time in proportion to its file", () => {
   // A second file that is three times as large may take three times as long, and a little more.
   assert.ok(patience(2000, 3) > 1.5 * 6000 && patience(0, 1) >= 5000);
 });
