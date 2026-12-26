@@ -1,3 +1,4 @@
+import { renderCoordinates } from "../approx/precision.ts";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Change, EntityChange, Report, Scene, Side } from "../types.ts";
 
@@ -22,14 +23,15 @@ export function records(base: Document, head: Document) {
   };
   function attach(item: RecordItem | undefined, side: Side) {
     return (item?.parts ?? []).map((p) => {
-      const g = scene.meshes.push({ positions: p.positions, index: p.index }) - 1;
+      const { positions, m } = renderCoordinates(p.positions);
+      const g = scene.meshes.push({ positions, index: p.index }) - 1;
       return (
         scene[side].push({
           g,
           name: p.name,
           id: String(g),
           path: p.path.join(" / "),
-          m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          m,
         }) - 1
       );
     });
