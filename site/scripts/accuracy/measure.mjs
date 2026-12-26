@@ -1,0 +1,82 @@
+const uncertainCategories = new Set(["geometry_inconclusive", "unresolved_identity"]);
+const finite = (v) => typeof v === "number" && Number.isFinite(v);
+const numeric = (v) => typeof v === "string" && v.trim() ? Number(v) : v;
+
+function measurementOf(expected, matching) {
+  if (!expected) return null;
+  const { kind, value, errorLimit, unit } = expected;
+  const base = { expected: value, unit, errorLimit };
+  if (matching.length !== 1) return { ...base, status: "unmeasured" };
+  const change = matching[0], evidence = change.evidence ?? {};
+  let measured, source;
+  if (kind === "surface") {
+    const lower = evidence.surface_lower_mm, upper = evidence.surface_upper_mm;
+    if (lower !== undefined || upper !== undefined) {
+      const valid = finite(lower) && finite(upper) && lower >= 0 && lower <= upper;
+      if (!valid) return { ...base, status: "invalid_bounds", lower, upper };
+      measured = (lower + upper) / 2;
+      const within = value >= lower - 1e-6 && value <= upper + 1e-6;
+      return { ...base, status: !within ? "invalid_bounds" : upper - lower <= 2 * errorLimit ? "within_error" : "wide_bounds",
+        source: "bounded_surface", lower, upper, actual: measured, absoluteError: Math.abs(measured - value) };
+    }
+    measured = evidence.max_sample_mm;
+    source = "sampled_surface"; // A lower bound from witnesses, not a guarantee of complete coverage.
+  } else if (kind === "movement") {
+    measured = evidence.centroid_moved_mm;
+    source = "centroid_distance";
+  } else {
+    const a = numeric(change.before), b = numeric(change.after);
+    measured = finite(a) && finite(b) ? Math.abs(b - a) : undefined;
+    source = "property_difference";
+  }
+  if (!finite(measured)) return { ...base, status: "unmeasured" };
+  const absoluteError = Math.abs(measured - value);
+  return { ...base, status: absoluteError <= errorLimit ? "within_error" : "outside_error", source, actual: measured, absoluteError };
+}
+
+export function judge(test, report) {
+  const { category, measurement } = test.expected;
+  const definitive = report.changes.filter((c) => !uncertainCategories.has(c.category));
+  const unresolved = report.changes.filter((c) => uncertainCategories.has(c.category));
+  const uncertain = unresolved.length > 0 || !!report.undrawn?.length || !!report.remarks?.some((r) => r.differs);
+  const matching = definitive.filter((c) => c.category === category &&
+    (measurement?.kind !== "property" || c.field === measurement.field));
+  const unexpected = definitive.length - matching.length;
+  let outcome;
+  if (category === null) outcome = definitive.length ? "false_positive" : uncertain ? "inconclusive" : "true_negative";
+  else if (unexpected || matching.length > 1) outcome = "wrong_change";
+  else if (!matching.length) outcome = uncertain ? "inconclusive" : "false_negative";
+  else outcome = uncertain ? "inconclusive" : "true_positive";
+  return {
+    outcome, measurement: measurementOf(measurement, matching),
+    changes: report.changes.map(({ category, name, field, before, after, evidence }) => ({ category, name, field, before, after, evidence })),
+    remarks: report.remarks ?? [], undrawn: report.undrawn ?? [],
+    registration: report.registration ?? null,
+  };
+}
+
+export const outcomes = ["true_positive", "true_negative", "false_positive", "false_negative", "wrong_change", "inconclusive", "error"];
+const ratio = (n, d) => d ? n / d : null;
+export function summarize(rows) {
+  const counts = Object.fromEntries(outcomes.map((o) => [o, rows.filter((r) => r.outcome === o).length]));
+  const positive = rows.filter((r) => r.expected.category !== null).length, negative = rows.length - positive;
+  const numeric = rows.filter((r) => r.expected.measurement !== null);
+  const measurements = Object.fromEntries(["within_error", "outside_error", "wide_bounds", "invalid_bounds", "unmeasured"].map((s) =>
+    [s, numeric.filter((r) => (r.measurement?.status ?? "unmeasured") === s).length]));
+  return {
+    total: rows.length, positive, negative, counts,
+    // Use all expected positives/negatives as denominators, not just decisive results.
+    falsePositiveRate: ratio(counts.false_positive, negative),
+    falseNegativeRate: ratio(counts.false_negative, positive),
+    decisiveCorrectRate: ratio(counts.true_positive + counts.true_negative, rows.length),
+    inconclusiveRate: ratio(counts.inconclusive, rows.length), measurements,
+    measurementErrorByUnit: Object.fromEntries([...new Set(numeric.map((r) => r.expected.measurement.unit))].map((unit) => {
+      const errors = numeric.filter((r) => r.measurement?.unit === unit && finite(r.measurement.absoluteError)).map((r) => r.measurement.absoluteError);
+      return [unit, { measured: errors.length, meanAbsoluteError: errors.length ? errors.reduce((a,b) => a+b, 0) / errors.length : null,
+        maxAbsoluteError: errors.length ? Math.max(...errors) : null }];
+    })),
+  };
+}
+
+export const passes = (row) => (row.outcome === "true_positive" || row.outcome === "true_negative") &&
+  (!row.expected.measurement || row.measurement?.status === "within_error");
