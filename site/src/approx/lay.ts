@@ -6,6 +6,7 @@ import { MeshBVH } from "three-mesh-bvh";
 import { compact, type Coordinates } from "./precision.ts";
 import { nearestOn } from "./nearest.ts";
 import { spread } from "../formats/spread.ts";
+import { bodiesOf } from "./corners.ts";
 
 export interface Body {
   positions: Coordinates;
@@ -113,11 +114,195 @@ export function flats({ positions: p, index }: Pick<Body, "positions" | "index">
   return [...sum.values()].map((v) => ({ n: unit(v), area: Math.hypot(...v) })).sort((x, y) => y.area - x.area).slice(0, 12);
 }
 
-// The turns to try: along the main axes and, when two moments are so close that the axes mean
+function eigen3(m: number[]) {
+  const a = [[m[0], m[3], m[4]], [m[3], m[1], m[5]], [m[4], m[5], m[2]]];
+  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let sweep = 0; sweep < 50; sweep++) {
+    const off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
+    if (off < 1e-14 * (Math.abs(a[0][0]) + Math.abs(a[1][1]) + Math.abs(a[2][2]) + 1e-300)) break;
+    for (const [p, q] of [[0, 1], [0, 2], [1, 2]] as const) {
+      if (a[p][q] === 0) continue;
+      const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+      const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+      const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+      for (const n of [a, v]) for (const row of n) {
+        const x = row[p], y = row[q];
+        row[p] = c * x - s * y;
+        row[q] = s * x + c * y;
+      }
+      for (let k = 0; k < 3; k++) {
+        const apk = a[p][k], aqk = a[q][k];
+        a[p][k] = c * apk - s * aqk;
+        a[q][k] = s * apk + c * aqk;
+      }
+    }
+  }
+  const ord = [0, 1, 2].sort((i, j) => a[i][i] - a[j][j]);
+  const [x, y] = ord.map((i) => v.map((row) => row[i]));
+  return { values: ord.map((i) => a[i][i]), axes: [x, y, cross(x, y)] };
+}
+
+interface Shell {
+  area: number;
+  c: number[];
+  axes: number[][];
+  moments: number[];
+  distinct: boolean;
+  unique: number; // axis whose moment differs from the other two, or -1
+}
+
+function shellBodies(part: Body, limit = 8): Shell[] {
+  const { positions: p, index } = part;
+  const tags = bodiesOf(part);
+  const groups = new Map<number, number[]>();
+  for (let t = 0; t < tags.length; t++) {
+    const id = tags[t];
+    let list = groups.get(id);
+    if (!list) groups.set(id, (list = []));
+    list.push(t);
+  }
+  if (groups.size < 2 || groups.size > 200) return [];
+  const raw: { area: number; c: number[]; I: number[] }[] = [];
+  for (const tris of groups.values()) {
+    const f0 = index[3 * tris[0]] * 3;
+    const ox = p[f0], oy = p[f0 + 1], oz = p[f0 + 2];
+    let area = 0, cx = 0, cy = 0, cz = 0;
+    const S = [0, 0, 0, 0, 0, 0];
+    for (const t of tris) {
+      const a = index[3 * t] * 3, b = index[3 * t + 1] * 3, c = index[3 * t + 2] * 3;
+      const ax = p[a] - ox, ay = p[a + 1] - oy, az = p[a + 2] - oz;
+      const bx = p[b] - ox, by = p[b + 1] - oy, bz = p[b + 2] - oz;
+      const qx = p[c] - ox, qy = p[c + 1] - oy, qz = p[c + 2] - oz;
+      const ux = bx - ax, uy = by - ay, uz = bz - az;
+      const vx = qx - ax, vy = qy - ay, vz = qz - az;
+      const A = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+      area += A;
+      const sx = ax + bx + qx, sy = ay + by + qy, sz = az + bz + qz;
+      cx += (A * sx) / 3; cy += (A * sy) / 3; cz += (A * sz) / 3;
+      const k = A / 12;
+      S[0] += k * (ax * ax + bx * bx + qx * qx + sx * sx);
+      S[1] += k * (ay * ay + by * by + qy * qy + sy * sy);
+      S[2] += k * (az * az + bz * bz + qz * qz + sz * sz);
+      S[3] += k * (ax * ay + bx * by + qx * qy + sx * sy);
+      S[4] += k * (ax * az + bx * bz + qx * qz + sx * sz);
+      S[5] += k * (ay * az + by * bz + qy * qz + sy * sz);
+    }
+    if (!(area > 0)) continue;
+    const mx = cx / area, my = cy / area, mz = cz / area;
+    const C = [
+      S[0] - area * mx * mx, S[1] - area * my * my, S[2] - area * mz * mz,
+      S[3] - area * mx * my, S[4] - area * mx * mz, S[5] - area * my * mz,
+    ];
+    const tr = C[0] + C[1] + C[2];
+    raw.push({ area, c: [mx + ox, my + oy, mz + oz], I: [tr - C[0], tr - C[1], tr - C[2], -C[3], -C[4], -C[5]] });
+  }
+  return raw.sort((x, y) => y.area - x.area).slice(0, limit).map(({ area, c, I }) => {
+    const { values: moments, axes } = eigen3(I);
+    const scale = Math.max(moments[2], 1e-12);
+    const low = moments[1] - moments[0] > 0.05 * scale;
+    const high = moments[2] - moments[1] > 0.05 * scale;
+    return { area, c, axes, moments, distinct: low && high, unique: high && !low ? 2 : low && !high ? 0 : -1 };
+  });
+}
+
+const samePose = (a: Pose, b: Pose, reach: number) =>
+  dot(a.r[0], b.r[0]) + dot(a.r[1], b.r[1]) + dot(a.r[2], b.r[2]) > 2.997 &&
+  Math.hypot(...sub(a.t, b.t)) <= Math.max(0.5, 0.02 * reach);
+
+const relDiff = (x: number, y: number) => Math.abs(x - y) / Math.max(Math.abs(x), Math.abs(y), 1e-12);
+const dist3 = (x: number[], y: number[]) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
+// Candidate poses built from matching individual bodies (and pairs/triples when a body is round or symmetric).
+function bodyStarts(a: Body, b: Body): Pose[] {
+  const sa = shellBodies(a), sb = shellBodies(b);
+  if (sa.length < 2 || sb.length < 2) return [];
+  const span = Math.max(1, ...sa.flatMap((x) => sa.map((y) => dist3(x.c, y.c))));
+  const out: Pose[] = [], maxPoses = 32;
+  const push = (pose: Pose) => {
+    if (out.length >= maxPoses || out.some((other) => samePose(pose, other, span))) return;
+    out.push(pose);
+  };
+  // 1. Pairs of bodies with three distinct principal moments.
+  const distinct: { x: Shell; y: Shell; cost: number }[] = [];
+  for (const x of sa) for (const y of sb) {
+    if (!x.distinct || !y.distinct) continue;
+    const cost = relDiff(x.area, y.area);
+    if (cost <= 0.2) distinct.push({ x, y, cost });
+  }
+  distinct.sort((u, v) => u.cost - v.cost);
+  for (const { x, y } of distinct) {
+    for (const [f, g] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const rx = scale(y.axes[0], f), ry = scale(y.axes[1], g);
+      push(turn(x.axes, [rx, ry, cross(rx, ry)], x.c, y.c));
+    }
+  }
+  // 2. A body with a unique axis (e.g. cylinder or spacer) plus the direction to a second body.
+  const pairs: { x1: Shell; y1: Shell; v1: number[]; v2: number[]; cost: number }[] = [];
+  for (const x1 of sa) for (const y1 of sb) {
+    if (x1.unique < 0 || y1.unique < 0) continue;
+    const a1 = relDiff(x1.area, y1.area);
+    if (a1 > 0.2) continue;
+    for (const x2 of sa) {
+      if (x2 === x1) continue;
+      const v1 = sub(x2.c, x1.c), d1 = Math.hypot(...v1);
+      if (d1 < 1e-3 || Math.abs(dot(unit(v1), x1.axes[x1.unique])) > 0.97) continue;
+      for (const y2 of sb) {
+        if (y2 === y1) continue;
+        const a2 = relDiff(x2.area, y2.area);
+        if (a2 > 0.25) continue;
+        const v2 = sub(y2.c, y1.c), d2 = Math.hypot(...v2);
+        if (d2 < 1e-3 || Math.abs(dot(unit(v2), y1.axes[y1.unique])) > 0.97) continue;
+        const dd = Math.abs(d1 - d2);
+        if (dd > Math.max(2, 0.1 * Math.max(d1, d2))) continue;
+        pairs.push({ x1, y1, v1, v2, cost: a1 + 0.5 * a2 + dd / span });
+      }
+    }
+  }
+  pairs.sort((u, v) => u.cost - v.cost);
+  for (const { x1, y1, v1, v2 } of pairs) {
+    for (const f of [1, -1]) {
+      push(turn(frame(scale(x1.axes[x1.unique], f), v1), frame(y1.axes[y1.unique], v2), x1.c, y1.c));
+    }
+  }
+  // 3. Non-collinear triples of bodies for spherically symmetric or coaxial shapes.
+  if (sa.length >= 3 && sb.length >= 3 && out.length < maxPoses) {
+    const triples: { x1: Shell; y1: Shell; p1: number[]; q1: number[]; p2: number[]; q2: number[]; cost: number }[] = [];
+    const lim = Math.min(sa.length, 4), limB = Math.min(sb.length, 4);
+    for (let i = 0; i < lim; i++) for (let j = i + 1; j < lim; j++) for (let k = j + 1; k < lim; k++) {
+      const [x1, x2, x3] = [sa[i], sa[j], sa[k]];
+      const p1 = sub(x2.c, x1.c), p2 = sub(x3.c, x1.c), d1 = Math.hypot(...p1), d2 = Math.hypot(...p2);
+      if (d1 < 1e-3 || d2 < 1e-3 || Math.abs(dot(unit(p1), unit(p2))) > 0.97) continue;
+      for (let u = 0; u < limB; u++) for (let v = 0; v < limB; v++) {
+        if (v === u) continue;
+        for (let w = 0; w < limB; w++) {
+          if (w === u || w === v) continue;
+          const [y1, y2, y3] = [sb[u], sb[v], sb[w]];
+          const cA = relDiff(x1.area, y1.area) + relDiff(x2.area, y2.area) + relDiff(x3.area, y3.area);
+          if (cA > 0.6) continue;
+          const q1 = sub(y2.c, y1.c), q2 = sub(y3.c, y1.c), e1 = Math.hypot(...q1), e2 = Math.hypot(...q2);
+          if (Math.abs(d1 - e1) > Math.max(2, 0.1 * Math.max(d1, e1))) continue;
+          if (Math.abs(d2 - e2) > Math.max(2, 0.1 * Math.max(d2, e2))) continue;
+          if (Math.abs(dist3(x2.c, x3.c) - dist3(y2.c, y3.c)) > Math.max(2, 0.1 * Math.max(d1, d2))) continue;
+          triples.push({ x1, y1, p1, q1, p2, q2, cost: cA });
+        }
+      }
+    }
+    triples.sort((u, v) => u.cost - v.cost);
+    for (const { x1, y1, p1, q1, p2, q2 } of triples) push(turn(frame(p1, p2), frame(q1, q2), x1.c, y1.c));
+  }
+  // 4. Identity alignment at the best-matched body pair for small turns.
+  const best = sa.flatMap((x) => sb.map((y) => ({ x, y, cost: relDiff(x.area, y.area) }))).sort((u, v) => u.cost - v.cost)[0];
+  if (best) push(turn(IDENTITY, IDENTITY, best.x.c, best.y.c));
+  return out;
+}
+
+// The turns to try: identity, along the main axes and, when two moments are so close that the axes mean
 // little, around them in steps and by the largest flat faces.
 function starts(a: Body, b: Body, steps: number) {
   const out: Pose[] = [];
   const add = (from: number[][], to: number[][]) => out.push(turn(from, to, a.c, b.c));
+  add(IDENTITY, IDENTITY);
   for (const [f, g] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     const x = scale(b.axes[0], f), y = scale(b.axes[1], g);
     add(a.axes, [x, y, cross(x, y)]);
@@ -174,7 +359,7 @@ export function lay(a: Body, b: Body, allowance: Allowance): Pose | null {
       const n = d < 1e-6 ? unit(area(b.positions, b.index[f], b.index[f + 1], b.index[f + 2])) : [(p[0] - hx) / d, (p[1] - hy) / d, (p[2] - hz) / d];
       return { p, n, d };
     }).sort((x, y) => x.d - y.d);
-    const miss = hits.reduce((sum, { d }) => sum + d * d, 0) / hits.length;
+    const miss = hits.reduce((sum, { d }) => sum + d, 0) / hits.length;
     hits.length = Math.ceil(hits.length * keep);
     const centre = scale(hits.reduce((sum, { p }) => plus(sum, p), [0, 0, 0]), 1 / hits.length);
     const m = Array.from({ length: 6 }, () => new Float64Array(7)), row = new Float64Array(7); // for a small turn and a shift
@@ -211,37 +396,70 @@ export function lay(a: Body, b: Body, allowance: Allowance): Pose | null {
   };
 
   const few = pointsOn(a, 80), some = pointsOn(a, 150), byMiss = (x: Way, y: Way) => x.miss - y.miss;
+  const pickWays = (list: Way[], keep: number) => {
+    const sorted = list.sort(byMiss);
+    if (sorted.length <= keep) return sorted;
+    // Keep the smallest rotation among poses that nearly tie the best fit.
+    const cutoff = sorted[0].miss * 1.02;
+    const tied = sorted.filter((w) => w.miss <= cutoff).sort((x, y) => angleOf(x.pose) - angleOf(y.pose));
+    const chosen = new Set(tied.slice(0, keep));
+    for (const w of sorted) {
+      if (chosen.size >= keep) break;
+      chosen.add(w);
+    }
+    return [...chosen].sort(byMiss);
+  };
+  const body = bodyStarts(a, b);
   const score = (poses: Pose[], points: number[][]) =>
     poses.map((pose) => ({ pose, miss: points.reduce((sum, p) => sum + nearest(onto, apply(pose, p)), 0) })).sort(byMiss);
-  const first = score(score(starts(a, b, 36), pointsOn(a, 25)).slice(0, 30).map(({ pose }) => pose), few);
+  const first = score(score([...body, ...starts(a, b, 36)], pointsOn(a, 25)).slice(0, 30).map(({ pose }) => pose), few);
   if (allowance.points < 0) return null;
   let ways: Way[] = [];
   for (const start of first.slice(0, 14)) {
     const way = settle(start, few, 3), { r } = way.pose;
     if (!ways.some(({ pose }) => dot(r[0], pose.r[0]) + dot(r[1], pose.r[1]) + dot(r[2], pose.r[2]) > 2.997)) ways.push(way); // 3 degrees
   }
-  ways = ways.sort(byMiss).slice(0, 12);
-  while (ways.length > 3) ways = ways.map((way) => settle(way, some, 3)).sort(byMiss).slice(0, Math.ceil(ways.length / 2));
-  // A plate with one small hole nearly fits in four ways, so only the whole surface tells which is right.
-  const many = [pointsOn(a, 600), pointsOn(b, 600)];
-  let best = ways[0], least = Infinity;
-  for (const start of ways) {
-    if (allowance.points < 0) return null;
-    const way = settle(start, some, 20), back = inverse(way.pose);
-    let miss = 0;
-    for (const p of many[0]) miss += nearest(onto, apply(way.pose, p)) ** 2;
-    for (const p of many[1]) if (miss < least) miss += nearest(from, apply(back, p)) ** 2;
-    if (miss < least) [best, least] = [way, miss];
+  ways = pickWays(ways, 12);
+  while (ways.length > 3) ways = pickWays(ways.map((way) => settle(way, some, 3)), Math.ceil(ways.length / 2));
+  // Preserve top un-drifted multi-body frame starts so an edited body cannot pull the pose off unchanged bodies.
+  const refined: Way[] = ways.map((start) => settle(start, some, 20));
+  if (body.length) {
+    for (const start of pickWays(score(body, few), 8)) {
+      const { r } = start.pose;
+      if (!refined.some(({ pose }) => dot(r[0], pose.r[0]) + dot(r[1], pose.r[1]) + dot(r[2], pose.r[2]) > 2.999999 && Math.hypot(...sub(start.pose.t, pose.t)) < 1e-3))
+        refined.push(start);
+    }
   }
+  // A plate with one small hole nearly fits in four ways, so only the whole surface tells which is right.
+  // For multi-body meshes, area-weighted sampling prevents a heavily tessellated edited body from dominating.
+  const many = body.length ? [pointsOn(a, 600, 0), pointsOn(b, 600, 0)] : [pointsOn(a, 600), pointsOn(b, 600)];
+  const pickBest = (list: { way: Way; out: number; l1: number; n: number }[]) => {
+    const minOut = Math.min(...list.map((w) => w.out));
+    const closeOut = body.length ? list.filter((w) => w.out <= minOut + Math.max(2, 0.015 * w.n)) : list;
+    const minL1 = Math.min(...closeOut.map((w) => w.l1));
+    return closeOut
+      .filter((w) => w.l1 <= minL1 * (body.length ? 1.06 : 1.03))
+      .reduce((x, y) => (angleOf(y.way.pose) < angleOf(x.way.pose) - 0.1 ? y : angleOf(x.way.pose) < angleOf(y.way.pose) - 0.1 ? x : y.l1 < x.l1 ? y : x)).way;
+  };
+  const measureWay = (way: Way, pa: number[][], pb: number[][]) => {
+    const back = inverse(way.pose);
+    let out = 0, l1 = 0;
+    for (const p of pa) { const d = nearest(onto, apply(way.pose, p)); l1 += d; if (d > 0.05) out++; }
+    for (const p of pb) { const d = nearest(from, apply(back, p)); l1 += d; if (d > 0.05) out++; }
+    return { way, out, l1, n: pa.length + pb.length };
+  };
+  const scored = refined.map((way) => {
+    if (allowance.points < 0) return null;
+    return measureWay(way, many[0], many[1]);
+  });
+  if (scored.some((s) => !s)) return null;
+  let best = pickBest(scored as { way: Way; out: number; l1: number; n: number }[]);
   // The many small triangles of a hole that became wider pull the part to one side of it, and a thin
   // plate has too little on its sides to pull it back. The least distance on average is right there.
   const even = pointsOn(a, 300, 0), back = pointsOn(b, 300, 0);
-  const average = ({ pose }: Way) => {
-    const inverted = inverse(pose);
-    return even.reduce((sum, p) => sum + nearest(onto, apply(pose, p)), 0) + back.reduce((sum, p) => sum + nearest(from, apply(inverted, p)), 0);
-  };
-  const last = [best, settle(best, even, 20), settle(best, even, 20, 1)].map((way) => ({ way, off: average(way) }));
-  best = last.reduce((x, y) => (y.off < x.off ? y : x)).way;
+  const finalWays = [best, settle(best, even, 20), settle(best, even, 20, 1)];
+  const last = finalWays.map((way) => measureWay(way, even, back));
+  best = pickBest(last);
   return allowance.points < 0 ? null : best.pose;
 }
 

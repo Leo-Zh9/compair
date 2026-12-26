@@ -316,14 +316,14 @@ function together(a: Part, b: Part, bodies: number[], pose: Pose, shift: number[
     if (from > noise) moved++;
     if (off > Math.max(noise, 0.25 * from)) astray++;
   }
-  return moved > 1 && astray < Math.max(1, moved - 1) && astray <= 1;
+  return moved > 1 && astray < moved && astray <= 1;
 }
 
 // Whether a part can have moved to this place as a whole. When one of several bodies moved, a slight turn
 // takes that one along and hardly moves the others, and it hides in round bodies. A half turn can swap two
 // equal ones. But then other bodies still are where they were. It is sure when several bodies went along.
 function carried(a: Part, b: Part, pose: Pose, shift: number[]): false | "maybe" | "sure" {
-  const box = corners(a), size = dist(box.slice(0, 3), box.slice(3), [0, 0, 0]), slight = angleOf(pose) <= 10 * TURN;
+  const box = corners(a), size = dist(box.slice(0, 3), box.slice(3), [0, 0, 0]), slight = angleOf(pose) <= 10 * TURN + 1e-6;
   if (angleOf(pose) * size <= DEFAULT_TOL.posMM) return "maybe";
   const bodies = bodiesOf(a), one = bodies.every((body) => body === bodies[0]);
   const own = shift.some(Boolean) ? null : ownTriangles(a, b)[0]; // the triangles that are not where they were
@@ -944,9 +944,15 @@ export function approximateDiff(
     }
     const fewest = Math.min(...places.map((p) => p.share(points(p.along))));
     const best = places.filter((p) => p.share(points(p.along)) <= fewest + 0.02).sort((x, y) => x.moved - y.moved)[0];
+    const multi = (() => { const tags = bodiesOf(b); return tags.some((id) => id !== tags[0]); })();
     const better = (now: Place, before: Place, list: Points) => {
       const [off, was] = [now.off(list), before.off(list)], few = 2 * now.share(list);
       return before.share(list) > few && off.filter((v, i) => v && !was[i]).length <= 0.05 * few * list.length;
+    };
+    const turnedBetter = (now: Place, before: Place, list: Points) => {
+      const [off, was] = [now.off(list), before.off(list)];
+      return multi && now.turned && before.share(list) > 0.9 && now.share(list) < 0.7 &&
+        off.filter((v, i) => v && !was[i]).length <= 0.05 * list.length;
     };
     const clear = best && [points(best.along), points()].some((list) => better(best, stay, list) &&
       places.every((p) => 3 * dist(p.along, best.along, [0, 0, 0]) <= best.moved || p.share(list) > 2 * best.share(list)));
@@ -959,17 +965,17 @@ export function approximateDiff(
     if (alone && !(shifted.found && alike)) return shifted.closely();
     // A place only a little beside the other one can be a middle way that brings more within the threshold.
     const pose = lays(bodyOf(b), bodyOf(h)), near = 4 * Number(shifted.found?.threshold_mm ?? 0);
-    const other = pose && points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near);
+    const along = pose && carried(b, h, pose, shift);
+    const other = pose && (along === "sure" || points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near));
     const laid = other && measure([0, 0, 0], true, pose);
     const rival = alone ? shifted : best;
     // A part that stayed was more likely edited.
     const least = rival && (shifted === stay ? 0.125 : 0.25) * rival.closely().gap;
-    const along = laid && carried(b, h, pose, shift);
     if (laid && along && least && alike && laid.gap <= least && laid.closely().gap <= least) return laid.closely();
     // Several bodies that all went along say more than the points, of which some always fit by chance.
     if (laid && along === "sure" && 2 * laid.share(points()) < shifted.share(points())) return laid.closely();
     if (alone) return shifted.closely();
-    if (laid && along && better(laid, shifted, points()) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
+    if (laid && along && (better(laid, shifted, points()) || turnedBetter(laid, shifted, points())) && (!best || laid.share(points()) < 0.8 * best.share(points()))) return laid.closely(); // a turn is more to claim than a shift
     // Two shapes that lie beside each other and fit nowhere: how far apart they are is no size of an edit.
     const from = corners(b), to = corners(h);
     return { ...shifted.closely(), unclear: shifted === stay && [0, 1, 2].some((i) => from[i] + shift[i] > to[i + 3] || to[i] > from[i + 3] + shift[i]) };
