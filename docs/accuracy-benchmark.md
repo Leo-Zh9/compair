@@ -2,7 +2,7 @@
 
 This is a repeatable, analytic benchmark of the production browser comparison entry point
 (`site/src/formats/compare.ts`), run under Node, without the browser UI. It complements the
-[assembly evaluation](browser-evaluation.md) and the [real-file review scorecard](website-benchmark.md).
+[assembly evaluation](browser-evaluation.md) and the [real revision reports](../results/real/README.md).
 It does not test the native STEP CLI; its STEP results are specifically for the browser engine.
 
 ## Reproduce
@@ -25,8 +25,9 @@ node --test scripts/accuracy.test.mjs
 ```
 
 The default run is diagnostic, so it completes and records failing cases. The optional acceptance gate
-fails on a wrong/missed/extra change, a false alarm, an inconclusive/error answer, or an inaccurate or
-missing numeric measurement. This is not a blanket release gate for all current formats.
+fails on a wrong/missed/extra change, a false alarm, an inconclusive/error answer, an inaccurate or
+missing numeric measurement, a partial or inconclusive review, or a missing or incorrect asserted
+identity or before/after value. This is not a blanket release gate for all current formats.
 
 The first integrated precision and bounded-surface milestone meets acceptance on all 43 controlled
 cases at their prescribed thresholds. The normal site test command now runs these qualified
@@ -91,6 +92,15 @@ declared unit. These are test criteria for known synthetic pairs, not product-wi
 - Sample-only estimates may match known truth in these cases; that does not certify unsampled
   regions. The gate checks these particular classifications and measurements, not a universal
   mathematical proof.
+- For fixtures with independently specified entity names, match the reported identity. For scalar
+  properties and moves with independently specified before and after values, compare both endpoints
+  using the measurement error limit. A correct magnitude alone is insufficient. Fixtures without
+  such ground truth explicitly record the dimension as not asserted.
+- Retain report coverage (limited, partial, inconclusive, or unreported) separately from detection and
+  measurement. A valid measurement in a partial review stays valid, but the combined gate does not
+  accept that review as complete. Limited coverage is still not proof of source-file equivalence.
+  The recorded historical baseline files use the original scorer and must not be reinterpreted as
+  results from the expanded gate.
 - Results retain evidence, uncertainty, measured vs. expected values, per-unit measurement error,
   per-format classification counts and elapsed time. Error averages exclude absent measurements,
   whose counts are shown separately. Timing is diagnostic: no latency target is set.
