@@ -87,3 +87,50 @@ test("qualified controlled accuracy fixtures remain within acceptance limits", {
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + "\n" + run.stderr);
 });
+
+
+test("known identity and before/after values are independently checked", () => {
+  const fixture = { expected: {
+    category: "property_changed", identity: "CIRCLE A", direction: { before: 5, after: 5.02 },
+    measurement: { kind: "property", field: "radius (mm)", value: 0.02, errorLimit: 1e-9, unit: "mm" },
+  } };
+  const change = { category: "property_changed", field: "radius (mm)", name: "CIRCLE A", before: 5, after: 5.02 };
+  for (const [actual, identity, direction] of [
+    [change, "match", "match"],
+    [{ ...change, name: "CIRCLE B" }, "mismatch", "match"],
+    [{ ...change, before: 10, after: 9.98 }, "match", "mismatch"],
+    [{ ...change, before: 5.02, after: 5 }, "match", "mismatch"],
+  ]) {
+    const scored = row(fixture, report([actual]));
+    assert.equal(scored.outcome, "true_positive");
+    assert.equal(scored.measurement.status, "within_error");
+    assert.equal(scored.identity.status, identity);
+    assert.equal(scored.direction.status, direction);
+    assert.equal(passes(scored), identity === "match" && direction === "match");
+  }
+});
+
+test("correct measurement or absence does not establish complete review coverage", () => {
+  const partial = row(negative, { ...report([], [{ kind: "left_out", differs: false }]), coverage: { method: "drawing", state: "partial" } });
+  assert.equal(partial.outcome, "true_negative");
+  assert.equal(passes(partial), false);
+  const uncertain = row(positive, { ...report([one()]), coverage: { method: "mesh", state: "inconclusive" } });
+  assert.equal(uncertain.outcome, "true_positive");
+  assert.equal(uncertain.measurement.status, "within_error");
+  assert.equal(passes(uncertain), false);
+  const limited = row(positive, { ...report([one()]), coverage: { method: "mesh", state: "limited" } });
+  assert.equal(passes(limited), true);
+  const summary = summarize([partial, uncertain, limited]);
+  assert.deepEqual(summary.coverage, { limited: 1, partial: 1, inconclusive: 1, unreported: 0 });
+  assert.equal(summary.measurements.within_error, 2);
+});
+
+test("movement requires signed before/after centers, not just distance", () => {
+  const moved = { expected: { category: "position_modified", identity: "part",
+    direction: { before: [5,5,5], after: [5.5,5,5] },
+    measurement: { kind: "movement", value: 0.5, errorLimit: 0.001, unit: "mm" } } };
+  const scored = row(moved, report([{ category: "position_modified", name: "part", before: [5,5,5], after: [4.5,5,5], evidence: { centroid_moved_mm: 0.5 } }]));
+  assert.equal(scored.measurement.status, "within_error");
+  assert.equal(scored.direction.status, "mismatch");
+  assert.equal(passes(scored), false);
+});
