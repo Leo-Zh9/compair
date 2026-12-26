@@ -21,6 +21,7 @@ export type Shape = {
   radius?: number;
   start?: number; // degrees, from 0 to 360
   span?: number;
+  thickness?: number; // DXF group code 39, in mm
 };
 export type Entity = RecordItem & {
   handle: string;
@@ -78,10 +79,11 @@ export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1]
 const tidy = (v: number) => String(+v.toPrecision(12));
 
 export function describe(layer: string, shape: Shape) {
-  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span } = shape;
+  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span, thickness } = shape;
   const fields = new Map([["layer", layer]]);
-  if (shape.curve) return fields.set("curve", describeCurve(shape));
-  if (shape.axes) return new Map([...fields, ["center (mm)", points[0].join(", ")], ...describeEllipse(shape)]);
+  const withThickness = (map: Map<string, string>) => (thickness !== undefined ? map.set("thickness (mm)", String(thickness)) : map);
+  if (shape.curve) return withThickness(fields.set("curve", describeCurve(shape)));
+  if (shape.axes) return withThickness(new Map([...fields, ["center (mm)", points[0].join(", ")], ...describeEllipse(shape)]));
   if (radius === undefined) {
     const listed = loop && !closed ? [...points, points[0]] : points;
     listed.forEach((p, i) => {
@@ -100,7 +102,7 @@ export function describe(layer: string, shape: Shape) {
     fields.set("radius (mm)", String(radius));
     if (span !== undefined) fields.set("arc (°)", tidy(start) + " – " + tidy(start + span));
   }
-  return fields;
+  return withThickness(fields);
 }
 
 // Find equal numbers without comparing all of them. Each entry is stored in one cell and looked up
@@ -203,7 +205,12 @@ function closest(a: Shape, b: Shape) {
 
 // The fields of b, written the way a writes them, so that only real differences differ.
 export function fieldsLike(a: Entity, b: Entity) {
-  if (a.shape.curve && b.shape.curve) return new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
+  if (a.shape.curve && b.shape.curve) {
+    const fields = new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
+    const thickness = equal(a.shape.thickness ?? 0, b.shape.thickness ?? 0) ? a.shape.thickness : b.shape.thickness;
+    if (thickness !== undefined) fields.set("thickness (mm)", String(thickness));
+    return fields;
+  }
   const old = a.shape,
     shape = old.axes && b.shape.axes ? ellipseLike(old, b.shape) : { ...readFrom(b.shape, begin(old, b.shape)) };
   shape.points = shape.points.map((p, i) => p.map((v, k) => (old.points[i] && equal(old.points[i][k], v) ? old.points[i][k] : v)) as Point);
@@ -227,6 +234,7 @@ export function fieldsLike(a: Entity, b: Entity) {
       if (arcLength(old.span! - shape.span!, old.radius) <= tolerance) shape.span = old.span;
     }
   }
+  if (equal(old.thickness ?? 0, shape.thickness ?? 0)) shape.thickness = old.thickness;
   return describe(b.layer, shape);
 }
 

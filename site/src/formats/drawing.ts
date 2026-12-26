@@ -16,7 +16,7 @@ import { Unsupported } from "./unsupported.ts";
 const known = new Set(
   ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY HELIX " +
     "IMAGE LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POLYLINE RAY REGION " +
-    "SHAPE SUN SURFACE TOLERANCE VERTEX WIPEOUT XLINE").split(" "),
+    "SHAPE SUN SURFACE TOLERANCE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
 );
 // Left out of the comparison of shapes, and compared as they are written.
 const annotations = new Map([
@@ -41,7 +41,7 @@ const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && 
 export function refuseBinary(bytes: Uint8Array) {
   const text = (part: Uint8Array) => String.fromCharCode(...part);
   if (!text(bytes.subarray(0, 18)).startsWith("AutoCAD Binary DXF")) return;
-  if (text(bytes.subarray(18, 22)) !== "\r\n\x1a\0" || text(bytes.subarray(-5)) !== "\0EOF\0") throw new Error("Incomplete binary DXF.");
+  if (text(bytes.subarray(18, 22)) !== "\r\n\x1a\0" || text(bytes.subarray(-5)) !== "\0EOF\0") throw new Error("Incomplete binary DXF. Export the drawing again as an ASCII DXF.");
   throw new Unsupported("Save the drawing as an ASCII DXF.");
 }
 
@@ -52,6 +52,12 @@ const round = (n: number, step: number) => (Math.abs(n) < 1e9 ? Math.round(n / s
 const maxCorners = 10_000; // of one polyline
 const maxPoints = 325_000; // as many as 5,000 circles take
 const longest = 500; // characters of a number or a name. The format allows 255.
+const decimalComma = /^[+-]?(?:\d+(?:\.\d{3})*,\d+|,\d+)(?:[eE][+-]?\d+)?$/;
+function readNumber(value: string | undefined) {
+  if (value && decimalComma.test(value.trim()))
+    throw new Error("A number in the DXF uses a decimal comma, as in 4,2. Export the drawing with decimal points (4.2).");
+  return numbers(value, 1)[0];
+}
 
 // Visit the points themselves. A curve in three.js spaces its samples evenly, which cuts corners.
 class Path extends Curve<Vector3> {
@@ -110,7 +116,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   function sound() {
     if (sounds.has(data)) return;
     sounds.add(data);
-    for (const [code, values] of data) if (numeric(code)) values.forEach((value) => numbers(value, 1));
+    for (const [code, values] of data) if (numeric(code)) values.forEach((value) => readNumber(value));
   }
   function refuse(reason: string) {
     sound();
@@ -124,8 +130,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   const free = (nth: number) => (type === "MTEXT" ? nth > 0 : type === "HATCH" && (nth > 1 || (nth ? data.get(72)?.at(-1) === "3" : !data.has(91))));
   const styleName = (code: number) => (data.get(code)?.[0] ?? "").toUpperCase();
   const grid = (code: number) => {
-    const n = data.has(code) ? numbers(data.get(code)![0], 1)[0] : 1;
-    if (!Number.isInteger(n) || n < 0) throw new Error("Invalid DXF block.");
+    const n = data.has(code) ? readNumber(data.get(code)![0]) : 1;
+    if (!Number.isInteger(n) || n < 0) throw new Error("Invalid DXF block. A block grid has an invalid row or column count. Export the drawing again.");
     return n || 1;
   };
   const count = counter(blocks, (raw) => {
@@ -169,16 +175,17 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       return leave(noun, style ? [raw.text, style] : [raw.text], at);
     }
     const other = unseen.get(type);
-    if (other !== undefined) return skip(type === "VIEWPORT" && !at && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
+    if (other !== undefined && (type !== "VIEWPORT" || (!at && onPaper())))
+      return skip(type === "VIEWPORT" && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
     const shown = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
     if (!at && onPaper()) return skip("layout shape");
     if (!shown && !known.has(type)) throw new Error("Unknown DXF entity.");
     if (!shown) {
-      const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : "");
+      const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : type === "VIEWPORT" ? " in model space" : "");
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
-    const val = (k: number, i = 0) => numbers(get(k, i), 1)[0];
+    const val = (k: number, i = 0) => readNumber(get(k, i));
     const mm = (k: number, i = 0) => {
       const v = +(val(k, i) * scale).toPrecision(12);
       return Math.abs(v) < 1e-9 ? 0 : v; // exporters write 0 as 1e-15
@@ -186,8 +193,9 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     // In a spline 42 is a tolerance, and its normal changes nothing because its points are never mirrored.
     const flat = { LWPOLYLINE: [210, 220], ELLIPSE: [210, 220], SPLINE: [32, 33], INSERT: [210, 220] }[type] ?? [42, 210, 220];
     // Programs leave heights of less than a thousandth of a millimeter in a flat drawing, and as little of a tilt.
+    // Thickness (39) extrudes a flat entity perpendicularly and is compared as a property rather than refused.
     if (raw.flat === undefined) raw.flat = !(
-      [30, 31, 38, 39, 67, ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
+      [30, 31, 38, 67, ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
       (type !== "SPLINE" && get(230) && Math.abs(Math.abs(val(230)) - 1) > 1e-9)
     );
     if (!raw.flat) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
@@ -200,14 +208,14 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       handle = (at?.handle ?? "") + own;
     let layer = get(8) ?? "0";
     // Each entity of a block repeats these.
-    if ([own, layer, type === "INSERT" ? get(2) : ""].some((name) => name && name.length > longest)) throw new Error("A DXF name is too long.");
+    if ([own, layer, type === "INSERT" ? get(2) : ""].some((name) => name && name.length > longest)) throw new Error("A DXF name is too long. A layer, handle or block name cannot be read.");
     if (at && layer === "0") layer = at.layer; // such an entity is on the layer of its block
     if (type === "INSERT") return insert(own, layer, back, at);
-    if (type === "LWPOLYLINE" && val(90) !== data.get(10)?.length) throw new Error("Invalid polyline length."); // corners would be lost
+    if (type === "LWPOLYLINE" && val(90) !== data.get(10)?.length) throw new Error("A polyline in the DXF lists the wrong number of corners. Export the drawing again."); // corners would be lost
     // A polyline with one corner draws nothing.
     if (type === "LWPOLYLINE" && val(90) === 1) return leave("single-point polyline", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
     if (type === "ELLIPSE" && !mm(11) && !mm(21)) return leave("single-point ellipse", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
-    if (items.has(handle)) throw new Error("Duplicate DXF handle.");
+    if (items.has(handle)) throw new Error("Two items in the DXF share the same ID (handle). Export the drawing again.");
     if (items.size >= maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
     const name = (at?.name ?? "") + (raw.label ?? type) + " " + own;
     const put = (p: Point) => (to ? placed(to, p) : p),
@@ -221,7 +229,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       shape = { kind: type, points };
     } else if (type === "LWPOLYLINE") {
       const n = val(90);
-      if (!Number.isInteger(n) || n < 2 || n > maxCorners) throw new Error("Invalid polyline length.");
+      if (!Number.isInteger(n) || n < 2) throw new Error("A polyline in the DXF lists the wrong number of corners. Export the drawing again.");
+      if (n > maxCorners) throw new Error("A polyline in the DXF has too many corners (at most 10,000). Simplify the outline or export it again.");
       const corners = Array.from({ length: n }, (_, i) => put([mm(10, i), mm(20, i)]));
       const bulges = corners.map((_, i) => (get(42, i) === undefined ? 0 : val(42, i) * (to?.mirrored ? -1 : 1)));
       if (bulges.some((b) => b)) round();
@@ -236,7 +245,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
         return here ? turned(here, d) : d;
       };
       const control = all(10, place);
-      if (Math.max(control.length, data.get(11)?.length ?? 0) > 10000) throw new Error("Invalid DXF spline.");
+      if (Math.max(control.length, data.get(11)?.length ?? 0) > 10000) throw new Error("Invalid DXF spline. It has too many points (at most 10,000). Simplify the curve or export it again.");
       const flags = get(70) === undefined ? 0 : val(70);
       shape = control.length
         ? spline(control, val(71), all(40, val), data.has(41) ? all(41, val) : control.map(() => 1))
@@ -270,8 +279,10 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       if (type === "CIRCLE") course = () => [[-radius, 0], [radius, 0], [0, -radius], [0, radius]].map(([x, y]) => [center[0] + x, center[1] + y]);
       points = trace({ center, radius, start: shape.start ?? 0, sweep: shape.span ?? 360 });
     }
+    const thickness = get(39) !== undefined ? mm(39) : 0;
+    if (Math.abs(thickness) > 1e-3) shape.thickness = thickness;
     if (!reading) segments += Math.max(points.length, data.get(10)?.length ?? 0);
-    if (segments > maxPoints) throw new Error("Drawing is too complex.");
+    if (segments > maxPoints) throw new Error("Drawing is too complex. It has too many line segments or points to compare. Simplify it and export again.");
     const preview = () => fromGeometry(new TubeGeometry(new Path(points), points.length - 1, 0.15 * Math.min(1, scale), 6, false), name, new Matrix4(), 1);
     const item: Entity = {
       name,
@@ -300,13 +311,13 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (!outer) work += steps;
     if (items.size + shapes > maxParts || work > 10 * maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
     const read = (from: Raw["data"], code: number, otherwise = 0) =>
-      from.has(code) ? numbers(from.get(code)![0], 1)[0] : otherwise;
+      from.has(code) ? readNumber(from.get(code)![0]) : otherwise;
     const base = definition!.data;
     if (read(base, 70) & 60) return refuse("A block of the drawing is in another file.");
     if (Math.abs(read(base, 30) * scale) > 1e-9) return refuse("Use flat DXF model space. The file has a block outside it.");
     data = raw.data;
     const across = [read(data, 41, 1), read(data, 42, 1)] as Point;
-    if (!across[0] || !across[1]) throw new Error("Invalid DXF block.");
+    if (!across[0] || !across[1]) throw new Error("Invalid DXF block. A block has a scale of zero. Export the drawing again.");
     // On the back, x runs the other way: for the place, the turn, the scale and the grid.
     const side = back ? -1 : 1;
     const placed: Insert = {
@@ -353,14 +364,14 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]);
     let value = lines[i + 1]?.trim();
-    if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF.");
+    if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF. The file does not look like a plain-text DXF drawing.");
     if (code === 0) {
       let raw: Raw = { type, data, written };
       if (chain && type === "SEQEND") {
         raw = polyline(chain.raw, chain.corners);
         if (cuts.size) cuts.set(raw.data, [chain.raw.data, ...chain.corners].flatMap((from) => cuts.get(from) ?? []));
         chain = undefined;
-      } else if (chain && type !== "VERTEX") throw new Error("Incomplete DXF polyline.");
+      } else if (chain && type !== "VERTEX") throw new Error("Incomplete DXF polyline. Its end marker (SEQEND) is missing. Export the drawing again.");
       if (chain) {
         if (chain.corners.length <= maxCorners) chain.corners.push(data); // one too many is enough to refuse it
       } else if (type === "POLYLINE") chain = { raw, corners: [] };
@@ -389,11 +400,11 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     } else if (section === "HEADER" && code === 9 && value === "$INSUNITS") {
       const id = Number(lines[i + 3]);
       const other = tooFar.get(id);
-      if (id !== 0 && !lengths.has(id) && !other) throw new Error("Unsupported DXF units.");
+      if (id !== 0 && !lengths.has(id) && !other) throw new Error("Unsupported DXF units. The file uses a unit code that cannot be read. Export it in millimeters or inches.");
       if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
       scale = lengths.get(id) ?? scale;
     } else if (type) {
-      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value.");
+      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read.");
       if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
         const name = valueOf(type, code), short = fewer?.digits.get(name);
         const whole = value;
@@ -420,7 +431,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.
-  if (!seenEnd || section || !drawn) throw new Error("Incomplete or empty DXF.");
+  if (!seenEnd || section || !drawn) throw new Error("Incomplete or empty DXF. Its end marker (EOF) or shapes are missing. Export the drawing again.");
   layouts();
   if (refused) throw refused;
   if (!items.size)
