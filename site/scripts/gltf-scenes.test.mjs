@@ -35,7 +35,13 @@ for (const glb of [false, true]) test((glb ? "GLB" : "glTF") + " discloses omitt
   const report = (await compare(a, input(hidden, glb), undefined, settings)).report;
   assert.deepEqual(report.changes, []);
   assert.equal(report.coverage.state, "partial");
-  assert.ok(report.remarks.some((r) => r.kind === "not_compared" && r.differs && r.text.includes("scene 2 of 2") && r.text.includes("cannot be ruled out")));
+  assert.ok(report.remarks.some((r) =>
+    r.kind === "not_compared" &&
+    r.differs &&
+    r.text.includes("scene 2 of 2") &&
+    r.text.includes("old file") &&
+    r.text.includes("new file") &&
+    r.text.includes("cannot be ruled out")));
   assert.match(coverageText(report), /not fully compared/);
   const visible = structuredClone(fixture);
   visible.nodes[1].translation = [0.001, 0, 0];
@@ -57,7 +63,39 @@ test("single-scene files retain ordinary coverage and invalid selections are ref
   const report = (await compare(input(single), input(single), undefined, settings)).report;
   assert.equal(report.coverage.state, "limited");
   assert.ok(!report.remarks?.some((r) => r.kind === "not_compared"));
-  await assert.rejects(model(input({ ...fixture, scene: 2 }), "mm"), /Invalid glTF default scene/);
+  const asymmetricOld = (await compare(input(fixture), input(single), undefined, settings)).report;
+  assert.equal(asymmetricOld.coverage.state, "partial");
+  assert.ok(asymmetricOld.remarks.some((r) =>
+    r.kind === "not_compared" &&
+    r.differs &&
+    r.text.includes("scene 2 of 2") &&
+    r.text.includes("old file") &&
+    !r.text.includes("new file")));
+  const asymmetricNew = (await compare(input(single), input(fixture), undefined, settings)).report;
+  assert.equal(asymmetricNew.coverage.state, "partial");
+  assert.ok(asymmetricNew.remarks.some((r) =>
+    r.kind === "not_compared" &&
+    r.differs &&
+    r.text.includes("scene 2 of 2") &&
+    r.text.includes("new file") &&
+    !r.text.includes("old file")));
+  const noScenes = structuredClone(fixture);
+  delete noScenes.scenes;
+  for (const invalid of [
+    { ...fixture, scene: 2 },
+    { ...fixture, scene: null },
+    { ...fixture, scene: -1 },
+    { ...fixture, scene: 0.5 },
+    { ...fixture, scene: "0" },
+    { ...noScenes, scene: null },
+    { ...noScenes, scene: -1 },
+    { ...noScenes, scene: 0.5 },
+    { ...noScenes, scene: "0" },
+    { ...fixture, scene: 0, scenes: [] },
+    { ...fixture, scene: 0, scenes: {} },
+  ]) {
+    await assert.rejects(model(input(invalid), "mm"), /Invalid glTF default scene/);
+  }
   const implicit = structuredClone(fixture);
   delete implicit.scene;
   const parsed = await model(input(implicit), "mm");

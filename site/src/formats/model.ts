@@ -216,10 +216,14 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");
-      const selected = json.scene ?? 0;
-      if (json.scenes !== undefined && (!Array.isArray(json.scenes) || !Number.isInteger(selected) || selected < 0 || selected >= json.scenes.length))
+      const selected = json.scene === undefined ? 0 : json.scene;
+      if (
+        !Number.isInteger(selected) ||
+        selected < 0 ||
+        (json.scenes !== undefined && (!Array.isArray(json.scenes) || selected >= json.scenes.length))
+      )
         throw new Error("Invalid glTF default scene.");
-      checkGltf(json);
+      checkGltf({ ...json, scene: selected });
       let unpacked = 0;
       for (const view of json.bufferViews ?? [])
         for (const name of ["EXT_meshopt_compression", "KHR_meshopt_compression"]) {
