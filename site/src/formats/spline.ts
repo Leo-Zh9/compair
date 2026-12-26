@@ -37,6 +37,7 @@ function sampled(curve: Omit<Curve, "path" | "long">, points: Point[]): Shape {
     rough = false;
   // Halve each step that bends more than about 14 degrees, as next to a tight corner.
   const add = (to: number, q: Point, depth: number) => {
+    if (rough) return;
     const from = times[times.length - 1],
       p = path[path.length - 1],
       middle = (from + to) / 2,
@@ -46,19 +47,23 @@ function sampled(curve: Omit<Curve, "path" | "long">, points: Point[]): Shape {
     if (depth && halves > 1.002 * straight + 1e-6) {
       if (path.length >= MAX_PATH_POINTS) {
         rough = true;
-      } else {
-        add(middle, m, depth - 1);
-        add(to, q, depth - 1);
         return;
       }
+      add(middle, m, depth - 1);
+      if (!rough) add(to, q, depth - 1);
+      return;
     }
     times.push(to);
     path.push(q);
     long += (4 * halves - straight) / 3; // what ever shorter steps would add up to
   };
-  for (let i = 1; i < curve.times.length; i++) {
+  for (let i = 1; i < curve.times.length && !rough; i++) {
     const t = curve.times[i];
     add(t, at(t), 8);
+  }
+  if (rough && times[times.length - 1] !== 1) {
+    times.push(1);
+    path.push(at(1));
   }
   // The control points bound the curve, whichever way round it is written.
   return {
@@ -537,7 +542,7 @@ type StrayBudget = {
 };
 
 type NearEdge = { i: number; f: number; least: number };
-type Around = { from: Point; best: number; near: NearEdge[] };
+type Around = { from: Point; best: number; near: NearEdge[]; incomplete: boolean };
 
 // Return an array marking which parameter intervals of `from` may differ from `to` when both
 // share the same structural parameterization. Returns undefined when full comparison is needed.
@@ -557,7 +562,7 @@ function changedIntervals(
   if (!moved.length && sameNums(from.knots, to.knots) && sameNums(from.weights, to.weights)) return [];
 
   if (from.degree !== undefined) {
-    if (!sameNums(from.knots, to.knots) || !sameNums(from.weights, to.weights)) return undefined;
+    if (!exactNums(from.knots, to.knots) || !exactNums(from.weights, to.weights)) return undefined;
     const deg = from.degree,
       knots = from.knots!;
     const raw: [number, number][] = [];
@@ -596,7 +601,7 @@ function mergeIntervals(raw: [number, number][]): [number, number][] {
   const out: [number, number][] = [raw[0]];
   for (let i = 1; i < raw.length; i++) {
     const prev = out[out.length - 1];
-    if (raw[i][0] <= prev[1] + 1e-12) {
+    if (raw[i][0] <= prev[1]) {
       if (raw[i][1] > prev[1]) prev[1] = raw[i][1];
     } else {
       out.push(raw[i]);
@@ -607,13 +612,16 @@ function mergeIntervals(raw: [number, number][]): [number, number][] {
 
 const sameNums = (p: number[] = [], q: number[] = []) =>
   p.length === q.length && p.every((v, i) => Math.abs(v - q[i]) <= 1e-9);
+const exactNums = (p: number[] = [], q: number[] = []) =>
+  p.length === q.length && p.every((v, i) => v === q[i]);
 
 // Query the BVH of `to` for all edges whose expanded distance from `from` could be <= exact minimum.
 function queryAround(bvh: EdgeBVH, from: Point, initBest: number, budget: StrayBudget): Around {
   const near: NearEdge[] = [];
-  if (!bvh.count) return { from, best: Infinity, near };
+  if (!bvh.count) return { from, best: Infinity, near, incomplete: false };
   const [x, y] = from;
   let best = initBest;
+  let incomplete = false;
   const { stack, distStack, left, right, minX, minY, maxX, maxY, order, px, py, ax, ay, lenSq, slack, edgeIndex } = bvh;
   let sp = 1;
   stack[0] = 0;
@@ -624,6 +632,7 @@ function queryAround(bvh: EdgeBVH, from: Point, initBest: number, budget: StrayB
     if (nd > best) continue;
     if (++budget.nodes > MAX_BVH_NODES) {
       budget.incomplete = true;
+      incomplete = true;
       break;
     }
     const l = left[node];
@@ -633,6 +642,7 @@ function queryAround(bvh: EdgeBVH, from: Point, initBest: number, budget: StrayB
       for (let k = start; k < end; k++) {
         if (++budget.checks > MAX_STRAY_CHECKS) {
           budget.incomplete = true;
+          incomplete = true;
           break;
         }
         const e = order[k],
@@ -647,7 +657,7 @@ function queryAround(bvh: EdgeBVH, from: Point, initBest: number, budget: StrayB
         if (d - s <= best) near.push({ i: edgeIndex[e], f, least: d - s });
         if (d + s < best) best = d + s;
       }
-      if (budget.incomplete) break;
+      if (incomplete) break;
       continue;
     }
     const rc = right[node];
@@ -674,20 +684,28 @@ function queryAround(bvh: EdgeBVH, from: Point, initBest: number, budget: StrayB
       }
     }
   }
-  return { from, best, near };
+  return { from, best, near, incomplete };
 }
 
 // The edges only come close to the curve, so slide along the curve itself to the nearest point.
-function measureAway(to: Curve, { from, near }: Around, budget: StrayBudget, initialExact = Infinity): number {
+function measureAway(
+  to: Curve,
+  { from, near, incomplete: queryIncomplete }: Around,
+  budget: StrayBudget,
+  initialExact = Infinity,
+): { dist: number; incomplete: boolean } {
+  if (queryIncomplete) return { dist: Infinity, incomplete: true };
   let exact = initialExact;
-  if (exact < 1e-6) return exact;
+  if (exact < 1e-6) return { dist: exact, incomplete: false };
   near.sort((a, b) => a.least - b.least);
   const [fx, fy] = from;
+  let incomplete = false;
   for (let idx = 0; idx < near.length; idx++) {
     const { i, f, least } = near[idx];
     if (least > exact || exact < 1e-6) break;
     if (budget.evals >= MAX_AWAY_EVALS) {
       budget.incomplete = true;
+      incomplete = true;
       break;
     }
     const start = to.times[i],
@@ -698,11 +716,17 @@ function measureAway(to: Curve, { from, near }: Around, budget: StrayBudget, ini
       const p = to.at(t);
       return Math.hypot(fx - p[0], fy - p[1]);
     };
+    if (!(span > 0)) {
+      const cur = distAt(start);
+      if (cur < exact) exact = cur;
+      continue;
+    }
     let t = start + f * span,
       step = Infinity;
     for (let k = 0; k < 6 && Math.abs(step) > 1e-9; k++) {
       if (budget.evals >= MAX_AWAY_EVALS) {
         budget.incomplete = true;
+        incomplete = true;
         break;
       }
       budget.evals += 2;
@@ -720,12 +744,13 @@ function measureAway(to: Curve, { from, near }: Around, budget: StrayBudget, ini
       step = clamped - t;
       t = clamped;
     }
-    if (budget.incomplete) break;
+    if (incomplete) break;
     if (Math.abs(step) <= 1e-6 * span) continue;
     // The curve turns too sharply here to slide along it, so close in from both sides.
     for (let a = start, b = end, k = 0; k < 40; k++) {
       if (budget.evals >= MAX_AWAY_EVALS) {
         budget.incomplete = true;
+        incomplete = true;
         break;
       }
       const u = a + (b - a) / 3,
@@ -737,11 +762,12 @@ function measureAway(to: Curve, { from, near }: Around, budget: StrayBudget, ini
       if (du < dv) b = v;
       else a = u;
     }
+    if (incomplete) break;
   }
-  return exact;
+  return { dist: exact, incomplete };
 }
 
-function pointCurveDist(to: Curve, bvh: EdgeBVH, from: Point, budget: StrayBudget): number {
+function pointCurveDist(to: Curve, bvh: EdgeBVH, from: Point, budget: StrayBudget): { dist: number; incomplete: boolean } {
   const around = queryAround(bvh, from, Infinity, budget);
   return measureAway(to, around, budget);
 }
@@ -765,22 +791,31 @@ function stray(
     for (let i = 1; i < times.length; i++) {
       const a = times[i - 1],
         b = times[i];
-      while (iv < intervals.length && intervals[iv][1] <= a + 1e-12) iv++;
-      if (iv < intervals.length && intervals[iv][0] < b - 1e-12) {
-        activeSegments.push([Math.max(a, intervals[iv][0]), Math.min(b, intervals[iv][1])]);
+      while (iv < intervals.length && intervals[iv][1] <= a) iv++;
+      let j = iv;
+      while (j < intervals.length && intervals[j][0] < b) {
+        const lo = Math.max(a, intervals[j][0]),
+          hi = Math.min(b, intervals[j][1]);
+        if (hi > lo) activeSegments.push([lo, hi]);
+        if (intervals[j][1] > b) break;
+        j++;
       }
+      iv = j;
     }
   } else {
     for (let i = 1; i < times.length; i++) activeSegments.push([times[i - 1], times[i]]);
   }
   if (!activeSegments.length) return { far: 0, incomplete: false };
 
-  const sampleGroups: { t: number; from: Point; best: number; near: NearEdge[]; seedExact: number }[][] = [];
+  type Sample = { t: number; from: Point; best: number; near: NearEdge[]; incomplete: boolean; seedExact: number };
+  const sampleGroups: Sample[][] = [];
   const totalRaw = activeSegments.length * 8;
   const stride = totalRaw > MAX_STRAY_SAMPLES ? Math.ceil(totalRaw / MAX_STRAY_SAMPLES) : 1;
-  if (stride > 1) budget.incomplete = true;
+  let overSampled = stride > 1;
+  let samplesTaken = 0;
 
-  const makeSample = (t: number) => {
+  const makeSample = (t: number): Sample => {
+    samplesTaken++;
     const from = at(t);
     let seedExact = Infinity;
     // When both curves share parameterization, the same parameter is usually right next to `from`.
@@ -793,16 +828,32 @@ function stray(
     return { t, ...around, seedExact };
   };
 
-  let curGroup: { t: number; from: Point; best: number; near: NearEdge[]; seedExact: number }[] = [];
+  let curGroup: Sample[] = [];
   let prevEnd = -1;
   let seenIdx = 0;
+  let groupIdx = 0;
   for (let i = 0; i < activeSegments.length; i++) {
+    if (samplesTaken >= MAX_STRAY_SAMPLES) {
+      overSampled = true;
+      break;
+    }
     const [segA, segB] = activeSegments[i];
-    if (prevEnd < 0 || Math.abs(segA - prevEnd) > 1e-12) {
+    if (prevEnd < 0 || segA > prevEnd) {
       if (curGroup.length) sampleGroups.push(curGroup);
-      curGroup = [makeSample(segA)];
+      curGroup = [];
+      if (stride === 1 || groupIdx === 0 || groupIdx % stride === 0) {
+        curGroup.push(makeSample(segA));
+      } else {
+        overSampled = true;
+      }
+      groupIdx++;
+      if (budget.incomplete) break;
     }
     for (let k = 1; k <= 8; k++) {
+      if (samplesTaken >= MAX_STRAY_SAMPLES) {
+        overSampled = true;
+        break;
+      }
       seenIdx++;
       if (stride > 1 && k < 8 && seenIdx % stride !== 0) continue;
       if (stride > 1 && k === 8 && i < activeSegments.length - 1 && seenIdx % stride !== 0) continue;
@@ -818,15 +869,20 @@ function stray(
   const samples = sampleGroups.flat();
   let most = 0,
     peak = samples[0]?.t ?? 0;
-  const measure = (sample: { t: number; from: Point; best: number; near: NearEdge[]; seedExact: number }) => {
-    const d = measureAway(toCurve, sample, budget, sample.seedExact);
-    if (d > most) [most, peak] = [d, sample.t];
-    return d;
+  const measure = (sample: Sample): number | undefined => {
+    if (sample.incomplete) return undefined;
+    const res = measureAway(toCurve, sample, budget, sample.seedExact);
+    if (res.incomplete || !Number.isFinite(res.dist)) return undefined;
+    if (res.dist > most) [most, peak] = [res.dist, sample.t];
+    return res.dist;
   };
   for (const sample of [...samples].sort((a, b) => b.best - a.best)) {
+    if (sample.incomplete) continue;
     if (sample.best <= most) break;
     const d = measure(sample);
-    if (budget.stopAt !== undefined && d > budget.stopAt) return { far: d, incomplete: budget.incomplete };
+    if (d !== undefined && budget.stopAt !== undefined && d > budget.stopAt) {
+      return { far: d, incomplete: budget.incomplete || overSampled };
+    }
     if (budget.incomplete) break;
   }
   if (budget.incomplete) return { far: most, incomplete: true };
@@ -846,8 +902,15 @@ function stray(
     if (bound <= 1.05 * most) break;
     const t = (a.t + b.t) / 2,
       middle = makeSample(t);
-    if (middle.best > most) middle.best = measure(middle);
-    if (budget.stopAt !== undefined && most > budget.stopAt) return { far: most, incomplete: budget.incomplete };
+    if (middle.incomplete || budget.incomplete) break;
+    if (middle.best > most) {
+      const measured = measure(middle);
+      if (measured === undefined) break;
+      middle.best = measured;
+    }
+    if (budget.stopAt !== undefined && most > budget.stopAt) {
+      return { far: most, incomplete: budget.incomplete || overSampled };
+    }
     if (budget.incomplete) break;
     pieces[open] = piece(a, middle);
     pieces.push(piece(middle, b));
@@ -867,14 +930,21 @@ function stray(
   for (let k = 0; k < 6; k++) {
     const u = low + (high - low) / 3,
       v = high - (high - low) / 3;
-    const du = measure(makeSample(u)),
-      dv = measure(makeSample(v));
-    if (budget.stopAt !== undefined && most > budget.stopAt) return { far: most, incomplete: budget.incomplete };
-    if (budget.incomplete) break;
+    const su = makeSample(u);
+    if (su.incomplete || budget.incomplete) break;
+    const du = measure(su);
+    if (du === undefined || budget.incomplete) break;
+    const sv = makeSample(v);
+    if (sv.incomplete || budget.incomplete) break;
+    const dv = measure(sv);
+    if (dv === undefined || budget.incomplete) break;
+    if (budget.stopAt !== undefined && most > budget.stopAt) {
+      return { far: most, incomplete: budget.incomplete || overSampled };
+    }
     if (du > dv) high = v;
     else low = u;
   }
-  return { far: most, incomplete: budget.incomplete };
+  return { far: most, incomplete: budget.incomplete || overSampled };
 }
 
 // Fast exact equality check used during entity pairing: returns true only when
@@ -901,9 +971,9 @@ export function sameCurve(a: Shape, b: Shape): boolean {
   const nowBvh = getCurveBVH(now);
   for (const t of probes) {
     const d1 = pointCurveDist(now, nowBvh, old.at(t), budget);
-    if (budget.incomplete || d1 > tolerance) return false;
+    if (d1.incomplete || budget.incomplete || !Number.isFinite(d1.dist) || d1.dist > tolerance) return false;
     const d2 = pointCurveDist(old, oldBvh, now.at(t), budget);
-    if (budget.incomplete || d2 > tolerance) return false;
+    if (d2.incomplete || budget.incomplete || !Number.isFinite(d2.dist) || d2.dist > tolerance) return false;
   }
 
   const r1 = stray(old, now, { stopAt: tolerance, fromPoints: a.points, toPoints: b.points });
@@ -945,11 +1015,11 @@ function became(a: Shape, b: Shape) {
   const r2 = stray(now, old, { fromPoints: b.points, toPoints: a.points });
   const far = Math.max(r1.far, r2.far);
   const incomplete = r1.incomplete || r2.incomplete || Boolean(old.rough || now.rough);
-  if (far > tolerance) {
+  if (Number.isFinite(far) && far > tolerance) {
     if (incomplete) return describeCurve(b) + ", at least about " + +far.toPrecision(2) + " mm from the old curve (" + INCONCLUSIVE + ")";
     return describeCurve(b) + ", up to about " + +far.toPrecision(2) + " mm from the old curve";
   }
-  if (incomplete) return INCONCLUSIVE;
+  if (incomplete || !Number.isFinite(far)) return INCONCLUSIVE;
   const made = ({ points, curve }: Shape) =>
     points.length + (curve!.degree ? " control points of degree " + curve!.degree : " fit points");
   if (!alike) return "same curve from " + made(b) + " instead of " + made(a);
