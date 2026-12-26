@@ -115,7 +115,9 @@ const harmlessExtensions = new Set([
 export async function model({ name, bytes }: Input, unit: Unit, reader: Reader): Promise<Parsed> {
   const type = ext(name),
     scale = units[unit];
-  const raw = () => bytes.slice().buffer as ArrayBuffer;
+  // Buffer.slice() (Node) can return a view into a larger allocation. Copy
+  // exactly the supplied bytes for browser loaders, regardless of subtype.
+  const raw = () => Uint8Array.from(bytes).buffer;
   switch (type) {
     case "3mf":
       return threeMF(bytes);
@@ -214,6 +216,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");
+      const selected = json.scene ?? 0;
+      if (json.scenes !== undefined && (!Array.isArray(json.scenes) || !Number.isInteger(selected) || selected < 0 || selected >= json.scenes.length))
+        throw new Error("Invalid glTF default scene.");
       checkGltf(json);
       let unpacked = 0;
       for (const view of json.bufferViews ?? [])
@@ -228,7 +233,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const loader = new GLTFLoader(manager);
       // The loader reads every scene, but keeps the nodes of the last one only. Leave it the one to show.
       loader.register(({ json: file }) => {
-        if (file.scenes) file.scenes = [file.scenes[file.scene || 0]];
+        if (file.scenes) file.scenes = [file.scenes[selected]];
         file.scene = 0;
         // Only the shape is needed. Without materials no image is decoded or fetched.
         for (const mesh of file.meshes ?? []) for (const primitive of mesh.primitives) delete primitive.material;
@@ -251,7 +256,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const warning = json.skins?.length || json.animations?.length ? atRest : undefined;
       const { parts } = fromScene(scene, 1000, owner, look);
       if (!parts.length) say(noMesh(type === "glb" ? "GLB" : "glTF", json.meshes));
-      return { parts, images: [...used], warning };
+      return { parts, images: [...used], warning, ...(json.scenes?.length > 1 && { gltfScenes: { selected, total: json.scenes.length } }) };
     }
     default: {
       const step = /^ste?p$/.test(type), damaged = step ? damagedStep(bytes) : undefined;
