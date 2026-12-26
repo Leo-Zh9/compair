@@ -57,9 +57,9 @@ function igesSphere(text: string): Sphere | undefined {
   const kinds = new Set([186, 514, 510, 196, 116, 123, 508, 502, 110, 504, 100, 124]);
   if (directory.length % 2) return;
   for (let i = 0; i < directory.length; i += 2) {
-    const d = directory[i], type = Number(d.slice(0, 8)), id = Number(d.slice(73)), transform = Number(d.slice(48, 56));
-    if (!kinds.has(type) || !Number.isSafeInteger(id) || entities.has(id) || Number(directory[i+1].slice(0, 8)) !== type) return;
-    const raw = parameters.filter((l) => Number(l.slice(64, 72)) === id).map((l) => l.slice(0, 64)).join("").trim();
+    const d = directory[i], seq = d.slice(73), type = Number(d.slice(0, 8)), id = Number(seq), transform = Number(d.slice(48, 56));
+    if (!kinds.has(type) || !/^\s*\d+\s*$/.test(seq) || !Number.isSafeInteger(id) || id <= 0 || entities.has(id) || Number(directory[i+1].slice(0, 8)) !== type) return;
+    const raw = parameters.filter((l) => /^\s*\d+\s*$/.test(l.slice(64, 72)) && Number(l.slice(64, 72)) === id).map((l) => l.slice(0, 64)).join("").trim();
     const values = raw.endsWith(";") ? raw.slice(0, -1).split(",").map(number) : [];
     if (values[0] !== type || !values.every(Number.isFinite)) return;
     entities.set(id, { type, transform, values });
@@ -95,12 +95,12 @@ export function nativeSphere(input: Input, parsed: Parsed, unit: Unit): Sphere |
   // Verify the native primitive belongs to this actual kernel result, not an
   // unused source entity or an unaccounted placement; require a closed full ball.
   const rounding = Math.max(1e-8, Math.max(Math.abs(x), Math.abs(y), Math.abs(z), radius) * 2 ** -22);
-  if (rounding > 0.000125) return;
+  if (!(rounding <= 0.000125)) return;
   for (let i = 0; i < p.positions.length; i += 3)
-    if (Math.abs(Math.hypot(p.positions[i]-x, p.positions[i+1]-y, p.positions[i+2]-z) - radius) > rounding) return;
+    if (!(Math.abs(Math.hypot(p.positions[i]-x, p.positions[i+1]-y, p.positions[i+2]-z) - radius) <= rounding)) return;
   const { closed, vol, area } = describe(p.positions, p.index);
   const fullArea = 4 * Math.PI * radius ** 2, fullVolume = fullArea * radius / 3;
-  if (!closed || vol === undefined || vol < 0.9 * fullVolume || vol > 1.00001 * fullVolume || area < 0.9 * fullArea || area > 1.00001 * fullArea) return;
+  if (!closed || vol === undefined || !(vol >= 0.9 * fullVolume && vol <= 1.00001 * fullVolume && area >= 0.9 * fullArea && area <= 1.00001 * fullArea)) return;
   return sphere;
 }
 

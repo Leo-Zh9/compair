@@ -289,6 +289,7 @@ export async function compare(
       look.gaps.set(one.positions, 0);
       return { exact: "here" };
     }
+    if (equalSphere) return;
     const seen = lookAtFacets(one, two, shift, ...rest), exact = seen === "same" ? undefined : faces?.(one, two, shift);
     if (exact === undefined) {
       edited.set(two.positions, [one, two, shift]);
@@ -304,8 +305,12 @@ export async function compare(
       two.gap = 0;
       return;
     }
+    if (equalSphere) {
+      two.gap = Infinity;
+      return { max_sample_mm: Infinity, threshold_mm: settings.tolerance, samples: 0 };
+    }
     return surface(one, two, shift, quick);
-  }, lookAgain);
+  }, lookAgain, exactSphere);
   for (const change of solids ? result.report.changes : []) {
     const pair = change.category === "geometry_modified" && !change.evidence?.mirrored && edited.get(b.parts[change.occ.head[0]]?.positions);
     const said = pair && changedHoles(solids!)(...pair);
