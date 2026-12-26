@@ -1,4 +1,3 @@
-import { renderCoordinates } from "../approx/precision.ts";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Change, EntityChange, Report, Scene, Side } from "../types.ts";
 
@@ -23,7 +22,8 @@ export function records(base: Document, head: Document) {
   };
   function attach(item: RecordItem | undefined, side: Side) {
     return (item?.parts ?? []).map((p) => {
-      const { positions, m } = renderCoordinates(p.positions);
+      // Drawings and semantic records keep their existing world-space preview contract.
+      const positions = p.positions instanceof Float32Array ? p.positions : new Float32Array(p.positions);
       const g = scene.meshes.push({ positions, index: p.index }) - 1;
       return (
         scene[side].push({
@@ -31,7 +31,7 @@ export function records(base: Document, head: Document) {
           name: p.name,
           id: String(g),
           path: p.path.join(" / "),
-          m,
+          m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
         }) - 1
       );
     });
