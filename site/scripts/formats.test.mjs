@@ -945,7 +945,7 @@ test("a drawing with a layout, points or block attributes is read, and the repor
   assert.deepEqual(await run([...plate, view(1), view(1)], [...plate, view(1), view(1)]), [0, ["Not compared: 1 viewport.", false]]);
   // The page keeps saying it beside another difference.
   const { report } = await compare(dxf(sheet), dxf([...sheet, note("B")]), noCad);
-  assert.equal(withoutChanges(report), "Left out: 1 block attribute, 2 texts. 1 text differs. Not compared: 2 layout shapes, 1 viewport.");
+  assert.equal(withoutChanges(report), "Left out: 1 block attribute, 2 texts. 1 text differs. Not compared: 2 layout shapes, 1 viewport. Comparison covers supported drawing entities and properties only. Some input data was not fully compared. Review the limitations.");
   assert.equal(besideRows(report).text, withoutChanges(report));
   // Layouts that were not open are stored as blocks, each with its own sheet. Which one was open makes no difference.
   const stored = (...lists) => withBlocks(lists.map((list, i) => ["*Paper_Space" + (i || ""), [0, 0], list]), plate);
@@ -991,7 +991,7 @@ test("the command line does not say that nothing changed when a DXF text did", (
     return stdout;
   };
   try {
-    assert.match(say("A", "A"), /> Left out: 1 text\. The same in both files\.\n\nNo changes found above 0\.0001 mm\.\n/);
+    assert.match(say("A", "A"), /> Left out: 1 text\. The same in both files\.\n> Comparison covers supported drawing entities and properties only\. Some input data was not fully compared\. Review the limitations\.\n\nNo changes detected above 0\.0001 mm in compared data\.\n/);
     const edited = say("A", "B");
     assert.match(edited, /> Left out: 1 text\. 1 text differs\.\n/);
     assert.doesNotMatch(edited, /no changes/i);
@@ -2389,7 +2389,7 @@ test("the shift of a whole model is found and named", async () => {
     const { report } = await compare(tetras(base), tetras(head), noCad);
     return [modelShift(report), ...listed({ report })];
   };
-  const whole = (d) => `Whole model moved ${d} mm. No other changes found above 0.15 mm.`;
+  const whole = (d) => `Whole model moved ${d} mm. No other changes detected above 0.15 mm in compared data.`;
   assert.deepEqual(await run(model, model), [""]);
   assert.deepEqual(await run(model, move(model, 25)), [whole(25)]);
   assert.deepEqual(await run(model, [["plate", 5, 9], ...move(model.slice(1), 25)]),
@@ -2772,7 +2772,7 @@ test("a report says when only sampling was possible on a large surface", async (
   const sampled = await run(grid(false), grid(true));
   const text = "On surfaces this large, a hole of up to 4 mm could be missed.";
   assert.deepEqual([sampled.changes, sampled.remarks], [[], [{ kind: "large_surface", text, differs: true }]]);
-  assert.equal(withoutChanges(sampled), text);
+  assert.equal(withoutChanges(sampled), text + " Mesh comparison uses surface samples and geometric checks, not proof of complete surface equivalence. Some results are inconclusive. Review the evidence and limitations.");
   assert.ok(sampled.notes.includes(text));
   assert.equal((await run(sheet(500, 500, 0.3), other(500, 500))).remarks, undefined);
   // What is the same in both files needs no points, whatever its size.
@@ -2817,16 +2817,16 @@ test("a comparison without changes says what it could not see", async () => {
       return { success: true, root: { name: "", meshes: [0], children: [] }, meshes: [mesh] };
     },
   });
-  assert.equal(await say(step(60), step(60), reader), "No changes found above 0.15 mm.");
-  assert.equal(await say(step(60), step(60), reader, { ...defaults, tolerance: 0.4 }), "No changes found above 0.4 mm.");
+  assert.equal(await say(step(60), step(60), reader), "No changes detected above 0.15 mm in compared data. Mesh comparison uses surface samples and geometric checks, not proof of complete surface equivalence.");
+  assert.equal(await say(step(60), step(60), reader, { ...defaults, tolerance: 0.4 }), "No changes detected above 0.4 mm in compared data. Mesh comparison uses surface samples and geometric checks, not proof of complete surface equivalence.");
   assert.equal((await compare(step(60), step(60.02), reader, { ...defaults, tolerance: 0.01 })).report.changes.length, 1);
   // A difference that was seen is named instead. Drawings have a threshold of their own, robots have none.
   assert.match(await say(step(60), step(60.02), reader), /^The surfaces differ by up to 0\.02 mm/);
   assert.match(await say(asStl(cup({ lid: true })), asStl(cup({ lid: true, height: 60.02 }))), /^The surfaces differ by up to 0\.02 mm/);
-  assert.equal(await say(asStl(cup()), asStl(cup())), "No changes found above 0.15 mm.");
-  assert.equal(await say(dxf([line(0, 0, 9, 0)]), dxf([line(0, 0, 9.00005, 0)])), "No changes found above 0.0001 mm.");
+  assert.equal(await say(asStl(cup()), asStl(cup())), "No changes detected above 0.15 mm in compared data. Parsed triangles match. This does not establish equivalence of the original files.");
+  assert.equal(await say(dxf([line(0, 0, 9, 0)]), dxf([line(0, 0, 9.00005, 0)])), "No changes detected above 0.0001 mm in compared data. Comparison covers supported drawing entities and properties only.");
   const robot = file("arm.urdf", `<robot name="r"><link name="base"/></robot>`);
-  assert.equal(await say(robot, robot), "No changes found.");
+  assert.equal(await say(robot, robot), "No changes detected in compared data. Comparison covers supported robot properties only, not the contents of external meshes.");
   assert.equal(noChanges({ threshold_mm: 0.15 }, "design changes"), "No design changes found above 0.15 mm");
 });
 

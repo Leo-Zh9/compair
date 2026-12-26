@@ -13,7 +13,7 @@ test("matching parsed triangles never imply original-file equivalence", async ()
   const { report, scene } = await compare(file("a.obj", triangle), file("b.obj", triangle), noCad);
   assert.equal(report.coverage.method, "mesh");
   assert.equal(report.coverage.parsed_triangles_match, true);
-  assert.match(withoutChanges(report), /No changes detected in compared data/);
+  assert.match(withoutChanges(report), /No changes detected above 0\.15 mm in compared data/);
   assert.match(withoutChanges(report), /does not establish equivalence/);
   assert.match(markdown({report, scene, title:"Example", notes:[]}, [], {}, "", ""), /Coverage:.*Parsed triangles match/);
 });

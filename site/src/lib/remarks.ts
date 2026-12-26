@@ -32,7 +32,7 @@ export function partsOf({ remarks = [] }: Pick<Report, "remarks">, sentence: str
 
 // Smaller edits can be there, so the threshold belongs to every sentence that says nothing was found.
 export const noChanges = ({ threshold_mm, coverage }: Pick<Report, "threshold_mm" | "coverage">, what = "changes") =>
-  coverage ? `No ${what} detected in compared data` : `No ${what} found` + (threshold_mm ? ` above ${threshold_mm} mm` : "");
+  coverage ? `No ${what} detected` + (threshold_mm ? ` above ${threshold_mm} mm` : "") + " in compared data" : `No ${what} found` + (threshold_mm ? ` above ${threshold_mm} mm` : "");
 
 // What to say when a report lists no changes. A remark that differs stands in place of "no changes".
 export function withoutChanges(report: Pick<Report, "remarks" | "threshold_mm" | "coverage">, none = noChanges(report) + ".") {
