@@ -34,17 +34,17 @@ ColladaComposer.prototype.buildGeometryType = function (primitives, sources, ver
     let matches = true, differs = false;
     for (let i = 0; i < array.length; i++) {
       const v = array[i];
-      if (!Number.isFinite(v) || Math.fround(v) !== rounded[i]) {
+      if (!Object.is(Math.fround(v), rounded[i])) {
         matches = false;
         break;
       }
-      if (v !== rounded[i]) differs = true;
+      if (Number.isFinite(v) && v !== rounded[i]) differs = true;
     }
     if (matches) {
-      if (precise && array.some((v, i) => v !== precise![i]))
+      if (precise && array.some((v, i) => !Object.is(Number(v), Number(precise![i]))))
         throw new Unsupported("COLLADA position expansion is ambiguous. Export the model again.");
       precise = array;
-      needsDouble = differs;
+      needsDouble ||= differs;
     }
   }
   if (!precise) throw new Unsupported("COLLADA position precision could not be preserved. Export the model again.");
