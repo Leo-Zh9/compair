@@ -1,4 +1,5 @@
 import { Line3, Vector3 } from "three";
+import type { Coordinates } from "../approx/precision.ts";
 
 // The CAD kernel cannot make triangles for every face, and says so only by an empty range. Some of
 // these faces are slivers that nobody can see, and those leave no hole that is worth a word.
@@ -6,7 +7,7 @@ const VISIBLE = 0.01; // mm²
 // Two faces that follow the same arc with other points leave cracks too. They are narrower than this.
 const CRACK = 0.05; // mm
 
-type Triangles = { positions: Float32Array; index: Uint32Array };
+type Triangles = { positions: Coordinates; index: Uint32Array };
 
 export function undrawnFaces(mesh: Triangles, ranges: { first: number; last: number }[] = []) {
   const empty = ranges.filter(({ first, last }) => last < first).length;
