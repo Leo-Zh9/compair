@@ -1,4 +1,4 @@
-# CAD Change Review
+# Compair
 
 Compair shows what changed between two versions of a CAD file, in the browser or on a GitHub pull request.
 
