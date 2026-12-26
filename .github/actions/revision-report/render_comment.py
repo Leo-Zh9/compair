@@ -163,8 +163,17 @@ def print_group(file):
         return "unfinished"
     if "changes" not in file.get("report", {}):
         return "unknown"
-    found = {c["category"] for c in changes(file)}
+    items = changes(file)
+    found = {c["category"] for c in items}
     names = {"hierarchy_changed", "metadata_changed"}
+    # A smaller print list is a change, but an item taken off the print bed cannot need another print.
+    if ((new or "").lower().endswith(".3mf")
+        and any(r["kind"] == "printable_items" and r["differs"] for r in file["report"].get("remarks") or [])
+        and found <= names | {"removed", "quantity_changed"}
+        and all(c["category"] != "quantity_changed"
+                or type(c.get("before")) is int and type(c.get("after")) is int and c["after"] <= c["before"]
+                for c in items)):
+        return "unknown"
     if found - UNCERTAIN - names - {"position_modified"}:
         return "again"
     # The list of changes comes from samples and has a threshold, so a file without one is no proof. This is.

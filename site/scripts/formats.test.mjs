@@ -93,6 +93,24 @@ test("an only part without a name in its file is shown with the name of the new 
   assert.deepEqual(await show(square("a.obj", 10, ["Mesh"]), square("b.obj", 20, ["Mesh", "Pin"])), ["Mesh", "Pin"]);
 });
 
+test("3MF compares only the build items enabled for printing", async () => {
+  const resources = '<resources><object id="1" name="clip"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/><vertex x="0" y="2" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>';
+  const plate = (...flags) => file("plate.3mf", zipSync({ "3D/3dmodel.model": strToU8(
+    "<model>" + resources + "<build>" + flags.map((flag, i) =>
+      `<item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${i * 10} 0 0"${flag === "" ? "" : ` printable="${flag}"`}/>`).join("") + "</build></model>"),
+  }));
+  for (const [before, after] of [[["", "1"], ["true", "0"]], [["true"], ["false"]], [["0"], ["1"]], [["false"], ["0"]]]) {
+    const { report, scene } = await compare(plate(...before), plate(...after), noCad);
+    const off = (flags) => flags.filter((f) => f === "0" || f === "false").length;
+    assert.equal(scene.base.length, before.length - off(before));
+    assert.equal(scene.head.length, after.length - off(after));
+    assert.ok(report.remarks.some((r) => r.text ===
+      `Build items disabled for printing: ${off(before)} before, ${off(after)} after.` && r.differs === (off(before) !== off(after))));
+  }
+  const normal = await compare(plate(""), plate(""), noCad);
+  assert.ok(!normal.report.remarks?.some((r) => r.text.includes("disabled for printing")));
+});
+
 test("3MF expands nested build transforms and units", async () => {
   const xml =
     '<model unit="inch"><resources><object id="1" name="bracket"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object><object id="2" name="frame"><components><component objectid="1" transform="1 0 0 0 1 0 0 0 1 1 0 0"/></components></object></resources><build><item objectid="2"/><item objectid="2"/></build></model>';

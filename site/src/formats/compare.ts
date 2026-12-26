@@ -34,6 +34,7 @@ const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
 
 function check(parsed: Parsed, name: string) {
+  if (parsed.disabledItems && !parsed.parts.length) return;
   if (!parsed.parts.some((part) => part.index.length)) throw new Error(`No surface or solid was found in this ${ext(name).toUpperCase()} file. Export the part again.`);
   if (parsed.parts.length > maxParts) throw new Error("Choose an assembly with at most 5,000 parts.");
   let total = 0;
@@ -201,7 +202,7 @@ export async function compare(
   // when they are done.
   const beside = async (read: () => Promise<Parsed>) => {
     const parsed = await read().catch((error) => void console.warn(error));
-    return parsed?.parts.length && !parsed.short ? parsed : undefined;
+    return parsed && (parsed.parts.length || parsed.disabledItems) && !parsed.short ? parsed : undefined;
   };
   reading("old", base);
   const readOld = () => model(base, settings.base, reader);
@@ -339,6 +340,11 @@ export async function compare(
     const faces = undrawn.reduce((sum, { base, head }) => sum + Math.max(base, head), 0);
     const text = `The 3D view leaves out ${count(faces, "face")} of ${count(undrawn.length, "part")} that could not be drawn.`;
     remark(result.report, { kind: "left_out", text, differs: false });
+  }
+  const disabledBefore = a.disabledItems ?? 0, disabledAfter = b.disabledItems ?? 0;
+  if (disabledBefore || disabledAfter) {
+    remark(result.report, { kind: "printable_items", differs: disabledBefore !== disabledAfter,
+      text: `Build items disabled for printing: ${disabledBefore} before, ${disabledAfter} after.` });
   }
   const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
