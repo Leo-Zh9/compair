@@ -213,7 +213,7 @@ def check_prints(step_files, log):
     if code:
         return code
     with contextlib.ExitStack() as stack:
-        manifest, compared = [], []
+        manifest, compared, incomplete = [], [], {}
         last_err = 2
         for i, old, new in sorted(step_files, key=lambda item: item[0]):
             res_code, attempt = results.get(i, ("", 0))
@@ -222,10 +222,12 @@ def check_prints(step_files, log):
                 continue
             take_code, base, head = stack.enter_context(versions(i, f"{i}.prints", old, new, log, until, SLOTS))
             if take_code:
-                last_err = LATE if take_code == LATE else 2
-                manifest.append({"name": new, "reason": WHY.get(str(last_err), "the comparison failed")})
+                last_err = LATE if take_code == LATE or last_err == LATE else 2
+                reason = WHY[str(LATE)] if take_code == LATE else "could not load the STEP file"
+                manifest.append({"id": str(i), "name": new, "reason": reason})
+                incomplete[str(i)] = reason
                 continue
-            entry = {"name": new, "report": str(RESULTS / f"{i}.{attempt}/report.json"), "base": str(base), "head": str(head)}
+            entry = {"id": str(i), "name": new, "report": str(RESULTS / f"{i}.{attempt}/report.json"), "base": str(base), "head": str(head)}
             manifest.append(entry)
             compared.append(entry)
         if not compared:
@@ -236,8 +238,19 @@ def check_prints(step_files, log):
                        RESULTS / "reprint", log, until - time.monotonic(), SLOTS, Path(only["base"]).parents[1])
         manifest_path = WORK / "reprint-steps.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-        return run([os.environ["DATUM"], "reprint", "-prints", WORK / "prints", "-steps", manifest_path],
-                   RESULTS / "reprint", log, until - time.monotonic(), SLOTS, WORK)
+        incomplete_out = WORK / "reprint-incomplete.json"
+        reprint_code = run([os.environ["DATUM"], "reprint", "-prints", WORK / "prints", "-steps", manifest_path, "-incomplete-output", incomplete_out],
+                           RESULTS / "reprint", log, until - time.monotonic(), SLOTS, WORK)
+        if reprint_code == 0 and incomplete_out.is_file():
+            try:
+                more = json.loads(incomplete_out.read_text(encoding="utf-8"))
+                if isinstance(more, dict):
+                    incomplete.update({str(k): str(v) for k, v in more.items()})
+            except (OSError, ValueError):
+                pass
+        if incomplete:
+            (RESULTS / "prints-incomplete.json").write_text(json.dumps(incomplete), encoding="utf-8")
+        return reprint_code
 
 
 def finish(name, text):

@@ -549,5 +549,108 @@ esac
 				t.Errorf("missing %q in partial output:\n%s", want, outPartial)
 			}
 		}
+
+		// Internal failure inside listAll() (unreadable report) + -incomplete-output + reason sanitization + empty name fallback.
+		badRepBytes, _ := json.Marshal([]reprintStep{
+			{ID: "0", Name: "a.step", Report: aRep, Base: aBase, Head: aHead},
+			{ID: "1", Name: "b.step", Report: filepath.Join(root, "multi/missing.json"), Base: bBase, Head: bHead},
+			{ID: "2", Reason: "bad\t`reason`\nline"},
+		})
+		badRepManifest := write("multi/bad-report.json", string(badRepBytes), 0o644)
+		incompleteFile := filepath.Join(root, "multi/incomplete.json")
+		outBadRep := datum(root, "reprint", "-prints", taken, "-steps", badRepManifest, "-incomplete-output", incompleteFile)
+		for _, want := range []string{
+			"`b.step` (the comparison report could not be read)",
+			"`STEP file` (bad  reason  line)",
+		} {
+			if !strings.Contains(outBadRep, want) {
+				t.Errorf("missing %q in internal-failure output:\n%s", want, outBadRep)
+			}
+		}
+		incData, err := os.ReadFile(incompleteFile)
+		if err != nil {
+			t.Fatalf("expected incomplete output file: %v", err)
+		}
+		var incMap map[string]string
+		if err := json.Unmarshal(incData, &incMap); err != nil {
+			t.Fatalf("invalid incomplete JSON %q: %v", incData, err)
+		}
+		if incMap["1"] != "the comparison report could not be read" || len(incMap) != 1 {
+			t.Fatalf("unexpected incomplete map: %#v", incMap)
+		}
+
+		// prints.json holding null fails cleanly instead of panicking.
+		nullDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(nullDir, "prints.json"), []byte("null"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		nullCmd := exec.Command(os.Args[0], "-test.run=^TestReprintMultiStepAndRenames$")
+		nullCmd.Dir = root
+		nullCmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -prints "+nullDir+" -steps "+manifest, "DATUM_GEOM="+tool, "DATUM_CACHE="+cache)
+		if outNull, err := nullCmd.CombinedOutput(); err == nil || !strings.Contains(string(outNull), "empty prints list") {
+			t.Fatalf("expected empty prints list error for null prints.json, got err=%v out=%s", err, outNull)
+		}
+	})
+
+	t.Run("changedSTL subdirectories, normalization, D, T, and C100", func(t *testing.T) {
+		repo, git := initRepo("changed-stl-edges")
+		write("changed-stl-edges/prints/keep.stl", boxA0, 0o644)
+		write("changed-stl-edges/prints/del.stl", boxB0, 0o644)
+		write("changed-stl-edges/prints/type.stl", boxA0, 0o644)
+		write("changed-stl-edges/sub/prints/sub.stl", boxA0, 0o644)
+		write("changed-stl-edges/sub/a.step", "1000 600 cover", 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "base")
+
+		// Enable copies detection to confirm C100 copies are NOT skipped as pure renames.
+		git("config", "diff.renames", "copies")
+		os.Remove(filepath.Join(repo, "prints/del.stl"))
+		os.Remove(filepath.Join(repo, "prints/type.stl"))
+		if err := os.Symlink("keep.stl", filepath.Join(repo, "prints/type.stl")); err != nil {
+			t.Fatal(err)
+		}
+		write("changed-stl-edges/prints/copy.stl", boxA0, 0o644)
+		write("changed-stl-edges/sub/prints/sub.stl", boxA1, 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "edges")
+
+		origWD, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chdir(origWD) })
+
+		// From repo root with ./prints/ normalization: del.stl (D) omitted, type.stl (T) and copy.stl (C100) included.
+		if err := os.Chdir(repo); err != nil {
+			t.Fatal(err)
+		}
+		gotRoot, err := changedSTL("HEAD~", "HEAD", "./prints/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantRoot := strings.Join([]string{"prints/copy.stl", "prints/type.stl"}, ",")
+		if strings.Join(gotRoot, ",") != wantRoot {
+			t.Fatalf("root ./prints/: got %v, want [%s]", gotRoot, wantRoot)
+		}
+
+		// From subdir with ../prints and prints: paths match listSTL() cwd-relative form.
+		if err := os.Chdir(filepath.Join(repo, "sub")); err != nil {
+			t.Fatal(err)
+		}
+		gotParent, err := changedSTL("HEAD~", "HEAD", "../prints")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantParent := strings.Join([]string{"../prints/copy.stl", "../prints/type.stl"}, ",")
+		if strings.Join(gotParent, ",") != wantParent {
+			t.Fatalf("sub ../prints: got %v, want [%s]", gotParent, wantParent)
+		}
+		gotLocal, err := changedSTL("HEAD~", "HEAD", "prints")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(gotLocal, ",") != "prints/sub.stl" {
+			t.Fatalf("sub prints: got %v, want [prints/sub.stl]", gotLocal)
+		}
 	})
 }

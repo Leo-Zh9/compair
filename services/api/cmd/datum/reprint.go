@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -231,7 +232,11 @@ func changedSTL(r1, r2, dir string) ([]string, error) {
 		return nil, fmt.Errorf("git rev-parse: %w", err)
 	}
 	cwdPrefix := strings.TrimSuffix(string(prefixOut), "\n")
-	cleanDir := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(dir)), "/")
+	cwdBase := "."
+	if cwdPrefix != "" {
+		cwdBase = strings.TrimSuffix(cwdPrefix, "/")
+	}
+	repoDir := path.Clean(cwdPrefix + filepath.ToSlash(dir))
 	tokens, err := gitNames("diff", "-z", "--raw", "-M", "--no-abbrev", r1, r2)
 	if err != nil {
 		return nil, err
@@ -247,36 +252,34 @@ func changedSTL(r1, r2, dir string) ([]string, error) {
 			continue
 		}
 		oldBlob, newBlob, status := fields[2], fields[3], fields[4]
-		var path string
+		var entryPath string
 		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
 			if i+2 >= len(tokens) {
 				break
 			}
 			// tokens[i+1] is the old path, tokens[i+2] is the new path.
-			path = tokens[i+2]
+			entryPath = tokens[i+2]
 			i += 2
 		} else {
 			if i+1 >= len(tokens) {
 				break
 			}
-			path = tokens[i+1]
+			entryPath = tokens[i+1]
 			i++
 		}
 		if status == "D" {
 			continue
 		}
-		// Pure renames and mode-only changes keep the same blob; skip them.
-		if oldBlob == newBlob && !strings.HasPrefix(status, "T") {
+		// Pure renames keep the same blob; skip them without hiding C100 copies.
+		if strings.HasPrefix(status, "R") && oldBlob == newBlob {
 			continue
 		}
-		if cwdPrefix != "" {
-			if !strings.HasPrefix(path, cwdPrefix) {
-				continue
+		if repoDir == "." || entryPath == repoDir || strings.HasPrefix(entryPath, repoDir+"/") {
+			relPath, err := filepath.Rel(filepath.FromSlash(cwdBase), filepath.FromSlash(entryPath))
+			if err != nil {
+				return nil, err
 			}
-			path = strings.TrimPrefix(path, cwdPrefix)
-		}
-		if cleanDir == "." || cleanDir == "" || path == cleanDir || strings.HasPrefix(path, cleanDir+"/") {
-			changed = append(changed, path)
+			changed = append(changed, filepath.ToSlash(relPath))
 		}
 	}
 	return changed, nil
@@ -286,11 +289,41 @@ func changedSTL(r1, r2, dir string) ([]string, error) {
 // When Reason is non-empty, the STEP file was not compared and is disclosed
 // rather than treated as explaining no STL changes.
 type reprintStep struct {
+	ID     string `json:"id,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Report string `json:"report,omitempty"`
 	Base   string `json:"base,omitempty"`
 	Head   string `json:"head,omitempty"`
 	Reason string `json:"reason,omitempty"`
+}
+
+func readPrints(folder string) (*prints, error) {
+	b, err := os.ReadFile(filepath.Join(folder, "prints.json"))
+	if err != nil {
+		return nil, err
+	}
+	var p *prints
+	if err := json.Unmarshal(b, &p); err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, fmt.Errorf("%s: empty prints list", filepath.Join(folder, "prints.json"))
+	}
+	return p, nil
+}
+
+func cleanReason(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r < 0x20 || r == 0x7f || r == '`':
+			b.WriteByte(' ')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func readReprintSteps(path string) ([]reprintStep, error) {
@@ -317,40 +350,39 @@ func reprintCmd(args []string) {
 	folder := fs.String("prints", "", "folder that datum prints made; the STEP files are then given as files")
 	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
 	stepsFile := fs.String("steps", "", "JSON file listing STEP pairs (and any uncompared STEP files) for one combined check")
+	incompleteOut := fs.String("incomplete-output", "", "write JSON map of step id to failure reason for any step that failed inside this check")
 	fs.Parse(args)
 	var err error
 	if *stepsFile != "" && *from == "" && *folder != "" && *dir == "" && fs.NArg() == 0 {
 		var p *prints
-		var b []byte
 		var steps []reprintStep
-		if b, err = os.ReadFile(filepath.Join(*folder, "prints.json")); err == nil {
-			err = json.Unmarshal(b, &p)
-		}
-		if err == nil {
+		if p, err = readPrints(*folder); err == nil {
 			steps, err = readReprintSteps(*stepsFile)
 		}
 		if err == nil {
-			err = p.listAll(*folder, steps)
+			err = p.listAll(*folder, steps, *incompleteOut)
 		}
 	} else if *stepsFile != "" && *from == "" && *folder == "" && *dir != "" && fs.NArg() == 2 {
-		var steps []reprintStep
-		if steps, err = readReprintSteps(*stepsFile); err == nil {
-			var out string
-			if out, err = os.MkdirTemp("", "datum-prints-"); err == nil {
-				defer os.RemoveAll(out)
-				var p *prints
-				if p, err = takePrints(fs.Arg(0), fs.Arg(1), *dir, out); err == nil {
-					err = p.listAll(out, steps)
-				}
+		r1, r2 := fs.Arg(0), fs.Arg(1)
+		err = func() error {
+			steps, err := readReprintSteps(*stepsFile)
+			if err != nil {
+				return err
 			}
-		}
+			out, err := os.MkdirTemp("", "datum-prints-")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(out)
+			p, err := takePrints(r1, r2, *dir, out)
+			if err != nil {
+				return err
+			}
+			return p.listAll(out, steps, *incompleteOut)
+		}()
 	} else if *stepsFile == "" && *folder != "" && *dir == "" && fs.NArg() == 2 {
 		var p *prints
-		var b []byte
-		if b, err = os.ReadFile(filepath.Join(*folder, "prints.json")); err == nil {
-			err = json.Unmarshal(b, &p)
-		}
-		if err == nil {
+		if p, err = readPrints(*folder); err == nil {
 			err = p.list(*folder, *from, fs.Arg(0), fs.Arg(1))
 		}
 	} else if *stepsFile == "" && *folder == "" && *dir != "" && (fs.NArg() == 3 || fs.NArg() == 4) {
@@ -369,8 +401,8 @@ func reprintCmd(args []string) {
 	} else {
 		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
 			"       datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step\n"+
-			"       datum reprint -prints FOLDER -steps MANIFEST.json\n"+
-			"       datum reprint -stl DIR -steps MANIFEST.json REV1 REV2")
+			"       datum reprint -prints FOLDER -steps MANIFEST.json [-incomplete-output FILE]\n"+
+			"       datum reprint -stl DIR -steps MANIFEST.json [-incomplete-output FILE] REV1 REV2")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -380,11 +412,11 @@ func reprintCmd(args []string) {
 
 // list prints the answer for a single STEP file. from is the report of the comparison, or empty to compare the files here.
 func (p *prints) list(folder, from, base, head string) error {
-	return p.listAll(folder, []reprintStep{{Report: from, Base: base, Head: head}})
+	return p.listAll(folder, []reprintStep{{Report: from, Base: base, Head: head}}, "")
 }
 
 // listAll prints one combined answer across all given STEP files.
-func (p *prints) listAll(folder string, steps []reprintStep) error {
+func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut string) error {
 	fmt.Printf("## Reprint list: %s → %s\n\n", p.Base, p.Head)
 	if p.Outside {
 		fmt.Printf("**No prints checked.** %s is not a folder in the repository.\n", report.Code(p.Dir))
@@ -413,9 +445,12 @@ func (p *prints) listAll(folder string, steps []reprintStep) error {
 		} else {
 			items := make([]string, min(n, 10))
 			for i, s := range uncompared[:len(items)] {
-				name := cmp.Or(s.Name, filepath.Base(s.Head))
-				reason := strings.ReplaceAll(s.Reason, "\n", " ")
-				items[i] = fmt.Sprintf("%s (%s)", report.Code(name), reason)
+				name := s.Name
+				if name == "" && s.Head != "" {
+					name = filepath.Base(s.Head)
+				}
+				name = cmp.Or(name, "STEP file")
+				items[i] = fmt.Sprintf("%s (%s)", report.Code(name), cleanReason(s.Reason))
 			}
 			more := ""
 			if n > 10 {
@@ -478,10 +513,15 @@ func (p *prints) listAll(folder string, steps []reprintStep) error {
 	}
 	var changedPrints, unchangedPrints, stale, noSTL, unknown []line
 	explained := map[string]bool{}
+	incomplete := map[string]string{}
 	comparedCount := 0
 	var lastErr error
 	for _, s := range toCheck {
-		label := report.Code(cmp.Or(s.Name, filepath.Base(s.Head)))
+		stepName := s.Name
+		if stepName == "" && s.Head != "" {
+			stepName = filepath.Base(s.Head)
+		}
+		label := report.Code(cmp.Or(stepName, "STEP file"))
 		var done *diff.Report
 		if s.Report != "" {
 			b, err := os.ReadFile(s.Report)
@@ -494,7 +534,11 @@ func (p *prints) listAll(folder string, steps []reprintStep) error {
 				}
 				fmt.Fprintln(os.Stderr, "datum:", err)
 				lastErr = err
-				uncompared = append(uncompared, reprintStep{Name: s.Name, Head: s.Head, Reason: "the comparison report could not be read"})
+				reason := "the comparison report could not be read"
+				uncompared = append(uncompared, reprintStep{ID: s.ID, Name: s.Name, Head: s.Head, Reason: reason})
+				if s.ID != "" {
+					incomplete[s.ID] = reason
+				}
 				continue
 			}
 		}
@@ -509,7 +553,10 @@ func (p *prints) listAll(folder string, steps []reprintStep) error {
 			if errors.Is(err, geomexec.ErrTime) {
 				reason = "ran out of time"
 			}
-			uncompared = append(uncompared, reprintStep{Name: s.Name, Head: s.Head, Reason: reason})
+			uncompared = append(uncompared, reprintStep{ID: s.ID, Name: s.Name, Head: s.Head, Reason: reason})
+			if s.ID != "" {
+				incomplete[s.ID] = reason
+			}
 			continue
 		}
 		comparedCount++
@@ -582,6 +629,11 @@ func (p *prints) listAll(folder string, steps []reprintStep) error {
 	}
 	if comparedCount == 0 && lastErr != nil {
 		return lastErr
+	}
+	if incompleteOut != "" && len(incomplete) > 0 {
+		if err := writeJSON(incompleteOut, incomplete); err != nil {
+			return err
+		}
 	}
 
 	var unexplained []string

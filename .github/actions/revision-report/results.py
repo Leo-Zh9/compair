@@ -61,6 +61,14 @@ def collect(files, policy, prints, example=False):
     room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
     left = CHANGES
     combined_done = read(RESULTS / "prints.done") if prints else ""
+    combined_incomplete = {}
+    if combined_done == "0":
+        try:
+            raw = json.loads(read(RESULTS / "prints-incomplete.json") or "{}")
+            if isinstance(raw, dict):
+                combined_incomplete = {str(k): str(v) for k, v in raw.items()}
+        except ValueError:
+            pass
     combined_steps = []
     for i, (status, old, new) in files:
         record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
@@ -113,6 +121,8 @@ def collect(files, policy, prints, example=False):
                 combined_steps.append(record)
                 if combined_done != "0":
                     record["printCheck"] = WHY.get(combined_done, "it failed")
+                elif str(i) in combined_incomplete:
+                    record["printCheck"] = combined_incomplete[str(i)]
             else:
                 code = read(RESULTS / f"{i}.prints.done")
                 if code == "0":

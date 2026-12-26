@@ -672,6 +672,28 @@ esac"""
         self.assertEqual(text.count("## Reprint list:"), 1)
         self.assertIn("MISSING:b.step:the comparison failed", text)
 
+    def test_partial_print_check_preserves_print_check_field(self):
+        real_git = shutil.which("git")
+        marker = self.tmp / "prints-started"
+        # Let datum diff read both files normally, then fail git cat-file for b.step during check_prints.
+        self.fake("git", f"""if [[ -e "{marker}" && "$1" == cat-file && "$2" == blob && "$3" == *:b.step ]]; then exit 2; fi
+exec "{real_git}" "$@" """)
+        engine = f"""case $1 in
+  prints) touch "{marker}"; mkdir "$5" ;;
+  diff) echo '{{"changes": []}}' > "$5" ;;
+  reprint)
+    [[ $4 == -steps && $6 == -incomplete-output ]] || exit 2
+    python3 -c 'import json, sys; steps = json.load(open(sys.argv[1])); print("## Reprint list: a -> b\\n"); [print("MISSING:" + s["name"] + ":" + s["reason"]) for s in steps if "reason" in s]' "$5"
+    ;;
+esac"""
+        _, text, states = self.compare(["a.step", "b.step"], engine, STL_DIR="prints", PATH=self.tools())
+        self.assertEqual(states, ["analyzed", "analyzed"])
+        files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+        self.assertEqual([f.get("printCheck") for f in files], [None, "could not load the STEP file"])
+        self.assertIn("**Not known which prints changed.** The print check was not finished for `b.step` (could not load the STEP file).",
+                      text.split("## Detailed report")[0])
+        self.assertIn("MISSING:b.step:could not load the STEP file", text)
+
     def test_unfinished_part_does_not_fail_the_check(self):
         engine = """last=${!#}; echo "$1 finished ${last##*/}"
 if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive", "evidence": {"timed_out": true}}]}' > "$5"; elif [[ $1 == reprint ]]; then grep timed_out "$3"; fi"""
