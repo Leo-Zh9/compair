@@ -154,3 +154,36 @@ extrapolated to real-world files or used as a single product accuracy percentage
 Current coverage does not include DAE, general Xacro, curved BREP/STEP geometry, topology
 changes in solid models, multi-part identity ambiguity, animations, damaged input or end-to-end browser
 rendering. Expand those independently; the existing assembly and browser scorecards cover other aspects.
+
+## Integrated schema-2 run: browser engine at `1b6ac22cf90cf9af441f5b518b8fe2807f45a55f`
+
+Run with Node v24.24.0 using result schema 2 (independent identity, direction and review-coverage
+scoring). Historical `2beb83e` baseline artifacts above remain untouched and reflect the original
+scorer.
+
+- [0.001 mm threshold (`--gate`)](../results/accuracy/browser-1b6ac22-0.001mm.json): accepted **43/43** cases
+  (30 true positives, 13 true negatives, 0 false positives, 0 false negatives, 0 wrong changes,
+  0 inconclusive, 0 errors). Measurements: 30/30 `within_error`, 0 `outside_error`, 0 `wide_bounds`,
+  0 `invalid_bounds`, 0 `unmeasured`. Asserted identity: 6/6 `match` (37 `not_asserted`). Asserted
+  direction: 9/9 `match` (34 `not_asserted`). Coverage: 43 `limited`, 0 `partial`, 0 `inconclusive`,
+  0 `unreported`. Mean/max absolute error: `mm` (n=28) 0.000011965 mm / 0.000102053 mm;
+  `kg` (n=1) 6.551e-17 kg / 6.551e-17 kg; `rad` (n=1) 1.102e-16 rad / 1.102e-16 rad.
+- [0.15 mm default threshold](../results/accuracy/browser-1b6ac22-0.15mm.json): accepted **38/43** cases
+  (27 true positives, 13 true negatives, 0 false positives, 0 false negatives, 0 wrong changes,
+  3 inconclusive, 0 errors). Measurements: 25 `within_error`, 0 `outside_error`, 2 `wide_bounds`,
+  0 `invalid_bounds`, 3 `unmeasured`. Asserted identity: 6/6 `match`. Asserted direction: 9/9 `match`.
+  Coverage: 43 `limited`, 0 `partial`, 0 `inconclusive`, 0 `unreported`. Mean/max absolute error on
+  measured cases: `mm` (n=25) 0.000833503 mm / 0.010416667 mm; `kg` (n=1) 6.551e-17 kg / 6.551e-17 kg;
+  `rad` (n=1) 1.102e-16 rad / 1.102e-16 rad.
+  - The 3 `inconclusive` outcomes (`OBJ/grow-0.005`, `OBJ/opening-0.02`, `OBJ/opening-0.1`) are below
+    the 0.15 mm threshold and surface `below_threshold` remarks rather than missed detections.
+  - The 2 `wide_bounds` cases (`OBJ/opening-0.5`: `[0.22917, 0.25000]` mm; `OBJ/opening-2`:
+    `[0.97917, 1.00000]` mm) detect the change and enclose truth, but exceed the strict `2 * 0.001 mm`
+    bound width criterion at the 0.15 mm threshold.
+
+What these runs establish: on these 43 synthetic controlled pairs under Node v24.24.0, the integrated
+browser comparison engine detects and measures the prescribed edits within error limits at 0.001 mm
+without false alarms or partial/inconclusive gaps, and surfaces `below_threshold` remarks that the
+scorer classifies as `inconclusive` at 0.15 mm. What they do not establish: complete equivalence of
+source files (`limited` coverage is not proof of equivalence), real-world or curved CAD accuracy,
+native Go/OCP STEP engine accuracy, or formats and assertions marked `not_asserted`.
