@@ -1,3 +1,4 @@
+import { setCoverage } from "../lib/coverage.ts";
 import { Box3, Vector3 } from "three";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { recolored } from "./colors.ts";
@@ -167,7 +168,9 @@ export async function compare(
       const a = await readable(base, () => read(base.bytes, "base")),
         b = await readable(head, () => read(head.bytes, "head"));
       const parsed = performance.now();
-      return { ...diff(a, b), timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
+      const result = diff(a, b);
+      setCoverage(result.report, family);
+      return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
     if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => records(a, matchShapes(a, matchJoints(a, b))));
     return run(
@@ -367,5 +370,6 @@ export async function compare(
     result.report.bom = [];
     result.report.geometry_bom = null;
   }
+  setCoverage(result.report, "mesh");
   return { ...result, fits, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
 }
