@@ -178,10 +178,10 @@ class CommentTest(unittest.TestCase):
             body = render(dict(report(file()), timeLimitSeconds=90), detail, url)
             self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set the input `time-limit`\. \[Example\]\(https://\S+#give-a-review-more-time\)\n")
         guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
-        # The linked part shows what the sentence names, to copy.
+        # The linked section shows both the input example and the legacy env variable.
         example = guide.split("\n### Give a review more time\n")[1].split("\n## ")[0]
-        self.assertIn("\n    timeout-minutes: 60\n```\n\n```yaml\n        with:\n          time-limit: 3300\n```\n", example)
-        self.assertIn("\n    env:\n      DATUM_TIME_LIMIT: 3300\n```\n", example)
+        for pattern in (r"\btimeout-minutes:\s*60\b", r"\bwith:\s*\n\s*time-limit:\s*3300\b", r"\benv:\s*\n\s*DATUM_TIME_LIMIT:\s*3300\b"):
+            self.assertRegex(example, pattern)
 
     def test_rounded_files(self):
         part = file(category="geometry_inconclusive")

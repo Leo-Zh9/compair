@@ -643,7 +643,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
     def test_limit_that_is_not_a_number(self):
         for text in "12":
             self.commit({"a.step": text})
-        for limit in ("90s", "2.5", "090", "00", "-5", "abc", " 60", "9999999"):
+        for limit in ("90s", "2.5", "090", "00", "-5", "abc", " 60", "   ", "9999999"):
             for planned, name, given in (("false", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit}),
                                          ("true", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit, "TIME_LIMIT": ""}),
                                          ("true", "time-limit", {"DATUM_TIME_LIMIT": "60", "TIME_LIMIT": limit})):
@@ -668,6 +668,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         # The Action gives an empty text when the input is not set. The engine gets nine tenths of the time that is
         # left, so each limit has a range that no slow machine leaves and that no other limit reaches.
         for given, limit, below in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220),
+                                    (dict(TIME_LIMIT="0", DATUM_TIME_LIMIT="900"), 1800, 900),
                                     (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0)):
             with self.subTest(**given):
                 (self.tmp / "log").unlink(missing_ok=True)
@@ -680,6 +681,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         steps = [step for step in action.split("\n    - ") if "/report.sh" in step]
         self.assertEqual([step.count("TIME_LIMIT: ${{ inputs.time-limit }}") for step in steps], [1, 1])
         self.assertIn("/compair-report.json", action)
+        self.assertIn("name: compair-cad-review-", action)
 
     def test_setup_takes_from_the_same_time(self):
         for text in "12":
