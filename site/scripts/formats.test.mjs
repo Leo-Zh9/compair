@@ -2756,15 +2756,24 @@ test("only triangles that both files have as often are left out of the measureme
   assert.deepEqual(ownTriangles(mesh([[0, -0, 0], one[1], one[2]]), mesh(one)).map((own) => [...own]), [[], []]);
 });
 
-test("a report says when a model is too large to find a small hole", async () => {
+test("a report says when only sampling was possible on a large surface", async () => {
   const run = async (a, b) => (await compare(binaryStl(a), binaryStl(b), noCad)).report;
   // The same plate, with each large face cut along its other diagonal.
+  // The small triangle set now admits bounded continuous verification.
   const other = (width, depth) => sheet(width, depth, 0.3).map((t) => t.map(([x, y, z]) => [width - x, y, z]).reverse());
-  const text = "On surfaces this large, a hole of up to 5 mm could be missed.";
   const large = await run(sheet(2000, 1000, 0.3), other(2000, 1000));
-  assert.deepEqual([large.changes, large.remarks], [[], [{ kind: "large_surface", text, differs: true }]]);
-  assert.equal(withoutChanges(large), text);
-  assert.ok(large.notes.includes(text));
+  assert.deepEqual([large.changes, large.remarks], [[], undefined]);
+  // The larger triangle count falls back to sampling even on a flat sheet.
+  const grid = (other) => Array.from({ length: 200 }, (_, i) => {
+    const x = 100 * (i % 20), y = 100 * Math.floor(i / 20);
+    const a = [x, y, 0], b = [x + 100, y, 0], c = [x + 100, y + 100, 0], d = [x, y + 100, 0];
+    return other ? [[a, b, d], [b, c, d]] : [[a, b, c], [a, c, d]];
+  }).flat();
+  const sampled = await run(grid(false), grid(true));
+  const text = "On surfaces this large, a hole of up to 4 mm could be missed.";
+  assert.deepEqual([sampled.changes, sampled.remarks], [[], [{ kind: "large_surface", text, differs: true }]]);
+  assert.equal(withoutChanges(sampled), text);
+  assert.ok(sampled.notes.includes(text));
   assert.equal((await run(sheet(500, 500, 0.3), other(500, 500))).remarks, undefined);
   // What is the same in both files needs no points, whatever its size.
   assert.equal((await run(sheet(2000, 1000, 0.3), shuffled(sheet(2000, 1000, 0.3)))).remarks, undefined);
@@ -2929,10 +2938,14 @@ test("a difference below the threshold is not reported as no change", async () =
   assert.match(await hidden(plate(0.005), plate(0.005, 100)), /up to 0\.03 mm \(30 µm\).* 2\.1 mm across/);
   const { changes, remarks } = await run(plate(1), plate(1, 100));
   assert.deepEqual([changes[0].category, remarks], ["geometry_modified", undefined]);
-  // The same surfaces are unchanged, also with a new header, other triangles or rounded numbers.
+  // The same surfaces are unchanged, also with a new header or other triangles.
   assert.equal(await hidden(plate(0.001), plate(0.001, 40, 6, "exported again")), undefined);
   assert.equal(await hidden(plate(0.001), file("plate.obj", new TextDecoder().decode(blocks([[[0, 0, 0], [0.3, 0.3, 0.01]], [[0.04, 0.04, 0.01], [0.006, 0.006, 0.006]]]).bytes))), undefined);
-  assert.equal(await hidden(plate(1), plate(1.000001)), undefined);
+  // A one-part-per-million scale change actually moves the outer corners of a
+  // 300 mm plate by about 0.42 µm (hypot(0.0003, 0.0003, 0.00001)). The
+  // decimal STL contains this change, so do not treat it as unchanged merely
+  // because the old world-coordinate rounding heuristic missed it.
+  assert.match(await hidden(plate(1), plate(1.000001)), /up to 0\.00042 mm \(0\.42 µm\), too little/);
   const chip = (d) => blocks([[[0, 0, 0], [2 + d, 1.2, 0.6]]]);
   assert.equal(await hidden(chip(0), chip(0.00005)), undefined);
   // The smallest threshold may not show a difference of its own size.
