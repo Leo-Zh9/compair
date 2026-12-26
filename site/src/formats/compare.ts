@@ -1,4 +1,5 @@
 import { Box3, Vector3 } from "three";
+import { numericNoise, type Coordinates } from "../approx/precision.ts";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { recolored } from "./colors.ts";
 import { compareHelpers } from "./helpers.ts";
@@ -64,7 +65,7 @@ function dropUnused(p: ParsedPart) {
   let kept = 0;
   for (let i = 0; i < count; i++) if (place[i]) place[i] = kept++;
   if (kept === count) return;
-  p.positions = new Float32Array(3 * kept);
+  p.positions = positions instanceof Float64Array ? new Float64Array(3 * kept) : new Float32Array(3 * kept);
   p.index = new Uint32Array(index.length);
   for (let i = 0; i < index.length; i++) {
     const from = 3 * index[i], to = 3 * place[index[i]];
@@ -90,7 +91,7 @@ const isShape = (c: Change) => !["metadata_changed", "hierarchy_changed", "quant
 // metres, and a real edit is then a few thousandths of a millimetre.
 function hidden(
   { parts: old, shift }: ReturnType<typeof approximateDiff>["compared"], b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
-  tolerance: number, gaps: Map<Float32Array, number>, explained: Set<Float32Array>,
+  tolerance: number, gaps: Map<Coordinates, number>, explained: Set<Coordinates>,
   sureOf: (a: ParsedPart, b: ParsedPart, shift: number[], mm: number) => number,
 ) {
   const changed = report.changes.filter(isShape), listed = new Set(changed.flatMap((c) => c.occ.base));
@@ -98,15 +99,15 @@ function hidden(
   const [before, after] = [partsOf("base"), partsOf("head")];
   const equal = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (n, i) => n === q[i]);
   const box = boundsOf(b.parts);
-  // Rounding in the files is no difference. A metre is the largest unit, so a thousandth of the
-  // threshold hides nothing that the threshold would show in the right unit.
-  const rounding = Math.max(tolerance / 1000, 1e-5 * Math.max(box.min.length(), box.max.length()));
-  // The same triangles, moved by less than the threshold, were not measured yet. They have no new holes,
-  // so corners and centres of the triangles say enough about small parts.
-  const measure = surfaces(rounding, scene.pairs.length, undefined, undefined, 1), found: Gap[] = [], known = new Map<string, number>();
+  // Rounding in the source files is no difference. In particular, do not treat
+  // a fraction of a distant world coordinate as allowable error for double buffers.
+  const found: Gap[] = [], known = new Map<string, number>();
   for (const [i, j] of scene.pairs) {
     const one = old[i], two = b.parts[j];
     if (listed.has(i) || (!shift.some(Boolean) && equal(one.positions, two.positions) && equal(one.index, two.index))) continue;
+    const precise = one.positions instanceof Float64Array || two.positions instanceof Float64Array;
+    const rounding = Math.max(tolerance / 1000, precise ? numericNoise(one.positions, two.positions) : 1e-5 * Math.max(box.min.length(), box.max.length()));
+    const measure = surfaces(rounding, scene.pairs.length, undefined, undefined, 1);
     const mm = gaps.get(one.positions) ?? measure({ ...one }, { ...two }, shift)?.max_sample_mm ?? 0;
     // Another volume or area is a difference at any size.
     if (mm <= rounding && !explained.has(one.positions)) continue;
@@ -247,7 +248,7 @@ export async function compare(
   const look: Closeness = { apart: 0, gaps: new Map() };
   const pairs = Math.min(a.parts.length, b.parts.length), area = b.parts.reduce((sum, p) => sum + areaOf(p), 0);
   // Whether facets explain a difference takes long to find out, so there is a limit for the whole model.
-  const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Float32Array>();
+  const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Coordinates>();
   let left = 1000000; // triangles
   const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean, slack = 0) => {
     left -= (one.index.length + two.index.length) / 3;
@@ -264,7 +265,7 @@ export async function compare(
   };
   // The triangles of a STEP file are made here. Before they call a part changed, the exact faces in both files count.
   const solids = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? solidsOf(base.bytes, head.bytes) : undefined;
-  const faces = solids && exactFaces(solids), edited = new Map<Float32Array, [ParsedPart, ParsedPart, number[]]>();
+  const faces = solids && exactFaces(solids), edited = new Map<Coordinates, [ParsedPart, ParsedPart, number[]]>();
   const lookAgain: SecondLook = (one, two, shift, ...rest) => {
     const seen = lookAtFacets(one, two, shift, ...rest), exact = seen === "same" ? undefined : faces?.(one, two, shift);
     if (exact === undefined) {

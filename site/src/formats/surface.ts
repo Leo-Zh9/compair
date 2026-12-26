@@ -1,3 +1,4 @@
+import type { Coordinates } from "../approx/precision.ts";
 import { BufferAttribute, BufferGeometry, Vector3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import type { ParsedPart } from "../approx/diff.ts";
@@ -97,7 +98,7 @@ function sample(src: ParsedPart, target: ParsedPart, own: Uint32Array, shift: Ve
 
 // How closely the parts without a difference were looked at: the largest distance between two points,
 // in mm. And the largest distance found for each part, by the vertices of its old revision.
-export type Closeness = { apart: number; gaps: Map<Float32Array, number> };
+export type Closeness = { apart: number; gaps: Map<Coordinates, number> };
 
 // A quick look takes fewer points: enough to see that a part does not fit, but not that it does.
 export function surfaces(tolerance: number, count: number, area = 0, look: Closeness = { apart: 0, gaps: new Map() }, least = 2000) {
