@@ -5,7 +5,7 @@ import type { Placement } from "./placements.ts";
 import type { Cut, Digits } from "./fewer.ts";
 import type { Pieces } from "./remarks.ts";
 import { describeEllipse, ellipseLike, type Axes } from "./ellipse.ts";
-import { curveLike, describeCurve, type Curve } from "./spline.ts";
+import { alikeSplineKey, buildSplineIndex, curveLike, curveStackKey, describeCurve, sameCurve, type Curve } from "./spline.ts";
 
 export type Point = [number, number];
 export type Shape = {
@@ -322,11 +322,32 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
   now = now.filter((b) => !pairs.old(b));
   // Entities on top of each other are grouped, so that a stack of them is compared once.
   const cells = new Map<string, Map<string, Set<Entity>>>();
+  const splineCells = new Map<
+    string,
+    Map<string, { stacks: Map<string, Set<Entity>>; index?: ((shape: Shape) => Set<Entity>[]) | null }>
+  >();
   const signature = ({ shape }: Entity) =>
     [...(shape.kind === "LINE" ? bounds(shape.points) : marks(shape)).flat(), shape.radius ?? 0];
   for (const b of now) {
-    const key = b.shape.kind + cellOf(signature(b)),
-      shape = JSON.stringify(b.shape);
+    const key = b.shape.kind + cellOf(signature(b));
+    if (b.shape.curve) {
+      let groups = splineCells.get(key);
+      if (!groups) {
+        groups = new Map();
+        splineCells.set(key, groups);
+      }
+      const alike = alikeSplineKey(b.shape);
+      let group = groups.get(alike);
+      if (!group) {
+        group = { stacks: new Map() };
+        groups.set(alike, group);
+      }
+      const shape = curveStackKey(b.shape);
+      if (!group.stacks.has(shape)) group.stacks.set(shape, new Set());
+      group.stacks.get(shape)!.add(b);
+      continue;
+    }
+    const shape = JSON.stringify(b.shape);
     if (!cells.has(key)) cells.set(key, new Map());
     const stacks = cells.get(key)!;
     if (!stacks.has(shape)) stacks.set(shape, new Set());
@@ -334,11 +355,34 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
   }
   const equals = new Map<string, Set<Entity>[]>();
   const places = old.map((a) => {
-    const shape = JSON.stringify(a.shape);
-    if (!equals.has(shape))
-      equals.set(shape, cellsNear(signature(a))
-        .flatMap((key) => [...(cells.get(a.shape.kind + key)?.values() ?? [])])
-        .filter(([b]) => sameShape(a, b)));
+    const shape = a.shape.curve ? "SPLINE|" + curveStackKey(a.shape) : JSON.stringify(a.shape);
+    if (!equals.has(shape)) {
+      if (a.shape.curve) {
+        const alike = alikeSplineKey(a.shape);
+        const matches: Set<Entity>[] = [];
+        for (const key of cellsNear(signature(a))) {
+          const group = splineCells.get(a.shape.kind + key)?.get(alike);
+          if (!group) continue;
+          if (group.index === undefined) {
+            const sets = [...group.stacks.values()];
+            const list = sets.map((set) => [...set]);
+            const stackOf = new Map(list.map((arr, i) => [arr, sets[i]]));
+            const idx = buildSplineIndex(list);
+            group.index = idx ? (s: Shape) => idx(s).map((arr) => stackOf.get(arr)!) : null;
+          }
+          const candidates = group.index ? group.index(a.shape) : [...group.stacks.values()];
+          for (const set of candidates) {
+            const [b] = set;
+            if (b && sameCurve(a.shape, b.shape)) matches.push(set);
+          }
+        }
+        equals.set(shape, matches);
+      } else {
+        equals.set(shape, cellsNear(signature(a))
+          .flatMap((key) => [...(cells.get(a.shape.kind + key)?.values() ?? [])])
+          .filter(([b]) => sameShape(a, b)));
+      }
+    }
     return equals.get(shape)!;
   });
   for (const likeness of [3, 2, 1, 0])
