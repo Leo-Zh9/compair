@@ -28,6 +28,12 @@ The default run is diagnostic, so it completes and records failing cases. The op
 fails on a wrong/missed/extra change, a false alarm, an inconclusive/error answer, or an inaccurate or
 missing numeric measurement. This is not a blanket release gate for all current formats.
 
+The first integrated precision and bounded-surface milestone meets acceptance on all 43 controlled
+cases at their prescribed thresholds. The normal site test command now runs these qualified
+fixtures with `--gate` to retain that evidence in CI. The diagnostic command remains available
+for alternate tolerances or new, not-yet-qualified cases. This gate does not certify every file,
+source representation, or rendering path.
+
 ## Inputs and truth
 
 `site/scripts/accuracy/cases.mjs` generates its own meshes, scene data, robot descriptions and drawing

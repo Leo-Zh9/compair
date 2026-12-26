@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compare } from "../src/formats/compare.ts";
@@ -74,4 +75,15 @@ test("diagnostic inputs run through the production comparison entry point", asyn
   const test = cases().find((c) => c.id === "URDF/mass-0.00001");
   const { report } = await compare(test.base, test.head, () => { throw new Error("Unexpected CAD read"); }, test.settings);
   assert.equal(passes(row(test, report)), true);
+});
+
+// Once the controlled fixtures are qualified, the normal site test command
+// must retain their classification and measurement acceptance. Do not replace
+// errors or inconclusive comparisons with successful absence.
+test("qualified controlled accuracy fixtures remain within acceptance limits", { timeout: 120_000 }, () => {
+  const run = spawnSync(process.execPath, ["scripts/accuracy/run.mjs", "--gate"], {
+    cwd: new URL("../", import.meta.url), encoding: "utf8", timeout: 110_000,
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + "\n" + run.stderr);
 });
