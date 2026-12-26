@@ -34,6 +34,24 @@ function measurementOf(expected, matching) {
   return { ...base, status: absoluteError <= errorLimit ? "within_error" : "outside_error", source, actual: measured, absoluteError };
 }
 
+// Coverage is a report-level property, not a reason to discard a valid
+// measurement. Identity and direction are separately asserted by fixtures.
+const dimension = (expected, matching, compare) => {
+  if (expected === undefined) return { status: "not_asserted" };
+  if (matching.length !== 1) return { status: "unmeasured", expected };
+  const result = compare(expected, matching[0]);
+  return { expected, ...result };
+};
+
+function matchValue(expected, actual, limit) {
+  const values = Array.isArray(expected) ? expected : [expected];
+  const observed = Array.isArray(expected) ? actual : [actual];
+  if (!Array.isArray(observed) || observed.length !== values.length || !observed.every(finite))
+    return { status: "unmeasured" };
+  const error = Math.max(...values.map((value, i) => Math.abs(value - observed[i])));
+  return { status: error <= limit ? "match" : "mismatch", actual, error };
+}
+
 export function judge(test, report) {
   const { category, measurement } = test.expected;
   const definitive = report.changes.filter((c) => !uncertainCategories.has(c.category));
@@ -47,8 +65,19 @@ export function judge(test, report) {
   else if (unexpected || matching.length > 1) outcome = "wrong_change";
   else if (!matching.length) outcome = uncertain ? "inconclusive" : "false_negative";
   else outcome = uncertain ? "inconclusive" : "true_positive";
+  const identity = dimension(test.expected.identity, matching, (expected, change) => ({
+    actual: change.name, status: typeof change.name !== "string" ? "unmeasured" : change.name === expected ? "match" : "mismatch",
+  }));
+  const direction = dimension(test.expected.direction, matching, (expected, change) => {
+    const { before, after } = change;
+    const expectedValues = [expected.before, expected.after];
+    const actualValues = typeof expected.before === "number" ? [numeric(before), numeric(after)]
+      : Array.isArray(before) && Array.isArray(after) && before.length === expected.before.length && after.length === expected.after.length ? [...before, ...after] : [];
+    return matchValue(expectedValues.flat(), actualValues, measurement?.errorLimit ?? 0);
+  });
+  const coverage = report.coverage ?? null;
   return {
-    outcome, measurement: measurementOf(measurement, matching),
+    outcome, measurement: measurementOf(measurement, matching), identity, direction, coverage,
     changes: report.changes.map(({ category, name, field, before, after, evidence }) => ({ category, name, field, before, after, evidence })),
     remarks: report.remarks ?? [], undrawn: report.undrawn ?? [],
     registration: report.registration ?? null,
@@ -70,6 +99,12 @@ export function summarize(rows) {
     falseNegativeRate: ratio(counts.false_negative, positive),
     decisiveCorrectRate: ratio(counts.true_positive + counts.true_negative, rows.length),
     inconclusiveRate: ratio(counts.inconclusive, rows.length), measurements,
+    coverage: Object.fromEntries(["limited", "partial", "inconclusive", "unreported"].map((state) =>
+      [state, rows.filter((r) => (r.coverage?.state ?? "unreported") === state).length])),
+    ...Object.fromEntries(["identity", "direction"].map((key) => [key, Object.fromEntries(
+      ["match", "mismatch", "unmeasured", "not_asserted"].map((state) =>
+        [state, rows.filter((r) => (r[key]?.status ?? (r.expected[key] === undefined ? "not_asserted" : "unmeasured")) === state).length])
+    )])),
     measurementErrorByUnit: Object.fromEntries([...new Set(numeric.map((r) => r.expected.measurement.unit))].map((unit) => {
       const errors = numeric.filter((r) => r.measurement?.unit === unit && finite(r.measurement.absoluteError)).map((r) => r.measurement.absoluteError);
       return [unit, { measured: errors.length, meanAbsoluteError: errors.length ? errors.reduce((a,b) => a+b, 0) / errors.length : null,
@@ -79,4 +114,6 @@ export function summarize(rows) {
 }
 
 export const passes = (row) => (row.outcome === "true_positive" || row.outcome === "true_negative") &&
-  (!row.expected.measurement || row.measurement?.status === "within_error");
+  (!row.expected.measurement || row.measurement?.status === "within_error") &&
+  !["partial", "inconclusive"].includes(row.coverage?.state) &&
+  ["identity", "direction"].every((key) => row.expected[key] === undefined || row[key]?.status === "match");
