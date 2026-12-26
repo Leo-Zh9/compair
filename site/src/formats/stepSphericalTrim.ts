@@ -40,8 +40,9 @@ export function verifyStepSphericalTrim(bytes: Uint8Array, parsed: Parsed) {
   // Verify the two native faces share the same circular boundary. This excludes
   // arbitrary planar regions and surfaces which are not this sphere's trim.
   if (!planar.edges.length || planar.edges.some((e) => !e.on || e.on === "line" || !spherical.edges.some((q) => q.id === e.id) ||
-    far(e.on.at, diskCenter) > noise || Math.abs(e.on.radius - diskRadius) > noise ||
-    Math.abs(Math.abs(dot(e.on.axis, plane.normal)) - 1) > 1e-7)) return;
+    !(far(e.on.at, diskCenter) <= noise) || !(Math.abs(e.on.radius - diskRadius) <= noise) ||
+    !(Math.abs(Math.abs(dot(e.on.axis, plane.normal)) - 1) <= 1e-7))) return;
+  if (part.positions.length % 3 || !part.index.length) return;
   let onPlane = false, onSphere = false, wrongSide = false;
   const seen = new Uint8Array(part.positions.length / 3);
   for (const i of part.index) {
