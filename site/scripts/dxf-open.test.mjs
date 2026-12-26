@@ -81,7 +81,7 @@ test("paper-space VIEWPORT opens cleanly while model-space and block VIEWPORT ar
   for (const space of [[], [67, 0], [67, 0, 69, 1]]) {
     const err = await run([...plate, viewport(space)], plate).then(() => assert.fail("expected refusal"), (e) => e);
     assert.ok(err instanceof Unsupported);
-    assert.match(err.message, /Unsupported DXF entity VIEWPORT in model space/);
+    assert.match(err.message, /Unsupported DXF entity VIEWPORT in model space or a block/);
   }
 
   // A VIEWPORT inside a regular model-space block is also refused.
@@ -91,7 +91,7 @@ test("paper-space VIEWPORT opens cleanly while model-space and block VIEWPORT ar
     noCad,
   ).then(() => assert.fail("expected refusal"), (e) => e);
   assert.ok(blockErr instanceof Unsupported);
-  assert.match(blockErr.message, /VIEWPORT in model space/);
+  assert.match(blockErr.message, /VIEWPORT in model space or a block/);
 
   // A paper-space VIEWPORT with a decimal comma is still rejected.
   await assert.rejects(
@@ -130,7 +130,7 @@ test("flat entities with DXF thickness (39) are compared as flat and thickness c
   assert.deepEqual(await changes([circle(10, 20, 5, 39, 5)], [circle(10, 20, 5)]), [["CIRCLE 20", "thickness (mm)", "5", undefined]]);
   assert.deepEqual(await changes([circle(10, 20, 5, 39, -2)], [circle(10, 20, 5, 39, -4)]), [["CIRCLE 20", "thickness (mm)", "-2", "-4"]]);
 
-  // Combined geometry + thickness edit reports both fields.
+  // Combined geometry + thickness edit reports both fields, including on LWPOLYLINE outlines.
   assert.deepEqual(await changes([circle(10, 20, 5, 39, 2)], [circle(10, 20, 8, 39, 5)]), [
     ["CIRCLE 20", "radius (mm)", "5", "8"],
     ["CIRCLE 20", "thickness (mm)", "2", "5"],
@@ -139,6 +139,31 @@ test("flat entities with DXF thickness (39) are compared as flat and thickness c
     ["LINE 20", "point 2 (mm)", "10, 0", "15, 0"],
     ["LINE 20", "thickness (mm)", "2", "5"],
   ]);
+  assert.deepEqual(await changes([poly(square, 1, 39, 2)], [poly([[0, 0], [12, 0], [12, 10], [0, 10]], 1, 39, 5)]), [
+    ["LWPOLYLINE 20", "outline", "4 corners", "4 corners: 2 corners moved, up to 2 mm"],
+    ["LWPOLYLINE 20", "thickness (mm)", "2", "5"],
+  ]);
+  assert.deepEqual(await changes([poly(square, 1, 39, 2)], [poly(square, 0, 39, 5)]), [
+    ["LWPOLYLINE 20", "closed", "true", "false"],
+    ["LWPOLYLINE 20", "thickness (mm)", "2", "5"],
+  ]);
+  assert.deepEqual(await changes([poly(square, 1, 39, 2)], [poly([[0, 0], [12, 0], [10, 10], [0, 10]], 1, 39, 5)]), [
+    ["LWPOLYLINE 20", "point 2 (mm)", "10, 0", "12, 0"],
+    ["LWPOLYLINE 20", "thickness (mm)", "2", "5"],
+  ]);
+
+  // INSERT with non-zero thickness (39) or invalid thickness is still refused, and conflicting duplicate 39 values are rejected.
+  await assert.rejects(
+    compare(dxfFile([["INSERT", 8, "0", 2, "B", 10, 0, 20, 0, 39, 5]], { blocks: [["B", [0, 0], [circle(0, 0)]]] }), dxfFile(plate), noCad),
+    /has a INSERT outside it/,
+  );
+  await assert.rejects(
+    compare(dxfFile([["INSERT", 8, "0", 2, "B", 10, 0, 20, 0, 39, "4,2"]], { blocks: [["B", [0, 0], [circle(0, 0)]]] }), dxfFile(plate), noCad),
+    /decimal comma, as in 4,2/,
+  );
+  assert.deepEqual(await changes([circle(10, 20, 5, 39, 2, 39, 2)], [circle(10, 20, 5, 39, 2)]), []);
+  await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, 5)], plate), /conflicting thickness values/);
+  await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, "4,2")], plate), /decimal comma, as in 4,2/);
 
   // True 3D elevation (30) is still refused.
   await assert.rejects(run([circle(10, 20, 5, 30, 5, 39, 2)], plate), /has a CIRCLE outside it/);

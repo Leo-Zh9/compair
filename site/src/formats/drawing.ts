@@ -181,7 +181,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (!at && onPaper()) return skip("layout shape");
     if (!shown && !known.has(type)) throw new Error("Unknown DXF entity.");
     if (!shown) {
-      const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : type === "VIEWPORT" ? " in model space" : "");
+      const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : type === "VIEWPORT" ? " in model space or a block" : "");
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
@@ -193,9 +193,13 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     // In a spline 42 is a tolerance, and its normal changes nothing because its points are never mirrored.
     const flat = { LWPOLYLINE: [210, 220], ELLIPSE: [210, 220], SPLINE: [32, 33], INSERT: [210, 220] }[type] ?? [42, 210, 220];
     // Programs leave heights of less than a thousandth of a millimeter in a flat drawing, and as little of a tilt.
-    // Thickness (39) extrudes a flat entity perpendicularly and is compared as a property rather than refused.
+    // Thickness (39) is compared as a property on flat entities rather than refused, except on INSERT.
+    // Keep the raw DXF group 39 value as-is (not negated when 230 < 0) so reported changes match the file.
+    const thicknesses = data.has(39) ? data.get(39)!.map((_, i) => mm(39, i)) : [];
+    if (thicknesses.some((t) => Math.abs(t - thicknesses[0]) > 1e-3))
+      throw new Error("A " + (raw.label ?? type) + " in the DXF lists conflicting thickness values. Export the drawing again.");
     if (raw.flat === undefined) raw.flat = !(
-      [30, 31, 38, 67, ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
+      [30, 31, 38, 67, ...(type === "INSERT" ? [39] : []), ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
       (type !== "SPLINE" && get(230) && Math.abs(Math.abs(val(230)) - 1) > 1e-9)
     );
     if (!raw.flat) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
@@ -279,7 +283,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       if (type === "CIRCLE") course = () => [[-radius, 0], [radius, 0], [0, -radius], [0, radius]].map(([x, y]) => [center[0] + x, center[1] + y]);
       points = trace({ center, radius, start: shape.start ?? 0, sweep: shape.span ?? 360 });
     }
-    const thickness = get(39) !== undefined ? mm(39) : 0;
+    const thickness = thicknesses[0] ?? 0;
     if (Math.abs(thickness) > 1e-3) shape.thickness = thickness;
     if (!reading) segments += Math.max(points.length, data.get(10)?.length ?? 0);
     if (segments > maxPoints) throw new Error("Drawing is too complex. It has too many line segments or points to compare. Simplify it and export again.");
@@ -400,7 +404,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     } else if (section === "HEADER" && code === 9 && value === "$INSUNITS") {
       const id = Number(lines[i + 3]);
       const other = tooFar.get(id);
-      if (id !== 0 && !lengths.has(id) && !other) throw new Error("Unsupported DXF units. The file uses a unit code that cannot be read. Export it in millimeters or inches.");
+      if (id !== 0 && !lengths.has(id) && !other) throw new Error("Unsupported DXF units. The file uses a unit code that cannot be read. Export it in millimeters, inches or micrometers.");
       if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
       scale = lengths.get(id) ?? scale;
     } else if (type) {
