@@ -699,7 +699,7 @@ def _select_and_refine(
 
 def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
     """Triangulate the STEP B-rep and return:
-    (step_tris, step_pts, step_pt_is_curved, step_pt_normals, n_faces)."""
+    (step_tris, step_pts, step_pt_is_curved, step_pt_normals, step_pt_faces, faces)."""
     from OCP.BRep import BRep_Tool
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepGProp import BRepGProp_Face
@@ -724,8 +724,9 @@ def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
     pts_list: list[np.ndarray] = []
     curved_list: list[bool] = []
     normal_list: list[np.ndarray] = []
+    face_idx_list: list[int] = []
 
-    for face in faces:
+    for fi, face in enumerate(faces):
         surf = BRepAdaptor_Surface(face)
         is_curved = surf.GetType() != GeomAbs_Plane
         loc = TopLoc_Location()
@@ -755,6 +756,7 @@ def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
             for pt in inner:
                 pts_list.append(pt)
                 curved_list.append(is_curved)
+                face_idx_list.append(fi)
                 if len(f_cents) > 0:
                     ni = int(np.argmin(np.linalg.norm(f_cents - pt, axis=1)))
                     normal_list.append(f_normals[ni])
@@ -773,10 +775,18 @@ def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
                     vn.Normalize()
                     pts_list.append(np.array([p.X(), p.Y(), p.Z()]))
                     curved_list.append(is_curved)
+                    face_idx_list.append(fi)
                     normal_list.append(np.array([vn.X(), vn.Y(), vn.Z()]))
 
     if not tris_list:
-        return np.empty((0, 3, 3)), np.empty((0, 3)), np.empty(0, dtype=bool), np.empty((0, 3)), len(faces)
+        return (
+            np.empty((0, 3, 3)),
+            np.empty((0, 3)),
+            np.empty(0, dtype=bool),
+            np.empty((0, 3)),
+            np.empty(0, dtype=np.int64),
+            faces,
+        )
 
     step_tris = np.vstack(tris_list)
 
@@ -786,11 +796,13 @@ def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
         for gp_pt in extra:
             pts_list.append(np.array([gp_pt.X(), gp_pt.Y(), gp_pt.Z()]))
             curved_list.append(True)  # unknown face type; conservative unless matched by closest-face check
+            face_idx_list.append(-1)
             normal_list.append(np.zeros(3))
 
     pts = np.array(pts_list, dtype=np.float64).reshape(-1, 3)
     curved = np.array(curved_list, dtype=bool)
     normals = np.array(normal_list, dtype=np.float64).reshape(-1, 3)
+    face_idxs = np.array(face_idx_list, dtype=np.int64)
 
     if len(pts) > cap:
         # Stratified selection keeping spread across all faces.
@@ -798,8 +810,9 @@ def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
         pts = pts[pick]
         curved = curved[pick]
         normals = normals[pick]
+        face_idxs = face_idxs[pick]
 
-    return step_tris, pts, curved, normals, len(faces)
+    return step_tris, pts, curved, normals, face_idxs, faces
 
 
 def _exact_stl_to_step(
@@ -814,10 +827,10 @@ def _exact_stl_to_step(
 
     Returns (max_mm, vertex_max_mm, all_excess_curved, timed_out).
     When timed_out is True, distances are invalid."""
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-    from OCP.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_IsInFace
-    from OCP.GeomAbs import GeomAbs_Plane
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_IsInFace, BRepExtrema_IsOnEdge
+    from OCP.GeomAbs import GeomAbs_Line, GeomAbs_Plane
     from OCP.gp import gp_Pnt
     from OCP.TopoDS import TopoDS
 
@@ -833,9 +846,13 @@ def _exact_stl_to_step(
         is_curved = False
         if val > PRINT_TOL_MM:
             try:
-                if d.SupportTypeShape2(1) == BRepExtrema_IsInFace:
+                stype = d.SupportTypeShape2(1)
+                if stype == BRepExtrema_IsInFace:
                     face = TopoDS.Face(d.SupportOnShape2(1))
                     is_curved = BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane
+                elif stype == BRepExtrema_IsOnEdge:
+                    edge = TopoDS.Edge(d.SupportOnShape2(1))
+                    is_curved = BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line
             except Exception:
                 is_curved = False
         return val, is_curved, False
@@ -870,6 +887,50 @@ def _exact_stl_to_step(
     return max_mm, vertex_max, all_excess_curved, False
 
 
+def _face_curved_edges(face):
+    """Return a compound of non-line boundary edges of `face`, or None if all edges are straight."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Line
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS, TopoDS_Compound
+
+    comp = TopoDS_Compound()
+    builder = BRep_Builder()
+    builder.MakeCompound(comp)
+    found = False
+    exp = TopExp_Explorer(face, TopAbs_EDGE)
+    while exp.More():
+        edge = TopoDS.Edge(exp.Current())
+        exp.Next()
+        if BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line:
+            builder.Add(comp, edge)
+            found = True
+    return comp if found else None
+
+
+def _aligned_near_closest(
+    p_stl: np.ndarray, closest_q: np.ndarray, n_step_unit: np.ndarray, stl_idx: _TriIndex
+) -> bool:
+    """Return True if any STL triangle touching `closest_q` aligns with `n_step_unit`
+    within PRINT_NORMAL_ANGLE_COS (resolves shared rim-edge distance ties)."""
+    tol = 1e-3
+    hit = np.all((stl_idx.lo - tol <= closest_q) & (closest_q <= stl_idx.hi + tol), axis=1)
+    if not np.any(hit):
+        return False
+    cand = np.nonzero(hit)[0]
+    ns = stl_idx.normals[cand]
+    lens = np.linalg.norm(ns, axis=1)
+    aligned = (lens > 0.5) & (np.abs(ns @ n_step_unit) >= PRINT_NORMAL_ANGLE_COS)
+    if not np.any(aligned):
+        return False
+    aligned_idx = cand[aligned]
+    d2, _ = _point_to_triangles(p_stl, stl_idx.a[aligned_idx], stl_idx.b[aligned_idx], stl_idx.c[aligned_idx])
+    base_d = float(np.linalg.norm(closest_q - p_stl))
+    return float(np.sqrt(max(float(d2.min()), 0.0))) <= base_d + tol
+
+
 def _verify_pose(
     transform: np.ndarray,
     stl_verts: np.ndarray,
@@ -879,9 +940,15 @@ def _verify_pose(
     step_pts: np.ndarray,
     step_pt_curved: np.ndarray,
     step_pt_normals: np.ndarray,
+    step_pt_faces: np.ndarray,
+    step_faces: list,
     budget: _Budget,
 ) -> dict | None:
     """Exact bidirectional verification for one pose. Returns None on timeout/budget."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
     d_stl, vertex_max, stl_excess_curved, timed_out = _exact_stl_to_step(
         stl_verts, stl_rest, transform, step_shape, budget
     )
@@ -893,25 +960,50 @@ def _verify_pose(
     res = stl_idx.query(step_moved, budget)
     if res is None:
         return None
-    d_step_arr, _, tri_ids = res
+    d_step_arr, closest_arr, tri_ids = res
     d_step = float(d_step_arr.max()) if len(d_step_arr) else 0.0
 
-    # For chordal-sag coarse-export discrimination: every STEP->STL point exceeding
-    # PRINT_TOL_MM must lie on a curved STEP face AND its closest STL triangle must be
-    # roughly aligned with the STEP face normal (rejects missing holes covered by flat faces).
+    # For chordal-sag coarse-export discrimination:
+    # - curved STEP->STL excess points must align within 45 deg with a closest STL triangle
+    #   (rejects missing holes covered by flat faces while allowing shared rim-edge ties).
+    # - planar STEP->STL excess points are allowed only when they sit right beside a curved
+    #   boundary edge (e.g. a flat cylinder cap overhanging an inscribed polygon chord).
     step_excess_curved = True
+    curved_edge_cache: dict[int, object] = {}
     excess = np.nonzero(d_step_arr > PRINT_TOL_MM)[0]
     for i in excess:
         if not bool(step_pt_curved[i]):
-            step_excess_curved = False
-            break
+            fi = int(step_pt_faces[i])
+            if fi < 0 or fi >= len(step_faces):
+                step_excess_curved = False
+                break
+            if fi not in curved_edge_cache:
+                curved_edge_cache[fi] = _face_curved_edges(step_faces[fi])
+            comp = curved_edge_cache[fi]
+            if comp is None or budget.spent():
+                if comp is not None and budget.spent():
+                    return None
+                step_excess_curved = False
+                break
+            budget.queries -= 1
+            p_raw = step_pts[i]
+            d_edge = BRepExtrema_DistShapeShape(
+                BRepBuilderAPI_MakeVertex(gp_Pnt(float(p_raw[0]), float(p_raw[1]), float(p_raw[2]))).Vertex(),
+                comp,
+            )
+            if not d_edge.IsDone() or float(d_edge.Value()) > float(d_step_arr[i]) + 0.05:
+                step_excess_curved = False
+                break
+            continue
         n_step = step_pt_normals[i]
         n_len = float(np.linalg.norm(n_step))
         if n_len > 0.5:
+            n_unit = n_step / n_len
             n_stl = stl_idx.normals[int(tri_ids[i])]
-            if float(np.linalg.norm(n_stl)) > 0.5 and abs(float(np.dot(n_step / n_len, n_stl))) < PRINT_NORMAL_ANGLE_COS:
-                step_excess_curved = False
-                break
+            if float(np.linalg.norm(n_stl)) > 0.5 and abs(float(np.dot(n_unit, n_stl))) < PRINT_NORMAL_ANGLE_COS:
+                if not _aligned_near_closest(step_moved[i], closest_arr[i], n_unit, stl_idx):
+                    step_excess_curved = False
+                    break
 
     return {
         "max_mm": max(float(d_stl), d_step),
@@ -953,7 +1045,8 @@ def match_stl_to_brep(
         return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "gaps"}
 
     budget = _Budget(max_queries=max_queries, budget_s=budget_s)
-    step_tris, step_pts, step_curved, step_normals, n_faces = _extract_step_mesh_and_samples(brep_shape)
+    step_tris, step_pts, step_curved, step_normals, step_face_idxs, step_faces = _extract_step_mesh_and_samples(brep_shape)
+    n_faces = len(step_faces)
     if len(step_tris) == 0 or len(step_pts) == 0:
         return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "empty part"}
 
@@ -979,7 +1072,8 @@ def match_stl_to_brep(
         return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
 
     proper_res = _verify_pose(
-        proper_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals, budget
+        proper_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
+        step_face_idxs, step_faces, budget
     )
     if proper_res is None:
         return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
@@ -1013,7 +1107,8 @@ def match_stl_to_brep(
         return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
 
     mirror_res = _verify_pose(
-        mirror_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals, budget
+        mirror_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
+        step_face_idxs, step_faces, budget
     )
     if mirror_res is None:
         return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}

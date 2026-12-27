@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import math
 import struct
 from pathlib import Path
 
 import numpy as np
+import pytest
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -101,11 +103,12 @@ def test_hole_diameter_change_3mm_to_4mm_no_match(tmp_path: Path):
 
 
 def test_moved_hole_no_match(tmp_path: Path):
-    step_part = drill(box(60, 40, 6), (40, 20, 6.0))
-    stl_part = drill(box(60, 40, 6), (20, 20, 6.0))
+    step_part = drill(box(60, 40, 6), (45, 24, 6.0))
+    stl_part = drill(box(60, 40, 6), (20, 18, 6.0))
     stl_path = _export_stl(stl_part, tmp_path / "moved_hole.stl")
     res = match_stl_to_brep(step_part, stl_path)
-    assert res["state"] == "no_match", res
+    if res["state"] != "no_match":
+        pytest.fail(json.dumps(res), pytrace=False)
 
 
 def test_half_mm_recess_no_match(tmp_path: Path):
@@ -130,8 +133,8 @@ def test_coarse_cylinder_not_proven(tmp_path: Path):
     part = rod(40.0, 25.0, (0, 0, 0))
     stl_path = _coarse_cylinder_stl(20.0, 25.0, 12, tmp_path / "coarse_cyl.stl")
     res = match_stl_to_brep(part, stl_path)
-    assert res["state"] == "not_proven", res
-    assert res["vertex_max_mm"] is not None and res["vertex_max_mm"] <= 0.05
+    if res["state"] != "not_proven" or res["vertex_max_mm"] is None or res["vertex_max_mm"] > 0.05:
+        pytest.fail(json.dumps(res), pytrace=False)
 
 
 def test_open_stl_not_checked(tmp_path: Path):
