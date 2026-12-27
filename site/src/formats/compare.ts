@@ -11,8 +11,10 @@ import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
+import { resolveOcctParams } from "../approx/flatten.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
-import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
+import { adaptivePrecision, counted, MB } from "./budget.ts";
+import { defaults, ext, finest, kind, scaleBracket, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
@@ -214,8 +216,15 @@ export async function compare(
     const parsed = await read().catch((error) => void console.warn(error));
     return parsed && (parsed.parts.length || parsed.disabledItems) && !parsed.short ? parsed : undefined;
   };
+  const mode = settings.precision ?? "standard";
+  const precision = mode === "auto"
+    ? adaptivePrecision(counted(base), counted(head), undefined, {
+      mode,
+      ...(reader.limit && { maxMemoryMb: reader.limit.bytes / MB }),
+    })
+    : { tier: mode, params: resolveOcctParams(mode), reason: `Explicit ${mode} precision requested.` };
   reading("old", base);
-  const readOld = () => model(base, settings.base, reader);
+  const readOld = () => model(base, settings.base, reader, precision.params);
   const old = second && (await beside(readOld)), spent = performance.now() - start;
   if (second) reading("new", head);
   const now = second && (await beside(() => second(spent)));
@@ -223,7 +232,7 @@ export async function compare(
   check(a, base.name);
   a.parts.forEach(dropUnused);
   if (!second) reading("new", head);
-  const b = now ?? (await readable(head, () => model(head, settings.head, reader)));
+  const b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params)));
   check(b, head.name);
   b.parts.forEach(dropUnused);
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
@@ -258,10 +267,15 @@ export async function compare(
   const pairs = Math.min(a.parts.length, b.parts.length), area = b.parts.reduce((sum, p) => sum + areaOf(p), 0);
   // Whether facets explain a difference takes long to find out, so there is a limit for the whole model.
   const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Coordinates>();
+  // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly. At a curve, most
+  // of all a free-form one, they can be off by any small amount, so they leave a doubt there.
+  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
+  const deflections = [a, b].map((p) => (p as { linearDeflection?: number }).linearDeflection).filter((d): d is number => d !== undefined);
+  const usedDeflection = deflections.length ? Math.max(...deflections) : (ours > 0 ? precision.params.linearDeflection : undefined);
   let left = 1000000; // triangles
   const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean, slack = 0) => {
     left -= (one.index.length + two.index.length) / 3;
-    return left < 0 ? undefined : remeshed(one, two, shift, points, distance, slack);
+    return left < 0 ? undefined : remeshed(one, two, shift, points, distance, slack, usedDeflection);
   };
   const lookAtFacets = (...[one, two, shift, sampled, meanGap, moved]: Parameters<SecondLook>) => {
     // A deviation witnessed between two coplanar polygon meshes is a change
@@ -320,6 +334,25 @@ export async function compare(
     if (said) change.evidence = { ...change.evidence, round_faces: said.faces, ...(said.others && { other_changes: true }) };
   }
   result.report.threshold_mm = settings.tolerance;
+  const extentMm = Math.max(across(a.parts), across(b.parts));
+  const bracket = scaleBracket(extentMm);
+  const allParts = [...a.parts, ...b.parts];
+  const sourcePrecisionMm = allParts.reduce((max, p) => {
+    let reach = 0;
+    for (const v of p.positions) reach = Math.max(reach, Math.abs(v));
+    return Math.max(max, reach * (p.positions instanceof Float64Array ? Number.EPSILON : 2 ** -24));
+  }, 0);
+  const numericalErrorMm = allParts.reduce((max, p) => Math.max(max, numericNoise(p.positions, p.positions)), 0);
+  result.report.error_bounds = {
+    sourcePrecisionMm,
+    numericalErrorMm,
+    significanceThresholdMm: settings.tolerance,
+    scaleBracket: bracket.name,
+    ...(usedDeflection !== undefined && {
+      tessellationDeflectionMm: usedDeflection,
+      precisionTier: precision.tier,
+    }),
+  };
   result.report.notes = [
     "Approximate mesh comparison. Surface threshold " +
       settings.tolerance +
@@ -330,13 +363,10 @@ export async function compare(
   if (hint) remark(result.report, { kind: "check_files", text: hint.text, differs: false });
   const fits = hint?.larger && fittingUnit(hint.larger, hint.times!, settings, { base: unitless.test(base.name), head: unitless.test(head.name) });
   const others = result.report.changes.some(isShape);
-  // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly. At a curve, most
-  // of all a free-form one, they can be off by any small amount, so they leave a doubt there.
-  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
   const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
     if (!exact) return facets(one, two, shift, false)?.explained === false ? mm : 0;
     if (ours !== 2) return 0;
-    const { gap, allFlat } = flatGapDetails(one, two, shift);
+    const { gap, allFlat } = flatGapDetails(one, two, shift, usedDeflection);
     return allFlat && gap >= 2 * finest && gap + Math.max(1e-5, 1e-4 * mm) >= mm ? gap : 0;
   };
   const observedGaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids), !exact);

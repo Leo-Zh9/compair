@@ -1,5 +1,6 @@
 import { maxParts, maxTriangles } from "../formats/limits.ts";
-import { units, type Unit } from "../formats/settings.ts";
+import { PRECISION_TIERS, type PrecisionTier } from "../approx/flatten.ts";
+import { PRECISION_MODES, units, type ErrorBounds, type ScaleBracketName, type Unit } from "../formats/settings.ts";
 import { PRIORITY } from "../types.ts";
 import type { BOMLine, Change, Impact, MeshData, Occurrence, Registration, Remark, Report } from "../types.ts";
 import { CUT, HEAD_LIMIT, parse, unpack, Unreadable } from "./packed.ts";
@@ -108,7 +109,7 @@ const stored = record<Stored>({
   title: name,
   files: record({ old: name, new: name }),
   formats: list(text(8), 2),
-  settings: record({ base: unit, head: unit, tolerance: number(Number.MIN_VALUE, 1000) }),
+  settings: record({ base: unit, head: unit, tolerance: number(Number.MIN_VALUE, 1000), precision: maybe(only(...PRECISION_MODES)) }),
   notes: list(words, 50),
   timing: maybe(text(200)),
   report: record<Report>({
@@ -129,6 +130,14 @@ const stored = record<Stored>({
       kind: only(...(Object.keys(KINDS) as Remark["kind"][])), text: words, differs: flag, parts: maybe(list(record({ name, count: amount, mm: amount }), 200)),
     }), 100)),
     threshold_mm: maybe(number(0)),
+    error_bounds: maybe(record<ErrorBounds>({
+      sourcePrecisionMm: number(0),
+      numericalErrorMm: number(0),
+      significanceThresholdMm: number(0),
+      scaleBracket: only<ScaleBracketName>("micro", "standard", "large", "site"),
+      tessellationDeflectionMm: maybe(number(0)),
+      precisionTier: maybe(only<PrecisionTier>(...PRECISION_TIERS)),
+    })),
     same_triangles: maybe(only(true)),
     undrawn: maybe(list(record({ name, base: count, head: count }), maxParts)),
   }),

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import occt from "occt-import-js";
 import { OCCT_PARAMS } from "../src/approx/flatten.ts";
-import { budget, counted, MB, stepCounts } from "../src/formats/budget.ts";
+import { adaptivePrecision, budget, counted, MB, stepCounts } from "../src/formats/budget.ts";
 import { together } from "../src/formats/limits.ts";
 import { freshWhenFull, model } from "../src/formats/model.ts";
 
@@ -60,17 +60,39 @@ END-ISO-10303-21;
 `);
 
 test("the faces and the records of a STEP file are counted in its text", () => {
-  assert.deepEqual(stepCounts(sphere), { records: 32, faces: 1 });
+  assert.deepEqual(stepCounts(sphere), { records: 32, faces: 1, curvedFaces: 1 });
   const text = "DATA;\n#1=ADVANCED_FACE('',(#2),#3,.T.);#2 = FACE_SURFACE ('a=b',(#4,#1),#5,.F.);\r\n#3\n =\n ADVANCED_FACE('#9=ADVANCED_FACE(',(#2),#3,.T.);\n#4=FACE_BOUND('',#6,.T.);\n#5=(ADVANCED_FACE()PLANE());\n9=PLANE('');\n# =PLANE('');\n";
-  assert.deepEqual(stepCounts(bytes(text)), { records: 6, faces: 4 }); // one of each is inside a name, which is rare
-  assert.deepEqual(stepCounts(bytes("")), { records: 0, faces: 0 });
-  assert.deepEqual(stepCounts(bytes("=")), { records: 0, faces: 0 });
+  assert.deepEqual(stepCounts(bytes(text)), { records: 6, faces: 4, curvedFaces: 0 }); // one of each is inside a name, which is rare
+  assert.deepEqual(stepCounts(bytes("")), { records: 0, faces: 0, curvedFaces: 0 });
+  assert.deepEqual(stepCounts(bytes("=")), { records: 0, faces: 0, curvedFaces: 0 });
   const file = counted({ name: "Ball.STEP", bytes: sphere });
-  assert.deepEqual({ ...file, mb: +file.mb.toFixed(4), kernel: +file.kernel.toFixed(4) }, { type: "step", mb: 0.002, faces: 1, kernel: 30.1128, low: 30 });
+  assert.deepEqual({ ...file, mb: +file.mb.toFixed(4), kernel: +file.kernel.toFixed(4) }, { type: "step", mb: 0.002, faces: 1, curvedFaces: 1, kernel: 30.1128, low: 30 });
   assert.deepEqual(counted({ name: "a.stp", bytes: bytes(text.repeat(2000)) }).low, 0.75 * (30 + 800 + 4.8));
   // IGES and BREP by their size, and nothing for files that the kernel does not read.
   for (const [name, mb] of [["part.igs", 2], ["part.IGES", 0.5], ["part.brep", 1]]) assert.deepEqual(counted({ name, bytes: new Uint8Array(mb * MB) }), sized(name.split(".")[1].toLowerCase(), mb));
   assert.deepEqual(counted({ name: "part.stl", bytes: new Uint8Array(MB) }), { type: "stl", mb: 1, kernel: 0, low: 0 });
+});
+
+test("curved STEP surfaces are counted accurately and drive adaptivePrecision with budget", () => {
+  const curved = bytes([
+    "DATA;",
+    "#1 = CYLINDRICAL_SURFACE('',#2,10.);",
+    "#2 = CONICAL_SURFACE('',#3,5.,0.1);",
+    "#3 = TOROIDAL_SURFACE('',#4,10.,2.);",
+    "#4 = B_SPLINE_SURFACE_WITH_KNOTS('',1,1,(),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.);",
+    "#5 = ( BOUNDED_SURFACE() B_SPLINE_SURFACE(1,1,(),.UNSPECIFIED.,.F.,.F.,.F.) RATIONAL_B_SPLINE_SURFACE(()) );",
+    "#6 = B_SPLINE_CURVE_WITH_KNOTS('',1,(),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,1.),.UNSPECIFIED.);",
+    "#7 = PLANE('',#8);",
+    "ENDSEC;",
+  ].join("\n"));
+  assert.deepEqual(stepCounts(curved), { records: 7, faces: 0, curvedFaces: 5 });
+
+  const small = counted({ name: "ball.step", bytes: sphere });
+  const smallPlan = budget(small, small, laptop);
+  assert.equal(adaptivePrecision(small, small, smallPlan, { mode: "auto" }).tier, "ultra");
+  assert.equal(adaptivePrecision(small, small, smallPlan, { mode: "standard" }).tier, "standard");
+  const refused = { refuse: "Too large" };
+  assert.equal(adaptivePrecision(small, small, refused, { mode: "auto" }).tier, "coarse");
 });
 
 test("the kernel takes what the estimate says for the STEP files of this repository", async () => {

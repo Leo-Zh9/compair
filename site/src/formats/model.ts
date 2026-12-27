@@ -7,7 +7,7 @@ import "./daePrecision.ts";
 import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { DOMParser, Node } from "linkedom/worker";
-import { flatten, OCCT_PARAMS, type OcctNode } from "../approx/flatten.ts";
+import { flatten, OCCT_PARAMS, type OcctNode, type TessellationParams } from "../approx/flatten.ts";
 import { compact } from "../approx/precision.ts";
 import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
@@ -77,7 +77,7 @@ function watched<T>(read: () => T, limit = Infinity, over?: () => string) {
 }
 const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length ?? 0;
 
-type Kernel = Record<string, (bytes: Uint8Array, options: typeof OCCT_PARAMS) => CadResult>;
+type Kernel = Record<string, (bytes: Uint8Array, options: TessellationParams) => CadResult>;
 // `limit` is the budget for the kernel's memory, in bytes. `over` is called once when a file asks for more, and returns
 // what the visitor is told.
 export type Reader = (() => Promise<Kernel>) & { limit?: { bytes: number; over: (file: Input) => string } };
@@ -115,7 +115,12 @@ const harmlessExtensions = new Set([
   "KHR_mesh_quantization", "KHR_meshopt_compression", "EXT_meshopt_compression",
 ]);
 
-export async function model({ name, bytes }: Input, unit: Unit, reader: Reader): Promise<Parsed> {
+export async function model(
+  { name, bytes }: Input,
+  unit: Unit,
+  reader: Reader,
+  occtParams: TessellationParams = OCCT_PARAMS,
+): Promise<Parsed & { linearDeflection?: number }> {
   const type = ext(name),
     scale = units[unit];
   // Buffer.slice() (Node) can return a view into a larger allocation. Copy
@@ -273,7 +278,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (method !== "ReadStepFile" && incomplete(type, bytes))
         throw new Damaged(`This ${type.toUpperCase()} file is cut off or damaged. A part of it is missing. Download or export it again.`);
       const { limit } = reader;
-      const { result: r, short, stopped } = watched(() => api[method](bytes, OCCT_PARAMS), limit?.bytes, () => limit!.over({ name, bytes }));
+      const { result: r, short, stopped } = watched(() => api[method](bytes, occtParams), limit?.bytes, () => limit!.over({ name, bytes }));
       // What a kernel read without the memory that it asked for is never a result.
       if (stopped !== undefined) throw new Error(stopped);
       if (short) throw new Error(`The browser had no more memory for this ${type.toUpperCase()} file. Close other tabs and compare again, or export the changed subassembly from both revisions.`);
@@ -310,7 +315,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
       if (step) verifyStepSphericalTrim(bytes, read);
-      return { ...read, loose: sorted?.loose };
+      return { ...read, loose: sorted?.loose, linearDeflection: occtParams.linearDeflection };
     }
   }
 }

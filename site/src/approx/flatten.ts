@@ -61,9 +61,47 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
   return { parts };
 }
 
-export const OCCT_PARAMS = {
-  linearUnit: "millimeter",
-  linearDeflectionType: "absolute_value",
-  linearDeflection: 0.1,
-  angularDeflection: 0.5,
+export type PrecisionTier = "ultra" | "high" | "standard" | "coarse";
+export type PrecisionMode = "auto" | PrecisionTier;
+
+export interface TessellationParams {
+  linearUnit: "millimeter";
+  linearDeflectionType: "absolute_value";
+  linearDeflection: number;
+  angularDeflection: number;
+}
+
+export const PRECISION_TIERS: readonly PrecisionTier[] = ["ultra", "high", "standard", "coarse"];
+
+export const PRECISION_PROFILES: Record<PrecisionTier, TessellationParams> = {
+  ultra: {
+    linearUnit: "millimeter",
+    linearDeflectionType: "absolute_value",
+    linearDeflection: 0.01,
+    angularDeflection: 0.20,
+  },
+  high: {
+    linearUnit: "millimeter",
+    linearDeflectionType: "absolute_value",
+    linearDeflection: 0.02,
+    angularDeflection: 0.25,
+  },
+  standard: {
+    linearUnit: "millimeter",
+    linearDeflectionType: "absolute_value",
+    linearDeflection: 0.1,
+    angularDeflection: 0.5,
+  },
+  coarse: {
+    linearUnit: "millimeter",
+    linearDeflectionType: "absolute_value",
+    linearDeflection: 0.25,
+    angularDeflection: 0.70,
+  },
 };
+
+export const OCCT_PARAMS: TessellationParams = PRECISION_PROFILES.standard;
+
+export function resolveOcctParams(tier: PrecisionTier = "standard"): TessellationParams {
+  return { ...PRECISION_PROFILES[tier] };
+}
