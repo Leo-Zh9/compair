@@ -422,6 +422,11 @@ async function drawings() {
     await p.waitForFunction(x => +document.querySelector(".leader circle").getAttribute("cx") > x, rotated);
     await p.keyboard.press("Escape");
     await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    await model.focus();
+    await p.keyboard.press("ArrowRight");
+    await p.locator(".drawing[data-active]").waitFor();
+    await btn("Reset view").click();
+    await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
     assert.equal(await p.locator(".email").getAttribute("href"), "mailto:leo.zhang@outlook.com");
     await p.getByRole("heading", { name: "FAQs" }).waitFor();
     assert.equal(await p.getByRole("searchbox").getAttribute("placeholder"), "Search");
@@ -452,6 +457,12 @@ async function drawings() {
     for (const width of [320, 390, 800, 1024, 1440]) {
       await p.setViewportSize({ width, height: 900 });
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "home overflow " + width);
+      assert.ok(await p.locator(".callout").evaluate((label) => {
+        const callout = label.getBoundingClientRect();
+        const stage = label.closest(".assembly-stage").getBoundingClientRect();
+        return callout.top >= stage.top && callout.left >= stage.left
+          && callout.right <= stage.right && callout.bottom <= stage.bottom;
+      }), "model label clipped at " + width);
     }
     await btn("GitHub setup").click();
     const downloaded = p.waitForEvent("download");

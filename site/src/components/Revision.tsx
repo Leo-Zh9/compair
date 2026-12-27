@@ -13,6 +13,7 @@ export function Revision() {
   const [after, setAfter] = useState(true);
   const drawing = useRef<HTMLDivElement>(null);
   const refresh = useRef<() => void>(() => {});
+  const resetView = useRef<() => void>(() => {});
   useEffect(() => { refresh.current(); }, [after]);
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export function Revision() {
       invalidate();
     }
     function reset() { target = [...center]; invalidate(); }
+    resetView.current = reset;
     const touches = new Map<number, [number, number]>();
     function distance() {
       const [a,b] = [...touches.values()];
@@ -136,30 +138,39 @@ export function Revision() {
   }, []);
 
   return (
-    <figure className="assembly">
-      <div className="drawing" data-after={after} ref={drawing}>
-        <img src={asset("/media/jubilee-base.webp")} alt="" width="1440" height="1440" fetchPriority="low" />
-        <img src={asset("/media/jubilee-head.webp")} alt="" width="1440" height="1440" fetchPriority="high" />
-        <canvas
-          tabIndex={-1}
-          title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
-          aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
-        />
-        <svg className="leader" viewBox="0 0 100 100" aria-hidden="true">
-          <path d={after ? "M68 45V30L78 20H98" : "M62 63V36L78 20H98"} />
-          <circle cx={after ? 68 : 62} cy={after ? 45 : 63} r="1.2" />
-        </svg>
-        <div className="callout" aria-live="polite">
-          Hotend fan
-          <span>{after ? "Moved 19.6 mm · 180°" : "Original position"}</span>
+    <figure className="assembly" aria-label="Jubilee toolhead comparison">
+      <div className="assembly-top">
+        <span>Jubilee toolhead</span>
+        <div className="assembly-tools">
+          <span>Drag to rotate</span>
+          <button type="button" onClick={() => resetView.current()}>Reset view</button>
+        </div>
+      </div>
+      <div className="assembly-stage">
+        <div className="drawing" data-after={after} ref={drawing}>
+          <img src={asset("/media/jubilee-base.webp")} alt="" width="1440" height="1440" fetchPriority="low" />
+          <img src={asset("/media/jubilee-head.webp")} alt="" width="1440" height="1440" fetchPriority="high" />
+          <canvas
+            tabIndex={-1}
+            title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
+            aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
+          />
+          <svg className="leader" viewBox="0 0 100 100" aria-hidden="true">
+            <path d={after ? "M68 45V30L78 20H98" : "M62 63V36L78 20H98"} />
+            <circle cx={after ? 68 : 62} cy={after ? 45 : 63} r="1.2" />
+          </svg>
+          <div className="callout" aria-live="polite">
+            Hotend fan
+            <span>{after ? "Moved 19.6 mm · 180°" : "Original position"}</span>
+          </div>
         </div>
       </div>
       <figcaption>
+        <small><a href={"https://github.com/" + sample.repo}>Jubilee by Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted</small>
         <div className="revision-toggle" role="group" aria-label="Jubilee extruder revision">
           <button aria-pressed={!after} onClick={() => setAfter(false)}>Before</button>
           <button aria-pressed={after} onClick={() => setAfter(true)}>After</button>
         </div>
-        <small><a href={"https://github.com/" + sample.repo}>Jubilee by Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted</small>
       </figcaption>
     </figure>
   );

@@ -92,18 +92,7 @@ export default function Home() {
     if (location.hash === "#formats" && formatsPanel.current) formatsPanel.current.open = true;
   }, []);
   return (
-    <div className="home" onPointerMove={e => {
-      if (e.pointerType !== "mouse" || !(e.target instanceof Element)) return;
-      const el = e.target.closest<HTMLElement>(".pitch-links a, .spread .btn, .email");
-      if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      const rect = el.getBoundingClientRect();
-      el.style.translate = ((e.clientX - rect.left) / rect.width - .5) * 10 + "px " +
-        ((e.clientY - rect.top) / rect.height - .5) * 6 + "px";
-    }} onPointerOut={e => {
-      if (!(e.target instanceof Element)) return;
-      const el = e.target.closest<HTMLElement>(".pitch-links a, .spread .btn, .email");
-      if (el && !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) el.style.translate = "";
-    }}>
+    <div className="home">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareData).replace(/</g, "\\u003c") }} />
       <header className="home-bar">
         <Brand />
@@ -117,12 +106,13 @@ export default function Home() {
       <main>
         <section className="pitch">
           <div className="pitch-copy">
-            <h1>Review CAD<br />changes in 3D.</h1>
-            <p>See which parts moved or changed shape. Compare two revisions in your browser or in a GitHub pull request.</p>
+            <h1>See what<br /> changed.</h1>
+            <p>Compare two CAD revisions in 3D. See which parts moved, changed shape, or were added or removed.</p>
             <div className="pitch-links">
               <a className="btn btn-primary btn-lg" href={viewer + "?files=1"}>Compare files <Arrow /></a>
               <a href={example}>Explore sample <Arrow diagonal /></a>
             </div>
+            <p className="pitch-privacy">Your files stay on your device.</p>
           </div>
           <Revision />
         </section>
@@ -140,9 +130,9 @@ export default function Home() {
         </details>
         <section className="spread" id="github" aria-labelledby="git-title">
           <div>
-            <h2 id="git-title">Review changes<br />on GitHub.</h2>
-            <p>When a pull request changes a design file, {SITE_NAME} updates one comment with the measurements that changed.</p>
-            <p>Add the workflow in a pull request. Keep the check optional so your team can merge while it runs.</p>
+            <h2 id="git-title">Review CAD<br />in the pull request.</h2>
+            <p>When a design file changes, {SITE_NAME} posts the before and after measurements in a single comment.</p>
+            <p>Keep the workflow optional so your team can merge while it runs.</p>
             <button className="btn btn-secondary btn-lg" onClick={() => openSetup(setup)}>GitHub setup <Arrow /></button>
           </div>
           <div className="pr-example">
