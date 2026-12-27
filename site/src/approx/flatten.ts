@@ -71,37 +71,40 @@ export interface TessellationParams {
   angularDeflection: number;
 }
 
-export const PRECISION_TIERS: readonly PrecisionTier[] = ["ultra", "high", "standard", "coarse"];
+export const PRECISION_TIERS: readonly PrecisionTier[] = Object.freeze(["ultra", "high", "standard", "coarse"] as const);
 
-export const PRECISION_PROFILES: Record<PrecisionTier, TessellationParams> = {
-  ultra: {
+export const PRECISION_PROFILES: Readonly<Record<PrecisionTier, Readonly<TessellationParams>>> = Object.freeze({
+  ultra: Object.freeze({
     linearUnit: "millimeter",
     linearDeflectionType: "absolute_value",
     linearDeflection: 0.01,
     angularDeflection: 0.20,
-  },
-  high: {
+  }),
+  high: Object.freeze({
     linearUnit: "millimeter",
     linearDeflectionType: "absolute_value",
     linearDeflection: 0.02,
     angularDeflection: 0.25,
-  },
-  standard: {
+  }),
+  standard: Object.freeze({
     linearUnit: "millimeter",
     linearDeflectionType: "absolute_value",
     linearDeflection: 0.1,
     angularDeflection: 0.5,
-  },
-  coarse: {
+  }),
+  coarse: Object.freeze({
     linearUnit: "millimeter",
     linearDeflectionType: "absolute_value",
     linearDeflection: 0.25,
     angularDeflection: 0.70,
-  },
-};
+  }),
+});
 
-export const OCCT_PARAMS: TessellationParams = PRECISION_PROFILES.standard;
+export const OCCT_PARAMS: Readonly<TessellationParams> = PRECISION_PROFILES.standard;
 
 export function resolveOcctParams(tier: PrecisionTier = "standard"): TessellationParams {
+  if (!Object.hasOwn(PRECISION_PROFILES, tier)) {
+    throw new Error(`Invalid precision tier: ${String(tier)}`);
+  }
   return { ...PRECISION_PROFILES[tier] };
 }

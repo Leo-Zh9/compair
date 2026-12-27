@@ -20,7 +20,7 @@ export const units = { mm: 1, cm: 10, m: 1000, in: 25.4 };
 export type Unit = keyof typeof units;
 export const unitNames: Record<Unit, string> = { mm: "millimeters", cm: "centimeters", m: "meters", in: "inches" };
 
-export const PRECISION_MODES: readonly PrecisionMode[] = ["auto", ...PRECISION_TIERS];
+export const PRECISION_MODES: readonly PrecisionMode[] = Object.freeze(["auto", ...PRECISION_TIERS]);
 
 export type ScaleBracketName = "micro" | "standard" | "large" | "site";
 export type ScaleBracket = {
@@ -31,15 +31,17 @@ export type ScaleBracket = {
   defaultThresholdMm: number;
 };
 
-// ISO 2768-1 aligned scale brackets for default significance thresholds.
-export const SCALE_BRACKETS: readonly ScaleBracket[] = [
-  { name: "micro", label: "Micro (< 20 mm)", minMm: 0, maxMm: 20, defaultThresholdMm: 0.02 },
-  { name: "standard", label: "Standard (20–500 mm)", minMm: 20, maxMm: 500, defaultThresholdMm: 0.15 },
-  { name: "large", label: "Large (500–5,000 mm)", minMm: 500, maxMm: 5000, defaultThresholdMm: 0.50 },
-  { name: "site", label: "Site (> 5,000 mm)", minMm: 5000, maxMm: Infinity, defaultThresholdMm: 2.0 },
-];
+// ISO 2768-1 inspired scale brackets: four simplified bands (<20, 20-500, 500-5000, >5000 mm)
+// approximating ISO 2768-1's piecewise absolute tolerance progression.
+export const SCALE_BRACKETS: readonly Readonly<ScaleBracket>[] = Object.freeze([
+  Object.freeze({ name: "micro", label: "Micro (< 20 mm)", minMm: 0, maxMm: 20, defaultThresholdMm: 0.02 }),
+  Object.freeze({ name: "standard", label: "Standard (20–500 mm)", minMm: 20, maxMm: 500, defaultThresholdMm: 0.15 }),
+  Object.freeze({ name: "large", label: "Large (500–5,000 mm)", minMm: 500, maxMm: 5000, defaultThresholdMm: 0.50 }),
+  Object.freeze({ name: "site", label: "Site (> 5,000 mm)", minMm: 5000, maxMm: Infinity, defaultThresholdMm: 2.0 }),
+]);
 
 export function scaleBracket(extentMm: number): ScaleBracket {
+  if (extentMm === Infinity) return SCALE_BRACKETS[3];
   const extent = Number.isFinite(extentMm) && extentMm >= 0 ? extentMm : 0;
   if (extent < 20) return SCALE_BRACKETS[0];
   if (extent <= 500) return SCALE_BRACKETS[1];
@@ -48,6 +50,7 @@ export function scaleBracket(extentMm: number): ScaleBracket {
 }
 
 export type ErrorBounds = {
+  /** Parsed coordinate storage roundoff upper bound (half-ULP of stored coordinates), NOT native CAD authoring/export tolerance such as STEP UNCERTAINTY_MEASURE_WITH_UNIT. */
   sourcePrecisionMm: number;
   numericalErrorMm: number;
   significanceThresholdMm: number;

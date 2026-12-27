@@ -816,3 +816,70 @@ test("opening a block takes no more memory than `roomToOpen` says, whatever the 
     assert.ok(length > 4 * MiB - 1200 && took > length && took < room && room <= blind, `${name}: ${took} of ${room}`);
   }
 });
+
+test("settings.precision and report.error_bounds reject hostile inputs and drop extra keys", () => {
+  const withBounds = full();
+  withBounds.settings = { ...withBounds.settings, precision: "auto" };
+  withBounds.report.error_bounds = {
+    sourcePrecisionMm: 1e-5,
+    numericalErrorMm: 2e-5,
+    significanceThresholdMm: 0.15,
+    scaleBracket: "standard",
+    tessellationDeflectionMm: 0.01,
+    precisionTier: "ultra",
+  };
+  const block = pack(withBounds);
+  assert.equal(same(opens(block), withBounds), 252);
+
+  // Optional fields may be omitted cleanly.
+  for (const path of [
+    "settings.precision",
+    "report.error_bounds",
+    "report.error_bounds.tessellationDeflectionMm",
+    "report.error_bounds.precisionTier",
+  ]) {
+    const [thing, name] = at(opens(changed(block, set(path))), path);
+    assert.equal(thing[name], undefined, path);
+  }
+
+  // Required fields of error_bounds cannot be omitted or replaced with wrong container types.
+  for (const bad of [null, [], "bounds", 1]) refused(changed(block, set("report.error_bounds", bad)), `error_bounds=${JSON.stringify(bad)}`);
+  for (const key of ["sourcePrecisionMm", "numericalErrorMm", "significanceThresholdMm", "scaleBracket"]) {
+    refused(changed(block, set(`report.error_bounds.${key}`)), `without error_bounds.${key}`);
+  }
+
+  // Invalid enums, including "auto" in precisionTier and prototype-pollution keys.
+  for (const bad of ["", "AUTO", "fast", null, 1, true, [], {}, "__proto__", "constructor", "toString"]) {
+    refused(changed(block, set("settings.precision", bad)), `settings.precision=${JSON.stringify(bad)}`);
+  }
+  for (const bad of ["", "STANDARD", "huge", null, 1, true, [], {}, "__proto__", "constructor", "toString"]) {
+    refused(changed(block, set("report.error_bounds.scaleBracket", bad)), `scaleBracket=${JSON.stringify(bad)}`);
+  }
+  for (const bad of ["auto", "", "ULTRA", "fast", null, 1, true, [], {}, "__proto__", "constructor", "toString"]) {
+    refused(changed(block, set("report.error_bounds.precisionTier", bad)), `precisionTier=${JSON.stringify(bad)}`);
+  }
+
+  // Numeric fields reject negative, infinite, null, and non-numeric values; -0 is preserved.
+  for (const key of ["sourcePrecisionMm", "numericalErrorMm", "significanceThresholdMm", "tessellationDeflectionMm"]) {
+    for (const bad of [-1, -0.001, INF, "-" + INF, null, "0.1", true, [], {}]) {
+      refused(changed(block, set(`report.error_bounds.${key}`, bad)), `${key}=${JSON.stringify(bad)}`);
+    }
+    const zeroed = opens(changed(block, set(`report.error_bounds.${key}`, -0)));
+    assert.ok(Object.is(zeroed.report.error_bounds[key], -0), `${key}=-0`);
+  }
+
+  // Raw NaN token in JSON is rejected as damaged.
+  const nanText = Buffer.from(block.subarray(8, 8 + new DataView(block.buffer, block.byteOffset).getUint32(4, true)))
+    .toString()
+    .replace('"sourcePrecisionMm":0.00001', '"sourcePrecisionMm":NaN');
+  refused(blockOf(nanText, geometryOf(block)), "sourcePrecisionMm=NaN");
+
+  // Unknown extra keys (including prototype keys) are dropped on open.
+  const polluted = changed(block, (head) => {
+    head.settings = JSON.parse('{"base":"mm","head":"in","tolerance":0.15,"precision":"auto","extra":1,"__proto__":2,"constructor":3,"toString":4}');
+    head.report.error_bounds = JSON.parse('{"sourcePrecisionMm":0,"numericalErrorMm":0,"significanceThresholdMm":0.15,"scaleBracket":"standard","extra":1,"__proto__":2,"constructor":3,"toString":4}');
+  });
+  const cleaned = opens(polluted);
+  assert.deepEqual(Object.keys(cleaned.settings).sort(), ["base", "head", "precision", "tolerance"]);
+  assert.deepEqual(Object.keys(cleaned.report.error_bounds).sort(), ["numericalErrorMm", "scaleBracket", "significanceThresholdMm", "sourcePrecisionMm"]);
+});

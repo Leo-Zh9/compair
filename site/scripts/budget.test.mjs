@@ -81,11 +81,23 @@ test("curved STEP surfaces are counted accurately and drive adaptivePrecision wi
     "#3 = TOROIDAL_SURFACE('',#4,10.,2.);",
     "#4 = B_SPLINE_SURFACE_WITH_KNOTS('',1,1,(),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.);",
     "#5 = ( BOUNDED_SURFACE() B_SPLINE_SURFACE(1,1,(),.UNSPECIFIED.,.F.,.F.,.F.) RATIONAL_B_SPLINE_SURFACE(()) );",
-    "#6 = B_SPLINE_CURVE_WITH_KNOTS('',1,(),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,1.),.UNSPECIFIED.);",
-    "#7 = PLANE('',#8);",
+    "#6=(BOUNDED_SURFACE()B_SPLINE_SURFACE(1,1,(),.UNSPECIFIED.,.F.,.F.,.F.)RATIONAL_B_SPLINE_SURFACE(()));",
+    "#7 = BEZIER_SURFACE('',1,1,(),.UNSPECIFIED.,.F.,.F.,.F.);",
+    "#8 = QUASI_UNIFORM_SURFACE('',1,1,(),.UNSPECIFIED.,.F.,.F.,.F.);",
+    "#9 = UNIFORM_SURFACE('',1,1,(),.UNSPECIFIED.,.F.,.F.,.F.);",
+    "#10 = DEGENERATE_TOROIDAL_SURFACE('',#2,10.,2.,.T.);",
+    "#11 = B_SPLINE_CURVE_WITH_KNOTS('',1,(),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,1.),.UNSPECIFIED.);",
+    "#12 = PLANE('',#8);",
     "ENDSEC;",
   ].join("\n"));
-  assert.deepEqual(stepCounts(curved), { records: 7, faces: 0, curvedFaces: 5 });
+  assert.deepEqual(stepCounts(curved), { records: 12, faces: 0, curvedFaces: 10 });
+
+  // Repeated unclosed complex entities and unclosed quotes must finish linearly without hanging.
+  const unclosedComplex = bytes(Array.from({ length: 5000 }, (_, i) => `#${i + 1}=(BOUNDED_SURFACE()`).join("\n"));
+  assert.deepEqual(stepCounts(unclosedComplex), { records: 5000, faces: 0, curvedFaces: 0 });
+  const unclosedQuote = bytes("#1=('unclosed\n" + Array.from({ length: 5000 }, (_, i) => `#${i + 2}=CYLINDRICAL_SURFACE('',#1,1.);`).join("\n"));
+  assert.equal(stepCounts(unclosedQuote).records, 5001);
+  assert.equal(stepCounts(unclosedQuote).curvedFaces, 5000);
 
   const small = counted({ name: "ball.step", bytes: sphere });
   const smallPlan = budget(small, small, laptop);
@@ -93,6 +105,20 @@ test("curved STEP surfaces are counted accurately and drive adaptivePrecision wi
   assert.equal(adaptivePrecision(small, small, smallPlan, { mode: "standard" }).tier, "standard");
   const refused = { refuse: "Too large" };
   assert.equal(adaptivePrecision(small, small, refused, { mode: "auto" }).tier, "coarse");
+
+  // Non-STEP CAD formats lack face/curvedFaces metadata -> stay conservative (never ultra/high).
+  const smallIges = sized("igs", 0.5);
+  assert.equal(adaptivePrecision(smallIges, smallIges, undefined, { mode: "auto" }).tier, "standard");
+  assert.match(adaptivePrecision(smallIges, smallIges, undefined, { mode: "auto" }).reason, /unavailable/i);
+  const heavyBrep = sized("brep", 65);
+  assert.equal(adaptivePrecision(heavyBrep, heavyBrep, undefined, { mode: "auto" }).tier, "coarse");
+
+  // Mixed STEP + IGES also stays conservative.
+  assert.equal(adaptivePrecision(small, smallIges, undefined, { mode: "auto" }).tier, "standard");
+
+  // Non-finite memory limits fall back to coarse rather than Infinity headroom.
+  assert.equal(adaptivePrecision(small, small, undefined, { mode: "auto", maxMemoryMb: Number.NaN }).tier, "coarse");
+  assert.equal(adaptivePrecision(small, small, { kernel: Number.NaN, both: false, stopped: () => "" }, { mode: "auto" }).tier, "coarse");
 });
 
 test("the kernel takes what the estimate says for the STEP files of this repository", async () => {

@@ -270,8 +270,11 @@ export async function compare(
   // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly. At a curve, most
   // of all a free-form one, they can be off by any small amount, so they leave a doubt there.
   const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
-  const deflections = [a, b].map((p) => (p as { linearDeflection?: number }).linearDeflection).filter((d): d is number => d !== undefined);
-  const usedDeflection = deflections.length ? Math.max(...deflections) : (ours > 0 ? precision.params.linearDeflection : undefined);
+  const defA = (a as { linearDeflection?: number }).linearDeflection;
+  const defB = (b as { linearDeflection?: number }).linearDeflection;
+  const bothCadKnown = ours === 2 && defA !== undefined && defB !== undefined;
+  const deflectionsAgree = bothCadKnown && defA === defB;
+  const usedDeflection = bothCadKnown ? Math.max(defA, defB) : undefined;
   let left = 1000000; // triangles
   const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean, slack = 0) => {
     left -= (one.index.length + two.index.length) / 3;
@@ -336,13 +339,15 @@ export async function compare(
   result.report.threshold_mm = settings.tolerance;
   const extentMm = Math.max(across(a.parts), across(b.parts));
   const bracket = scaleBracket(extentMm);
-  const allParts = [...a.parts, ...b.parts];
-  const sourcePrecisionMm = allParts.reduce((max, p) => {
+  let sourcePrecisionMm = 0;
+  let numericalErrorMm = 0;
+  for (const p of [...a.parts, ...b.parts]) {
     let reach = 0;
     for (const v of p.positions) reach = Math.max(reach, Math.abs(v));
-    return Math.max(max, reach * (p.positions instanceof Float64Array ? Number.EPSILON : 2 ** -24));
-  }, 0);
-  const numericalErrorMm = allParts.reduce((max, p) => Math.max(max, numericNoise(p.positions, p.positions)), 0);
+    const isF64 = p.positions instanceof Float64Array;
+    sourcePrecisionMm = Math.max(sourcePrecisionMm, reach * (isF64 ? 0.5 * Number.EPSILON : 2 ** -24));
+    numericalErrorMm = Math.max(numericalErrorMm, reach * (isF64 ? 8 * Number.EPSILON : 2 ** -23));
+  }
   result.report.error_bounds = {
     sourcePrecisionMm,
     numericalErrorMm,
@@ -350,7 +355,9 @@ export async function compare(
     scaleBracket: bracket.name,
     ...(usedDeflection !== undefined && {
       tessellationDeflectionMm: usedDeflection,
-      precisionTier: precision.tier,
+      ...(deflectionsAgree && usedDeflection === precision.params.linearDeflection && {
+        precisionTier: precision.tier,
+      }),
     }),
   };
   result.report.notes = [
@@ -365,7 +372,7 @@ export async function compare(
   const others = result.report.changes.some(isShape);
   const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
     if (!exact) return facets(one, two, shift, false)?.explained === false ? mm : 0;
-    if (ours !== 2) return 0;
+    if (!bothCadKnown) return 0;
     const { gap, allFlat } = flatGapDetails(one, two, shift, usedDeflection);
     return allFlat && gap >= 2 * finest && gap + Math.max(1e-5, 1e-4 * mm) >= mm ? gap : 0;
   };

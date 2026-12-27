@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import occt from "occt-import-js";
-import { OCCT_PARAMS, PRECISION_PROFILES, resolveOcctParams } from "../src/approx/flatten.ts";
+import { OCCT_PARAMS, PRECISION_PROFILES, PRECISION_TIERS, resolveOcctParams } from "../src/approx/flatten.ts";
 import { adaptivePrecision, budget, counted } from "../src/formats/budget.ts";
 import { compare } from "../src/formats/compare.ts";
 import { outlined } from "../src/formats/cuts.ts";
+import { model } from "../src/formats/model.ts";
 import { flatGapDetails, remeshed } from "../src/formats/remeshed.ts";
-import { defaults, SCALE_BRACKETS, scaleBracket, validate } from "../src/formats/settings.ts";
+import { defaults, PRECISION_MODES, SCALE_BRACKETS, scaleBracket, validate } from "../src/formats/settings.ts";
 import { openResult } from "../src/lib/checkResult.ts";
 import { pack } from "../src/lib/packed.ts";
 
@@ -49,12 +50,21 @@ test("PRECISION_PROFILES and resolveOcctParams match spec and stay immutable", (
   const copy = resolveOcctParams("ultra");
   copy.linearDeflection = 99;
   assert.equal(PRECISION_PROFILES.ultra.linearDeflection, 0.01);
+  assert.ok(Object.isFrozen(PRECISION_TIERS));
+  assert.ok(Object.isFrozen(PRECISION_MODES));
+  assert.ok(Object.isFrozen(PRECISION_PROFILES));
+  for (const tier of PRECISION_TIERS) assert.ok(Object.isFrozen(PRECISION_PROFILES[tier]));
+  assert.throws(() => resolveOcctParams("bogus"), /Invalid precision tier/);
+  assert.throws(() => resolveOcctParams("toString"), /Invalid precision tier/);
 });
 
 test("scaleBracket maps all ISO 2768-1 bands and boundary values", () => {
   assert.equal(SCALE_BRACKETS.length, 4);
+  assert.ok(Object.isFrozen(SCALE_BRACKETS));
+  for (const b of SCALE_BRACKETS) assert.ok(Object.isFrozen(b));
   const cases = [
     [-10, "micro", 0.02],
+    [-Infinity, "micro", 0.02],
     [Number.NaN, "micro", 0.02],
     [0, "micro", 0.02],
     [19.999, "micro", 0.02],
@@ -63,6 +73,7 @@ test("scaleBracket maps all ISO 2768-1 bands and boundary values", () => {
     [500.001, "large", 0.50],
     [5000, "large", 0.50],
     [5000.001, "site", 2.0],
+    [Infinity, "site", 2.0],
   ];
   for (const [extent, name, threshold] of cases) {
     const bracket = scaleBracket(extent);
@@ -165,6 +176,16 @@ test("remeshed and flatGapDetails respect dynamic linearDeflection parameter", (
   assert.equal(flatGapDetails(part, part, [0, 0, 0]).allFlat, false);
   const res = remeshed(part, part, [0, 0, 0], 500, true, 0, 0.01);
   assert.ok(res && res.gap < 1e-12);
+  // A 0.005 mm height shift on the flat end cap is measured accurately under both deflections,
+  // while only ultra (0.01) treats the 20-gon side facets as flat (4*0.01 = 0.04 < 0.124 < 0.4 = 4*0.1).
+  const shiftedPositions = new Float32Array(positions);
+  for (let i = 2; i < shiftedPositions.length; i += 3) if (shiftedPositions[i] === h) shiftedPositions[i] = h + 0.005;
+  const shifted = { ...part, positions: shiftedPositions };
+  const gStd = flatGapDetails(part, shifted, [0, 0, 0], 0.1);
+  const gUltra = flatGapDetails(part, shifted, [0, 0, 0], 0.01);
+  assert.equal(gStd.allFlat, false);
+  assert.equal(gUltra.allFlat, true);
+  assert.ok(Math.abs(gUltra.gap - 0.005) < 1e-4);
 });
 
 test("compare on cad-threshold-uncertainty separates error_bounds and tightens under auto", async () => {
@@ -232,4 +253,46 @@ test("compare on cad-threshold-uncertainty separates error_bounds and tightens u
   }));
   assert.equal(legacyRestored.report.error_bounds, undefined);
   assert.equal(legacyRestored.settings.precision, undefined);
+});
+
+test("compare handles asymmetric/unknown second-worker deflections and mixed CAD+mesh honestly", async () => {
+  const base = thresholdFile("base", "step");
+  const head = thresholdFile("head", "step");
+
+  // Case 1: second worker ran at standard (0.1) while auto resolved ultra (0.01) for base.
+  const headStd = await model(head, "mm", reader, resolveOcctParams("standard"));
+  assert.equal(headStd.linearDeflection, 0.1);
+  const asym = await compare(base, head, reader, { ...defaults, precision: "auto" }, () => {}, async () => headStd);
+  assert.equal(asym.report.error_bounds.tessellationDeflectionMm, 0.1);
+  assert.equal(asym.report.error_bounds.precisionTier, undefined);
+
+  // Case 2a: auto + second worker without linearDeflection -> omit deflection/tier and stay inconclusive.
+  const headUnknown = { parts: headStd.parts };
+  const unknownAuto = await compare(base, head, reader, { ...defaults, precision: "auto" }, () => {}, async () => headUnknown);
+  assert.equal(unknownAuto.report.error_bounds.tessellationDeflectionMm, undefined);
+  assert.equal(unknownAuto.report.error_bounds.precisionTier, undefined);
+  assert.deepEqual(unknownAuto.report.changes.map((c) => c.category), ["geometry_inconclusive"]);
+  assert.equal(unknownAuto.report.coverage.state, "inconclusive");
+
+  // Case 2b: standard + second worker without linearDeflection -> omit deflection/tier and refuse allFlat (cad_threshold_unverified).
+  const unknownStd = await compare(base, head, reader, { ...defaults, precision: "standard" }, () => {}, async () => headUnknown);
+  assert.equal(unknownStd.report.error_bounds.tessellationDeflectionMm, undefined);
+  assert.equal(unknownStd.report.error_bounds.precisionTier, undefined);
+  assert.ok(unknownStd.report.remarks?.some((r) => r.kind === "cad_threshold_unverified"));
+  assert.equal(unknownStd.report.coverage.state, "inconclusive");
+
+  // Case 3: mixed STEP + STL must not imply the mesh shares the CAD kernel's deflection.
+  const triCount = headStd.parts[0].index.length / 3;
+  const buf = new ArrayBuffer(84 + 50 * triCount);
+  const view = new DataView(buf);
+  view.setUint32(80, triCount, true);
+  for (let t = 0; t < triCount; t++) {
+    for (let k = 0; k < 3; k++) {
+      const vi = headStd.parts[0].index[3 * t + k];
+      for (let c = 0; c < 3; c++) view.setFloat32(96 + 50 * t + 12 * k + 4 * c, headStd.parts[0].positions[3 * vi + c], true);
+    }
+  }
+  const mixed = await compare(base, { name: "head.stl", bytes: new Uint8Array(buf) }, reader, { ...defaults, precision: "auto" });
+  assert.equal(mixed.report.error_bounds.tessellationDeflectionMm, undefined);
+  assert.equal(mixed.report.error_bounds.precisionTier, undefined);
 });
