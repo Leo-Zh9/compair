@@ -95,8 +95,8 @@ node scripts/native-cad-probe/check.mjs \
   /tmp/cad-source-fixtures /tmp/cad-source-probe.json
 ```
 
-The Linux build commands are a proposed adaptation of the upstream Windows
-recipe, not yet executed. The patcher verifies the two pinned revisions and
+The Linux build commands were validated in the first experimental CI run
+52052242711 using the exact pinned revisions. The patcher verifies the two pinned revisions and
 the Git blob identity of every modified source file before writing. Source
 only test mode is for copied npm source files; it does not constitute a
 build-ready checkout. Preserve upstream licensing and corresponding source
@@ -119,12 +119,11 @@ committed or deployed by this experiment.
   excluded from this deliberately solid-only profile. Source entity tolerances
   reached 0.0003003 mm. These are diagnostic native timings, not WASM/browser
   performance claims.
-- **Patched WASM not built or run yet:** no Emscripten/OCCT build toolchain in
-  the local environment and the public source checkout is inaccessible there.
-  Do not enable this probe in production until the patched binary passes the
-  generated native oracle checks, upstream importer regression tests,
-  #347 spherical-trim refusal cases, browser worker cancellation and memory
-  limits, and real large-model benchmarks.
+- **First patched WASM build passed:** GitHub Actions run 52052242711
+  compiled the pinned importer/OCCT/SDK (about 26 minutes) and passed all
+  27 generated native oracle files, including render parity with opt-in off
+  and on. The WASM was not distributed. Upstream regression, assembly, trim
+  controls and actual browser/resource checks remain separate gates.
 
 Next stage: build the exact pinned patch in a separate authorized build
 environment, verify that source-vs-mesh association is preserved for assembly
@@ -205,3 +204,41 @@ and the solver's error must be characterized before a witness can support a
 product verdict. A missing candidate never proves equality. Process timeout
 is a hard external guard for the synthetic diagnostic; synchronous kernel
 operations are not individually interruptible. See #361 for acceptance.
+
+## Second-stage CI
+
+The experimental workflow builds only on the draft source-probe branch.
+It now records native source occurrence evidence for all 36 controlled
+STEP assemblies (1,619 solids), strict opt-out geometry parity against the
+pinned npm package, and the original upstream regression suite. The
+second-stage run also fetches the exact separate #350 guard revision
+(8bc5a0c6861c5c8f8fbf35c2fe0ae4ace4768ce5) in a disposable checkout:
+the two known wrong-side trims must still be refused even when the native
+annotation is requested, and five legitimate trims are checked against
+native read-back. A native measurement on a mis-imported shape is not
+certification that the source trim was represented correctly.
+
+The actual browser probe uses Playwright and the project's existing parse
+worker. It tests opt-in rendering parity, standalone STEP/IGES/BREP/open
+face results, a 45-occurrence assembly, and a generated 512-solid STEP
+memory stress fixture. It requires a real WASM heap-growth attempt and a
+refusal from the existing worker under a restricted memory budget, then
+tests synchronous worker cancellation and fresh-worker recovery.
+The 512-solid fixture grew the stock Node WASM heap from 29,949,952 to
+89,653,248 bytes in the local diagnostic; the real product model reader
+refused the actual requested allocation at the initial heap limit. The
+stock-to-stock default parity harness passed all 63 files (1,648 render
+meshes). Local browser execution was unavailable because the installed
+Chromium launcher had no executable; browser tests must run on CI.
+
+Compiler objects are optionally cached via the pinned Emscripten driver's
+`EM_COMPILER_WRAPPER=ccache`. The cache is scoped to exact upstream and
+SDK pins and branch; results are always rebuilt and tested, not loaded
+from an assumed-good binary. Four compile tasks are used on the hosted
+runner. Save the object cache after compilation even if a later regression
+fails. Only reports/logs are uploaded; no modified JS/WASM is published.
+
+This is still a validation branch, not production integration or proof
+of universal accuracy. Source evidence must stay associated with the
+accepted part occurrence and frame; the current probe is limited to
+valid solid bounds. #361 remains a separate numerical-witness experiment.

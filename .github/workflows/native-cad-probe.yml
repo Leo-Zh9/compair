@@ -23,6 +23,10 @@ jobs:
       OCCT_REV: d2abb6d844231cb8f29be6894440874a4700e4a5
       EMSDK_REV: a36df02dc438e8b02f91122a4c62eeecb6784272
       EMSDK_VERSION: "3.1.69"
+      TRIM_GUARD_REV: 8bc5a0c6861c5c8f8fbf35c2fe0ae4ace4768ce5
+      CCACHE_DIR: ${{ runner.temp }}/native-probe/ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -39,7 +43,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/native-probe/reports"
           python -m venv "$RUNNER_TEMP/native-probe/venv"
-          grep -E '^cadquery-ocp-(novtk|proxy)==' workers/geometry/requirements.lock \
+          grep -E '^(cadquery-ocp-(novtk|proxy)|numpy)==' workers/geometry/requirements.lock \
             > "$RUNNER_TEMP/native-probe/requirements.txt"
           "$RUNNER_TEMP/native-probe/venv/bin/pip" install --no-deps -r "$RUNNER_TEMP/native-probe/requirements.txt"
           "$RUNNER_TEMP/native-probe/venv/bin/python" scripts/native-cad-probe/oracle.py "$RUNNER_TEMP/native-probe/fixtures"
@@ -49,6 +53,11 @@ jobs:
           node scripts/native-cad-probe/check.mjs \
             site/node_modules/occt-import-js/dist/occt-import-js.js \
             "$RUNNER_TEMP/native-probe/fixtures" "$RUNNER_TEMP/native-probe/reports/stock.json" --stock
+          "$RUNNER_TEMP/native-probe/venv/bin/python" scripts/native-cad-probe/assembly_oracle.py . "$RUNNER_TEMP/native-probe/reports/assembly-oracle.json"
+          node scripts/native-cad-probe/check-assemblies.mjs \
+            site/node_modules/occt-import-js/dist/occt-import-js.js . \
+            "$RUNNER_TEMP/native-probe/reports/assembly-oracle.json" "$RUNNER_TEMP/native-probe/reports/assembly-stock.json" --stock
+          "$RUNNER_TEMP/native-probe/venv/bin/python" scripts/native-cad-probe/resource_fixture.py "$RUNNER_TEMP/native-probe/fixtures/resource.step"
       - name: Checkout exact upstream kernel and patch
         run: |
           set -euo pipefail
@@ -68,7 +77,30 @@ jobs:
           git -C "$sdk" checkout --detach "$EMSDK_REV"
           "$sdk/emsdk" install "$EMSDK_VERSION"
           "$sdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Prepare optional compiler object cache
+        id: cache-tool
+        run: |
+          if ! command -v ccache >/dev/null; then
+            sudo apt-get update -q && sudo apt-get install -y -q ccache || true
+          fi
+          if command -v ccache >/dev/null; then
+            ccache --version
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ccache unavailable; compiling without cache"
+          fi
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: object-cache
+        if: steps.cache-tool.outputs.available == 'true'
+        continue-on-error: true
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: native-probe-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OCCT_REV }}-${{ env.EMSDK_REV }}-${{ env.IMPORTER_REV }}-${{ github.sha }}
+          restore-keys: |
+            native-probe-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OCCT_REV }}-${{ env.EMSDK_REV }}-${{ env.IMPORTER_REV }}-
       - name: Compile experimental WASM
+        id: compile
         shell: bash
         run: |
           set -eo pipefail
@@ -76,20 +108,113 @@ jobs:
           source "$root/emsdk/emsdk_env.sh"
           emcc --version | tee "$root/reports/emcc-version.txt"
           grep -F "$EMSDK_VERSION" "$root/reports/emcc-version.txt"
+          # The pinned Emscripten driver wraps clang via EM_COMPILER_WRAPPER.
+          # ccache keys compiler content and command inputs; no WASM artifact
+          # or unverified output is reused as a test result.
+          if command -v ccache >/dev/null; then
+            export EM_COMPILER_WRAPPER=ccache CCACHE_BASEDIR="$root"
+            ccache --zero-stats
+          fi
           emcmake cmake -S "$root/importer" -B "$root/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DEMSCRIPTEN=1 \
             2>&1 | tee "$root/reports/configure.log"
-          cmake --build "$root/build" --parallel 3 2>&1 | tee "$root/reports/build.log"
+          cmake --build "$root/build" --parallel 4 2>&1 | tee "$root/reports/build.log"
           test -s "$root/build/Release/occt-import-js.js"
           test -s "$root/build/Release/occt-import-js.wasm"
           (cd "$root/build/Release" && sha256sum occt-import-js.{js,wasm}) > "$root/reports/build-sha256.txt"
           (cd "$root/build/Release" && wc -c occt-import-js.{js,wasm}) > "$root/reports/build-bytes.txt"
+          cat "$root/reports/build-bytes.txt"
+          if command -v ccache >/dev/null; then
+            ccache --show-stats | tee "$root/reports/ccache.txt"
+          fi
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.compile.outcome == 'success' && steps.cache-tool.outputs.available == 'true' && steps.object-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: native-probe-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OCCT_REV }}-${{ env.EMSDK_REV }}-${{ env.IMPORTER_REV }}-${{ github.sha }}
       - name: Verify patched WASM against the native oracle
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/native-probe"
           node scripts/native-cad-probe/check.mjs \
             "$root/build/Release/occt-import-js.js" \
             "$root/fixtures" "$root/reports/patched.json"
+      - name: Verify repeated and placed assembly occurrences
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-probe"
+          node scripts/native-cad-probe/check-assemblies.mjs \
+            "$root/build/Release/occt-import-js.js" . "$root/reports/assembly-oracle.json" "$root/reports/assembly-patched.json"
+      - name: Compare unmodified default geometry across builds
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-probe"
+          node scripts/native-cad-probe/check-default-parity.mjs \
+            site/node_modules/occt-import-js/dist/occt-import-js.js "$root/build/Release/occt-import-js.js" \
+            "$root/fixtures" . "$root/reports/assembly-oracle.json" "$root/reports/default-parity.json"
+      - name: Run pinned upstream importer regression suite
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-probe"
+          src="$root/importer"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$src"
+          mkdir -p "$src/build/wasm"
+          ln -s "$GITHUB_WORKSPACE/site/node_modules/occt-import-js/dist" "$src/build/wasm/Release"
+          npm test --prefix "$src" 2>&1 | tee "$root/reports/upstream-stock.log"
+          rm "$src/build/wasm/Release"
+          ln -s "$root/build/Release" "$src/build/wasm/Release"
+          npm test --prefix "$src" 2>&1 | tee "$root/reports/upstream-patched.log"
+      - name: Validate known spherical trim failures and legitimate controls
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-probe"
+          trim="$root/trim"
+          # The guard is a separate open PR. Test the exact reviewed revision
+          # in a disposable checkout; do not merge or change production code.
+          git init -q "$trim"
+          git -C "$trim" fetch --depth 1 https://github.com/Leo-Zh9/compair.git "$TRIM_GUARD_REV"
+          git -C "$trim" checkout --detach FETCH_HEAD
+          test "$(git -C "$trim" rev-parse HEAD)" = "$TRIM_GUARD_REV"
+          if cmp -s site/package-lock.json "$trim/site/package-lock.json"; then
+            ln -s "$GITHUB_WORKSPACE/site/node_modules" "$trim/site/node_modules"
+          else
+            npm ci --no-audit --no-fund --prefix "$trim/site"
+          fi
+          "$root/venv/bin/python" scripts/native-cad-probe/trim-oracle.py "$trim/fixtures" "$root/reports/trim-oracle.json"
+          node scripts/native-cad-probe/check-trims.mjs site/node_modules/occt-import-js/dist/occt-import-js.js \
+            "$trim/fixtures" "$root/reports/trim-oracle.json" "$root/reports/trim-stock.json" --stock
+          node scripts/native-cad-probe/check-trims.mjs "$root/build/Release/occt-import-js.js" \
+            "$trim/fixtures" "$root/reports/trim-oracle.json" "$root/reports/trim-patched.json"
+          node scripts/native-cad-probe/prepare-trim-guard.mjs "$trim/site/scripts/step-spherical-trim.test.mjs"
+          PROBE_MODULE="$GITHUB_WORKSPACE/site/node_modules/occt-import-js/dist/occt-import-js.js" \
+            node --test "$trim/site/scripts/step-spherical-trim.test.mjs" | tee "$root/reports/trim-guard-stock.log"
+          PROBE_MODULE="$root/build/Release/occt-import-js.js" PROBE_OPT_IN=1 \
+            node --test "$trim/site/scripts/step-spherical-trim.test.mjs" | tee "$root/reports/trim-guard-patched.log"
+      - name: Verify actual browser worker and resource refusal
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-probe"
+          (cd site && npx playwright install --with-deps chromium)
+          node scripts/native-cad-probe/check-browser.mjs site/node_modules/occt-import-js/dist/occt-import-js.js \
+            . "$root/fixtures" "$root/reports/browser-stock.json" --stock
+          node scripts/native-cad-probe/check-browser.mjs "$root/build/Release/occt-import-js.js" \
+            . "$root/fixtures" "$root/reports/browser-patched.json"
+      - name: Re-run native local-deviation witness diagnostics (#361)
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-probe"
+          "$root/venv/bin/python" scripts/native-cad-probe/witness_cohort.py "$root/witness"
+          cp "$root/witness/results.json" "$root/reports/native-witness.json"
+          for case in c01_reexport_same c02_reexport_ap242 c03_reexport_nurbs c10_rename_part; do
+            timeout 90 "$root/venv/bin/python" scripts/native-cad-probe/check_witness_controls.py "$case" "$root/reports/native-witness-$case.json"
+          done
       # Reports only. Do not publish/distribute the modified WASM.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
