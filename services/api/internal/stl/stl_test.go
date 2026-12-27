@@ -178,4 +178,74 @@ func TestTriangleCap(t *testing.T) {
 	if _, err := parseWithLimit([]byte(asciiBox(10, 10, 10, false)), 11); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("expected ErrTooLarge for ASCII STL over limit, got %v", err)
 	}
+	// Header pre-check rejects oversized binary files via readWithLimit before loading body.
+	if _, err := readWithLimit(writeSTL(t, "big.stl", binaryBox(10, 10, 10, false)), 11); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("expected ErrTooLarge from readWithLimit header check, got %v", err)
+	}
+}
+
+func TestNegativeZeroAndLargeCoords(t *testing.T) {
+	// -0.0 and +0.0 must hash identically so a watertight box stays closed.
+	a := asciiBox(10, 10, 10, false)
+	withNegZero := strings.Replace(a, "vertex 0.000000 0.000000 0.000000", "vertex -0.000000 0.000000 -0.000000", 3)
+	s, err := Read(writeSTL(t, "negzero.stl", []byte(withNegZero)))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !s.Closed {
+		t.Fatalf("expected box with -0.0 vertices to be Closed=true")
+	}
+
+	// Coordinates > 1e10 use float64 bit hashing (per-mesh mode) and far-origin shifted volume.
+	const off = 2e10
+	shifted := binaryBox(10, 10, 10, false)
+	tris, err := parseWithLimit(shifted, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	sb.WriteString("solid far\n")
+	for _, tr := range tris {
+		sb.WriteString("facet normal 0 0 0\nouter loop\n")
+		for _, v := range tr {
+			fmt.Fprintf(&sb, "vertex %.6f %.6f %.6f\n", v[0]+off, v[1]+off, v[2]+off)
+		}
+		sb.WriteString("endloop\nendfacet\n")
+	}
+	sb.WriteString("endsolid far\n")
+	farShape, err := Read(writeSTL(t, "far.stl", []byte(sb.String())))
+	if err != nil {
+		t.Fatalf("unexpected error for far-origin box: %v", err)
+	}
+	if !farShape.Closed {
+		t.Fatalf("expected far-origin box (>1e10) to be Closed=true")
+	}
+	if math.Abs(farShape.Volume-1000) > 1e-2 {
+		t.Fatalf("expected far-origin shifted volume ~1000, got %v", farShape.Volume)
+	}
+}
+
+func TestBinaryInfAndTruncatedASCII(t *testing.T) {
+	for _, inf := range []float64{math.Inf(1), math.Inf(-1)} {
+		data := binaryBox(10, 10, 10, false)
+		binary.LittleEndian.PutUint32(data[84+12:], math.Float32bits(float32(inf)))
+		if _, err := Read(writeSTL(t, "inf.stl", data)); err == nil {
+			t.Fatalf("expected error for binary STL with %v vertex", inf)
+		}
+	}
+
+	truncated := "solid trunc\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nendloop\nendfacet\nendsolid trunc\n"
+	if _, err := Read(writeSTL(t, "trunc.stl", []byte(truncated))); err == nil {
+		t.Fatalf("expected error for truncated ASCII STL with vertex count not multiple of 3")
+	}
+
+	// Huge coordinates whose area/volume overflow float64 must not report Closed=true.
+	overflow := "solid huge\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1e200 0 0\nvertex 0 1e200 0\nendloop\nendfacet\nendsolid huge\n"
+	s, err := Read(writeSTL(t, "huge.stl", []byte(overflow)))
+	if err != nil {
+		t.Fatalf("unexpected error for 1e200 ASCII STL: %v", err)
+	}
+	if s.Closed {
+		t.Fatalf("expected Closed=false when area/volume overflows to Inf")
+	}
 }

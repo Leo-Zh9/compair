@@ -737,12 +737,12 @@ esac
 				t.Fatalf("git %v: %v\n%s", args, err, out)
 			}
 		}
-		write(name+"/a.step", "1000 600 bracket sha_base", 0o644)
+		write(name+"/a.step", "1000 600 bracket sha-base", 0o644)
 		write(name+"/prints/bracket.stl", box(10, 10, 10), 0o644)
 		git("init", "-q")
 		git("add", "-A")
 		git("commit", "-qm", "base")
-		write(name+"/a.step", "2000 1000 bracket sha_head", 0o644)
+		write(name+"/a.step", "2000 1000 bracket sha-head", 0o644)
 		write(name+"/prints/bracket.stl", headSTL, 0o644)
 		git("add", "-A")
 		git("commit", "-qm", "head")
@@ -949,6 +949,107 @@ esac
 		logData, _ := os.ReadFile(logFile)
 		if strings.Contains(string(logData), "called") {
 			t.Fatalf("unchanged STL must not be sent to match-prints")
+		}
+	})
+
+	t.Run("stl-1 cache ignored by stl-2 and unrelated open STL reported not checked", func(t *testing.T) {
+		repo, rep := setupRepo("stl2-cache", box(5, 5, 5))
+		// Add an unrelated open changed STL whose volume/area matches no part.
+		write("stl2-cache/prints/unrelated_open.stl", openBox(3, 4, 5), 0o644)
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
+			cmd.Dir = repo
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		git("add", "-A")
+		git("commit", "-qm", "add unrelated open")
+		// Seed a legacy stl-1 cache file claiming the open blob is valid (without Closed).
+		hashCmd := exec.Command("git", "rev-parse", "HEAD:prints/unrelated_open.stl")
+		hashCmd.Dir = repo
+		blobBytes, err := hashCmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		blob := strings.TrimSpace(string(blobBytes))
+		cache := t.TempDir()
+		os.MkdirAll(filepath.Join(cache, "stl-1"), 0o755)
+		os.WriteFile(filepath.Join(cache, "stl-1", blob+".json"), []byte(`{"Triangles":12,"Volume":60,"Area":94,"Dims":[3,4,5]}`), 0o644)
+
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintSurfaceMatchVerdicts$")
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(),
+			"TEST_DATUM_ARGS=reprint -stl prints -report "+rep+" HEAD~2 HEAD a.step",
+			"DATUM_GEOM="+tool,
+			"DATUM_CACHE="+cache,
+			"MOCK_VERDICT="+`{"state":"matched","max_mm":0.01}`,
+		)
+		outBytes, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("datum failed: %v\n%s", err, outBytes)
+		}
+		out := string(outBytes)
+		if !strings.Contains(out, "`prints/unrelated_open.stl` (has gaps)") {
+			t.Errorf("expected unrelated open STL in Not checked despite stl-1 cache:\n%s", out)
+		}
+		if _, err := os.Stat(filepath.Join(cache, "stl-2", blob+".json")); err != nil {
+			t.Errorf("expected stl-2 cache entry created: %v", err)
+		}
+	})
+
+	t.Run("pipe in worker reason is sanitized and boundary max_mm formatting", func(t *testing.T) {
+		repo, rep := setupRepo("pipe-reason", boxNow)
+		out := run(repo, t.TempDir(), rep, "", `{"state":"not_checked","reason":"bad|pipe|reason"}`)
+		if strings.Contains(out, "bad|pipe|reason") {
+			t.Errorf("pipe character should be sanitized from reason:\n%s", out)
+		}
+		if !strings.Contains(out, "bad pipe reason") {
+			t.Errorf("expected sanitized reason text in:\n%s", out)
+		}
+		outNear := run(repo, t.TempDir(), rep, "", `{"state":"matched","max_mm":0.1499}`)
+		if !strings.Contains(outNear, "0.1499 mm") {
+			t.Errorf("expected 4-decimal boundary formatting for 0.1499 mm:\n%s", outNear)
+		}
+		outOver := run(repo, t.TempDir(), rep, "", `{"state":"matched","max_mm":0.1501}`)
+		if strings.Contains(outOver, "**Matches**") || !strings.Contains(outOver, "invalid match distance") {
+			t.Errorf("0.1501 mm must never appear in Matches:\n%s", outOver)
+		}
+	})
+
+	t.Run("oversized STL reported as not checked too large", func(t *testing.T) {
+		taken := t.TempDir()
+		p := &prints{
+			Dir: "prints", Base: "base", Head: "head",
+			Files:   []*stlFile{{Path: "prints/huge.stl", Blob: "deadbeef", NotChecked: "too large"}},
+			Changed: []string{"prints/huge.stl"},
+		}
+		pb, _ := json.Marshal(p)
+		if err := os.WriteFile(filepath.Join(taken, "prints.json"), pb, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		baseStep := write("huge-base.step", "1000 600 cover sha_b", 0o644)
+		headStep := write("huge-head.step", "2000 1000 cover sha_h", 0o644)
+		rep := write("huge-report.json", `{"changes":[{"name":"cover","category":"geometry_modified","level":"definition","base":"d1","head":"d1"}]}`, 0o644)
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintSurfaceMatchVerdicts$")
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(),
+			"TEST_DATUM_ARGS=reprint -prints "+taken+" -report "+rep+" "+baseStep+" "+headStep,
+			"DATUM_GEOM="+tool,
+			"DATUM_CACHE="+t.TempDir(),
+			"MOCK_VERDICT="+`{"state":"matched","max_mm":0.0}`,
+		)
+		outBytes, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("datum failed: %v\n%s", err, outBytes)
+		}
+		out := string(outBytes)
+		if !strings.Contains(out, "**Not checked**") || !strings.Contains(out, "`prints/huge.stl` (too large)") {
+			t.Errorf("expected oversized STL under Not checked (too large):\n%s", out)
+		}
+		if strings.Contains(out, "**Matches**") {
+			t.Errorf("oversized STL must never appear in Matches:\n%s", out)
 		}
 	})
 }

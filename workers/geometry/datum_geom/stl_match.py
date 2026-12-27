@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
 import struct
 import time
 
@@ -17,6 +18,7 @@ PRINT_MATCH_ALGO = "1"
 PRINT_TOL_MM = 0.15
 PRINT_NOT_PROVEN_MAX_MM = 0.25
 PRINT_VERTEX_TOL_MM = 0.05
+PRINT_COARSE_SAG_CAP_MM = 2.0
 PRINT_MAX_TRIANGLES = 4_000_000
 PRINT_STL_SAMPLES = 400
 PRINT_STEP_SAMPLES = 400
@@ -91,10 +93,10 @@ def is_closed_mesh(tris: np.ndarray) -> bool:
     e1 = rel[:, 1] - rel[:, 0]
     e2 = rel[:, 2] - rel[:, 0]
     area = 0.5 * float(np.linalg.norm(np.cross(e1, e2), axis=1).sum())
-    if area <= 0.0:
+    if not math.isfinite(area) or area <= 0.0:
         return False
     vol = abs(float(np.einsum("ij,ij->i", rel[:, 0], np.cross(rel[:, 1], rel[:, 2])).sum())) / 6.0
-    if vol <= 0.0:
+    if not math.isfinite(vol) or vol <= 0.0:
         return False
 
     h1 = _vertex_hashes(tris, 7)
@@ -122,6 +124,35 @@ def is_closed_mesh(tris: np.ndarray) -> bool:
     return int(s1) == 0 and int(s2) == 0
 
 
+def _parse_ascii_stream(stream, max_triangles: int = PRINT_MAX_TRIANGLES) -> tuple[np.ndarray | None, str]:
+    saw_solid = False
+    verts: list[tuple[float, float, float]] = []
+    for raw_line in stream:
+        if not saw_solid:
+            stripped = raw_line.lstrip()
+            if not stripped:
+                continue
+            if not stripped.startswith(b"solid"):
+                return None, "gaps"
+            saw_solid = True
+            continue
+        parts = raw_line.split()
+        if len(parts) == 4 and parts[0] == b"vertex":
+            try:
+                x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
+            except ValueError:
+                return None, "gaps"
+            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                return None, "gaps"
+            verts.append((x, y, z))
+            if len(verts) > max_triangles * 3:
+                return None, "too large"
+    if not saw_solid or len(verts) < 3 or len(verts) % 3 != 0:
+        return None, "gaps"
+    tris = np.array(verts, dtype=np.float64).reshape(-1, 3, 3)
+    return tris, ""
+
+
 def parse_stl_bytes(data: bytes, max_triangles: int = PRINT_MAX_TRIANGLES) -> tuple[np.ndarray | None, str]:
     """Parse a binary or ASCII STL payload into an (N, 3, 3) float64 triangle array.
     Returns (tris, "") on success or (None, reason) when invalid/too large."""
@@ -137,36 +168,34 @@ def parse_stl_bytes(data: bytes, max_triangles: int = PRINT_MAX_TRIANGLES) -> tu
             if not np.all(np.isfinite(tris)):
                 return None, "gaps"
             return tris, ""
-
-    stripped = data.lstrip()
-    if not stripped.startswith(b"solid"):
-        return None, "gaps"
-    verts: list[tuple[float, float, float]] = []
-    for raw_line in data.splitlines():
-        parts = raw_line.split()
-        if len(parts) == 4 and parts[0] == b"vertex":
-            try:
-                x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
-            except ValueError:
-                return None, "gaps"
-            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
-                return None, "gaps"
-            verts.append((x, y, z))
-            if len(verts) > max_triangles * 3:
-                return None, "too large"
-    if len(verts) < 3 or len(verts) % 3 != 0:
-        return None, "gaps"
-    tris = np.array(verts, dtype=np.float64).reshape(-1, 3, 3)
-    return tris, ""
+    return _parse_ascii_stream(data.splitlines(), max_triangles=max_triangles)
 
 
 def parse_stl(path: str, max_triangles: int = PRINT_MAX_TRIANGLES) -> tuple[np.ndarray | None, str]:
+    """Inspect binary header before loading payload and stream ASCII STLs line-by-line."""
     try:
         with open(path, "rb") as f:
-            data = f.read()
+            size = os.fstat(f.fileno()).st_size
+            if size >= 84:
+                hdr = f.read(84)
+                n = struct.unpack_from("<I", hdr, 80)[0]
+                if size == 84 + n * 50:
+                    if n == 0:
+                        return None, "gaps"
+                    if n > max_triangles:
+                        return None, "too large"
+                    body = f.read()
+                    if len(body) != n * 50:
+                        return None, "gaps"
+                    arr = np.frombuffer(body, dtype=_BIN_STL_DTYPE, count=n)
+                    tris = arr["v"].astype(np.float64, copy=True)
+                    if not np.all(np.isfinite(tris)):
+                        return None, "gaps"
+                    return tris, ""
+                f.seek(0)
+            return _parse_ascii_stream(f, max_triangles=max_triangles)
     except OSError:
         return None, "unreadable"
-    return parse_stl_bytes(data, max_triangles=max_triangles)
 
 
 def _triangle_normals(tris: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -335,23 +364,31 @@ def _axis_tied(a: float, b: float) -> bool:
     return hi <= 1e-12 or abs(a - b) / hi <= PRINT_AXIS_TIE_REL
 
 
-def _generate_candidates(step_m: dict, stl_m: dict, proper: bool) -> list[np.ndarray]:
-    """Generate rigid pose candidates mapping STL points into STEP space.
-    proper=True returns det=+1 rotations only; proper=False returns det=-1 mirrors only."""
-    r_s, c_s, ev_s, m3_s = step_m["axes"], step_m["centroid"], step_m["evals"], step_m["m3"]
-    r_m, c_m, ev_m, m3_m = stl_m["axes"], stl_m["centroid"], stl_m["evals"], stl_m["m3"]
+def _generate_primary_candidates(step_m: dict, stl_m: dict, proper: bool) -> list[np.ndarray]:
+    """Fast primary pose candidates: identity (when proper) + 4 principal-axis alignments."""
+    r_s, c_s, m3_s = step_m["axes"], step_m["centroid"], step_m["m3"]
+    r_m, c_m, m3_m = stl_m["axes"], stl_m["centroid"], stl_m["m3"]
     det_want = 1.0 if proper else -1.0
-
     cands: list[np.ndarray] = []
     if proper:
         cands.append(np.eye(4))
-
     signs = [s for s in itertools.product((-1.0, 1.0), repeat=3) if s[0] * s[1] * s[2] == det_want]
-    # Order sign alignments by normalized 3rd-moment skewness agreement.
     signs.sort(key=lambda s: -float(np.sum(m3_s * np.array(s) * m3_m)))
     for s in signs:
         r = r_s @ np.diag(s) @ r_m.T
         cands.append(_make_trsf(r, c_s, c_m))
+    return _dedup_transforms(cands)
+
+
+def _generate_candidates(step_m: dict, stl_m: dict, proper: bool) -> list[np.ndarray]:
+    """Generate full rigid pose candidates mapping STL points into STEP space.
+    proper=True returns det=+1 rotations only; proper=False returns det=-1 mirrors only."""
+    r_s, c_s, ev_s = step_m["axes"], step_m["centroid"], step_m["evals"]
+    r_m, c_m, ev_m = stl_m["axes"], stl_m["centroid"], stl_m["evals"]
+    det_want = 1.0 if proper else -1.0
+
+    cands = _generate_primary_candidates(step_m, stl_m, proper=proper)
+    signs = [s for s in itertools.product((-1.0, 1.0), repeat=3) if s[0] * s[1] * s[2] == det_want]
 
     # Axis ties: sweep rotations when two principal moments are within 5%, or use the
     # octahedral group when all three are tied.
@@ -474,7 +511,11 @@ class _TriIndex:
         self.lo = tris.min(axis=1)
         self.hi = tris.max(axis=1)
         self.normals, _ = _triangle_normals(tris)
-        self.cells: list[tuple[np.ndarray, np.ndarray, np.ndarray]] | None = None
+        e01 = np.linalg.norm(tris[:, 1] - tris[:, 0], axis=1)
+        e12 = np.linalg.norm(tris[:, 2] - tris[:, 1], axis=1)
+        e20 = np.linalg.norm(tris[:, 0] - tris[:, 2], axis=1)
+        self.max_edge = np.maximum(np.maximum(e01, e12), e20)
+        self.cell_idx: list[np.ndarray] | None = None
         if len(tris) > 2048:
             self._build_grid()
 
@@ -503,7 +544,6 @@ class _TriIndex:
         self.cell_idx = cells
         self.cell_lo = np.array(cell_los, dtype=np.float64)
         self.cell_hi = np.array(cell_his, dtype=np.float64)
-        self.cells = []
 
     def _best_in(self, p: np.ndarray, idx: np.ndarray, best_d2: float, best_q: np.ndarray, best_ti: int):
         lo = self.lo[idx]
@@ -524,7 +564,7 @@ class _TriIndex:
         best_d2 = float("inf")
         best_q = self.a[0]
         best_ti = 0
-        if self.cells is not None:
+        if self.cell_idx is not None:
             d = np.maximum(0.0, np.maximum(self.cell_lo - p, p - self.cell_hi))
             cd2 = np.einsum("ij,ij->i", d, d)
             order = np.argsort(cd2)
@@ -595,33 +635,54 @@ def _kabsch_proper(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
 
 def _stratified_stl_points(tris: np.ndarray, cap: int, vertex_cap: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return (vertices, centroids_and_interior, all_points) stratified across the STL.
-    The returned arrays satisfy all_points = vstack([vertices, centroids_and_interior])."""
+    Prioritizes small-triangle vertices (holes, thin walls, fillets, bosses) for half of
+    vertex_cap so small local edits on dense parts are not skipped by uniform stride."""
     n = len(tris)
-    step = max(1, n // max(1, cap))
-    sel = tris[::step]
+    if n == 0:
+        empty = np.empty((0, 3))
+        return empty, empty, empty
 
-    # Collect unique-ish stratified corner vertices first.
-    all_v = sel.reshape(-1, 3)
-    if len(all_v) > 0:
-        # Quantize lightly to avoid wasting vertex slots on shared corners.
+    e01 = np.linalg.norm(tris[:, 1] - tris[:, 0], axis=1)
+    e12 = np.linalg.norm(tris[:, 2] - tris[:, 1], axis=1)
+    e20 = np.linalg.norm(tris[:, 0] - tris[:, 2], axis=1)
+    tri_size = np.maximum(np.maximum(e01, e12), e20)
+
+    def unique_verts(tri_subset: np.ndarray) -> np.ndarray:
+        if len(tri_subset) == 0:
+            return np.empty((0, 3))
+        all_v = tri_subset.reshape(-1, 3)
         q = np.rint(all_v * 1e4).astype(np.int64)
         _, uniq_idx = np.unique(q, axis=0, return_index=True)
-        uniq_v = all_v[np.sort(uniq_idx)]
+        return all_v[np.sort(uniq_idx)]
+
+    # Half vertex budget from smallest triangles (high-curvature/small features), half uniform.
+    small_cap = vertex_cap // 2
+    order_small = np.argsort(tri_size)
+    small_pool = unique_verts(tris[order_small[: min(n, max(small_cap * 3, 64))]])
+    small_step = max(1, len(small_pool) // max(1, small_cap))
+    v_small = small_pool[::small_step][:small_cap]
+
+    unif_step = max(1, n // max(1, cap))
+    unif_pool = unique_verts(tris[::unif_step])
+    unif_cap = max(0, vertex_cap - len(v_small))
+    u_step = max(1, len(unif_pool) // max(1, unif_cap))
+    v_unif = unif_pool[::u_step][:unif_cap]
+
+    if len(v_small) and len(v_unif):
+        verts = unique_verts(np.vstack([v_small, v_unif]).reshape(-1, 1, 3))[:vertex_cap]
+    elif len(v_small):
+        verts = v_small
     else:
-        uniq_v = np.empty((0, 3))
-    v_step = max(1, len(uniq_v) // max(1, vertex_cap))
-    verts = uniq_v[::v_step][:vertex_cap]
+        verts = v_unif
 
     rest_cap = max(0, cap - len(verts))
-    if rest_cap == 0 or n == 0:
+    if rest_cap == 0:
         return verts, np.empty((0, 3)), verts
 
-    # Stratify half centroids and half interior barycentric points across the mesh.
     c_cap = max(1, rest_cap // 2)
     i_cap = rest_cap - c_cap
     c_step = max(1, n // max(1, c_cap))
-    c_tris = tris[::c_step][:c_cap]
-    centroids = c_tris.mean(axis=1)
+    centroids = tris[::c_step][:c_cap].mean(axis=1)
 
     if i_cap > 0:
         i_step = max(1, n // max(1, i_cap))
@@ -662,7 +723,7 @@ def _select_and_refine(
         scored.append((score, m))
     scored.sort(key=lambda item: item[0])
 
-    # Refine the top 3 candidates (and always include identity if it was provided).
+    # Refine the top 3 scored candidates.
     top = [m for _, m in scored[:3]]
     best_m = top[0]
     best_score = float("inf")
@@ -697,21 +758,59 @@ def _select_and_refine(
     return best_m, best_score
 
 
+def _analytic_face_samples(face, surf, max_pts: int = 8) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Sample interior points and exact surface normals over UV bounds for faces without
+    usable triangulation (e.g. un-meshed cones/countersinks)."""
+    from OCP.BRepGProp import BRepGProp_Face
+    from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Vec
+    from OCP.IntTools import IntTools_FClass2d
+    from OCP.TopAbs import TopAbs_IN
+
+    u0, u1 = surf.FirstUParameter(), surf.LastUParameter()
+    v0, v1 = surf.FirstVParameter(), surf.LastVParameter()
+    if not all(math.isfinite(x) for x in (u0, u1, v0, v1)):
+        return [], []
+    outline = IntTools_FClass2d(face, 1e-4)
+    n_prop = BRepGProp_Face(face)
+    steps = (np.arange(4) + 0.5) / 4.0
+    pts: list[np.ndarray] = []
+    normals: list[np.ndarray] = []
+    for us in steps:
+        u = float(u0 + us * (u1 - u0))
+        for vs in steps:
+            v = float(v0 + vs * (v1 - v0))
+            if outline.Perform(gp_Pnt2d(u, v)) != TopAbs_IN:
+                continue
+            p = gp_Pnt()
+            vn = gp_Vec()
+            n_prop.Normal(u, v, p, vn)
+            pts.append(np.array([p.X(), p.Y(), p.Z()], dtype=np.float64))
+            if vn.Magnitude() > 1e-12:
+                vn.Normalize()
+                normals.append(np.array([vn.X(), vn.Y(), vn.Z()], dtype=np.float64))
+            else:
+                normals.append(np.zeros(3, dtype=np.float64))
+            if len(pts) >= max_pts:
+                return pts, normals
+    return pts, normals
+
+
 def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
-    """Triangulate the STEP B-rep and return:
-    (step_tris, step_pts, step_pt_is_curved, step_pt_normals, step_pt_faces, faces)."""
+    """Triangulate the STEP B-rep once at fine deflection and return:
+    (step_tris, step_pts, step_pt_is_curved, step_pt_normals, step_pt_faces, faces, all_faces_sampled).
+
+    Guarantees at least one retained interior sample per face before filling remaining budget up to cap.
+    Never calls _surface_points (which would remesh at coarser deflection and lose face metadata)."""
     from OCP.BRep import BRep_Tool
     from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.BRepGProp import BRepGProp_Face
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.GeomAbs import GeomAbs_Plane
-    from OCP.gp import gp_Pnt, gp_Vec
     from OCP.TopAbs import TopAbs_FACE
     from OCP.TopExp import TopExp_Explorer
     from OCP.TopLoc import TopLoc_Location
     from OCP.TopoDS import TopoDS
 
-    from .equivalence import _inner_points, _surface_points
+    from .equivalence import _inner_points
 
     BRepMesh_IncrementalMesh(shape, PRINT_STEP_MESH_LIN_DEFLECTION, False, PRINT_STEP_MESH_ANG_DEFLECTION, True)
     faces = []
@@ -721,62 +820,48 @@ def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
         exp.Next()
 
     tris_list: list[np.ndarray] = []
-    pts_list: list[np.ndarray] = []
-    curved_list: list[bool] = []
-    normal_list: list[np.ndarray] = []
-    face_idx_list: list[int] = []
+    per_face_samples: list[list[tuple[np.ndarray, bool, np.ndarray, int]]] = []
 
     for fi, face in enumerate(faces):
         surf = BRepAdaptor_Surface(face)
         is_curved = surf.GetType() != GeomAbs_Plane
         loc = TopLoc_Location()
         tri = BRep_Tool.Triangulation_s(face, loc)
-        if tri is None or tri.NbTriangles() == 0:
-            continue
-        trsf = loc.Transformation()
-        n_nodes = tri.NbNodes()
-        nodes = np.empty((n_nodes, 3), dtype=np.float64)
-        for i in range(1, n_nodes + 1):
-            p = tri.Node(i).Transformed(trsf)
-            nodes[i - 1] = (p.X(), p.Y(), p.Z())
-        n_t = tri.NbTriangles()
-        idx = np.empty((n_t, 3), dtype=np.int64)
-        for i in range(1, n_t + 1):
-            t = tri.Triangle(i)
-            idx[i - 1] = (t.Value(1) - 1, t.Value(2) - 1, t.Value(3) - 1)
-        f_tris = nodes[idx]
-        tris_list.append(f_tris)
-
-        # Sample interior points (avoiding rim-only points on hole walls).
-        inner = _inner_points(face)
-        if len(inner) > 0:
-            # Compute face normals at sampled points via triangle normal or plane normal.
-            f_normals, f_areas = _triangle_normals(f_tris)
+        f_tris = np.empty((0, 3, 3), dtype=np.float64)
+        f_normals = np.empty((0, 3), dtype=np.float64)
+        f_cents = np.empty((0, 3), dtype=np.float64)
+        if tri is not None and tri.NbTriangles() > 0:
+            trsf = loc.Transformation()
+            n_nodes = tri.NbNodes()
+            nodes = np.empty((n_nodes, 3), dtype=np.float64)
+            for i in range(1, n_nodes + 1):
+                p = tri.Node(i).Transformed(trsf)
+                nodes[i - 1] = (p.X(), p.Y(), p.Z())
+            n_t = tri.NbTriangles()
+            idx = np.empty((n_t, 3), dtype=np.int64)
+            for i in range(1, n_t + 1):
+                t = tri.Triangle(i)
+                idx[i - 1] = (t.Value(1) - 1, t.Value(2) - 1, t.Value(3) - 1)
+            f_tris = nodes[idx]
+            tris_list.append(f_tris)
+            f_normals, _ = _triangle_normals(f_tris)
             f_cents = f_tris.mean(axis=1)
+
+        samples: list[tuple[np.ndarray, bool, np.ndarray, int]] = []
+        if len(f_tris) > 0:
+            inner = _inner_points(face)
             for pt in inner:
-                pts_list.append(pt)
-                curved_list.append(is_curved)
-                face_idx_list.append(fi)
                 if len(f_cents) > 0:
                     ni = int(np.argmin(np.linalg.norm(f_cents - pt, axis=1)))
-                    normal_list.append(f_normals[ni])
+                    nrm = f_normals[ni]
                 else:
-                    normal_list.append(np.zeros(3))
-        else:
-            # Fallback to surface helper for faces without UV triangulation.
-            n_prop = BRepGProp_Face(face)
-            u0, u1 = surf.FirstUParameter(), surf.LastUParameter()
-            v0, v1 = surf.FirstVParameter(), surf.LastVParameter()
-            if all(math.isfinite(x) for x in (u0, u1, v0, v1)):
-                p = gp_Pnt()
-                vn = gp_Vec()
-                n_prop.Normal(0.5 * (u0 + u1), 0.5 * (v0 + v1), p, vn)
-                if vn.Magnitude() > 1e-12:
-                    vn.Normalize()
-                    pts_list.append(np.array([p.X(), p.Y(), p.Z()]))
-                    curved_list.append(is_curved)
-                    face_idx_list.append(fi)
-                    normal_list.append(np.array([vn.X(), vn.Y(), vn.Z()]))
+                    nrm = np.zeros(3, dtype=np.float64)
+                samples.append((pt, is_curved, nrm, fi))
+        if not samples:
+            a_pts, a_nrms = _analytic_face_samples(face, surf)
+            for pt, nrm in zip(a_pts, a_nrms):
+                samples.append((pt, is_curved, nrm, fi))
+        per_face_samples.append(samples)
 
     if not tris_list:
         return (
@@ -786,33 +871,55 @@ def _extract_step_mesh_and_samples(shape, cap: int = PRINT_STEP_SAMPLES):
             np.empty((0, 3)),
             np.empty(0, dtype=np.int64),
             faces,
+            False,
         )
 
     step_tris = np.vstack(tris_list)
 
-    # Also top up with _surface_points if interior sampling returned fewer points than cap.
-    if len(pts_list) < cap:
-        extra = _surface_points(shape, cap - len(pts_list))
-        for gp_pt in extra:
-            pts_list.append(np.array([gp_pt.X(), gp_pt.Y(), gp_pt.Z()]))
-            curved_list.append(True)  # unknown face type; conservative unless matched by closest-face check
-            face_idx_list.append(-1)
-            normal_list.append(np.zeros(3))
+    # First guarantee one retained interior sample per face, then fill up to cap round-robin.
+    chosen: list[tuple[np.ndarray, bool, np.ndarray, int]] = []
+    sampled_faces: set[int] = set()
+    extras: list[list[tuple[np.ndarray, bool, np.ndarray, int]]] = []
+    for fi, samples in enumerate(per_face_samples):
+        if samples and len(chosen) < cap:
+            chosen.append(samples[0])
+            sampled_faces.add(fi)
+            if len(samples) > 1:
+                extras.append(samples[1:])
+        elif samples:
+            extras.append(samples)
 
-    pts = np.array(pts_list, dtype=np.float64).reshape(-1, 3)
-    curved = np.array(curved_list, dtype=bool)
-    normals = np.array(normal_list, dtype=np.float64).reshape(-1, 3)
-    face_idxs = np.array(face_idx_list, dtype=np.int64)
+    depth = 0
+    while len(chosen) < cap and extras:
+        next_extras = []
+        for pool in extras:
+            if len(chosen) >= cap:
+                break
+            if depth < len(pool):
+                chosen.append(pool[depth])
+                sampled_faces.add(pool[depth][3])
+                if depth + 1 < len(pool):
+                    next_extras.append(pool)
+        extras = next_extras
+        depth += 1
 
-    if len(pts) > cap:
-        # Stratified selection keeping spread across all faces.
-        pick = np.linspace(0, len(pts) - 1, cap, dtype=int)
-        pts = pts[pick]
-        curved = curved[pick]
-        normals = normals[pick]
-        face_idxs = face_idxs[pick]
+    all_faces_sampled = len(faces) > 0 and len(sampled_faces) == len(faces)
+    if not chosen:
+        return (
+            step_tris,
+            np.empty((0, 3)),
+            np.empty(0, dtype=bool),
+            np.empty((0, 3)),
+            np.empty(0, dtype=np.int64),
+            faces,
+            False,
+        )
 
-    return step_tris, pts, curved, normals, face_idxs, faces
+    pts = np.array([s[0] for s in chosen], dtype=np.float64).reshape(-1, 3)
+    curved = np.array([s[1] for s in chosen], dtype=bool)
+    normals = np.array([s[2] for s in chosen], dtype=np.float64).reshape(-1, 3)
+    face_idxs = np.array([s[3] for s in chosen], dtype=np.int64)
+    return step_tris, pts, curved, normals, face_idxs, faces, all_faces_sampled
 
 
 def _exact_stl_to_step(
@@ -964,17 +1071,41 @@ def _verify_pose(
     d_step = float(d_step_arr.max()) if len(d_step_arr) else 0.0
 
     # For chordal-sag coarse-export discrimination:
-    # - curved STEP->STL excess points must align within 45 deg with a closest STL triangle
+    # - Rotate every STEP normal into the STL frame before comparing with STL triangle normals.
+    # - Curved STEP->STL excess points must align within 45 deg with a closest STL triangle
     #   (rejects missing holes covered by flat faces while allowing shared rim-edge ties).
-    # - planar STEP->STL excess points are allowed only when they sit right beside a curved
-    #   boundary edge (e.g. a flat cylinder cap overhanging an inscribed polygon chord).
+    # - Planar STEP->STL excess points are allowed only when they sit laterally outside a curved
+    #   boundary edge (e.g. a flat cylinder cap overhanging an inscribed polygon chord) and NOT
+    #   offset perpendicular to the flat plane (rejects flat recesses adjacent to curved rims).
     step_excess_curved = True
     curved_edge_cache: dict[int, object] = {}
+    rot_to_stl = inv[:3, :3]
     excess = np.nonzero(d_step_arr > PRINT_TOL_MM)[0]
     for i in excess:
+        ti = int(tri_ids[i])
+        d_i = float(d_step_arr[i])
+        local_edge = float(stl_idx.max_edge[ti])
+        if d_i > min(PRINT_COARSE_SAG_CAP_MM, max(local_edge, PRINT_NOT_PROVEN_MAX_MM)):
+            step_excess_curved = False
+            break
+        n_step = step_pt_normals[i]
+        n_len = float(np.linalg.norm(n_step))
+        n_unit = None
+        if n_len > 0.5:
+            rn = rot_to_stl @ (n_step / n_len)
+            rlen = float(np.linalg.norm(rn))
+            if rlen > 0.5:
+                n_unit = rn / rlen
         if not bool(step_pt_curved[i]):
             fi = int(step_pt_faces[i])
-            if fi < 0 or fi >= len(step_faces):
+            if fi < 0 or fi >= len(step_faces) or n_unit is None:
+                step_excess_curved = False
+                break
+            # Lateral chord overhang: vector from STEP point to closest STL point must be mostly
+            # in-plane rather than perpendicular to the flat face (which indicates a flat recess/boss).
+            disp = closest_arr[i] - step_moved[i]
+            disp_len = float(np.linalg.norm(disp))
+            if disp_len <= 1e-12 or abs(float(np.dot(disp / disp_len, n_unit))) >= 0.5:
                 step_excess_curved = False
                 break
             if fi not in curved_edge_cache:
@@ -991,31 +1122,78 @@ def _verify_pose(
                 BRepBuilderAPI_MakeVertex(gp_Pnt(float(p_raw[0]), float(p_raw[1]), float(p_raw[2]))).Vertex(),
                 comp,
             )
-            if not d_edge.IsDone() or float(d_edge.Value()) > float(d_step_arr[i]) + 0.05:
+            if not d_edge.IsDone() or float(d_edge.Value()) > d_i + 0.05:
                 step_excess_curved = False
                 break
             continue
-        n_step = step_pt_normals[i]
-        n_len = float(np.linalg.norm(n_step))
-        if n_len > 0.5:
-            n_unit = n_step / n_len
-            n_stl = stl_idx.normals[int(tri_ids[i])]
-            if float(np.linalg.norm(n_stl)) > 0.5 and abs(float(np.dot(n_unit, n_stl))) < PRINT_NORMAL_ANGLE_COS:
-                if not _aligned_near_closest(step_moved[i], closest_arr[i], n_unit, stl_idx):
-                    step_excess_curved = False
-                    break
+        if n_unit is None:
+            step_excess_curved = False
+            break
+        n_stl = stl_idx.normals[ti]
+        if float(np.linalg.norm(n_stl)) > 0.5 and abs(float(np.dot(n_unit, n_stl))) < PRINT_NORMAL_ANGLE_COS:
+            if not _aligned_near_closest(step_moved[i], closest_arr[i], n_unit, stl_idx):
+                step_excess_curved = False
+                break
 
+    max_mm = max(float(d_stl), d_step)
     return {
-        "max_mm": max(float(d_stl), d_step),
+        "max_mm": max_mm,
         "stl_to_step_mm": float(d_stl),
         "step_to_stl_mm": d_step,
         "vertex_max_mm": vertex_max,
-        "coarse_sag_only": stl_excess_curved and step_excess_curved,
+        "coarse_sag_only": stl_excess_curved and step_excess_curved and max_mm <= PRINT_COARSE_SAG_CAP_MM,
+    }
+
+
+def prepare_stl(stl_path: str, max_triangles: int = PRINT_MAX_TRIANGLES) -> tuple[dict | None, str]:
+    """Parse, validate, and index an STL file for reuse across multiple B-rep comparisons."""
+    tris, err = parse_stl(stl_path, max_triangles=max_triangles)
+    if tris is None:
+        return None, err
+    if not is_closed_mesh(tris):
+        return None, "gaps"
+    stl_verts, stl_rest, stl_all = _stratified_stl_points(tris, PRINT_STL_SAMPLES, PRINT_VERTEX_SAMPLES)
+    return {
+        "tris": tris,
+        "moments": _mesh_moments(tris),
+        "index": _TriIndex(tris),
+        "verts": stl_verts,
+        "rest": stl_rest,
+        "all": stl_all,
+        "coarse": stl_all[np.linspace(0, len(stl_all) - 1, min(PRINT_COARSE_SAMPLES, len(stl_all)), dtype=int)],
+        "icp": stl_all[np.linspace(0, len(stl_all) - 1, min(PRINT_ICP_SAMPLES, len(stl_all)), dtype=int)],
+    }, ""
+
+
+def prepare_brep(brep_shape) -> dict | None:
+    """Triangulate, sample, and index a STEP B-rep for reuse across multiple STL comparisons."""
+    step_tris, step_pts, step_curved, step_normals, step_face_idxs, step_faces, all_faces_sampled = (
+        _extract_step_mesh_and_samples(brep_shape)
+    )
+    if len(step_tris) == 0 or len(step_pts) == 0:
+        return None
+    return {
+        "shape": brep_shape,
+        "tris": step_tris,
+        "moments": _mesh_moments(step_tris),
+        "index": _TriIndex(step_tris),
+        "pts": step_pts,
+        "curved": step_curved,
+        "normals": step_normals,
+        "face_idxs": step_face_idxs,
+        "faces": step_faces,
+        "all_faces_sampled": all_faces_sampled,
+        "coarse": step_pts[np.linspace(0, len(step_pts) - 1, min(PRINT_COARSE_SAMPLES, len(step_pts)), dtype=int)],
+        "icp": step_pts[np.linspace(0, len(step_pts) - 1, min(PRINT_ICP_SAMPLES, len(step_pts)), dtype=int)],
     }
 
 
 def _round_opt(v: float | None) -> float | None:
     return None if v is None else round(float(v), 4)
+
+
+def _not_checked(reason: str) -> dict:
+    return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": reason}
 
 
 def match_stl_to_brep(
@@ -1025,6 +1203,8 @@ def match_stl_to_brep(
     max_queries: int = PRINT_MAX_QUERIES,
     budget_s: float = PRINT_BUDGET_S,
     max_triangles: int = PRINT_MAX_TRIANGLES,
+    prepared_stl: dict | None = None,
+    prepared_brep: dict | None = None,
 ) -> dict:
     """Compare one STL file against one exact STEP B-rep shape.
 
@@ -1036,59 +1216,71 @@ def match_stl_to_brep(
       reason: str
     """
     if budget_s <= 0 or max_queries <= 0:
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
+        return _not_checked("timeout")
 
-    tris, err = parse_stl(stl_path, max_triangles=max_triangles)
-    if tris is None:
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": err}
-    if not is_closed_mesh(tris):
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "gaps"}
+    if prepared_stl is None:
+        prepared_stl, err = prepare_stl(stl_path, max_triangles=max_triangles)
+        if prepared_stl is None:
+            return _not_checked(err)
+    if prepared_brep is None:
+        prepared_brep = prepare_brep(brep_shape)
+        if prepared_brep is None:
+            return _not_checked("empty part")
 
     budget = _Budget(max_queries=max_queries, budget_s=budget_s)
-    step_tris, step_pts, step_curved, step_normals, step_face_idxs, step_faces = _extract_step_mesh_and_samples(brep_shape)
-    n_faces = len(step_faces)
-    if len(step_tris) == 0 or len(step_pts) == 0:
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "empty part"}
+    step_m = prepared_brep["moments"]
+    stl_m = prepared_stl["moments"]
+    step_idx = prepared_brep["index"]
+    stl_idx = prepared_stl["index"]
+    stl_verts, stl_rest = prepared_stl["verts"], prepared_stl["rest"]
+    stl_coarse, stl_icp = prepared_stl["coarse"], prepared_stl["icp"]
+    step_pts, step_curved, step_normals = prepared_brep["pts"], prepared_brep["curved"], prepared_brep["normals"]
+    step_face_idxs, step_faces = prepared_brep["face_idxs"], prepared_brep["faces"]
+    step_coarse, step_icp = prepared_brep["coarse"], prepared_brep["icp"]
+    all_faces_sampled = prepared_brep["all_faces_sampled"]
 
-    step_m = _mesh_moments(step_tris)
-    stl_m = _mesh_moments(tris)
-    step_idx = _TriIndex(step_tris)
-    stl_idx = _TriIndex(tris)
-
-    stl_verts, stl_rest, stl_all = _stratified_stl_points(tris, PRINT_STL_SAMPLES, PRINT_VERTEX_SAMPLES)
-    stl_coarse = stl_all[np.linspace(0, len(stl_all) - 1, min(PRINT_COARSE_SAMPLES, len(stl_all)), dtype=int)]
-    step_coarse = step_pts[np.linspace(0, len(step_pts) - 1, min(PRINT_COARSE_SAMPLES, len(step_pts)), dtype=int)]
-    stl_icp = stl_all[np.linspace(0, len(stl_all) - 1, min(PRINT_ICP_SAMPLES, len(stl_all)), dtype=int)]
-    step_icp = step_pts[np.linspace(0, len(step_pts) - 1, min(PRINT_ICP_SAMPLES, len(step_pts)), dtype=int)]
-
-    dense_enough = n_faces <= PRINT_STEP_SAMPLES
-
-    # 1. Proper rotations (det = +1)
-    proper_cands = _generate_candidates(step_m, stl_m, proper=True)
+    # 1. Proper rotations (det = +1): try fast primary set first and short-circuit on a match.
+    primary_proper = _generate_primary_candidates(step_m, stl_m, proper=True)
     proper_pose, _ = _select_and_refine(
-        proper_cands, step_idx, stl_idx, stl_coarse, step_coarse, stl_icp, step_icp, budget
+        primary_proper, step_idx, stl_idx, stl_coarse, step_coarse, stl_icp, step_icp, budget
     )
     if proper_pose is None:
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
-
+        return _not_checked("timeout")
     proper_res = _verify_pose(
         proper_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
         step_face_idxs, step_faces, budget
     )
     if proper_res is None:
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
+        return _not_checked("timeout")
+
+    if proper_res["max_mm"] > PRINT_TOL_MM:
+        full_proper = _generate_candidates(step_m, stl_m, proper=True)
+        if len(full_proper) > len(primary_proper):
+            alt_pose, _ = _select_and_refine(
+                full_proper, step_idx, stl_idx, stl_coarse, step_coarse, stl_icp, step_icp, budget
+            )
+            if alt_pose is None:
+                return _not_checked("timeout")
+            alt_res = _verify_pose(
+                alt_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
+                step_face_idxs, step_faces, budget
+            )
+            if alt_res is None:
+                return _not_checked("timeout")
+            if alt_res["max_mm"] < proper_res["max_mm"]:
+                proper_res = alt_res
 
     max_mm = proper_res["max_mm"]
     vertex_max = proper_res["vertex_max_mm"]
 
     if max_mm <= PRINT_TOL_MM:
-        if not dense_enough:
+        if not all_faces_sampled:
             return {
                 "state": "not_proven",
                 "max_mm": _round_opt(max_mm),
                 "mirror_max_mm": None,
                 "vertex_max_mm": _round_opt(vertex_max),
-                "reason": "too many faces to sample every face",
+                "reason": "not all faces sampled",
             }
         return {
             "state": "matched",
@@ -1098,22 +1290,46 @@ def match_stl_to_brep(
             "reason": "",
         }
 
-    # 2. Proper failed PRINT_TOL_MM — check mirror poses (det = -1)
-    mirror_cands = _generate_candidates(step_m, stl_m, proper=False)
+    # 2. Proper failed PRINT_TOL_MM — check mirror poses (det = -1) with the same short-circuit.
+    primary_mirror = _generate_primary_candidates(step_m, stl_m, proper=False)
     mirror_pose, _ = _select_and_refine(
-        mirror_cands, step_idx, stl_idx, stl_coarse, step_coarse, stl_icp, step_icp, budget
+        primary_mirror, step_idx, stl_idx, stl_coarse, step_coarse, stl_icp, step_icp, budget
     )
     if mirror_pose is None:
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
-
+        return _not_checked("timeout")
     mirror_res = _verify_pose(
         mirror_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
         step_face_idxs, step_faces, budget
     )
     if mirror_res is None:
-        return {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "timeout"}
+        return _not_checked("timeout")
+
+    if mirror_res["max_mm"] > PRINT_TOL_MM:
+        full_mirror = _generate_candidates(step_m, stl_m, proper=False)
+        if len(full_mirror) > len(primary_mirror):
+            alt_mpose, _ = _select_and_refine(
+                full_mirror, step_idx, stl_idx, stl_coarse, step_coarse, stl_icp, step_icp, budget
+            )
+            if alt_mpose is None:
+                return _not_checked("timeout")
+            alt_mres = _verify_pose(
+                alt_mpose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
+                step_face_idxs, step_faces, budget
+            )
+            if alt_mres is None:
+                return _not_checked("timeout")
+            if alt_mres["max_mm"] < mirror_res["max_mm"]:
+                mirror_res = alt_mres
 
     if mirror_res["max_mm"] <= PRINT_TOL_MM:
+        if not all_faces_sampled:
+            return {
+                "state": "not_proven",
+                "max_mm": _round_opt(max_mm),
+                "mirror_max_mm": _round_opt(mirror_res["max_mm"]),
+                "vertex_max_mm": _round_opt(vertex_max),
+                "reason": "not all faces sampled",
+            }
         return {
             "state": "mirrored",
             "max_mm": _round_opt(max_mm),

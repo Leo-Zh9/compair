@@ -113,7 +113,7 @@ func takePrints(r1, r2, dir, out string) (*prints, error) {
 	}
 	var used atomic.Int64
 	each(slices.Collect(maps.Values(same)), func(files []*stlFile) {
-		shape, problem := kept(files[0].Blob), ""
+		shape, problem, notChecked := kept(files[0].Blob), "", ""
 		needFile := shape == nil
 		if !needFile {
 			for _, f := range files {
@@ -126,6 +126,8 @@ func takePrints(r1, r2, dir, out string) (*prints, error) {
 		if needFile && used.Load() > largestPrints {
 			if shape == nil {
 				problem = "the STL files are too large together"
+			} else {
+				notChecked = "the STL files are too large together"
 			}
 		} else if needFile {
 			file := filepath.Join(out, files[0].Blob)
@@ -133,6 +135,8 @@ func takePrints(r1, r2, dir, out string) (*prints, error) {
 				if err := gitShow(r2, files[0].Path, file); err != nil {
 					if shape == nil {
 						problem = err.Error()
+					} else {
+						notChecked = cleanReason(err.Error())
 					}
 				} else if about, err := os.Stat(file); err == nil {
 					used.Add(about.Size())
@@ -141,6 +145,9 @@ func takePrints(r1, r2, dir, out string) (*prints, error) {
 		}
 		for _, f := range files {
 			f.Shape, f.Error = shape, problem
+			if notChecked != "" && changedSet[f.Path] {
+				f.NotChecked = notChecked
+			}
 		}
 	})
 	return p, nil
@@ -342,7 +349,7 @@ func cleanReason(s string) string {
 	b.Grow(len(s))
 	for _, r := range s {
 		switch {
-		case r < 0x20 || r == 0x7f || r == '`':
+		case r < 0x20 || r == 0x7f || r == '`' || r == '|':
 			b.WriteByte(' ')
 		default:
 			b.WriteRune(r)
@@ -497,12 +504,12 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 	type notCheckedFile struct{ path, reason string }
 	var notCheckedFiles []notCheckedFile
 	for _, f := range p.Files {
-		if f.Shape != nil {
-			stls[f.Path] = f
+		if f.NotChecked != "" {
+			notCheckedFiles = append(notCheckedFiles, notCheckedFile{path: f.Path, reason: cleanReason(f.NotChecked)})
 			continue
 		}
-		if f.NotChecked != "" {
-			notCheckedFiles = append(notCheckedFiles, notCheckedFile{path: f.Path, reason: f.NotChecked})
+		if f.Shape != nil {
+			stls[f.Path] = f
 			continue
 		}
 		if len(unread) == 0 { // the others mostly fail for the same reason
@@ -708,10 +715,13 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 	}
 
+	const defaultPrintMatchBudget = 5 * time.Minute
 	var matchResults map[geomexec.PrintMatchKey]geomexec.PrintMatchResult
 	if len(matchPairs) > 0 {
+		matcher := geomexec.New()
+		matcher.Deadline = time.Now().Add(defaultPrintMatchBudget)
 		var err error
-		matchResults, err = geomexec.New().MatchPrints(allGeomDirs, matchPairs)
+		matchResults, err = matcher.MatchPrints(allGeomDirs, matchPairs)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "datum:", err)
 		}
@@ -743,12 +753,18 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 			}
 			switch res.State {
 			case "matched":
+				if res.MaxMM == nil || math.IsNaN(*res.MaxMM) || math.IsInf(*res.MaxMM, 0) || *res.MaxMM < 0 || *res.MaxMM > geomexec.PrintMatchTolMM {
+					explained[stlPath] = true
+					notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (invalid match distance)", report.Code(stlPath)})
+					continue
+				}
 				explained[stlPath] = true
 				covered = true
-				detail := pp.why
-				if res.MaxMM != nil {
-					detail = fmt.Sprintf("%s; max %.2f mm (no checked point > 0.15 mm)", pp.why, *res.MaxMM)
+				dist := fmt.Sprintf("%.2f mm", *res.MaxMM)
+				if *res.MaxMM > 0.145 {
+					dist = fmt.Sprintf("%.4f mm", *res.MaxMM)
 				}
+				detail := fmt.Sprintf("%s; max %s (no checked point > 0.15 mm)", pp.why, dist)
 				matchedPrints = append(matchedPrints, line{pp.label, pp.name, detail, report.Code(stlPath)})
 			case "not_proven":
 				explained[stlPath] = true

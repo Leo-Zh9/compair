@@ -12,15 +12,20 @@ import pytest
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.StlAPI import StlAPI_Writer
 from test_holes import box, cut, drill, rod
 
+from datum_geom import cli
 from datum_geom.stl_match import (
+    PRINT_MATCH_ALGO,
     PRINT_TOL_MM,
     is_closed_mesh,
     match_stl_to_brep,
     parse_stl,
+    parse_stl_bytes,
+    prepare_brep,
 )
 
 
@@ -170,3 +175,171 @@ def test_timeout_budget_not_checked(tmp_path: Path):
     res_time = match_stl_to_brep(part, stl_path, budget_s=0.0)
     assert res_time["state"] == "not_checked", res_time
     assert res_time["reason"] == "timeout"
+
+
+def test_rotated_coarse_cylinder_not_proven(tmp_path: Path):
+    # Rotates the STEP cylinder relative to the 12-gon STL so step_pt_normals MUST be
+    # transformed into the STL frame before the normal-angle check.
+    part = _rotated(rod(40.0, 25.0, (0, 0, 0)), 58.0, shift=(11.0, -7.0, 4.0))
+    stl_path = _coarse_cylinder_stl(20.0, 25.0, 12, tmp_path / "coarse_cyl_rot.stl")
+    res = match_stl_to_brep(part, stl_path)
+    if res["state"] != "not_proven" or res["vertex_max_mm"] is None or res["vertex_max_mm"] > 0.05:
+        pytest.fail(json.dumps(res), pytrace=False)
+
+
+def test_rotated_missing_curved_hole_no_match(tmp_path: Path):
+    step_base = drill(box(50, 35, 6), (25, 17, 6.0))
+    step_part = _rotated(step_base, 67.0, shift=(12.0, -9.0, 5.0))
+    stl_path = _export_stl(box(50, 35, 6), tmp_path / "no_hole_rot.stl")
+    res = match_stl_to_brep(step_part, stl_path)
+    if res["state"] != "no_match":
+        pytest.fail(json.dumps(res), pytrace=False)
+
+
+def test_flat_recess_near_curved_edge_no_match(tmp_path: Path):
+    # Cylinder top cap has a curved circular boundary edge; a 0.5 mm flat recess cut into
+    # that cap must still be rejected as no_match (not mistaken for chordal sag).
+    base_cyl = rod(40.0, 20.0, (0, 0, 0))
+    step_part = cut(base_cyl, box(14, 14, 0.5, at=(-7, -7, 19.5)))
+    stl_path = _export_stl(base_cyl, tmp_path / "cyl_no_recess.stl")
+    res = match_stl_to_brep(step_part, stl_path)
+    if res["state"] != "no_match":
+        pytest.fail(json.dumps(res), pytrace=False)
+
+
+def test_shifted_curved_boss_no_match(tmp_path: Path):
+    base = box(60, 40, 6)
+    step_part = BRepAlgoAPI_Fuse(base, rod(8.0, 6.0, (42, 22, 6))).Shape()
+    stl_part = BRepAlgoAPI_Fuse(base, rod(8.0, 6.0, (20, 16, 6))).Shape()
+    stl_path = _export_stl(stl_part, tmp_path / "shifted_boss.stl")
+    res = match_stl_to_brep(step_part, stl_path)
+    if res["state"] != "no_match":
+        pytest.fail(json.dumps(res), pytrace=False)
+
+
+def test_resized_hole_on_many_face_part_no_match(tmp_path: Path):
+    # Build a plate with >50 faces (grid of small through holes) and resize one hole 3mm -> 4mm.
+    holes = [(10 + 12 * ix, 10 + 12 * iy, 3.0) for ix in range(8) for iy in range(6)]
+    stl_part = drill(box(110, 82, 6), *holes)
+    step_holes = list(holes)
+    step_holes[0] = (10, 10, 4.0)
+    step_part = drill(box(110, 82, 6), *step_holes)
+    prep = prepare_brep(step_part)
+    assert prep is not None and len(prep["faces"]) > 50
+    assert prep["all_faces_sampled"] is True
+    stl_path = _export_stl(stl_part, tmp_path / "many_faces_3mm.stl")
+    res = match_stl_to_brep(step_part, stl_path, prepared_brep=prep)
+    if res["state"] != "no_match":
+        pytest.fail(json.dumps(res), pytrace=False)
+
+
+def test_unmeshed_face_flag_prevents_false_match(tmp_path: Path):
+    part = box(20, 20, 10)
+    prep = prepare_brep(part)
+    assert prep is not None and prep["all_faces_sampled"] is True
+    # Simulate an un-sampled face: match must downgrade to not_proven, never matched.
+    prep["all_faces_sampled"] = False
+    stl_path = _export_stl(part, tmp_path / "box.stl")
+    res = match_stl_to_brep(part, stl_path, prepared_brep=prep)
+    assert res["state"] == "not_proven", res
+
+
+def test_flat_degenerate_plate_not_checked(tmp_path: Path):
+    # Zero-volume double-sided flat triangle sheet must fail is_closed_mesh.
+    tris = np.array([
+        [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]],
+        [[0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [10.0, 0.0, 0.0]],
+    ], dtype=np.float64)
+    assert not is_closed_mesh(tris)
+    stl_path = _write_binary_stl(tris, tmp_path / "flat.stl")
+    res = match_stl_to_brep(box(10, 10, 1), stl_path)
+    assert res["state"] == "not_checked" and res["reason"] == "gaps", res
+
+
+def test_parse_stl_bytes_adversarial_and_missing(tmp_path: Path):
+    # 0xFFFFFFFF triangle count header with short body must fall through and fail safely.
+    hdr_max = b"\x00" * 80 + struct.pack("<I", 0xFFFFFFFF)
+    tris, err = parse_stl_bytes(hdr_max)
+    assert tris is None and err == "gaps"
+
+    # Truncated binary STL (says 2 triangles, has 1).
+    trunc = b"\x00" * 80 + struct.pack("<I", 2) + b"\x00" * 50
+    tris, err = parse_stl_bytes(trunc)
+    assert tris is None and err == "gaps"
+
+    # NaN / Inf in ASCII and binary.
+    for bad_num in (b"NaN", b"Inf", b"-Inf"):
+        ascii_bad = b"solid x\nvertex " + bad_num + b" 0 0\nvertex 1 0 0\nvertex 0 1 0\nendsolid x\n"
+        tris, err = parse_stl_bytes(ascii_bad)
+        assert tris is None and err == "gaps"
+    bin_nan = bytearray(b"\x00" * 80 + struct.pack("<I", 1) + b"\x00" * 50)
+    struct.pack_into("<f", bin_nan, 84 + 12, float("nan"))
+    assert parse_stl_bytes(bytes(bin_nan))[0] is None
+    struct.pack_into("<f", bin_nan, 84 + 12, float("inf"))
+    assert parse_stl_bytes(bytes(bin_nan))[0] is None
+
+    # Overflowing ASCII coordinates (1e200) fail closedness cleanly.
+    huge_ascii = b"solid x\nvertex 0 0 0\nvertex 1e200 0 0\nvertex 0 1e200 0\nendsolid x\n"
+    tris, err = parse_stl_bytes(huge_ascii)
+    assert err == "" and tris is not None and not is_closed_mesh(tris)
+
+    # ASCII vertex count not divisible by 3.
+    odd_ascii = b"solid x\nvertex 0 0 0\nvertex 1 0 0\nendsolid x\n"
+    assert parse_stl_bytes(odd_ascii) == (None, "gaps")
+
+    # Over-limit ASCII and binary.
+    two_tri = (
+        b"solid x\n"
+        b"vertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
+        b"vertex 0 0 0\nvertex 0 1 0\nvertex 1 0 0\n"
+        b"endsolid x\n"
+    )
+    assert parse_stl_bytes(two_tri, max_triangles=1) == (None, "too large")
+    bin_two = bytearray(b"\x00" * 80 + struct.pack("<I", 2) + b"\x00" * 100)
+    assert parse_stl_bytes(bytes(bin_two), max_triangles=1) == (None, "too large")
+
+    # Missing file path returns unreadable.
+    res = match_stl_to_brep(box(10, 10, 10), str(tmp_path / "does_not_exist.stl"))
+    assert res["state"] == "not_checked" and res["reason"] == "unreadable", res
+
+
+def test_cli_match_prints_streaming_cache_and_version(tmp_path: Path, capsys, monkeypatch):
+    part = box(10, 10, 10)
+    geom_dir = tmp_path / "geom"
+    geom_dir.mkdir()
+    brep_path = geom_dir / "b1.brep"
+    BRepTools.Write_s(part, str(brep_path))
+    stl_path = _export_stl(part, tmp_path / "box.stl")
+
+    # Wrap prepare_brep / prepare_stl to confirm cli caches both across repeated pairs.
+    calls = {"brep": 0, "stl": 0}
+    import datum_geom.stl_match as sm
+
+    orig_brep, orig_stl = sm.prepare_brep, sm.prepare_stl
+
+    def count_brep(s):
+        calls["brep"] += 1
+        return orig_brep(s)
+
+    def count_stl(p, **kw):
+        calls["stl"] += 1
+        return orig_stl(p, **kw)
+
+    monkeypatch.setattr(sm, "prepare_brep", count_brep)
+    monkeypatch.setattr(sm, "prepare_stl", count_stl)
+
+    cli.cmd_match_prints({
+        "geom_dirs": [str(geom_dir)],
+        "pairs": [
+            {"brep": "b1", "stl_path": stl_path, "stl_blob": "s1"},
+            {"brep": "b1", "stl_path": stl_path, "stl_blob": "s1"},
+        ],
+    })
+    lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines()]
+    assert len(lines) == 2
+    assert all(line["state"] == "matched" for line in lines)
+    assert calls["brep"] == 1 and calls["stl"] == 1
+
+    cli.main(["version"])
+    ver = json.loads(capsys.readouterr().out)
+    assert ver["algo"]["print_match"] == PRINT_MATCH_ALGO
