@@ -166,3 +166,42 @@ diagnostic window. Max stock mesh extent error 0.048719 mm. OCP 8.0.1.1 and
 7.8.1.1 read-backs agreed to 5.68e-14 mm in this cohort. This measures coverage
 and occurrence association, not end-to-end edit-detection accuracy. The
 patched WASM assembly test is still pending.
+
+## Follow-up: local native surface candidates (#361)
+
+Source bounds do not reveal all edits. The existing native face sampler
+missed a thin clipped cylinder in a known common frame. Adding a projected
+face-centre candidate to the diagnostic search found the prescribed local
+deviation; diagonal clips specifically leave all six native extrema
+unchanged. The centre of mass is **not generally on the face**: project to
+the underlying surface, require a trimmed-interior UV classification,
+verify the point on its own face and measure against the entire opposing
+trimmed skin (not a solid interior or an arbitrarily chosen face).
+
+```sh
+workers/geometry/.venv/bin/python scripts/native-cad-probe/witness_cohort.py /tmp/local-witness
+# Optional: add --pump-dir /path/to/prior-#357-pump-clip-cohort
+for case in c01_reexport_same c02_reexport_ap242 c03_reexport_nurbs c10_rename_part; do
+  timeout 90 workers/geometry/.venv/bin/python scripts/native-cad-probe/check_witness_controls.py \
+    "$case" "/tmp/witness-$case.json"
+done
+```
+
+With the optional four-case pump cohort: 18/18 above-threshold cases found
+a projected-centre numerical candidate vs 5/18 for the existing sampled
+routine, and 0/12 controls had above-threshold candidates. With no external
+files: 15/15 vs 3/15, 0/11 controls. In the separate unchanged-geometry
+re-export/AP242/NURBS/rename cohort, 180/180 independently paired native
+solid occurrences had no above-threshold candidates, error, or exhausted
+budget. These selected diagnostics are not a general accuracy metric.
+The original 30-case profile had max candidate error ~1e-7 mm and median
+21.7 ms preparation + candidate search; the max was 456.8 ms. Timing
+depends on kernel work and excludes source import. No WASM timing claim.
+
+The scripts deliberately use internal native worker routines and are not
+production code. Kernel numerical distance is not certified: source tolerance,
+closest-target-point validity, trimmed patch coverage, alignment uncertainty
+and the solver's error must be characterized before a witness can support a
+product verdict. A missing candidate never proves equality. Process timeout
+is a hard external guard for the synthetic diagnostic; synchronous kernel
+operations are not individually interruptible. See #361 for acceptance.
