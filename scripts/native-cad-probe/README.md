@@ -132,3 +132,37 @@ placements and representations, then design a structured native extent
 measurement in the report. Only after that should we use native evidence for
 threshold decisions; evidence must bind to the actual paired occurrence and
 accepted alignment, and absence of such evidence must stay uncertain.
+
+## Follow-up: controlled assembly occurrence validation
+
+Before trying production wiring, additionally exercise the project's existing
+controlled STEP corpus, including repeated part definitions, assemblies,
+reparenting, and transformed occurrences. These cases are deliberately kept
+out of the initial WASM compilation experiment until that build succeeds.
+
+```sh
+workers/geometry/.venv/bin/python scripts/native-cad-probe/assembly_oracle.py . /tmp/assembly-oracle.json
+node scripts/native-cad-probe/check-assemblies.mjs \
+  site/node_modules/occt-import-js/dist/occt-import-js.js \
+  . /tmp/assembly-oracle.json /tmp/assembly-stock.json --stock
+node scripts/native-cad-probe/check-assemblies.mjs \
+  /tmp/occt-probe/build/wasm/Release/occt-import-js.js \
+  . /tmp/assembly-oracle.json /tmp/assembly-patched.json
+```
+
+The test associates each render mesh with **exactly one** native placed solid
+through a diagnostic 0.12 mm correspondence window, then asserts the attached
+native bounds match that source occurrence within 1e-5 mm. The wider window is
+only used for the test's independent correspondence; it is not a production
+tolerance or an identity heuristic. Ambiguous correspondences fail rather than
+silently assigning one. Rendering and hierarchy are compared exactly with
+the probe disabled/enabled on the same binary. The default geometry SHA-256
+is also recorded for comparison across builds (an unequal hash must be
+investigated; it is not by itself proof of a geometric regression).
+
+Local stock negative control: 36 files, 1,619 valid native solid occurrences
+and 1,619 render meshes, all with unique one-to-one correspondence at the
+diagnostic window. Max stock mesh extent error 0.048719 mm. OCP 8.0.1.1 and
+7.8.1.1 read-backs agreed to 5.68e-14 mm in this cohort. This measures coverage
+and occurrence association, not end-to-end edit-detection accuracy. The
+patched WASM assembly test is still pending.
