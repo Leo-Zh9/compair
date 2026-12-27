@@ -26,8 +26,8 @@ import (
 	"github.com/Leo-Zh9/datum/services/api/internal/stl"
 )
 
-// Shape tolerances for tying an STL to a STEP part. STL meshes approximate curved
-// faces, so volume and area are compared loosely; mirror-image parts match each other.
+// Shape tolerances for pre-filtering STL candidates against a STEP part.
+// Changed candidate STLs are then verified surface-over-surface by datum-geom match-prints.
 const (
 	stlVolumeTol = 0.02
 	stlAreaTol   = 0.03
@@ -49,6 +49,7 @@ type stlFile struct {
 	Path, Blob string
 	Shape      *stl.Shape // nil until it is measured, and when the file could not be read
 	Error      string
+	NotChecked string `json:"not_checked,omitempty"` // non-empty when readable check was skipped (e.g. "too large")
 }
 
 // What the STL files of a review may take on the disk. The comparisons need the rest.
@@ -102,6 +103,10 @@ func takePrints(r1, r2, dir, out string) (*prints, error) {
 	if p.Changed, err = changedSTL(r1, r2, dir); err != nil {
 		return nil, err
 	}
+	changedSet := map[string]bool{}
+	for _, path := range p.Changed {
+		changedSet[path] = true
+	}
 	same := map[string][]*stlFile{}
 	for _, f := range p.Files {
 		same[f.Blob] = append(same[f.Blob], f)
@@ -109,14 +114,29 @@ func takePrints(r1, r2, dir, out string) (*prints, error) {
 	var used atomic.Int64
 	each(slices.Collect(maps.Values(same)), func(files []*stlFile) {
 		shape, problem := kept(files[0].Blob), ""
-		if shape == nil && used.Load() > largestPrints {
-			problem = "the STL files are too large together"
-		} else if shape == nil {
+		needFile := shape == nil
+		if !needFile {
+			for _, f := range files {
+				if changedSet[f.Path] {
+					needFile = true
+					break
+				}
+			}
+		}
+		if needFile && used.Load() > largestPrints {
+			if shape == nil {
+				problem = "the STL files are too large together"
+			}
+		} else if needFile {
 			file := filepath.Join(out, files[0].Blob)
-			if err := gitShow(r2, files[0].Path, file); err != nil {
-				problem = err.Error()
-			} else if about, err := os.Stat(file); err == nil {
-				used.Add(about.Size())
+			if _, err := os.Stat(file); err != nil {
+				if err := gitShow(r2, files[0].Path, file); err != nil {
+					if shape == nil {
+						problem = err.Error()
+					}
+				} else if about, err := os.Stat(file); err == nil {
+					used.Add(about.Size())
+				}
 			}
 		}
 		for _, f := range files {
@@ -144,13 +164,18 @@ func each[T any](items []T, do func(T)) {
 // next STEP file in the same review does not read them again.
 func (p *prints) measure(folder string) {
 	each(p.Files, func(f *stlFile) {
-		if f.Shape != nil || f.Error != "" {
+		if f.Shape != nil || f.Error != "" || f.NotChecked != "" {
 			return
 		}
 		if f.Shape = kept(f.Blob); f.Shape != nil {
 			return
 		}
 		shape, err := stl.Read(filepath.Join(folder, f.Blob))
+		if errors.Is(err, stl.ErrTooLarge) {
+			f.NotChecked = "too large"
+			f.Error = fmt.Sprintf("%s: %v", f.Path, err)
+			return
+		}
 		if err == nil && shape.Triangles == 0 {
 			err = errors.New("no triangles")
 		}
@@ -166,7 +191,7 @@ func (p *prints) measure(folder string) {
 }
 
 func cached(blob string) string {
-	return filepath.Join(geomexec.New().CacheDir, "stl-1", blob+".json")
+	return filepath.Join(geomexec.New().CacheDir, "stl-2", blob+".json")
 }
 
 func kept(blob string) (shape *stl.Shape) {
@@ -469,9 +494,15 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 	p.measure(folder)
 	stls := map[string]*stlFile{}
 	var unread []string
+	type notCheckedFile struct{ path, reason string }
+	var notCheckedFiles []notCheckedFile
 	for _, f := range p.Files {
 		if f.Shape != nil {
 			stls[f.Path] = f
+			continue
+		}
+		if f.NotChecked != "" {
+			notCheckedFiles = append(notCheckedFiles, notCheckedFile{path: f.Path, reason: f.NotChecked})
 			continue
 		}
 		if len(unread) == 0 { // the others mostly fail for the same reason
@@ -479,7 +510,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 		unread = append(unread, f.Path)
 	}
-	if len(stls) == 0 {
+	if len(stls) == 0 && len(notCheckedFiles) == 0 {
 		fmt.Printf("**No prints checked.** None of the STL files in %s could be read (%d). They are damaged, or Git LFS could not load them.\n",
 			report.Code(p.Dir), len(unread))
 		return nil
@@ -491,6 +522,19 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 	for _, path := range unread {
 		delete(changedInGit, path) // whether it fits a part is not known
 	}
+	for _, nc := range notCheckedFiles {
+		delete(changedInGit, nc.path)
+	}
+	// Open/non-watertight changed STLs have unreliable signed volume/area, so report
+	// them as not checked directly rather than letting the size pre-filter hide them.
+	for path, f := range stls {
+		if changedInGit[path] && !f.Shape.Closed {
+			notCheckedFiles = append(notCheckedFiles, notCheckedFile{path: path, reason: "has gaps"})
+			delete(stls, path)
+			delete(changedInGit, path)
+		}
+	}
+	sort.Slice(notCheckedFiles, func(i, j int) bool { return notCheckedFiles[i].path < notCheckedFiles[j].path })
 	match := func(p *extraction.Props) []string {
 		var hits []string
 		for _, f := range stls {
@@ -504,6 +548,16 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 
 	multi := len(steps) > 1
 	type line struct{ step, part, why, stls string }
+	type pendingPart struct {
+		label       string
+		name        string
+		why         string
+		brep        string
+		changedNow  []string
+		unchanged   []string
+		oldOnly     []string
+		hasAnyUnchg bool
+	}
 	files := func(paths []string) string {
 		quoted := make([]string, len(paths))
 		for i, p := range paths {
@@ -511,7 +565,13 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 		return strings.Join(quoted, ", ")
 	}
-	var changedPrints, unchangedPrints, stale, noSTL, unknown []line
+	var matchedPrints, notProvenPrints, mirroredPrints, notCheckedPrints []line
+	var unchangedPrints, stale, noSTL, unknown []line
+	var pending []pendingPart
+	var allGeomDirs []string
+	seenGeomDir := map[string]bool{}
+	var matchPairs []geomexec.PrintMatchPair
+	seenPair := map[geomexec.PrintMatchKey]bool{}
 	explained := map[string]bool{}
 	incomplete := map[string]string{}
 	comparedCount := 0
@@ -542,7 +602,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 				continue
 			}
 		}
-		rep, ab, ah, err := runGraphs(s.Base, s.Head, "combined", time.Time{}, done)
+		rep, ab, ah, geomDirs, err := runGraphs(s.Base, s.Head, "combined", time.Time{}, done)
 		if err != nil {
 			if !multi {
 				return err
@@ -560,6 +620,12 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 			continue
 		}
 		comparedCount++
+		for _, gd := range geomDirs {
+			if !seenGeomDir[gd] {
+				seenGeomDir[gd] = true
+				allGeomDirs = append(allGeomDirs, gd)
+			}
+		}
 
 		q := ah.Quantities()
 		for _, c := range rep.Changes {
@@ -600,31 +666,37 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 			}
 			name := fmt.Sprintf("%s (×%d)", report.Code(d.Name), q[c.Head])
 			now := match(d.Props)
-			for _, path := range now {
-				explained[path] = true
-				row := line{label, name, why, report.Code(path)}
-				if changedInGit[path] {
-					changedPrints = append(changedPrints, row)
+			pp := pendingPart{label: label, name: name, why: why, brep: d.Geometry}
+			for _, stlPath := range now {
+				if changedInGit[stlPath] {
+					pp.changedNow = append(pp.changedNow, stlPath)
+					f := stls[stlPath]
+					if f.Shape.Closed && d.Geometry != "" {
+						k := geomexec.PrintMatchKey{Brep: d.Geometry, STLBlob: f.Blob}
+						if !seenPair[k] {
+							seenPair[k] = true
+							matchPairs = append(matchPairs, geomexec.PrintMatchPair{
+								Brep:    d.Geometry,
+								STLPath: filepath.Join(folder, f.Blob),
+								STLBlob: f.Blob,
+							})
+						}
+					}
 				} else {
-					unchangedPrints = append(unchangedPrints, row)
+					explained[stlPath] = true
+					pp.unchanged = append(pp.unchanged, stlPath)
+					pp.hasAnyUnchg = true
 				}
 			}
-			var oldOnly []string
 			if c.Category == diff.GeometryModified {
-				for _, path := range match(ab.Defs[c.Base].Props) {
-					if _, present := slices.BinarySearch(now, path); !present {
-						explained[path] = true
-						oldOnly = append(oldOnly, path)
+				for _, stlPath := range match(ab.Defs[c.Base].Props) {
+					if _, present := slices.BinarySearch(now, stlPath); !present {
+						explained[stlPath] = true
+						pp.oldOnly = append(pp.oldOnly, stlPath)
 					}
 				}
-				if len(oldOnly) > 0 {
-					stale = append(stale, line{label, name, "Size fits the previous revision only", files(oldOnly)})
-				}
 			}
-			if len(now) > 0 || len(oldOnly) > 0 {
-				continue
-			}
-			noSTL = append(noSTL, line{label, name, why, ""})
+			pending = append(pending, pp)
 		}
 	}
 	if comparedCount == 0 && lastErr != nil {
@@ -636,6 +708,78 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 	}
 
+	var matchResults map[geomexec.PrintMatchKey]geomexec.PrintMatchResult
+	if len(matchPairs) > 0 {
+		var err error
+		matchResults, err = geomexec.New().MatchPrints(allGeomDirs, matchPairs)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "datum:", err)
+		}
+	}
+
+	for _, pp := range pending {
+		for _, stlPath := range pp.unchanged {
+			unchangedPrints = append(unchangedPrints, line{pp.label, pp.name, pp.why, report.Code(stlPath)})
+		}
+		if len(pp.oldOnly) > 0 {
+			stale = append(stale, line{pp.label, pp.name, "Size fits the previous revision only", files(pp.oldOnly)})
+		}
+		covered := pp.hasAnyUnchg || len(pp.oldOnly) > 0
+		for _, stlPath := range pp.changedNow {
+			f := stls[stlPath]
+			if !f.Shape.Closed {
+				explained[stlPath] = true
+				notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (has gaps)", report.Code(stlPath)})
+				continue
+			}
+			if pp.brep == "" {
+				explained[stlPath] = true
+				notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (no part geometry)", report.Code(stlPath)})
+				continue
+			}
+			res, ok := matchResults[geomexec.PrintMatchKey{Brep: pp.brep, STLBlob: f.Blob}]
+			if !ok {
+				res = geomexec.PrintMatchResult{State: "not_checked", Reason: "no result"}
+			}
+			switch res.State {
+			case "matched":
+				explained[stlPath] = true
+				covered = true
+				detail := pp.why
+				if res.MaxMM != nil {
+					detail = fmt.Sprintf("%s; max %.2f mm (no checked point > 0.15 mm)", pp.why, *res.MaxMM)
+				}
+				matchedPrints = append(matchedPrints, line{pp.label, pp.name, detail, report.Code(stlPath)})
+			case "not_proven":
+				explained[stlPath] = true
+				covered = true
+				why := "same size, not proven (small change or coarse export)"
+				if res.Reason != "" {
+					why = fmt.Sprintf("same size, not proven (%s)", cleanReason(res.Reason))
+				}
+				notProvenPrints = append(notProvenPrints, line{pp.label, pp.name, why, report.Code(stlPath)})
+			case "mirrored":
+				explained[stlPath] = true
+				mirroredPrints = append(mirroredPrints, line{pp.label, pp.name, "mirror image (does not match)", report.Code(stlPath)})
+			case "no_match":
+				// Excluded from matches: leave STL unexplained unless another part matched it,
+				// and leave the part uncovered unless another STL matched it.
+			default:
+				explained[stlPath] = true
+				reason := cleanReason(res.Reason)
+				if reason == "" {
+					reason = "not checked"
+				} else if reason == "timeout" {
+					reason = "ran out of time"
+				}
+				notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (" + reason + ")", report.Code(stlPath)})
+			}
+		}
+		if !covered {
+			noSTL = append(noSTL, line{pp.label, pp.name, pp.why, ""})
+		}
+	}
+
 	var unexplained []string
 	for p := range changedInGit {
 		if p != "" && strings.EqualFold(filepath.Ext(p), ".stl") && !explained[p] {
@@ -644,7 +788,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 	}
 	sort.Strings(unexplained)
 
-	fmt.Printf("Candidates in %s are within %.0f%% of the STEP volume and %.0f%% of its surface area. A moved hole or a mirrored part can have the same measurements. Compare the surfaces before printing.\n\n",
+	fmt.Printf("Candidates in %s are within %.0f%% of the STEP volume and %.0f%% of its surface area. Changed STL candidates are checked against the STEP surface; unchanged STL files are listed by size only. Compare the surfaces before printing.\n\n",
 		report.Code(p.Dir), stlVolumeTol*100, stlAreaTol*100)
 	missing := "not printed, or the STL is missing"
 	if n := len(unread); n > 0 {
@@ -674,7 +818,23 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 		fmt.Println()
 	}
-	table("Changed STL files to review", changedPrints, "STL")
+	if len(matchedPrints) > 0 {
+		fmt.Println("No checked point on these matched STLs is more than 0.15 mm from the part.")
+		fmt.Println()
+		table("Matches", matchedPrints, "STL")
+	}
+	table("Same size, not proven", notProvenPrints, "STL")
+	table("Mirror image (does not match)", mirroredPrints, "STL")
+	table("Not checked", notCheckedPrints, "STL")
+	if len(notCheckedFiles) > 0 {
+		if len(notCheckedPrints) == 0 {
+			fmt.Printf("**Not checked**\n\n")
+		}
+		for _, nc := range notCheckedFiles {
+			fmt.Printf("- %s (%s)\n", report.Code(nc.path), nc.reason)
+		}
+		fmt.Println()
+	}
 	table("Unchanged STL files to verify", unchangedPrints, "STL, unchanged")
 	table("Possible outdated prints", stale, "STL")
 	table("Changed parts with no matching STL ("+missing+")", noSTL, "STL")
@@ -693,7 +853,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 		fmt.Println()
 	}
-	if len(uncompared) == 0 && len(changedPrints)+len(unchangedPrints)+len(stale)+len(noSTL)+len(unknown)+len(unexplained) == 0 {
+	if len(uncompared) == 0 && len(matchedPrints)+len(notProvenPrints)+len(mirroredPrints)+len(notCheckedPrints)+len(notCheckedFiles)+len(unchangedPrints)+len(stale)+len(noSTL)+len(unknown)+len(unexplained) == 0 {
 		fmt.Println("No print to make again was found.")
 	}
 	return nil

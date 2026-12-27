@@ -466,3 +466,182 @@ func (r *Runner) Versions() (analysis.Versions, error) {
 	}
 	return analysis.Versions{PartProps: v.Algo["part_props"], Interference: v.Algo["interference"], LinTol: v.LinTol, VolTol: v.VolTol}, nil
 }
+
+// PrintMatchAlgo matches PRINT_MATCH_ALGO in workers/geometry/datum_geom/stl_match.py.
+const PrintMatchAlgo = "1"
+
+// PrintMatchPair identifies one B-rep geometry and one STL file to compare surface-over-surface.
+type PrintMatchPair struct {
+	Brep    string `json:"brep"`
+	STLPath string `json:"stl_path"`
+	STLBlob string `json:"stl_blob"`
+}
+
+// PrintMatchKey identifies a content-addressed print-match result.
+type PrintMatchKey struct {
+	Brep    string
+	STLBlob string
+}
+
+// PrintMatchResult is the verdict returned by datum-geom match-prints for one pair.
+type PrintMatchResult struct {
+	State       string   `json:"state"` // matched | not_proven | mirrored | no_match | not_checked
+	MaxMM       *float64 `json:"max_mm,omitempty"`
+	MirrorMaxMM *float64 `json:"mirror_max_mm,omitempty"`
+	VertexMaxMM *float64 `json:"vertex_max_mm,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+}
+
+func safeCacheToken(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\")
+}
+
+func (r *Runner) printMatchCachePath(k PrintMatchKey) string {
+	if r.CacheDir == "" || !safeCacheToken(k.Brep) || !safeCacheToken(k.STLBlob) {
+		return ""
+	}
+	return filepath.Join(r.CacheDir, "stl-match-1", PrintMatchAlgo, k.Brep+"_"+k.STLBlob+".json")
+}
+
+func readPrintMatchCache(path string) (PrintMatchResult, bool) {
+	if path == "" {
+		return PrintMatchResult{}, false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return PrintMatchResult{}, false
+	}
+	var res PrintMatchResult
+	if err := json.Unmarshal(b, &res); err != nil || res.State == "" || res.State == "not_checked" {
+		return PrintMatchResult{}, false
+	}
+	return res, true
+}
+
+func writePrintMatchCache(path string, res PrintMatchResult) {
+	if path == "" || res.State == "" || res.State == "not_checked" {
+		return
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "new-*")
+	if err != nil {
+		return
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return
+	}
+	if err := f.Close(); err != nil {
+		return
+	}
+	os.Rename(f.Name(), path)
+}
+
+// MatchPrints checks candidate (B-rep, STL) pairs via the streaming match-prints subcommand.
+// Completed verdicts are cached under $DATUM_CACHE/stl-match-1/<PrintMatchAlgo>/<brep>_<blob>.json;
+// "not_checked" verdicts (gaps, timeouts, errors) are never cached.
+func (r *Runner) MatchPrints(geomDirs []string, pairs []PrintMatchPair) (map[PrintMatchKey]PrintMatchResult, error) {
+	out := make(map[PrintMatchKey]PrintMatchResult, len(pairs))
+	seen := make(map[PrintMatchKey]bool, len(pairs))
+	var queue []PrintMatchPair
+	for _, p := range pairs {
+		k := PrintMatchKey{Brep: p.Brep, STLBlob: p.STLBlob}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if res, ok := readPrintMatchCache(r.printMatchCachePath(k)); ok {
+			out[k] = res
+			continue
+		}
+		queue = append(queue, p)
+	}
+	if len(queue) == 0 {
+		return out, nil
+	}
+
+	patience := func() time.Duration {
+		left := r.left()
+		const perPairCap = 30 * time.Second
+		if left > perPairCap {
+			return perPairCap
+		}
+		return left
+	}
+	var lastErr error
+	for len(queue) > 0 {
+		if r.left() <= 0 {
+			for _, p := range queue {
+				out[PrintMatchKey{Brep: p.Brep, STLBlob: p.STLBlob}] = PrintMatchResult{State: "not_checked", Reason: "timeout"}
+			}
+			return out, ErrTime
+		}
+		req := struct {
+			GeomDirs []string         `json:"geom_dirs"`
+			Pairs    []PrintMatchPair `json:"pairs"`
+		}{GeomDirs: geomDirs, Pairs: queue}
+		b, err := json.Marshal(req)
+		if err != nil {
+			for _, p := range queue {
+				out[PrintMatchKey{Brep: p.Brep, STLBlob: p.STLBlob}] = PrintMatchResult{State: "not_checked", Reason: "request error"}
+			}
+			return out, err
+		}
+		before := len(queue)
+		read := func(line []byte) bool {
+			var x struct {
+				Brep    string `json:"brep"`
+				STLBlob string `json:"stl_blob"`
+				PrintMatchResult
+			}
+			if len(queue) == 0 || json.Unmarshal(line, &x) != nil {
+				return false
+			}
+			k := PrintMatchKey{Brep: x.Brep, STLBlob: x.STLBlob}
+			if k != (PrintMatchKey{Brep: queue[0].Brep, STLBlob: queue[0].STLBlob}) || x.State == "" {
+				return false
+			}
+			out[k] = x.PrintMatchResult
+			writePrintMatchCache(r.printMatchCachePath(k), x.PrintMatchResult)
+			queue = queue[1:]
+			return true
+		}
+		output, err := r.runLines(b, patience, read, "match-prints", "-")
+		if len(queue) == 0 {
+			break
+		}
+		if errors.Is(err, ErrTime) {
+			k := PrintMatchKey{Brep: queue[0].Brep, STLBlob: queue[0].STLBlob}
+			out[k] = PrintMatchResult{State: "not_checked", Reason: "timeout"}
+			lastErr = ErrTime
+			queue = queue[1:]
+			continue
+		}
+		if err != nil {
+			lastErr = fmt.Errorf("match-prints: %w: %s", err, lastLine(output))
+			for _, p := range queue {
+				out[PrintMatchKey{Brep: p.Brep, STLBlob: p.STLBlob}] = PrintMatchResult{State: "not_checked", Reason: "worker error"}
+			}
+			break
+		}
+		if len(queue) == before {
+			lastErr = fmt.Errorf("match-prints: the worker returned no result for %d of %d print pairs", len(queue), len(pairs))
+			for _, p := range queue {
+				out[PrintMatchKey{Brep: p.Brep, STLBlob: p.STLBlob}] = PrintMatchResult{State: "not_checked", Reason: "no result"}
+			}
+			break
+		}
+		// Partial output ended cleanly without answering the remaining pair(s).
+		k := PrintMatchKey{Brep: queue[0].Brep, STLBlob: queue[0].STLBlob}
+		out[k] = PrintMatchResult{State: "not_checked", Reason: "no result"}
+		queue = queue[1:]
+	}
+	return out, lastErr
+}

@@ -216,6 +216,11 @@ if grep -q sha256:old; then cat '`+root+`/store'; else echo "object does not exi
 case $1 in
 version) echo '{}' ;;
 extract) printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}},{"key":"d2","name":"lid","kind":"part","geometry":"h","props":{"volume":2000,"area":1000}}]}' $(cat "$2") > "$3/extraction.json" ;;
+match-prints) python3 -c 'import json,sys
+req=json.load(sys.stdin)
+for p in req["pairs"]:
+    print(json.dumps({"brep":p["brep"],"stl_blob":p["stl_blob"],"state":"matched","max_mm":0.02}), flush=True)
+' ;;
 esac
 `, 0o755)
 	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -223,7 +228,7 @@ esac
 	lfs := func(id string) string { return gitLFSPointer + "oid sha256:" + id + "\nsize 684\n" }
 	type files map[string]string // the prints; "a.step" is the part when it is not the usual one
 	const limit = "Compare the surfaces before printing."
-	const stale, reprint, none = "**Possible outdated prints", "**Changed STL files to review", "**Changed parts with no matching STL (not printed, or the STL is missing"
+	const stale, reprint, none = "**Possible outdated prints", "**Matches", "**Changed parts with no matching STL (not printed, or the STL is missing"
 	for i, c := range []struct {
 		name         string
 		before, head files
@@ -233,7 +238,7 @@ esac
 		change       string // when it is not a changed shape
 	}{
 		{"unchanged", files{"a.stl": old}, files{"a.stl": old}, "", []string{stale, "| `prints/a.stl` |"}, []string{"could not be read"}, 0, ""},
-		{"updated", files{"a.stl": old}, files{"a.stl": now}, "", []string{reprint, "| `prints/a.stl` |"}, []string{stale}, 0, ""},
+		{"updated", files{"a.stl": old}, files{"a.stl": now}, "", []string{reprint, "| `prints/a.stl` |", "0.15 mm"}, []string{stale}, 0, ""},
 		// As in the fixtures c15 (mirrored bracket) and c16 (hole moved), where the print has the old shape.
 		{"edit that keeps volume and area", files{"a.stl": old}, files{"a.step": "1000.0 600", "a.stl": old}, "",
 			[]string{"**Unchanged STL files to verify", "| `prints/a.stl` |", limit}, []string{"No reprint", stale, reprint}, 0, ""},
@@ -355,6 +360,11 @@ func TestReprintMultiStepAndRenames(t *testing.T) {
 case $1 in
 version) echo '{}' ;;
 extract) read vol area name < "$2"; printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"%s","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}}]}' "$name" "$vol" "$area" > "$3/extraction.json" ;;
+match-prints) python3 -c 'import json,sys
+req=json.load(sys.stdin)
+for p in req["pairs"]:
+    print(json.dumps({"brep":p["brep"],"stl_blob":p["stl_blob"],"state":"matched","max_mm":0.03}), flush=True)
+' ;;
 esac
 `, 0o755)
 	cache := t.TempDir()
@@ -506,9 +516,11 @@ esac
 			t.Fatalf("expected 1 Reprint list heading, got %d:\n%s", count, out)
 		}
 		for _, want := range []string{
+			"**Matches**",
+			"No checked point on these matched STLs is more than 0.15 mm from the part.",
 			"| STEP | Part | Why | STL |",
-			"| `a.step` | `cover` (×1) | shape changed | `prints/cover.stl` |",
-			"| `b.step` | `bracket` (×1) | shape changed | `prints/bracket.stl` |",
+			"| `a.step` | `cover` (×1) | shape changed; max 0.03 mm (no checked point > 0.15 mm) | `prints/cover.stl` |",
+			"| `b.step` | `bracket` (×1) | shape changed; max 0.03 mm (no checked point > 0.15 mm) | `prints/bracket.stl` |",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("missing %q in:\n%s", want, out)
@@ -651,6 +663,292 @@ esac
 		}
 		if strings.Join(gotLocal, ",") != "prints/sub.stl" {
 			t.Fatalf("sub prints: got %v, want [prints/sub.stl]", gotLocal)
+		}
+	})
+}
+
+func openBox(a, b, c float32) string {
+	corner := func(i int) [3]float32 {
+		return [3]float32{a * float32(i>>2&1), b * float32(i>>1&1), c * float32(i&1)}
+	}
+	out := bytes.NewBuffer(make([]byte, 80))
+	binary.Write(out, binary.LittleEndian, uint32(11))
+	count := 0
+	for _, q := range [][4]int{{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}} {
+		for _, t := range [][3]int{{q[0], q[1], q[2]}, {q[0], q[2], q[3]}} {
+			if count == 11 {
+				break
+			}
+			out.Write(make([]byte, 12))
+			binary.Write(out, binary.LittleEndian, [3][3]float32{corner(t[0]), corner(t[1]), corner(t[2])})
+			out.Write(make([]byte, 2))
+			count++
+		}
+	}
+	return out.String()
+}
+
+func TestReprintSurfaceMatchVerdicts(t *testing.T) {
+	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" {
+		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+		main()
+		return
+	}
+	root := t.TempDir()
+	write := func(name, text string, mode os.FileMode) string {
+		t.Helper()
+		full := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+	logFile := write("match.log", "", 0o644)
+	// Mock datum-geom: returns verdicts from MOCK_VERDICT (JSON) and logs each match-prints call.
+	tool := write("bin/datum-geom", `#!/bin/sh
+case $1 in
+version) echo '{}' ;;
+extract) read vol area name brep < "$2"; printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"%s","kind":"part","geometry":"%s","props":{"volume":%s,"area":%s}}]}' "$name" "$brep" "$vol" "$area" > "$3/extraction.json" ;;
+match-prints)
+  echo called >> '`+logFile+`'
+  if [ "$MOCK_MODE" = "error" ]; then echo "boom" >&2; exit 2; fi
+  python3 -c 'import json,os,sys
+req=json.load(sys.stdin)
+verdict=json.loads(os.environ["MOCK_VERDICT"])
+for p in req["pairs"]:
+    out={"brep":p["brep"],"stl_blob":p["stl_blob"],**verdict}
+    print(json.dumps(out), flush=True)
+' ;;
+esac
+`, 0o755)
+
+	setupRepo := func(name string, headSTL string) (string, string) {
+		t.Helper()
+		repo := filepath.Join(root, name)
+		os.MkdirAll(repo, 0o755)
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
+			cmd.Dir = repo
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		write(name+"/a.step", "1000 600 bracket sha_base", 0o644)
+		write(name+"/prints/bracket.stl", box(10, 10, 10), 0o644)
+		git("init", "-q")
+		git("add", "-A")
+		git("commit", "-qm", "base")
+		write(name+"/a.step", "2000 1000 bracket sha_head", 0o644)
+		write(name+"/prints/bracket.stl", headSTL, 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "head")
+		rep := write(name+"-report.json", `{"changes":[{"name":"bracket","category":"geometry_modified","level":"definition","base":"d1","head":"d1"}]}`, 0o644)
+		return repo, rep
+	}
+
+	run := func(repo, cache, rep, mode, verdict string) string {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintSurfaceMatchVerdicts$")
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(),
+			"TEST_DATUM_ARGS=reprint -stl prints -report "+rep+" HEAD~ HEAD a.step",
+			"DATUM_GEOM="+tool,
+			"DATUM_CACHE="+cache,
+			"MOCK_MODE="+mode,
+			"MOCK_VERDICT="+verdict,
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("datum failed: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+
+	boxNow := box(10, 10, 20)
+	t.Run("matched and cached", func(t *testing.T) {
+		write("match.log", "", 0o644)
+		repo, rep := setupRepo("matched", boxNow)
+		cache := t.TempDir()
+		verdict := `{"state":"matched","max_mm":0.04}`
+		out1 := run(repo, cache, rep, "", verdict)
+		for _, want := range []string{
+			"**Matches**",
+			"No checked point on these matched STLs is more than 0.15 mm from the part.",
+			"max 0.04 mm (no checked point > 0.15 mm)",
+			"| `bracket` (×1) | shape changed; max 0.04 mm (no checked point > 0.15 mm) | `prints/bracket.stl` |",
+		} {
+			if !strings.Contains(out1, want) {
+				t.Errorf("missing %q in:\n%s", want, out1)
+			}
+		}
+		if strings.Contains(out1, "**Changed parts with no matching STL") {
+			t.Errorf("matched part should not be in noSTL:\n%s", out1)
+		}
+		// Second run hits stl-match-1/1 cache without invoking match-prints again.
+		_ = run(repo, cache, rep, "", verdict)
+		logData, _ := os.ReadFile(logFile)
+		if calls := strings.Count(string(logData), "called"); calls != 1 {
+			t.Fatalf("expected 1 match-prints call due to cache, got %d", calls)
+		}
+	})
+
+	t.Run("not_proven", func(t *testing.T) {
+		repo, rep := setupRepo("not-proven", boxNow)
+		out := run(repo, t.TempDir(), rep, "", `{"state":"not_proven","max_mm":0.21,"reason":"small change or coarse export"}`)
+		for _, want := range []string{
+			"**Same size, not proven**",
+			"same size, not proven (small change or coarse export)",
+			"`prints/bracket.stl`",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "**Matches**") {
+			t.Errorf("not_proven must never appear in Matches:\n%s", out)
+		}
+	})
+
+	t.Run("mirrored", func(t *testing.T) {
+		repo, rep := setupRepo("mirrored", boxNow)
+		out := run(repo, t.TempDir(), rep, "", `{"state":"mirrored","max_mm":3.2,"mirror_max_mm":0.01,"reason":"mirror image"}`)
+		for _, want := range []string{
+			"**Mirror image (does not match)**",
+			"mirror image (does not match)",
+			"`prints/bracket.stl`",
+			"**Changed parts with no matching STL",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "**Matches**") {
+			t.Errorf("mirrored must never appear in Matches:\n%s", out)
+		}
+	})
+
+	t.Run("no_match", func(t *testing.T) {
+		repo, rep := setupRepo("no-match", boxNow)
+		out := run(repo, t.TempDir(), rep, "", `{"state":"no_match","max_mm":1.5}`)
+		for _, want := range []string{
+			"**Changed parts with no matching STL",
+			"**STL files changed in git with no matching part change in the STEP**",
+			"- `prints/bracket.stl`",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "**Matches**") {
+			t.Errorf("no_match must never appear in Matches:\n%s", out)
+		}
+	})
+
+	t.Run("open STL has gaps and is not sent to match-prints", func(t *testing.T) {
+		write("match.log", "", 0o644)
+		repo, rep := setupRepo("open-stl", openBox(10, 10, 20))
+		out := run(repo, t.TempDir(), rep, "", `{"state":"matched","max_mm":0.0}`)
+		for _, want := range []string{
+			"**Not checked**",
+			"`prints/bracket.stl` (has gaps)",
+			"**Changed parts with no matching STL",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "**Matches**") {
+			t.Errorf("open STL must never appear in Matches:\n%s", out)
+		}
+		logData, _ := os.ReadFile(logFile)
+		if strings.Contains(string(logData), "called") {
+			t.Fatalf("open STL must not be sent to match-prints")
+		}
+	})
+
+	t.Run("timeout is not checked and never cached", func(t *testing.T) {
+		write("match.log", "", 0o644)
+		repo, rep := setupRepo("timeout", boxNow)
+		cache := t.TempDir()
+		out := run(repo, cache, rep, "", `{"state":"not_checked","reason":"timeout"}`)
+		for _, want := range []string{
+			"**Not checked**",
+			"not checked (ran out of time)",
+			"`prints/bracket.stl`",
+			"**Changed parts with no matching STL",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "**Matches**") {
+			t.Errorf("timeout must never appear in Matches:\n%s", out)
+		}
+		// Run again: timeout must NOT have been cached.
+		_ = run(repo, cache, rep, "", `{"state":"matched","max_mm":0.01}`)
+		logData, _ := os.ReadFile(logFile)
+		if calls := strings.Count(string(logData), "called"); calls != 2 {
+			t.Fatalf("expected timeout not to be cached (2 calls), got %d", calls)
+		}
+	})
+
+	t.Run("worker error is not checked and never a match", func(t *testing.T) {
+		repo, rep := setupRepo("worker-error", boxNow)
+		out := run(repo, t.TempDir(), rep, "error", `{}`)
+		for _, want := range []string{
+			"**Not checked**",
+			"not checked (worker error)",
+			"`prints/bracket.stl`",
+			"**Changed parts with no matching STL",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "**Matches**") {
+			t.Errorf("worker error must never appear in Matches:\n%s", out)
+		}
+	})
+
+	t.Run("single-STEP unchanged prints keep legacy format", func(t *testing.T) {
+		repo := filepath.Join(root, "unchanged-legacy")
+		os.MkdirAll(repo, 0o755)
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
+			cmd.Dir = repo
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		write("unchanged-legacy/a.step", "1000 600 cover sha_b", 0o644)
+		write("unchanged-legacy/prints/cover.stl", box(10, 10, 10), 0o644)
+		git("init", "-q")
+		git("add", "-A")
+		git("commit", "-qm", "base")
+		write("unchanged-legacy/a.step", "1000.0 600 cover sha_h", 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "head")
+		rep := write("unchanged-legacy-report.json", `{"changes":[{"name":"cover","category":"geometry_modified","level":"definition","base":"d1","head":"d1"}]}`, 0o644)
+		write("match.log", "", 0o644)
+		out := run(repo, t.TempDir(), rep, "", `{"state":"matched","max_mm":0.0}`)
+		for _, want := range []string{
+			"**Unchanged STL files to verify**",
+			"| Part | Why | STL, unchanged |",
+			"| `cover` (×1) | shape changed | `prints/cover.stl` |",
+			"Compare the surfaces before printing.",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		logData, _ := os.ReadFile(logFile)
+		if strings.Contains(string(logData), "called") {
+			t.Fatalf("unchanged STL must not be sent to match-prints")
 		}
 	})
 }
