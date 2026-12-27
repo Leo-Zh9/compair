@@ -688,7 +688,7 @@ exec "{real_git}" "$@" """)
 esac"""
         _, text, states = self.compare(["a.step", "b.step"], engine, STL_DIR="prints", PATH=self.tools())
         self.assertEqual(states, ["analyzed", "analyzed"])
-        files = json.loads((self.tmp / "datum-report.json").read_text())["files"]
+        files = json.loads((self.tmp / "compair-report.json").read_text())["files"]
         self.assertEqual([f.get("printCheck") for f in files], [None, "could not load the STEP file"])
         self.assertIn("**Not known which prints changed.** The print check was not finished for `b.step` (could not load the STEP file).",
                       text.split("## Detailed report")[0])
