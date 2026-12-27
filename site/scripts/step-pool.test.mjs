@@ -1180,11 +1180,16 @@ test("real occt-import-js end-to-end gantry-review split pool matches unsplit co
   assert.equal(splitOut.report.counts.added, unsplitOut.report.counts.added);
   assert.equal(splitOut.report.counts.removed, unsplitOut.report.counts.removed);
   assert.equal(splitOut.report.counts.quantity_changed, unsplitOut.report.counts.quantity_changed);
-  assert.equal(splitOut.report.counts.position_modified, 15);
-  assert.equal(unsplitOut.report.counts.position_modified, 13);
-  for (const ch of splitOut.report.changes.filter((c) => c.category === "position_modified")) {
-    assert.ok(Math.abs(ch.evidence.centroid_moved_mm - 70) < 0.01, `${ch.name} moved ${ch.evidence.centroid_moved_mm}`);
-  }
+  assert.equal(splitOut.report.counts.position_modified, unsplitOut.report.counts.position_modified);
+  const splitMoves = splitOut.report.changes
+    .filter((c) => c.category === "position_modified")
+    .map((c) => [c.name, Math.round(c.evidence.centroid_moved_mm * 100) / 100])
+    .sort();
+  const unsplitMoves = unsplitOut.report.changes
+    .filter((c) => c.category === "position_modified")
+    .map((c) => [c.name, Math.round(c.evidence.centroid_moved_mm * 100) / 100])
+    .sort();
+  assert.deepEqual(splitMoves, unsplitMoves);
   const splitGaps = splitOut.report.changes
     .filter((c) => c.category === "geometry_modified")
     .map((c) => c.evidence.max_sample_mm)
