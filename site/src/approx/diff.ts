@@ -870,6 +870,17 @@ export function approximateDiff(
   // surface tell, by how many of them are off, on all of it or only on what lies across a shift. A new
   // place has to leave less than half as many off as where the part was and as every other place, and
   // those that are off there must not have stayed. Nearly the same place is no other place.
+  // Do not let an unverified sample after a small rigid adjustment replace a
+  // complete planar proof when the adjustment moves no corner as far as the
+  // proven feature distance.
+  const keepsProof = (part: Part, ref: { offset: number[]; found?: Found }, candidate: { pose?: Pose; found?: Found }) =>
+    !!candidate.pose &&
+    ref.found?.surface_planar === 1 &&
+    ref.found.surface_refinement_complete === 1 &&
+    Number.isFinite(ref.found.surface_lower_mm) &&
+    (!candidate.found || candidate.found.surface_refinement_complete !== 1) &&
+    reach(part, candidate.pose, ref.offset) < Number(ref.found.surface_lower_mm);
+
   const measureEdit = (b: Part, h: Part, check: SurfaceCheck) => {
     type Points = { side: number; at: Vector3 }[];
     type Place = Measured & {
@@ -946,9 +957,13 @@ export function approximateDiff(
     const other = pose && (along === "sure" || points().some(({ side, at }) => !side && dist(at.toArray(), apply(pose, at.toArray()), shifted.offset) > near));
     const laid = other && measure([0, 0, 0], true, pose);
     const rival = alone ? shifted : best;
+    const closeRival = rival?.closely();
     // A part that stayed was more likely edited.
-    const least = rival && (shifted === stay ? 0.125 : 0.25) * rival.closely().gap;
-    if (laid && along && least && alike && laid.gap <= least && laid.closely().gap <= least) return laid.closely();
+    const least = closeRival && (shifted === stay ? 0.125 : 0.25) * closeRival.gap;
+    if (laid && along && least && alike && laid.gap <= least) {
+      const closeLaid = laid.closely();
+      if (closeLaid.gap <= least && !keepsProof(b, closeRival!, closeLaid)) return closeLaid;
+    }
     // Several bodies that all went along say more than the points, of which some always fit by chance.
     if (laid && along === "sure" && 2 * laid.share(points()) < shifted.share(points())) return laid.closely();
     if (alone) return shifted.closely();
@@ -989,7 +1004,7 @@ export function approximateDiff(
       const best = places.slice(1).reduce((x, y) => {
         if (y.gap >= 0.75 * x.gap) return x;
         const place = y.aligned().closely();
-        return place.gap < 0.75 * x.gap ? place : x;
+        return place.gap < 0.75 * x.gap && !keepsProof(b, x, place) ? place : x;
       }, places[0].aligned().closely());
       const enough = (gap: number) => (best.kind === "turn" && !pc.isTurned ? 0.25 : 0.45) * gap <= best.gap;
       return best.kind !== "stay" && enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap) ? stayed().aligned().closely() : best;
@@ -1004,6 +1019,7 @@ export function approximateDiff(
     // than the threshold is none: a long part that turns a little gets a larger box, which looks like growth.
     // If the surfaces are further apart than that where the part was, it is not the shift but an edit.
     const fits = (place: Place): Place => !carried(b, h, place.pose!, shift) ? simplest([shifted]) :
+      keepsProof(b, shifted, place) ? stayed().closely() :
       place.kind === "shift" && !pc.isMoved && !pc.isTurned && reach(b, place.pose!, shift) <= Number(shifted.found!.threshold_mm)
         ? (measureAt(check, b, h, shift, false).found ? stayed().closely() : { ...place, kind: "stay", moved: 0 }) : simplest([place]);
     // The axes often give the turn at once. They lean a little after an edit, which can hide a small

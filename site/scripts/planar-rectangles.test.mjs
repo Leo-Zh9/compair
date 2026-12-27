@@ -174,9 +174,7 @@ const rects = (list) => {
 
 test("localized cuts stay accurate past 2000 triangles without truncating hole rims", async () => {
   const base = plate([], 20); // 800 triangles
-  // Hole widths 0.02, 0.1, 2 go cleanly through compare(); 0.5 is tested through
-  // surfaces() directly below due to an out-of-scope alignment choice in approx/diff.ts.
-  for (const width of [.02, .1, 2]) {
+  for (const width of [.02, .1, .5, 2]) {
     const edit = plate([hole(width)], 20); // 3200 triangles (> 2000), total 4000 <= 10000
     assert.ok(edit.triangles.length > 2000);
     assert.ok(base.triangles.length + edit.triangles.length <= planarFaceLimit);
@@ -197,22 +195,6 @@ test("localized cuts stay accurate past 2000 triangles without truncating hole r
       near(marked(mesh) * 40000, area, area * .01);
       near(marked(other), 0);
     }
-  }
-  // Also verify 0.5 mm hole directly through surfaces() + outlined() on >2000 triangles
-  const edit05 = plate([hole(.5)], 20);
-  for (const [a, b, coveringIdx] of [[part(base), part(edit05), 0], [part(edit05), part(base), 1]]) {
-    const ev = surfaces(settings.tolerance, 1)(a, b, [0, 0, 0]);
-    assert.equal(ev?.surface_planar, 1);
-    assert.equal(ev?.surface_refinement_complete, 1);
-    near(ev.surface_lower_mm, .25);
-    near(ev.surface_upper_mm, .25);
-    Object.assign(a, a.outline?.());
-    Object.assign(b, b.outline?.());
-    const [mesh, other] = coveringIdx === 0 ? [a, b] : [b, a];
-    assert.ok(mesh.changedCuts?.length);
-    assert.ok(mesh.changedFaces.filter(Boolean).length < mesh.index.length / 3);
-    near(marked(mesh) * 40000, .25, .25 * .01);
-    near(marked(other), 0);
   }
 });
 

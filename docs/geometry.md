@@ -166,7 +166,9 @@ performed.
 
 Verified changes include `surface_planar: 1` alongside `surface_lower_mm`, `surface_upper_mm`,
 and `surface_refinement_complete`, and localized change cuts receive only the exact residual
-rectangle perimeter edges on the covering side. Ambiguous multiplicity (such as doubled versus
+rectangle perimeter edges on the covering side. As with `obj`, `stl`, and `3mf`, `dae`, `gltf`,
+and `glb` pairs skip facet reinterpretation when `surface_planar === 1` and
+`surface_lower_mm > tolerance`. Ambiguous multiplicity (such as doubled versus
 single layers sharing the same footprint) cannot be settled tightly: the proof retains
 `lower = 0`, `upper = radius + pad`, and `surface_refinement_complete = 0`, reporting the region as
 unverified rather than as a fit. Non-coplanar, non-axis-aligned, non-rectilinear, disconnected,
