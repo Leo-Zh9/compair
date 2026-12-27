@@ -265,7 +265,7 @@ export async function compare(
     // in the uploaded surfaces, even if area sampling missed it. Do not
     // reinterpret a planar polygon opening as a curved tessellation artifact.
     if (sampled?.surface_planar === 1 && Number(sampled.surface_lower_mm) > settings.tolerance &&
-      [base, head].every((f) => /\.(obj|stl|3mf)$/i.test(f.name))) return sampled as Record<string, number>;
+      [base, head].every((f) => /\.(obj|stl|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
@@ -391,10 +391,11 @@ export async function compare(
     remark(result.report, { kind: "not_compared", differs: true,
       text: selections.join(" ") + " Other glTF scenes were not compared, so changes in them cannot be ruled out." });
   }
-  // Bounded refinement can hit its work limit before proving that a candidate
-  // surface fit is within the threshold. Never present that as no difference.
+  // Bounded verification can leave a candidate surface fit unsettled, either
+  // by hitting its work limit or due to ambiguous multiplicity. Never present
+  // that as no difference.
   if (look.unverified?.size) {
-    const text = "Some triangle regions could not be verified at the selected surface threshold within the comparison work limit.";
+    const text = "Some triangle regions could not be verified at the selected surface threshold.";
     remark(result.report, { kind: "large_surface", text, differs: true });
   }
   // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.
