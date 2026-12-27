@@ -2821,7 +2821,7 @@ test("a comparison without changes says what it could not see", async () => {
   assert.equal(await say(step(60), step(60), reader, { ...defaults, tolerance: 0.4 }), "No changes detected above 0.4 mm in compared data. Mesh comparison uses surface samples and geometric checks, not proof of complete surface equivalence.");
   assert.equal((await compare(step(60), step(60.02), reader, { ...defaults, tolerance: 0.01 })).report.changes.length, 1);
   // A difference that was seen is named instead. Drawings have a threshold of their own, robots have none.
-  assert.match(await say(step(60), step(60.02), reader), /^The surfaces differ by up to 0\.02 mm/);
+  assert.match(await say(step(60), step(60.02), reader), /^Largest measured mesh gap is 0\.02 mm/);
   assert.match(await say(asStl(cup({ lid: true })), asStl(cup({ lid: true, height: 60.02 }))), /^The surfaces differ by up to 0\.02 mm/);
   assert.equal(await say(asStl(cup()), asStl(cup())), "No changes detected above 0.15 mm in compared data. Parsed triangles match. This does not establish equivalence of the original files.");
   assert.equal(await say(dxf([line(0, 0, 9, 0)]), dxf([line(0, 0, 9.00005, 0)])), "No changes detected above 0.0001 mm in compared data. Comparison covers supported drawing entities and properties only.");
@@ -2954,8 +2954,9 @@ test("a difference below the threshold is not reported as no change", async () =
   const path = "../fixtures/controlled/c03_reexport_nurbs/";
   let cad;
   const { report } = await compare(file(path + "base.step"), file(path + "head.step"), () => (cad ??= occt()));
-  const text = "The surfaces differ by up to 0.05 mm (50 µm), too little to be listed as a change at the threshold of 0.15 mm. That can be a small edit or another export of the same shape.";
-  assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "below_threshold", text, differs: true, parts: report.remarks[0].parts }]]);
+  const text = "Largest measured mesh gap is 0.05 mm (50 µm). Whether the source CAD exceeds the threshold of 0.15 mm is unverified. That can be a small edit or another export of the same shape.";
+  assert.deepEqual([report.changes, report.remarks], [[], [{ kind: "cad_threshold_unverified", text, differs: true, parts: report.remarks[0].parts }]]);
+  assert.equal(report.coverage.state, "inconclusive");
   assert.deepEqual(partsOf(report, text).listed.map(({ name, count, size }) => count + name + " " + size), ["4 × foot_pad up to 0.05 mm", "2 × motor_mount up to 0.049 mm", "4 × leg_tube up to 0.049 mm",
     "base_plate 0.021 mm", "12 × m5_screw up to 0.018 mm", "2 × carriage_plate up to 0.018 mm", "2 × linear_rail up to 0.016 mm", "8 × m3_screw up to 0.012 mm"]);
 });

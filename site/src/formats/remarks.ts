@@ -12,24 +12,29 @@ export function remark(report: Report, found: Remark) {
 export const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
 // The largest distance between the surfaces of a part, and how much of it other triangles cannot explain.
-export type Gap = { mm: number; sure: number; name: string; partOf?: number; beside?: number }; // `beside` counts the bodies of a part that is listed
+export type Gap = { mm: number; sure: number; name: string; partOf?: number; beside?: number; unsure?: boolean }; // `beside` counts the bodies of a part that is listed
 export const mm = (n: number) => Number(n.toPrecision(2)) + " mm";
 const small = (n: number) => mm(n) + (Number(n.toPrecision(2)) < 0.1 ? ` (${Number((1000 * n).toPrecision(2))} µm)` : "");
 
 // Parts that differ by less than the threshold. Beside other changes the sentence counts them. The
 // reasons are only given when the points were close enough to find a small hole.
-export function belowThreshold(gaps: Gap[], tolerance: number, others: boolean, close: boolean, model?: { size: number; unit: string }) {
+export function belowThreshold(
+  gaps: Gap[], tolerance: number, others: boolean, close: boolean, model?: { size: number; unit: string }, cadUnverified = false,
+  source = "source CAD",
+) {
   const most = gaps.reduce((n, gap) => Math.max(n, gap.mm), 0), sure = gaps.reduce((n, gap) => Math.max(n, gap.sure), 0);
-  const unsure = gaps.filter((gap) => !gap.sure).length;
+  const unsure = gaps.filter((gap) => gap.unsure || !gap.sure).length;
   const listed = gaps.filter((gap) => gap.beside), bodies = listed.reduce((n, gap) => n + gap.beside!, 0), whole = gaps.length - listed.length;
   const which = [
     whole > 0 && count(whole, "other part"),
     bodies > 0 && `${bodies === 1 ? "another body" : bodies + " other bodies"} of ${listed.length === 1 ? "a listed part" : "listed parts"}`,
   ].filter(Boolean).join(" and ");
   return [
-    `The surfaces ${others ? `of ${which} ` : ""}differ by up to ${small(most)}, too little to be listed as a change at the threshold of ${tolerance} mm.`,
+    cadUnverified
+      ? `Largest measured mesh gap ${others ? `of ${which} ` : ""}is ${small(most)}. Whether the ${source} exceeds the threshold of ${tolerance} mm is unverified.`
+      : `The surfaces ${others ? `of ${which} ` : ""}differ by up to ${small(most)}, too little to be listed as a change at the threshold of ${tolerance} mm.`,
     // Next to the smallest threshold a difference can be missed there as well.
-    sure >= 2 * finest && tolerance > finest && `A surface threshold of ${finest} mm shows where.`,
+    sure >= 2 * finest && tolerance > finest && (cadUnverified ? `A surface threshold of ${finest} mm may help locate the difference.` : `A surface threshold of ${finest} mm shows where.`),
     close && unsure > 0 && (sure ? `In ${count(unsure, "part")} it can also be another export of the same shape.` : "That can be a small edit or another export of the same shape."),
     model && `The model is ${mm(model.size)} across, read as ${model.unit}. If that is not its size, change the unit setting.`,
   ].filter(Boolean).join(" ");
@@ -40,7 +45,11 @@ export function perPart(gaps: Gap[]) {
   const parts = new Map<number | Gap, Gap>();
   for (const gap of [...gaps].sort((a, b) => b.mm - a.mm)) {
     const known = parts.get(gap.partOf ?? gap);
-    if (known) Object.assign(known, { sure: Math.max(known.sure, gap.sure), beside: (known.beside ?? 0) + (gap.beside ?? 0) });
+    if (known) Object.assign(known, {
+      sure: Math.max(known.sure, gap.sure),
+      ...((!known.sure || known.unsure || !gap.sure || gap.unsure) && { unsure: true }),
+      beside: (known.beside ?? 0) + (gap.beside ?? 0),
+    });
     else parts.set(gap.partOf ?? gap, { ...gap });
   }
   return [...parts.values()];
