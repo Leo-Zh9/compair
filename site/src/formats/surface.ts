@@ -95,18 +95,25 @@ function sample(src: ParsedPart, target: ParsedPart, own: Uint32Array, shift: Ve
   for (let i = 0; i < index.length; i += 3) {
     if (hot[index[i]] + hot[index[i + 1]] + hot[index[i + 2]] === 3) faces[i / 3] = 1;
   }
-  const witness = (point: Vector3, face: number) => {
+  const probe = (point: Vector3) => {
     // A verification witness needs the actual closest point, not an early
     // exit below the threshold. The point is already in the target's frame.
     const result = nearest(point, hit);
     if (!result || !Number.isFinite(result.distance)) throw new Error("Could not verify a surface.");
-    samples++;
-    max = Math.max(max, result.distance);
-    if (result.distance > tolerance) faces[face] = 1;
-    if (result.distance > tolerance / 10) loose[face] = 1;
     return { distance: result.distance, faceIndex: result.faceIndex };
   };
-  return { max, samples, faces, loose, hot, tree, beyond, witness, measured: () => ({ max, samples }) };
+  const record = (distance: number, face: number) => {
+    samples++;
+    max = Math.max(max, distance);
+    if (distance > tolerance) faces[face] = 1;
+    if (distance > tolerance / 10) loose[face] = 1;
+  };
+  const witness = (point: Vector3, face: number) => {
+    const result = probe(point);
+    record(result.distance, face);
+    return result;
+  };
+  return { max, samples, faces, loose, hot, tree, beyond, probe, record, witness, measured: () => ({ max, samples }) };
 }
 
 // How closely the parts without a difference were looked at: the largest distance between two points,
@@ -171,11 +178,16 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
     if (eligible) planarFaces -= faces;
     const proof = eligible ? planarRectangles(a, b, shift, tolerance) : undefined;
     if (proof && Math.max(left.max, right.max) <= proof.upper + proof.pad) {
-      const valid = proof.witnesses.every(w => {
-        const seen = (w.from === 0 ? left : right).witness(w.point, w.face);
-        return Math.abs(seen.distance - w.distance) <= proof.pad * 2;
-      });
+      const checked: { side: typeof left; face: number; distance: number }[] = [];
+      let valid = true;
+      for (const w of proof.witnesses) {
+        const side = w.from === 0 ? left : right;
+        const seen = side.probe(w.point);
+        if (Math.abs(seen.distance - w.distance) > proof.pad * 2) { valid = false; break; }
+        checked.push({ side, face: w.face, distance: seen.distance });
+      }
       if (valid) {
+        for (const { side, face, distance } of checked) side.record(distance, face);
         planar = true;
         const lower = Math.max(proof.lower, Math.max(left.measured().max, right.measured().max) - 2 * proof.pad);
         bounds = { surface_lower_mm: lower, surface_upper_mm: Math.max(lower, proof.upper), surface_refinement_complete: Number(proof.complete), surface_planar: 1 };
@@ -208,11 +220,11 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
     if (max > tolerance) {
       let marks: Marks[] | undefined;
       const exact = () => {
-        // An opening can be entirely absent from one revision: its rim
-        // belongs to triangles whose own distance to the uncut sheet is zero.
-        // Their edges still define the outline of the changed region.
-        const rim = (marks: typeof left) => planar ? { ...marks, loose: new Uint8Array(marks.faces.length).fill(1) } : marks;
-        const onB = outline(a, shift, rim(left)), onA = outline(b, back, rim(right));
+        // An opening can be entirely absent from one revision: its exact
+        // residual rectangle perimeter edges cut the covering sheet without
+        // flooding the shared edge or piece limits with the whole mesh.
+        const onB = planar && proof ? proof.edges[1] : outline(a, shift, left);
+        const onA = planar && proof ? proof.edges[0] : outline(b, back, right);
         const cutsA = cut(a, left.faces, onA, right.tree, (at) => left.beyond(at.add(shift)), tolerance, allowance);
         const cutsB = cut(b, right.faces, onB, left.tree, (at) => right.beyond(at.add(back)), tolerance, allowance);
         return [{ changedFaces: left.faces, changedCuts: cutsA }, { changedFaces: right.faces, changedCuts: cutsB }];

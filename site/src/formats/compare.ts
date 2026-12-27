@@ -360,10 +360,11 @@ export async function compare(
   const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
   for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });
-  // Bounded refinement can hit its work limit before proving that a candidate
-  // surface fit is within the threshold. Never present that as no difference.
+  // Bounded verification can leave a candidate surface fit unsettled, either
+  // by hitting its work limit or due to ambiguous multiplicity. Never present
+  // that as no difference.
   if (look.unverified?.size) {
-    const text = "Some triangle regions could not be verified at the selected surface threshold within the comparison work limit.";
+    const text = "Some triangle regions could not be verified at the selected surface threshold.";
     remark(result.report, { kind: "large_surface", text, differs: true });
   }
   // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.

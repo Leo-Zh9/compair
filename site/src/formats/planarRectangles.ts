@@ -1,7 +1,7 @@
 // A narrow, bounded continuous surface proof for common rectilinear planar
 // meshes. Oriented triangle boundaries cancel inside a triangulation, even
 // where a long horizontal/vertical edge meets several shorter edges.
-import { Vector3, Triangle } from "three";
+import { Line3, Vector3, Triangle } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 
 type P = [number, number];
@@ -9,7 +9,7 @@ type Span = [number, number];
 type Directed = { from: P; to: P };
 type Line = { axis: 0 | 1; fixed: number; events: Map<number, number> };
 type Witness = { from: 0 | 1; point: Vector3; face: number; distance: number };
-type Proof = { lower: number; upper: number; complete: boolean; witnesses: Witness[]; pad: number };
+type Proof = { lower: number; upper: number; complete: boolean; witnesses: Witness[]; pad: number; edges: [Line3[], Line3[]] };
 const key = (p: P) => p.join(",");
 const lineKey = (axis: 0 | 1, fixed: number) => axis + ":" + fixed;
 const add = <K>(map: Map<K, number>, k: K, v: number) => map.set(k, (map.get(k) ?? 0) + v);
@@ -29,7 +29,7 @@ function covered(spans: Span[] = [], lo: number, hi: number) {
 export const planarFaceLimit = 10000;
 
 export function planarRectangles(a: ParsedPart, b: ParsedPart, shift: Vector3, tolerance: number): Proof | undefined {
-  if (!a.index.length || !b.index.length || (a.index.length + b.index.length) / 3 > planarFaceLimit) return;
+  if (!Number.isFinite(tolerance) || tolerance <= 0 || !a.index.length || !b.index.length || (a.index.length + b.index.length) / 3 > planarFaceLimit) return;
   const parts = [a, b], offsets = [shift, new Vector3()];
   let scale = Math.max(1, ...shift.toArray().map(Math.abs));
   for (const [side, { positions, index }] of parts.entries()) for (const i of index)
@@ -89,7 +89,7 @@ export function planarRectangles(a: ParsedPart, b: ParsedPart, shift: Vector3, t
       if (remaining.length > 32) return;
     }
   }
-  if (!remaining.length) return { lower: 0, upper: pad, complete: true, witnesses: [], pad };
+  if (!remaining.length) return { lower: 0, upper: pad, complete: true, witnesses: [], pad, edges: [[], []] };
   if (remaining.length % 4) return;
   // Any difference in the winding numbers of the two positive triangle chains
   // is now confined to these disjoint closed rectangular regions. Outside
@@ -140,6 +140,7 @@ export function planarRectangles(a: ParsedPart, b: ParsedPart, shift: Vector3, t
     return { distance, face };
   };
   const witnesses: Witness[] = [];
+  const cutEdges: [Line3[], Line3[]] = [[], []];
   let lower = 0, upper = pad;
   for (const { lo, hi, from, ring } of rectangles) {
     const target = 1 - from;
@@ -156,6 +157,11 @@ export function planarRectangles(a: ParsedPart, b: ParsedPart, shift: Vector3, t
     lower = Math.max(lower, Math.max(0, dest.distance - 2 * pad));
     upper = Math.max(upper, radius + pad);
     witnesses.push({ from, point: from === 0 ? at : at.sub(shift), face: source.face, distance: dest.distance });
+    for (const edge of ring) {
+      const start = point(edge.from), end = point(edge.to);
+      if (from === 0) { start.sub(shift); end.sub(shift); }
+      cutEdges[from].push(new Line3(start, end));
+    }
   }
-  return { lower, upper, complete: upper <= tolerance || (lower > tolerance && upper - lower <= tolerance / 4), witnesses, pad };
+  return { lower, upper, complete: upper <= tolerance || (lower > tolerance && upper - lower <= tolerance / 4), witnesses, pad, edges: cutEdges };
 }
