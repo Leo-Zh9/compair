@@ -52,3 +52,12 @@ Provisional user experience target: immediate acknowledgment of file selection, 
 Use the existing browser scorecard (public real revision pairs, generated pairs, public same-file corpus and damaged inputs) and exact STEP evaluation. The scorecard reports per-format coverage, incorrect verdicts, inconclusive results, manual-review cases, visual/script faults, refusals, timeouts, missing results and timing. Zero cases in a format is a coverage gap, not a pass. Automated scores cannot establish measurements or semantic correctness where the corpus has no independent truth; label and review those cases separately. Keep counts, known limitations and release decisions alongside the commit tested.
 
 Before promotion, run the full matrix on the candidate commit and on the deployed build, check browser and Action agreement for shared supported behavior, and publish the results by format. Any known silent false verdict, wrong confirmed dimension, crash or undetected incomplete import blocks the claimed support. When a feature cannot qualify, limit the claim rather than weakening the criteria.
+
+## Technical stop line (browser CAD)
+
+The browser CAD comparison path enforces these stop-line controls before shipping:
+
+- **Adaptive precision tiers:** Interactive browser comparisons default to `precision: "auto"` (programmatic defaults remain `standard` at `0.1 mm`). `adaptivePrecision()` selects among `ultra` (`0.01 mm`), `high` (`0.02 mm`), `standard` (`0.1 mm`), and `coarse` (`0.25 mm`) using face count, curved-surface count, file size, and memory headroom.
+- **ISO 2768-1 inspired scale brackets:** Four simplified bands (`micro` `< 20 mm`, `standard` `20–500 mm`, `large` `500–5,000 mm`, `site` `> 5,000 mm`) classify model extent alongside separated `error_bounds` fields (`sourcePrecisionMm` storage roundoff, `numericalErrorMm`, `significanceThresholdMm`, and optional `tessellationDeflectionMm` / `precisionTier`).
+- **Partial-result preservation:** When selective Pass-2 high-precision refinement fails, times out, or exceeds remaining budget, completed Pass-1 results are preserved with a factual note pointing to the exact STEP CLI (`datum diff`) or GitHub Action. Explicit user cancellation always rejects as cancelled.
+- **Uncertainty never weakened:** Unverified native CAD threshold decisions remain `cad_threshold_unverified` with `inconclusive` coverage; mixed-deflection Pass-2 reports never understate the deflection of unrefined parts.

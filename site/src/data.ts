@@ -1,13 +1,36 @@
 // Load public samples or compare local files in a cancellable browser worker.
 
 import type { Parsed } from "./approx/diff.ts";
-import { resolveOcctParams } from "./approx/flatten.ts";
+import { resolveOcctParams, type PrecisionTier, type TessellationParams } from "./approx/flatten.ts";
 import { adaptivePrecision, budget, counted, MB } from "./formats/budget.ts";
-import { buffersOf, sizeError, timeLimit, together } from "./formats/limits.ts";
+import { buffersOf, createWatchdog, sizeError, together } from "./formats/limits.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
+import {
+  decidePairSplitMode,
+  defResultMapBuffers,
+  isAbortError,
+  runLptWorkerPool,
+  runTwoPhaseSplitCompare,
+  type SplittablePlan,
+} from "./formats/stepPool.ts";
+import type { DefMeshResult } from "./formats/stepSplit.ts";
 import { unpack } from "./lib/packed.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
 import type { Report, Scene, Side } from "./types.ts";
+
+class BudgetOverError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BudgetOverError";
+  }
+}
+
+type CompareOutput = {
+  report: Report;
+  scene: Scene;
+  fits?: { side: Side; unit: Unit };
+  timing: { readMs: number; diffMs: number };
+};
 
 async function get(url: string) {
   const r = await fetch(url);
@@ -34,7 +57,9 @@ export async function loadSample(name: string): Promise<{ scene: Scene; report: 
 
 const asked = new Map<string, Promise<unknown>>();
 let kernel: Promise<WebAssembly.Module | undefined> | undefined;
+let kernelReady = false;
 const needsKernel = (names: string[]) => names.some((name) => /\.(ste?p|ige?s|brep)$/i.test(name));
+const isStepPair = (names: string[]) => names.every((name) => /\.ste?p$/i.test(name));
 // Get the code of the reader before it is needed: its worker, and the CAD kernel (3 MB) for files that need it.
 // A download that fails counts as finished. The comparison asks again and says so.
 export function prepareReader(names: string[]) {
@@ -43,7 +68,11 @@ export function prepareReader(names: string[]) {
     files.push("occt-import-js.js");
     // Kept here, because a private window does not keep so large a file in its cache.
     // Some browsers have no WebAssembly, or none that compiles a download. The comparison says so.
-    kernel ??= (async () => WebAssembly.compileStreaming(fetch(VENDOR + "occt-import-js.wasm")))().catch((error) => void console.warn(error));
+    kernel ??= (async () => {
+      const mod = await WebAssembly.compileStreaming(fetch(VENDOR + "occt-import-js.wasm"));
+      kernelReady = true;
+      return mod;
+    })().catch((error) => void console.warn(error));
   }
   for (const file of files)
     if (!asked.has(file)) asked.set(file, fetch(VENDOR + file).then((r) => r.arrayBuffer()).then(() => {}).catch(console.warn));
@@ -75,60 +104,491 @@ export async function compareFiles(
     ? adaptivePrecision(oldCounted, nowCounted, plan, { mode })
     : { tier: mode, params: resolveOcctParams(mode) };
   const resolvedSettings: Settings = { ...settings, precision: resolved.tier };
-  // What each reader may take, and what is said when a file asks for more.
-  const limit = plan && { bytes: plan.kernel * MB, said: [plan.stopped("old"), plan.stopped("new")] };
-  return new Promise<{ report: Report; scene: Scene; fits?: { side: Side; unit: Unit }; timing: { readMs: number; diffMs: number } }>(
-    (resolve, reject) => {
-      const vendor = new URL(VENDOR, location.href).href, cad = needsKernel([base.name]) && needsKernel([head.name]);
-      const both = cad && together(base.bytes.length + head.bytes.length, cores, !!plan?.both);
-      const worker = new Worker(VENDOR + "parse-worker.js");
+  const totalBytes = base.bytes.length + head.bytes.length;
+  const anyCad = needsKernel([base.name, head.name]);
+  const bothCad = needsKernel([base.name]) && needsKernel([head.name]);
+  const limit = plan && { bytes: plan.kernel * MB, said: [plan.stopped("old"), plan.stopped("new")] as [string, string] };
+  const vendor = new URL(VENDOR, location.href).href;
+
+  return new Promise<CompareOutput>((resolve, reject) => {
+    let settled = false;
+    const activeWorkers = new Set<Worker>();
+    const internalAbort = new AbortController();
+    // The kernel never ends on some damaged BREP files.
+    let reading = [base, head].every(({ name }) => /\.brep$/i.test(name));
+
+    const spawnWorker = () => {
+      const w = new Worker(VENDOR + "parse-worker.js");
+      activeWorkers.add(w);
+      return w;
+    };
+    const killWorker = (w?: Worker) => {
+      if (!w) return;
+      activeWorkers.delete(w);
+      w.terminate();
+    };
+
+    const watchdog = createWatchdog({
+      bytes: totalBytes,
+      cad: anyCad,
+      onTimeout: () =>
+        done(
+          reading
+            ? "The BREP files could not be read in time. One of them may be damaged. Export it again."
+            : "Comparison timed out. Try a smaller model.",
+        ),
+    });
+
+    const cancel = () => done("Comparison cancelled.");
+    signal?.addEventListener("abort", cancel, { once: true });
+
+    function done(error?: string) {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", cancel);
+      watchdog.stop();
+      internalAbort.abort();
+      for (const w of activeWorkers) w.terminate();
+      activeWorkers.clear();
+      if (error) reject(new Error(error));
+    }
+
+    const handleProgress = (text: string) => {
+      if (settled) return;
+      watchdog.touch();
+      reading &&= text.startsWith("Reading");
+      progress(text);
+    };
+
+    const runUnsplit = (compiledKernel?: WebAssembly.Module) => {
+      if (settled) return;
+      const both = bothCad && together(totalBytes, cores, !!plan?.both);
+      const worker = spawnWorker();
       // The helper reads the new file while the worker reads the old one. It starts here and not in the worker,
       // because a worker that is busy cannot start another.
-      const helper = both ? new Worker(VENDOR + "parse-worker.js") : undefined;
-      // The kernel never ends on some damaged BREP files.
-      let reading = [base, head].every(({ name }) => /\.brep$/i.test(name));
-      const timer = setTimeout(
-        () => done(reading ? "The BREP files could not be read in time. One of them may be damaged. Export it again." : "Comparison timed out. Try a smaller model."),
-        timeLimit(base.bytes.length + head.bytes.length, needsKernel([base.name, head.name])),
-      );
-      const cancel = () => done("Comparison cancelled.");
-      signal?.addEventListener("abort", cancel, { once: true });
-      function done(error?: string) {
-        signal?.removeEventListener("abort", cancel);
-        clearTimeout(timer);
-        worker.terminate();
-        helper?.terminate();
-        if (error) reject(new Error(error));
-      }
+      const helper = both ? spawnWorker() : undefined;
+
       worker.onmessage = ({ data }) => {
+        if (settled) return;
+        if (data.heartbeat) {
+          watchdog.touch();
+          return;
+        }
         if (data.progress) {
-          reading &&= data.progress.startsWith("Reading");
-          return progress(data.progress);
+          handleProgress(data.progress);
+          return;
         }
         if (data.over) return done(data.over); // the kernel would go on without the memory, so it ends here
-        if (data.alone) return helper?.terminate();
+        if (data.alone) return killWorker(helper);
         if (!data.result) return done(data.error || "Could not read the model.");
         done();
         resolve(data.result);
       };
-      worker.onerror = (e) => done(e.message || "Could not start the reader.");
+      worker.onerror = (e) => {
+        if (settled) return;
+        done(e.message || "Could not start the reader.");
+      };
       const pass = (second: { parsed?: Parsed; error?: string }) => {
-        helper!.terminate(); // gives its memory back
+        if (settled) return;
+        killWorker(helper); // gives its memory back
         worker.postMessage({ second }, second.parsed ? buffersOf(second.parsed) : []);
       };
       if (helper) {
-        helper.onmessage = ({ data }) => (data.over ? done(data.over) : pass(data));
-        helper.onerror = ({ message }) => pass({ error: message });
+        helper.onmessage = ({ data }) => {
+          if (settled) return;
+          if (data.heartbeat) {
+            watchdog.touch();
+            return;
+          }
+          if (data.over) return done(data.over);
+          pass(data);
+        };
+        helper.onerror = ({ message }) => {
+          if (settled) return;
+          pass({ error: message });
+        };
       }
-      const send = (kernel?: WebAssembly.Module) => {
-        helper?.postMessage({ file: head, unit: settings.head, vendor, kernel, limit, occtParams: resolved.params });
-        worker.postMessage({ base, head, settings: resolvedSettings, vendor, kernel, helped: both, limit }, [base.bytes.buffer, head.bytes.buffer]);
-      };
-      // Without the kernel the worker gets its own.
-      Promise.resolve(needsKernel([base.name, head.name]) ? kernel : undefined).then(send).catch((error) => {
+      try {
+        helper?.postMessage({ file: head, unit: settings.head, vendor, kernel: compiledKernel, limit, occtParams: resolved.params });
+        worker.postMessage(
+          { base, head, settings: resolvedSettings, vendor, kernel: compiledKernel, helped: both, limit },
+          [base.bytes.buffer, head.bytes.buffer],
+        );
+      } catch (error) {
+        done((error as Error).message);
+      }
+    };
+
+    const runSplitDefs = async (
+      side: Side,
+      planSide: SplittablePlan,
+      defIds: string[],
+      occtParams: TessellationParams,
+      workerCount: number,
+      compiledKernel: WebAssembly.Module | undefined,
+      labelPrefix: string,
+      poolSignal: AbortSignal,
+    ): Promise<{ results: Map<string, DefMeshResult>; full: boolean }> => {
+      const defById = new Map(planSide.definitions.map((d) => [d.defId, d]));
+      const jobs = defIds.map((id) => defById.get(id)!).filter(Boolean);
+      const slots = new Map<number, Worker>();
+      let fullAny = false;
+
+      const runJob = (
+        def: SplittablePlan["definitions"][number],
+        slot: number,
+        jobSignal: AbortSignal,
+      ) =>
+        new Promise<DefMeshResult>((res, rej) => {
+          if (settled || jobSignal.aborted) {
+            const err = new Error("Comparison cancelled.");
+            err.name = "AbortError";
+            rej(err);
+            return;
+          }
+          let w = slots.get(slot);
+          if (!w) {
+            w = spawnWorker();
+            slots.set(slot, w);
+          }
+          const cleanup = () => {
+            w!.removeEventListener("message", onMessage);
+            w!.removeEventListener("error", onError);
+            jobSignal.removeEventListener("abort", onAbort);
+          };
+          const onAbort = () => {
+            cleanup();
+            const err = new Error("Comparison cancelled.");
+            err.name = "AbortError";
+            rej(err);
+          };
+          const onError = (e: ErrorEvent) => {
+            cleanup();
+            rej(new Error(e.message || `Reader error on STEP part ${def.name || def.defId}.`));
+          };
+          const onMessage = ({ data }: MessageEvent) => {
+            if (settled) {
+              cleanup();
+              return;
+            }
+            if (data.heartbeat) {
+              watchdog.touch();
+              return;
+            }
+            if (data.over) {
+              cleanup();
+              rej(new BudgetOverError(data.over));
+              return;
+            }
+            if (data.splitError) {
+              cleanup();
+              rej(new Error(data.splitError));
+              return;
+            }
+            if (data.splitResult && data.splitResult.defId === def.defId) {
+              cleanup();
+              if (data.splitResult.full) fullAny = true;
+              res({ defId: def.defId, meshes: data.splitResult.meshes });
+            }
+          };
+          w.addEventListener("message", onMessage);
+          w.addEventListener("error", onError);
+          jobSignal.addEventListener("abort", onAbort, { once: true });
+          // Clone definition bytes before transfer so Pass 2 can still re-tessellate flagged defs.
+          const bytesCopy = def.stepBytes.slice();
+          w.postMessage(
+            {
+              splitDef: {
+                defId: def.defId,
+                bytes: bytesCopy,
+                occtParams,
+                vendor,
+                kernel: compiledKernel,
+                limit,
+                side,
+                name: def.name,
+              },
+            },
+            [bytesCopy.buffer],
+          );
+        });
+
+      const list = await runLptWorkerPool(jobs, workerCount, runJob, {
+        signal: poolSignal,
+        costOf: (def) => def.faceCount * 1024 + def.byteSize,
+        onProgress: ({ done: completed, total }) => {
+          if (settled || total === 0) return;
+          handleProgress(`${labelPrefix} (${completed}/${total} parts)…`);
+        },
+        onDisposeSlot: (slot) => {
+          const w = slots.get(slot);
+          if (w) {
+            try {
+              w.postMessage({ dispose: true });
+            } catch {
+              /* ignore terminated worker */
+            }
+            killWorker(w);
+            slots.delete(slot);
+          }
+        },
+        onCleanup: () => {
+          for (const w of slots.values()) killWorker(w);
+          slots.clear();
+        },
+      });
+
+      const results = new Map<string, DefMeshResult>();
+      for (const item of list) results.set(item.defId, item);
+      return { results, full: fullAny };
+    };
+
+    const runSplitPipeline = async (
+      decision: Extract<ReturnType<typeof decidePairSplitMode>, { mode: "split" }>,
+      compiledKernel?: WebAssembly.Module,
+    ) => {
+      const readStart = performance.now();
+      let baseFull = false;
+      let headFull = false;
+      let pass1Base: Map<string, DefMeshResult>;
+      let pass1Head: Map<string, DefMeshResult>;
+
+      try {
+        const baseOut = await runSplitDefs(
+          "base",
+          decision.basePlan,
+          decision.basePlan.lptOrder,
+          resolved.params,
+          decision.workerPlan.workers,
+          compiledKernel,
+          "Reading old revision",
+          internalAbort.signal,
+        );
+        if (settled) return;
+        baseFull = baseOut.full;
+        pass1Base = baseOut.results;
+
+        const headOut = await runSplitDefs(
+          "head",
+          decision.headPlan,
+          decision.headPlan.lptOrder,
+          resolved.params,
+          decision.workerPlan.workers,
+          compiledKernel,
+          "Reading new revision",
+          internalAbort.signal,
+        );
+        if (settled) return;
+        headFull = headOut.full;
+        pass1Head = headOut.results;
+      } catch (error) {
+        if (settled || isAbortError(error)) return;
+        if (error instanceof BudgetOverError) {
+          done(error.message);
+          return;
+        }
+        // Symmetrically fall back to unsplit for BOTH files (raw bytes were never transferred).
+        console.warn("STEP split pool failed; falling back to unsplit comparison:", error);
+        watchdog.touch();
+        runUnsplit(compiledKernel);
+        return;
+      }
+
+      const readMs = Math.max(0, performance.now() - readStart);
+      const compareWorker = spawnWorker();
+
+      const waitCompare = (expectedKind: "pass1" | "pass2") =>
+        new Promise<CompareOutput>((res, rej) => {
+          const cleanup = () => {
+            compareWorker.removeEventListener("message", onMessage);
+            compareWorker.removeEventListener("error", onError);
+          };
+          const onError = (e: ErrorEvent) => {
+            cleanup();
+            rej(new Error(e.message || "Could not compare split STEP files."));
+          };
+          const onMessage = ({ data }: MessageEvent) => {
+            if (settled) {
+              cleanup();
+              return;
+            }
+            if (data.heartbeat) {
+              watchdog.touch();
+              return;
+            }
+            if (data.progress) {
+              handleProgress(data.progress);
+              return;
+            }
+            if (data.over) {
+              cleanup();
+              rej(new BudgetOverError(data.over));
+              return;
+            }
+            if (expectedKind === "pass2" && data.refineError) {
+              cleanup();
+              rej(new Error(data.refineError));
+              return;
+            }
+            if (data.error) {
+              cleanup();
+              rej(new Error(data.error));
+              return;
+            }
+            if (data.result) {
+              cleanup();
+              res(data.result);
+            }
+          };
+          compareWorker.addEventListener("message", onMessage);
+          compareWorker.addEventListener("error", onError);
+        });
+
+      try {
+        const finalOut = await runTwoPhaseSplitCompare<CompareOutput>({
+          basePlan: decision.basePlan,
+          headPlan: decision.headPlan,
+          pass1Tier: resolved.tier,
+          signal: internalAbort.signal,
+          onStage: handleProgress,
+          shouldRefine: () => {
+            const remainingMs = watchdog.startedAt + watchdog.ceilingMs - Date.now();
+            return remainingMs >= 30_000;
+          },
+          runPass1: async () => {
+            const promise = waitCompare("pass1");
+            const transfers = [
+              ...defResultMapBuffers(pass1Base),
+              ...defResultMapBuffers(pass1Head),
+              base.bytes.buffer,
+              head.bytes.buffer,
+            ];
+            compareWorker.postMessage(
+              {
+                compareSplit: {
+                  base,
+                  head,
+                  basePlan: decision.basePlan,
+                  headPlan: decision.headPlan,
+                  baseResults: [...pass1Base.entries()],
+                  headResults: [...pass1Head.entries()],
+                  settings: resolvedSettings,
+                  vendor,
+                  kernel: compiledKernel,
+                  limit,
+                  precisionTier: resolved.tier,
+                  mixedDeflection: false,
+                  fullBase: baseFull,
+                  fullHead: headFull,
+                  readMs,
+                },
+              },
+              [...new Set(transfers)],
+            );
+            const out = await promise;
+            return { baseResults: pass1Base, headResults: pass1Head, out };
+          },
+          tessellateSubset: async (side, defIds, params, _tier, jobSignal) => {
+            const remainingMs = watchdog.startedAt + watchdog.ceilingMs - Date.now();
+            if (remainingMs < 10_000) {
+              throw new Error("insufficient time remaining before watchdog ceiling");
+            }
+            // Dedicated Pass-2 timeout distinct from user AbortSignal so Pass-1 is preserved on timeout.
+            const pass2Abort = new AbortController();
+            const timer = setTimeout(() => pass2Abort.abort(new Error("Pass-2 refinement timed out.")), Math.min(remainingMs - 5_000, 120_000));
+            const onOuterAbort = () => pass2Abort.abort(jobSignal?.reason);
+            jobSignal?.addEventListener("abort", onOuterAbort, { once: true });
+            try {
+              const planSide = side === "base" ? decision.basePlan : decision.headPlan;
+              const label = side === "base" ? "Refining old revision" : "Refining new revision";
+              const out = await runSplitDefs(
+                side,
+                planSide,
+                defIds,
+                params,
+                decision.workerPlan.workers,
+                compiledKernel,
+                label,
+                pass2Abort.signal,
+              );
+              return out.results;
+            } catch (error) {
+              if (!internalAbort.signal.aborted && pass2Abort.signal.aborted) {
+                throw new Error("Pass-2 refinement timed out.");
+              }
+              throw error;
+            } finally {
+              clearTimeout(timer);
+              jobSignal?.removeEventListener("abort", onOuterAbort);
+            }
+          },
+          compareRefined: async (_mergedBase, _mergedHead, meta) => {
+            const promise = waitCompare("pass2");
+            const transfers = [
+              ...defResultMapBuffers(meta.baseOverrides),
+              ...defResultMapBuffers(meta.headOverrides),
+            ];
+            compareWorker.postMessage(
+              {
+                refineSplit: {
+                  baseOverrides: [...meta.baseOverrides.entries()],
+                  headOverrides: [...meta.headOverrides.entries()],
+                  effectiveDeflection: meta.effectiveDeflection,
+                  effectiveTier: meta.effectiveTier,
+                  mixedDeflection: meta.mixedDeflection,
+                },
+              },
+              [...new Set(transfers)],
+            );
+            return promise;
+          },
+        });
+
+        if (settled) return;
+        done();
+        resolve({
+          report: finalOut.report,
+          scene: finalOut.scene,
+          fits: finalOut.fits,
+          timing: finalOut.timing,
+        });
+      } catch (error) {
+        if (settled) return;
+        if (error instanceof BudgetOverError) {
+          done(error.message);
+          return;
+        }
+        done(error instanceof Error ? error.message : "Could not compare split STEP files.");
+      }
+    };
+
+    const start = (compiledKernel?: WebAssembly.Module) => {
+      if (settled) return;
+      if (isStepPair([base.name, head.name])) {
+        handleProgress("Planning STEP split…");
+        const decision = decidePairSplitMode(base.bytes, head.bytes, {
+          cores,
+          warm: kernelReady || Boolean(compiledKernel),
+          ...(plan?.kernel !== undefined ? { memoryBudgetMb: plan.kernel } : {}),
+        });
+        if (decision.mode === "split") {
+          void runSplitPipeline(decision, compiledKernel);
+          return;
+        }
+      }
+      runUnsplit(compiledKernel);
+    };
+
+    // Without the kernel the worker gets its own.
+    Promise.resolve(anyCad ? kernel : undefined)
+      .then((mod) => {
+        if (mod) kernelReady = true;
+        start(mod);
+      })
+      .catch((error) => {
         console.warn(error);
-        send();
-      }).catch((error) => done((error as Error).message));
-    },
-  );
+        start();
+      })
+      .catch((error) => done((error as Error).message));
+  });
 }

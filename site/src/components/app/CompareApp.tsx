@@ -102,6 +102,8 @@ const discussion: Record<string, string> = {
   "stealthburner-cw2": "https://github.com/VoronDesign/Voron-Stealthburner/issues/24",
   "voron-tap-r6-r8": "https://github.com/VoronDesign/Voron-Tap/pull/62",
 };
+const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
+
 export function CompareApp() {
   const palette = useReviewColors();
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -205,7 +207,7 @@ export function CompareApp() {
 
   // your files
   const [dialog, setDialog] = useState(false);
-  const [settings, setSettings] = useState<Settings>(defaults);
+  const [settings, setSettings] = useState<Settings>(interactiveDefaults);
   const [files, setFiles] = useState<Files>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -397,8 +399,8 @@ export function CompareApp() {
     if (q.has("files") && location.hash.length > 1) {
       incoming.current = new URLSearchParams(location.hash.slice(1));
       if (incoming.current.has("units")) {
-        const [base, head, t] = incoming.current.get("units")!.split(",");
-        const saved = { base, head, tolerance: Number(t) } as Settings;
+        const [base, head, t, p] = incoming.current.get("units")!.split(",");
+        const saved = { base, head, tolerance: Number(t), precision: p || "auto" } as Settings;
         try {
           validate(saved);
           setSettings(saved);

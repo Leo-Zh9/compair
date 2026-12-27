@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { ext, extensions, units, type Settings, type Unit } from "@/formats/settings";
+import type { PrecisionMode } from "@/approx/flatten";
 import { pairError, type Files } from "@/lib/filePair";
 import { asset } from "@/lib/paths";
 import type { Side } from "@/types";
@@ -146,6 +147,7 @@ export function FilesDialog({
   }
   const { base, head } = files;
   const model = ![base, head].some((f) => f && /\.(urdf|xacro|dxf)$/i.test(f.name));
+  const cadPair = !!(base && head && [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)));
   const error = pairError(files, settings);
   const message = error || status || exampleError;
   const empty = !base && !head;
@@ -220,6 +222,21 @@ export function FilesDialog({
                     value={Number.isFinite(settings.tolerance) ? settings.tolerance : ""}
                     onChange={(e) => setSettings({ ...settings, tolerance: e.target.valueAsNumber })}
                   />
+                </label>
+              )}
+              {cadPair && (
+                <label>
+                  Precision
+                  <select
+                    value={settings.precision ?? "auto"}
+                    onChange={(e) => setSettings({ ...settings, precision: e.target.value as PrecisionMode })}
+                  >
+                    <option value="auto">Auto (recommended)</option>
+                    <option value="ultra">Ultra (0.01 mm)</option>
+                    <option value="high">High (0.02 mm)</option>
+                    <option value="standard">Standard (0.1 mm)</option>
+                    <option value="coarse">Coarse (0.25 mm)</option>
+                  </select>
                 </label>
               )}
             </div>

@@ -21,6 +21,7 @@ export type Unit = keyof typeof units;
 export const unitNames: Record<Unit, string> = { mm: "millimeters", cm: "centimeters", m: "meters", in: "inches" };
 
 export const PRECISION_MODES: readonly PrecisionMode[] = Object.freeze(["auto", ...PRECISION_TIERS]);
+export const PASS2_FALLBACK_MARKER = "Pass-2 high-precision refinement could not finish";
 
 export type ScaleBracketName = "micro" | "standard" | "large" | "site";
 export type ScaleBracket = {
