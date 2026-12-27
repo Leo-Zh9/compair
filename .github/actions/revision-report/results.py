@@ -60,6 +60,16 @@ def collect(files, policy, prints, example=False):
     records, text, failed = [], [], False
     room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
     left = CHANGES
+    combined_done = read(RESULTS / "prints.done") if prints else ""
+    combined_incomplete = {}
+    if combined_done == "0":
+        try:
+            raw = json.loads(read(RESULTS / "prints-incomplete.json") or "{}")
+            if isinstance(raw, dict):
+                combined_incomplete = {str(k): str(v) for k, v in raw.items()}
+        except ValueError:
+            pass
+    combined_steps = []
     for i, (status, old, new) in files:
         record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
         if status in ("A", "D"):
@@ -107,13 +117,25 @@ def collect(files, policy, prints, example=False):
             text.append(f"\n**Not compared:** {name(new)}. {record['reason'][:1].upper()}{record['reason'][1:].removesuffix('.')}.\n")
         if prints and compared and is_step(old, new):
             # No policy is about prints, so a slow Git LFS store does not fail the check.
-            code = read(RESULTS / f"{i}.prints.done")
-            if code == "0":
-                text.append("\n" + result_file.plain(read(RESULTS / f"{i}.reprint")))
+            if combined_done:
+                combined_steps.append(record)
+                if combined_done != "0":
+                    record["printCheck"] = WHY.get(combined_done, "it failed")
+                elif str(i) in combined_incomplete:
+                    record["printCheck"] = combined_incomplete[str(i)]
             else:
-                record["printCheck"] = WHY.get(code, "it failed")
-                text.append(f"\n**Print check not finished.** Reason: {record['printCheck']}.\n")
+                code = read(RESULTS / f"{i}.prints.done")
+                if code == "0":
+                    text.append("\n" + result_file.plain(read(RESULTS / f"{i}.reprint")))
+                else:
+                    record["printCheck"] = WHY.get(code, "it failed")
+                    text.append(f"\n**Print check not finished.** Reason: {record['printCheck']}.\n")
         records.append(record)
+    if combined_steps:
+        if combined_done == "0":
+            text.append("\n" + result_file.plain(read(RESULTS / "reprint")))
+        else:
+            text.append(f"\n**Print check not finished.** Reason: {WHY.get(combined_done, 'it failed')}.\n")
     return records, "".join(text), failed
 
 
@@ -181,7 +203,7 @@ def main():
     else:
         records, details, failed = collect(enumerate(files), policy, prints)
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
-    write_report(FOLDER / "datum-report.json", base, head, records)
+    write_report(FOLDER / "compair-report.json", base, head, records)
 
     top = table(failed)
     if top is None and example.stat().st_size:
@@ -198,7 +220,7 @@ def main():
     with open(os.environ["GITHUB_STEP_SUMMARY"], "ab") as summary:
         summary.write((top or b"") + b"\n" + report)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"changed-files={len(files)}\nfailed={str(failed).lower()}\njson-report={FOLDER / 'datum-report.json'}\n")
+        output.write(f"changed-files={len(files)}\nfailed={str(failed).lower()}\njson-report={FOLDER / 'compair-report.json'}\n")
 
 
 if __name__ == "__main__":

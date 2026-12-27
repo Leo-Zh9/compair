@@ -153,3 +153,24 @@ polygonal geometry and working numerical coordinates—not the accuracy of sourc
 unit assumptions. The tests in `site/scripts/surface-coverage.test.mjs` cover both directions of square
 openings of 0.02, 0.1, 0.5 and 2 mm on a 200 mm sheet at a 0.001 mm threshold, equivalent
 retessellations and an exhausted work allowance.
+
+### Rectilinear planar openings on larger meshes
+
+For non-quick pairs beyond the small-mesh bounded pass, a rectilinear planar pass
+(`site/src/formats/planarRectangles.ts`) checks pairs with at most `planarFaceLimit = 10,000`
+combined triangles against a comparison-wide budget of `planarFaces = 40,000` (deducted for every
+attempted eligible pair, even when the proof declines). Both meshes must lie in the exact same
+axis-aligned plane and cancel to at most 8 disjoint axis-aligned residual rectangles (32 perimeter
+edges) after merging collinear T-junction subdivisions. No snapping or approximate edge welding is
+performed.
+
+Verified changes include `surface_planar: 1` alongside `surface_lower_mm`, `surface_upper_mm`,
+and `surface_refinement_complete`, and localized change cuts receive only the exact residual
+rectangle perimeter edges on the covering side. As with `obj`, `stl`, and `3mf`, `dae`, `gltf`,
+and `glb` pairs skip facet reinterpretation when `surface_planar === 1` and
+`surface_lower_mm > tolerance`. Ambiguous multiplicity (such as doubled versus
+single layers sharing the same footprint) cannot be settled tightly: the proof retains
+`lower = 0`, `upper = radius + pad`, and `surface_refinement_complete = 0`, reporting the region as
+unverified rather than as a fit. Non-coplanar, non-axis-aligned, non-rectilinear, disconnected,
+degenerate, non-finite, or over-budget pairs decline and fall back to the existing sampled
+comparison.

@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { parseHTML } from "linkedom";
+import { SITE_NAME, SITE_TITLE, SITE_URL, SOURCE_URL } from "../src/lib/site.ts";
+
+const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+const compare = new URL("compare/", SITE_URL).href;
+
+async function get(path, contentType) {
+  const response = await fetch(new URL(path, root), { signal: AbortSignal.timeout(10000) });
+  assert.equal(response.status, 200, path);
+  assert.match(response.headers.get("content-type") || "", contentType, path);
+  return response.text();
+}
+
+const pages = [
+  ["", SITE_URL],
+  ["compare/", compare],
+  ["compare/?files=1", compare],
+  ["compare/?sample=jubilee-groovemount", compare],
+];
+let homeTitle;
+let homeDescription;
+let compareTitle;
+let compareDescription;
+for (const [path, canonical] of pages) {
+  const { document } = parseHTML(await get(path, /text\/html/));
+  const meta = (name, attribute = "name") => {
+    const elements = document.querySelectorAll(`meta[${attribute}="${name}"]`);
+    assert.equal(elements.length, 1, path + " " + name);
+    return elements[0].getAttribute("content");
+  };
+  const title = document.querySelector("title").textContent;
+  const description = meta("description");
+  assert.ok(title && description, path);
+  const link = document.querySelectorAll('link[rel="canonical"]');
+  assert.equal(link.length, 1, path);
+  assert.equal(link[0].getAttribute("href"), canonical, path);
+  assert.equal(meta("og:url", "property"), canonical, path);
+  assert.equal(meta("og:title", "property"), title, path);
+  assert.equal(meta("og:description", "property"), description, path);
+  assert.equal(meta("twitter:title"), title, path);
+  assert.equal(meta("twitter:description"), description, path);
+  assert.equal(meta("og:site_name", "property"), SITE_NAME, path);
+  assert.ok(meta("og:image", "property").startsWith(SITE_URL + "media/preview.png"), path);
+  if (!path) {
+    homeTitle = title;
+    homeDescription = description;
+    assert.equal(title, SITE_TITLE);
+    const data = JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent);
+    assert.equal(data["@type"], "WebApplication");
+    assert.equal(data.name, SITE_NAME);
+    assert.equal(data.url, SITE_URL);
+    assert.equal(data.isAccessibleForFree, true);
+    assert.equal(data.license, SOURCE_URL + "/blob/main/LICENSE");
+    assert.equal(data.description, description);
+    assert.match(document.body.textContent, /Your files stay on your device/);
+  } else {
+    assert.notEqual(title, homeTitle, path);
+    assert.notEqual(description, homeDescription, path);
+    if (path === "compare/") {
+      compareTitle = title;
+      compareDescription = description;
+    } else {
+      assert.equal(title, compareTitle, path);
+      assert.equal(description, compareDescription, path);
+    }
+  }
+}
+const robots = await get("robots.txt", /text\/plain/);
+assert.match(robots, /^User-Agent: \*$/mi);
+assert.match(robots, /^Allow: \/$/mi);
+assert.ok(robots.includes("Sitemap: " + SITE_URL + "sitemap.xml"));
+
+const sitemap = await get("sitemap.xml", /(?:text|application)\/xml/);
+assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]), [SITE_URL, compare]);
+
+const guide = await get("llms.txt", /text\/plain/);
+assert.ok(guide.startsWith("# " + SITE_NAME + "\n"));
+for (const url of [SITE_URL, compare, SOURCE_URL + "/blob/main/docs/formats.md", SOURCE_URL + "/blob/main/docs/github-review.md", SOURCE_URL + "/blob/main/docs/browser-evaluation.md"]) {
+  assert.ok(guide.includes(`(${url})`), url);
+}
+assert.match(guide, /can miss small edits/);
+assert.match(guide, /file contents stay on the device/);
+assert.match(guide, /not an upload API/);
+assert.match(guide, /Exact geometry checks are available for STEP pairs/);
+console.log("Public HTML metadata, query canonicals, robots, sitemap and llms.txt are consistent");

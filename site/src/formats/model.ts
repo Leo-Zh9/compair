@@ -3,10 +3,12 @@ import { LoadingManager, Matrix4, type Object3D } from "three";
 import { SaxesParser } from "saxes";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import "./daePrecision.ts";
 import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { DOMParser, Node } from "linkedom/worker";
 import { flatten, OCCT_PARAMS, type OcctNode } from "../approx/flatten.ts";
+import { compact } from "../approx/precision.ts";
 import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
@@ -14,6 +16,7 @@ import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
+import { verifyStepSphericalTrim } from "./stepSphericalTrim.ts";
 import { looks } from "./look.ts";
 import { noMesh, noShape } from "./noShape.ts";
 import { sortLooseFaces } from "./looseFaces.ts";
@@ -115,7 +118,9 @@ const harmlessExtensions = new Set([
 export async function model({ name, bytes }: Input, unit: Unit, reader: Reader): Promise<Parsed> {
   const type = ext(name),
     scale = units[unit];
-  const raw = () => bytes.slice().buffer as ArrayBuffer;
+  // Buffer.slice() (Node) can return a view into a larger allocation. Copy
+  // exactly the supplied bytes for browser loaders, regardless of subtype.
+  const raw = () => Uint8Array.from(bytes).buffer;
   switch (type) {
     case "3mf":
       return threeMF(bytes);
@@ -214,7 +219,14 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
           throw new Error("Invalid or oversized glTF accessor.");
-      checkGltf(json);
+      const selected = json.scene === undefined ? 0 : json.scene;
+      if (
+        !Number.isInteger(selected) ||
+        selected < 0 ||
+        (json.scenes !== undefined && (!Array.isArray(json.scenes) || selected >= json.scenes.length))
+      )
+        throw new Error("Invalid glTF default scene.");
+      checkGltf({ ...json, scene: selected });
       let unpacked = 0;
       for (const view of json.bufferViews ?? [])
         for (const name of ["EXT_meshopt_compression", "KHR_meshopt_compression"]) {
@@ -228,7 +240,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const loader = new GLTFLoader(manager);
       // The loader reads every scene, but keeps the nodes of the last one only. Leave it the one to show.
       loader.register(({ json: file }) => {
-        if (file.scenes) file.scenes = [file.scenes[file.scene || 0]];
+        if (file.scenes) file.scenes = [file.scenes[selected]];
         file.scene = 0;
         // Only the shape is needed. Without materials no image is decoded or fetched.
         for (const mesh of file.meshes ?? []) for (const primitive of mesh.primitives) delete primitive.material;
@@ -251,7 +263,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const warning = json.skins?.length || json.animations?.length ? atRest : undefined;
       const { parts } = fromScene(scene, 1000, owner, look);
       if (!parts.length) say(noMesh(type === "glb" ? "GLB" : "glTF", json.meshes));
-      return { parts, images: [...used], warning };
+      return { parts, images: [...used], warning, ...(json.scenes?.length > 1 && { gltfScenes: { selected, total: json.scenes.length } }) };
     }
     default: {
       const step = /^ste?p$/.test(type), damaged = step ? damagedStep(bytes) : undefined;
@@ -283,7 +295,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const read = flatten(
         root,
         meshes.map((m, i) => {
-          const positions = Float32Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x));
+          // The kernel returns double-precision coordinates; preserve them whenever
+          // Float32 would consume the comparison error budget. Unit conversion comes first.
+          const positions = compact(Float64Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x)));
           const index = Uint32Array.from(m.index.array);
           const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
             [{ color: linear(m.color), indices: index.length }];
@@ -295,6 +309,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
+      if (step) verifyStepSphericalTrim(bytes, read);
       return { ...read, loose: sorted?.loose };
     }
   }
