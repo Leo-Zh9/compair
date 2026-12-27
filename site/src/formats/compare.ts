@@ -15,10 +15,11 @@ import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "
 import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
+import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
-import { flatGap, remeshed, SLACK } from "./remeshed.ts";
+import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
@@ -94,6 +95,7 @@ function hidden(
   { parts: old, shift }: ReturnType<typeof approximateDiff>["compared"], b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
   tolerance: number, gaps: Map<Coordinates, number>, explained: Set<Coordinates>,
   sureOf: (a: ParsedPart, b: ParsedPart, shift: number[], mm: number) => number, same?: ReturnType<typeof untouched>,
+  cacheCopies = true,
 ) {
   const changed = report.changes.filter(isShape), listed = new Set(changed.flatMap((c) => c.occ.base));
   const partsOf = (side: "base" | "head") => new Set(changed.flatMap((c) => c.occ[side].map((i) => scene[side][i].partOf)));
@@ -115,9 +117,11 @@ function hidden(
     // Where both files give the part the same numbers at the same place, only the triangles that were made here differ.
     if (same?.(one, two, shift)) continue;
     // Whether facets explain it is slow to find out. Copies with the same edit have the same answer.
+    // For native CAD comparisons, skip this cache so a flat part never suppresses uncertainty on a distinct curved part.
     const copy = [one.index.length, two.index.length, mm.toPrecision(4)].join();
-    const sure = explained.has(one.positions) ? 0 : (known.get(copy) ?? sureOf(one, two, shift, mm));
-    if (!explained.has(one.positions)) known.set(copy, sure);
+    const sure = explained.has(one.positions) ? 0
+      : cacheCopies ? (known.get(copy) ?? sureOf(one, two, shift, mm)) : sureOf(one, two, shift, mm);
+    if (cacheCopies && !explained.has(one.positions)) known.set(copy, sure);
     // Another body of its part is listed.
     const beside = (one.partOf !== undefined && before.has(one.partOf)) || (two.partOf !== undefined && after.has(two.partOf)) ? 1 : 0;
     found.push({ name: two.unnamed ? "" : scene.head[j].name, partOf: two.partOf, beside, mm, sure });
@@ -264,7 +268,7 @@ export async function compare(
     // in the uploaded surfaces, even if area sampling missed it. Do not
     // reinterpret a planar polygon opening as a curved tessellation artifact.
     if (sampled?.surface_planar === 1 && Number(sampled.surface_lower_mm) > settings.tolerance &&
-      [base, head].every((f) => /\.(obj|stl|3mf)$/i.test(f.name))) return sampled as Record<string, number>;
+      [base, head].every((f) => /\.(obj|stl|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
@@ -276,7 +280,19 @@ export async function compare(
   // The triangles of a STEP file are made here. Before they call a part changed, the exact faces in both files count.
   const solids = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? solidsOf(base.bytes, head.bytes) : undefined;
   const faces = solids && exactFaces(solids), edited = new Map<Coordinates, [ParsedPart, ParsedPart, number[]]>();
+  // A verified standalone analytic sphere has no observable pole direction.
+  // Restrict this exact proof to the original world-space occurrences; a
+  // different radius, translated center, assembly or unverified surface takes
+  // the ordinary path.
+  const equalSphere = sameNativeSphere(nativeSphere(base, a, settings.base), nativeSphere(head, b, settings.head));
+  const exactSphere = (one: ParsedPart, two: ParsedPart, shift: number[]) =>
+    equalSphere && one.positions === a.parts[0]?.positions && two.positions === b.parts[0]?.positions && !shift.some(Boolean);
   const lookAgain: SecondLook = (one, two, shift, ...rest) => {
+    if (exactSphere(one, two, shift)) {
+      look.gaps.set(one.positions, 0);
+      return { exact: "here" };
+    }
+    if (equalSphere) return;
     const seen = lookAtFacets(one, two, shift, ...rest), exact = seen === "same" ? undefined : faces?.(one, two, shift);
     if (exact === undefined) {
       edited.set(two.positions, [one, two, shift]);
@@ -285,7 +301,19 @@ export async function compare(
     look.gaps.set(one.positions, 0);
     return { exact };
   };
-  const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
+  const surface = surfaces(settings.tolerance, pairs, area, look);
+  const { opened, compared, ...result } = approximateDiff(a, b, undefined, (one, two, shift, quick) => {
+    if (exactSphere(one, two, shift)) {
+      look.gaps.set(one.positions, 0);
+      two.gap = 0;
+      return;
+    }
+    if (equalSphere) {
+      two.gap = Infinity;
+      return { max_sample_mm: Infinity, threshold_mm: settings.tolerance, samples: 0 };
+    }
+    return surface(one, two, shift, quick);
+  }, lookAgain, exactSphere);
   for (const change of solids ? result.report.changes : []) {
     const pair = change.category === "geometry_modified" && !change.evidence?.mirrored && edited.get(b.parts[change.occ.head[0]]?.positions);
     const said = pair && changedHoles(solids!)(...pair);
@@ -307,15 +335,22 @@ export async function compare(
   const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
   const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
     if (!exact) return facets(one, two, shift, false)?.explained === false ? mm : 0;
-    const flat = ours === 2 ? flatGap(one, two, shift) : 0;
-    return flat >= 2 * finest ? flat : 0;
+    if (ours !== 2) return 0;
+    const { gap, allFlat } = flatGapDetails(one, two, shift);
+    return allFlat && gap >= 2 * finest && gap + Math.max(1e-5, 1e-4 * mm) >= mm ? gap : 0;
   };
-  const gaps = perPart(hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids)));
+  const observedGaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids), !exact);
+  const cadUnverified = exact && observedGaps.some((gap) => !gap.sure);
+  const gaps = perPart(observedGaps);
   if (gaps.length) {
     const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
-    const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model);
+    // A CAD surface sampled from its tessellation can be farther away than the
+    // observed gap. Where the mesh difference is itself uncertain, do not assert
+    // that the native revision is below the selected threshold (#357).
+    const source = ours === 2 ? "source CAD" : "source geometry";
+    const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model, cadUnverified, source);
     const parts = pairs > 1 && gaps.some((gap) => gap.name) && { parts: byName(gaps) };
-    remark(result.report, { kind: "below_threshold", text, differs: true, ...parts });
+    remark(result.report, { kind: cadUnverified ? "cad_threshold_unverified" : "below_threshold", text, differs: true, ...parts });
   }
   // An edit does this, but so can other rounding in an export, so it is not a change of shape.
   if (opened && !exact) {
@@ -360,10 +395,17 @@ export async function compare(
   const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
   for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });
-  // Bounded refinement can hit its work limit before proving that a candidate
-  // surface fit is within the threshold. Never present that as no difference.
+  if (a.gltfScenes || b.gltfScenes) {
+    const selections = [a, b].flatMap((p, i) => p.gltfScenes ?
+      [`Only scene ${p.gltfScenes.selected + 1} of ${p.gltfScenes.total} in the ${i ? "new" : "old"} file was compared.`] : []);
+    remark(result.report, { kind: "not_compared", differs: true,
+      text: selections.join(" ") + " Other glTF scenes were not compared, so changes in them cannot be ruled out." });
+  }
+  // Bounded verification can leave a candidate surface fit unsettled, either
+  // by hitting its work limit or due to ambiguous multiplicity. Never present
+  // that as no difference.
   if (look.unverified?.size) {
-    const text = "Some triangle regions could not be verified at the selected surface threshold within the comparison work limit.";
+    const text = "Some triangle regions could not be verified at the selected surface threshold.";
     remark(result.report, { kind: "large_surface", text, differs: true });
   }
   // Points this far apart can all lie outside a hole. The threshold hides a rim of it on both sides.

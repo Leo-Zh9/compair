@@ -21,7 +21,8 @@ ColladaComposer.prototype.buildSkeleton = function (skeletons, joints) {
 // Bones move the corners of a mesh. This is where they are before any animation.
 export function atRest(mesh: Mesh) {
   if (!(mesh instanceof SkinnedMesh)) return mesh.geometry;
-  const { position, joints_1: more, skinIndex, skinWeight } = mesh.geometry.attributes, positions = new Float32Array(3 * position.count), corner = new Vector3();
+  // The posed coordinates are still CPU data; preserve sub-Float32 changes until world-space compaction.
+  const { position, joints_1: more, skinIndex, skinWeight } = mesh.geometry.attributes, positions = new Float64Array(3 * position.count), corner = new Vector3();
   if (more) throw new Unsupported("Export the model with at most four bones for each corner.");
   for (let i = 0; i < position.count; i++) {
     for (let k = 0; k < 4; k++) if (skinWeight.getComponent(i, k) && !mesh.skeleton.bones[skinIndex.getComponent(i, k)]) throw missing();

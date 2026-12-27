@@ -173,11 +173,12 @@ export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points:
   return { gap, explained, samples };
 }
 
-// The largest distance between flat faces that lie side by side. Triangles follow a flat face exactly,
-// so nothing but the file can move it.
-export function flatGap(a: ParsedPart, b: ParsedPart, offset: number[]) {
-  if ((a.index.length + b.index.length) / 3 > LIMIT) return 0;
+// The largest distance between flat faces that lie side by side, and whether both parts contain only
+// flat facets. Triangles follow a flat face exactly, so nothing but the file can move it.
+export function flatGapDetails(a: ParsedPart, b: ParsedPart, offset: number[]) {
+  if ((a.index.length + b.index.length) / 3 > LIMIT) return { gap: 0, allFlat: false };
   const shift = new Vector3().fromArray(offset), [one, two] = [side(a, 0.0002), side(b, 0.0002)];
+  const allFlat = one.facets.facets.every((facet) => facet.flat) && two.facets.facets.every((facet) => facet.flat);
   const [ownA, ownB] = shift.lengthSq() ? [allTriangles(a), allTriangles(b)] : ownTriangles(a, b);
   const hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, point = new Vector3(), corner = new Vector3();
   let gap = 0;
@@ -193,5 +194,7 @@ export function flatGap(a: ParsedPart, b: ParsedPart, offset: number[]) {
         gap = hit.distance;
     }
   }
-  return gap;
+  return { gap, allFlat };
 }
+
+export const flatGap = (a: ParsedPart, b: ParsedPart, offset: number[]) => flatGapDetails(a, b, offset).gap;

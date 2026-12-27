@@ -6,7 +6,7 @@ import type { Coverage, Report } from "../types.ts";
 export function setCoverage(report: Report, method: Coverage["method"]) {
   const remarks = report.remarks ?? [];
   const inconclusive = report.changes.some(({ category }) => category === "geometry_inconclusive" || category === "unresolved_identity") ||
-    remarks.some(({ kind }) => ["large_surface", "check_files", "fewer_decimals", "open_mesh"].includes(kind));
+    remarks.some(({ kind }) => ["large_surface", "check_files", "fewer_decimals", "open_mesh", "cad_threshold_unverified"].includes(kind));
   const partial = !!report.undrawn?.length || remarks.some(({ kind }) => ["not_compared", "left_out", "printable_items", "loose_surfaces"].includes(kind));
   report.coverage = {
     method,
