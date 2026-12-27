@@ -834,7 +834,14 @@ def test_turned_rounded_6_decimal_parts_are_equivalent(factory):
     pa, pb = part_properties(a), part_properties(b)
     for x, px, y, py in ((a, pa, b, pb), (b, pb, a, pa)):
         result = compare(x, px, "a", y, py, "b")
-        assert result["state"] == "equivalent", result
+        if result["state"] != "equivalent":
+            import json
+            pytest.fail(json.dumps({
+                "state": result["state"],
+                "evidence": result["evidence"],
+                "pa_topo": (px["faces"], px["edges"]),
+                "pb_topo": (py["faces"], py["edges"]),
+            }, default=str), pytrace=False)
         assert result["evidence"]["alignment"] != "identity"
 
 
@@ -877,7 +884,14 @@ def test_bypassed_mass_property_screen_handles_skewed_props(monkeypatch, factor)
     pa, pb = part_properties(a), part_properties(b_same)
     for x, px, y, py in ((a, pa, b_same, pb), (b_same, pb, a, pa)):
         result = compare(x, px, "a", y, py, "b")
-        assert result["state"] == "equivalent", result
+        if result["state"] != "equivalent":
+            import json
+            pytest.fail(json.dumps({
+                "state": result["state"],
+                "evidence": result["evidence"],
+                "pa_topo": (px["faces"], px["edges"]),
+                "pb_topo": (py["faces"], py["edges"]),
+            }, default=str), pytrace=False)
         assert result["evidence"]["alignment"] != "identity"
         assert "volume" in result["evidence"]["mass_property_screen_bypassed"]
         assert "area" in result["evidence"]["mass_property_screen_bypassed"]
