@@ -25,7 +25,7 @@ type Facet = { normal: Vector3; out: number; in: number; flat: boolean }; // how
 
 // The facets that touch each corner. Corners are joined by place, as many formats repeat them. Edges
 // of the part are known by the directions of their two sides, and make no facets.
-function facetsOf({ positions: p, index }: ParsedPart, noise: number, ofPart?: Set<string>) {
+function facetsOf({ positions: p, index }: ParsedPart, noise: number, ofPart?: Set<string>, linearDeflection = OCCT_PARAMS.linearDeflection) {
   const ids = new Map<number, number>(), [one, two] = [cornerNumbers(p), cornerNumbers(p, 11)];
   const corner = one.map((_, i) => {
     const key = (one[i] >>> 0) * 2 ** 21 + (two[i] >>> 11);
@@ -96,28 +96,28 @@ function facetsOf({ positions: p, index }: ParsedPart, noise: number, ofPart?: S
   const wide = new Map<number, number>();
   for (const { facets: pair, cuts } of bends) if (facets[pair[0]].normal.dot(facets[pair[1]].normal) > CURVE)
     pair.map(planeOf).forEach((own, i) => wide.set(own, Math.max(wide.get(own) ?? 0, cuts[i])));
-  facets.forEach((facet, t) => { facet.flat = (wide.get(planeOf(t)) ?? Infinity) > 4 * OCCT_PARAMS.linearDeflection; });
+  facets.forEach((facet, t) => { facet.flat = (wide.get(planeOf(t)) ?? Infinity) > 4 * linearDeflection; });
   // A flat facet can end at a curve, which its neighbours cut.
   const near = touching.map((list) => list.reduce((most, facet) => Math.max(most, facet.out, facet.in), 0));
   const cut = (index: Uint32Array, triangle: number) => Math.max(...[0, 1, 2].map((k) => near[corner[index[3 * triangle + k]]]));
   return { facets, corner, touching, cut, directions };
 }
 
-function side(part: ParsedPart, noise: number) {
+function side(part: ParsedPart, noise: number, linearDeflection = OCCT_PARAMS.linearDeflection) {
   const g = new BufferGeometry(), index = part.index.slice(); // the tree sorts it
   g.setAttribute("position", new BufferAttribute(part.positions, 3));
   g.setIndex(new BufferAttribute(index, 1));
   let facets: ReturnType<typeof facetsOf> | undefined; // slow to find, and an edit often shows with those of one side
   return {
     part, nearest: nearestOn(new MeshBVH(g)), index,
-    get facets() { return (facets ??= facetsOf(part, noise)); },
-    leaveOut(ofPart: Set<string>) { facets = facetsOf(part, noise, ofPart); },
+    get facets() { return (facets ??= facetsOf(part, noise, undefined, linearDeflection)); },
+    leaveOut(ofPart: Set<string>) { facets = facetsOf(part, noise, ofPart, linearDeflection); },
   };
 }
 
 // The largest distance between two surfaces, and whether other facets explain it. Without the need for
 // the distance, it stops at the first point that they do not explain.
-export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points: number, distance: boolean, slack = 0) {
+export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points: number, distance: boolean, slack = 0, linearDeflection = OCCT_PARAMS.linearDeflection) {
   if ((a.index.length + b.index.length) / 3 > LIMIT) return;
   const shift = new Vector3().fromArray(offset);
   const hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, moved = new Vector3(), away = new Vector3();
@@ -127,7 +127,7 @@ export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points:
   const box = new Box3().setFromArray(a.positions).getSize(new Vector3());
   const precise = a.positions instanceof Float64Array || b.positions instanceof Float64Array;
   const noise = Math.min(0.002, 1e-4 * box.length()) + (precise ? numericNoise(a.positions, b.positions) : 2e-6 * reach);
-  const [one, two] = [side(a, noise), side(b, noise)];
+  const [one, two] = [side(a, noise, linearDeflection), side(b, noise, linearDeflection)];
   let gap = 0, explained = true, samples = 0;
   const look = (distance: boolean) => {
     for (const [from, to, step] of [[one, two, shift], [two, one, shift.clone().negate()]] as const) {
@@ -175,9 +175,9 @@ export function remeshed(a: ParsedPart, b: ParsedPart, offset: number[], points:
 
 // The largest distance between flat faces that lie side by side, and whether both parts contain only
 // flat facets. Triangles follow a flat face exactly, so nothing but the file can move it.
-export function flatGapDetails(a: ParsedPart, b: ParsedPart, offset: number[]) {
+export function flatGapDetails(a: ParsedPart, b: ParsedPart, offset: number[], linearDeflection = OCCT_PARAMS.linearDeflection) {
   if ((a.index.length + b.index.length) / 3 > LIMIT) return { gap: 0, allFlat: false };
-  const shift = new Vector3().fromArray(offset), [one, two] = [side(a, 0.0002), side(b, 0.0002)];
+  const shift = new Vector3().fromArray(offset), [one, two] = [side(a, 0.0002, linearDeflection), side(b, 0.0002, linearDeflection)];
   const allFlat = one.facets.facets.every((facet) => facet.flat) && two.facets.facets.every((facet) => facet.flat);
   const [ownA, ownB] = shift.lengthSq() ? [allTriangles(a), allTriangles(b)] : ownTriangles(a, b);
   const hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, point = new Vector3(), corner = new Vector3();
@@ -197,4 +197,5 @@ export function flatGapDetails(a: ParsedPart, b: ParsedPart, offset: number[]) {
   return { gap, allFlat };
 }
 
-export const flatGap = (a: ParsedPart, b: ParsedPart, offset: number[]) => flatGapDetails(a, b, offset).gap;
+export const flatGap = (a: ParsedPart, b: ParsedPart, offset: number[], linearDeflection = OCCT_PARAMS.linearDeflection) =>
+  flatGapDetails(a, b, offset, linearDeflection).gap;

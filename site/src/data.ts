@@ -1,7 +1,8 @@
 // Load public samples or compare local files in a cancellable browser worker.
 
 import type { Parsed } from "./approx/diff.ts";
-import { budget, counted, MB } from "./formats/budget.ts";
+import { resolveOcctParams } from "./approx/flatten.ts";
+import { adaptivePrecision, budget, counted, MB } from "./formats/budget.ts";
 import { buffersOf, sizeError, timeLimit, together } from "./formats/limits.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
 import { unpack } from "./lib/packed.ts";
@@ -66,8 +67,14 @@ export async function compareFiles(
 ) {
   signal?.throwIfAborted();
   const { hardwareConcurrency: cores, deviceMemory: memory, maxTouchPoints: touches, vendor: maker } = navigator as Navigator & { deviceMemory?: number };
-  const plan = budget(counted(base), counted(head), { memory, touches, touch: matchMedia("(pointer: coarse)").matches, apple: /Apple/.test(maker) });
+  const oldCounted = counted(base), nowCounted = counted(head);
+  const plan = budget(oldCounted, nowCounted, { memory, touches, touch: matchMedia("(pointer: coarse)").matches, apple: /Apple/.test(maker) });
   if (plan?.refuse !== undefined) throw new Error(plan.refuse);
+  const mode = settings.precision ?? "standard";
+  const resolved = mode === "auto"
+    ? adaptivePrecision(oldCounted, nowCounted, plan, { mode })
+    : { tier: mode, params: resolveOcctParams(mode) };
+  const resolvedSettings: Settings = { ...settings, precision: resolved.tier };
   // What each reader may take, and what is said when a file asks for more.
   const limit = plan && { bytes: plan.kernel * MB, said: [plan.stopped("old"), plan.stopped("new")] };
   return new Promise<{ report: Report; scene: Scene; fits?: { side: Side; unit: Unit }; timing: { readMs: number; diffMs: number } }>(
@@ -114,8 +121,8 @@ export async function compareFiles(
         helper.onerror = ({ message }) => pass({ error: message });
       }
       const send = (kernel?: WebAssembly.Module) => {
-        helper?.postMessage({ file: head, unit: settings.head, vendor, kernel, limit });
-        worker.postMessage({ base, head, settings, vendor, kernel, helped: both, limit }, [base.bytes.buffer, head.bytes.buffer]);
+        helper?.postMessage({ file: head, unit: settings.head, vendor, kernel, limit, occtParams: resolved.params });
+        worker.postMessage({ base, head, settings: resolvedSettings, vendor, kernel, helped: both, limit }, [base.bytes.buffer, head.bytes.buffer]);
       };
       // Without the kernel the worker gets its own.
       Promise.resolve(needsKernel([base.name, head.name]) ? kernel : undefined).then(send).catch((error) => {

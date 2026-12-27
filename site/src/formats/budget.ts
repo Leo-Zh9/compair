@@ -1,6 +1,7 @@
 // The memory that one comparison may take. It is the smallest of three numbers: what the two files should need, a share
 // of the device's memory where the browser reports it, and a maximum that is lower on phones and tablets. Only the CAD
 // kernel is held to it for now: it is the part that can take 2 GB for a file of 2 KB. All sizes are in MB.
+import { resolveOcctParams, type PrecisionMode, type PrecisionTier, type TessellationParams } from "../approx/flatten.ts";
 import { ext } from "./settings.ts";
 
 export const MB = 2 ** 20;
@@ -27,14 +28,66 @@ const READER = 2048;
 
 export type Device = { memory?: number; touch: boolean; touches: number; apple: boolean };
 // `kernel` is what the kernel should need for the file, and `low` the least that it could need.
-export type Counted = { type: string; mb: number; kernel: number; low: number; faces?: number };
+export type Counted = { type: string; mb: number; kernel: number; low: number; faces?: number; curvedFaces?: number };
 type Side = "old" | "new";
 
 const space = (byte: number) => byte === 32 || (byte >= 9 && byte <= 13);
 const FACES = ["ADVANCED_FACE", "FACE_SURFACE"].map((word) => [...word].map((letter) => letter.charCodeAt(0)));
-// The records of a STEP file and its faces, counted in the text: "#12 = ADVANCED_FACE(".
+// RECTANGULAR_TRIMMED_SURFACE is intentionally conservative: it may trim a planar or curved basis surface.
+const CURVED_SURFACES = [
+  "CYLINDRICAL_SURFACE",
+  "CONICAL_SURFACE",
+  "SPHERICAL_SURFACE",
+  "TOROIDAL_SURFACE",
+  "DEGENERATE_TOROIDAL_SURFACE",
+  "BEZIER_SURFACE",
+  "QUASI_UNIFORM_SURFACE",
+  "UNIFORM_SURFACE",
+  "B_SPLINE_SURFACE",
+  "B_SPLINE_SURFACE_WITH_KNOTS",
+  "SURFACE_OF_REVOLUTION",
+  "SURFACE_OF_LINEAR_EXTRUSION",
+  "SWEPT_SURFACE",
+  "OFFSET_SURFACE",
+  "RECTANGULAR_TRIMMED_SURFACE",
+  "RATIONAL_B_SPLINE_SURFACE",
+].map((word) => [...word].map((letter) => letter.charCodeAt(0)));
+const matchesAt = (bytes: Uint8Array, start: number, words: number[][]) =>
+  words.some((word) => {
+    for (let k = 0; k < word.length; k++) if (bytes[start + k] !== word[k]) return false;
+    const after = bytes[start + word.length];
+    return after === undefined || after === 40 || after === 41 || space(after);
+  });
+const hasCurvedSurface = (bytes: Uint8Array, start: number, scan: { unclosed: boolean }) => {
+  if (matchesAt(bytes, start, CURVED_SURFACES)) return true;
+  if (bytes[start] !== 40 || scan.unclosed) return false;
+  // Complex STEP surface instance, e.g. #10 = (BOUNDED_SURFACE()B_SPLINE_SURFACE(...)...);
+  let inQuote = false, tokenStart = true, parenDepth = 1;
+  for (let i = start + 1; i < bytes.length; i++) {
+    const b = bytes[i];
+    if (b === 39) { inQuote = !inQuote; tokenStart = false; continue; }
+    if (inQuote) continue;
+    if (b === 59) return false;
+    if (b === 40) { parenDepth++; tokenStart = true; continue; }
+    if (b === 41) {
+      parenDepth--;
+      if (parenDepth === 0) return false;
+      tokenStart = parenDepth === 1;
+      continue;
+    }
+    if (space(b)) { tokenStart = parenDepth === 1; continue; }
+    if (tokenStart && parenDepth === 1) {
+      if (matchesAt(bytes, i, CURVED_SURFACES)) return true;
+      tokenStart = false;
+    }
+  }
+  scan.unclosed = true;
+  return false;
+};
+// The records of a STEP file, its faces, and its curved surface definitions, counted in the text: "#12 = ADVANCED_FACE(".
 export function stepCounts(bytes: Uint8Array) {
-  let records = 0, faces = 0;
+  let records = 0, faces = 0, curvedFaces = 0;
+  const scan = { unclosed: false };
   for (let at = bytes.indexOf(61); at >= 0; at = bytes.indexOf(61, at + 1)) {
     let i = at - 1;
     while (space(bytes[i])) i--;
@@ -45,15 +98,16 @@ export function stepCounts(bytes: Uint8Array) {
     let start = at + 1;
     while (space(bytes[start])) start++;
     if (FACES.some((word) => word.every((letter, k) => bytes[start + k] === letter))) faces++;
+    else if (hasCurvedSurface(bytes, start, scan)) curvedFaces++;
   }
-  return { records, faces };
+  return { records, faces, curvedFaces };
 }
 
 export function counted({ name, bytes }: { name: string; bytes: Uint8Array }): Counted {
   const type = ext(name), mb = bytes.length / MB;
   if (/^ste?p$/.test(type)) {
-    const { records, faces } = stepCounts(bytes), kernel = START + FOR_FACE * faces + FOR_RECORD * records;
-    return { type, mb, faces, kernel, low: Math.max(START, LOW * kernel) };
+    const { records, faces, curvedFaces } = stepCounts(bytes), kernel = START + FOR_FACE * faces + FOR_RECORD * records;
+    return { type, mb, faces, curvedFaces, kernel, low: Math.max(START, LOW * kernel) };
   }
   if (!(type in FOR_MB)) return { type, mb, kernel: 0, low: 0 };
   return { type, mb, kernel: START + FOR_MB[type] * mb, low: START + LEAST_FOR_MB * mb };
@@ -92,4 +146,61 @@ export function budget(old: Counted, now: Counted, device: Device): Plan | undef
     return `Stopped: reading the ${side} file took more than ${size(kernel)} of memory, far more than a file ${usual} should need. A shape in it may be very large for its unit. Check the unit in your CAD program and export the file again${action}.`;
   };
   return { kernel, stopped, both: need(2 * kernel) <= limit };
+}
+
+// Conservative adaptive tessellation tier selection grounded in the be21b8c benchmark,
+// where tightening 0.10 -> 0.02 -> 0.01 mm kept HEAP8.length flat at 28.6 MiB with
+// 0.97x-1.53x warm latency overhead on small/medium curved parts.
+export function adaptivePrecision(
+  oldCounted: Counted,
+  nowCounted: Counted,
+  plan?: ReturnType<typeof budget>,
+  options?: { mode?: PrecisionMode; maxMemoryMb?: number },
+): { tier: PrecisionTier; params: TessellationParams; reason: string } {
+  const pick = (tier: PrecisionTier, reason: string) => ({ tier, params: resolveOcctParams(tier), reason });
+  const mode = options?.mode;
+  if (mode && mode !== "auto") return pick(mode, `Explicit ${mode} precision requested.`);
+  if (plan?.refuse) return pick("coarse", "Memory budget refused comparison; falling back to coarse precision.");
+
+  const maxKernel = Math.max(oldCounted.kernel, nowCounted.kernel);
+  if (!Number.isFinite(maxKernel)) return pick("coarse", "Non-finite estimated kernel memory; falling back to coarse precision.");
+  if (!maxKernel) return pick("standard", "No CAD kernel tessellation required for these formats.");
+
+  const rawPlanKernel = plan && plan.refuse === undefined ? plan.kernel : undefined;
+  const rawMaxMemoryMb = options?.maxMemoryMb;
+  if (
+    (rawPlanKernel !== undefined && !Number.isFinite(rawPlanKernel)) ||
+    (rawMaxMemoryMb !== undefined && !Number.isFinite(rawMaxMemoryMb))
+  ) {
+    return pick("coarse", "Non-finite memory budget limit; falling back to coarse precision.");
+  }
+
+  const maxFaces = Math.max(oldCounted.faces ?? 0, nowCounted.faces ?? 0);
+  const maxCurved = Math.max(oldCounted.curvedFaces ?? 0, nowCounted.curvedFaces ?? 0);
+  const maxMb = Math.max(oldCounted.mb, nowCounted.mb);
+  const missingFaces =
+    (oldCounted.kernel > 0 && (oldCounted.faces === undefined || oldCounted.curvedFaces === undefined)) ||
+    (nowCounted.kernel > 0 && (nowCounted.faces === undefined || nowCounted.curvedFaces === undefined));
+  const memLimit = Math.min(rawPlanKernel ?? Infinity, rawMaxMemoryMb ?? Infinity);
+  const hasHeadroom = Number.isFinite(memLimit);
+  const headroomRatio = hasHeadroom ? memLimit / Math.max(1, maxKernel) : Infinity;
+
+  if (hasHeadroom && headroomRatio < 1.25) {
+    return pick("coarse", `Tight memory headroom (${headroomRatio.toFixed(2)}x estimated kernel need); using coarse precision.`);
+  }
+  if (missingFaces) {
+    const tier = maxMb <= 60 ? "standard" : "coarse";
+    return pick(tier, `Face/curved-surface count unavailable for at least one CAD file (${maxMb.toFixed(2)} MB); using ${tier} precision conservatively.`);
+  }
+  const countsNote = `${maxFaces} faces, ${maxCurved} curved surfaces, ${maxMb.toFixed(2)} MB`;
+  if (maxFaces <= 200 && maxCurved <= 80 && maxMb <= 5 && headroomRatio >= 1.5) {
+    return pick("ultra", `Small CAD input (${countsNote}); using ultra precision (0.01 mm).`);
+  }
+  if (maxFaces <= 1000 && maxCurved <= 400 && maxMb <= 20 && headroomRatio >= 1.35) {
+    return pick("high", `Medium CAD input (${countsNote}); using high precision (0.02 mm).`);
+  }
+  if (maxFaces <= 4000 && maxMb <= 60) {
+    return pick("standard", `Large CAD input (${countsNote}); using standard precision (0.1 mm).`);
+  }
+  return pick("coarse", `Heavy CAD input (${countsNote}); using coarse precision (0.25 mm).`);
 }

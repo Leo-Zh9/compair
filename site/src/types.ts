@@ -1,5 +1,7 @@
 // Shared report and scene types for samples, browser review and CI comparisons.
 
+import type { ErrorBounds } from "./formats/settings.ts";
+
 export type Side = "base" | "head";
 
 export type Category =
@@ -107,6 +109,7 @@ export interface Report {
   notes?: string[];
   remarks?: Remark[];
   threshold_mm?: number; // shapes that differ by less are not listed. Exact and robot comparisons have none
+  error_bounds?: ErrorBounds; // separated source, numerical, tessellation, and significance bounds
   same_triangles?: true; // both print files have the same bodies with the same triangles, compared one by one
   undrawn?: { name: string; base: number; head: number }[]; // parts with faces that could not be drawn
 }

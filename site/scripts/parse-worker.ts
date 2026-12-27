@@ -17,7 +17,7 @@ async function second(wait: number) {
 
 self.onmessage = async ({ data }) => {
   if (data.second) return arrive(data.second);
-  const { base, head, settings, vendor, kernel, helped, file, unit, limit } = data;
+  const { base, head, settings, vendor, kernel, helped, file, unit, limit, occtParams } = data;
   try {
     const load = freshWhenFull(() => {
       if (!self.occtimportjs) importScripts(vendor + "occt-import-js.js");
@@ -36,7 +36,7 @@ self.onmessage = async ({ data }) => {
         return said;
       } };
     if (file) {
-      const parsed = await model(file, unit, load);
+      const parsed = await model(file, unit, load, occtParams);
       return self.postMessage({ parsed }, buffersOf(parsed));
     }
     const ratio = head.bytes.length / base.bytes.length;
