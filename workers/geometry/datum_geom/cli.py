@@ -3,12 +3,13 @@
 datum-geom extract FILE.step OUT_DIR       extraction.json + geom/*.brep + mesh/*.glb
 datum-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
 datum-geom explain REQUEST.json            what changed between pairs that are different
+datum-geom match-prints REQUEST.json       surface-over-surface STL vs B-rep checks
 datum-geom interfere REQUEST.json          narrow-phase checks for placed pairs
 datum-geom worker                          claim jobs from PostgreSQL
 
-Batch commands read a JSON request and print a JSON response on stdout. equivalence
-and explain print one line per pair as soon as it is done, so that the caller can tell which pair
-takes too long and still has the results before it.
+Batch commands read a JSON request and print a JSON response on stdout. equivalence,
+explain, and match-prints print one line per pair as soon as it is done, so that the caller
+can tell which pair takes too long and still has the results before it.
 """
 
 from __future__ import annotations
@@ -88,6 +89,36 @@ def cmd_explain(req: dict) -> None:
         print(json.dumps(_finite(p), allow_nan=False), flush=True)
 
 
+def cmd_match_prints(req: dict) -> None:
+    from .stl_match import match_stl_to_brep, prepare_brep, prepare_stl
+
+    cache = ShapeCache(req["geom_dirs"])
+    brep_cache: dict[str, dict | None] = {}
+    stl_cache: dict[str, tuple[dict | None, str]] = {}
+    for p in req["pairs"]:
+        brep, stl_path, stl_blob = p["brep"], p["stl_path"], p["stl_blob"]
+        t0 = time.perf_counter()
+        try:
+            if brep not in brep_cache:
+                brep_cache[brep] = prepare_brep(cache.shape(brep))
+            if stl_blob not in stl_cache:
+                stl_cache[stl_blob] = prepare_stl(stl_path)
+            p_brep = brep_cache[brep]
+            p_stl, stl_err = stl_cache[stl_blob]
+            if p_stl is None:
+                r = {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": stl_err}
+            elif p_brep is None:
+                r = {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": "empty part"}
+            else:
+                r = match_stl_to_brep(p_brep["shape"], stl_path, prepared_stl=p_stl, prepared_brep=p_brep)
+        except FileNotFoundError as e:
+            r = {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": str(e)}
+        except Exception as e:
+            r = {"state": "not_checked", "max_mm": None, "mirror_max_mm": None, "vertex_max_mm": None, "reason": str(e)}
+        r["ms"] = round((time.perf_counter() - t0) * 1000, 3)
+        print(json.dumps(_finite({"brep": brep, "stl_path": stl_path, "stl_blob": stl_blob, **r}), allow_nan=False), flush=True)
+
+
 def cmd_parts(req: dict) -> dict:
     from .props import part_properties
 
@@ -133,7 +164,7 @@ def main(argv=None):
     e.add_argument("step")
     e.add_argument("out")
     e.add_argument("--no-meshes", action="store_true")
-    for name in ("equivalence", "explain", "interfere", "parts"):
+    for name in ("equivalence", "explain", "match-prints", "interfere", "parts"):
         p = sub.add_parser(name)
         p.add_argument("request", help="JSON request file, or - for stdin")
     sub.add_parser("worker")
@@ -141,8 +172,10 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "version":
         from . import limits
+        from .stl_match import PRINT_MATCH_ALGO
 
-        json.dump({"algo": limits.ALGO_VERSIONS, "lin_tol": limits.LIN_TOL, "prop_rel_tol": limits.PROP_REL_TOL,
+        algo = {**limits.ALGO_VERSIONS, "print_match": PRINT_MATCH_ALGO}
+        json.dump({"algo": algo, "lin_tol": limits.LIN_TOL, "prop_rel_tol": limits.PROP_REL_TOL,
                    "vol_abs_tol": limits.VOL_ABS_TOL}, sys.stdout, sort_keys=True)
         return
     _quiet_occt()
@@ -170,6 +203,9 @@ def main(argv=None):
         return
     if args.cmd == "explain":
         cmd_explain(req)
+        return
+    if args.cmd == "match-prints":
+        cmd_match_prints(req)
         return
     res = {"interfere": cmd_interfere, "parts": cmd_parts}[args.cmd](req)
     json.dump(_finite(res), sys.stdout, allow_nan=False)

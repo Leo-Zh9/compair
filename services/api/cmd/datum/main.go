@@ -168,44 +168,45 @@ func fail(err error) {
 }
 
 func run(base, head, matcher string, until time.Time) (*diff.Report, error) {
-	r, _, _, err := runGraphs(base, head, matcher, until, nil)
+	r, _, _, _, err := runGraphs(base, head, matcher, until, nil)
 	return r, err
 }
 
 // runGraphs reads both files and compares them, unless done is the report of that comparison.
-func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (*diff.Report, *graph.Assembly, *graph.Assembly, error) {
+func runGraphs(base, head, matcher string, until time.Time, done *diff.Report) (*diff.Report, *graph.Assembly, *graph.Assembly, []string, error) {
 	opts, err := match.Preset(matcher)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	g := geomexec.New()
 	g.Deadline = until
 	eb, db, err := g.Extract(base)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	eh, dh, err := g.Extract(head)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	ab, err := graph.New(eb)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", base, err)
+		return nil, nil, nil, nil, fmt.Errorf("%s: %w", base, err)
 	}
 	ah, err := graph.New(eh)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", head, err)
+		return nil, nil, nil, nil, fmt.Errorf("%s: %w", head, err)
 	}
+	geomDirs := []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}
 	if done != nil {
-		return done, ab, ah, nil
+		return done, ab, ah, geomDirs, nil
 	}
 	m := match.Match(ab, ah, opts)
-	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: []string{filepath.Join(db, "geom"), filepath.Join(dh, "geom")}})
+	r, err := diff.Compute(ab, ah, m, geomexec.Equivalence{R: g, GeomDirs: geomDirs})
 	if err == nil && (eb.Damaged || eh.Damaged) {
 		r.Remarks = append(r.Remarks, diff.Remark{Kind: "left_out",
 			Text: "At least one STEP file is damaged. Data such as a color or a property is missing from it."})
 	}
-	return r, ab, ah, err
+	return r, ab, ah, geomDirs, err
 }
 
 func analyzeCmd(args []string) {
