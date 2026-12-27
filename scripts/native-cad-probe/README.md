@@ -1,0 +1,134 @@
+# Native source bounds experiment (#322 / #357)
+
+This is an **opt-in engineering spike**, not a production kernel replacement,
+a CAD comparison algorithm, or a guarantee of complete geometry accuracy.
+The default site build and pinned dependency remain unchanged.
+
+## Why measure the source shape?
+
+Stock `occt-import-js@0.0.23` exposes mesh vertices, triangle indices and face
+ranges, not analytic measurements. On a cylinder of radius 160 mm with a
+small seam rotation, the stock mesh misses the native +X extent by about
+0.032 mm. Clips of 0.16 mm and 0.18 mm exceed a 0.15 mm surface threshold
+in native placed coordinates but are underestimated by the mesh (#357).
+
+The existing native worker already computes B-rep bounds with
+`BRepBndLib::AddOptimal(shape, box, false, false)` (ignore triangulation).
+However, testing the existing native equivalence function with the project's
+pinned OCP 8.0.1.1 produced **10/10 inconclusive** results on the selected
+known edits (three generated STEP/IGES/BREP clips and seven real small cuts);
+one unchanged STEP re-export was equivalent. The global symmetric-difference
+skin tolerance and alignment/boolean uncertainty can hide highly localized
+material removal. Do not port that verdict logic unchanged.
+
+## Probe contract
+
+Apply the extension to an isolated checkout of the same kernel:
+
+- importer tag 0.0.23, commit
+  `c2148e54b456b571238d35cac037d304053d64b2`
+- OCCT 7.6.1 submodule commit
+  `d2abb6d844231cb8f29be6894440874a4700e4a5`
+- upstream Emscripten version 3.1.69
+
+When explicitly requested with `{ sourceBounds: true }`, each mesh carries
+a `native_bounds` object. For a supported valid solid, it contains
+`status: "measured"`, six native axis-aligned bounds in mesh coordinates
+(min X/Y/Z, max X/Y/Z), the maximum source face/edge/vertex tolerance, and
+the count of topology occurrences examined. It is attached to the **same**
+source solid from which the importer enumerates render faces, not paired by
+name, triangle count, or a second importer. Other statuses are
+`unsupported`, `invalid`, `unbounded`, `budget`, `kernel_error` and
+contain no measurement. Open shells and standalone face groups are
+deliberately unsupported in this first spike.
+
+The bounds are numerical native kernel results, **not a certified enclosure,
+Hausdorff distance or proof of equivalence**. Source entity tolerance is
+reported as context, not a certified error bound. A world-axis extent is
+placement-dependent; compare it only in a known shared frame, and do not
+infer a geometry edit from its difference alone. STEP/IGES use the importer
+output unit (mm for the normal site configuration); BREP remains unitless and
+requires the existing caller-supplied unit conversion.
+
+The probe counts topology before measurement (20,000 occurrences per solid,
+100,000 per file) and fails closed on invalid geometry/no finite bounds.
+These limits do not guarantee kernel execution time; a future browser
+integration must keep the existing terminating parse worker, byte and
+memory budgets, cancellation, and explicit partial/inconclusive coverage.
+An import can still omit data or import a wrong trim (#347): validating a
+returned solid alone does not validate every source entity.
+
+## Reproduce
+
+From the repository root, with the geometry worker's pinned Python
+environment and the site's installed packages:
+
+```sh
+python scripts/native-cad-probe/test_apply.py site/node_modules/occt-import-js
+workers/geometry/.venv/bin/python scripts/native-cad-probe/oracle.py /tmp/cad-source-fixtures
+node scripts/native-cad-probe/check.mjs \
+  site/node_modules/occt-import-js/dist/occt-import-js.js \
+  /tmp/cad-source-fixtures /tmp/cad-source-stock.json --stock
+```
+
+The generator creates native original solids (and an open face), independently
+prescribes the extrema from construction, and asserts the extrema after native
+export/read-back. Cases cover above/below-threshold curved clips, translation,
+rotation, two solids, all three CAD representations, and unsupported open
+geometry. The stock run is explicitly a negative control.
+
+To compile the **experimental** WASM, use a machine with Git, CMake, and
+Emscripten SDK 3.1.69 installed/activated. Clone the pinned importer and
+submodule in a disposable directory; the OCCT official GitHub mirror may be
+used for the same exact gitlink revision. Do not modify `site/node_modules`.
+
+```sh
+git clone --no-checkout https://github.com/kovacsv/occt-import-js.git /tmp/occt-probe
+git -C /tmp/occt-probe checkout --detach c2148e54b456b571238d35cac037d304053d64b2
+git -C /tmp/occt-probe config submodule.occt.url https://github.com/Open-Cascade-SAS/OCCT.git
+git -C /tmp/occt-probe submodule update --init occt
+python scripts/native-cad-probe/apply.py /tmp/occt-probe
+emcmake cmake -S /tmp/occt-probe -B /tmp/occt-probe/build/wasm -DCMAKE_BUILD_TYPE=Release -DEMSCRIPTEN=1
+cmake --build /tmp/occt-probe/build/wasm --parallel 2
+node scripts/native-cad-probe/check.mjs \
+  /tmp/occt-probe/build/wasm/Release/occt-import-js.js \
+  /tmp/cad-source-fixtures /tmp/cad-source-probe.json
+```
+
+The Linux build commands are a proposed adaptation of the upstream Windows
+recipe, not yet executed. The patcher verifies the two pinned revisions and
+the Git blob identity of every modified source file before writing. Source
+only test mode is for copied npm source files; it does not constitute a
+build-ready checkout. Preserve upstream licensing and corresponding source
+availability before any distribution of a modified WASM. No binary is
+committed or deployed by this experiment.
+
+## Verified so far
+
+- Patcher source hashes match the pinned upstream revision (CRLF-normalized
+  npm files); 2/2 patcher tests pass, including refusal of tampered input.
+- Original synthetic generator: 27/27 files and 28 solid bounds match
+  prescribed native extrema under OCP 8.0.1.1. The same exports read back
+  under independent OCP 7.8.1.1 with maximum extent error about
+  4.61e-10 mm, not including any browser kernel.
+- Stock importer: 27/27 import negative controls, visualization unchanged
+  with the unrecognized opt-in parameter, no native measurement returned.
+- Independent profiling on nine solids from the OCCT sample cohort (#342):
+  source bounds median 16.8 ms and maximum 40.1 ms on the native worker;
+  validity check maximum 12.9 ms. Two source files have no solids and were
+  excluded from this deliberately solid-only profile. Source entity tolerances
+  reached 0.0003003 mm. These are diagnostic native timings, not WASM/browser
+  performance claims.
+- **Patched WASM not built or run yet:** no Emscripten/OCCT build toolchain in
+  the local environment and the public source checkout is inaccessible there.
+  Do not enable this probe in production until the patched binary passes the
+  generated native oracle checks, upstream importer regression tests,
+  #347 spherical-trim refusal cases, browser worker cancellation and memory
+  limits, and real large-model benchmarks.
+
+Next stage: build the exact pinned patch in a separate authorized build
+environment, verify that source-vs-mesh association is preserved for assembly
+placements and representations, then design a structured native extent
+measurement in the report. Only after that should we use native evidence for
+threshold decisions; evidence must bind to the actual paired occurrence and
+accepted alignment, and absence of such evidence must stay uncertain.
