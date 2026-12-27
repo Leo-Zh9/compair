@@ -9,10 +9,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from OCP.BinTools import BinTools, BinTools_FormatVersion
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.StlAPI import StlAPI_Writer
 from test_holes import box, cut, drill, rod
@@ -308,7 +308,7 @@ def test_cli_match_prints_streaming_cache_and_version(tmp_path: Path, capsys, mo
     geom_dir = tmp_path / "geom"
     geom_dir.mkdir()
     brep_path = geom_dir / "b1.brep"
-    BRepTools.Write_s(part, str(brep_path))
+    BinTools.Write_s(part, str(brep_path), False, False, BinTools_FormatVersion.BinTools_FormatVersion_CURRENT)
     stl_path = _export_stl(part, tmp_path / "box.stl")
 
     # Wrap prepare_brep / prepare_stl to confirm cli caches both across repeated pairs.
@@ -336,8 +336,8 @@ def test_cli_match_prints_streaming_cache_and_version(tmp_path: Path, capsys, mo
         ],
     })
     lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines()]
-    assert len(lines) == 2
-    assert all(line["state"] == "matched" for line in lines)
+    assert len(lines) == 2, lines
+    assert all(line["state"] == "matched" for line in lines), lines
     assert calls["brep"] == 1 and calls["stl"] == 1
 
     cli.main(["version"])

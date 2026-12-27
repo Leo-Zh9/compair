@@ -402,16 +402,26 @@ def _generate_candidates(step_m: dict, stl_m: dict, proper: bool) -> list[np.nda
     elif tied01 or tied12:
         unique_idx = 2 if tied01 else 0
         axis = r_s[:, unique_idx]
-        base_rs = [r_s @ np.diag(s) @ r_m.T for s in signs]
+        # Rotating 180 deg around unique_idx flips the other two axes, so only 2 base signs
+        # (unique_idx = +1 and -1) are needed to cover all 4 without duplicate sweeps.
+        kept_signs = []
+        seen_u = set()
+        for s in signs:
+            if s[unique_idx] not in seen_u:
+                seen_u.add(s[unique_idx])
+                kept_signs.append(s)
+        base_rs = [r_s @ np.diag(s) @ r_m.T for s in kept_signs]
         for deg in range(15, 360, 15):
             rot = _axis_rotation(axis, math.radians(deg))
             for br in base_rs:
                 cands.append(_make_trsf(rot @ br, c_s, c_m))
 
     # Clustered planar normal pairs help flat/degenerate parts where principal axes are unstable.
+    # Limit to top 3 directions when an axial sweep already covers rotational ties.
     if tied01 or tied12 or min(float(ev_s[0]), float(ev_m[0])) <= 1e-3 * max(float(ev_s[2]), float(ev_m[2]), 1e-12):
-        ns_s = step_m["plane_normals"]
-        ns_m = stl_m["plane_normals"]
+        max_n = 3 if (tied01 or tied12) else 6
+        ns_s = step_m["plane_normals"][:max_n]
+        ns_m = stl_m["plane_normals"][:max_n]
         if len(ns_s) >= 2 and len(ns_m) >= 2:
             bm = _basis_from_pair(ns_m[0], ns_m[1], 1.0)
             if bm is not None:
@@ -1085,7 +1095,8 @@ def _verify_pose(
         ti = int(tri_ids[i])
         d_i = float(d_step_arr[i])
         local_edge = float(stl_idx.max_edge[ti])
-        if d_i > min(PRINT_COARSE_SAG_CAP_MM, max(local_edge, PRINT_NOT_PROVEN_MAX_MM)):
+        sag_cap = min(PRINT_COARSE_SAG_CAP_MM, max(local_edge, PRINT_NOT_PROVEN_MAX_MM))
+        if d_i > sag_cap:
             step_excess_curved = False
             break
         n_step = step_pt_normals[i]
@@ -1122,7 +1133,13 @@ def _verify_pose(
                 BRepBuilderAPI_MakeVertex(gp_Pnt(float(p_raw[0]), float(p_raw[1]), float(p_raw[2]))).Vertex(),
                 comp,
             )
-            if not d_edge.IsDone() or float(d_edge.Value()) > d_i + 0.05:
+            if not d_edge.IsDone():
+                step_excess_curved = False
+                break
+            # Inside a chordal crescent between a curved rim and an inscribed chord,
+            # d_edge + d_i equals the local sag (d_edge can exceed d_i near the chord!).
+            edge_dist = float(d_edge.Value())
+            if edge_dist > sag_cap or edge_dist + d_i > sag_cap + 0.05:
                 step_excess_curved = False
                 break
             continue
@@ -1135,13 +1152,50 @@ def _verify_pose(
                 step_excess_curved = False
                 break
 
+    # Verify the actual 3 vertices of every excess STEP->STL point's closest triangle
+    # before allowing coarse_sag_only=True. This catches small resized/moved holes on
+    # dense parts (>50 faces) even when the 120-vertex budget skipped that hole wall.
     max_mm = max(float(d_stl), d_step)
+    coarse_sag_only = (
+        stl_excess_curved
+        and step_excess_curved
+        and max_mm <= PRINT_COARSE_SAG_CAP_MM
+        and (vertex_max is None or vertex_max <= PRINT_VERTEX_TOL_MM)
+    )
+    if coarse_sag_only and len(excess) > 0:
+        checked_v: set[tuple[int, int, int]] = set()
+        for i in excess:
+            ti = int(tri_ids[i])
+            tri_pts = _apply(transform, stl_idx.tris[ti])
+            for pv in tri_pts:
+                key = (int(round(float(pv[0]) * 1e4)), int(round(float(pv[1]) * 1e4)), int(round(float(pv[2]) * 1e4)))
+                if key in checked_v:
+                    continue
+                checked_v.add(key)
+                if budget.spent():
+                    return None
+                budget.queries -= 1
+                dv = BRepExtrema_DistShapeShape(
+                    BRepBuilderAPI_MakeVertex(gp_Pnt(float(pv[0]), float(pv[1]), float(pv[2]))).Vertex(),
+                    step_shape,
+                )
+                if not dv.IsDone() or dv.NbSolution() == 0:
+                    return None
+                val = float(dv.Value())
+                if vertex_max is None or val > vertex_max:
+                    vertex_max = val
+                if val > PRINT_VERTEX_TOL_MM:
+                    coarse_sag_only = False
+                    break
+            if not coarse_sag_only:
+                break
+
     return {
         "max_mm": max_mm,
         "stl_to_step_mm": float(d_stl),
         "step_to_stl_mm": d_step,
         "vertex_max_mm": vertex_max,
-        "coarse_sag_only": stl_excess_curved and step_excess_curved and max_mm <= PRINT_COARSE_SAG_CAP_MM,
+        "coarse_sag_only": coarse_sag_only,
     }
 
 
@@ -1253,6 +1307,12 @@ def match_stl_to_brep(
     if proper_res is None:
         return _not_checked("timeout")
 
+    def _same_pose(a: np.ndarray, b: np.ndarray) -> bool:
+        return (
+            float(np.linalg.norm(a[:3, :3] - b[:3, :3])) < 1e-2
+            and float(np.linalg.norm(a[:3, 3] - b[:3, 3])) < 1e-2
+        )
+
     if proper_res["max_mm"] > PRINT_TOL_MM:
         full_proper = _generate_candidates(step_m, stl_m, proper=True)
         if len(full_proper) > len(primary_proper):
@@ -1261,14 +1321,15 @@ def match_stl_to_brep(
             )
             if alt_pose is None:
                 return _not_checked("timeout")
-            alt_res = _verify_pose(
-                alt_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
-                step_face_idxs, step_faces, budget
-            )
-            if alt_res is None:
-                return _not_checked("timeout")
-            if alt_res["max_mm"] < proper_res["max_mm"]:
-                proper_res = alt_res
+            if not _same_pose(alt_pose, proper_pose):
+                alt_res = _verify_pose(
+                    alt_pose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
+                    step_face_idxs, step_faces, budget
+                )
+                if alt_res is None:
+                    return _not_checked("timeout")
+                if alt_res["max_mm"] < proper_res["max_mm"]:
+                    proper_res = alt_res
 
     max_mm = proper_res["max_mm"]
     vertex_max = proper_res["vertex_max_mm"]
@@ -1312,14 +1373,15 @@ def match_stl_to_brep(
             )
             if alt_mpose is None:
                 return _not_checked("timeout")
-            alt_mres = _verify_pose(
-                alt_mpose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
-                step_face_idxs, step_faces, budget
-            )
-            if alt_mres is None:
-                return _not_checked("timeout")
-            if alt_mres["max_mm"] < mirror_res["max_mm"]:
-                mirror_res = alt_mres
+            if not _same_pose(alt_mpose, mirror_pose):
+                alt_mres = _verify_pose(
+                    alt_mpose, stl_verts, stl_rest, stl_idx, brep_shape, step_pts, step_curved, step_normals,
+                    step_face_idxs, step_faces, budget
+                )
+                if alt_mres is None:
+                    return _not_checked("timeout")
+                if alt_mres["max_mm"] < mirror_res["max_mm"]:
+                    mirror_res = alt_mres
 
     if mirror_res["max_mm"] <= PRINT_TOL_MM:
         if not all_faces_sampled:
