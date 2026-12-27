@@ -3,6 +3,7 @@ import { LoadingManager, Matrix4, type Object3D } from "three";
 import { SaxesParser } from "saxes";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import "./daePrecision.ts";
 import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { DOMParser, Node } from "linkedom/worker";
