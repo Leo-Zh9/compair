@@ -1,0 +1,2142 @@
+"use client";
+
+import { OrbitControls } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  EdgesGeometry,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  MOUSE,
+  PerspectiveCamera,
+  Plane,
+  PlaneGeometry,
+  Raycaster,
+  Sphere,
+  Vector2,
+  Vector3,
+} from "three";
+import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
+import { markedGeometry } from "@/lib/marks";
+import { partName } from "@/lib/review";
+import { changeRows } from "@/lib/rows";
+import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene, type Side } from "@/types";
+
+export type StudioTheme = "light" | "dark";
+export type StudioLayout = "single" | "split";
+export type SingleMode = "standard" | "wipe" | "overlay";
+export type OverlayFocus = "new" | "old";
+export type DragMode = "orbit" | "pan";
+
+export interface VariantRevision {
+  id: string;
+  label: string;
+  subtitle: string;
+  fileName?: string;
+  scene: Scene;
+  report: Report;
+  isDerivedPreview?: boolean;
+}
+
+export type SelectedTarget =
+  | { kind: "change"; changeIndex: number; variantId: string }
+  | {
+      kind: "part";
+      side: Side;
+      occIndex: number;
+      variantId: string;
+      name: string;
+      path: string;
+      dimsMm: [number, number, number];
+      statusLabel: string;
+      category?: Category;
+      partKey: string;
+    };
+
+export interface HoverInfo {
+  name: string;
+  statusLabel: string;
+  x: number;
+  y: number;
+  bounds?: { left: number; top: number; right: number; bottom: number };
+}
+
+export interface StudioPalette {
+  neutral: string;
+  edge: string;
+  edgeFaint: string;
+  ghost: string;
+  added: string;
+  removed: string;
+  geometry_modified: string;
+  geometry_inconclusive: string;
+  position_modified: string;
+  unresolved_identity: string;
+  hierarchy_changed: string;
+  quantity_changed: string;
+  property_changed: string;
+  metadata_changed: string;
+  cutFrame: string;
+}
+
+export const STUDIO_PALETTES: Record<StudioTheme, StudioPalette> = {
+  light: {
+    neutral: "#D6D5CE",
+    edge: "#9C9A91",
+    edgeFaint: "#B5B3AB",
+    ghost: "#C9C8C0",
+    added: "#0D7A57",
+    removed: "#C43B35",
+    geometry_modified: "#B85E00",
+    geometry_inconclusive: "#6F53A8",
+    position_modified: "#1B63C2",
+    unresolved_identity: "#6F53A8",
+    hierarchy_changed: "#545862",
+    quantity_changed: "#545862",
+    property_changed: "#B85E00",
+    metadata_changed: "#545862",
+    cutFrame: "#16181C",
+  },
+  dark: {
+    neutral: "#949DAE",
+    edge: "#B0B8C9",
+    edgeFaint: "#8790A2",
+    ghost: "#7E8696",
+    added: "#4CC39B",
+    removed: "#F0716B",
+    geometry_modified: "#ECA95B",
+    geometry_inconclusive: "#B29CE6",
+    position_modified: "#6EA9F5",
+    unresolved_identity: "#B29CE6",
+    hierarchy_changed: "#969DAB",
+    quantity_changed: "#969DAB",
+    property_changed: "#ECA95B",
+    metadata_changed: "#969DAB",
+    cutFrame: "#F2F4F8",
+  },
+};
+
+const PRESERVED_ACRONYMS = new Set([
+  "BMG", "CW1", "CW2", "M2", "M3", "M4", "M5", "M6", "M8",
+  "E3D", "V6", "CAD", "STL", "STEP", "PCB", "LED", "CNC",
+  "BOM", "PETG", "ABS", "PLA", "TPU", "ASA", "ID", "OD",
+  "PTFE", "NEMA", "SSR", "USB", "PSU", "X", "Y", "Z",
+  "R1", "R2", "R6", "R8", "XY", "XZ", "YZ",
+]);
+
+export function cleanDisplayName(raw: string): string {
+  if (!raw) return "Unnamed part";
+  let s = raw.trim();
+  s = s.replace(/\.(step|stp|iges|igs|stl)$/i, "");
+  s = s.replace(/^(.+):(\d+)\s*\(\1\)$/, "$1:$2");
+  s = s.replaceAll("_", " ").replace(/\s+/g, " ").trim();
+  // Strip redundant CAD auto-numbering suffixes (e.g. "Cable guide001" -> "Cable guide"),
+  // including when followed by a parenthetical label like "Cable guide001 (cable guide)".
+  s = s.replace(/([a-zA-Z])\s*0\d{2}(?=\s|$|\()/g, "$1").trim();
+  // Drop redundant trailing parenthetical copy when it duplicates the base name (case-insensitive).
+  const dupMatch = s.match(/^(.+?)\s*\(([^()]+)\)$/);
+  if (dupMatch && dupMatch[1].trim().toLowerCase() === dupMatch[2].trim().toLowerCase()) {
+    s = dupMatch[1].trim();
+  }
+  if (!s) return "Unnamed part";
+  const isAllLower = s === s.toLowerCase() && /[a-z]/.test(s);
+  if (isAllLower) {
+    s = s
+      .split(" ")
+      .map((w, idx) => {
+        const upper = w.toUpperCase();
+        if (PRESERVED_ACRONYMS.has(upper)) return upper;
+        if (idx === 0 && /[a-z]/.test(w[0])) return w[0].toUpperCase() + w.slice(1);
+        return w;
+      })
+      .join(" ");
+  } else if (/^[a-z]/.test(s)) {
+    s = s[0].toUpperCase() + s.slice(1);
+  }
+  return s;
+}
+
+export function cleanAssemblyPath(raw: string): string {
+  if (!raw) return "";
+  const segments = raw
+    .split("/")
+    .map((seg) => seg.trim())
+    .filter((seg) => seg.length > 0 && !/^NAUO\d+$/i.test(seg))
+    .map((seg) => cleanDisplayName(seg))
+    .filter((seg) => seg.length > 0 && seg !== "Unnamed part");
+  const deduped: string[] = [];
+  for (const seg of segments) {
+    if (deduped[deduped.length - 1] !== seg) deduped.push(seg);
+  }
+  return deduped.join(" / ");
+}
+
+export function studioColorFor(cat: Category | undefined, theme: StudioTheme): string {
+  const p = STUDIO_PALETTES[theme];
+  if (!cat) return p.neutral;
+  return p[cat] ?? p.neutral;
+}
+
+export function statusLabelFor(cat: Category | undefined): string {
+  if (!cat) return "Unchanged";
+  const raw = LABEL[cat];
+  return raw ? raw[0].toUpperCase() + raw.slice(1) : "Changed";
+}
+
+export function occurrenceKey(occ: Occurrence, side: Side, index: number): string {
+  if (occ.path && occ.path.trim()) return occ.path.trim();
+  if (occ.id && occ.id.trim()) return occ.id.trim();
+  if (occ.name && occ.name.trim()) return `${occ.name.trim()}::${index}`;
+  return `${side}:${index}`;
+}
+
+export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
+  let bestIdx = -1;
+  let bestCount = Infinity;
+  v.report.changes.forEach((c, idx) => {
+    if (!c.occ[side].includes(occIndex)) return;
+    const count = c.occ.base.length + c.occ.head.length;
+    if (count < bestCount) {
+      bestCount = count;
+      bestIdx = idx;
+    }
+  });
+  return bestIdx;
+}
+
+export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
+  if (occ.g < 0 || !scene.meshes[occ.g]) return [0, 0, 0];
+  const pos = scene.meshes[occ.g].positions;
+  if (pos.length < 3) return [0, 0, 0];
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  const r = occ.m;
+  for (let i = 0; i < pos.length; i += 3) {
+    const px = pos[i], py = pos[i + 1], pz = pos[i + 2];
+    const x = r[0] * px + r[1] * py + r[2] * pz + r[3];
+    const y = r[4] * px + r[5] * py + r[6] * pz + r[7];
+    const z = r[8] * px + r[9] * py + r[10] * pz + r[11];
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (z > maxZ) maxZ = z;
+  }
+  return [
+    Math.max(0, +(maxX - minX).toFixed(1)),
+    Math.max(0, +(maxY - minY).toFixed(1)),
+    Math.max(0, +(maxZ - minZ).toFixed(1)),
+  ];
+}
+
+// ------------------------------------------------------------------ error guard
+
+class CanvasErrorBoundary extends Component<
+  { children: ReactNode; fallback: ReactNode; resetKey: string },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidUpdate(prev: { resetKey: string }) {
+    if (this.state.hasError && prev.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
+  }
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
+
+// ------------------------------------------------------------------ geometry & material helpers
+
+const depthBias = (category?: Category) =>
+  category ? 2 + 3 * PRIORITY.indexOf(category) : 2 + 3 * PRIORITY.length;
+
+function registrationInverse(registration: number[] | null): Matrix4 {
+  const m = new Matrix4();
+  if (registration) {
+    const r = registration;
+    m.set(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], 0, 0, 0, 1).invert();
+  }
+  return m;
+}
+
+function makeStandardMat(
+  hex: string,
+  opts: {
+    theme: StudioTheme;
+    opacity?: number;
+    bias?: number;
+    factor?: number;
+    vertexColors?: boolean;
+    clippingPlanes?: Plane[];
+    semantic?: boolean;
+  },
+) {
+  const opacity = opts.opacity ?? 1;
+  const isLight = opts.theme === "light";
+  return new MeshStandardMaterial({
+    color: opts.vertexColors ? new Color(0xffffff) : new Color(hex),
+    vertexColors: !!opts.vertexColors,
+    roughness: opts.semantic ? (isLight ? 0.46 : 0.40) : isLight ? 0.58 : 0.48,
+    metalness: opts.semantic ? (isLight ? 0.10 : 0.14) : isLight ? 0.14 : 0.16,
+    transparent: opacity < 1,
+    opacity,
+    depthWrite: opacity >= 1,
+    polygonOffset: opacity < 1 || (opts.bias ?? 0) !== 0 || (opts.factor ?? 0) !== 0,
+    polygonOffsetFactor: opts.factor ?? (opacity < 1 ? 2 : 0),
+    polygonOffsetUnits: opts.bias ?? 0,
+    clippingPlanes: opts.clippingPlanes ?? [],
+    clipShadows: false,
+  });
+}
+
+function makeLineMat(hex: string, opacity: number, clippingPlanes?: Plane[]) {
+  return new LineBasicMaterial({
+    color: new Color(hex),
+    transparent: opacity < 1,
+    opacity,
+    depthWrite: false,
+    clippingPlanes: clippingPlanes ?? [],
+  });
+}
+
+interface BuiltGeometry {
+  mesh: BufferGeometry;
+  edges: EdgesGeometry;
+  hotMask?: Uint8Array;
+}
+
+function buildGeometries(scene: Scene, theme: StudioTheme): BuiltGeometry[] {
+  const p = STUDIO_PALETTES[theme];
+  const hotCol = new Color(p.geometry_modified);
+  const coldCol = new Color(p.neutral);
+
+  return scene.meshes.map((m) => {
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(m.positions, 3));
+    const sequential =
+      m.positions.length === m.index.length * 3 &&
+      m.index.every((v, idx) => v === idx);
+    if (!sequential) g.setIndex(new BufferAttribute(m.index, 1));
+    g.computeVertexNormals();
+
+    let finalGeo: BufferGeometry = g;
+    let edgeSource: BufferGeometry = g;
+    let hotMask: Uint8Array | undefined;
+
+    if (m.changedFaces && m.changedFaces.some((v) => v === 1)) {
+      const marked = markedGeometry(g, m);
+      finalGeo = marked.geometry;
+      hotMask = marked.hot;
+      const colors = new Float32Array(hotMask.length * 9);
+      for (let i = 0; i < hotMask.length; i++) {
+        const col = hotMask[i] ? hotCol : coldCol;
+        const base = i * 9;
+        colors[base] = col.r;
+        colors[base + 1] = col.g;
+        colors[base + 2] = col.b;
+        colors[base + 3] = col.r;
+        colors[base + 4] = col.g;
+        colors[base + 5] = col.b;
+        colors[base + 6] = col.r;
+        colors[base + 7] = col.g;
+        colors[base + 8] = col.b;
+      }
+      finalGeo.setAttribute("color", new BufferAttribute(colors, 3));
+      if (m.changedCuts) edgeSource = g;
+      else {
+        g.dispose();
+        edgeSource = finalGeo;
+      }
+    }
+
+    finalGeo.computeBoundingSphere();
+    finalGeo.computeBoundingBox();
+    const edges = new EdgesGeometry(edgeSource, 34);
+    if (edgeSource !== finalGeo) edgeSource.dispose();
+
+    return { mesh: finalGeo, edges, hotMask };
+  });
+}
+
+function recolorSurfaceGeometries(geoms: BuiltGeometry[], theme: StudioTheme) {
+  const p = STUDIO_PALETTES[theme];
+  const hotCol = new Color(p.geometry_modified);
+  const coldCol = new Color(p.neutral);
+
+  for (const bg of geoms) {
+    if (!bg.hotMask) continue;
+    const attr = bg.mesh.getAttribute("color") as BufferAttribute | undefined;
+    if (!attr) continue;
+    const arr = attr.array as Float32Array;
+    const mask = bg.hotMask;
+    for (let i = 0; i < mask.length; i++) {
+      const col = mask[i] ? hotCol : coldCol;
+      const base = i * 9;
+      arr[base] = col.r;
+      arr[base + 1] = col.g;
+      arr[base + 2] = col.b;
+      arr[base + 3] = col.r;
+      arr[base + 4] = col.g;
+      arr[base + 5] = col.b;
+      arr[base + 6] = col.r;
+      arr[base + 7] = col.g;
+      arr[base + 8] = col.b;
+    }
+    attr.needsUpdate = true;
+  }
+}
+
+interface MaterialBank {
+  neutral: MeshStandardMaterial;
+  ghost: MeshStandardMaterial;
+  overlayGhost: MeshStandardMaterial;
+  surface: MeshStandardMaterial;
+  byCat: Map<Category, MeshStandardMaterial>;
+  edgeSolid: LineBasicMaterial;
+  edgeFaint: LineBasicMaterial;
+  edgeSemantic: LineBasicMaterial;
+  edgeSelected: LineBasicMaterial;
+  setPlanes: (planes: Plane[]) => void;
+  setOverlayRole: (role: "none" | "fg" | "bg") => void;
+  dispose: () => void;
+}
+
+function makeMaterialBank(theme: StudioTheme): MaterialBank {
+  const p = STUDIO_PALETTES[theme];
+  const byCat = new Map<Category, MeshStandardMaterial>();
+  for (const cat of PRIORITY) {
+    byCat.set(cat, makeStandardMat(p[cat], { theme, bias: depthBias(cat), semantic: true }));
+  }
+  const neutral = makeStandardMat(p.neutral, { theme, bias: depthBias() });
+  const ghost = makeStandardMat(p.ghost, { theme, opacity: 0.14, factor: 2, bias: depthBias() + 8 });
+  const overlayGhost = makeStandardMat(p.ghost, { theme, opacity: 0.22, factor: 2, bias: 4 });
+  const surface = makeStandardMat("#ffffff", {
+    theme,
+    vertexColors: true,
+    bias: depthBias("geometry_modified"),
+    semantic: true,
+  });
+  const edgeSolid = makeLineMat(p.edge, theme === "light" ? 0.38 : 0.34);
+  const edgeFaint = makeLineMat(p.edgeFaint, 0.15);
+  const edgeSemantic = makeLineMat(
+    theme === "light" ? "#16181C" : "#F2F4F8",
+    theme === "light" ? 0.18 : 0.20,
+  );
+  const edgeSelected = makeLineMat(
+    theme === "light" ? "#2A2D34" : "#ECEFF5",
+    theme === "light" ? 0.38 : 0.50,
+  );
+  const all = [neutral, ghost, overlayGhost, surface, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected];
+  return {
+    neutral,
+    ghost,
+    overlayGhost,
+    surface,
+    byCat,
+    edgeSolid,
+    edgeFaint,
+    edgeSemantic,
+    edgeSelected,
+    setPlanes(planes: Plane[]) {
+      for (const m of all) m.clippingPlanes = planes;
+    },
+    setOverlayRole(role: "none" | "fg" | "bg") {
+      if (role === "fg") {
+        neutral.polygonOffset = true;
+        neutral.polygonOffsetFactor = -1;
+        neutral.polygonOffsetUnits = -2;
+        surface.polygonOffset = true;
+        surface.polygonOffsetFactor = -1;
+        surface.polygonOffsetUnits = -2;
+        byCat.forEach((m) => {
+          m.polygonOffset = true;
+          m.polygonOffsetFactor = -1;
+          m.polygonOffsetUnits = -2;
+        });
+      } else if (role === "bg") {
+        neutral.polygonOffset = true;
+        neutral.polygonOffsetFactor = 2;
+        neutral.polygonOffsetUnits = 4;
+        surface.polygonOffset = true;
+        surface.polygonOffsetFactor = 2;
+        surface.polygonOffsetUnits = 4;
+        byCat.forEach((m) => {
+          m.polygonOffset = true;
+          m.polygonOffsetFactor = 2;
+          m.polygonOffsetUnits = 4;
+        });
+      } else {
+        neutral.polygonOffset = true;
+        neutral.polygonOffsetFactor = 0;
+        neutral.polygonOffsetUnits = depthBias();
+        surface.polygonOffset = true;
+        surface.polygonOffsetFactor = 0;
+        surface.polygonOffsetUnits = depthBias("geometry_modified");
+        byCat.forEach((m, cat) => {
+          m.polygonOffset = true;
+          m.polygonOffsetFactor = 0;
+          m.polygonOffsetUnits = depthBias(cat);
+        });
+      }
+    },
+    dispose() {
+      for (const m of all) m.dispose();
+    },
+  };
+}
+
+interface AxisPlan {
+  axis: "x" | "y";
+  sign: 1 | -1;
+  dir: Vector3;
+  minC: number;
+  maxC: number;
+  center: Vector3;
+  size: Vector3;
+  bounds: Box3;
+  radius: number;
+}
+
+function computeAxisPlan(variants: VariantRevision[], angle: [number, number, number]): AxisPlan {
+  const bounds = new Box3();
+  const tmpBox = new Box3();
+  const mat = new Matrix4();
+  const worldMat = new Matrix4();
+
+  for (const v of variants) {
+    const regInv = registrationInverse(v.scene.registration);
+    for (const side of ["base", "head"] as Side[]) {
+      for (const o of v.scene[side]) {
+        if (o.g < 0 || !v.scene.meshes[o.g]) continue;
+        const pos = v.scene.meshes[o.g].positions;
+        if (pos.length < 3) continue;
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let i = 0; i < pos.length; i += 3) {
+          const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (z < minZ) minZ = z;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+          if (z > maxZ) maxZ = z;
+        }
+        tmpBox.min.set(minX, minY, minZ);
+        tmpBox.max.set(maxX, maxY, maxZ);
+        const r = o.m;
+        mat.set(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], 0, 0, 0, 1);
+        if (side === "head") worldMat.multiplyMatrices(regInv, mat);
+        else worldMat.copy(mat);
+        tmpBox.applyMatrix4(worldMat);
+        bounds.union(tmpBox);
+      }
+    }
+  }
+
+  if (bounds.isEmpty()) {
+    bounds.min.set(-50, -50, -50);
+    bounds.max.set(50, 50, 50);
+  }
+
+  const size = bounds.getSize(new Vector3());
+  const center = bounds.getCenter(new Vector3());
+  const radius = Math.max(bounds.getBoundingSphere(new Sphere()).radius, 1);
+
+  const axis: "x" | "y" = size.x >= size.y ? "x" : "y";
+  const axisVec = axis === "x" ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+
+  const camDir = new Vector3(angle[0], angle[1], angle[2]).normalize();
+  const forward = camDir.clone().negate();
+  const up = new Vector3(0, 0, 1);
+  const right = new Vector3().crossVectors(forward, up).normalize();
+  const sign: 1 | -1 = axisVec.dot(right) >= 0 ? 1 : -1;
+  const dir = axisVec.clone().multiplyScalar(sign);
+
+  const aMin = axis === "x" ? bounds.min.x : bounds.min.y;
+  const aMax = axis === "x" ? bounds.max.x : bounds.max.y;
+  const minC = sign > 0 ? aMin : -aMax;
+  const maxC = sign > 0 ? aMax : -aMin;
+
+  return { axis, sign, dir, minC, maxC, center, size, bounds, radius };
+}
+
+interface BuiltPaneData {
+  key: string;
+  variantId: string;
+  side: Side;
+  scene: Scene;
+  occs: Occurrence[];
+  group: Group;
+  meshes: Mesh[];
+  edges: LineSegments[];
+}
+
+interface PickMeta {
+  variantId: string;
+  side: Side;
+  occIndex: number;
+  name: string;
+  path: string;
+  category?: Category;
+  statusLabel: string;
+  partKey: string;
+  isGhost: boolean;
+}
+
+function buildGroupForSide(
+  variantId: string,
+  side: Side,
+  scene: Scene,
+  geoms: BuiltGeometry[],
+  bank: MaterialBank,
+  applyRegInv: boolean,
+): BuiltPaneData {
+  const group = new Group();
+  if (applyRegInv) {
+    group.matrixAutoUpdate = false;
+    group.matrix.copy(registrationInverse(scene.registration));
+  }
+  const occs = scene[side];
+  const meshes: Mesh[] = [];
+  const edges: LineSegments[] = [];
+
+  occs.forEach((occ, occIndex) => {
+    if (occ.g < 0 || !geoms[occ.g]) return;
+    const bg = geoms[occ.g];
+    const partGrp = new Group();
+    const m = occ.m;
+    partGrp.matrixAutoUpdate = false;
+    partGrp.matrix.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], 0, 0, 0, 1);
+
+    const mesh = new Mesh(bg.mesh, bank.neutral);
+    const meta: PickMeta = {
+      variantId,
+      side,
+      occIndex,
+      name: occ.name || "Unnamed part",
+      path: occ.path || occ.name || "",
+      category: occ.s,
+      statusLabel: statusLabelFor(occ.s),
+      partKey: occurrenceKey(occ, side, occIndex),
+      isGhost: false,
+    };
+    mesh.userData.pick = meta;
+    partGrp.add(mesh);
+
+    const seg = new LineSegments(bg.edges, bank.edgeSolid);
+    seg.raycast = () => {};
+    partGrp.add(seg);
+
+    group.add(partGrp);
+    meshes.push(mesh);
+    edges.push(seg);
+  });
+
+  group.updateMatrixWorld(true);
+  return {
+    key: `${variantId}:${side}`,
+    variantId,
+    side,
+    scene,
+    occs,
+    group,
+    meshes,
+    edges,
+  };
+}
+
+function solidFirstPick(raycaster: Raycaster, targets: Group[]): PickMeta | null {
+  const hits = raycaster.intersectObjects(targets, true);
+  let ghostFallback: PickMeta | null = null;
+  for (const h of hits) {
+    if (!(h.object instanceof Mesh)) continue;
+    const meta = h.object.userData.pick as PickMeta | undefined;
+    if (!meta || !h.object.visible) continue;
+    if (!meta.isGhost) return meta;
+    if (!ghostFallback) ghostFallback = meta;
+  }
+  return ghostFallback;
+}
+
+// ------------------------------------------------------------------ props
+
+export interface StudioViewportProps {
+  variants: VariantRevision[];
+  activeVariantId: string;
+  theme: StudioTheme;
+  layout: StudioLayout;
+  singleMode: SingleMode;
+  overlayFocus: OverlayFocus;
+  fadeUnchanged: boolean;
+  wipe: number;
+  scrubbing: boolean;
+  angle: [number, number, number];
+  selected: SelectedTarget | null;
+  isolated: boolean;
+  hiddenKeys: Set<string>;
+  synced: boolean;
+  dragMode?: DragMode;
+  fitKey: number;
+  focusKey: number;
+  onSelectVariant?: (variantId: string) => void;
+  onPickTarget: (target: SelectedTarget | null) => void;
+  onHover: (info: HoverInfo | null) => void;
+  baseName?: string;
+  variantLabels?: Record<string, string>;
+  onRenameBase?: (name: string) => void;
+  onRenameVariant?: (variantId: string, name: string) => void;
+}
+
+// ------------------------------------------------------------------ scene engine
+
+interface EngineProps extends StudioViewportProps {
+  paneElementsRef: React.MutableRefObject<(HTMLDivElement | null)[]>;
+  splitMountSeq: number;
+  resetPaneKey: { pane: number; seq: number } | null;
+  axisPlan: AxisPlan;
+  onContextLost: () => void;
+  onContextRestored: () => void;
+}
+
+function StudioEngine({
+  variants,
+  activeVariantId,
+  theme,
+  layout,
+  singleMode,
+  overlayFocus,
+  fadeUnchanged,
+  wipe,
+  scrubbing,
+  angle,
+  axisPlan,
+  selected,
+  isolated,
+  hiddenKeys,
+  synced,
+  dragMode = "orbit",
+  fitKey,
+  focusKey,
+  resetPaneKey,
+  paneElementsRef,
+  splitMountSeq,
+  onPickTarget,
+  onHover,
+  onContextLost,
+  onContextRestored,
+}: EngineProps) {
+  const { camera, gl, scene: threeScene, size, invalidate } = useThree();
+  const singleControlsRef = useRef<ThreeOrbitControls | null>(null);
+  const cutPlaneGroupRef = useRef<Group | null>(null);
+
+  const activeVariant = useMemo(
+    () => variants.find((v) => v.id === activeVariantId) ?? variants[0],
+    [variants, activeVariantId],
+  );
+
+  // Context loss/restore guard tied to actual connected canvas
+  useEffect(() => {
+    const canvas = gl.domElement;
+    gl.setClearColor(0x000000, 0);
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      if (canvas.isConnected) onContextLost();
+    };
+    const onRestored = () => {
+      if (canvas.isConnected) onContextRestored();
+    };
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    return () => {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+    };
+  }, [gl, onContextLost, onContextRestored]);
+
+  // Compiled geometry cache keyed by Scene (disposed on cleanup/variants change)
+  const geomCache = useMemo(() => {
+    const map = new Map<Scene, BuiltGeometry[]>();
+    for (const v of variants) {
+      if (!map.has(v.scene)) map.set(v.scene, buildGeometries(v.scene, theme));
+    }
+    return map;
+  }, [variants]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    for (const geoms of geomCache.values()) recolorSurfaceGeometries(geoms, theme);
+    invalidate();
+  }, [geomCache, theme, invalidate]);
+
+  useEffect(() => {
+    return () => {
+      for (const geoms of geomCache.values()) {
+        for (const bg of geoms) {
+          bg.mesh.dispose();
+          bg.edges.dispose();
+        }
+      }
+    };
+  }, [geomCache]);
+
+  // Dedicated material banks (base & head get independent clipping planes in Wipe and overlay roles)
+  const baseBank = useMemo(() => makeMaterialBank(theme), [theme]);
+  const headBank = useMemo(() => makeMaterialBank(theme), [theme]);
+  useEffect(() => {
+    return () => {
+      baseBank.dispose();
+      headBank.dispose();
+    };
+  }, [baseBank, headBank]);
+
+  const basePlane = useMemo(() => new Plane(new Vector3(-1, 0, 0), 0), []);
+  const headPlane = useMemo(() => new Plane(new Vector3(1, 0, 0), 0), []);
+
+  // Build Three.js groups for Base + every variant head (shared across all layouts & modes)
+  const sceneGroups = useMemo(() => {
+    const baseVariant = variants[0];
+    const baseData = buildGroupForSide(
+      baseVariant.id,
+      "base",
+      baseVariant.scene,
+      geomCache.get(baseVariant.scene)!,
+      baseBank,
+      false,
+    );
+    const heads = new Map<string, BuiltPaneData>();
+    const activeBases = new Map<string, BuiltPaneData>();
+    for (const v of variants) {
+      const geoms = geomCache.get(v.scene)!;
+      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, geoms, headBank, true));
+      activeBases.set(
+        v.id,
+        v === baseVariant
+          ? baseData
+          : buildGroupForSide(v.id, "base", v.scene, geoms, baseBank, false),
+      );
+    }
+    return { baseData, heads, activeBases };
+  }, [variants, geomCache, baseBank, headBank]);
+
+  // Mount/unmount groups into scene graph cleanly
+  const mountedRootRef = useRef<Group | null>(null);
+  useEffect(() => {
+    const root = mountedRootRef.current;
+    if (!root) return;
+    while (root.children.length) root.remove(root.children[0]);
+    const added = new Set<Group>();
+    const addOnce = (g: Group) => {
+      if (!added.has(g)) {
+        added.add(g);
+        g.visible = false;
+        root.add(g);
+      }
+    };
+    addOnce(sceneGroups.baseData.group);
+    sceneGroups.activeBases.forEach((d) => addOnce(d.group));
+    sceneGroups.heads.forEach((d) => addOnce(d.group));
+    invalidate();
+  }, [sceneGroups, invalidate]);
+
+  // Optical cut plane reticle for Wipe
+  const cutPlaneGeom = useMemo(() => {
+    const pad = axisPlan.radius * 0.12;
+    const h = axisPlan.size.z + pad * 2;
+    const w = (axisPlan.axis === "x" ? axisPlan.size.y : axisPlan.size.x) + pad * 2;
+    const planeGeo = new PlaneGeometry(w, h);
+    const frameEdges = new EdgesGeometry(planeGeo);
+    return { planeGeo, frameEdges };
+  }, [axisPlan]);
+
+  useEffect(() => {
+    return () => {
+      cutPlaneGeom.planeGeo.dispose();
+      cutPlaneGeom.frameEdges.dispose();
+    };
+  }, [cutPlaneGeom]);
+
+  const cutFillMat = useMemo(
+    () =>
+      new MeshBasicMaterial({
+        color: new Color(STUDIO_PALETTES[theme].cutFrame),
+        transparent: true,
+        opacity: 0.02,
+        depthWrite: false,
+        side: DoubleSide,
+      }),
+    [theme],
+  );
+  const cutLineMat = useMemo(
+    () =>
+      new LineBasicMaterial({
+        color: new Color(STUDIO_PALETTES[theme].cutFrame),
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+      }),
+    [theme],
+  );
+  useEffect(() => {
+    return () => {
+      cutFillMat.dispose();
+      cutLineMat.dispose();
+    };
+  }, [cutFillMat, cutLineMat]);
+
+  // Selection match helper (matches consistently across ALL panes/revisions)
+  const selectedMatch = useMemo(() => {
+    if (!selected) return null;
+    if (selected.kind === "part") {
+      return {
+        keys: new Set<string>([selected.partKey]),
+        names: new Set<string>([selected.name]),
+        exactBase: new Set<number>(),
+        exactHead: new Set<number>(),
+      };
+    }
+    const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
+    const ch = v.report.changes[selected.changeIndex];
+    const keys = new Set<string>();
+    const names = new Set<string>();
+    const exactBase = new Set<number>(ch?.occ.base ?? []);
+    const exactHead = new Set<number>(ch?.occ.head ?? []);
+    if (ch) {
+      for (const bi of ch.occ.base) {
+        const occ = v.scene.base[bi];
+        if (occ) {
+          keys.add(occurrenceKey(occ, "base", bi));
+          if (occ.name) names.add(occ.name);
+        }
+      }
+      for (const hi of ch.occ.head) {
+        const occ = v.scene.head[hi];
+        if (occ) {
+          keys.add(occurrenceKey(occ, "head", hi));
+          if (occ.name) names.add(occ.name);
+        }
+      }
+    }
+    return { keys, names, exactBase, exactHead };
+  }, [selected, variants, activeVariant]);
+
+  // Precompute clean display labels matching the Changes panel for hover tooltips
+  const changeLabelCache = useMemo(() => {
+    const map = new Map<string, Map<number, string>>();
+    for (const v of variants) {
+      const inner = new Map<number, string>();
+      for (const row of changeRows(v.report, v.scene, v.fileName)) {
+        inner.set(row.i, cleanDisplayName(partName(row)));
+      }
+      map.set(v.id, inner);
+    }
+    return map;
+  }, [variants]);
+
+  const hasSelection = selected !== null;
+
+  // Apply materials, fadeUnchanged, overlay z-fighting separation, isolate, and hidden keys
+  useEffect(() => {
+    const isOverlay = layout === "single" && singleMode === "overlay";
+    const isStandard = layout === "single" && singleMode === "standard";
+    const isSplit = layout === "split";
+
+    if (isOverlay) {
+      baseBank.setOverlayRole(overlayFocus === "old" ? "fg" : "bg");
+      headBank.setOverlayRole(overlayFocus === "new" ? "fg" : "bg");
+    } else {
+      baseBank.setOverlayRole("none");
+      headBank.setOverlayRole("none");
+    }
+
+    const applyToPane = (pane: BuiltPaneData, isReferencePane: boolean) => {
+      const bank = pane.side === "base" ? baseBank : headBank;
+      const geoms = geomCache.get(pane.scene)!;
+      const isSelectedVariant =
+        selected?.kind === "change" && selected.variantId === pane.variantId;
+      const isOverlayBg =
+        isOverlay &&
+        ((overlayFocus === "new" && pane.side === "base") ||
+          (overlayFocus === "old" && pane.side === "head"));
+      const isOverlayFg = isOverlay && !isOverlayBg;
+
+      pane.meshes.forEach((mesh, idx) => {
+        const meta = mesh.userData.pick as PickMeta;
+        const occ = pane.occs[meta.occIndex];
+        const isHidden = hiddenKeys.has(meta.partKey);
+        if (isHidden) {
+          mesh.visible = false;
+          pane.edges[idx].visible = false;
+          return;
+        }
+
+        let isSel = false;
+        if (selectedMatch) {
+          if (isSelectedVariant) {
+            isSel =
+              (pane.side === "base" && selectedMatch.exactBase.has(meta.occIndex)) ||
+              (pane.side === "head" && selectedMatch.exactHead.has(meta.occIndex));
+          } else {
+            const hasIdentity = Boolean((occ.path && occ.path.trim()) || (occ.id && occ.id.trim()));
+            if (selectedMatch.keys.has(meta.partKey)) {
+              isSel = true;
+            } else if (!hasIdentity && meta.name !== "Unnamed part" && selectedMatch.names.has(meta.name)) {
+              isSel = true;
+            }
+          }
+        }
+
+        if (isolated && hasSelection && !isSel) {
+          mesh.visible = false;
+          pane.edges[idx].visible = false;
+          return;
+        }
+
+        const isSelectedMovedBase =
+          isStandard &&
+          pane.side === "base" &&
+          selected?.kind === "change" &&
+          isSelectedVariant &&
+          selectedMatch !== null &&
+          selectedMatch.exactBase.has(meta.occIndex) &&
+          activeVariant.report.changes[selected.changeIndex]?.category === "position_modified";
+
+        // In Standard single mode, show base ONLY for removed parts (red) and selected Moved change (ghost)
+        if (isStandard && pane.side === "base" && occ.s !== "removed" && !isSelectedMovedBase) {
+          mesh.visible = false;
+          pane.edges[idx].visible = false;
+          return;
+        }
+
+        // Determine if this mesh should render as ghost
+        let isGhost = false;
+        let isOverlayGhostMat = false;
+
+        if (isSelectedMovedBase) {
+          isGhost = true;
+          isOverlayGhostMat = true;
+        } else if (isOverlayBg) {
+          const keepSolidAccent =
+            (overlayFocus === "new" && occ.s === "removed") ||
+            (overlayFocus === "old" && occ.s === "added");
+          if (hasSelection && !isSel) {
+            isGhost = true;
+          } else if (!keepSolidAccent) {
+            isGhost = true;
+            isOverlayGhostMat = true;
+          }
+        } else if (hasSelection && !isSel) {
+          isGhost = true;
+        } else if (!hasSelection) {
+          if (isReferencePane) {
+            // Pane 0 in Side-by-Side: fade ONLY genuinely unchanged parts; keep changed parts solid
+            if (fadeUnchanged && !occ.s) isGhost = true;
+          } else if (fadeUnchanged && !occ.s) {
+            isGhost = true;
+          }
+        }
+
+        const bg = geoms[occ.g];
+        let mat: MeshStandardMaterial;
+        let edgeMat: LineBasicMaterial;
+
+        if (isGhost) {
+          mat = isOverlayGhostMat ? bank.overlayGhost : bank.ghost;
+          edgeMat = bank.edgeFaint;
+        } else if (isReferencePane) {
+          // Reference pane NEVER shows stale v1 orange/blue diff colors — ONLY removed parts in red
+          if (occ.s === "removed" && bank.byCat.has("removed")) {
+            mat = bank.byCat.get("removed")!;
+            edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
+          } else {
+            mat = bank.neutral;
+            edgeMat = isSel ? bank.edgeSelected : bank.edgeSolid;
+          }
+        } else {
+          const useSurface = occ.s === "geometry_modified" && !!bg?.hotMask;
+          if (useSurface) {
+            mat = bank.surface;
+            edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
+          } else if (occ.s && bank.byCat.has(occ.s)) {
+            mat = bank.byCat.get(occ.s)!;
+            edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
+          } else {
+            mat = bank.neutral;
+            edgeMat = isSel ? bank.edgeSelected : bank.edgeSolid;
+          }
+        }
+
+        meta.isGhost = isGhost;
+        mesh.material = mat;
+        mesh.visible = true;
+        mesh.renderOrder = isSelectedMovedBase ? 1 : isOverlayBg ? (isGhost ? 1 : 2) : isOverlayFg ? 3 : 0;
+        pane.edges[idx].material = edgeMat;
+        pane.edges[idx].visible = true;
+        pane.edges[idx].renderOrder = mesh.renderOrder;
+      });
+    };
+
+    const activeRefBase = sceneGroups.activeBases.get(activeVariant.id) ?? sceneGroups.baseData;
+    applyToPane(sceneGroups.baseData, isSplit && sceneGroups.baseData === activeRefBase);
+    sceneGroups.activeBases.forEach((d) => {
+      if (d !== sceneGroups.baseData) applyToPane(d, isSplit && d === activeRefBase);
+    });
+    sceneGroups.heads.forEach((d) => applyToPane(d, false));
+    invalidate();
+  }, [
+    sceneGroups,
+    activeVariant.id,
+    baseBank,
+    headBank,
+    geomCache,
+    layout,
+    singleMode,
+    overlayFocus,
+    fadeUnchanged,
+    selected,
+    selectedMatch,
+    hasSelection,
+    isolated,
+    hiddenKeys,
+    invalidate,
+  ]);
+
+  // Clipping plane math for Wipe
+  const isWipe = layout === "single" && singleMode === "wipe";
+  const pureOld = isWipe && wipe <= 0.05;
+  const pureNew = isWipe && wipe >= 99.95;
+  const showCutPlane = isWipe && !pureOld && !pureNew && selected === null;
+  const span = Math.max(axisPlan.maxC - axisPlan.minC, 1e-3);
+  const cutCoord = axisPlan.maxC - (wipe / 100) * span;
+
+  useEffect(() => {
+    if (isWipe && !pureOld && !pureNew) {
+      basePlane.normal.copy(axisPlan.dir).negate();
+      basePlane.constant = cutCoord;
+      headPlane.normal.copy(axisPlan.dir);
+      headPlane.constant = -cutCoord;
+      baseBank.setPlanes([basePlane]);
+      headBank.setPlanes([headPlane]);
+      cutFillMat.opacity = scrubbing ? 0.06 : 0.02;
+      cutLineMat.opacity = scrubbing ? 0.42 : 0.16;
+    } else {
+      baseBank.setPlanes([]);
+      headBank.setPlanes([]);
+    }
+    invalidate();
+  }, [isWipe, pureOld, pureNew, cutCoord, axisPlan, basePlane, headPlane, baseBank, headBank, scrubbing, cutFillMat, cutLineMat, invalidate]);
+
+  // Clean perspective projection (no setViewOffset hack)
+  useEffect(() => {
+    const pCam = camera as PerspectiveCamera;
+    pCam.clearViewOffset();
+    pCam.aspect = Math.max(size.width, 1) / Math.max(size.height, 1);
+    pCam.updateProjectionMatrix();
+    invalidate();
+  }, [camera, size.width, size.height, layout, invalidate]);
+
+  // Compute whole-model camera pose using actual pane aspect ratio
+  const wholePose = useCallback(
+    (paneAspectOverride?: number) => {
+      const dir = new Vector3(angle[0], angle[1], angle[2]).normalize();
+      const vFov = (35 * Math.PI) / 180;
+      let paneAspect: number;
+      if (paneAspectOverride && paneAspectOverride > 0) {
+        paneAspect = paneAspectOverride;
+      } else if (layout === "split") {
+        const el = paneElementsRef.current[0];
+        if (el && el.clientWidth > 0 && el.clientHeight > 0) {
+          paneAspect = el.clientWidth / el.clientHeight;
+        } else {
+          const nPanes = Math.max(1 + variants.length, 1);
+          paneAspect = Math.max(size.width / nPanes, 1) / Math.max(size.height - 34, 1);
+        }
+      } else {
+        paneAspect = Math.max(size.width, 1) / Math.max(size.height, 1);
+      }
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * paneAspect);
+      const limitingFov = Math.min(vFov, hFov);
+      const fitDist =
+        (axisPlan.radius / Math.sin(Math.max(limitingFov, 0.2) / 2)) *
+        (layout === "split" ? 1.12 : 1.05);
+      const dist = Math.max(fitDist, axisPlan.radius * 3.0, 10);
+      return {
+        target: axisPlan.center.clone(),
+        pos: axisPlan.center.clone().addScaledVector(dir, dist),
+      };
+    },
+    [angle, axisPlan, layout, variants.length, size.height, size.width, paneElementsRef],
+  );
+
+  // Compute selected target bounding box in world frame
+  const computeSelectionBox = useCallback((): Box3 | null => {
+    if (!selected) return null;
+    const box = new Box3();
+    const tmp = new Box3();
+    const m4 = new Matrix4();
+    const world = new Matrix4();
+
+    const expandOcc = (scene: Scene, side: Side, occIdx: number) => {
+      const occ = scene[side][occIdx];
+      if (!occ || occ.g < 0) return;
+      const geoms = geomCache.get(scene);
+      const bb = geoms?.[occ.g]?.mesh.boundingBox;
+      if (!bb) return;
+      tmp.copy(bb);
+      const r = occ.m;
+      m4.set(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], 0, 0, 0, 1);
+      if (side === "head") world.multiplyMatrices(registrationInverse(scene.registration), m4);
+      else world.copy(m4);
+      tmp.applyMatrix4(world);
+      box.union(tmp);
+    };
+
+    if (selected.kind === "part") {
+      const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
+      expandOcc(v.scene, selected.side, selected.occIndex);
+    } else {
+      const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
+      const ch = v.report.changes[selected.changeIndex];
+      if (ch) {
+        ch.occ.base.forEach((bi) => expandOcc(v.scene, "base", bi));
+        ch.occ.head.forEach((hi) => expandOcc(v.scene, "head", hi));
+      }
+    }
+    return box.isEmpty() ? null : box;
+  }, [selected, variants, activeVariant, geomCache]);
+
+  // ── Shared camera pose across Single view ↔ Side-by-Side
+  const sharedPoseRef = useRef<{ pos: Vector3; target: Vector3 } | null>(null);
+  const prevVariantsRef = useRef<VariantRevision[]>(variants);
+  const prevLayoutRef = useRef<StudioLayout>(layout);
+  const goalRef = useRef<{ pos: Vector3; target: Vector3 } | null>(null);
+  const initializedRef = useRef(false);
+  const userZoomedRef = useRef(false);
+  const hadSelectionRef = useRef(false);
+  const lastCamDistRef = useRef<number | null>(null);
+  const dragModeRef = useRef<DragMode>(dragMode);
+  dragModeRef.current = dragMode;
+
+  // ── Per-Pane Cameras & Independent/Synced OrbitControls for N-Up Side-by-Side
+  const paneCount = 1 + variants.length;
+  const paneCamerasRef = useRef<PerspectiveCamera[]>([]);
+  const paneControlsRef = useRef<ThreeOrbitControls[]>([]);
+  const syncingRef = useRef(false);
+  const lastInteractedPaneRef = useRef(0);
+  const syncedRef = useRef(synced);
+  syncedRef.current = synced;
+
+  useEffect(() => {
+    if (layout !== "split") {
+      for (const c of paneControlsRef.current) c.dispose();
+      paneControlsRef.current = [];
+      paneCamerasRef.current = [];
+      return;
+    }
+
+    const cams: PerspectiveCamera[] = [];
+    const ctrls: ThreeOrbitControls[] = [];
+    const saved = sharedPoseRef.current;
+    let isReady = false;
+
+    for (let i = 0; i < paneCount; i++) {
+      const el = paneElementsRef.current[i];
+      if (!el) continue;
+      const aspect = Math.max(el.clientWidth, 1) / Math.max(el.clientHeight, 1);
+      const pose = wholePose(aspect);
+      const pCam = new PerspectiveCamera(
+        35,
+        aspect,
+        Math.max(axisPlan.radius * 0.002, 0.05),
+        Math.max(axisPlan.radius * 120, 1e5),
+      );
+      pCam.up.set(0, 0, 1);
+      pCam.position.copy(saved ? saved.pos : pose.pos);
+
+      const ctrl = new ThreeOrbitControls(pCam, el);
+      ctrl.target.copy(saved ? saved.target : pose.target);
+      ctrl.enableDamping = true;
+      ctrl.dampingFactor = 0.085;
+      ctrl.enablePan = true;
+      ctrl.screenSpacePanning = true;
+      ctrl.panSpeed = 0.9;
+      ctrl.mouseButtons =
+        dragModeRef.current === "pan"
+          ? { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
+          : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+      ctrl.minDistance = Math.max(axisPlan.radius * 0.2, 1);
+      ctrl.maxDistance = Math.max(axisPlan.radius * 16, 100);
+      ctrl.update();
+
+      ctrl.addEventListener("start", () => {
+        lastInteractedPaneRef.current = i;
+        goalRef.current = null;
+        lastCamDistRef.current = pCam.position.distanceTo(ctrl.target);
+      });
+      ctrl.addEventListener("change", () => {
+        if (isReady && !syncingRef.current && !goalRef.current) {
+          const d = pCam.position.distanceTo(ctrl.target);
+          if (lastCamDistRef.current !== null && Math.abs(d - lastCamDistRef.current) / Math.max(lastCamDistRef.current, 1e-3) > 0.01) {
+            userZoomedRef.current = true;
+          }
+          lastCamDistRef.current = d;
+        }
+        if (isReady && !syncingRef.current && (i === lastInteractedPaneRef.current || syncedRef.current)) {
+          sharedPoseRef.current = {
+            pos: pCam.position.clone(),
+            target: ctrl.target.clone(),
+          };
+        }
+        if (syncedRef.current && !syncingRef.current) {
+          syncingRef.current = true;
+          for (let j = 0; j < ctrls.length; j++) {
+            if (j === i) continue;
+            cams[j].position.copy(pCam.position);
+            cams[j].zoom = pCam.zoom;
+            cams[j].updateProjectionMatrix();
+            ctrls[j].target.copy(ctrl.target);
+            ctrls[j].update();
+          }
+          syncingRef.current = false;
+        }
+        invalidate();
+      });
+
+      cams.push(pCam);
+      ctrls.push(ctrl);
+    }
+
+    isReady = true;
+    paneCamerasRef.current = cams;
+    paneControlsRef.current = ctrls;
+    lastInteractedPaneRef.current = 0;
+    invalidate();
+
+    return () => {
+      for (const c of ctrls) c.dispose();
+      paneControlsRef.current = [];
+      paneCamerasRef.current = [];
+    };
+  }, [layout, paneCount, variants, axisPlan, paneElementsRef, splitMountSeq, invalidate]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Re-invalidate on viewport size changes (e.g. toggling docked right panel)
+  useEffect(() => {
+    if (layout === "split") {
+      paneCamerasRef.current.forEach((cam, idx) => {
+        const el = paneElementsRef.current[idx];
+        if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return;
+        cam.aspect = el.clientWidth / el.clientHeight;
+        cam.updateProjectionMatrix();
+      });
+    }
+    invalidate();
+  }, [size.width, size.height, layout, paneElementsRef, invalidate]);
+
+  // Snap all panes to last-interacted pane when toggling Independent -> Synced
+  useEffect(() => {
+    if (layout !== "split" || !synced) return;
+    const cams = paneCamerasRef.current;
+    const ctrls = paneControlsRef.current;
+    const srcIdx = Math.min(lastInteractedPaneRef.current, Math.max(ctrls.length - 1, 0));
+    if (!cams[srcIdx] || !ctrls[srcIdx]) return;
+    syncingRef.current = true;
+    for (let j = 0; j < ctrls.length; j++) {
+      if (j === srcIdx) continue;
+      cams[j].position.copy(cams[srcIdx].position);
+      cams[j].zoom = cams[srcIdx].zoom;
+      cams[j].updateProjectionMatrix();
+      ctrls[j].target.copy(ctrls[srcIdx].target);
+      ctrls[j].update();
+    }
+    syncingRef.current = false;
+    invalidate();
+  }, [synced, layout, invalidate]);
+
+  // Per-pane reset button handler
+  useEffect(() => {
+    if (!resetPaneKey || layout !== "split") return;
+    const idx = resetPaneKey.pane;
+    const el = paneElementsRef.current[idx];
+    const cam = paneCamerasRef.current[idx];
+    const ctrl = paneControlsRef.current[idx];
+    if (!cam || !ctrl) return;
+    const aspect = el && el.clientWidth > 0 && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : undefined;
+    const pose = wholePose(aspect);
+    cam.position.copy(pose.pos);
+    ctrl.target.copy(pose.target);
+    ctrl.update();
+    invalidate();
+  }, [resetPaneKey, layout, paneElementsRef, wholePose, invalidate]);
+
+  // Restore shared pose when switching Side-by-Side -> Single view
+  useEffect(() => {
+    const prevLayout = prevLayoutRef.current;
+    prevLayoutRef.current = layout;
+    if (prevLayout === "split" && layout === "single" && sharedPoseRef.current) {
+      const saved = sharedPoseRef.current;
+      camera.position.copy(saved.pos);
+      if (singleControlsRef.current) {
+        singleControlsRef.current.target.copy(saved.target);
+        singleControlsRef.current.update();
+      } else {
+        camera.lookAt(saved.target);
+      }
+      goalRef.current = null;
+      invalidate();
+    }
+  }, [layout, camera, invalidate]);
+
+  // Fit immediately on assembly switch (variants change) & smooth lerp on explicit Fit (fitKey)
+  useEffect(() => {
+    const variantsChanged = prevVariantsRef.current !== variants;
+    userZoomedRef.current = false;
+    lastCamDistRef.current = null;
+    if (variantsChanged) {
+      prevVariantsRef.current = variants;
+      sharedPoseRef.current = null;
+      initializedRef.current = false;
+      hadSelectionRef.current = false;
+    }
+
+    const pose = wholePose();
+    if (!initializedRef.current || variantsChanged) {
+      initializedRef.current = true;
+      camera.position.copy(pose.pos);
+      if (singleControlsRef.current) {
+        singleControlsRef.current.target.copy(pose.target);
+        singleControlsRef.current.update();
+      } else {
+        camera.lookAt(pose.target);
+      }
+      paneCamerasRef.current.forEach((c, i) => {
+        const el = paneElementsRef.current[i];
+        const aspect = el && el.clientWidth > 0 && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : undefined;
+        const pPose = wholePose(aspect);
+        c.position.copy(pPose.pos);
+        paneControlsRef.current[i]?.target.copy(pPose.target);
+        paneControlsRef.current[i]?.update();
+      });
+      sharedPoseRef.current = { pos: pose.pos.clone(), target: pose.target.clone() };
+      goalRef.current = null;
+      invalidate();
+      return;
+    }
+    const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      camera.position.copy(pose.pos);
+      if (singleControlsRef.current) {
+        singleControlsRef.current.target.copy(pose.target);
+        singleControlsRef.current.update();
+      }
+      paneCamerasRef.current.forEach((c, i) => {
+        const el = paneElementsRef.current[i];
+        const aspect = el && el.clientWidth > 0 && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : undefined;
+        const pPose = wholePose(aspect);
+        c.position.copy(pPose.pos);
+        paneControlsRef.current[i]?.target.copy(pPose.target);
+        paneControlsRef.current[i]?.update();
+      });
+      sharedPoseRef.current = { pos: pose.pos.clone(), target: pose.target.clone() };
+      goalRef.current = null;
+    } else {
+      goalRef.current = pose;
+    }
+    invalidate();
+  }, [variants, fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const buttons =
+      dragMode === "pan"
+        ? { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
+        : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+    if (singleControlsRef.current) {
+      singleControlsRef.current.enablePan = true;
+      singleControlsRef.current.screenSpacePanning = true;
+      singleControlsRef.current.panSpeed = 0.9;
+      singleControlsRef.current.mouseButtons = buttons;
+    }
+    for (const c of paneControlsRef.current) {
+      c.enablePan = true;
+      c.screenSpacePanning = true;
+      c.panSpeed = 0.9;
+      c.mouseButtons = buttons;
+    }
+  }, [dragMode, layout, splitMountSeq]);
+
+  useEffect(() => {
+    if (focusKey === 0) return;
+    const bb = computeSelectionBox();
+    if (!bb) return;
+    const target = bb.getCenter(new Vector3());
+    const radius = Math.max(bb.getBoundingSphere(new Sphere()).radius, axisPlan.radius * 0.12);
+    const refCam =
+      layout === "split" && paneCamerasRef.current[0] ? paneCamerasRef.current[0] : camera;
+    const refTgt =
+      layout === "split" && paneControlsRef.current[0]
+        ? paneControlsRef.current[0].target
+        : singleControlsRef.current?.target ?? axisPlan.center;
+    const currentDist = refCam.position.distanceTo(refTgt);
+    const dir = refCam.position.clone().sub(refTgt);
+    if (dir.lengthSq() < 1e-4) dir.set(angle[0], angle[1], angle[2]);
+    dir.normalize();
+    const autoDist = Math.max(radius * 3.6, axisPlan.radius * 0.52);
+    const dist =
+      userZoomedRef.current || hadSelectionRef.current
+        ? Math.max(currentDist, radius * 1.4)
+        : autoDist;
+    hadSelectionRef.current = true;
+    const pos = target.clone().addScaledVector(dir, dist);
+    lastCamDistRef.current = dist;
+
+    const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      camera.position.copy(pos);
+      singleControlsRef.current?.target.copy(target);
+      singleControlsRef.current?.update();
+      paneCamerasRef.current.forEach((c, i) => {
+        c.position.copy(pos);
+        paneControlsRef.current[i]?.target.copy(target);
+        paneControlsRef.current[i]?.update();
+      });
+      goalRef.current = null;
+    } else {
+      goalRef.current = { pos, target };
+    }
+    invalidate();
+  }, [focusKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Unified pointer picking & hover (handles BOTH single-pane AND N-up Side-by-Side panes)
+  useEffect(() => {
+    const raycaster = new Raycaster();
+    const ndc = new Vector2();
+
+    const activeSingleTargets = (): Group[] => {
+      const baseD = sceneGroups.activeBases.get(activeVariant.id) ?? sceneGroups.baseData;
+      const headD = sceneGroups.heads.get(activeVariant.id)!;
+      if (isWipe) {
+        if (pureOld) return [baseD.group];
+        if (pureNew) return [headD.group];
+        return [headD.group, baseD.group];
+      }
+      if (singleMode === "overlay" && overlayFocus === "old") {
+        return [baseD.group, headD.group];
+      }
+      return [headD.group, baseD.group];
+    };
+
+    const metaToTarget = (meta: PickMeta): SelectedTarget => {
+      const v = variants.find((x) => x.id === meta.variantId) ?? activeVariant;
+      const chIdx = mostSpecificChangeIndex(v, meta.side, meta.occIndex);
+      if (chIdx >= 0) {
+        return { kind: "change", changeIndex: chIdx, variantId: v.id };
+      }
+      const occ = v.scene[meta.side][meta.occIndex];
+      return {
+        kind: "part",
+        side: meta.side,
+        occIndex: meta.occIndex,
+        variantId: v.id,
+        name: meta.name,
+        path: meta.path,
+        dimsMm: occ ? computeOccurrenceDims(v.scene, occ) : [0, 0, 0],
+        statusLabel: meta.statusLabel,
+        category: meta.category,
+        partKey: meta.partKey,
+      };
+    };
+
+    const pickAt = (clientX: number, clientY: number, paneIdx: number | null): PickMeta | null => {
+      if (layout === "split" && paneIdx !== null) {
+        const el = paneElementsRef.current[paneIdx];
+        const cam = paneCamerasRef.current[paneIdx];
+        if (!el || !cam) return null;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+        ndc.set(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        const grp =
+          paneIdx === 0
+            ? (sceneGroups.activeBases.get(activeVariant.id) ?? sceneGroups.baseData).group
+            : sceneGroups.heads.get(variants[paneIdx - 1]?.id ?? "")?.group;
+        if (!grp) return null;
+        const prev = grp.visible;
+        grp.visible = true;
+        raycaster.setFromCamera(ndc, cam);
+        const hit = solidFirstPick(raycaster, [grp]);
+        grp.visible = prev;
+        return hit;
+      }
+
+      const canvas = gl.domElement;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      ndc.set(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const targets = activeSingleTargets();
+      return solidFirstPick(raycaster, targets);
+    };
+
+    let downX = 0;
+    let downY = 0;
+    let activePaneIdx: number | null = null;
+    const cleanups: (() => void)[] = [];
+
+    const attach = (el: HTMLElement, paneIdx: number | null) => {
+      const onDown = (e: PointerEvent) => {
+        downX = e.clientX;
+        downY = e.clientY;
+        activePaneIdx = paneIdx;
+      };
+      const onUp = (e: PointerEvent) => {
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+        if (activePaneIdx !== paneIdx) return;
+        const hit = pickAt(e.clientX, e.clientY, paneIdx);
+        onPickTarget(hit ? metaToTarget(hit) : null);
+      };
+      const onMove = (e: PointerEvent) => {
+        if (e.buttons !== 0) {
+          onHover(null);
+          return;
+        }
+        const hit = pickAt(e.clientX, e.clientY, paneIdx);
+        el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
+        if (hit) {
+          const v = variants.find((x) => x.id === hit.variantId) ?? activeVariant;
+          const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex);
+          const resolvedName =
+            chIdx >= 0
+              ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
+              : cleanDisplayName(hit.name);
+          const resolvedStatus =
+            chIdx >= 0
+              ? statusLabelFor(v.report.changes[chIdx]?.category)
+              : hit.statusLabel;
+          const r = el.getBoundingClientRect();
+          onHover({
+            name: resolvedName,
+            statusLabel: resolvedStatus,
+            x: e.clientX,
+            y: e.clientY,
+            bounds:
+              layout === "split" && paneIdx !== null
+                ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+                : undefined,
+          });
+        } else {
+          onHover(null);
+        }
+      };
+      const onLeave = () => onHover(null);
+
+      el.addEventListener("pointerdown", onDown);
+      el.addEventListener("pointerup", onUp);
+      el.addEventListener("pointermove", onMove);
+      el.addEventListener("pointerleave", onLeave);
+      cleanups.push(() => {
+        el.removeEventListener("pointerdown", onDown);
+        el.removeEventListener("pointerup", onUp);
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerleave", onLeave);
+      });
+    };
+
+    if (layout === "split") {
+      for (let i = 0; i < paneCount; i++) {
+        const el = paneElementsRef.current[i];
+        if (el) attach(el, i);
+      }
+    } else {
+      attach(gl.domElement, null);
+    }
+
+    return () => {
+      cleanups.forEach((fn) => fn());
+      onHover(null);
+    };
+  }, [
+    layout,
+    singleMode,
+    overlayFocus,
+    isWipe,
+    paneCount,
+    variants,
+    activeVariant,
+    sceneGroups,
+    gl,
+    camera,
+    pureOld,
+    pureNew,
+    paneElementsRef,
+    splitMountSeq,
+    changeLabelCache,
+    onPickTarget,
+    onHover,
+  ]);
+
+  // Unified priority-1 renderer (ONE persistent WebGL context)
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const goal = goalRef.current;
+
+    if (goal) {
+      const t = 1 - Math.exp(-8.5 * dt);
+      if (layout === "split") {
+        let moving = false;
+        paneCamerasRef.current.forEach((c, i) => {
+          const ctrl = paneControlsRef.current[i];
+          if (!ctrl) return;
+          c.position.lerp(goal.pos, t);
+          ctrl.target.lerp(goal.target, t);
+          ctrl.update();
+          if (c.position.distanceTo(goal.pos) >= axisPlan.radius * 0.004) moving = true;
+        });
+        if (!moving) goalRef.current = null;
+        else invalidate();
+      } else if (singleControlsRef.current) {
+        camera.position.lerp(goal.pos, t);
+        singleControlsRef.current.target.lerp(goal.target, t);
+        singleControlsRef.current.update();
+        if (
+          camera.position.distanceTo(goal.pos) < axisPlan.radius * 0.004 &&
+          singleControlsRef.current.target.distanceTo(goal.target) < axisPlan.radius * 0.004
+        ) {
+          camera.position.copy(goal.pos);
+          singleControlsRef.current.target.copy(goal.target);
+          singleControlsRef.current.update();
+          goalRef.current = null;
+        } else {
+          invalidate();
+        }
+      }
+    }
+
+    const cutGrp = cutPlaneGroupRef.current;
+    const allGroups: Group[] = [sceneGroups.baseData.group];
+    sceneGroups.activeBases.forEach((d) => allGroups.push(d.group));
+    sceneGroups.heads.forEach((d) => allGroups.push(d.group));
+    const hideAll = () => allGroups.forEach((g) => { g.visible = false; });
+
+    if (layout === "split") {
+      const canvasRect = gl.domElement.getBoundingClientRect();
+      const prevAutoClear = gl.autoClear;
+      gl.autoClear = false;
+      gl.setScissorTest(true);
+      if (cutGrp) cutGrp.visible = false;
+
+      // Clear full canvas once before scissored pane draws
+      gl.setViewport(0, 0, Math.max(size.width, 1), Math.max(size.height, 1));
+      gl.setScissor(0, 0, Math.max(size.width, 1), Math.max(size.height, 1));
+      gl.clear();
+
+      for (let i = 0; i < paneCount; i++) {
+        const el = paneElementsRef.current[i];
+        const pCam = paneCamerasRef.current[i];
+        const pCtrl = paneControlsRef.current[i];
+        if (!el || !pCam || !pCtrl) continue;
+
+        const paneRect = el.getBoundingClientRect();
+        if (paneRect.width <= 0 || paneRect.height <= 0) continue;
+
+        pCtrl.update();
+
+        const x = paneRect.left - canvasRect.left;
+        const y = canvasRect.bottom - paneRect.bottom;
+        const w = paneRect.width;
+        const h = paneRect.height;
+
+        pCam.aspect = w / h;
+        pCam.updateProjectionMatrix();
+
+        hideAll();
+        if (i === 0) {
+          const refBase = sceneGroups.activeBases.get(activeVariant.id) ?? sceneGroups.baseData;
+          refBase.group.visible = true;
+        } else {
+          const v = variants[i - 1];
+          const headD = v ? sceneGroups.heads.get(v.id) : undefined;
+          if (headD) headD.group.visible = true;
+        }
+
+        gl.setViewport(x, y, w, h);
+        gl.setScissor(x, y, w, h);
+        gl.render(threeScene, pCam);
+      }
+
+      gl.setScissorTest(false);
+      gl.setViewport(0, 0, size.width, size.height);
+      gl.autoClear = prevAutoClear;
+      hideAll();
+      return;
+    }
+
+    // Single-pane draw (Standard, Wipe, Overlay)
+    hideAll();
+    const activeBase = sceneGroups.activeBases.get(activeVariant.id) ?? sceneGroups.baseData;
+    const activeHead = sceneGroups.heads.get(activeVariant.id)!;
+
+    if (singleMode === "wipe") {
+      activeBase.group.visible = !pureNew;
+      activeHead.group.visible = !pureOld;
+      if (cutGrp) cutGrp.visible = showCutPlane;
+    } else if (singleMode === "overlay") {
+      activeBase.group.visible = true;
+      activeHead.group.visible = true;
+      if (cutGrp) cutGrp.visible = false;
+    } else {
+      // standard: solid head + removed base parts
+      activeBase.group.visible = true;
+      activeHead.group.visible = true;
+      if (cutGrp) cutGrp.visible = false;
+    }
+
+    gl.setScissorTest(false);
+    gl.setViewport(0, 0, size.width, size.height);
+    gl.render(threeScene, camera);
+  }, 1);
+
+  const r = axisPlan.radius;
+  const cx = axisPlan.center.x;
+  const cy = axisPlan.center.y;
+  const cz = axisPlan.center.z;
+  const isLight = theme === "light";
+
+  const cutSignedPos = cutCoord * axisPlan.sign;
+  const cutPos: [number, number, number] =
+    axisPlan.axis === "x" ? [cutSignedPos, cy, cz] : [cx, cutSignedPos, cz];
+  const cutRot: [number, number, number] =
+    axisPlan.axis === "x" ? [Math.PI / 2, Math.PI / 2, 0] : [Math.PI / 2, 0, 0];
+
+  return (
+    <>
+      <hemisphereLight
+        args={[
+          isLight ? "#FFFFFF" : "#E8EEF8",
+          isLight ? "#D8D3C8" : "#4A5263",
+          isLight ? 1.15 : 1.45,
+        ]}
+      />
+      <directionalLight
+        position={[cx + r * 2.2, cy - r * 1.9, cz + r * 2.8]}
+        intensity={isLight ? 1.55 : 1.85}
+        color={isLight ? "#FFF9F0" : "#FFF8EE"}
+      />
+      <directionalLight
+        position={[cx - r * 2.4, cy + r * 1.4, cz + r * 1.2]}
+        intensity={isLight ? 0.65 : 1.05}
+        color={isLight ? "#E4ECF7" : "#C4D6F0"}
+      />
+      <directionalLight
+        position={[cx - r * 0.6, cy + r * 2.4, cz - r * 1.2]}
+        intensity={isLight ? 0.4 : 0.78}
+        color={isLight ? "#FFFFFF" : "#AFC2DC"}
+      />
+
+      <group ref={mountedRootRef} />
+
+      <group ref={cutPlaneGroupRef} position={cutPos} rotation={cutRot} visible={false} renderOrder={20}>
+        <mesh geometry={cutPlaneGeom.planeGeo} material={cutFillMat} raycast={() => {}} />
+        <lineSegments geometry={cutPlaneGeom.frameEdges} material={cutLineMat} raycast={() => {}} />
+      </group>
+
+      <OrbitControls
+        ref={singleControlsRef}
+        makeDefault
+        enabled={layout !== "split"}
+        enableDamping
+        dampingFactor={0.085}
+        enablePan
+        screenSpacePanning
+        panSpeed={0.9}
+        mouseButtons={
+          dragMode === "pan"
+            ? { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
+            : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }
+        }
+        minDistance={Math.max(r * 0.2, 1)}
+        maxDistance={Math.max(r * 16, 100)}
+        onStart={() => {
+          goalRef.current = null;
+          if (singleControlsRef.current) {
+            lastCamDistRef.current = camera.position.distanceTo(singleControlsRef.current.target);
+          }
+        }}
+        onChange={() => {
+          if (layout === "single" && singleControlsRef.current && !goalRef.current) {
+            const d = camera.position.distanceTo(singleControlsRef.current.target);
+            if (lastCamDistRef.current !== null && Math.abs(d - lastCamDistRef.current) / Math.max(lastCamDistRef.current, 1e-3) > 0.01) {
+              userZoomedRef.current = true;
+            }
+            lastCamDistRef.current = d;
+            sharedPoseRef.current = {
+              pos: camera.position.clone(),
+              target: singleControlsRef.current.target.clone(),
+            };
+          }
+          invalidate();
+        }}
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ exported component
+
+export function StudioViewport(props: StudioViewportProps) {
+  const {
+    variants,
+    activeVariantId,
+    theme,
+    layout,
+    angle,
+    synced,
+    baseName,
+    variantLabels,
+    onSelectVariant,
+    onRenameBase,
+    onRenameVariant,
+  } = props;
+  const [contextLost, setContextLost] = useState(false);
+  const paneElementsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const [splitMountSeq, setSplitMountSeq] = useState(0);
+  const [resetPaneKey, setResetPaneKey] = useState<{ pane: number; seq: number } | null>(null);
+  const [editingPaneId, setEditingPaneId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+
+  const axisPlan = useMemo(() => computeAxisPlan(variants, angle), [variants, angle]);
+
+  useEffect(() => {
+    setContextLost(false);
+  }, [variants, layout]);
+
+  // Trigger listener & OrbitControls re-attachment reliably whenever split pane divs mount
+  useEffect(() => {
+    if (layout === "split") {
+      setSplitMountSeq((s) => s + 1);
+    } else {
+      setEditingPaneId(null);
+    }
+  }, [layout, variants.length, contextLost]);
+
+  const handleLost = useCallback(() => setContextLost(true), []);
+  const handleRestored = useCallback(() => setContextLost(false), []);
+
+  const commitRename = useCallback(
+    (paneId: string, isVariant: boolean) => {
+      const cleaned = draftName.trim().slice(0, 48);
+      setEditingPaneId(null);
+      if (!cleaned) return;
+      if (!isVariant) {
+        onRenameBase?.(cleaned);
+      } else {
+        onRenameVariant?.(paneId, cleaned);
+      }
+    },
+    [draftName, onRenameBase, onRenameVariant],
+  );
+
+  const fallback = (
+    <div className="studio-stage-fallback">
+      <div className="studio-stage-fallback-card studio-surface-bar">
+        <strong style={{ fontSize: 13.5, color: "var(--studio-ink)" }}>
+          3D viewport unavailable
+        </strong>
+        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+          WebGL could not be initialized or was lost. Reload the page or enable hardware acceleration.
+        </span>
+      </div>
+    </div>
+  );
+
+  if (contextLost) return <div className="studio-stage">{fallback}</div>;
+
+  const paneDefs = [
+    { id: "__base__", title: baseName || "Original", subtitle: "Reference", isVariant: false },
+    ...variants.map((v) => ({
+      id: v.id,
+      title: variantLabels?.[v.id] || v.label,
+      subtitle: v.subtitle,
+      isVariant: true,
+    })),
+  ];
+
+  const initialPos: [number, number, number] = [
+    axisPlan.center.x + angle[0] * axisPlan.radius * 1.8,
+    axisPlan.center.y + angle[1] * axisPlan.radius * 1.8,
+    axisPlan.center.z + angle[2] * axisPlan.radius * 1.8,
+  ];
+
+  const cameraProps = {
+    fov: 35,
+    near: Math.max(axisPlan.radius * 0.002, 0.05),
+    far: Math.max(axisPlan.radius * 120, 1e5),
+    up: [0, 0, 1] as [number, number, number],
+    position: initialPos,
+  };
+
+  return (
+    <div
+      className="studio-stage"
+      role="region"
+      aria-label={layout === "split" ? "Side-by-side 3D comparison viewport" : "3D comparison viewport"}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <CanvasErrorBoundary fallback={fallback} resetKey={`${theme}-${layout}-${variants.length}`}>
+        <div className="studio-stage-inner">
+          <Canvas
+            frameloop="demand"
+            dpr={[1, 2]}
+            gl={{ antialias: true, alpha: true, localClippingEnabled: true, powerPreference: "high-performance" }}
+            camera={cameraProps}
+            style={{ position: "absolute", inset: 0, touchAction: "none" }}
+          >
+            <StudioEngine
+              {...props}
+              resetPaneKey={resetPaneKey}
+              paneElementsRef={paneElementsRef}
+              splitMountSeq={splitMountSeq}
+              axisPlan={axisPlan}
+              onContextLost={handleLost}
+              onContextRestored={handleRestored}
+            />
+          </Canvas>
+
+          {/* N-Up Side-by-Side Flush Pane Headers + Scissored Canvas Regions */}
+          {layout === "split" && (
+            <div
+              className="studio-split-grid"
+              style={{ "--pane-count": paneDefs.length } as CSSProperties}
+            >
+              {paneDefs.map((p, idx) => {
+                const isActiveVariant = p.isVariant && variants.length > 1 && activeVariantId === p.id;
+                const canSelect = p.isVariant && variants.length > 1 && !!onSelectVariant;
+                const canRename = p.isVariant ? !!onRenameVariant : !!onRenameBase;
+                const isEditing = editingPaneId === p.id;
+                return (
+                  <div key={p.id} className="studio-split-pane">
+                    <div
+                      className="studio-pane-header"
+                      data-selectable={canSelect || undefined}
+                      data-active={isActiveVariant || undefined}
+                      role={canSelect ? "button" : undefined}
+                      tabIndex={canSelect ? 0 : undefined}
+                      aria-pressed={canSelect ? isActiveVariant : undefined}
+                      onClick={() => {
+                        if (canSelect && !isEditing) onSelectVariant?.(p.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (isEditing) return;
+                        if (canSelect && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          onSelectVariant?.(p.id);
+                        }
+                      }}
+                    >
+                      <span className="studio-pane-title-wrap">
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            className="studio-inline-rename-input"
+                            value={draftName}
+                            maxLength={48}
+                            autoFocus
+                            aria-label={`Rename ${p.title}`}
+                            onClick={(e) => e.stopPropagation()}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setDraftName(e.target.value)}
+                            onBlur={() => commitRename(p.id, p.isVariant)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                commitRename(p.id, p.isVariant);
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                setEditingPaneId(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <>
+                            <span
+                              className="studio-pane-title"
+                              onDoubleClick={(e) => {
+                                if (!canRename) return;
+                                e.stopPropagation();
+                                setDraftName(p.title);
+                                setEditingPaneId(p.id);
+                              }}
+                              title={canRename ? "Double-click to rename" : undefined}
+                            >
+                              {p.title}
+                            </span>
+                            {canRename && (
+                              <button
+                                type="button"
+                                className="studio-inline-rename-btn"
+                                aria-label={`Rename ${p.title}`}
+                                title="Rename"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDraftName(p.title);
+                                  setEditingPaneId(p.id);
+                                }}
+                                onPointerDown={(e) => e.stopPropagation()}
+                              >
+                                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M11.5 2.5a1.6 1.6 0 0 1 2.2 2.2L5.2 13.2 2 14l.8-3.2 8.7-8.3Z" />
+                                </svg>
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {!isEditing && p.subtitle && <span className="studio-pane-subtitle">· {p.subtitle}</span>}
+                      </span>
+                      {!synced && (
+                        <button
+                          type="button"
+                          className="studio-pane-reset"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setResetPaneKey((prev) => ({ pane: idx, seq: (prev?.seq ?? 0) + 1 }));
+                          }}
+                          title={`Reset ${p.title} camera`}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      ref={(el) => {
+                        paneElementsRef.current[idx] = el;
+                      }}
+                      className="studio-pane-canvas"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </CanvasErrorBoundary>
+    </div>
+  );
+}

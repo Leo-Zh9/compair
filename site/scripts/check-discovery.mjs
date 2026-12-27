@@ -53,7 +53,7 @@ for (const [path, canonical] of pages) {
     assert.equal(data.isAccessibleForFree, true);
     assert.equal(data.license, SOURCE_URL + "/blob/main/LICENSE");
     assert.equal(data.description, description);
-    assert.match(document.body.textContent, /Your files stay on your device/);
+    assert.match(document.body.textContent, /Compare revisions locally in your browser/);
   } else {
     assert.notEqual(title, homeTitle, path);
     assert.notEqual(description, homeDescription, path);
