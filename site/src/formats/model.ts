@@ -115,6 +115,60 @@ const harmlessExtensions = new Set([
   "KHR_mesh_quantization", "KHR_meshopt_compression", "EXT_meshopt_compression",
 ]);
 
+export function finalizeCadRead(
+  rootIn: OcctNode,
+  meshesIn: CadMesh[],
+  bytes: Uint8Array,
+  type: string,
+  scale: number,
+  occtParams: TessellationParams = OCCT_PARAMS,
+  damaged?: string,
+  full = false,
+): Parsed & { linearDeflection?: number } {
+  const step = /^ste?p$/.test(type);
+  if (step) nameSolids(bytes, rootIn, meshesIn);
+  const sorted = type === "igs" || type === "iges" ? sortLooseFaces(bytes, rootIn, meshesIn) : undefined;
+  const { root, meshes } = joinFaces(sorted?.root ?? rootIn, sorted?.meshes ?? meshesIn);
+  const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
+  const read = flatten(
+    root,
+    meshes.map((m, i) => {
+      // The kernel returns double-precision coordinates; preserve them whenever
+      // Float32 would consume the comparison error budget. Unit conversion comes first.
+      const positions = compact(Float64Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x)));
+      const index = Uint32Array.from(m.index.array);
+      const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
+        [{ color: linear(m.color), indices: index.length }];
+      return { name: m.name || "", partOf: m.partOf, ...(m.defId !== undefined && { defId: m.defId }), positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), faces: m.brep_faces?.length, painted };
+    }),
+  );
+  if (!read.parts.length) say(noShape(type, bytes));
+  const elsewhere = step && partsElsewhere(bytes) && "Parts that are in other STEP files were not compared.";
+  read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
+  if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
+    read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
+  if (step) verifyStepSphericalTrim(bytes, read);
+  return { ...read, loose: sorted?.loose, linearDeflection: occtParams.linearDeflection };
+}
+
+export async function readStepDef(
+  bytes: Uint8Array,
+  reader: Reader,
+  occtParams: TessellationParams = OCCT_PARAMS,
+  name = "part.step",
+): Promise<{ meshes: CadMesh[]; full: boolean }> {
+  const api = await reader();
+  const { limit } = reader;
+  const { result: r, short, stopped } = watched(() => api.ReadStepFile(bytes, occtParams), limit?.bytes, () => limit!.over({ name, bytes }));
+  if (stopped !== undefined) throw new Error(stopped);
+  if (short) throw new Error("The browser had no more memory for this STEP part. Close other tabs and compare again, or export the changed subassembly from both revisions.");
+  const full = size(api) >= 2 ** 31 - 65536;
+  if (full && !r?.meshes?.some((m) => m.index.array.length))
+    throw new Error("This STEP part needs more memory than a browser gives to it. Export the changed subassembly from both revisions, or try the GitHub Action.");
+  if (!r?.success) throw new Error(unreadable("step"));
+  return { meshes: r.meshes, full };
+}
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
@@ -293,29 +347,7 @@ export async function model(
         say(noShape(type, bytes));
         throw new Error(unreadable(type));
       }
-      if (step) nameSolids(bytes, r.root, r.meshes);
-      const sorted = method === "ReadIgesFile" ? sortLooseFaces(bytes, r.root, r.meshes) : undefined;
-      const { root, meshes } = joinFaces(sorted?.root ?? r.root, sorted?.meshes ?? r.meshes);
-      const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
-      const read = flatten(
-        root,
-        meshes.map((m, i) => {
-          // The kernel returns double-precision coordinates; preserve them whenever
-          // Float32 would consume the comparison error budget. Unit conversion comes first.
-          const positions = compact(Float64Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x)));
-          const index = Uint32Array.from(m.index.array);
-          const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
-            [{ color: linear(m.color), indices: index.length }];
-          return { name: m.name || "", partOf: m.partOf, positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), faces: m.brep_faces?.length, painted };
-        }),
-      );
-      if (!read.parts.length) say(noShape(type, bytes));
-      const elsewhere = step && partsElsewhere(bytes) && "Parts that are in other STEP files were not compared.";
-      read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
-      if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
-        read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
-      if (step) verifyStepSphericalTrim(bytes, read);
-      return { ...read, loose: sorted?.loose, linearDeflection: occtParams.linearDeflection };
+      return finalizeCadRead(r.root, r.meshes, bytes, type, scale, occtParams, damaged, full);
     }
   }
 }

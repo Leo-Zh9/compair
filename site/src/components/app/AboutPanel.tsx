@@ -5,7 +5,7 @@ import { noChanges, onlyRemarks, partsOf } from "@/lib/remarks";
 import { displayName } from "@/lib/review";
 import { asset } from "@/lib/paths";
 import { short } from "@/lib/samples";
-import { kind } from "@/formats/settings";
+import { kind, PASS2_FALLBACK_MARKER, SCALE_BRACKETS } from "@/formats/settings";
 import type { Report, SampleInfo } from "@/types";
 
 function Parts({ of }: { of: ReturnType<typeof partsOf> }) {
@@ -40,6 +40,14 @@ export function AboutPanel({
   const exact = report.mode === "exact";
   const reg = report.registration;
   const spins = report.symmetric_spins;
+  const bounds = report.error_bounds;
+  const bracketLabel = bounds
+    ? SCALE_BRACKETS.find((b) => b.name === bounds.scaleBracket)?.label ?? bounds.scaleBracket
+    : undefined;
+  const needsExactGuidance =
+    Boolean(report.remarks?.some((r) => r.kind === "cad_threshold_unverified")) ||
+    Boolean(report.notes?.some((n) => n.includes(PASS2_FALLBACK_MARKER)));
+  const fmtBound = (value: number) => (value === 0 ? "0 mm" : `${value < 0.001 ? value.toExponential(2) : fmt(value, 4)} mm`);
   const a = (href: string, text: string) => (
     <a className="link" href={href} rel="noopener">
       {text}
@@ -92,6 +100,27 @@ export function AboutPanel({
         )}
       </section>
 
+      {needsExactGuidance && (
+        <section className="space-y-2">
+          <h3 className="text-base font-medium">Refine or verify exactly</h3>
+          <p className="text-muted">
+            {bounds?.precisionTier === "ultra" ? (
+              <>
+                Some native CAD differences could not be verified from browser meshes even at ultra precision. Run the
+                exact STEP CLI (<code className="font-mono text-xs">datum diff</code>) or the GitHub Action for exact
+                B-rep checks.
+              </>
+            ) : (
+              <>
+                Some native CAD differences could not be verified from browser meshes alone. Select a tighter precision
+                tier (High or Ultra) in the file dialog when memory allows, or run the exact STEP CLI (
+                <code className="font-mono text-xs">datum diff</code>) or the GitHub Action for exact B-rep checks.
+              </>
+            )}
+          </p>
+        </section>
+      )}
+
       {sample && (
         <section className="space-y-3">
           <h3 className="text-base font-medium">Source and licence</h3>
@@ -121,6 +150,38 @@ export function AboutPanel({
       )}
 
       <section className="divide-y divide-line border-y border-line">
+        {bounds && (
+          <details className="disclosure">
+            <summary>Error bounds</summary>
+            <div className="pb-5">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                {(bounds.precisionTier || bounds.tessellationDeflectionMm !== undefined) && (
+                  <>
+                    <dt className="text-faint">Tessellation</dt>
+                    <dd className="min-w-0 font-mono leading-5">
+                      {[
+                        bounds.precisionTier,
+                        bounds.tessellationDeflectionMm !== undefined
+                          ? `${fmt(bounds.tessellationDeflectionMm, 3)} mm deflection`
+                          : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-faint">Scale bracket</dt>
+                <dd className="min-w-0 leading-5">{bracketLabel}</dd>
+                <dt className="text-faint">Review threshold</dt>
+                <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.significanceThresholdMm)}</dd>
+                <dt className="text-faint">Coordinate storage roundoff</dt>
+                <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.sourcePrecisionMm)}</dd>
+                <dt className="text-faint">Numerical error</dt>
+                <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.numericalErrorMm)}</dd>
+              </dl>
+            </div>
+          </details>
+        )}
         <details className="disclosure" open={!exact}>
           <summary>Browser comparison limits</summary>
           <div className="pb-5">

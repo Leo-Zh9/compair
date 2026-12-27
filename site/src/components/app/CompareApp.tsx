@@ -102,6 +102,8 @@ const discussion: Record<string, string> = {
   "stealthburner-cw2": "https://github.com/VoronDesign/Voron-Stealthburner/issues/24",
   "voron-tap-r6-r8": "https://github.com/VoronDesign/Voron-Tap/pull/62",
 };
+const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
+
 export function CompareApp() {
   const palette = useReviewColors();
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -205,7 +207,7 @@ export function CompareApp() {
 
   // your files
   const [dialog, setDialog] = useState(false);
-  const [settings, setSettings] = useState<Settings>(defaults);
+  const [settings, setSettings] = useState<Settings>(interactiveDefaults);
   const [files, setFiles] = useState<Files>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -397,8 +399,8 @@ export function CompareApp() {
     if (q.has("files") && location.hash.length > 1) {
       incoming.current = new URLSearchParams(location.hash.slice(1));
       if (incoming.current.has("units")) {
-        const [base, head, t] = incoming.current.get("units")!.split(",");
-        const saved = { base, head, tolerance: Number(t) } as Settings;
+        const [base, head, t, p] = incoming.current.get("units")!.split(",");
+        const saved = { base, head, tolerance: Number(t), precision: p || "auto" } as Settings;
         try {
           validate(saved);
           setSettings(saved);
@@ -572,7 +574,11 @@ export function CompareApp() {
       setPreview(null);
       setPreviewError(false);
       // Files cannot be kept in an address. After a reload these units bring back the decisions of the same pair.
-      const units = [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
+      // Include precision as a 4th segment for CAD pairs so tier changes never reuse stale review decisions.
+      const isCadPair = /\.(ste?p|ige?s|brep)$/i.test(base.name) || /\.(ste?p|ige?s|brep)$/i.test(head.name);
+      const units = isCadPair
+        ? [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance, selectedSettings.precision ?? "auto"].join(",")
+        : [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
       setUrl("?files=1#" + new URLSearchParams({ units }));
       seen("/compare/own-files");
       show(

@@ -1916,7 +1916,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       const relMat = computeCdsrMatrix(cdsrLinks[0], edge.childPdId, pdId);
       if (typeof relMat === "string") return relMat;
       const childWorld = mat4Mul(worldMat, relMat);
-      const childName = edge.name || readProductName(edge.childPdId, entities) || `part_${edge.childPdId}`;
+      const childName = readProductName(edge.childPdId, entities) || edge.name || `part_${edge.childPdId}`;
       const childSeg: SplitNodeSegment = { key: `nauo_${edge.nauoId}_${nodeSeq++}`, name: childName };
       const err = visitProduct(edge.childPdId, childWorld, [...here, childSeg], childName, activePds, depth + 1);
       if (err) return err;
@@ -2221,6 +2221,7 @@ export function stitchSplitResults(
       const meshName = multiMesh ? defName || leafName : leafName || defName;
       const cadMesh: StitchedMesh = {
         name: meshName,
+        defId: occ.defId,
         ...(defMesh.partOf !== undefined ? { partOf: defMesh.partOf } : {}),
         attributes,
         index: { array: Array.from(index) },

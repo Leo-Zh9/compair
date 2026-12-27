@@ -2,6 +2,8 @@
 
 This guide describes the exact STEP CLI and geometry workers. The browser and non-STEP Action comparisons use a separate mesh or property engine described in the [format guide](formats.md).
 
+In the browser mesh pipeline only (separate from the exact OCP reader described below), adaptive precision selection and safe part-level STEP assembly splitting (`site/src/formats/stepSplit.ts`, `site/src/formats/stepPool.ts`) are grounded in the `be21b8c` benchmark: splitting engages only when both revisions are splittable and at least one crosses `>= 10` unique definitions, `>= 100 KB`, `>= 130` instanced faces, and `<= 70%` max definition share, using a shared compiled WebAssembly module, definition deduplication, and a `29 MiB` base + `30 MiB` per additional worker memory estimate. Exact OCP comparisons never use browser mesh splitting.
+
 Kernel: Open CASCADE 8.0 through OCP (`cadquery-ocp-novtk==8.0.1.1.0`). FreeCAD 26.3 generates the fixtures and runs the independent interference check.
 
 ## What a STEP file gives

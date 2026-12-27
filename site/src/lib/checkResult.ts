@@ -92,7 +92,7 @@ const KINDS: Record<Remark["kind"], true> = {
 };
 const lines = list(record<BOMLine>({ name, kind: name, base_qty: amount, head_qty: amount, delta: amount }), LINES);
 const occurrences = list(record<Occurrence>({
-  def: maybe(name), id: name, name, unnamed: maybe(flag), partOf: maybe(count), path: words, m: list(place, 12, 12), g: whole(undefined, -1), s: maybe(category), undrawn: maybe(count),
+  def: maybe(name), defId: maybe(name), id: name, name, unnamed: maybe(flag), partOf: maybe(count), path: words, m: list(place, 12, 12), g: whole(undefined, -1), s: maybe(category), undrawn: maybe(count),
 }), maxParts);
 const mesh = record<PackedMesh>({
   v: count, i: count, po: count, io: count, u16: flag, marks: maybe(record({ fo: count, co: count, c: count, exact: maybe(only(true)) })),

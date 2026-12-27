@@ -11,7 +11,7 @@ import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
-import { resolveOcctParams } from "../approx/flatten.ts";
+import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { adaptivePrecision, counted, MB } from "./budget.ts";
 import { defaults, ext, finest, kind, scaleBracket, validate, type Settings } from "./settings.ts";
@@ -153,6 +153,15 @@ async function readable<T>(file: Input, read: () => T) {
   }
 }
 
+export type CompareOptions = {
+  preParsed?: {
+    base: Parsed & { linearDeflection?: number };
+    head: Parsed & { linearDeflection?: number };
+  };
+  precisionTier?: PrecisionTier;
+  mixedDeflection?: boolean;
+};
+
 export async function compare(
   base: Input,
   head: Input,
@@ -160,6 +169,7 @@ export async function compare(
   settings: Settings = defaults,
   progress = (message: string) => {},
   second?: (spent: number) => Promise<Parsed>, // the new file, if another reader has it. How long the old one took, in ms
+  options?: CompareOptions,
 ) {
   const start = performance.now();
   validate(settings);
@@ -223,18 +233,29 @@ export async function compare(
       ...(reader.limit && { maxMemoryMb: reader.limit.bytes / MB }),
     })
     : { tier: mode, params: resolveOcctParams(mode), reason: `Explicit ${mode} precision requested.` };
-  reading("old", base);
-  const readOld = () => model(base, settings.base, reader, precision.params);
-  const old = second && (await beside(readOld)), spent = performance.now() - start;
-  if (second) reading("new", head);
-  const now = second && (await beside(() => second(spent)));
-  const a = old ?? (await readable(base, readOld));
-  check(a, base.name);
-  a.parts.forEach(dropUnused);
-  if (!second) reading("new", head);
-  const b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params)));
-  check(b, head.name);
-  b.parts.forEach(dropUnused);
+  let a: Parsed & { linearDeflection?: number };
+  let b: Parsed & { linearDeflection?: number };
+  if (options?.preParsed) {
+    a = options.preParsed.base;
+    check(a, base.name);
+    a.parts.forEach(dropUnused);
+    b = options.preParsed.head;
+    check(b, head.name);
+    b.parts.forEach(dropUnused);
+  } else {
+    reading("old", base);
+    const readOld = () => model(base, settings.base, reader, precision.params);
+    const old = second && (await beside(readOld)), spent = performance.now() - start;
+    if (second) reading("new", head);
+    const now = second && (await beside(() => second(spent)));
+    a = old ?? (await readable(base, readOld));
+    check(a, base.name);
+    a.parts.forEach(dropUnused);
+    if (!second) reading("new", head);
+    b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params)));
+    check(b, head.name);
+    b.parts.forEach(dropUnused);
+  }
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
   const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
   if (merged) {
@@ -348,6 +369,8 @@ export async function compare(
     sourcePrecisionMm = Math.max(sourcePrecisionMm, reach * (isF64 ? 0.5 * Number.EPSILON : 2 ** -24));
     numericalErrorMm = Math.max(numericalErrorMm, reach * (isF64 ? 8 * Number.EPSILON : 2 ** -23));
   }
+  const effectiveTier = options?.precisionTier ?? precision.tier;
+  const effectiveTierDeflection = resolveOcctParams(effectiveTier).linearDeflection;
   result.report.error_bounds = {
     sourcePrecisionMm,
     numericalErrorMm,
@@ -355,8 +378,8 @@ export async function compare(
     scaleBracket: bracket.name,
     ...(usedDeflection !== undefined && {
       tessellationDeflectionMm: usedDeflection,
-      ...(deflectionsAgree && usedDeflection === precision.params.linearDeflection && {
-        precisionTier: precision.tier,
+      ...(deflectionsAgree && usedDeflection === effectiveTierDeflection && !options?.mixedDeflection && {
+        precisionTier: effectiveTier,
       }),
     }),
   };

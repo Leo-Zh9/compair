@@ -522,9 +522,7 @@ test("differential parity + flatten() paths on base.step, head.step, and gantry.
     const expectedPlanPaths = plan.occurrences.map((o) => o.path.join(" / ")).sort();
     assert.deepEqual(sPaths, expectedPlanPaths, `${rel} flatten() paths must match plan.occurrences paths exactly`);
 
-    // Note: occt-import-js@0.0.23 flattens sub-assemblies below depth 1 and names nodes by
-    // PRODUCT.name (e.g. leg_assembly / leg_tube), while stepSplit preserves full NAUO.name
-    // hierarchy (e.g. leg_0 / tube). Verify the multiset of definition PRODUCT names matches 1-to-1.
+    // Verify the multiset of definition PRODUCT names matches unsplit OCCT 1-to-1.
     const sProdNames = plan.occurrences.map((o) => defById.get(o.defId).name).sort();
     const uProdNames = flatUnsplit.map((p) => p.name).sort();
     assert.deepEqual(sProdNames, uProdNames, `${rel} PRODUCT name multiset must match unsplit OCCT`);
@@ -1158,7 +1156,7 @@ test("CTO3D inside CDSR with reversed endpoints (!childIsFirst) inverts transfor
   ];
   const plan = planStepSplit(wrapStep([...asm, ...a.lines, ...b.lines]));
   assert.equal(plan.splittable, true, plan.splittable ? "" : plan.reason);
-  const aOcc = plan.occurrences.find((o) => o.name === "a_rev");
+  const aOcc = plan.occurrences.find((o) => o.name === "part_a");
   assert.ok(aOcc);
   const p = transformPositions(new Float64Array([10, 0, 0]), aOcc.matrix);
   assertVecClose(p, [0, 0, 0], 1e-12, "inverse CTO3D origin");

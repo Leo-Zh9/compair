@@ -28,6 +28,7 @@ export interface MeshData {
 
 export interface Occurrence {
   def?: string;
+  defId?: string; // split STEP definition id when sourced from stepSplit.ts
   id: string;
   name: string;
   unnamed?: boolean; // the name is not from the file
