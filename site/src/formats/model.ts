@@ -7,6 +7,7 @@ import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { DOMParser, Node } from "linkedom/worker";
 import { flatten, OCCT_PARAMS, type OcctNode } from "../approx/flatten.ts";
+import { compact } from "../approx/precision.ts";
 import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
@@ -283,7 +284,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       const read = flatten(
         root,
         meshes.map((m, i) => {
-          const positions = Float32Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x));
+          // The kernel returns double-precision coordinates; preserve them whenever
+          // Float32 would consume the comparison error budget. Unit conversion comes first.
+          const positions = compact(Float64Array.from(m.attributes.position.array, (x) => (type === "brep" ? x * scale : x)));
           const index = Uint32Array.from(m.index.array);
           const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
             [{ color: linear(m.color), indices: index.length }];
