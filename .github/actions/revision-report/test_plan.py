@@ -295,7 +295,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                     self.assertRegex(table, rf"\| \[`{re.escape(name)}`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, ran out of time \|")
                     self.assertIn(f"**Not compared:** `{name}`. Ran out of time.", details)
                 self.assertEqual(re.findall("(?:diff|reprint|node) finished .*", text),
-                                 ["diff finished a.step", "diff finished c.step", "node finished c.stl", "reprint finished reprint-steps.json"])
+                                 ["diff finished a.step", "diff finished c.step", "node finished c.stl", "reprint finished reprint-incomplete.json"])
                 self.assertIn(f"failed={failed}\n", self.output.read_text())
 
     def test_a_slow_file_waits_until_the_others_are_done(self):
