@@ -2,7 +2,7 @@ import { cornerNumbers, mix } from "../approx/corners.ts";
 import type { OcctNode } from "../approx/flatten.ts";
 
 type Range = { first: number; last: number; color?: number[] | null };
-export type CadMesh = { name: string; partOf?: number; attributes: { position: { array: number[] } }; index: { array: number[] }; color?: number[]; brep_faces?: Range[] };
+export type CadMesh = { native_bounds?: unknown; name: string; partOf?: number; attributes: { position: { array: number[] } }; index: { array: number[] }; color?: number[]; brep_faces?: Range[] };
 
 // The edges that one triangle uses alone, by the place of their ends to 0.0001 mm.
 function rim(mesh: CadMesh) {

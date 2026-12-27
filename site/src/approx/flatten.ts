@@ -3,6 +3,7 @@
 import type { Painted } from "../formats/colors.ts";
 import type { Parsed, ParsedPart } from "./diff.ts";
 import type { Coordinates } from "./precision.ts";
+import type { NativeBoundsEvidence } from "../formats/nativeBounds.ts";
 
 export interface OcctNode {
   name: string;
@@ -13,6 +14,7 @@ export interface OcctNode {
 export interface OcctMesh {
   name: string;
   partOf?: number;
+  nativeBounds?: NativeBoundsEvidence;
   positions: Coordinates;
   index: Uint32Array;
   shape?: string;
@@ -42,6 +44,7 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
         partOf: m.partOf,
         unnamed: !name && !node,
         path: [...here, name || node || "unnamed"],
+        ...(m.nativeBounds && { nativeBounds: m.nativeBounds }),
         positions: m.positions,
         index: m.index,
         shape: m.shape,

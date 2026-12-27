@@ -30,6 +30,7 @@ import { undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
 import { checkGltf, checkGroups } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
+import { readNativeBounds, unavailableNativeBounds } from "./nativeBounds.ts";
 
 type CadResult = {
   success: boolean;
@@ -76,10 +77,14 @@ function watched<T>(read: () => T, limit = Infinity, over?: () => string) {
 }
 const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length ?? 0;
 
-type Kernel = Record<string, (bytes: Uint8Array, options: typeof OCCT_PARAMS) => CadResult>;
+type Kernel = Record<string, (bytes: Uint8Array, options: typeof OCCT_PARAMS & { sourceBounds?: true }) => CadResult>;
 // `limit` is the budget for the kernel's memory, in bytes. `over` is called once when a file asks for more, and returns
 // what the visitor is told.
-export type Reader = (() => Promise<Kernel>) & { limit?: { bytes: number; over: (file: Input) => string } };
+export type Reader = (() => Promise<Kernel>) & {
+  limit?: { bytes: number; over: (file: Input) => string };
+  // Research opt-in only: no production caller sets this flag.
+  sourceBounds?: true;
+};
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
 const another = (kind: string) => new Damaged(`This is not ${kind} file, or it is damaged. Download or export it again.`);
@@ -263,7 +268,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       if (method !== "ReadStepFile" && incomplete(type, bytes))
         throw new Damaged(`This ${type.toUpperCase()} file is cut off or damaged. A part of it is missing. Download or export it again.`);
       const { limit } = reader;
-      const { result: r, short, stopped } = watched(() => api[method](bytes, OCCT_PARAMS), limit?.bytes, () => limit!.over({ name, bytes }));
+      const requested = reader.sourceBounds === true;
+      const params = requested ? { ...OCCT_PARAMS, sourceBounds: true as const } : OCCT_PARAMS;
+      const { result: r, short, stopped } = watched(() => api[method](bytes, params), limit?.bytes, () => limit!.over({ name, bytes }));
       // What a kernel read without the memory that it asked for is never a result.
       if (stopped !== undefined) throw new Error(stopped);
       if (short) throw new Error(`The browser had no more memory for this ${type.toUpperCase()} file. Close other tabs and compare again, or export the changed subassembly from both revisions.`);
@@ -278,9 +285,39 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
         say(noShape(type, bytes));
         throw new Error(unreadable(type));
       }
+      // Bind evidence to object identity, not part names, indices after joining,
+      // triangle counts or a nearest bounding box. A reconstructed mesh loses
+      // its source solid evidence, even if its name was preserved.
+      const originalMeshes = requested ? new Map(r.meshes.map(m => [m, {
+        positions: m.attributes.position.array, index: m.index.array, evidence: m.native_bounds,
+      }])) : undefined;
+      let sourceGraphComplete = true;
+      if (requested) {
+        const seen = new Set<number>();
+        const visit = (node: OcctNode) => {
+          for (const i of node.meshes) {
+            if (!Number.isSafeInteger(i) || i < 0 || i >= r.meshes.length) sourceGraphComplete = false;
+            else seen.add(i);
+          }
+          for (const child of node.children) visit(child);
+        };
+        visit(r.root);
+        sourceGraphComplete &&= seen.size === r.meshes.length;
+      }
       if (step) nameSolids(bytes, r.root, r.meshes);
       const sorted = method === "ReadIgesFile" ? sortLooseFaces(bytes, r.root, r.meshes) : undefined;
       const { root, meshes } = joinFaces(sorted?.root ?? r.root, sorted?.meshes ?? r.meshes);
+      const uses = requested ? new Map<CadMesh, number>() : undefined;
+      if (uses) {
+        const collect = (node: OcctNode) => {
+          for (const i of node.meshes) {
+            const mesh = meshes[i];
+            if (mesh) uses.set(mesh, (uses.get(mesh) ?? 0) + 1);
+          }
+          for (const child of node.children) collect(child);
+        };
+        collect(root);
+      }
       const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
       const read = flatten(
         root,
@@ -291,7 +328,17 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
           const index = Uint32Array.from(m.index.array);
           const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
             [{ color: linear(m.color), indices: index.length }];
-          return { name: m.name || "", partOf: m.partOf, positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), faces: m.brep_faces?.length, painted };
+          const undrawn = undrawnFaces({ positions, index }, m.brep_faces);
+          const original = originalMeshes?.get(m);
+          const nativeBounds = requested ?
+            !original || original.positions !== m.attributes.position.array || original.index !== m.index.array ?
+              unavailableNativeBounds("joined_or_reconstructed") :
+            uses!.get(m) !== 1 ? unavailableNativeBounds("ambiguous_occurrence") :
+            undrawn ? unavailableNativeBounds("incomplete_import") :
+            readNativeBounds(original.evidence, type === "brep" ? scale : 1, original.positions, original.index)
+            : undefined;
+          return { name: m.name || "", partOf: m.partOf, positions, index, shape: shapes[i], undrawn, faces: m.brep_faces?.length, painted,
+            ...(nativeBounds && { nativeBounds }) };
         }),
       );
       if (!read.parts.length) say(noShape(type, bytes));
@@ -299,6 +346,9 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
+      if (requested && (!sourceGraphComplete || read.warning || full || meshes.some(m => !m.index.array.length) ||
+          read.parts.some(p => p.undrawn) || sorted?.loose))
+        for (const p of read.parts) p.nativeBounds = unavailableNativeBounds("incomplete_import");
       return { ...read, loose: sorted?.loose };
     }
   }

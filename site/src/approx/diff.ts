@@ -6,6 +6,7 @@
 import type { Vector3 } from "three";
 import { areaOf, ownTriangles, spread } from "../formats/spread.ts";
 import type { Painted } from "../formats/colors.ts";
+import type { NativeBoundsEvidence } from "../formats/nativeBounds.ts";
 import { angleOf, apply, eigenSym3, layer, place, sameMesh, type Body, type Pose, type Triple } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
 import type { Helpers } from "../formats/helpers.ts";
@@ -19,6 +20,7 @@ export interface ParsedPart {
   unnamed?: boolean; // the file has no name, the reader made this one up
   partOf?: number; // the same for all bodies of a part that has several
   path: string[]; // component names from the top of the file down to the solid
+  nativeBounds?: NativeBoundsEvidence; // opt-in imported solid diagnostics only
   positions: Coordinates; // world space, mm
   index: Uint32Array;
   changedFaces?: Uint8Array;
@@ -384,7 +386,9 @@ const MADE_UP = /^(unnamed|((solid|body|shape|brep|object|mesh|part__feature|ope
 const NAMELESS = "#";
 
 function prepare(parsed: Parsed): Part[] {
-  return parsed.parts.map((p) => {
+  return parsed.parts.map(({ nativeBounds: _sourceEvidence, ...p }) => {
+    // Imported bounds are in the original placed frame, not a subsequently aligned mesh.
+    // Do not carry them through matching until the accepted pose is explicitly validated.
     const own = GENERIC.test(p.name.trim()) ? "" : p.name;
     const raw = own || p.node || p.name || "unnamed";
     const key = normaliseName(raw);
