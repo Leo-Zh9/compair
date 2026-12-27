@@ -16,3 +16,14 @@ This branch is parser plumbing for #322 and draft #360, not a precision claim or
 3. Separate approved bounds evidence from localized surface-change evidence. Equal bounds are never sufficient to establish unchanged geometry. Independently validate surface witnesses in both directions and report uncertainty/unsupported cases.
 4. Specify accuracy criteria per format and run frozen controls, hard cases, independently licensed real models, and cross-platform browser regression gates before any production verdict changes. Record failures explicitly; never tune on a holdout and then report it as independent.
 5. Resolve build reproducibility and distribution/licensing requirements, and obtain review before enabling the feature. The native CAD experiment does not certify other 3D formats.
+
+## Actual-kernel parser gate
+
+After compiling the experimental module in the separate #360 build, run (from `site/`):
+
+```sh
+node scripts/check-native-parser.mjs /path/to/occt-import-js.js
+node scripts/check-native-parser.mjs node_modules/occt-import-js/dist/occt-import-js.js --stock
+```
+
+The standalone gate exercises 42 analytic box controls (three representations, near/far coordinates, prescribed edits/translations, mm/in unit choices) and three comparison-report/outlined-scene parity controls. It does not substitute for the larger assembly, trimmed-surface, resource, or browser checks. The stock negative-control mode requires explicit absence of measurements; normal mode requires actual measurement and must fail against the stock module.
