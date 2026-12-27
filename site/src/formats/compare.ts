@@ -15,6 +15,7 @@ import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "
 import { defaults, ext, finest, kind, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
+import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
@@ -276,7 +277,19 @@ export async function compare(
   // The triangles of a STEP file are made here. Before they call a part changed, the exact faces in both files count.
   const solids = [base, head].every((f) => /\.ste?p$/i.test(f.name)) ? solidsOf(base.bytes, head.bytes) : undefined;
   const faces = solids && exactFaces(solids), edited = new Map<Coordinates, [ParsedPart, ParsedPart, number[]]>();
+  // A verified standalone analytic sphere has no observable pole direction.
+  // Restrict this exact proof to the original world-space occurrences; a
+  // different radius, translated center, assembly or unverified surface takes
+  // the ordinary path.
+  const equalSphere = sameNativeSphere(nativeSphere(base, a, settings.base), nativeSphere(head, b, settings.head));
+  const exactSphere = (one: ParsedPart, two: ParsedPart, shift: number[]) =>
+    equalSphere && one.positions === a.parts[0]?.positions && two.positions === b.parts[0]?.positions && !shift.some(Boolean);
   const lookAgain: SecondLook = (one, two, shift, ...rest) => {
+    if (exactSphere(one, two, shift)) {
+      look.gaps.set(one.positions, 0);
+      return { exact: "here" };
+    }
+    if (equalSphere) return;
     const seen = lookAtFacets(one, two, shift, ...rest), exact = seen === "same" ? undefined : faces?.(one, two, shift);
     if (exact === undefined) {
       edited.set(two.positions, [one, two, shift]);
@@ -285,7 +298,19 @@ export async function compare(
     look.gaps.set(one.positions, 0);
     return { exact };
   };
-  const { opened, compared, ...result } = approximateDiff(a, b, undefined, surfaces(settings.tolerance, pairs, area, look), lookAgain);
+  const surface = surfaces(settings.tolerance, pairs, area, look);
+  const { opened, compared, ...result } = approximateDiff(a, b, undefined, (one, two, shift, quick) => {
+    if (exactSphere(one, two, shift)) {
+      look.gaps.set(one.positions, 0);
+      two.gap = 0;
+      return;
+    }
+    if (equalSphere) {
+      two.gap = Infinity;
+      return { max_sample_mm: Infinity, threshold_mm: settings.tolerance, samples: 0 };
+    }
+    return surface(one, two, shift, quick);
+  }, lookAgain, exactSphere);
   for (const change of solids ? result.report.changes : []) {
     const pair = change.category === "geometry_modified" && !change.evidence?.mirrored && edited.get(b.parts[change.occ.head[0]]?.positions);
     const said = pair && changedHoles(solids!)(...pair);

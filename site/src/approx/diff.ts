@@ -669,6 +669,7 @@ export type Laid = Pick<Measured, "from" | "offset">;
 
 export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck, look?: SecondLook,
+  exact?: (a: ParsedPart, b: ParsedPart, shift: number[]) => boolean,
 ): { report: Report; scene: Scene; opened: number; compared: { parts: ParsedPart[]; shift: number[]; laid: (Laid | undefined)[] } } {
   let base = prepare(baseIn);
   const old = base, head = prepare(headIn);
@@ -1050,6 +1051,9 @@ export function approximateDiff(
       settle(place.unclear ? { ...place, found: { position_unclear: true }, marks: [{}, {}] } : place);
       if (place.unclear) where = undefined;
       if (place.moved > 0 || place.turned) also = place;
+    } else if (surface && exact?.(b, h, shift)) {
+      settle(measureAt(surface, b, h, shift));
+      pc.isMoved = turned = false;
     } else if (surface) {
       const fb = frame(b), fh = frame(h), way = fb && fh && orient(fb, fh);
       const otherHand = opposite(b, h);
