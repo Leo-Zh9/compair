@@ -2,6 +2,7 @@
 
 import type { Painted } from "../formats/colors.ts";
 import type { Parsed, ParsedPart } from "./diff.ts";
+import type { Coordinates } from "./precision.ts";
 
 export interface OcctNode {
   name: string;
@@ -12,7 +13,7 @@ export interface OcctNode {
 export interface OcctMesh {
   name: string;
   partOf?: number;
-  positions: Float32Array;
+  positions: Coordinates;
   index: Uint32Array;
   shape?: string;
   undrawn: number;

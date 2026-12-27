@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -329,4 +330,327 @@ esac
 			}
 		})
 	}
+}
+
+func TestReprintMultiStepAndRenames(t *testing.T) {
+	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" {
+		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+		main()
+		return
+	}
+	root := t.TempDir()
+	write := func(name, text string, mode os.FileMode) string {
+		t.Helper()
+		full := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+	// A STEP file holds: volume area partName
+	tool := write("bin/datum-geom", `#!/bin/sh
+case $1 in
+version) echo '{}' ;;
+extract) read vol area name < "$2"; printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"%s","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}}]}' "$name" "$vol" "$area" > "$3/extraction.json" ;;
+esac
+`, 0o755)
+	cache := t.TempDir()
+	datum := func(folder string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintMultiStepAndRenames$")
+		cmd.Dir = folder
+		cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS="+strings.Join(args, " "), "DATUM_GEOM="+tool, "DATUM_CACHE="+cache)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	initRepo := func(name string) (string, func(...string)) {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		git("init", "-q")
+		return dir, git
+	}
+
+	boxA0, boxA1 := box(10, 10, 10), box(10, 10, 20) // 1000/600 -> 2000/1000
+	boxB0, boxB1 := box(20, 10, 10), box(20, 10, 15) // 2000/1000 -> 3000/1300
+
+	t.Run("pure single-file rename", func(t *testing.T) {
+		repo, git := initRepo("rename-file")
+		write("rename-file/a.step", "1000 600 cover", 0o644)
+		write("rename-file/prints/old name.stl", boxA0, 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "base")
+		if err := os.Rename(filepath.Join(repo, "prints/old name.stl"), filepath.Join(repo, "prints/new Gehäuse.stl")); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "-A")
+		git("commit", "-qm", "rename")
+		rep := write("rename-file-report.json", `{"changes":[]}`, 0o644)
+		out := datum(repo, "reprint", "-stl", "prints", "-report", rep, "HEAD~", "HEAD", "a.step")
+		if strings.Contains(out, "STL files changed in git") || strings.Contains(out, "new Gehäuse.stl") {
+			t.Fatalf("pure rename should not be listed:\n%s", out)
+		}
+		if !strings.Contains(out, "No print to make again was found.") {
+			t.Fatalf("expected no prints found:\n%s", out)
+		}
+	})
+
+	t.Run("pure STL folder rename", func(t *testing.T) {
+		repo, git := initRepo("rename-folder")
+		write("rename-folder/a.step", "1000 600 cover", 0o644)
+		write("rename-folder/prints/part one.stl", boxA0, 0o644)
+		write("rename-folder/prints/Gehäuse.STL", boxB0, 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "base")
+		if err := os.Rename(filepath.Join(repo, "prints"), filepath.Join(repo, "stls")); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "-A")
+		git("commit", "-qm", "move folder")
+		rep := write("rename-folder-report.json", `{"changes":[]}`, 0o644)
+		out := datum(repo, "reprint", "-stl", "stls", "-report", rep, "HEAD~", "HEAD", "a.step")
+		if strings.Contains(out, "STL files changed in git") || strings.Contains(out, "part one.stl") || strings.Contains(out, "Gehäuse.STL") {
+			t.Fatalf("pure folder rename should not be listed:\n%s", out)
+		}
+		if !strings.Contains(out, "No print to make again was found.") {
+			t.Fatalf("expected no prints found:\n%s", out)
+		}
+	})
+
+	t.Run("modified rename is still checked", func(t *testing.T) {
+		repo, git := initRepo("rename-modified")
+		// Give base and renamed files a shared padding header (80-byte STL header is ignored by geometry)
+		// or change a small fraction of vertices so git detects R0xx (content modified).
+		var asciiOld, asciiNew strings.Builder
+		asciiOld.WriteString("solid part\n")
+		asciiNew.WriteString("solid part\n")
+		for i := range 40 {
+			fmt.Fprintf(&asciiOld, "facet normal 0 0 1\nouter loop\nvertex %d 0 0\nvertex %d 1 0\nvertex %d 0 1\nendloop\nendfacet\n", i, i, i)
+			v := i
+			if i == 0 {
+				v = 99
+			}
+			fmt.Fprintf(&asciiNew, "facet normal 0 0 1\nouter loop\nvertex %d 0 0\nvertex %d 1 0\nvertex %d 0 1\nendloop\nendfacet\n", v, v, v)
+		}
+		asciiOld.WriteString("endsolid part\n")
+		asciiNew.WriteString("endsolid part\n")
+		write("rename-modified/a.step", "1000 600 cover", 0o644)
+		write("rename-modified/prints/old.stl", asciiOld.String(), 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "base")
+		os.Remove(filepath.Join(repo, "prints/old.stl"))
+		write("rename-modified/stls/new.stl", asciiNew.String(), 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "rename and edit")
+		// Confirm git actually treats this as a modified rename (R0xx).
+		diffCmd := exec.Command("git", "diff", "--name-status", "-M", "HEAD~", "HEAD")
+		diffCmd.Dir = repo
+		diffOut, err := diffCmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(diffOut), "R0") {
+			t.Fatalf("expected R0xx rename in git diff, got err=%v out=%s", err, diffOut)
+		}
+		rep := write("rename-modified-report.json", `{"changes":[]}`, 0o644)
+		out := datum(repo, "reprint", "-stl", "stls", "-report", rep, "HEAD~", "HEAD", "a.step")
+		if !strings.Contains(out, "- `stls/new.stl`") {
+			t.Fatalf("modified rename should still be listed:\n%s", out)
+		}
+	})
+
+	t.Run("two STEP files combined, single STEP unchanged format, and partial failure disclosure", func(t *testing.T) {
+		repo, git := initRepo("multi-step")
+		write("multi-step/a.step", "1000 600 cover", 0o644)
+		write("multi-step/b.step", "2000 1000 bracket", 0o644)
+		write("multi-step/prints/cover.stl", boxA0, 0o644)
+		write("multi-step/prints/bracket.stl", boxB0, 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "base")
+		write("multi-step/a.step", "2000 1000 cover", 0o644)
+		write("multi-step/b.step", "3000 1300 bracket", 0o644)
+		write("multi-step/prints/cover.stl", boxA1, 0o644)
+		write("multi-step/prints/bracket.stl", boxB1, 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "head")
+
+		taken := filepath.Join(t.TempDir(), "prints")
+		datum(repo, "prints", "-stl", "prints", "-out", taken, "HEAD~", "HEAD")
+		aBase := write("multi/a-base.step", "1000 600 cover", 0o644)
+		aHead := write("multi/a-head.step", "2000 1000 cover", 0o644)
+		bBase := write("multi/b-base.step", "2000 1000 bracket", 0o644)
+		bHead := write("multi/b-head.step", "3000 1300 bracket", 0o644)
+		aRep := write("multi/a.json", `{"changes":[{"name":"cover","category":"geometry_modified","level":"definition","base":"d1","head":"d1"}]}`, 0o644)
+		bRep := write("multi/b.json", `{"changes":[{"name":"bracket","category":"geometry_modified","level":"definition","base":"d1","head":"d1"}]}`, 0o644)
+
+		// Combined two-STEP check via -prints -steps: ONE list, zero false unexplained STLs.
+		manifestBytes, _ := json.Marshal([]reprintStep{
+			{Name: "a.step", Report: aRep, Base: aBase, Head: aHead},
+			{Name: "b.step", Report: bRep, Base: bBase, Head: bHead},
+		})
+		manifest := write("multi/steps.json", string(manifestBytes), 0o644)
+		out := datum(root, "reprint", "-prints", taken, "-steps", manifest)
+		if count := strings.Count(out, "## Reprint list:"); count != 1 {
+			t.Fatalf("expected 1 Reprint list heading, got %d:\n%s", count, out)
+		}
+		for _, want := range []string{
+			"| STEP | Part | Why | STL |",
+			"| `a.step` | `cover` (×1) | shape changed | `prints/cover.stl` |",
+			"| `b.step` | `bracket` (×1) | shape changed | `prints/bracket.stl` |",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "STL files changed in git") || strings.Contains(out, "No reprint") {
+			t.Errorf("unexpected unexplained or banned wording in:\n%s", out)
+		}
+
+		// Also verify -stl -steps works identically.
+		outGit := datum(repo, "reprint", "-stl", "prints", "-steps", manifest, "HEAD~", "HEAD")
+		if outGit != out {
+			t.Errorf("-stl -steps output differed from -prints -steps:\n--- git ---\n%s\n--- prints ---\n%s", outGit, out)
+		}
+
+		// Single STEP file keeps exact legacy format (no STEP column).
+		single := datum(root, "reprint", "-prints", taken, "-report", aRep, aBase, aHead)
+		if !strings.Contains(single, "| Part | Why | STL |") || strings.Contains(single, "| STEP |") {
+			t.Errorf("single-STEP output format changed:\n%s", single)
+		}
+		if !strings.Contains(single, "**STL files changed in git with no matching part change in the STEP**") {
+			t.Errorf("single-STEP unexplained wording changed:\n%s", single)
+		}
+
+		// Partial failure: b.step not compared -> disclose it honestly!
+		partialBytes, _ := json.Marshal([]reprintStep{
+			{Name: "a.step", Report: aRep, Base: aBase, Head: aHead},
+			{Name: "b.step", Reason: "ran out of time"},
+		})
+		partial := write("multi/partial.json", string(partialBytes), 0o644)
+		outPartial := datum(root, "reprint", "-prints", taken, "-steps", partial)
+		for _, want := range []string{
+			"**Incomplete print check.** Could not check parts from: `b.step` (ran out of time).",
+			"some STEP files were not compared, so these may belong to them",
+			"- `prints/bracket.stl`",
+		} {
+			if !strings.Contains(outPartial, want) {
+				t.Errorf("missing %q in partial output:\n%s", want, outPartial)
+			}
+		}
+
+		// Internal failure inside listAll() (unreadable report) + -incomplete-output + reason sanitization + empty name fallback.
+		badRepBytes, _ := json.Marshal([]reprintStep{
+			{ID: "0", Name: "a.step", Report: aRep, Base: aBase, Head: aHead},
+			{ID: "1", Name: "b.step", Report: filepath.Join(root, "multi/missing.json"), Base: bBase, Head: bHead},
+			{ID: "2", Reason: "bad\t`reason`\nline"},
+		})
+		badRepManifest := write("multi/bad-report.json", string(badRepBytes), 0o644)
+		incompleteFile := filepath.Join(root, "multi/incomplete.json")
+		outBadRep := datum(root, "reprint", "-prints", taken, "-steps", badRepManifest, "-incomplete-output", incompleteFile)
+		for _, want := range []string{
+			"`b.step` (the comparison report could not be read)",
+			"`STEP file` (bad  reason  line)",
+		} {
+			if !strings.Contains(outBadRep, want) {
+				t.Errorf("missing %q in internal-failure output:\n%s", want, outBadRep)
+			}
+		}
+		incData, err := os.ReadFile(incompleteFile)
+		if err != nil {
+			t.Fatalf("expected incomplete output file: %v", err)
+		}
+		var incMap map[string]string
+		if err := json.Unmarshal(incData, &incMap); err != nil {
+			t.Fatalf("invalid incomplete JSON %q: %v", incData, err)
+		}
+		if incMap["1"] != "the comparison report could not be read" || len(incMap) != 1 {
+			t.Fatalf("unexpected incomplete map: %#v", incMap)
+		}
+
+		// prints.json holding null fails cleanly instead of panicking.
+		nullDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(nullDir, "prints.json"), []byte("null"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		nullCmd := exec.Command(os.Args[0], "-test.run=^TestReprintMultiStepAndRenames$")
+		nullCmd.Dir = root
+		nullCmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -prints "+nullDir+" -steps "+manifest, "DATUM_GEOM="+tool, "DATUM_CACHE="+cache)
+		if outNull, err := nullCmd.CombinedOutput(); err == nil || !strings.Contains(string(outNull), "empty prints list") {
+			t.Fatalf("expected empty prints list error for null prints.json, got err=%v out=%s", err, outNull)
+		}
+	})
+
+	t.Run("changedSTL subdirectories, normalization, D, T, and C100", func(t *testing.T) {
+		repo, git := initRepo("changed-stl-edges")
+		write("changed-stl-edges/prints/keep.stl", boxA0, 0o644)
+		write("changed-stl-edges/prints/del.stl", boxB0, 0o644)
+		write("changed-stl-edges/prints/type.stl", boxA0, 0o644)
+		write("changed-stl-edges/sub/prints/sub.stl", boxA0, 0o644)
+		write("changed-stl-edges/sub/a.step", "1000 600 cover", 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "base")
+
+		// Enable copies detection to confirm C100 copies are NOT skipped as pure renames.
+		git("config", "diff.renames", "copies")
+		os.Remove(filepath.Join(repo, "prints/del.stl"))
+		os.Remove(filepath.Join(repo, "prints/type.stl"))
+		if err := os.Symlink("keep.stl", filepath.Join(repo, "prints/type.stl")); err != nil {
+			t.Fatal(err)
+		}
+		write("changed-stl-edges/prints/copy.stl", boxA0, 0o644)
+		write("changed-stl-edges/sub/prints/sub.stl", boxA1, 0o644)
+		git("add", "-A")
+		git("commit", "-qm", "edges")
+
+		origWD, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chdir(origWD) })
+
+		// From repo root with ./prints/ normalization: del.stl (D) omitted, type.stl (T) and copy.stl (C100) included.
+		if err := os.Chdir(repo); err != nil {
+			t.Fatal(err)
+		}
+		gotRoot, err := changedSTL("HEAD~", "HEAD", "./prints/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantRoot := strings.Join([]string{"prints/copy.stl", "prints/type.stl"}, ",")
+		if strings.Join(gotRoot, ",") != wantRoot {
+			t.Fatalf("root ./prints/: got %v, want [%s]", gotRoot, wantRoot)
+		}
+
+		// From subdir with ../prints and prints: paths match listSTL() cwd-relative form.
+		if err := os.Chdir(filepath.Join(repo, "sub")); err != nil {
+			t.Fatal(err)
+		}
+		gotParent, err := changedSTL("HEAD~", "HEAD", "../prints")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantParent := strings.Join([]string{"../prints/copy.stl", "../prints/type.stl"}, ",")
+		if strings.Join(gotParent, ",") != wantParent {
+			t.Fatalf("sub ../prints: got %v, want [%s]", gotParent, wantParent)
+		}
+		gotLocal, err := changedSTL("HEAD~", "HEAD", "prints")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(gotLocal, ",") != "prints/sub.stl" {
+			t.Fatalf("sub prints: got %v, want [prints/sub.stl]", gotLocal)
+		}
+	})
 }
