@@ -1,0 +1,457 @@
+"use client";
+
+import { useCallback, useRef, useState } from "react";
+import type { DragMode, OverlayFocus, SingleMode, StudioLayout } from "./StudioViewport";
+
+const SINGLE_MODES: { id: SingleMode; label: string }[] = [
+  { id: "standard", label: "Standard" },
+  { id: "wipe", label: "Wipe" },
+  { id: "overlay", label: "Overlay" },
+];
+
+const TICK_COUNT = 21;
+const DETENTS = [0, 50, 100];
+
+function clamp(v: number, min = 0, max = 100) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function roundWipe(v: number): number {
+  return Math.round(clamp(v) * 10) / 10;
+}
+
+function formatWipe(v: number): string {
+  const r = roundWipe(v);
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
+function snapDetent(v: number, radius = 3): number {
+  for (const d of DETENTS) {
+    if (Math.abs(v - d) <= radius) return d;
+  }
+  return v;
+}
+
+function IconFit() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2" />
+    </svg>
+  );
+}
+
+function IconEye() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1.6 8c1.1-2.4 3.5-4.2 6.4-4.2s5.3 1.8 6.4 4.2c-1.1 2.4-3.5 4.2-6.4 4.2S2.7 10.4 1.6 8Z" />
+      <circle cx="8" cy="8" r="1.9" />
+    </svg>
+  );
+}
+
+function IconPan() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 1.8v12.4M1.8 8h12.4M6 3.8 8 1.8l2 2M6 12.2l2 2 2-2M3.8 6l-2 2 2 2M12.2 6l2 2-2 2" />
+    </svg>
+  );
+}
+
+function IconFade() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="6.2" cy="8" r="3.8" strokeOpacity="0.45" />
+      <circle cx="9.8" cy="8" r="3.8" />
+    </svg>
+  );
+}
+
+export interface VernierScrubberProps {
+  layout: StudioLayout;
+  singleMode: SingleMode;
+  onSingleMode: (mode: SingleMode) => void;
+  overlayFocus: OverlayFocus;
+  onOverlayFocus: (focus: OverlayFocus) => void;
+  fadeUnchanged: boolean;
+  onToggleFade: () => void;
+  dragMode?: DragMode;
+  onToggleDragMode?: () => void;
+  wipe: number;
+  targetWipe?: number;
+  onWipe: (wipe: number) => void;
+  onScrubChange: (scrubbing: boolean) => void;
+  onFitAll: () => void;
+  baseLabel?: string;
+  activeLabel: string;
+  hiddenCount: number;
+  onShowAllHidden: () => void;
+  progressMessage?: string | null;
+  onCancelProgress?: () => void;
+}
+
+export function VernierScrubber({
+  layout,
+  singleMode,
+  onSingleMode,
+  overlayFocus,
+  onOverlayFocus,
+  fadeUnchanged,
+  onToggleFade,
+  dragMode = "orbit",
+  onToggleDragMode,
+  wipe,
+  targetWipe,
+  onWipe,
+  onScrubChange,
+  onFitAll,
+  baseLabel = "Original",
+  activeLabel,
+  hiddenCount,
+  onShowAllHidden,
+  progressMessage,
+  onCancelProgress,
+}: VernierScrubberProps) {
+  const rulerRef = useRef<HTMLDivElement | null>(null);
+  const pctInputRef = useRef<HTMLInputElement | null>(null);
+  const cancelEditRef = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const [editingPct, setEditingPct] = useState(false);
+  const [pctDraft, setPctDraft] = useState("");
+
+  const effectiveTarget = targetWipe ?? wipe;
+  const modeIndex = Math.max(0, SINGLE_MODES.findIndex((m) => m.id === singleMode));
+
+  const valueFromClientX = useCallback((clientX: number, snapRadius = 0) => {
+    const el = rulerRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    const raw = clamp(((clientX - rect.left) / Math.max(rect.width, 1)) * 100);
+    return roundWipe(snapRadius > 0 ? snapDetent(raw, snapRadius) : raw);
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+    onScrubChange(true);
+    onWipe(valueFromClientX(e.clientX, 2.2));
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    onWipe(valueFromClientX(e.clientX, 2.2));
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    onWipe(valueFromClientX(e.clientX, 3.5));
+    setDragging(false);
+    onScrubChange(false);
+  };
+
+  const handleSliderKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 5 : 1;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      onWipe(roundWipe(effectiveTarget - step));
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      onWipe(roundWipe(effectiveTarget + step));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      onWipe(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      onWipe(100);
+    }
+  };
+
+  const commitPctEdit = useCallback(() => {
+    if (cancelEditRef.current) {
+      cancelEditRef.current = false;
+      setEditingPct(false);
+      return;
+    }
+    const parsed = parseFloat(pctDraft);
+    if (Number.isFinite(parsed)) {
+      onWipe(roundWipe(parsed));
+    }
+    setEditingPct(false);
+  }, [pctDraft, onWipe]);
+
+  const showWipeTray = !progressMessage && layout === "single" && singleMode === "wipe";
+  const showOverlayTray = !progressMessage && layout === "single" && singleMode === "overlay";
+  const showHiddenBtn = !progressMessage && hiddenCount > 0;
+  const hasTray = !!progressMessage || showWipeTray || showOverlayTray || showHiddenBtn;
+
+  return (
+    <>
+      {/* Secondary Contextual Tray — sits cleanly 8px above the locked primary bottom bar */}
+      {hasTray && (
+        <div className="studio-tray-anchor">
+          {progressMessage ? (
+            <div className="studio-progress-hud studio-surface-bar" role="status" aria-live="polite">
+              <span className="studio-progress-text">
+                <span className="studio-spinner" aria-hidden="true" />
+                <span className="studio-tabular">{progressMessage}</span>
+              </span>
+              {onCancelProgress && (
+                <button type="button" className="studio-progress-cancel" onClick={onCancelProgress}>
+                  Cancel
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {showWipeTray && (
+                <div className="studio-tray studio-surface-bar" role="toolbar" aria-label="Before and after wipe">
+                  <span className="studio-tray-label studio-tray-name">{baseLabel}</span>
+                  <div
+                    ref={rulerRef}
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Before and after wipe position"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={roundWipe(wipe)}
+                    aria-valuetext={`${formatWipe(wipe)}%`}
+                    className="studio-ruler"
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={finishDrag}
+                    onPointerCancel={finishDrag}
+                    onKeyDown={handleSliderKeyDown}
+                  >
+                    <div className="studio-ruler-rail">
+                      <div className="studio-ruler-line" />
+                      <div className="studio-ruler-ticks" aria-hidden="true">
+                        {Array.from({ length: TICK_COUNT }, (_, i) => {
+                          const detent = i === 0 || i === 10 || i === 20;
+                          const major = i === 5 || i === 15;
+                          return (
+                            <span
+                              key={i}
+                              className="studio-tick"
+                              data-detent={detent || undefined}
+                              data-major={major || undefined}
+                            />
+                          );
+                        })}
+                      </div>
+                      <div
+                        className="studio-thumb"
+                        data-dragging={dragging || undefined}
+                        style={{
+                          left: `${wipe}%`,
+                          transition: dragging
+                            ? "none"
+                            : "transform 160ms var(--studio-spring)",
+                        }}
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+                  <span className="studio-tray-label studio-tray-name">{activeLabel}</span>
+                  <span className="studio-tray-sep" aria-hidden="true" />
+                  <span className="studio-vernier-input-wrap">
+                    <input
+                      ref={pctInputRef}
+                      type="text"
+                      inputMode="decimal"
+                      className="studio-vernier-input"
+                      aria-label="Wipe percentage"
+                      value={editingPct ? pctDraft : formatWipe(wipe)}
+                      onFocus={(e) => {
+                        cancelEditRef.current = false;
+                        setEditingPct(true);
+                        setPctDraft(formatWipe(effectiveTarget));
+                        const input = e.currentTarget;
+                        input.select();
+                        requestAnimationFrame(() => input.select());
+                      }}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (/^\d*(\.\d?)?$/.test(raw)) {
+                          setPctDraft(raw);
+                        }
+                      }}
+                      onBlur={commitPctEdit}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitPctEdit();
+                          e.currentTarget.blur();
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          cancelEditRef.current = true;
+                          setEditingPct(false);
+                          e.currentTarget.blur();
+                        }
+                      }}
+                    />
+                    <span className="studio-vernier-unit" aria-hidden="true">%</span>
+                  </span>
+                </div>
+              )}
+
+              {showOverlayTray && (
+                <div className="studio-tray studio-surface-bar" role="toolbar" aria-label="Overlay foreground revision">
+                  <span className="studio-tray-label">Foreground</span>
+                  <div className="studio-overlay-seg" role="group" aria-label="Foreground revision">
+                    <button
+                      type="button"
+                      className="studio-overlay-btn"
+                      aria-pressed={overlayFocus === "new"}
+                      onClick={() => onOverlayFocus("new")}
+                      title={`Bring ${activeLabel} to front (Space)`}
+                    >
+                      {activeLabel}
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-overlay-btn"
+                      aria-pressed={overlayFocus === "old"}
+                      onClick={() => onOverlayFocus("old")}
+                      title={`Bring ${baseLabel} to front (Space)`}
+                    >
+                      {baseLabel}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {showHiddenBtn && (
+                <div className="studio-tray studio-surface-bar">
+                  <button
+                    type="button"
+                    className="studio-tray-btn"
+                    onClick={onShowAllHidden}
+                    title="Restore all hidden parts"
+                  >
+                    <IconEye />
+                    <span className="studio-tabular">Show {hiddenCount} hidden</span>
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Primary Locked Bottom Bar — zero horizontal or vertical shift across Standard / Wipe / Overlay */}
+      <nav
+        className="studio-bottom-bar studio-surface-bar"
+        aria-label={layout === "single" ? "Display mode" : "Side-by-side display controls"}
+      >
+        {layout === "single" ? (
+          <>
+            <div className="studio-mode-group" role="group" aria-label="Comparison mode">
+              <span
+                className="studio-mode-indicator"
+                style={{ transform: `translateX(${modeIndex * 100}%)` }}
+                aria-hidden="true"
+              />
+              {SINGLE_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className="studio-mode-btn"
+                  aria-pressed={singleMode === m.id}
+                  onClick={() => onSingleMode(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <span className="studio-tray-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="studio-bar-btn"
+              aria-pressed={fadeUnchanged}
+              onClick={onToggleFade}
+              title="Fade unchanged parts (F)"
+              aria-label="Fade unchanged parts"
+            >
+              <IconFade />
+              <span className="studio-bar-fade-label-full">Fade unchanged</span>
+            </button>
+
+            {onToggleDragMode && (
+              <button
+                type="button"
+                className="studio-bar-btn"
+                aria-pressed={dragMode === "pan"}
+                onClick={onToggleDragMode}
+                title="Pan by dragging (P · or right-drag)"
+                aria-label="Pan by dragging"
+              >
+                <IconPan />
+                <span className="studio-bar-fade-label-full">Pan</span>
+              </button>
+            )}
+
+            <span className="studio-tray-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="studio-bar-btn"
+              onClick={onFitAll}
+              title="Reset view (R)"
+              aria-label="Reset view"
+            >
+              <IconFit />
+              <span>Reset view</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="studio-bar-btn"
+              aria-pressed={fadeUnchanged}
+              onClick={onToggleFade}
+              title="Fade unchanged parts across all panes (F)"
+              aria-label="Fade unchanged parts"
+            >
+              <IconFade />
+              <span>Fade unchanged</span>
+            </button>
+
+            {onToggleDragMode && (
+              <button
+                type="button"
+                className="studio-bar-btn"
+                aria-pressed={dragMode === "pan"}
+                onClick={onToggleDragMode}
+                title="Pan by dragging (P · or right-drag)"
+                aria-label="Pan by dragging"
+              >
+                <IconPan />
+                <span>Pan</span>
+              </button>
+            )}
+
+            <span className="studio-tray-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="studio-bar-btn"
+              onClick={onFitAll}
+              title="Reset view across all panes (R)"
+              aria-label="Reset view"
+            >
+              <IconFit />
+              <span>Reset view</span>
+            </button>
+          </>
+        )}
+      </nav>
+    </>
+  );
+}

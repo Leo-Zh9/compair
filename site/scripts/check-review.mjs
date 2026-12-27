@@ -422,37 +422,18 @@ async function drawings() {
     await p.waitForFunction(x => +document.querySelector(".leader circle").getAttribute("cx") > x, rotated);
     await p.keyboard.press("Escape");
     await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
-    assert.equal(await p.locator(".email").getAttribute("href"), "mailto:leo.zhang@outlook.com");
-    await p.getByRole("heading", { name: "FAQs" }).waitFor();
-    assert.equal(await p.getByRole("searchbox").getAttribute("placeholder"), "Search");
+    assert.equal(await p.locator("a[href=\"mailto:leo.zhang@outlook.com\"]").count(), 1);
     await btn("Before").click();
     await p.getByText("Original position").waitFor();
     await btn("After").click();
     await p.getByText("Moved 19.6 mm · 180°").waitFor();
     assert.ok(await p.locator(".drawing img").evaluateAll(images => images.every(img => img.naturalWidth > 0)));
-    await p.getByRole("link", { name: "Formats", exact: true }).click();
-    await p.locator("#formats[open] dl").waitFor();
-    await p.getByRole("searchbox").fill("work with private repositories");
-    assert.equal(await p.locator(".answers details").count(), 1);
-    await p.locator(".answers details p").waitFor();
-    await p.getByRole("searchbox").fill("0.15 mm");
-    await p.locator(".answers details[open] p").filter({ hasText: "threshold" }).waitFor();
-    const repo = "https://github.com/Leo-Zh9/compair";
-    const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
-    await p.getByRole("searchbox").fill(SITE_NAME + " free");
-    assert.match(await p.locator(".answers details[open] p").textContent(), /MIT licensed and needs no account/);
-    assert.match(await p.locator(".answers details[open] p").textContent(), /occt-import-js with Open CASCADE/);
-    const links = await hrefs(p.locator(".answers a")), reader = links.pop();
-    assert.deepEqual(links, [repo, repo + "/blob/main/docs/github-review.md", repo + "/blob/main/LICENSE"]);
-    assert.match(await (await p.request.get(reader)).text(), /LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1/);
-    await p.getByRole("searchbox").fill("What files");
-    assert.deepEqual(await hrefs(p.locator(".answers a")), [repo + "/blob/main/docs/formats.md"]);
-    await p.getByRole("searchbox").fill("nomatch");
-    await btn("Clear search").click();
     for (const width of [320, 390, 800, 1024, 1440]) {
       await p.setViewportSize({ width, height: 900 });
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "home overflow " + width);
     }
+    const repo = "https://github.com/Leo-Zh9/compair";
+    const hrefs = (links) => links.evaluateAll((all) => all.map((a) => a.href));
     await btn("GitHub setup").click();
     const downloaded = p.waitForEvent("download");
     await p.getByRole("link", { name: "Download file ↓" }).click();
@@ -482,7 +463,7 @@ async function drawings() {
       await setup.waitFor({ state: opened ? "visible" : "hidden" });
     };
     const voron = root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79&hide=3";
-    for (const [address, open] of [[root, root + "?setup=1"], [root + "#faq", root + "?setup=1#faq"], [voron, voron + "&setup=1"]]) {
+    for (const [address, open] of [[root, root + "?setup=1"], [root + "#github", root + "?setup=1#github"], [voron, voron + "&setup=1"]]) {
       await p.goto("about:blank");
       await p.goto(address);
       if (address === voron) await p.locator(".change[aria-pressed=true]").waitFor();
@@ -533,9 +514,21 @@ async function drawings() {
     console.log("Homepage, workflow settings and downloads passed");
     await p.getByRole("link", { name: "Explore sample" }).click();
     await p.locator("canvas").first().waitFor();
-    assert.ok(p.url().includes("compare/?sample=jubilee-groovemount"));
+    assert.ok(p.url().includes("studio/?sample=jubilee-groovemount"));
+    await p.getByRole("tab", { name: /Changes/ }).waitFor();
+    await p.getByRole("button", { name: "Share" }).waitFor();
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "studio overflow");
     await p.getByRole("link", { name: SITE_NAME + " home" }).click();
-    await p.getByRole("link", { name: "Compare files" }).click();
+    const compareFilesLink = p.getByRole("link", { name: "Compare files" });
+    assert.match(await compareFilesLink.getAttribute("href"), /studio\/\?files=1$/);
+    await compareFilesLink.click();
+    await p.waitForURL(/\/studio\//);
+    const filesDialog = p.getByRole("dialog", { name: "Files and versions" });
+    await filesDialog.waitFor();
+    await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
+    await p.goto(root + "?sample=jubilee-groovemount&view=wipe&change=0");
+    await p.waitForURL(root + "compare/?sample=jubilee-groovemount&view=wipe&change=0");
+    await p.goto(root + "compare/?files=1");
     await picker().waitFor();
     await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);
     assert.equal(await compare().isDisabled(), true);
