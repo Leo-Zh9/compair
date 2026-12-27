@@ -8,6 +8,7 @@ import { asset, VENDOR } from "@/lib/paths";
 import { Revision } from "@/components/Revision";
 import { DEFAULT_SAMPLE, DOCS_URL, SITE_NAME, SOURCE_URL } from "@/lib/site";
 import { previewParams } from "@/lib/githubPreview";
+import { softwareData } from "@/lib/discovery";
 import "./home.css";
 
 const viewer = asset("/compare/");
@@ -103,6 +104,7 @@ export default function Home() {
       const el = e.target.closest<HTMLElement>(".pitch-links a, .spread .btn, .email");
       if (el && !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) el.style.translate = "";
     }}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareData).replace(/</g, "\\u003c") }} />
       <header className="home-bar">
         <Brand />
         <nav aria-label="Main navigation">
