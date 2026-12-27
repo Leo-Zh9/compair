@@ -4,6 +4,7 @@ import { SITE_NAME, SITE_TITLE, SITE_URL, SOURCE_URL } from "../src/lib/site.ts"
 
 const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
 const compare = new URL("compare/", SITE_URL).href;
+const studio = new URL("studio/", SITE_URL).href;
 
 async function get(path, contentType) {
   const response = await fetch(new URL(path, root), { signal: AbortSignal.timeout(10000) });
@@ -17,11 +18,15 @@ const pages = [
   ["compare/", compare],
   ["compare/?files=1", compare],
   ["compare/?sample=jubilee-groovemount", compare],
+  ["studio/", studio],
+  ["studio/?files=1", studio],
 ];
 let homeTitle;
 let homeDescription;
 let compareTitle;
 let compareDescription;
+let studioTitle;
+let studioDescription;
 for (const [path, canonical] of pages) {
   const { document } = parseHTML(await get(path, /text\/html/));
   const meta = (name, attribute = "name") => {
@@ -54,15 +59,25 @@ for (const [path, canonical] of pages) {
     assert.equal(data.license, SOURCE_URL + "/blob/main/LICENSE");
     assert.equal(data.description, description);
     assert.match(document.body.textContent, /Compare revisions locally in your browser/);
+    assert.match(document.body.textContent, /Free and open source/);
+    const pairLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("URDF / DXF and custom settings"));
+    assert.ok(pairLink, "homepage must link to the two-file reviewer for other formats");
+    assert.match(pairLink.getAttribute("href"), /compare\/\?files=1$/);
   } else {
     assert.notEqual(title, homeTitle, path);
     assert.notEqual(description, homeDescription, path);
     if (path === "compare/") {
       compareTitle = title;
       compareDescription = description;
+    } else if (path === "studio/") {
+      assert.notEqual(title, compareTitle, path);
+      assert.notEqual(description, compareDescription, path);
+      studioTitle = title;
+      studioDescription = description;
     } else {
-      assert.equal(title, compareTitle, path);
-      assert.equal(description, compareDescription, path);
+      const studioPage = path.startsWith("studio/");
+      assert.equal(title, studioPage ? studioTitle : compareTitle, path);
+      assert.equal(description, studioPage ? studioDescription : compareDescription, path);
     }
   }
 }
@@ -72,11 +87,11 @@ assert.match(robots, /^Allow: \/$/mi);
 assert.ok(robots.includes("Sitemap: " + SITE_URL + "sitemap.xml"));
 
 const sitemap = await get("sitemap.xml", /(?:text|application)\/xml/);
-assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]), [SITE_URL, compare]);
+assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]), [SITE_URL, compare, studio]);
 
 const guide = await get("llms.txt", /text\/plain/);
 assert.ok(guide.startsWith("# " + SITE_NAME + "\n"));
-for (const url of [SITE_URL, compare, SOURCE_URL + "/blob/main/docs/formats.md", SOURCE_URL + "/blob/main/docs/github-review.md", SOURCE_URL + "/blob/main/docs/browser-evaluation.md"]) {
+for (const url of [SITE_URL, compare, studio, SOURCE_URL + "/blob/main/docs/formats.md", SOURCE_URL + "/blob/main/docs/github-review.md", SOURCE_URL + "/blob/main/docs/browser-evaluation.md"]) {
   assert.ok(guide.includes(`(${url})`), url);
 }
 assert.match(guide, /can miss small edits/);

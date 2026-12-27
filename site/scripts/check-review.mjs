@@ -526,6 +526,8 @@ async function drawings() {
     const filesDialog = p.getByRole("dialog", { name: "Files and versions" });
     await filesDialog.waitFor();
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
+    await p.goto(root + "?sample=jubilee-groovemount&view=wipe&change=0");
+    await p.waitForURL(root + "compare/?sample=jubilee-groovemount&view=wipe&change=0");
     await p.goto(root + "compare/?files=1");
     await picker().waitFor();
     await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);

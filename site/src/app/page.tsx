@@ -31,7 +31,7 @@ const preview = studio + "?preview=1#" + previewParams({
 });
 
 const SUPPORTED_EXTENSIONS = [
-  "STEP", "IGES", "BREP", "STL", "OBJ", "3MF", "GLB", "glTF", "DAE", "URDF", "DXF",
+  "STEP", "IGES", "BREP", "STL", "OBJ", "3MF", "GLB", "glTF", "DAE",
 ];
 
 function Arrow({ diagonal = false }) {
@@ -77,7 +77,7 @@ export default function Home() {
     const params = new URLSearchParams(location.search);
     // Preserve existing root links, including private view state in the fragment.
     if (["sample", "view", "change", "files", "preview"].some(key => params.has(key))) {
-      location.replace(studio + location.search + location.hash);
+      location.replace(asset("/compare/") + location.search + location.hash);
     } else if (params.has("setup")) openSetup(setup);
     else seen("/");
   }, []);
@@ -165,7 +165,7 @@ export default function Home() {
         <section className="pitch">
           <div className="pitch-copy">
             <h1>Review CAD<br />changes in 3D.</h1>
-            <p>Compare revisions locally in your browser or on a GitHub pull request.</p>
+            <p>Compare revisions locally in your browser or on a GitHub pull request. Free and open source.</p>
             <div className="pitch-links">
               <a className="home-btn home-btn-primary" href={studio + "?files=1"}>
                 Compare files <Arrow />
@@ -180,7 +180,9 @@ export default function Home() {
 
         <section className="formats-band" aria-label="Supported formats">
           <span className="formats-label">Formats</span>
-          <p className="formats-list">{SUPPORTED_EXTENSIONS.join(" · ")}</p>
+          <p className="formats-list">
+            {SUPPORTED_EXTENSIONS.join(" · ")} · <a href={asset("/compare/") + "?files=1"}>URDF / DXF and custom settings</a>
+          </p>
         </section>
 
         <section className="spread" id="github" aria-labelledby="git-title">

@@ -13,6 +13,11 @@ const pages = {
     title: "Compare STEP, STL and CAD files online | " + SITE_NAME,
     description: "Compare two CAD, mesh, robot or drawing revisions in your browser. Inspect changed parts and measurements without uploading local files or creating an account.",
   },
+  studio: {
+    url: new URL("studio/", SITE_URL).href,
+    title: "3D CAD revision workbench | " + SITE_NAME,
+    description: "Inspect changes across a base CAD or mesh model and up to four revisions locally in your browser. Review geometry and placements in 3D.",
+  },
 } as const;
 
 export const publicPages = Object.values(pages).map(page => page.url);

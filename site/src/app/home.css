@@ -529,6 +529,11 @@ html[data-studio-theme="dark"] .home,
   text-wrap: balance;
 }
 
+.formats-list a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* ── GitHub PR Spread ──────────────────────────────────────────────────── */
 .spread {
   display: grid;
