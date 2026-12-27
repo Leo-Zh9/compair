@@ -100,37 +100,6 @@ export function AboutPanel({
         )}
       </section>
 
-      {bounds && (
-        <section className="space-y-2">
-          <h3 className="text-base font-medium">Error bounds</h3>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-            {(bounds.precisionTier || bounds.tessellationDeflectionMm !== undefined) && (
-              <>
-                <dt className="text-faint">Tessellation</dt>
-                <dd className="min-w-0 font-mono leading-5">
-                  {[
-                    bounds.precisionTier,
-                    bounds.tessellationDeflectionMm !== undefined
-                      ? `${fmt(bounds.tessellationDeflectionMm, 3)} mm deflection`
-                      : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </dd>
-              </>
-            )}
-            <dt className="text-faint">Scale bracket</dt>
-            <dd className="min-w-0 leading-5">{bracketLabel}</dd>
-            <dt className="text-faint">Review threshold</dt>
-            <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.significanceThresholdMm)}</dd>
-            <dt className="text-faint">Coordinate storage roundoff</dt>
-            <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.sourcePrecisionMm)}</dd>
-            <dt className="text-faint">Numerical error</dt>
-            <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.numericalErrorMm)}</dd>
-          </dl>
-        </section>
-      )}
-
       {needsExactGuidance && (
         <section className="space-y-2">
           <h3 className="text-base font-medium">Refine or verify exactly</h3>
@@ -181,6 +150,38 @@ export function AboutPanel({
       )}
 
       <section className="divide-y divide-line border-y border-line">
+        {bounds && (
+          <details className="disclosure">
+            <summary>Error bounds</summary>
+            <div className="pb-5">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                {(bounds.precisionTier || bounds.tessellationDeflectionMm !== undefined) && (
+                  <>
+                    <dt className="text-faint">Tessellation</dt>
+                    <dd className="min-w-0 font-mono leading-5">
+                      {[
+                        bounds.precisionTier,
+                        bounds.tessellationDeflectionMm !== undefined
+                          ? `${fmt(bounds.tessellationDeflectionMm, 3)} mm deflection`
+                          : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-faint">Scale bracket</dt>
+                <dd className="min-w-0 leading-5">{bracketLabel}</dd>
+                <dt className="text-faint">Review threshold</dt>
+                <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.significanceThresholdMm)}</dd>
+                <dt className="text-faint">Coordinate storage roundoff</dt>
+                <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.sourcePrecisionMm)}</dd>
+                <dt className="text-faint">Numerical error</dt>
+                <dd className="min-w-0 font-mono leading-5">{fmtBound(bounds.numericalErrorMm)}</dd>
+              </dl>
+            </div>
+          </details>
+        )}
         <details className="disclosure" open={!exact}>
           <summary>Browser comparison limits</summary>
           <div className="pb-5">

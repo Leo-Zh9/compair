@@ -1785,9 +1785,10 @@ async function drawings() {
     await bare.locator(".file-status").filter({ hasText: "Could not compare." }).waitFor();
     assert.equal(await bare.getByRole("button", { name: "Compare in this browser" }).isEnabled(), true);
     await bare.close();
-    // Two large files have a reader each, where there is room for two. If the second one fails or is silent, the
-    // first one reads both.
-    const large = await Promise.all(parts.map(async (part, i) => ({ name: `part-${i}.step`, mimeType: "text/plain",
+    // Two large single-part files have a reader each, where there is room for two. If the second one fails or is
+    // silent, the first one reads both.
+    const singleParts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/cad-threshold-uncertainty/${side}.step`, import.meta.url)));
+    const largeSingle = await Promise.all(singleParts.map(async (part, i) => ({ name: `part-${i}.step`, mimeType: "text/plain",
       buffer: Buffer.from((await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(15000))) })));
     const reading = (files, cores, ...sources) => compareParts(({ cores, sources }) => {
       Object.defineProperty(navigator, "hardwareConcurrency", { value: cores });
@@ -1803,7 +1804,7 @@ async function drawings() {
       };
     }, files, { cores, sources });
     const readers = (page) => page.evaluate(() => [window.readers, window.stopped.size]);
-    for (const [files, cores, count] of [[large, 8, 2], [large, 2, 1], [parts, 8, 1]]) {
+    for (const [files, cores, count] of [[largeSingle, 8, 2], [largeSingle, 2, 1], [singleParts, 8, 1]]) {
       const page = await reading(files, cores), warnings = [];
       page.on("console", (message) => warnings.push(message.text()));
       await page.locator(".change").first().waitFor();
@@ -1811,16 +1812,25 @@ async function drawings() {
       await page.close();
     }
     for (const second of ["throw new Error('no memory')", ""]) {
-      const page = await reading(large, 8, undefined, second);
+      const page = await reading(largeSingle, 8, undefined, second);
       await page.locator(".change").first().waitFor();
       assert.deepEqual(await readers(page), [2, 2]);
       await page.close();
     }
-    const both = await reading(large, 8, "", "");
+    const both = await reading(largeSingle, 8, "", "");
     await both.getByRole("button", { name: "Cancel comparison" }).click();
     await both.locator(".file-dialog").waitFor({ state: "hidden" });
     assert.deepEqual(await readers(both), [2, 2]);
     await both.close();
+    // A splittable STEP assembly runs the part-level worker pool and terminates every spawned worker cleanly.
+    const splitPage = await reading(parts, 8), splitWarnings = [];
+    splitPage.on("console", (message) => splitWarnings.push(message.text()));
+    await splitPage.locator(".change").first().waitFor();
+    const [splitCount, splitStopped] = await readers(splitPage);
+    assert.ok(splitCount > 2, `expected STEP split pool (>2 workers), got ${splitCount}`);
+    assert.equal(splitStopped, splitCount, "every spawned split worker must terminate");
+    assert.deepEqual(splitWarnings.filter((text) => /second reader/.test(text)), []);
+    await splitPage.close();
     console.log("two large files are read at the same time, with one reader left if the other fails");
     // What could not be loaded early is loaded when it is needed.
     const lost = await visit(root + "compare/?files=1", (page) => page.route((url) => code.includes(url.href) || url.href.includes("/vendor/"), (route) => route.abort()));
