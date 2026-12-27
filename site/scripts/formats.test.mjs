@@ -2821,7 +2821,7 @@ test("a comparison without changes says what it could not see", async () => {
   assert.equal(await say(step(60), step(60), reader, { ...defaults, tolerance: 0.4 }), "No changes detected above 0.4 mm in compared data. Mesh comparison uses surface samples and geometric checks, not proof of complete surface equivalence.");
   assert.equal((await compare(step(60), step(60.02), reader, { ...defaults, tolerance: 0.01 })).report.changes.length, 1);
   // A difference that was seen is named instead. Drawings have a threshold of their own, robots have none.
-  assert.match(await say(step(60), step(60.02), reader), /^The surfaces differ by up to 0\.02 mm/);
+  assert.match(await say(step(60), step(60.02), reader), /^Largest measured mesh gap is 0\.02 mm/);
   assert.match(await say(asStl(cup({ lid: true })), asStl(cup({ lid: true, height: 60.02 }))), /^The surfaces differ by up to 0\.02 mm/);
   assert.equal(await say(asStl(cup()), asStl(cup())), "No changes detected above 0.15 mm in compared data. Parsed triangles match. This does not establish equivalence of the original files.");
   assert.equal(await say(dxf([line(0, 0, 9, 0)]), dxf([line(0, 0, 9.00005, 0)])), "No changes detected above 0.0001 mm in compared data. Comparison covers supported drawing entities and properties only.");
