@@ -519,9 +519,13 @@ async function drawings() {
     await p.getByRole("button", { name: "Share" }).waitFor();
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "studio overflow");
     await p.getByRole("link", { name: SITE_NAME + " home" }).click();
-    await p.getByRole("link", { name: "Compare files" }).click();
-    await p.waitForFunction(() => location.href.includes("studio/?files=1"));
-    await p.getByRole("dialog", { name: "Files & versions" }).waitFor();
+    const compareFilesLink = p.getByRole("link", { name: "Compare files" });
+    assert.match(await compareFilesLink.getAttribute("href"), /studio\/\?files=1$/);
+    await compareFilesLink.click();
+    await p.waitForURL(/\/studio\//);
+    const filesDialog = p.getByRole("dialog", { name: "Files and versions" });
+    await filesDialog.waitFor();
+    await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     await p.goto(root + "compare/?files=1");
     await picker().waitFor();
     await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);
