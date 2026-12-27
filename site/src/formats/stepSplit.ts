@@ -1,5 +1,4 @@
 import { unbroken, type OcctNode } from "../approx/flatten.ts";
-import { compact } from "../approx/precision.ts";
 import type { CadMesh } from "./shells.ts";
 import { partsElsewhere } from "./stepShapes.ts";
 import { decoded, textOf } from "./stepText.ts";
@@ -8,11 +7,19 @@ import { decoded, textOf } from "./stepText.ts";
 // Public types
 // ---------------------------------------------------------------------------
 
+export interface SplitNodeSegment {
+  /** Unique instance key for tree reconstruction (disambiguates identical sibling names). */
+  key: string;
+  name: string;
+}
+
 export interface SplitOccurrence {
   id: string;
   defId: string;
   name: string;
   path: string[];
+  /** Unique instance-keyed ancestor/leaf path mirroring the original assembly tree. */
+  nodePath: SplitNodeSegment[];
   /**
    * 16-element column-major 4x4 affine transform mapping the definition's
    * local millimeter frame into the assembly world millimeter frame
@@ -39,10 +46,16 @@ export type SplitPlan =
       header: string;
       definitions: SplitDefinition[];
       occurrences: SplitOccurrence[];
+      /** Sum of faces across all occurrences (matches OCCT output and crossover table). */
+      instancedFaces: number;
+      /** Sum of faces across unique deduplicated definitions (actual tessellation work). */
+      uniqueFaces: number;
+      /** Alias for `instancedFaces` retained for compatibility with crossover checks. */
       totalFaces: number;
       fileBytes: number;
       uniqueDefs: number;
       dedupRatio: number;
+      /** Share of `uniqueFaces` held by the largest unique definition (load-balance skew). */
       maxDefShare: number;
       lptOrder: string[];
     }
@@ -90,18 +103,23 @@ export type StitchedMesh = CadMesh & {
 // ---------------------------------------------------------------------------
 // Benchmark-grounded crossover constants
 // Measured on Apple M1 8-core, Node v24.24.0, occt-import-js@0.0.23
-// (baseline WASM heap ~28.6 MiB/worker, incremental RSS ~30 MiB/worker).
+// (baseline WASM heap ~28.6 MiB/worker, incremental RSS ~30 MiB/worker;
+// small_assembly examples/gantry-review/base.step: 100,963 bytes, 10 unique
+// defs, 45 occurrences, 66 unique faces, 220 instanced faces).
 // ---------------------------------------------------------------------------
 
 const MIN_UNIQUE_DEFS = 10;
-const MIN_FILE_BYTES = 100 * 1024;
-const MIN_TOTAL_FACES = 130;
+const MIN_FILE_BYTES = 100_000;
+const MIN_INSTANCED_FACES = 130;
 const MAX_DEF_SHARE = 0.70;
 const MID_UNIQUE_DEFS = 20;
 const HIGH_UNIQUE_DEFS = 150;
 const BASE_WORKER_MEM_MB = 29;
 const EXTRA_WORKER_MEM_MB = 30;
 const MAX_DAG_DEPTH = 100;
+const MAX_PARSE_DEPTH = 64;
+const MAX_OCCURRENCES = 50_000;
+const MAX_SAFE_ENTITY_ID = Number.MAX_SAFE_INTEGER - 1024;
 
 // ---------------------------------------------------------------------------
 // 4x4 column-major affine matrix helpers (Float64 precision)
@@ -139,6 +157,12 @@ export function mat4Det3(m: Float64Array): number {
   );
 }
 
+/**
+ * Returns the column-major 3x3 inverse-transpose A^{-T} of the upper-left 3x3
+ * block of column-major 4x4 matrix `m`.
+ * Because `cofactor(A) / det(A) == A^{-T}`, multiplying by this matrix produces
+ * outward normals that match flipped triangle winding when `det(A) < 0`.
+ */
 function mat3InverseTranspose(m: Float64Array): Float64Array | null {
   const a00 = m[0], a10 = m[1], a20 = m[2];
   const a01 = m[4], a11 = m[5], a21 = m[6];
@@ -155,12 +179,12 @@ function mat3InverseTranspose(m: Float64Array): Float64Array | null {
   const det = a00 * c00 + a01 * c01 + a02 * c02;
   if (!Number.isFinite(det) || Math.abs(det) < 1e-18) return null;
   const inv = 1 / det;
-  // Cofactor / det already equals A^{-T}, and its sign matches outward normals
-  // after flipping triangle winding when det < 0.
+  // Store A^{-T} = cofactor(A) / det in column-major order:
+  // row i, col j of A^{-T} is c_{i,j} * inv.
   return new Float64Array([
-    c00 * inv, c01 * inv, c02 * inv,
-    c10 * inv, c11 * inv, c12 * inv,
-    c20 * inv, c21 * inv, c22 * inv,
+    c00 * inv, c10 * inv, c20 * inv, // column 0
+    c01 * inv, c11 * inv, c21 * inv, // column 1
+    c02 * inv, c12 * inv, c22 * inv, // column 2
   ]);
 }
 
@@ -216,27 +240,16 @@ export function transformPositions(
 }
 
 type Vec3 = [number, number, number];
-
-function vecDot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function vecCross(a: Vec3, b: Vec3): Vec3 {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-}
-
+const vecDot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vecCross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const vecSubScaled = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] - b[0] * s, a[1] - b[1] * s, a[2] - b[2] * s];
 function vecNorm(a: Vec3): Vec3 | null {
   const len = Math.hypot(a[0], a[1], a[2]);
-  if (!Number.isFinite(len) || len < 1e-12) return null;
-  return [a[0] / len, a[1] / len, a[2] / len];
-}
-
-function vecSubScaled(a: Vec3, b: Vec3, s: number): Vec3 {
-  return [a[0] - b[0] * s, a[1] - b[1] * s, a[2] - b[2] * s];
+  return Number.isFinite(len) && len >= 1e-12 ? [a[0] / len, a[1] / len, a[2] / len] : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -255,8 +268,6 @@ interface StepEntity {
   complexParts?: ComplexPart[];
   argsText: string;
   raw: string;
-  start: number;
-  end: number;
   refs: number[];
 }
 
@@ -269,11 +280,18 @@ type StepArg =
   | { kind: "typed"; type: string; items: StepArg[] }
   | { kind: "empty"; token: string };
 
+const entityTypes = (ent: StepEntity): string[] =>
+  ent.isComplex && ent.complexParts ? ent.complexParts.map((p) => p.type) : [ent.type];
+
 const EXTERNAL_REF_TYPES = new Set([
   "DOCUMENT_FILE",
+  "DOCUMENT_REFERENCE",
   "EXTERNAL_SOURCE",
   "EXTERNALLY_DEFINED_ITEM",
+  "EXTERNALLY_DEFINED_GENERAL_PROPERTY",
   "EXTERNAL_IDENTIFICATION_ASSIGNMENT",
+  "APPLIED_EXTERNAL_IDENTIFICATION_ASSIGNMENT",
+  "EXTERNAL_REFERENCED_ITEM",
 ]);
 
 const GEOMETRY_REP_TYPES = new Set([
@@ -283,9 +301,12 @@ const GEOMETRY_REP_TYPES = new Set([
 ]);
 
 const UNSUPPORTED_REP_TYPES = new Set([
+  "ELEMENTARY_BREP_SHAPE_REPRESENTATION",
+  "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
   "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION",
   "EDGE_BASED_WIREFRAME_SHAPE_REPRESENTATION",
   "SHELL_BASED_WIREFRAME_SHAPE_REPRESENTATION",
+  "CSG_SHAPE_REPRESENTATION",
   "CONSTRUCTIVE_GEOMETRY_REPRESENTATION",
   "TESSELLATED_SHAPE_REPRESENTATION",
   "SHAPE_REPRESENTATION_WITH_PARAMETERS",
@@ -298,6 +319,36 @@ const UNSUPPORTED_ITEM_TYPES = new Set([
   "WIREFRAME_MODEL",
   "EDGE_BASED_WIREFRAME_MODEL",
   "SHELL_BASED_WIREFRAME_MODEL",
+  "FACE_BASED_SURFACE_MODEL",
+  "CSG_SOLID",
+  "BOOLEAN_RESULT",
+  "HALF_SPACE_SOLID",
+  "BLOCK",
+  "RIGHT_CIRCULAR_CYLINDER",
+  "RIGHT_CIRCULAR_CONE",
+  "SPHERE",
+  "TORUS",
+  "EXTRUDED_AREA_SOLID",
+  "REVOLVED_AREA_SOLID",
+  "SWEPT_AREA_SOLID",
+  "EXTRUDED_FACE_SOLID",
+  "REVOLVED_FACE_SOLID",
+  "SOLID_REPLICA",
+  "ORIENTED_SOLID",
+  "TESSELLATED_SOLID",
+  "TESSELLATED_FACE",
+  "TESSELLATED_SHELL",
+  "TESSELLATED_SURFACE_SET",
+  "COMPLEX_TRIANGULATED_SURFACE_SET",
+  "TRIANGULATED_FACE_SET",
+  "COMPLEX_TRIANGULATED_FACE_SET",
+]);
+
+const NON_NAUO_USAGE_TYPES = new Set([
+  "ASSEMBLY_COMPONENT_USAGE",
+  "QUANTIFIED_ASSEMBLY_COMPONENT_USAGE",
+  "SPECIFIED_HIGHER_USAGE_OCCURRENCE",
+  "PROMISSORY_USAGE_OCCURRENCE",
 ]);
 
 const SOLID_ITEM_TYPES = new Set([
@@ -307,23 +358,23 @@ const SOLID_ITEM_TYPES = new Set([
   "SHELL_BASED_SURFACE_MODEL",
 ]);
 
+const BARE_SHELL_TYPES = new Set([
+  "CLOSED_SHELL",
+  "OPEN_SHELL",
+  "ORIENTED_CLOSED_SHELL",
+  "ORIENTED_OPEN_SHELL",
+]);
+
+const STYLE_TYPES = new Set(["STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"]);
+
+const PRODUCT_DEF_TYPES = new Set([
+  "PRODUCT_DEFINITION",
+  "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS",
+]);
+
 const SI_PREFIX_SCALE: Record<string, number> = {
-  EXA: 1e18,
-  PETA: 1e15,
-  TERA: 1e12,
-  GIGA: 1e9,
-  MEGA: 1e6,
-  KILO: 1e3,
-  HECTO: 1e2,
-  DECA: 1e1,
-  DECI: 1e-1,
-  CENTI: 1e-2,
-  MILLI: 1e-3,
-  MICRO: 1e-6,
-  NANO: 1e-9,
-  PICO: 1e-12,
-  FEMTO: 1e-15,
-  ATTO: 1e-18,
+  EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 1e1,
+  DECI: 1e-1, CENTI: 1e-2, MILLI: 1e-3, MICRO: 1e-6, NANO: 1e-9, PICO: 1e-12, FEMTO: 1e-15, ATTO: 1e-18,
 };
 
 function skipWsAndComments(text: string, i: number): number {
@@ -345,17 +396,30 @@ function skipWsAndComments(text: string, i: number): number {
   return i;
 }
 
-/**
- * Strip single-quoted strings and block comments while preserving layout,
- * returning entity reference numbers found outside strings/comments.
- */
-function extractRefs(text: string): number[] {
+function readEntityId(text: string, hashIdx: number): { id: number; end: number } | { error: string } {
+  const n = text.length;
+  let j = hashIdx + 1;
+  let id = 0;
+  while (j < n) {
+    const d = text.charCodeAt(j);
+    if (d < 48 || d > 57) break;
+    id = id * 10 + (d - 48);
+    if (id > MAX_SAFE_ENTITY_ID) {
+      return { error: `Entity id exceeds safe integer bound near offset ${hashIdx}.` };
+    }
+    j++;
+  }
+  if (j === hashIdx + 1) return { error: `Invalid entity id at offset ${hashIdx}.` };
+  if (id <= 0) return { error: `Entity id must be positive (#${id}).` };
+  return { id, end: j };
+}
+
+function extractRefs(text: string): number[] | string {
   const refs: number[] = [];
   const n = text.length;
   for (let i = 0; i < n; i++) {
     const ch = text.charCodeAt(i);
     if (ch === 39) {
-      // Single-quoted string with '' escape
       i++;
       while (i < n) {
         if (text.charCodeAt(i) === 39) {
@@ -371,23 +435,15 @@ function extractRefs(text: string): number[] {
     }
     if (ch === 47 && text.charCodeAt(i + 1) === 42) {
       const end = text.indexOf("*/", i + 2);
-      if (end === -1) break;
+      if (end === -1) return "Unclosed block comment in entity arguments.";
       i = end + 1;
       continue;
     }
     if (ch === 35) {
-      let j = i + 1;
-      let id = 0;
-      while (j < n) {
-        const d = text.charCodeAt(j);
-        if (d < 48 || d > 57) break;
-        id = id * 10 + (d - 48);
-        j++;
-      }
-      if (j > i + 1) {
-        refs.push(id);
-        i = j - 1;
-      }
+      const parsed = readEntityId(text, i);
+      if ("error" in parsed) return parsed.error;
+      refs.push(parsed.id);
+      i = parsed.end - 1;
     }
   }
   return refs;
@@ -449,7 +505,8 @@ function parseComplexParts(inner: string): ComplexPart[] | null {
   return parts.length ? parts : null;
 }
 
-function parseArgs(argsText: string): StepArg[] | null {
+function parseArgs(argsText: string, depth = 0): StepArg[] | null {
+  if (depth > MAX_PARSE_DEPTH) return null;
   const args: StepArg[] = [];
   let i = 0;
   const n = argsText.length;
@@ -477,21 +534,14 @@ function parseArgs(argsText: string): StepArg[] | null {
       args.push({ kind: "str", value: decoded(argsText.slice(start, i)) });
       i++;
     } else if (ch === "#") {
-      let j = i + 1;
-      let id = 0;
-      while (j < n) {
-        const d = argsText.charCodeAt(j);
-        if (d < 48 || d > 57) break;
-        id = id * 10 + (d - 48);
-        j++;
-      }
-      if (j === i + 1) return null;
-      args.push({ kind: "ref", id });
-      i = j;
+      const parsed = readEntityId(argsText, i);
+      if ("error" in parsed) return null;
+      args.push({ kind: "ref", id: parsed.id });
+      i = parsed.end;
     } else if (ch === "(") {
       const close = findMatchingParen(argsText, i);
       if (close === -1) return null;
-      const items = parseArgs(argsText.slice(i + 1, close));
+      const items = parseArgs(argsText.slice(i + 1, close), depth + 1);
       if (!items) return null;
       args.push({ kind: "list", items });
       i = close + 1;
@@ -518,7 +568,7 @@ function parseArgs(argsText: string): StepArg[] | null {
       if (next >= 0 && argsText[next] === "(") {
         const close = findMatchingParen(argsText, next);
         if (close === -1) return null;
-        const items = parseArgs(argsText.slice(next + 1, close));
+        const items = parseArgs(argsText.slice(next + 1, close), depth + 1);
         if (!items) return null;
         args.push({ kind: "typed", type, items });
         i = close + 1;
@@ -532,166 +582,20 @@ function parseArgs(argsText: string): StepArg[] | null {
     if (i < 0) return null;
     if (i < n) {
       if (argsText[i] !== ",") return null;
-      i++;
+      i = skipWsAndComments(argsText, i + 1);
+      if (i < 0 || i >= n) return null; // Reject trailing comma
     }
   }
   return args;
 }
 
-interface ParsedStepFile {
-  header: string;
-  entities: Map<number, StepEntity>;
-  maxId: number;
-  styledByTarget: Map<number, number[]>;
-  hasMdGpr: boolean;
-}
+const ENDSEC_RE = /ENDSEC\s*;/iy;
+const END_FILE_RE = /END-ISO-10303-21\s*;/iy;
+const HEADER_START_RE = /\s*HEADER\s*;/iy;
+const DATA_START_RE = /\s*DATA(?:\s*\([^)]*\))?\s*;/iy;
 
-function scanPart21(bytes: Uint8Array): ParsedStepFile | { error: string } {
-  if (bytes.includes(0)) {
-    return { error: "STEP file contains null bytes and cannot be safely split." };
-  }
-  const text = textOf(bytes);
-  const startMatch = /^\uFEFF?\s*ISO-10303-21\s*;/i.exec(text);
-  if (!startMatch) {
-    return { error: "Missing or invalid ISO-10303-21; file header." };
-  }
-
-  // Locate sections outside strings and comments.
-  let pos = startMatch[0].length;
-  const headerStartMatch = /^\s*HEADER\s*;/i.exec(text.slice(pos));
-  if (!headerStartMatch) {
-    return { error: "Missing HEADER; section in STEP file." };
-  }
-  const headerBodyStart = pos + headerStartMatch[0].length;
-  const headerEnd = findSectionEnd(text, headerBodyStart);
-  if (!headerEnd) {
-    return { error: "Truncated or malformed HEADER; section (missing ENDSEC;)." };
-  }
-  const header = text.slice(headerBodyStart, headerEnd.keywordStart).trim();
-
-  pos = headerEnd.afterSemicolon;
-  const dataStartMatch = /^\s*DATA(?:\s*\([^)]*\))?\s*;/i.exec(text.slice(pos));
-  if (!dataStartMatch) {
-    return { error: "Missing DATA; section in STEP file." };
-  }
-  pos += dataStartMatch[0].length;
-
-  const entities = new Map<number, StepEntity>();
-  const styledByTarget = new Map<number, number[]>();
-  let maxId = 0;
-  let hasMdGpr = false;
-  let foundDataEnd = false;
-  const n = text.length;
-
-  while (pos < n) {
-    pos = skipWsAndComments(text, pos);
-    if (pos < 0) {
-      return { error: "Unclosed block comment in DATA; section." };
-    }
-    if (pos >= n) break;
-
-    if (text[pos] === "#") {
-      const entityStart = pos;
-      let j = pos + 1;
-      let id = 0;
-      while (j < n) {
-        const d = text.charCodeAt(j);
-        if (d < 48 || d > 57) break;
-        id = id * 10 + (d - 48);
-        j++;
-      }
-      if (j === pos + 1) {
-        return { error: `Invalid entity id at offset ${entityStart}.` };
-      }
-      pos = skipWsAndComments(text, j);
-      if (pos < 0 || text[pos] !== "=") {
-        return { error: `Expected '=' after entity #${id}.` };
-      }
-      pos = skipWsAndComments(text, pos + 1);
-      if (pos < 0 || pos >= n) {
-        return { error: `Truncated entity #${id}.` };
-      }
-
-      let type = "";
-      let isComplex = false;
-      let complexParts: ComplexPart[] | undefined;
-      let argsText = "";
-
-      if (text[pos] === "(") {
-        isComplex = true;
-        const close = findMatchingParen(text, pos);
-        if (close === -1) {
-          return { error: `Unclosed complex entity #${id}.` };
-        }
-        const inner = text.slice(pos + 1, close);
-        complexParts = parseComplexParts(inner) ?? undefined;
-        if (!complexParts) {
-          return { error: `Could not parse complex entity #${id}.` };
-        }
-        type = "(COMPLEX)";
-        argsText = inner;
-        pos = skipWsAndComments(text, close + 1);
-      } else {
-        const tStart = pos;
-        while (pos < n && /[A-Za-z0-9_]/.test(text[pos])) pos++;
-        type = text.slice(tStart, pos).toUpperCase();
-        if (!type) {
-          return { error: `Missing entity type for #${id}.` };
-        }
-        pos = skipWsAndComments(text, pos);
-        if (pos < 0 || text[pos] !== "(") {
-          return { error: `Expected '(' for entity #${id} (${type}).` };
-        }
-        const close = findMatchingParen(text, pos);
-        if (close === -1) {
-          return { error: `Unclosed entity #${id} (${type}).` };
-        }
-        argsText = text.slice(pos + 1, close);
-        pos = skipWsAndComments(text, close + 1);
-      }
-
-      if (pos < 0 || text[pos] !== ";") {
-        return { error: `Missing ';' terminating entity #${id}.` };
-      }
-      const entityEnd = pos + 1;
-      const raw = text.slice(entityStart, entityEnd);
-      const refs = extractRefs(argsText);
-      const entity: StepEntity = { id, type, isComplex, complexParts, argsText, raw, start: entityStart, end: entityEnd, refs };
-      entities.set(id, entity);
-      if (id > maxId) maxId = id;
-
-      if (type === "STYLED_ITEM" || type === "OVER_RIDING_STYLED_ITEM") {
-        const args = parseArgs(argsText);
-        const item = args?.[2];
-        if (item?.kind === "ref") {
-          const list = styledByTarget.get(item.id);
-          if (list) list.push(id);
-          else styledByTarget.set(item.id, [id]);
-        }
-      } else if (type === "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION") {
-        hasMdGpr = true;
-      }
-
-      pos = entityEnd;
-    } else if (/^ENDSEC\s*;/i.test(text.slice(pos))) {
-      const m = /^ENDSEC\s*;/i.exec(text.slice(pos))!;
-      pos += m[0].length;
-      foundDataEnd = true;
-      break;
-    } else {
-      return { error: `Unexpected token in DATA; section near offset ${pos}.` };
-    }
-  }
-
-  if (!foundDataEnd) {
-    return { error: "Truncated DATA; section (missing ENDSEC;)." };
-  }
-  pos = skipWsAndComments(text, pos);
-  if (pos < 0 || !/^END-ISO-10303-21\s*;/i.test(text.slice(pos))) {
-    return { error: "Truncated STEP file (missing END-ISO-10303-21;)." };
-  }
-
-  return { header, entities, maxId, styledByTarget, hasMdGpr };
+function isIdentChar(ch: number): boolean {
+  return (ch >= 48 && ch <= 57) || (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
 }
 
 function findSectionEnd(text: string, from: number): { keywordStart: number; afterSemicolon: number } | null {
@@ -718,12 +622,155 @@ function findSectionEnd(text: string, from: number): { keywordStart: number; aft
       i = end + 1;
       continue;
     }
-    if (ch === 69 || ch === 101) {
-      const m = /^ENDSEC\s*;/i.exec(text.slice(i));
-      if (m) return { keywordStart: i, afterSemicolon: i + m[0].length };
+    if ((ch === 69 || ch === 101) && (i === from || !isIdentChar(text.charCodeAt(i - 1)))) {
+      ENDSEC_RE.lastIndex = i;
+      const m = ENDSEC_RE.exec(text);
+      if (m) return { keywordStart: i, afterSemicolon: ENDSEC_RE.lastIndex };
     }
   }
   return null;
+}
+
+interface ParsedStepFile {
+  header: string;
+  entities: Map<number, StepEntity>;
+  maxId: number;
+  styledByTarget: Map<number, number[]>;
+  styledTargets: Map<number, number>;
+  overriddenBaseStyle: Map<number, number>;
+}
+
+function scanPart21(bytes: Uint8Array): ParsedStepFile | { error: string } {
+  if (bytes.includes(0)) {
+    return { error: "STEP file contains null bytes and cannot be safely split." };
+  }
+  const text = textOf(bytes);
+  const startMatch = /^\uFEFF?\s*ISO-10303-21\s*;/i.exec(text);
+  if (!startMatch) return { error: "Missing or invalid ISO-10303-21; file header." };
+
+  let pos = startMatch[0].length;
+  HEADER_START_RE.lastIndex = pos;
+  if (!HEADER_START_RE.exec(text)) return { error: "Missing HEADER; section in STEP file." };
+  const headerBodyStart = HEADER_START_RE.lastIndex;
+  const headerEnd = findSectionEnd(text, headerBodyStart);
+  if (!headerEnd) return { error: "Truncated or malformed HEADER; section (missing ENDSEC;)." };
+  const header = text.slice(headerBodyStart, headerEnd.keywordStart).trim();
+
+  pos = headerEnd.afterSemicolon;
+  DATA_START_RE.lastIndex = pos;
+  if (!DATA_START_RE.exec(text)) return { error: "Missing DATA; section in STEP file." };
+  pos = DATA_START_RE.lastIndex;
+
+  const entities = new Map<number, StepEntity>();
+  const styledByTarget = new Map<number, number[]>();
+  const styledTargets = new Map<number, number>();
+  const overriddenBaseStyle = new Map<number, number>();
+  let maxId = 0;
+  let foundDataEnd = false;
+  const n = text.length;
+
+  while (pos < n) {
+    pos = skipWsAndComments(text, pos);
+    if (pos < 0) return { error: "Unclosed block comment in DATA; section." };
+    if (pos >= n) break;
+
+    if (text[pos] === "#") {
+      const entityStart = pos;
+      const parsedId = readEntityId(text, pos);
+      if ("error" in parsedId) return { error: parsedId.error };
+      const { id } = parsedId;
+      if (entities.has(id)) return { error: `Duplicate entity id #${id}.` };
+
+      pos = skipWsAndComments(text, parsedId.end);
+      if (pos < 0 || text[pos] !== "=") return { error: `Expected '=' after entity #${id}.` };
+      pos = skipWsAndComments(text, pos + 1);
+      if (pos < 0 || pos >= n) return { error: `Truncated entity #${id}.` };
+
+      let type = "";
+      let isComplex = false;
+      let complexParts: ComplexPart[] | undefined;
+      let argsText = "";
+
+      if (text[pos] === "(") {
+        isComplex = true;
+        const close = findMatchingParen(text, pos);
+        if (close === -1) return { error: `Unclosed complex entity #${id}.` };
+        const inner = text.slice(pos + 1, close);
+        complexParts = parseComplexParts(inner) ?? undefined;
+        if (!complexParts) return { error: `Could not parse complex entity #${id}.` };
+        type = "(COMPLEX)";
+        argsText = inner;
+        pos = skipWsAndComments(text, close + 1);
+      } else {
+        const tStart = pos;
+        while (pos < n && /[A-Za-z0-9_]/.test(text[pos])) pos++;
+        type = text.slice(tStart, pos).toUpperCase();
+        if (!type) return { error: `Missing entity type for #${id}.` };
+        pos = skipWsAndComments(text, pos);
+        if (pos < 0 || text[pos] !== "(") return { error: `Expected '(' for entity #${id} (${type}).` };
+        const close = findMatchingParen(text, pos);
+        if (close === -1) return { error: `Unclosed entity #${id} (${type}).` };
+        argsText = text.slice(pos + 1, close);
+        pos = skipWsAndComments(text, close + 1);
+      }
+
+      if (pos < 0 || text[pos] !== ";") return { error: `Missing ';' terminating entity #${id}.` };
+      const entityEnd = pos + 1;
+      const refs = extractRefs(argsText);
+      if (typeof refs === "string") return { error: `Entity #${id}: ${refs}` };
+
+      entities.set(id, { id, type, isComplex, complexParts, argsText, raw: text.slice(entityStart, entityEnd), refs });
+      if (id > maxId) maxId = id;
+
+      if (STYLE_TYPES.has(type)) {
+        const args = parseArgs(argsText);
+        if (!args) return { error: `Malformed ${type} (#${id}).` };
+        const item = args[2];
+        if (item?.kind === "ref") {
+          styledTargets.set(id, item.id);
+          const list = styledByTarget.get(item.id);
+          if (list) list.push(id);
+          else styledByTarget.set(item.id, [id]);
+        }
+        if (type === "OVER_RIDING_STYLED_ITEM") {
+          const baseRef = args[3];
+          if (baseRef?.kind === "ref") overriddenBaseStyle.set(id, baseRef.id);
+        }
+      }
+
+      pos = entityEnd;
+    } else {
+      ENDSEC_RE.lastIndex = pos;
+      if (ENDSEC_RE.exec(text)) {
+        pos = ENDSEC_RE.lastIndex;
+        foundDataEnd = true;
+        break;
+      }
+      return { error: `Unexpected token in DATA; section near offset ${pos}.` };
+    }
+  }
+
+  if (!foundDataEnd) return { error: "Truncated DATA; section (missing ENDSEC;)." };
+  pos = skipWsAndComments(text, pos);
+  if (pos < 0) return { error: "Unclosed block comment after DATA; section." };
+  END_FILE_RE.lastIndex = pos;
+  if (!END_FILE_RE.exec(text)) return { error: "Truncated STEP file (missing END-ISO-10303-21;)." };
+
+  return { header, entities, maxId, styledByTarget, styledTargets, overriddenBaseStyle };
+}
+
+function encodeStepString(s: string): string | null {
+  let out = "";
+  for (const ch of s) {
+    const code = ch.codePointAt(0)!;
+    if (code < 0x20 || code === 0x7f) return null;
+    if (ch === "'") out += "''";
+    else if (ch === "\\") out += "\\\\";
+    else if (code <= 0x7e) out += ch;
+    else if (code <= 0xffff) out += `\\X2\\${code.toString(16).toUpperCase().padStart(4, "0")}\\X0\\`;
+    else out += `\\X4\\${code.toString(16).toUpperCase().padStart(8, "0")}\\X0\\`;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -734,7 +781,9 @@ function resolveLengthUnitScaleToMm(
   unitId: number,
   entities: Map<number, StepEntity>,
   visited = new Set<number>(),
+  depth = 0,
 ): number | string {
+  if (depth > MAX_PARSE_DEPTH) return `Excessive unit conversion nesting depth at #${unitId}.`;
   if (visited.has(unitId)) return `Cyclic unit reference at #${unitId}.`;
   visited.add(unitId);
   const ent = entities.get(unitId);
@@ -754,9 +803,7 @@ function resolveLengthUnitScaleToMm(
   if (convPart) {
     const args = parseArgs(convPart.argsText);
     const factorRef = args?.[1];
-    if (factorRef?.kind !== "ref") {
-      return `Invalid CONVERSION_BASED_UNIT factor at #${unitId}.`;
-    }
+    if (factorRef?.kind !== "ref") return `Invalid CONVERSION_BASED_UNIT factor at #${unitId}.`;
     const measEnt = entities.get(factorRef.id);
     if (!measEnt || measEnt.type !== "LENGTH_MEASURE_WITH_UNIT") {
       return `Unsupported conversion unit measure at #${factorRef.id}.`;
@@ -773,7 +820,7 @@ function resolveLengthUnitScaleToMm(
     if (!Number.isFinite(factor) || factor <= 0 || baseRef?.kind !== "ref") {
       return `Invalid LENGTH_MEASURE_WITH_UNIT at #${factorRef.id}.`;
     }
-    const baseScale = resolveLengthUnitScaleToMm(baseRef.id, entities, visited);
+    const baseScale = resolveLengthUnitScaleToMm(baseRef.id, entities, visited, depth + 1);
     if (typeof baseScale === "string") return baseScale;
     return factor * baseScale;
   }
@@ -800,15 +847,7 @@ function resolveLengthUnitScaleToMm(
   return `Unsupported length unit entity #${unitId}.`;
 }
 
-function isLengthUnitEntity(ent: StepEntity): boolean {
-  if (ent.type === "LENGTH_UNIT") return true;
-  return Boolean(ent.isComplex && ent.complexParts?.some((p) => p.type === "LENGTH_UNIT"));
-}
-
-function resolveContextUnitScale(
-  contextId: number,
-  entities: Map<number, StepEntity>,
-): number | string {
+function resolveContextUnitScale(contextId: number, entities: Map<number, StepEntity>): number | string {
   const ctx = entities.get(contextId);
   if (!ctx) return `Dangling geometric representation context #${contextId}.`;
   const unitCtx = ctx.isComplex
@@ -816,28 +855,23 @@ function resolveContextUnitScale(
     : ctx.type === "GLOBAL_UNIT_ASSIGNED_CONTEXT"
       ? { type: ctx.type, argsText: ctx.argsText }
       : undefined;
-  if (!unitCtx) {
-    return `Representation context #${contextId} lacks GLOBAL_UNIT_ASSIGNED_CONTEXT.`;
-  }
+  if (!unitCtx) return `Representation context #${contextId} lacks GLOBAL_UNIT_ASSIGNED_CONTEXT.`;
   const args = parseArgs(unitCtx.argsText);
   const list = args?.[0];
-  if (list?.kind !== "list") {
-    return `Malformed GLOBAL_UNIT_ASSIGNED_CONTEXT at #${contextId}.`;
-  }
+  if (list?.kind !== "list") return `Malformed GLOBAL_UNIT_ASSIGNED_CONTEXT at #${contextId}.`;
+
   const scales: number[] = [];
   for (const item of list.items) {
     if (item.kind !== "ref") continue;
     const uEnt = entities.get(item.id);
     if (!uEnt) return `Dangling unit reference #${item.id} in context #${contextId}.`;
-    if (isLengthUnitEntity(uEnt)) {
+    if (entityTypes(uEnt).includes("LENGTH_UNIT")) {
       const scale = resolveLengthUnitScaleToMm(item.id, entities);
       if (typeof scale === "string") return scale;
       scales.push(scale);
     }
   }
-  if (scales.length === 0) {
-    return `No LENGTH_UNIT found in representation context #${contextId}.`;
-  }
+  if (scales.length === 0) return `No LENGTH_UNIT found in representation context #${contextId}.`;
   const first = scales[0];
   for (let i = 1; i < scales.length; i++) {
     if (Math.abs(scales[i] - first) > 1e-12 * Math.max(1, first)) {
@@ -848,47 +882,27 @@ function resolveContextUnitScale(
 }
 
 // ---------------------------------------------------------------------------
-// Geometry transform readers (AXIS2_PLACEMENT_3D & CARTESIAN_TRANSFORMATION_OPERATOR_3D)
+// Transform readers (AXIS2_PLACEMENT_3D & CARTESIAN_TRANSFORMATION_OPERATOR_3D)
 // ---------------------------------------------------------------------------
 
-function readCartesianPoint(
-  id: number,
-  entities: Map<number, StepEntity>,
-  unitScaleToMm: number,
-): Vec3 | string {
+function readCartesianPoint(id: number, entities: Map<number, StepEntity>, unitScaleToMm: number): Vec3 | string {
   const ent = entities.get(id);
-  if (!ent || ent.type !== "CARTESIAN_POINT") {
-    return `Expected CARTESIAN_POINT at #${id}.`;
-  }
-  const args = parseArgs(ent.argsText);
-  const coords = args?.[1];
-  if (coords?.kind !== "list" || coords.items.length !== 3) {
-    return `Invalid CARTESIAN_POINT coordinates at #${id}.`;
-  }
+  if (!ent || ent.type !== "CARTESIAN_POINT") return `Expected CARTESIAN_POINT at #${id}.`;
+  const coords = parseArgs(ent.argsText)?.[1];
+  if (coords?.kind !== "list" || coords.items.length !== 3) return `Invalid CARTESIAN_POINT coordinates at #${id}.`;
   const vals = coords.items.map((it) => (it.kind === "num" ? it.value : NaN));
-  if (!vals.every(Number.isFinite)) {
-    return `Non-finite CARTESIAN_POINT coordinates at #${id}.`;
-  }
+  if (!vals.every(Number.isFinite)) return `Non-finite CARTESIAN_POINT coordinates at #${id}.`;
   return [vals[0] * unitScaleToMm, vals[1] * unitScaleToMm, vals[2] * unitScaleToMm];
 }
 
 function readDirection(id: number, entities: Map<number, StepEntity>): Vec3 | string {
   const ent = entities.get(id);
-  if (!ent || ent.type !== "DIRECTION") {
-    return `Expected DIRECTION at #${id}.`;
-  }
-  const args = parseArgs(ent.argsText);
-  const ratios = args?.[1];
-  if (ratios?.kind !== "list" || ratios.items.length !== 3) {
-    return `Invalid DIRECTION ratios at #${id}.`;
-  }
+  if (!ent || ent.type !== "DIRECTION") return `Expected DIRECTION at #${id}.`;
+  const ratios = parseArgs(ent.argsText)?.[1];
+  if (ratios?.kind !== "list" || ratios.items.length !== 3) return `Invalid DIRECTION ratios at #${id}.`;
   const vals = ratios.items.map((it) => (it.kind === "num" ? it.value : NaN));
-  if (!vals.every(Number.isFinite)) {
-    return `Non-finite DIRECTION ratios at #${id}.`;
-  }
-  const n = vecNorm([vals[0], vals[1], vals[2]]);
-  if (!n) return `Zero-length DIRECTION at #${id}.`;
-  return n;
+  if (!vals.every(Number.isFinite)) return `Non-finite DIRECTION ratios at #${id}.`;
+  return vecNorm([vals[0], vals[1], vals[2]]) ?? `Zero-length DIRECTION at #${id}.`;
 }
 
 function readAxis2Placement3D(
@@ -897,13 +911,9 @@ function readAxis2Placement3D(
   unitScaleToMm: number,
 ): Float64Array | string {
   const ent = entities.get(id);
-  if (!ent || ent.type !== "AXIS2_PLACEMENT_3D") {
-    return `Expected AXIS2_PLACEMENT_3D at #${id}.`;
-  }
+  if (!ent || ent.type !== "AXIS2_PLACEMENT_3D") return `Expected AXIS2_PLACEMENT_3D at #${id}.`;
   const args = parseArgs(ent.argsText);
-  if (!args || args.length < 2 || args[1].kind !== "ref") {
-    return `Invalid AXIS2_PLACEMENT_3D location at #${id}.`;
-  }
+  if (!args || args.length < 2 || args[1].kind !== "ref") return `Invalid AXIS2_PLACEMENT_3D location at #${id}.`;
   const origin = readCartesianPoint(args[1].id, entities, unitScaleToMm);
   if (typeof origin === "string") return origin;
 
@@ -924,8 +934,8 @@ function readAxis2Placement3D(
     if (!ortho) return `Collinear AXIS2_PLACEMENT_3D axes at #${id}.`;
     x = ortho;
   } else if (!args[3] || args[3].kind === "empty") {
-    const fallback: Vec3 = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-    const ortho = vecNorm(vecSubScaled(fallback, z, vecDot(fallback, z)));
+    const fb: Vec3 = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const ortho = vecNorm(vecSubScaled(fb, z, vecDot(fb, z)));
     if (!ortho) return `Degenerate AXIS2_PLACEMENT_3D basis at #${id}.`;
     x = ortho;
   } else {
@@ -948,24 +958,15 @@ function readCartesianTransformOperator3D(
 ): Float64Array | string {
   const ent = entities.get(id);
   if (!ent) return `Dangling transformation operator #${id}.`;
-  const isUniform = ent.type === "CARTESIAN_TRANSFORMATION_OPERATOR_3D_UNIFORM";
-  if (ent.type !== "CARTESIAN_TRANSFORMATION_OPERATOR_3D" && !isUniform) {
+  if (ent.type !== "CARTESIAN_TRANSFORMATION_OPERATOR_3D" && ent.type !== "CARTESIAN_TRANSFORMATION_OPERATOR_3D_UNIFORM") {
     return `Unsupported transformation operator type '${ent.type}' at #${id}.`;
   }
   const args = parseArgs(ent.argsText);
-  if (!args || args.length < 5) {
-    return `Malformed CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-  }
-  // (name, description, axis1, axis2, local_origin, scale, axis3)
-  const axis1Arg = args[2];
-  const axis2Arg = args[3];
-  const originArg = args[4];
-  const scaleArg = args[5];
-  const axis3Arg = args[6];
+  if (!args || args.length < 5) return `Malformed CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
 
-  if (originArg.kind !== "ref") {
-    return `Invalid local_origin in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-  }
+  // (name, description, axis1, axis2, local_origin, scale, axis3)
+  const [axis1Arg, axis2Arg, originArg, scaleArg, axis3Arg] = [args[2], args[3], args[4], args[5], args[6]];
+  if (originArg.kind !== "ref") return `Invalid local_origin in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
   const origin = readCartesianPoint(originArg.id, entities, unitScaleToMm);
   if (typeof origin === "string") return origin;
 
@@ -982,74 +983,70 @@ function readCartesianTransformOperator3D(
   let a1: Vec3 | null = null;
   let a2: Vec3 | null = null;
   let a3: Vec3 | null = null;
-  if (axis1Arg.kind === "ref") {
-    const d = readDirection(axis1Arg.id, entities);
+  for (const [arg, label, assign] of [
+    [axis1Arg, "axis1", (v: Vec3) => (a1 = v)],
+    [axis2Arg, "axis2", (v: Vec3) => (a2 = v)],
+    [axis3Arg, "axis3", (v: Vec3) => (a3 = v)],
+  ] as const) {
+    if (!arg || arg.kind === "empty") continue;
+    if (arg.kind !== "ref") return `Invalid ${label} in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+    const d = readDirection(arg.id, entities);
     if (typeof d === "string") return d;
-    a1 = d;
-  } else if (axis1Arg.kind !== "empty") {
-    return `Invalid axis1 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-  }
-  if (axis2Arg.kind === "ref") {
-    const d = readDirection(axis2Arg.id, entities);
-    if (typeof d === "string") return d;
-    a2 = d;
-  } else if (axis2Arg.kind !== "empty") {
-    return `Invalid axis2 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-  }
-  if (axis3Arg?.kind === "ref") {
-    const d = readDirection(axis3Arg.id, entities);
-    if (typeof d === "string") return d;
-    a3 = d;
-  } else if (axis3Arg && axis3Arg.kind !== "empty") {
-    return `Invalid axis3 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+    assign(d);
   }
 
-  // ISO 10303-42 derived axis rules (preserving handedness when axis3 is given).
+  // Exact orthonormal basis derivation for all 8 presence combinations of (a1, a2, a3).
   if (!a1 && !a2 && !a3) {
     a1 = [1, 0, 0];
     a2 = [0, 1, 0];
     a3 = [0, 0, 1];
-  } else {
-    if (!a1) {
-      if (a3) {
-        const fb: Vec3 = Math.abs(a3[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-        a1 = vecNorm(vecSubScaled(fb, a3, vecDot(fb, a3)));
-      } else if (a2) {
-        const fb: Vec3 = Math.abs(a2[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
-        a1 = vecNorm(vecCross(a2, fb));
-      } else {
-        a1 = [1, 0, 0];
-      }
-      if (!a1) return `Degenerate axis1 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+  } else if (a1 && a2 && a3) {
+    const ortho2 = vecNorm(vecSubScaled(a2, a1, vecDot(a2, a1)));
+    if (!ortho2) return `Collinear axis1/axis2 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+    const normal = vecCross(a1, ortho2);
+    const proj = vecDot(normal, a3);
+    if (Math.abs(proj) < 1e-6) {
+      return `Coplanar axes in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
     }
-    if (!a3) {
-      if (a2) {
-        a3 = vecNorm(vecCross(a1, a2));
-        if (!a3) return `Collinear axes in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-      } else {
-        const fb: Vec3 = Math.abs(a1[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
-        a3 = vecNorm(vecSubScaled(fb, a1, vecDot(fb, a1)));
-        if (!a3) return `Degenerate axis3 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-      }
-    }
-    if (!a2) {
-      a2 = vecNorm(vecCross(a3, a1));
-      if (!a2) return `Collinear axis1/axis3 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-    } else {
-      const ortho2 = vecNorm(vecSubScaled(a2, a1, vecDot(a2, a1)));
-      if (!ortho2) return `Collinear axis1/axis2 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
-      a2 = ortho2;
-      // Preserve sign of axis3 so left-handed (mirrored) operators keep det < 0.
-      const normal = vecCross(a1, a2);
-      const sign = vecDot(normal, a3) < 0 ? -1 : 1;
-      a3 = [normal[0] * sign, normal[1] * sign, normal[2] * sign];
-    }
+    const sign = proj < 0 ? -1 : 1;
+    a2 = ortho2;
+    a3 = [normal[0] * sign, normal[1] * sign, normal[2] * sign];
+  } else if (!a1 && a2 && a3) {
+    const derived1 = vecNorm(vecCross(a2, a3));
+    if (!derived1) return `Collinear axis2/axis3 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+    const ortho2 = vecNorm(vecSubScaled(a2, derived1, vecDot(a2, derived1)));
+    if (!ortho2) return `Degenerate axis2 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+    a1 = derived1;
+    a2 = ortho2;
+    a3 = vecCross(a1, a2);
+  } else if (a1 && !a2 && a3) {
+    const derived2 = vecNorm(vecCross(a3, a1));
+    if (!derived2) return `Collinear axis1/axis3 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+    a2 = derived2;
+    a3 = vecCross(a1, a2);
+  } else if (a1 && a2 && !a3) {
+    const ortho2 = vecNorm(vecSubScaled(a2, a1, vecDot(a2, a1)));
+    if (!ortho2) return `Collinear axis1/axis2 in CARTESIAN_TRANSFORMATION_OPERATOR_3D at #${id}.`;
+    a2 = ortho2;
+    a3 = vecCross(a1, a2);
+  } else if (a1 && !a2 && !a3) {
+    const fb: Vec3 = Math.abs(a1[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
+    a3 = vecNorm(vecSubScaled(fb, a1, vecDot(fb, a1)))!;
+    a2 = vecCross(a3, a1);
+  } else if (!a1 && a2 && !a3) {
+    const fb: Vec3 = Math.abs(a2[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
+    a1 = vecNorm(vecCross(a2, fb))!;
+    a3 = vecCross(a1, a2);
+  } else if (!a1 && !a2 && a3) {
+    const fb: Vec3 = Math.abs(a3[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    a1 = vecNorm(vecSubScaled(fb, a3, vecDot(fb, a3)))!;
+    a2 = vecCross(a3, a1);
   }
 
   const m = mat4Identity();
-  m[0] = a1[0] * scale; m[1] = a1[1] * scale; m[2] = a1[2] * scale;
-  m[4] = a2[0] * scale; m[5] = a2[1] * scale; m[6] = a2[2] * scale;
-  m[8] = a3[0] * scale; m[9] = a3[1] * scale; m[10] = a3[2] * scale;
+  m[0] = a1![0] * scale; m[1] = a1![1] * scale; m[2] = a1![2] * scale;
+  m[4] = a2![0] * scale; m[5] = a2![1] * scale; m[6] = a2![2] * scale;
+  m[8] = a3![0] * scale; m[9] = a3![1] * scale; m[10] = a3![2] * scale;
   m[12] = origin[0]; m[13] = origin[1]; m[14] = origin[2];
   return m;
 }
@@ -1070,29 +1067,23 @@ function countFacesInSolidOrShell(
   const ent = entities.get(id);
   if (!ent) return `Dangling geometry entity reference #${id}.`;
 
-  if (ent.type === "CLOSED_SHELL" || ent.type === "OPEN_SHELL" || ent.type === "ORIENTED_CLOSED_SHELL") {
-    const args = parseArgs(ent.argsText);
-    if (!args) return `Malformed ${ent.type} at #${id}.`;
-    if (ent.type === "ORIENTED_CLOSED_SHELL") {
-      const shellArg = args[2];
-      if (shellArg?.kind !== "ref") return `Invalid ORIENTED_CLOSED_SHELL at #${id}.`;
-      return countFacesInSolidOrShell(shellArg.id, entities, visited, depth + 1);
-    }
-    const facesList = args[1];
+  if (ent.type === "ORIENTED_CLOSED_SHELL" || ent.type === "ORIENTED_OPEN_SHELL") {
+    const shellArg = parseArgs(ent.argsText)?.[2];
+    if (shellArg?.kind !== "ref") return `Invalid ${ent.type} at #${id}.`;
+    return countFacesInSolidOrShell(shellArg.id, entities, visited, depth + 1);
+  }
+
+  if (ent.type === "CLOSED_SHELL" || ent.type === "OPEN_SHELL") {
+    const facesList = parseArgs(ent.argsText)?.[1];
     if (facesList?.kind !== "list") return `Invalid face list in ${ent.type} at #${id}.`;
-    let count = 0;
     for (const f of facesList.items) {
-      if (f.kind !== "ref" || !entities.has(f.id)) {
-        return `Dangling face reference in ${ent.type} at #${id}.`;
-      }
-      count++;
+      if (f.kind !== "ref" || !entities.has(f.id)) return `Dangling face reference in ${ent.type} at #${id}.`;
     }
-    return count;
+    return facesList.items.length;
   }
 
   if (ent.type === "MANIFOLD_SOLID_BREP" || ent.type === "FACETED_BREP") {
-    const args = parseArgs(ent.argsText);
-    const shellRef = args?.[1];
+    const shellRef = parseArgs(ent.argsText)?.[1];
     if (shellRef?.kind !== "ref") return `Invalid ${ent.type} shell reference at #${id}.`;
     return countFacesInSolidOrShell(shellRef.id, entities, visited, depth + 1);
   }
@@ -1101,9 +1092,7 @@ function countFacesInSolidOrShell(
     const args = parseArgs(ent.argsText);
     const outerRef = args?.[1];
     const voidsList = args?.[2];
-    if (outerRef?.kind !== "ref" || voidsList?.kind !== "list") {
-      return `Invalid BREP_WITH_VOIDS at #${id}.`;
-    }
+    if (outerRef?.kind !== "ref" || voidsList?.kind !== "list") return `Invalid BREP_WITH_VOIDS at #${id}.`;
     const outer = countFacesInSolidOrShell(outerRef.id, entities, visited, depth + 1);
     if (typeof outer === "string") return outer;
     let total = outer;
@@ -1117,8 +1106,7 @@ function countFacesInSolidOrShell(
   }
 
   if (ent.type === "SHELL_BASED_SURFACE_MODEL") {
-    const args = parseArgs(ent.argsText);
-    const list = args?.[1];
+    const list = parseArgs(ent.argsText)?.[1];
     if (list?.kind !== "list") return `Invalid SHELL_BASED_SURFACE_MODEL at #${id}.`;
     let total = 0;
     for (const s of list.items) {
@@ -1132,6 +1120,15 @@ function countFacesInSolidOrShell(
 
   return 0;
 }
+
+const GEOMETRY_OWNERSHIP_TYPES = new Set([
+  ...SOLID_ITEM_TYPES,
+  ...GEOMETRY_REP_TYPES,
+  ...BARE_SHELL_TYPES,
+  "SHAPE_REPRESENTATION",
+  "ADVANCED_FACE",
+  "FACE_SURFACE",
+]);
 
 function collectTransitiveClosure(
   seeds: number[],
@@ -1147,16 +1144,38 @@ function collectTransitiveClosure(
     if (!ent) return `Dangling entity reference #${id}.`;
     included.add(id);
     for (const ref of ent.refs) {
-      if (!parsed.entities.has(ref)) {
-        return `Dangling entity reference #${ref} from #${id} (${ent.type}).`;
-      }
+      if (!parsed.entities.has(ref)) return `Dangling entity reference #${ref} from #${id} (${ent.type}).`;
       if (!included.has(ref)) queue.push(ref);
     }
-    if (includeStyledItems) {
-      const styled = parsed.styledByTarget.get(id);
-      if (styled) {
-        for (const sId of styled) {
-          if (!included.has(sId)) queue.push(sId);
+  }
+  if (!includeStyledItems) return included;
+
+  // Guard style closure: OVER_RIDING_STYLED_ITEM must never pull geometry from outside this rep.
+  const baseIds = new Set(included);
+  const styleQueue: number[] = [];
+  for (const id of baseIds) {
+    const styled = parsed.styledByTarget.get(id);
+    if (styled) styleQueue.push(...styled);
+  }
+  while (styleQueue.length > 0) {
+    const id = styleQueue.pop()!;
+    if (included.has(id)) continue;
+    const ent = parsed.entities.get(id);
+    if (!ent) return `Dangling style reference #${id}.`;
+    if (entityTypes(ent).some((t) => GEOMETRY_OWNERSHIP_TYPES.has(t))) {
+      return `Style/OVER_RIDING_STYLED_ITEM closure pulled external geometry #${id} (${ent.type}).`;
+    }
+    included.add(id);
+    for (const ref of ent.refs) {
+      if (!parsed.entities.has(ref)) return `Dangling entity reference #${ref} from #${id} (${ent.type}).`;
+      if (!included.has(ref)) styleQueue.push(ref);
+    }
+    if (ent.type === "OVER_RIDING_STYLED_ITEM") {
+      const baseStyleId = parsed.overriddenBaseStyle.get(id);
+      if (baseStyleId !== undefined) {
+        const baseTarget = parsed.styledTargets.get(baseStyleId);
+        if (baseTarget !== undefined && !baseIds.has(baseTarget)) {
+          return `OVER_RIDING_STYLED_ITEM #${id} overrides style on entity #${baseTarget} outside this definition.`;
         }
       }
     }
@@ -1196,19 +1215,14 @@ interface CdsrLink {
   transformType: "ITEM_DEFINED_TRANSFORMATION" | "CARTESIAN_TRANSFORMATION_OPERATOR_3D";
 }
 
-function readProductName(
-  pdId: number,
-  entities: Map<number, StepEntity>,
-): string {
+function readProductName(pdId: number, entities: Map<number, StepEntity>): string {
   const pd = entities.get(pdId);
   if (!pd) return "";
-  const pdArgs = parseArgs(pd.argsText);
-  const pdfRef = pdArgs?.[2];
+  const pdfRef = parseArgs(pd.argsText)?.[2];
   if (pdfRef?.kind !== "ref") return "";
   const pdf = entities.get(pdfRef.id);
   if (!pdf) return "";
-  const pdfArgs = parseArgs(pdf.argsText);
-  const prodRef = pdfArgs?.[2];
+  const prodRef = parseArgs(pdf.argsText)?.[2];
   if (prodRef?.kind !== "ref") return "";
   const prod = entities.get(prodRef.id);
   if (!prod || prod.type !== "PRODUCT") return "";
@@ -1227,14 +1241,8 @@ function emitDefinitionStepBytes(
   ownerApdIds: number[],
 ): { entityIds: number[]; stepBytes: Uint8Array } | string {
   const seeds: number[] = [rep.id, ...ownerApdIds];
-  if (ownerPdId !== undefined) {
-    // Include product metadata chain (PD -> PDF -> PRODUCT -> contexts) without
-    // traversing sibling assembly reps.
-    const pd = parsed.entities.get(ownerPdId);
-    if (pd) seeds.push(ownerPdId);
-  }
+  if (ownerPdId !== undefined && parsed.entities.has(ownerPdId)) seeds.push(ownerPdId);
 
-  // If the SDR already points directly to this geometry rep, include it as-is.
   const ownerSdr = ownerSdrId !== undefined ? parsed.entities.get(ownerSdrId) : undefined;
   const sdrArgs = ownerSdr ? parseArgs(ownerSdr.argsText) : null;
   const sdrTargetsRep = sdrArgs?.[1]?.kind === "ref" && sdrArgs[1].id === rep.id;
@@ -1246,34 +1254,22 @@ function emitDefinitionStepBytes(
   const closed = collectTransitiveClosure(seeds, parsed, true);
   if (typeof closed === "string") return closed;
 
-  // Never keep stray NAUO/CDSR or parent reps inside a standalone definition.
   const entityIds = [...closed].sort((a, b) => a - b);
-  const lines: string[] = [];
-  for (const id of entityIds) {
-    lines.push(parsed.entities.get(id)!.raw);
-  }
-
+  const lines = entityIds.map((id) => parsed.entities.get(id)!.raw);
   let nextId = parsed.maxId + 1;
 
-  // Synthesize minimal SDR -> PDS -> PD -> PDF -> PRODUCT wrapper if the rep
-  // didn't already have a direct SDR (e.g. SRR-linked rep or MAPPED_ITEM target).
   if (!sdrTargetsRep) {
-    const safeName = name.replaceAll("'", "''");
+    const safeName = encodeStepString(name);
+    if (safeName === null) {
+      return `Unsupported control character in synthetic product name for definition #${rep.id}.`;
+    }
     if (ownerPdId !== undefined && closed.has(ownerPdId)) {
       const pdsId = nextId++;
       const sdrId = nextId++;
       lines.push(`#${pdsId} = PRODUCT_DEFINITION_SHAPE('','',#${ownerPdId});`);
       lines.push(`#${sdrId} = SHAPE_DEFINITION_REPRESENTATION(#${pdsId},#${rep.id});`);
     } else {
-      const acId = nextId++;
-      const apdId = nextId++;
-      const pcId = nextId++;
-      const pdcId = nextId++;
-      const prodId = nextId++;
-      const pdfId = nextId++;
-      const pdId = nextId++;
-      const pdsId = nextId++;
-      const sdrId = nextId++;
+      const [acId, apdId, pcId, pdcId, prodId, pdfId, pdId, pdsId, sdrId] = Array.from({ length: 9 }, () => nextId++);
       lines.push(`#${acId} = APPLICATION_CONTEXT('core data for automotive mechanical design processes');`);
       lines.push(`#${apdId} = APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#${acId});`);
       lines.push(`#${pcId} = PRODUCT_CONTEXT('',#${acId},'mechanical');`);
@@ -1286,16 +1282,14 @@ function emitDefinitionStepBytes(
     }
   }
 
-  // Emit a scoped MDGPR so OCCT attaches preserved STYLED_ITEM colors to this sub-file.
-  const styledIds = entityIds.filter((id) => {
-    const t = parsed.entities.get(id)!.type;
-    return t === "STYLED_ITEM" || t === "OVER_RIDING_STYLED_ITEM";
-  });
+  // Order base STYLED_ITEMs before OVER_RIDING_STYLED_ITEMs in synthesized MDGPR.
+  const baseStyledIds = entityIds.filter((id) => parsed.entities.get(id)!.type === "STYLED_ITEM");
+  const overridingStyledIds = entityIds.filter((id) => parsed.entities.get(id)!.type === "OVER_RIDING_STYLED_ITEM");
+  const styledIds = [...baseStyledIds, ...overridingStyledIds];
   if (styledIds.length > 0) {
     const mdgprId = nextId++;
-    const refList = styledIds.map((id) => `#${id}`).join(",");
     lines.push(
-      `#${mdgprId} = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(${refList}),#${rep.contextId});`,
+      `#${mdgprId} = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(${styledIds.map((id) => `#${id}`).join(",")}),#${rep.contextId});`,
     );
   }
 
@@ -1316,18 +1310,15 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
   }
 
   const parsedResult = scanPart21(bytes);
-  if ("error" in parsedResult) {
-    return { splittable: false, reason: parsedResult.error };
-  }
+  if ("error" in parsedResult) return { splittable: false, reason: parsedResult.error };
   const parsed: ParsedStepFile = parsedResult;
-
   const { entities } = parsed;
 
-  // Reject external references and unsupported representation/item types.
   const reps = new Map<number, RepInfo>();
   const repUnitCache = new Map<number, number>();
   const productDefs = new Set<number>();
   const pdToSdrs = new Map<number, Array<{ sdrId: number; repId: number }>>();
+  const repToOwner = new Map<number, { pdId: number; sdrId: number }>();
   const srrEdges = new Map<number, number[]>();
   const nauos: NauoEdge[] = [];
   const pdsToOwner = new Map<number, number>();
@@ -1335,26 +1326,49 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
   const cdsrsByPds = new Map<number, CdsrLink[]>();
   const apdIds: number[] = [];
   const allSolidIds = new Set<number>();
-  const allMappedItems = new Map<number, { sourceId: number; targetId: number }>();
+  const allMappedItems = new Map<number, { sourceId: number; targetId: number; name: string }>();
+  const standaloneWithTransformIds = new Set<number>();
 
+  // First pass: classify every simple & complex entity, failing safe on unsupported types.
   for (const [id, ent] of entities) {
-    if (EXTERNAL_REF_TYPES.has(ent.type)) {
-      return { splittable: false, reason: `STEP file contains external reference entity ${ent.type} (#${id}).` };
+    const types = entityTypes(ent);
+    for (const t of types) {
+      if (EXTERNAL_REF_TYPES.has(t)) {
+        return { splittable: false, reason: `STEP file contains external reference entity ${t} (#${id}).` };
+      }
+      if (UNSUPPORTED_REP_TYPES.has(t)) {
+        return { splittable: false, reason: `Unsupported representation type ${t} (#${id}).` };
+      }
+      if (UNSUPPORTED_ITEM_TYPES.has(t)) {
+        return { splittable: false, reason: `Unsupported geometry/wireframe item ${t} (#${id}).` };
+      }
+      if (NON_NAUO_USAGE_TYPES.has(t)) {
+        return { splittable: false, reason: `Unsupported assembly usage entity ${t} (#${id}).` };
+      }
     }
-    if (UNSUPPORTED_REP_TYPES.has(ent.type)) {
-      return { splittable: false, reason: `Unsupported representation type ${ent.type} (#${id}).` };
+
+    if (ent.isComplex) {
+      const hasRep = types.some((t) => GEOMETRY_REP_TYPES.has(t) || t === "SHAPE_REPRESENTATION");
+      const hasSolid = types.some((t) => SOLID_ITEM_TYPES.has(t));
+      const hasStyle = types.some((t) => STYLE_TYPES.has(t));
+      const hasPd = types.some((t) => PRODUCT_DEF_TYPES.has(t));
+      const hasMapped = types.includes("MAPPED_ITEM");
+      const hasNauo = types.includes("NEXT_ASSEMBLY_USAGE_OCCURRENCE");
+      const hasCdsr = types.includes("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION");
+      if (hasRep || hasSolid || hasStyle || hasPd || hasMapped || hasNauo || hasCdsr) {
+        return { splittable: false, reason: `Unsupported complex entity #${id} (${types.join("+")}).` };
+      }
+      continue;
     }
-    if (UNSUPPORTED_ITEM_TYPES.has(ent.type)) {
-      return { splittable: false, reason: `Unsupported wireframe/curve geometry item ${ent.type} (#${id}).` };
-    }
-    if (SOLID_ITEM_TYPES.has(ent.type)) {
-      allSolidIds.add(id);
-    }
-    if (ent.type === "APPLICATION_PROTOCOL_DEFINITION") {
-      apdIds.push(id);
-    }
-    if (ent.type === "PRODUCT_DEFINITION" || ent.type === "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS") {
-      productDefs.add(id);
+
+    if (SOLID_ITEM_TYPES.has(ent.type)) allSolidIds.add(id);
+    if (ent.type === "APPLICATION_PROTOCOL_DEFINITION") apdIds.push(id);
+    if (PRODUCT_DEF_TYPES.has(ent.type)) productDefs.add(id);
+    if (
+      ent.type === "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION" ||
+      ent.type === "SHAPE_REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION"
+    ) {
+      standaloneWithTransformIds.add(id);
     }
     if (ent.type === "MAPPED_ITEM") {
       const args = parseArgs(ent.argsText);
@@ -1363,7 +1377,11 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       if (src?.kind !== "ref" || tgt?.kind !== "ref") {
         return { splittable: false, reason: `Malformed MAPPED_ITEM (#${id}).` };
       }
-      allMappedItems.set(id, { sourceId: src.id, targetId: tgt.id });
+      allMappedItems.set(id, {
+        sourceId: src.id,
+        targetId: tgt.id,
+        name: args?.[0]?.kind === "str" ? unbroken(args[0].value) : "",
+      });
     }
   }
 
@@ -1378,9 +1396,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     let unitScaleToMm = repUnitCache.get(contextId);
     if (unitScaleToMm === undefined) {
       const resolved = resolveContextUnitScale(contextId, entities);
-      if (typeof resolved === "string") {
-        return { splittable: false, reason: resolved };
-      }
+      if (typeof resolved === "string") return { splittable: false, reason: resolved };
       unitScaleToMm = resolved;
       repUnitCache.set(contextId, unitScaleToMm);
     }
@@ -1393,8 +1409,17 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       }
       items.push(it.id);
       const itemEnt = entities.get(it.id)!;
+      if (ent.type === "MANIFOLD_SURFACE_SHAPE_REPRESENTATION" && BARE_SHELL_TYPES.has(itemEnt.type)) {
+        return { splittable: false, reason: `Unsupported bare shell ${itemEnt.type} (#${it.id}) directly in MSSR #${id}.` };
+      }
       if (SOLID_ITEM_TYPES.has(itemEnt.type)) solidItems.push(it.id);
       if (itemEnt.type === "MAPPED_ITEM") mappedItems.push(it.id);
+    }
+    if (solidItems.length > 0 && mappedItems.length > 0) {
+      return {
+        splittable: false,
+        reason: `Representation #${id} mixes direct solid items and MAPPED_ITEMs; refusing unsafe split.`,
+      };
     }
     reps.set(id, {
       id,
@@ -1408,14 +1433,36 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     });
   }
 
+  // Reject per-occurrence / assembly-level style overrides (cannot be preserved in def-only sub-files).
+  for (const [styleId, targetId] of parsed.styledTargets) {
+    const target = entities.get(targetId);
+    if (!target) return { splittable: false, reason: `Dangling STYLED_ITEM target #${targetId} from #${styleId}.` };
+    if (
+      target.type === "MAPPED_ITEM" ||
+      target.type === "NEXT_ASSEMBLY_USAGE_OCCURRENCE" ||
+      target.type === "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION" ||
+      PRODUCT_DEF_TYPES.has(target.type) ||
+      target.type === "PRODUCT_DEFINITION_SHAPE"
+    ) {
+      return {
+        splittable: false,
+        reason: `Per-occurrence/assembly style override on ${target.type} (#${targetId}) cannot be safely split.`,
+      };
+    }
+    const targetRep = reps.get(targetId);
+    if (targetRep && (!targetRep.hasOwnGeometry || targetRep.mappedItems.length > 0)) {
+      return {
+        splittable: false,
+        reason: `Style override on non-leaf representation #${targetId} cannot be safely split.`,
+      };
+    }
+  }
+
   // Map PRODUCT_DEFINITION_SHAPE -> owner (PD or NAUO)
   for (const [id, ent] of entities) {
     if (ent.type !== "PRODUCT_DEFINITION_SHAPE") continue;
-    const args = parseArgs(ent.argsText);
-    const owner = args?.[2];
-    if (owner?.kind !== "ref") {
-      return { splittable: false, reason: `Malformed PRODUCT_DEFINITION_SHAPE (#${id}).` };
-    }
+    const owner = parseArgs(ent.argsText)?.[2];
+    if (owner?.kind !== "ref") return { splittable: false, reason: `Malformed PRODUCT_DEFINITION_SHAPE (#${id}).` };
     pdsToOwner.set(id, owner.id);
   }
 
@@ -1462,12 +1509,13 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     const list = pdToSdrs.get(pdId);
     if (list) list.push({ sdrId: id, repId: args[1].id });
     else pdToSdrs.set(pdId, [{ sdrId: id, repId: args[1].id }]);
+    if (!repToOwner.has(args[1].id)) repToOwner.set(args[1].id, { pdId, sdrId: id });
   }
 
-  // Track complex entity IDs validated as CDSR relationship links.
+  // Track relationship entity IDs validated as CDSR links.
   const validatedCdsrRelIds = new Set<number>();
 
-  // Map plain SHAPE_REPRESENTATION_RELATIONSHIP and validate CDSR relationship entities
+  // Map plain SHAPE_REPRESENTATION_RELATIONSHIP and validate CDSR relationship entities.
   for (const [id, ent] of entities) {
     if (ent.type === "SHAPE_REPRESENTATION_RELATIONSHIP") {
       const args = parseArgs(ent.argsText);
@@ -1488,10 +1536,12 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       }
       const relId = args[0].id;
       const pdsId = args[1].id;
-      const relEnt = entities.get(relId);
-      if (!relEnt) {
-        return { splittable: false, reason: `Dangling representation relationship #${relId} in CDSR #${id}.` };
+      if (!pdsToNauo.has(pdsId)) {
+        return { splittable: false, reason: `CDSR #${id} references PDS #${pdsId} not owned by a NAUO.` };
       }
+      const relEnt = entities.get(relId);
+      if (!relEnt) return { splittable: false, reason: `Dangling representation relationship #${relId} in CDSR #${id}.` };
+
       let rep1Id: number | undefined;
       let rep2Id: number | undefined;
       let transformId: number | undefined;
@@ -1508,9 +1558,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
         }
         const rr = relEnt.complexParts.find((p) => p.type === "REPRESENTATION_RELATIONSHIP");
         const rrwt = relEnt.complexParts.find((p) => p.type === "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION");
-        if (!rr || !rrwt) {
-          return { splittable: false, reason: `Incomplete complex transformation relationship #${relId}.` };
-        }
+        if (!rr || !rrwt) return { splittable: false, reason: `Incomplete complex transformation relationship #${relId}.` };
         const rrArgs = parseArgs(rr.argsText);
         const rrwtArgs = parseArgs(rrwt.argsText);
         if (rrArgs?.[2]?.kind !== "ref" || rrArgs?.[3]?.kind !== "ref" || rrwtArgs?.[0]?.kind !== "ref") {
@@ -1523,6 +1571,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
         relEnt.type === "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION" ||
         relEnt.type === "SHAPE_REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION"
       ) {
+        validatedCdsrRelIds.add(relId);
         const rArgs = parseArgs(relEnt.argsText);
         if (rArgs?.[2]?.kind !== "ref" || rArgs?.[3]?.kind !== "ref" || rArgs?.[4]?.kind !== "ref") {
           return { splittable: false, reason: `Malformed ${relEnt.type} (#${relId}).` };
@@ -1535,9 +1584,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       }
 
       const tEnt = entities.get(transformId);
-      if (!tEnt) {
-        return { splittable: false, reason: `Dangling transformation reference #${transformId}.` };
-      }
+      if (!tEnt) return { splittable: false, reason: `Dangling transformation reference #${transformId}.` };
       if (
         tEnt.type !== "ITEM_DEFINED_TRANSFORMATION" &&
         tEnt.type !== "CARTESIAN_TRANSFORMATION_OPERATOR_3D" &&
@@ -1563,8 +1610,14 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     }
   }
 
-  // Refuse unknown complex entities involving transformation/assembly links
-  // that were not already validated as a CDSR relationship entity above.
+  // Refuse orphan *_WITH_TRANSFORMATION entities not referenced by any CDSR.
+  for (const id of standaloneWithTransformIds) {
+    if (!validatedCdsrRelIds.has(id)) {
+      return { splittable: false, reason: `Orphan transformation relationship #${id} not referenced by any CDSR.` };
+    }
+  }
+
+  // Refuse unknown complex entities involving transformation/assembly links.
   for (const [id, ent] of entities) {
     if (!ent.isComplex || !ent.complexParts || validatedCdsrRelIds.has(id)) continue;
     const isAssemblyLink = ent.complexParts.some(
@@ -1573,12 +1626,10 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
         p.type.includes("NEXT_ASSEMBLY_USAGE") ||
         p.type.includes("CONTEXT_DEPENDENT"),
     );
-    if (isAssemblyLink) {
-      return { splittable: false, reason: `Unsupported complex assembly entity #${id}.` };
-    }
+    if (isAssemblyLink) return { splittable: false, reason: `Unsupported complex assembly entity #${id}.` };
   }
 
-  // Helper: find all geometry reps associated with a PRODUCT_DEFINITION via SDR & plain SRR.
+  // Collect all reps associated with each PRODUCT_DEFINITION via SDR & plain SRR.
   const pdGeomReps = new Map<number, { rep: RepInfo; sdrId: number }[]>();
   const pdAllReps = new Map<number, Set<number>>();
   for (const pdId of productDefs) {
@@ -1592,9 +1643,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
         if (seen.has(cur)) continue;
         seen.add(cur);
         const r = reps.get(cur);
-        if (r && (r.hasOwnGeometry || r.mappedItems.length > 0)) {
-          geomList.push({ rep: r, sdrId });
-        }
+        if (r && (r.hasOwnGeometry || r.mappedItems.length > 0)) geomList.push({ rep: r, sdrId });
         for (const nb of srrEdges.get(cur) ?? []) {
           if (!seen.has(nb) && reps.has(nb)) queue.push(nb);
         }
@@ -1604,7 +1653,6 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     pdGeomReps.set(pdId, geomList);
   }
 
-  // Compute transformation matrix for a CDSR link (child -> parent in mm).
   function computeCdsrMatrix(link: CdsrLink, childPdId: number, parentPdId: number): Float64Array | string {
     const rep1 = reps.get(link.rep1Id);
     const rep2 = reps.get(link.rep2Id);
@@ -1618,32 +1666,30 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     const rep1IsParent = Boolean(parentReps?.has(link.rep1Id));
     const rep2IsParent = Boolean(parentReps?.has(link.rep2Id));
 
-    let childIsFirst = true;
-    if (rep1IsChild && rep2IsParent) childIsFirst = true;
-    else if (rep2IsChild && rep1IsParent) childIsFirst = false;
-    else if (rep1IsChild && !rep2IsChild) childIsFirst = true;
-    else if (rep2IsChild && !rep1IsChild) childIsFirst = false;
+    let childIsFirst: boolean;
+    if (rep1IsChild && rep2IsParent && !(rep2IsChild && rep1IsParent)) childIsFirst = true;
+    else if (rep2IsChild && rep1IsParent && !(rep1IsChild && rep2IsParent)) childIsFirst = false;
     else {
-      return `Ambiguous representation direction in CDSR #${link.cdsrId}.`;
+      return `Ambiguous or disconnected representation endpoints in CDSR #${link.cdsrId}.`;
     }
 
     const tEnt = entities.get(link.transformId)!;
     if (link.transformType === "CARTESIAN_TRANSFORMATION_OPERATOR_3D") {
-      const parentScale = childIsFirst ? rep2.unitScaleToMm : rep1.unitScaleToMm;
-      const op = readCartesianTransformOperator3D(link.transformId, entities, parentScale);
+      if (childIsFirst) {
+        return readCartesianTransformOperator3D(link.transformId, entities, rep2.unitScaleToMm);
+      }
+      const op = readCartesianTransformOperator3D(link.transformId, entities, rep1.unitScaleToMm);
       if (typeof op === "string") return op;
-      return op;
+      return mat4InverseAffine(op) ?? `Singular transformation operator #${link.transformId}.`;
     }
 
     const tArgs = parseArgs(tEnt.argsText);
     if (!tArgs || tArgs.length < 4 || tArgs[2].kind !== "ref" || tArgs[3].kind !== "ref") {
       return `Malformed ITEM_DEFINED_TRANSFORMATION (#${link.transformId}).`;
     }
-    const item1Scale = rep1.unitScaleToMm;
-    const item2Scale = rep2.unitScaleToMm;
-    const m1 = readAxis2Placement3D(tArgs[2].id, entities, item1Scale);
+    const m1 = readAxis2Placement3D(tArgs[2].id, entities, rep1.unitScaleToMm);
     if (typeof m1 === "string") return m1;
-    const m2 = readAxis2Placement3D(tArgs[3].id, entities, item2Scale);
+    const m2 = readAxis2Placement3D(tArgs[3].id, entities, rep2.unitScaleToMm);
     if (typeof m2 === "string") return m2;
 
     if (childIsFirst) {
@@ -1656,7 +1702,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     return mat4Mul(m1, inv2);
   }
 
-  // Build adjacency map for NAUOs and detect cycles.
+  // Build adjacency map for NAUOs.
   const nauosByParent = new Map<number, NauoEdge[]>();
   const usedAsChild = new Set<number>();
   for (const edge of nauos) {
@@ -1669,8 +1715,8 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     usedAsChild.add(edge.childPdId);
   }
 
-  // Track representations referenced purely as MAPPED_ITEM templates so their
-  // standalone PRODUCT_DEFINITIONs are not emitted as extra root instances.
+  // Track representations referenced via REPRESENTATION_MAP so template PDs (both leaf
+  // and pure-assembly mapped templates) are not emitted as duplicate root instances.
   const mappedTemplateRepIds = new Set<number>();
   for (const { sourceId } of allMappedItems.values()) {
     const mapEnt = entities.get(sourceId);
@@ -1680,33 +1726,28 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     }
   }
 
-  // Identify roots (PRODUCT_DEFINITIONs not referenced as child of any NAUO and
-  // not solely serving as a MAPPED_ITEM template).
   const rootPdIds = [...productDefs]
     .filter((id) => {
       if (usedAsChild.has(id)) return false;
       const gReps = pdGeomReps.get(id) ?? [];
       const hasChildren = (nauosByParent.get(id)?.length ?? 0) > 0;
-      if (
-        !hasChildren &&
-        gReps.length > 0 &&
-        gReps.every((g) => g.rep.hasOwnGeometry && g.rep.mappedItems.length === 0 && mappedTemplateRepIds.has(g.rep.id))
-      ) {
+      if (!hasChildren && gReps.length > 0 && gReps.every((g) => mappedTemplateRepIds.has(g.rep.id))) {
         return false;
       }
       return true;
     })
     .sort((a, b) => a - b);
+
   if (rootPdIds.length === 0 && productDefs.size > 0) {
     return { splittable: false, reason: "Cyclic assembly DAG detected (no root PRODUCT_DEFINITION)." };
   }
 
-  // Definition cache keyed by canonical geometry representation ID (`rep_<id>`).
   const defMap = new Map<string, SplitDefinition>();
   const repFaceCountCache = new Map<number, number>();
   const occurrences: SplitOccurrence[] = [];
   const usedSolidIds = new Set<number>();
   let occSeq = 0;
+  let nodeSeq = 0;
 
   function ensureDefinition(
     rep: RepInfo,
@@ -1731,9 +1772,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       faceCount = total;
       repFaceCountCache.set(rep.id, total);
     }
-    if (faceCount === 0) {
-      return `Geometry representation #${rep.id} contains zero faces.`;
-    }
+    if (faceCount === 0) return `Geometry representation #${rep.id} contains zero faces.`;
 
     const emitted = emitDefinitionStepBytes(parsed, rep, name, ownerSdrId, ownerPdId, apdIds);
     if (typeof emitted === "string") return emitted;
@@ -1755,14 +1794,12 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     mappedItemId: number,
     callerRep: RepInfo,
     parentMatrix: Float64Array,
-    path: string[],
+    nodePath: SplitNodeSegment[],
     fallbackName: string,
     activeReps: Set<number>,
     depth: number,
   ): string | null {
-    if (depth > MAX_DAG_DEPTH) {
-      return `Assembly/mapping depth exceeded ${MAX_DAG_DEPTH}.`;
-    }
+    if (depth > MAX_DAG_DEPTH) return `Assembly/mapping depth exceeded ${MAX_DAG_DEPTH}.`;
     const mi = allMappedItems.get(mappedItemId);
     if (!mi) return `Missing MAPPED_ITEM #${mappedItemId}.`;
     const mapEnt = entities.get(mi.sourceId);
@@ -1775,13 +1812,9 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     }
     const originId = mapArgs[0].id;
     const mappedRepId = mapArgs[1].id;
-    if (activeReps.has(mappedRepId)) {
-      return `Cyclic MAPPED_ITEM reference to representation #${mappedRepId}.`;
-    }
+    if (activeReps.has(mappedRepId)) return `Cyclic MAPPED_ITEM reference to representation #${mappedRepId}.`;
     const mappedRep = reps.get(mappedRepId);
-    if (!mappedRep) {
-      return `Unsupported or dangling mapped representation #${mappedRepId}.`;
-    }
+    if (!mappedRep) return `Unsupported or dangling mapped representation #${mappedRepId}.`;
 
     const originMat = readAxis2Placement3D(originId, entities, mappedRep.unitScaleToMm);
     if (typeof originMat === "string") return originMat;
@@ -1806,25 +1839,36 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     const worldMat = mat4Mul(parentMatrix, mat4Mul(targetMat, invOrigin));
     activeReps.add(mappedRepId);
 
+    // Match unsplit OCCT naming: prefer mapped template PRODUCT name, then item name, then caller name.
+    const mappedOwner = repToOwner.get(mappedRepId);
+    const mappedOwnerName = mappedOwner ? readProductName(mappedOwner.pdId, entities) : "";
+    const occName = mappedOwnerName || mi.name || fallbackName;
+
     if (mappedRep.hasOwnGeometry) {
-      const def = ensureDefinition(mappedRep, fallbackName);
+      if (occurrences.length >= MAX_OCCURRENCES) {
+        return `Assembly occurrence count exceeded ${MAX_OCCURRENCES}; refusing exponential DAG expansion.`;
+      }
+      const def = ensureDefinition(mappedRep, occName, mappedOwner?.sdrId, mappedOwner?.pdId);
       if (typeof def === "string") return def;
       const det = mat4Det3(worldMat);
       if (!Number.isFinite(det) || Math.abs(det) < 1e-18) {
         return `Singular transform matrix for mapped occurrence of #${mappedRep.id}.`;
       }
+      const leafPath = [...nodePath, { key: `mi_${mappedItemId}_${nodeSeq++}`, name: occName }];
       occurrences.push({
         id: `occ_${occSeq++}`,
         defId: def.defId,
-        name: fallbackName,
-        path,
+        name: occName,
+        path: leafPath.map((s) => s.name),
+        nodePath: leafPath,
         matrix: worldMat,
         mirrored: det < 0,
         unitScaleToMm: mappedRep.unitScaleToMm,
       });
     }
     for (const subMiId of mappedRep.mappedItems) {
-      const err = visitMappedItem(subMiId, mappedRep, worldMat, path, fallbackName, activeReps, depth + 1);
+      const subPath = [...nodePath, { key: `mi_${mappedItemId}_${nodeSeq++}`, name: occName }];
+      const err = visitMappedItem(subMiId, mappedRep, worldMat, subPath, occName, activeReps, depth + 1);
       if (err) return err;
     }
 
@@ -1835,23 +1879,19 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
   function visitProduct(
     pdId: number,
     worldMat: Float64Array,
-    path: string[],
+    nodePath: SplitNodeSegment[],
     occName: string,
     activePds: Set<number>,
     depth: number,
   ): string | null {
-    if (depth > MAX_DAG_DEPTH) {
-      return `Assembly DAG depth exceeded ${MAX_DAG_DEPTH}.`;
-    }
-    if (activePds.has(pdId)) {
-      return `Cyclic assembly DAG detected involving PRODUCT_DEFINITION #${pdId}.`;
-    }
+    if (depth > MAX_DAG_DEPTH) return `Assembly DAG depth exceeded ${MAX_DAG_DEPTH}.`;
+    if (activePds.has(pdId)) return `Cyclic assembly DAG detected involving PRODUCT_DEFINITION #${pdId}.`;
     activePds.add(pdId);
 
     const pdName = occName || readProductName(pdId, entities) || `part_${pdId}`;
-    const here = path.length === 0 ? [readProductName(pdId, entities) || pdName] : path;
+    const here: SplitNodeSegment[] =
+      nodePath.length === 0 ? [{ key: `root_${pdId}`, name: readProductName(pdId, entities) || pdName }] : nodePath;
 
-    // Emit occurrences for any child NAUOs first (matching OCCT traversal order).
     for (const edge of nauosByParent.get(pdId) ?? []) {
       const cdsrLinks: CdsrLink[] = [];
       for (const pdsId of edge.pdsIds) {
@@ -1861,20 +1901,21 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       if (cdsrLinks.length === 0) {
         return `Assembly occurrence NAUO #${edge.nauoId} lacks CONTEXT_DEPENDENT_SHAPE_REPRESENTATION transform.`;
       }
-      if (cdsrLinks.length > 1) {
-        return `Ambiguous multiple CDSR transforms for NAUO #${edge.nauoId}.`;
-      }
+      if (cdsrLinks.length > 1) return `Ambiguous multiple CDSR transforms for NAUO #${edge.nauoId}.`;
       const relMat = computeCdsrMatrix(cdsrLinks[0], edge.childPdId, pdId);
       if (typeof relMat === "string") return relMat;
       const childWorld = mat4Mul(worldMat, relMat);
       const childName = edge.name || readProductName(edge.childPdId, entities) || `part_${edge.childPdId}`;
-      const err = visitProduct(edge.childPdId, childWorld, [...here, childName], childName, activePds, depth + 1);
+      const childSeg: SplitNodeSegment = { key: `nauo_${edge.nauoId}_${nodeSeq++}`, name: childName };
+      const err = visitProduct(edge.childPdId, childWorld, [...here, childSeg], childName, activePds, depth + 1);
       if (err) return err;
     }
 
-    // Emit own geometry representations and any mapped items.
     for (const { rep, sdrId } of pdGeomReps.get(pdId) ?? []) {
       if (rep.hasOwnGeometry) {
+        if (occurrences.length >= MAX_OCCURRENCES) {
+          return `Assembly occurrence count exceeded ${MAX_OCCURRENCES}; refusing exponential DAG expansion.`;
+        }
         const defName = readProductName(pdId, entities) || pdName;
         const def = ensureDefinition(rep, defName, sdrId, pdId);
         if (typeof def === "string") return def;
@@ -1886,7 +1927,8 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
           id: `occ_${occSeq++}`,
           defId: def.defId,
           name: pdName,
-          path: here,
+          path: here.map((s) => s.name),
+          nodePath: here,
           matrix: worldMat,
           mirrored: det < 0,
           unitScaleToMm: rep.unitScaleToMm,
@@ -1910,7 +1952,6 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     if (err) return { splittable: false, reason: err };
   }
 
-  // Ensure every solid entity in the file is accounted for by an emitted definition.
   for (const solidId of allSolidIds) {
     if (!usedSolidIds.has(solidId)) {
       return {
@@ -1922,19 +1963,16 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
 
   const definitions = [...defMap.values()];
   if (definitions.length <= 1) {
-    return {
-      splittable: false,
-      reason: "Single unique definition; splitting provides no parallelism.",
-    };
+    return { splittable: false, reason: "Single unique definition; splitting provides no parallelism." };
   }
 
-  const totalFaces = definitions.reduce((sum, d) => sum + d.faceCount, 0);
+  const uniqueFaces = definitions.reduce((sum, d) => sum + d.faceCount, 0);
+  const instancedFaces = occurrences.reduce((sum, occ) => sum + (defMap.get(occ.defId)?.faceCount ?? 0), 0);
   const maxFaces = Math.max(...definitions.map((d) => d.faceCount));
-  const maxDefShare = totalFaces > 0 ? maxFaces / totalFaces : 1;
+  const maxDefShare = uniqueFaces > 0 ? maxFaces / uniqueFaces : 1;
   const uniqueDefs = definitions.length;
   const dedupRatio = occurrences.length / uniqueDefs;
 
-  // Largest-Processing-Time-first ordering: faceCount desc, byteSize desc, defId asc.
   const lptOrder = [...definitions]
     .sort((a, b) => b.faceCount - a.faceCount || b.byteSize - a.byteSize || a.defId.localeCompare(b.defId))
     .map((d) => d.defId);
@@ -1944,7 +1982,9 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     header: parsed.header,
     definitions,
     occurrences,
-    totalFaces,
+    instancedFaces,
+    uniqueFaces,
+    totalFaces: instancedFaces,
     fileBytes: bytes.byteLength,
     uniqueDefs,
     dedupRatio,
@@ -1961,15 +2001,31 @@ function estimateWorkerMemMb(workers: number): number {
   return BASE_WORKER_MEM_MB + Math.max(0, workers - 1) * EXTRA_WORKER_MEM_MB;
 }
 
-export function chooseWorkerPlan(
-  plan: SplitPlan,
-  options: WorkerPlanOptions = {},
-): WorkerPlan {
+export function chooseWorkerPlan(plan: SplitPlan, options: WorkerPlanOptions = {}): WorkerPlan {
   if (!plan.splittable) {
+    return { workers: 1, mode: "unsplit", reason: plan.reason, estimatedWorkerMemMb: BASE_WORKER_MEM_MB };
+  }
+  if (options.cores !== undefined && (!Number.isFinite(options.cores) || options.cores < 1)) {
     return {
       workers: 1,
       mode: "unsplit",
-      reason: plan.reason,
+      reason: `Invalid cores option (${options.cores}); falling back to unsplit.`,
+      estimatedWorkerMemMb: BASE_WORKER_MEM_MB,
+    };
+  }
+  if (options.maxWorkers !== undefined && (!Number.isFinite(options.maxWorkers) || options.maxWorkers < 1)) {
+    return {
+      workers: 1,
+      mode: "unsplit",
+      reason: `Invalid maxWorkers option (${options.maxWorkers}); falling back to unsplit.`,
+      estimatedWorkerMemMb: BASE_WORKER_MEM_MB,
+    };
+  }
+  if (options.memoryBudgetMb !== undefined && (!Number.isFinite(options.memoryBudgetMb) || options.memoryBudgetMb < 0)) {
+    return {
+      workers: 1,
+      mode: "unsplit",
+      reason: `Invalid memoryBudgetMb option (${options.memoryBudgetMb}); falling back to unsplit.`,
       estimatedWorkerMemMb: BASE_WORKER_MEM_MB,
     };
   }
@@ -1989,11 +2045,12 @@ export function chooseWorkerPlan(
       estimatedWorkerMemMb: BASE_WORKER_MEM_MB,
     };
   }
-  if (plan.totalFaces < MIN_TOTAL_FACES) {
+  const effectiveFaces = Number.isFinite(plan.instancedFaces) ? plan.instancedFaces : plan.totalFaces;
+  if (effectiveFaces < MIN_INSTANCED_FACES) {
     return {
       workers: 1,
       mode: "unsplit",
-      reason: `Total face count ${plan.totalFaces} (< ${MIN_TOTAL_FACES} crossover).`,
+      reason: `Instanced face count ${effectiveFaces} (< ${MIN_INSTANCED_FACES} crossover).`,
       estimatedWorkerMemMb: BASE_WORKER_MEM_MB,
     };
   }
@@ -2001,13 +2058,13 @@ export function chooseWorkerPlan(
     return {
       workers: 1,
       mode: "unsplit",
-      reason: `Skewed part distribution: largest definition holds ${(plan.maxDefShare * 100).toFixed(1)}% of faces (> ${(MAX_DEF_SHARE * 100).toFixed(0)}%).`,
+      reason: `Skewed part distribution: largest definition holds ${(plan.maxDefShare * 100).toFixed(1)}% of unique faces (> ${(MAX_DEF_SHARE * 100).toFixed(0)}%).`,
       estimatedWorkerMemMb: BASE_WORKER_MEM_MB,
     };
   }
 
   const defaultCores =
-    typeof navigator !== "undefined" && navigator.hardwareConcurrency
+    typeof navigator !== "undefined" && Number.isFinite(navigator.hardwareConcurrency) && navigator.hardwareConcurrency > 0
       ? navigator.hardwareConcurrency
       : 4;
   const cores = Math.max(1, Math.floor(options.cores ?? defaultCores));
@@ -2027,10 +2084,7 @@ export function chooseWorkerPlan(
   }
 
   target = Math.min(target, plan.uniqueDefs);
-
-  if (options.maxWorkers !== undefined) {
-    target = Math.min(target, Math.max(1, Math.floor(options.maxWorkers)));
-  }
+  if (options.maxWorkers !== undefined) target = Math.min(target, Math.max(1, Math.floor(options.maxWorkers)));
 
   if (options.memoryBudgetMb !== undefined) {
     const budgetMax =
@@ -2072,20 +2126,36 @@ export function stitchSplitResults(
   const root: OcctNode = { name: "", meshes: [], children: [] };
   const childMap = new WeakMap<OcctNode, Map<string, OcctNode>>();
 
-  const getChild = (parent: OcctNode, name: string): OcctNode => {
+  const getChild = (parent: OcctNode, key: string, name: string): OcctNode => {
     let map = childMap.get(parent);
     if (!map) {
       map = new Map<string, OcctNode>();
       childMap.set(parent, map);
     }
-    let node = map.get(name);
+    let node = map.get(key);
     if (!node) {
       node = { name, meshes: [], children: [] };
-      map.set(name, node);
+      map.set(key, node);
       parent.children.push(node);
     }
     return node;
   };
+
+  // Compute shared root once before iteration so every occurrence uses the same depth offset.
+  const segmentsOf = (occ: SplitOccurrence): SplitNodeSegment[] =>
+    occ.nodePath?.length ? occ.nodePath : occ.path.map((name, i) => ({ key: `${i}:${name}`, name }));
+  const firstSeg = plan.occurrences[0] ? segmentsOf(plan.occurrences[0])[0] : undefined;
+  const sharedRoot =
+    firstSeg &&
+    firstSeg.name &&
+    plan.occurrences.every((o) => {
+      const seg = segmentsOf(o)[0];
+      return seg?.key === firstSeg.key && unbroken(seg.name) === unbroken(firstSeg.name);
+    })
+      ? unbroken(firstSeg.name)
+      : "";
+  root.name = sharedRoot;
+  const startIdx = sharedRoot ? 1 : 0;
 
   for (const occ of plan.occurrences) {
     const result = defResults.get(occ.defId);
@@ -2093,30 +2163,21 @@ export function stitchSplitResults(
       throw new Error(`Missing tessellation result for definition '${occ.defId}' (occurrence '${occ.id}').`);
     }
 
-    const cleanPath = occ.path.map(unbroken);
+    const segments = segmentsOf(occ);
     let node = root;
-    if (cleanPath.length > 0) {
-      if (!root.name && plan.occurrences.every((o) => unbroken(o.path[0] ?? "") === cleanPath[0])) {
-        root.name = cleanPath[0];
-        for (let i = 1; i < cleanPath.length - 1; i++) {
-          node = getChild(node, cleanPath[i]);
-        }
-      } else {
-        for (let i = 0; i < cleanPath.length - 1; i++) {
-          node = getChild(node, cleanPath[i]);
-        }
-      }
+    for (let i = startIdx; i < segments.length - 1; i++) {
+      node = getChild(node, segments[i].key, unbroken(segments[i].name));
     }
 
-    const leafName = unbroken(occ.name || cleanPath[cleanPath.length - 1] || "");
-    const leafNode: OcctNode = { name: leafName, meshes: [], children: [] };
-    node.children.push(leafNode);
+    const lastSeg = segments[segments.length - 1];
+    const leafName = unbroken(occ.name || lastSeg?.name || "");
+    const leafNode = segments.length === 1 && sharedRoot ? root : getChild(node, lastSeg?.key ?? occ.id, leafName);
 
     const normalMat = result.meshes.some((m) => m.normals) ? mat3InverseTranspose(occ.matrix) : null;
+    const multiMesh = result.meshes.length > 1;
 
     for (const defMesh of result.meshes) {
       const transformed = transformPositions(defMesh.positions, occ.matrix);
-      const posCoords = compact(transformed);
       const index = new Uint32Array(defMesh.index);
       if (occ.mirrored) {
         for (let i = 0; i < index.length; i += 3) {
@@ -2127,7 +2188,7 @@ export function stitchSplitResults(
       }
 
       const attributes: StitchedMesh["attributes"] = {
-        position: { array: Array.from(posCoords) },
+        position: { array: Array.from(transformed) },
       };
 
       if (defMesh.normals && normalMat) {
@@ -2145,7 +2206,8 @@ export function stitchSplitResults(
         attributes.normal = { array: Array.from(out) };
       }
 
-      const meshName = leafName || unbroken(defMesh.name);
+      const defName = unbroken(defMesh.name);
+      const meshName = multiMesh ? defName || leafName : leafName || defName;
       const cadMesh: StitchedMesh = {
         name: meshName,
         ...(defMesh.partOf !== undefined ? { partOf: defMesh.partOf } : {}),
