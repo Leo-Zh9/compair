@@ -16,6 +16,7 @@ import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
+import { verifyStepSphericalTrim } from "./stepSphericalTrim.ts";
 import { looks } from "./look.ts";
 import { noMesh, noShape } from "./noShape.ts";
 import { sortLooseFaces } from "./looseFaces.ts";
@@ -308,6 +309,7 @@ export async function model({ name, bytes }: Input, unit: Unit, reader: Reader):
       read.warning = [damaged, elsewhere].filter(Boolean).join(" ") || undefined;
       if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
         read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
+      if (step) verifyStepSphericalTrim(bytes, read);
       return { ...read, loose: sorted?.loose };
     }
   }
