@@ -18,7 +18,7 @@ import { sameSplit } from "./sameSplit.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
-import { flatGap, remeshed, SLACK } from "./remeshed.ts";
+import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
@@ -94,6 +94,7 @@ function hidden(
   { parts: old, shift }: ReturnType<typeof approximateDiff>["compared"], b: Parsed, { report, scene }: Pick<ReturnType<typeof approximateDiff>, "report" | "scene">,
   tolerance: number, gaps: Map<Coordinates, number>, explained: Set<Coordinates>,
   sureOf: (a: ParsedPart, b: ParsedPart, shift: number[], mm: number) => number, same?: ReturnType<typeof untouched>,
+  cacheCopies = true,
 ) {
   const changed = report.changes.filter(isShape), listed = new Set(changed.flatMap((c) => c.occ.base));
   const partsOf = (side: "base" | "head") => new Set(changed.flatMap((c) => c.occ[side].map((i) => scene[side][i].partOf)));
@@ -115,9 +116,11 @@ function hidden(
     // Where both files give the part the same numbers at the same place, only the triangles that were made here differ.
     if (same?.(one, two, shift)) continue;
     // Whether facets explain it is slow to find out. Copies with the same edit have the same answer.
+    // For native CAD comparisons, skip this cache so a flat part never suppresses uncertainty on a distinct curved part.
     const copy = [one.index.length, two.index.length, mm.toPrecision(4)].join();
-    const sure = explained.has(one.positions) ? 0 : (known.get(copy) ?? sureOf(one, two, shift, mm));
-    if (!explained.has(one.positions)) known.set(copy, sure);
+    const sure = explained.has(one.positions) ? 0
+      : cacheCopies ? (known.get(copy) ?? sureOf(one, two, shift, mm)) : sureOf(one, two, shift, mm);
+    if (cacheCopies && !explained.has(one.positions)) known.set(copy, sure);
     // Another body of its part is listed.
     const beside = (one.partOf !== undefined && before.has(one.partOf)) || (two.partOf !== undefined && after.has(two.partOf)) ? 1 : 0;
     found.push({ name: two.unnamed ? "" : scene.head[j].name, partOf: two.partOf, beside, mm, sure });
@@ -307,10 +310,11 @@ export async function compare(
   const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
   const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
     if (!exact) return facets(one, two, shift, false)?.explained === false ? mm : 0;
-    const flat = ours === 2 ? flatGap(one, two, shift) : 0;
-    return flat >= 2 * finest ? flat : 0;
+    if (ours !== 2) return 0;
+    const { gap, allFlat } = flatGapDetails(one, two, shift);
+    return allFlat && gap >= 2 * finest && gap + Math.max(1e-5, 1e-4 * mm) >= mm ? gap : 0;
   };
-  const observedGaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids));
+  const observedGaps = hidden(compared, b, result, settings.tolerance, look.gaps, explained, sureOf, solids && untouched(solids), !exact);
   const cadUnverified = exact && observedGaps.some((gap) => !gap.sure);
   const gaps = perPart(observedGaps);
   if (gaps.length) {
@@ -318,7 +322,8 @@ export async function compare(
     // A CAD surface sampled from its tessellation can be farther away than the
     // observed gap. Where the mesh difference is itself uncertain, do not assert
     // that the native revision is below the selected threshold (#357).
-    const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model, cadUnverified);
+    const source = ours === 2 ? "source CAD" : "source geometry";
+    const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model, cadUnverified, source);
     const parts = pairs > 1 && gaps.some((gap) => gap.name) && { parts: byName(gaps) };
     remark(result.report, { kind: cadUnverified ? "cad_threshold_unverified" : "below_threshold", text, differs: true, ...parts });
   }

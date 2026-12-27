@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from render_comment import NAME, code, describe, render, render_setup
+import result_file
 
 
 def file(state="analyzed", category="position_modified"):
@@ -89,17 +90,26 @@ class CommentTest(unittest.TestCase):
                 self.assertIn("Some results are inconclusive.", body)
 
     def test_cad_threshold_uncertainty_is_not_below_threshold(self):
-        text = "Largest measured mesh gap is 0.13 mm. Whether the source CAD exceeds the threshold of 0.15 mm is unverified."
-        item = dict(file(), basePath="a.step", headPath="a.step",
-                    report={"changes": [], "coverage": {"method": "mesh", "state": "inconclusive"},
-                            "remarks": [{"kind": "cad_threshold_unverified", "text": text, "differs": True}]})
-        for mode in ("brief", "standard", "full"):
-            body = render(report(item), mode, "url")
-            self.assertIn("CAD differences with unverified threshold in 1 file", body)
-            self.assertNotIn("differences below the threshold", body)
-            if mode != "brief":
-                self.assertIn(text, body)
-                self.assertIn("Some results are inconclusive.", body)
+        variants = [
+            "Largest measured mesh gap is 0.13 mm. Whether the source CAD exceeds the threshold of 0.15 mm is unverified.",
+            "Largest measured mesh gap is 0.05 mm (50 µm). Whether the source CAD exceeds the threshold of 0.15 mm is unverified. That can be a small edit or another export of the same shape.",
+            "Largest measured mesh gap of 2 other parts is 0.05 mm (50 µm). Whether the source CAD exceeds the threshold of 0.15 mm is unverified. A surface threshold of 0.001 mm may help locate the difference. In 1 part it can also be another export of the same shape.",
+            "Largest measured mesh gap is 0.01 mm (10 µm). Whether the source geometry exceeds the threshold of 0.15 mm is unverified. That can be a small edit or another export of the same shape.",
+        ]
+        for text in variants:
+            with self.subTest(text=text):
+                self.assertTrue(result_file.sentence(text))
+                item = dict(file(), basePath="a.step", headPath="a.step",
+                            report={"changes": [], "coverage": {"method": "mesh", "state": "inconclusive"},
+                                    "remarks": [{"kind": "cad_threshold_unverified", "text": text, "differs": True}]})
+                result_file.check(item["report"])
+                for mode in ("brief", "standard", "full"):
+                    body = render(report(item), mode, "url")
+                    self.assertIn("CAD differences with unverified threshold in 1 file", body)
+                    self.assertNotIn("differences below the threshold", body)
+                    if mode != "brief":
+                        self.assertIn(text, body)
+                        self.assertIn("Some results are inconclusive.", body)
 
     def test_differences_below_the_threshold(self):
         text = "The surfaces differ by up to 0.006 mm, too little to be listed as a change at the threshold of 0.15 mm."

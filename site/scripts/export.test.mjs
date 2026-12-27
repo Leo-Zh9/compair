@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import occt from "occt-import-js";
+import { compare } from "../src/formats/compare.ts";
 import { browserLimits } from "../src/lib/browserLimits.ts";
 import { extensions } from "../src/formats/settings.ts";
 import { code, markdown } from "../src/lib/markdown.ts";
@@ -110,7 +112,7 @@ test("text from a file cannot break the Markdown", () => {
   assert.ok(text.startsWith(`# ${flat}\n\n> ${flat}\n> Units for unitless geometry · old mm · new mm.\n`));
 });
 
-test("the export does not say that nothing changed when the threshold hides a difference", () => {
+test("the export does not say that nothing changed when the threshold hides a difference", async () => {
   const text = (report) => markdown({ scene: { base: [], head: [] }, report: { mode: "approximate", counts: {}, changes: [], ...report }, title: "a", notes: [] }, [], {}, "", "");
   assert.match(text({}), /\n_No changes found_\n/);
   assert.match(text({ threshold_mm: 0.15 }), /\n_No changes found above 0\.15 mm_\n/);
@@ -119,8 +121,12 @@ test("the export does not say that nothing changed when the threshold hides a di
   assert.match(text({ remarks: [remark("left_out", true), remark("below_threshold", true)] }),
     /\n_Only differences in what was left out and differences below the threshold_\n/);
   assert.match(text({ remarks: [remark("large_surface", true)] }), /\n_Only surfaces too large to check closely_\n/);
-  const uncertain = text({ remarks: [remark("cad_threshold_unverified", true)], coverage: {method: "mesh", state: "inconclusive"} });
+  const cad = await occt();
+  const fixture = (name) => ({ name: `${name}.step`, bytes: new Uint8Array(readFileSync(new URL(`../../fixtures/cad-threshold-uncertainty/${name}.step`, import.meta.url))) });
+  const real = await compare(fixture("base"), fixture("head"), async () => cad, { base: "mm", head: "mm", tolerance: 0.15 });
+  const uncertain = markdown({ scene: real.scene, report: real.report, title: "base.step → head.step", notes: real.report.notes ?? [] }, changeRows(real.report, real.scene), {}, "", "");
   assert.match(uncertain, /_Reported: CAD differences with unverified threshold_/);
+  assert.match(uncertain, /Largest measured mesh gap is 0\.13 mm\./);
   assert.match(uncertain, /Some results are inconclusive/);
   assert.doesNotMatch(uncertain, /Only differences below the threshold/);
   assert.match(text({ remarks: [remark("left_out", false)] }), /_No changes found_/);

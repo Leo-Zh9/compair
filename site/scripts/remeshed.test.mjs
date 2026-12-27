@@ -239,6 +239,11 @@ test("the bodies of one part count once, with the largest difference", () => {
   const gaps = perPart([{ mm: 0.02, sure: 0.01, name: "lid", partOf: 1 }, { mm: 0.05, sure: 0, name: "lid", partOf: 1 }, { mm: 0.01, sure: 0, name: "lid" }]);
   assert.deepEqual(byName(gaps), [{ name: "lid", count: 2, mm: 0.05 }]);
   assert.deepEqual(gaps.map((gap) => gap.sure), [0.01, 0]);
+  assert.equal(gaps[0].unsure, true);
+  assert.equal(
+    belowThreshold(gaps, 0.15, false, true, undefined, true),
+    "Largest measured mesh gap is 0.05 mm (50 µm). Whether the source CAD exceeds the threshold of 0.15 mm is unverified. A surface threshold of 0.001 mm may help locate the difference. In 2 parts it can also be another export of the same shape.",
+  );
 });
 
 test("the parts behind the count have names, the largest difference first and no more than a dozen", async () => {
@@ -331,8 +336,8 @@ test("a STEP part that is hardly longer is not without changes", async () => {
   assert.notEqual(longer, text);
   const cad = await occt(), step = (body) => ({ name: "frame.step", bytes: strToU8(body) });
   const { report } = await compare(step(text), step(longer), async () => cad);
-  assert.deepEqual([report.changes, report.remarks.map((r) => [r.kind, r.differs])], [[], [["below_threshold", true]]]);
-  assert.match(report.remarks[0].text, /^The surfaces differ by up to 0\.1 mm, too little/);
+  assert.deepEqual([report.changes, report.remarks.map((r) => [r.kind, r.differs]), report.coverage.state], [[], [["cad_threshold_unverified", true]], "inconclusive"]);
+  assert.match(report.remarks[0].text, /^Largest measured mesh gap is 0\.1 mm\. Whether the source CAD exceeds the threshold of 0\.15 mm is unverified\./);
 });
 
 test("a round part that is read in the wrong unit still gets the warning", async () => {
@@ -375,5 +380,6 @@ test("facets that are parallel by chance are no flat faces, and an STL is not ou
   // The same STEP part against a mesh of it that is 0.01 mm lower.
   const cad = await occt(), step = solids({ block: [[[0, 0, 0], [20, 20, 5]]] });
   const { report } = await compare(step, stl(bar([[0, 0], [20, 0], [20, 20], [0, 20]], 4.99)), async () => cad);
-  assert.match(report.remarks.map((r) => r.text).join(" "), /Largest measured mesh gap is 0\.01 mm \(10 µm\)\. Whether the source CAD exceeds the threshold of 0\.15 mm is unverified\. .* another export of the same shape\./);
+  assert.deepEqual([report.remarks.map((r) => [r.kind, r.differs]), report.coverage.state], [[["cad_threshold_unverified", true]], "inconclusive"]);
+  assert.match(report.remarks[0].text, /Largest measured mesh gap is 0\.01 mm \(10 µm\)\. Whether the source geometry exceeds the threshold of 0\.15 mm is unverified\. .* another export of the same shape\./);
 });
