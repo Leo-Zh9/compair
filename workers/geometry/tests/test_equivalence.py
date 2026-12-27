@@ -19,7 +19,8 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_NurbsConvert,
 )
 from OCP.BRepFeat import BRepFeat_SplitShape
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol, BRepPrimAPI_MakeSphere
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.Geom import Geom_CylindricalSurface
 from OCP.Geom2d import Geom2d_Line
@@ -34,7 +35,8 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from test_holes import UP, box, cut, drill, rod
 
-from datum_geom import equivalence
+from datum_geom import equivalence, limits
+from datum_geom import props as props_mod
 from datum_geom.equivalence import _moved, compare
 from datum_geom.props import part_properties
 
@@ -793,3 +795,118 @@ def test_a_square_part_whose_faces_cannot_decide_gets_one_boolean(monkeypatch):
     a, b = chip(), cut(chip(), rod(1, 1, (3.5, 3.5, 0.95)))
     assert compare(a, part_properties(a), "a", b, part_properties(b), "b")["state"] == "inconclusive"
     assert len(booleans) == 1
+
+
+def turned_3d(shape, z_deg=37, x_deg=23):
+    return turned(turned(shape, z_deg, (0, 0, 0), "z"), x_deg, (0, 0, 0), "x")
+
+
+def conical_blind_block(width=60, depth=40, height=20, x=20, y=15, radius=6.0, hole_depth=12.0):
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(x, y, height), gp_Dir(0, 0, -1)), radius, 0.0, hole_depth).Shape()
+    return cut(box(width, depth, height), cone)
+
+
+def filleted_box(width=50, depth=30, height=20, radius=3.0):
+    base = box(width, depth, height)
+    fillet = BRepFilletAPI_MakeFillet(base)
+    edges = TopExp_Explorer(base, TopAbs_EDGE)
+    while edges.More():
+        fillet.Add(float(radius), TopoDS.Edge(edges.Current()))
+        edges.Next()
+    return fillet.Shape()
+
+
+def ball_pocket_block(width=50, depth=30, height=20, x=20, y=12, radius=7.0):
+    return cut(box(width, depth, height), BRepPrimAPI_MakeSphere(gp_Pnt(x, y, height), radius).Shape())
+
+
+@pytest.mark.parametrize("factory", [
+    lambda: conical_blind_block(60, 40, 20, 20, 15, 6.0, 12.0),  # rectangular block with conical blind hole
+    lambda: conical_blind_block(40, 40, 20, 20, 20, 6.0, 12.0),  # square symmetric block with conical blind hole
+    lambda: filleted_box(50, 30, 20, 3.0),  # box with all 12 edges rounded
+    lambda: ball_pocket_block(50, 30, 20, 20, 12, 7.0),  # block with ball pocket
+])
+def test_turned_rounded_6_decimal_parts_are_equivalent(factory):
+    # Issue #243: turned 6-decimal STEP exports of analytic curved shapes can trigger
+    # 0.3-1% non-adaptive Gauss errors in BRepGProp, which must not report geometry_modified.
+    a = factory()
+    b = rounded(turned_3d(a), 6)
+    pa, pb = part_properties(a), part_properties(b)
+    for x, px, y, py in ((a, pa, b, pb), (b, pb, a, pa)):
+        result = compare(x, px, "a", y, py, "b")
+        assert result["state"] == "equivalent", result
+        assert result["evidence"]["alignment"] != "identity"
+
+
+@pytest.mark.parametrize("before, after", [
+    # ~0.74% volume change (rectangular block with deeper/wider conical blind hole)
+    (lambda: conical_blind_block(60, 40, 20, 20, 15, 6.0, 12.0),
+     lambda: conical_blind_block(60, 40, 20, 20, 15, 8.0, 12.0)),
+    # ~0.55% volume change (box with larger fillet radius on all 12 edges)
+    (lambda: filleted_box(50, 30, 20, 3.0),
+     lambda: filleted_box(50, 30, 20, 3.3)),
+    # ~0.56% volume change (block with larger ball pocket)
+    (lambda: ball_pocket_block(50, 30, 20, 20, 12, 7.0),
+     lambda: ball_pocket_block(50, 30, 20, 20, 12, 7.5)),
+])
+def test_turned_rounded_6_decimal_real_edits_are_different(before, after):
+    a = before()
+    b = rounded(turned_3d(after()), 6)
+    assert states(a, b) == {"different"}
+
+
+@pytest.mark.parametrize("factor", [1.008, 0.992])
+def test_bypassed_mass_property_screen_handles_skewed_props(monkeypatch, factor):
+    a = drill(box(60, 40, 20), (15, 12, 6))
+    b_same = turned_3d(a)
+    real_mass_props = props_mod.mass_props
+    target = {"shape": b_same}
+
+    def skewed(shape):
+        mp = real_mass_props(shape)
+        if shape is target["shape"]:
+            return {
+                **mp,
+                "volume": mp["volume"] * factor,
+                "area": mp["area"] * factor,
+                "centroid": [mp["centroid"][0] + 0.5, mp["centroid"][1] - 0.3, mp["centroid"][2] + 0.2],
+            }
+        return mp
+
+    monkeypatch.setattr(props_mod, "mass_props", skewed)
+    pa, pb = part_properties(a), part_properties(b_same)
+    for x, px, y, py in ((a, pa, b_same, pb), (b_same, pb, a, pa)):
+        result = compare(x, px, "a", y, py, "b")
+        assert result["state"] == "equivalent", result
+        assert result["evidence"]["alignment"] != "identity"
+        assert "volume" in result["evidence"]["mass_property_screen_bypassed"]
+        assert "area" in result["evidence"]["mass_property_screen_bypassed"]
+
+    # Genuinely ~0.82% smaller volume with identical face/edge counts must stay different.
+    b_edit = turned_3d(drill(box(60, 40, 20), (15, 12, 7.8)))
+    target["shape"] = b_edit
+    monkeypatch.setattr(props_mod, "mass_props", skewed if factor == 0.992 else real_mass_props)
+    pe = part_properties(b_edit)
+    for x, px, y, py in ((a, pa, b_edit, pe), (b_edit, pe, a, pa)):
+        result = compare(x, px, "a", y, py, "b")
+        assert result["state"] == "different", result
+        assert "volume" in result["evidence"]["mass_property_screen_bypassed"]
+
+
+def test_mass_property_screen_still_fast_fails_large_or_topology_mismatch():
+    a = drill(box(60, 40, 20), (15, 12, 6))
+    pa = part_properties(a)
+    # > PROP_SCREEN_MAX (5%) fast-fails without running bypass.
+    big_pb = {**pa, "volume": pa["volume"] * (1.0 + limits.PROP_SCREEN_MAX + 0.01)}
+    result = compare(a, pa, "a", _moved(a, np.eye(4)), big_pb, "b")
+    assert result["state"] == "different"
+    assert result["evidence"]["method"] == "mass_property_screen"
+    assert "mass_property_screen_bypassed" not in result["evidence"]
+
+    # Topology mismatch with > PROP_REL_TOL fast-fails without running bypass.
+    b_hole = drill(box(60, 40, 20), (15, 12, 6), (45, 28, 5))
+    pb = part_properties(b_hole)
+    result = compare(a, pa, "a", b_hole, pb, "b")
+    assert result["state"] == "different"
+    assert result["evidence"]["method"] == "mass_property_screen"
+    assert "mass_property_screen_bypassed" not in result["evidence"]

@@ -16,7 +16,7 @@ import time
 import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.Bnd import Bnd_OBB
 from OCP.BRepBndLib import BRepBndLib
@@ -46,6 +46,90 @@ def _volume(shape: TopoDS_Shape) -> float:
     p = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, p, limits.GPROP_EPS, False)
     return p.Mass()
+
+
+def _metric(props: dict, name: str) -> float:
+    if name.startswith("moment_"):
+        return props["principal_moments"][int(name.split("_")[1])]
+    return props[name]
+
+
+def _screen_diffs(pa: dict, pb: dict) -> dict[str, float]:
+    return {
+        "volume": _rel(pa["volume"], pb["volume"]),
+        "area": _rel(pa["area"], pb["area"]),
+        **{f"moment_{i}": _rel(pa["principal_moments"][i], pb["principal_moments"][i]) for i in range(3)},
+    }
+
+
+def _props_agree(p1: dict, p2: dict) -> tuple[bool, list[str]]:
+    bad = [k for k, v in _screen_diffs(p1, p2).items() if v > limits.PROP_REL_TOL]
+    return not bad, bad
+
+
+def _gk_props(shape: TopoDS_Shape) -> dict:
+    """Re-integrate volume, area and principal moments with adaptive quadrature.
+    Uses VolumePropertiesGK_s (Gauss-Kronrod with span splitting) when callable,
+    falling back to adaptive VolumeProperties_s on signature mismatch."""
+    vp = GProp_GProps()
+    sp = GProp_GProps()
+    volume_method = "VolumePropertiesGK_s"
+    gk = getattr(BRepGProp, "VolumePropertiesGK_s", None)
+    if callable(gk):
+        try:
+            gk(shape, vp, limits.GPROP_EPS, False, True, True, True)
+        except TypeError:
+            volume_method = "VolumeProperties_s"
+            BRepGProp.VolumeProperties_s(shape, vp, limits.GPROP_EPS, False)
+    else:
+        volume_method = "VolumeProperties_s"
+        BRepGProp.VolumeProperties_s(shape, vp, limits.GPROP_EPS, False)
+    BRepGProp.SurfaceProperties_s(shape, sp, limits.GPROP_EPS, False)
+    volume = vp.Mass()
+    mat = vp.MatrixOfInertia() if abs(volume) > 1e-9 else sp.MatrixOfInertia()
+    inertia = np.array([[mat.Value(r, k) for k in range(1, 4)] for r in range(1, 4)])
+    evals = np.linalg.eigvalsh(inertia)
+    return {
+        "volume": volume,
+        "area": sp.Mass(),
+        "principal_moments": [float(v) for v in evals],
+        "volume_method": volume_method,
+    }
+
+
+def _confirm_screen(pa: dict, pb: dict, ra: dict, rb: dict, failed: list[str]) -> tuple[bool, str]:
+    """Check whether adaptive/GK re-integration confirms a bypassed mass-property screen.
+    Returns (confirmed_different, reason)."""
+    re_diffs = _screen_diffs(ra, rb)
+    unstable = False
+    confirmed = False
+    for k in failed:
+        pa_k, pb_k = _metric(pa, k), _metric(pb, k)
+        ra_k, rb_k = _metric(ra, k), _metric(rb, k)
+        if _rel(pa_k, ra_k) > limits.PROP_REL_TOL or _rel(pb_k, rb_k) > limits.PROP_REL_TOL:
+            unstable = True
+            continue
+        if re_diffs[k] > limits.PROP_REL_TOL and (pa_k - pb_k) * (ra_k - rb_k) > 0:
+            confirmed = True
+    if unstable:
+        return False, "mass_property_integration_mismatch"
+    if confirmed:
+        return True, "mass_property_screen_confirmed"
+    return False, "mass_property_screen_unconfirmed"
+
+
+def _cut_diff_volume(a: TopoDS_Shape, b: TopoDS_Shape, skin: float, max_vol: float) -> tuple[float | None, str | None]:
+    """Max valid cut volume in either direction between aligned shapes a and b."""
+    worst = 0.0
+    for first, second in ((a, b), (b, a)):
+        op = BRepAlgoAPI_Cut(first, second)
+        if not op.IsDone():
+            return None, "cut failed"
+        vol = _volume(op.Shape())
+        if vol > max_vol + skin:
+            return None, "cut volume larger than the part"
+        worst = max(worst, max(0.0, vol))
+    return worst, None
 
 
 def _trsf(m: np.ndarray) -> gp_Trsf:
@@ -454,18 +538,35 @@ def _own_axes(props: dict) -> bool:
     return all(abs(m[i] - m[j]) / scale > 1e-3 for i, j in ((0, 1), (1, 2), (0, 2)))
 
 
+def _obb_candidates(a: TopoDS_Shape, b: TopoDS_Shape) -> list[tuple[str, np.ndarray]]:
+    oa, ob = _obb_frames(a), _obb_frames(b)
+    if not (oa and ob):
+        return []
+    out = []
+    for j, g in enumerate(ob):
+        for sx, sy in itertools.product((1, -1), (1, -1)):
+            flip = np.diag([sx, sy, sx * sy, 1.0])
+            out.append((f"obb({j},{sx:+d},{sy:+d})", oa[0] @ flip @ np.linalg.inv(g)))
+    return out
+
+
 def _alignments(pa: dict, pb: dict, a: TopoDS_Shape | None = None,
-                b: TopoDS_Shape | None = None) -> tuple[list[tuple[str, np.ndarray]], bool]:
+                b: TopoDS_Shape | None = None,
+                untrusted_props: bool = False) -> tuple[list[tuple[str, np.ndarray]], bool]:
     """Candidate rigid transforms taking B onto A. The second value is False when
     the principal moments are nearly degenerate and the flat faces do not make up for
     them, so the candidate list cannot be complete (any rotation about the repeated
-    axis would also fit)."""
+    axis would also fit). When untrusted_props is True, mass-property inputs may be
+    corrupted by BRepGProp error: require both shapes to have distinct principal moments,
+    do not trust _flat_turns centroids, and append OBB candidates."""
     cands = [("identity", np.eye(4))]
-    complete = _own_axes(pa)
+    complete = _own_axes(pa) and (_own_axes(pb) if untrusted_props else True)
     fa, fb = _frame(pa), _frame(pb)
     for sx, sy in itertools.product((1, -1), (1, -1)):
         flip = np.diag([sx, sy, sx * sy, 1.0])
         cands.append((f"principal_axes({sx:+d},{sy:+d})", fa @ flip @ np.linalg.inv(fb)))
+    if untrusted_props and a is not None and b is not None:
+        return cands + _obb_candidates(a, b), complete
     if not complete and a is not None and b is not None:
         try:
             turns = _flat_turns(a, pa, b, pb)
@@ -473,12 +574,7 @@ def _alignments(pa: dict, pb: dict, a: TopoDS_Shape | None = None,
             turns = None
         if turns is not None:
             return cands + [(f"flat_faces({i})", m) for i, m in enumerate(turns)], True
-        oa, ob = _obb_frames(a), _obb_frames(b)
-        if oa and ob:
-            for j, g in enumerate(ob):
-                for sx, sy in itertools.product((1, -1), (1, -1)):
-                    flip = np.diag([sx, sy, sx * sy, 1.0])
-                    cands.append((f"obb({j},{sx:+d},{sy:+d})", oa[0] @ flip @ np.linalg.inv(g)))
+        cands.extend(_obb_candidates(a, b))
     return cands, complete
 
 
@@ -586,28 +682,30 @@ def _decide(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
         ev["method"] = "identical_kernel_data"
         return {"state": EQUIVALENT, "evidence": ev}
 
-    screens = {
-        "volume": _rel(pa["volume"], pb["volume"]),
-        "area": _rel(pa["area"], pb["area"]),
-        **{f"moment_{i}": _rel(pa["principal_moments"][i], pb["principal_moments"][i]) for i in range(3)},
-    }
+    screens = _screen_diffs(pa, pb)
     ev["property_rel_diff"] = {k: float(f"{v:.3g}") for k, v in screens.items()}
     ev["topology"] = {
         "a": {"faces": pa["faces"], "edges": pa["edges"], "solids": pa["solids"]},
         "b": {"faces": pb["faces"], "edges": pb["edges"], "solids": pb["solids"]},
     }
+    same_topo = pa["faces"] == pb["faces"] and pa["edges"] == pb["edges"]
+    no_solid = pa["solids"] == 0 or pb["solids"] == 0 or pa["volume"] <= 0 or pb["volume"] <= 0
     failed = [k for k, v in screens.items() if v > limits.PROP_REL_TOL]
+    screen_failed = False
     if failed:
-        ev["method"] = "mass_property_screen"
-        ev["failed"] = failed
-        return {"state": DIFFERENT, "evidence": ev}
+        if max(screens.values()) > limits.PROP_SCREEN_MAX or not same_topo or no_solid:
+            ev["method"] = "mass_property_screen"
+            ev["failed"] = failed
+            return {"state": DIFFERENT, "evidence": ev}
+        screen_failed = True
+        ev["mass_property_screen_bypassed"] = failed
 
-    if pa["solids"] == 0 or pb["solids"] == 0 or pa["volume"] <= 0 or pb["volume"] <= 0:
+    if no_solid:
         ev["method"] = "no_solid"
         ev["reason"] = "boolean check needs closed solids"
         return {"state": INCONCLUSIVE, "evidence": ev}
 
-    cands, complete = _alignments(pa, pb, a, b)
+    cands, complete = _alignments(pa, pb, a, b, untrusted_props=screen_failed)
     # Where only the flat faces say how the part can lie, it is different when a face is off at
     # every alignment. A boolean or a finer comparison that fails where the faces agree, or where
     # they were not compared, is no proof there.
@@ -615,8 +713,14 @@ def _decide(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
     budget = Budget()
     va, vb = pa["volume"], pb["volume"]
     skin = limits.LIN_TOL * 0.5 * (pa["area"] + pb["area"])
-    same_topo = pa["faces"] == pb["faces"] and pa["edges"] == pb["edges"]
     faces, tried, known = None, [], {}
+    re_cache: tuple[dict, dict] | None = None
+
+    def reintegrate() -> tuple[dict, dict]:
+        nonlocal re_cache
+        if re_cache is None:
+            re_cache = (_gk_props(a), _gk_props(b))
+        return re_cache
 
     def equivalent(name: str, m: np.ndarray) -> dict:
         try:
@@ -650,6 +754,73 @@ def _decide(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
             common = _volume(op.Shape())
         except Exception as e:  # kernel exceptions surface as RuntimeError
             entry["error"] = type(e).__name__
+            continue
+        if screen_failed:
+            if not same_surface:
+                entry["error"] = "faces could not be matched"
+                continue
+            try:
+                ra, rb = reintegrate()
+            except Exception as e:
+                entry["error"] = f"reintegration {type(e).__name__}"
+                continue
+            agree_ab, _ = _props_agree(ra, rb)
+            va_eff, vb_eff = ra["volume"], rb["volume"]
+            skin_eff = limits.LIN_TOL * 0.5 * (ra["area"] + rb["area"])
+            impossible_eff = common > min(va_eff, vb_eff) + skin_eff
+            symdiff_eff = max(0.0, va_eff + vb_eff - 2 * common)
+            entry["symdiff_mm3"] = None if impossible_eff else symdiff_eff
+            if agree_ab and not impossible_eff and symdiff_eff <= skin_eff:
+                ev["method"] = "boolean_symmetric_difference"
+                ev["symdiff_mm3"] = symdiff_eff
+                ev["skin_tolerance_mm3"] = skin_eff
+                ev["mass_property_recheck"] = {"method": ra["volume_method"], "source": "a_vs_b", "agreed": True}
+                return equivalent(name, m)
+            dev, refined = surface_deviation(a, b, m, budget)
+            entry["surface_deviation_mm"] = dev if np.isfinite(dev) else None
+            if budget.spent():
+                entry["error"] = "work budget exceeded"
+                continue
+            if dev <= limits.LIN_TOL:
+                if agree_ab:
+                    ev["method"] = "sampled_surface_deviation"
+                    ev["surface_deviation_mm"] = dev
+                    ev["mass_property_recheck"] = {"method": ra["volume_method"], "source": "a_vs_b", "agreed": True}
+                    ev["note"] = "boolean overlap failed on coincident faces; surfaces agree at every sampled point"
+                    return equivalent(name, refined)
+                moved_ref = b if np.array_equal(refined, np.eye(4)) else _moved(b, refined)
+                try:
+                    rm = _gk_props(moved_ref)
+                except Exception as e:
+                    entry["error"] = f"reintegration {type(e).__name__}"
+                    continue
+                agree_am, bad_am = _props_agree(ra, rm)
+                if agree_am:
+                    ev["method"] = "sampled_surface_deviation"
+                    ev["surface_deviation_mm"] = dev
+                    ev["mass_property_recheck"] = {"method": ra["volume_method"], "source": "a_vs_moved", "agreed": True}
+                    ev["note"] = "boolean overlap failed on coincident faces; surfaces agree at every sampled point"
+                    return equivalent(name, refined)
+                try:
+                    cut_vol, cut_err = _cut_diff_volume(a, moved_ref, skin_eff, max(ra["volume"], rm["volume"]))
+                except Exception as e:
+                    cut_vol, cut_err = None, type(e).__name__
+                entry["mass_property_recheck_failed"] = bad_am
+                ev["mass_property_recheck"] = {
+                    "method": ra["volume_method"],
+                    "source": "a_vs_moved",
+                    "agreed": False,
+                    "failed": bad_am,
+                }
+                if cut_err is not None:
+                    entry["error"] = cut_err
+                elif cut_vol is not None and cut_vol > skin_eff:
+                    entry["cut_diff_mm3"] = cut_vol
+                else:
+                    entry["error"] = "mass_property_recheck_disagrees"
+                continue
+            if impossible_eff:
+                entry["error"] = "overlap larger than the part"
             continue
         # Nearly coincident faces can also make the kernel return an overlap larger
         # than the part itself. That is a failed boolean, not a difference of zero.
@@ -689,6 +860,24 @@ def _decide(a: TopoDS_Shape, pa: dict, a_brep: str, b: TopoDS_Shape, pb: dict, b
     ev["candidates"] = tried
     errors = [t for t in tried if "error" in t]
     if errors or not complete:
+        if screen_failed and not errors:
+            try:
+                ra, rb = reintegrate()
+                confirmed, recheck_reason = _confirm_screen(pa, pb, ra, rb, failed)
+                ev["mass_property_recheck"] = {
+                    "method": ra["volume_method"],
+                    "confirmed": confirmed,
+                    "reason": recheck_reason,
+                    "property_rel_diff": {k: float(f"{v:.3g}") for k, v in _screen_diffs(ra, rb).items()},
+                }
+                if confirmed:
+                    ev["method"] = "mass_property_screen"
+                    ev["failed"] = failed
+                    return {"state": DIFFERENT, "evidence": ev}
+                ev["reason"] = recheck_reason
+                return {"state": INCONCLUSIVE, "evidence": ev}
+            except Exception as e:
+                ev["reintegration_error"] = type(e).__name__
         ev["reason"] = "boolean errors" if errors else "principal moments nearly equal; alignment not unique"
         return {"state": INCONCLUSIVE, "evidence": ev}
     if by_faces and not all(t.get("same_surface") is False for t in tried):

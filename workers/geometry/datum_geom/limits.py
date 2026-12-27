@@ -13,6 +13,10 @@ LIN_TOL = 1e-4
 # Mass-property screen: relative differences above this mean "different". Below it
 # the boolean check decides. Adaptive integration error is about 1e-5 relative.
 PROP_REL_TOL = 1e-3
+# Relative mass-property differences up to this bound still run geometric verification
+# when topology matches and both shapes are positive-volume solids, because OCCT's
+# non-adaptive Gauss rule can mis-measure turned analytic shapes by 0.3-1%.
+PROP_SCREEN_MAX = 0.05
 # Relative accuracy for adaptive volume and area integration of free-form faces.
 GPROP_EPS = 1e-6
 # Absolute volume (mm^3) below which a boolean common counts as empty.
@@ -72,6 +76,6 @@ ALGO_VERSIONS = {
     "extract": "4",
     "part_props": "4",
     "mesh": "3",
-    "equivalence": "17",
+    "equivalence": "18",
     "interference": "2",
 }
