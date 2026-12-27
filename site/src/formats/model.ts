@@ -139,7 +139,7 @@ export function finalizeCadRead(
       const index = Uint32Array.from(m.index.array);
       const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
         [{ color: linear(m.color), indices: index.length }];
-      return { name: m.name || "", partOf: m.partOf, positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), faces: m.brep_faces?.length, painted };
+      return { name: m.name || "", partOf: m.partOf, ...(m.defId !== undefined && { defId: m.defId }), positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), faces: m.brep_faces?.length, painted };
     }),
   );
   if (!read.parts.length) say(noShape(type, bytes));

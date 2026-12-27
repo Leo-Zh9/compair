@@ -207,8 +207,8 @@ export async function runLptWorkerPool<TJob, TResult>(
     }
   };
 
-  emitProgress();
   try {
+    emitProgress();
     const loops: Promise<void>[] = [];
     for (let slot = 0; slot < slotCount; slot++) loops.push(workerLoop(slot));
     await Promise.all(loops);
@@ -234,7 +234,10 @@ export async function runLptWorkerPool<TJob, TResult>(
 
 export function nextRefinementTier(pass1Tier: PrecisionTier, headroomRatio?: number): PrecisionTier | undefined {
   if (pass1Tier === "high" || pass1Tier === "ultra") return undefined;
-  if (pass1Tier === "coarse") return "standard";
+  if (pass1Tier === "coarse") {
+    if (headroomRatio !== undefined && headroomRatio < 1.25) return undefined;
+    return "standard";
+  }
   if (headroomRatio !== undefined && headroomRatio < 1.35) return undefined;
   return "high";
 }
@@ -289,44 +292,18 @@ export function selectRefinementDefs(
   }
 
   const maxDefs = Math.max(1, Math.floor(options.maxDefs ?? MAX_REFINE_DEFS));
-  const baseByName = new Map<string, Set<string>>();
-  for (const occ of basePlan.occurrences) {
-    const key = normalizePartName(occ.name);
-    if (!key) continue;
-    let set = baseByName.get(key);
-    if (!set) {
-      set = new Set();
-      baseByName.set(key, set);
-    }
-    set.add(occ.defId);
-  }
-  const headByName = new Map<string, Set<string>>();
-  for (const occ of headPlan.occurrences) {
-    const key = normalizePartName(occ.name);
-    if (!key) continue;
-    let set = headByName.get(key);
-    if (!set) {
-      set = new Set();
-      headByName.set(key, set);
-    }
-    set.add(occ.defId);
-  }
+  const validBaseDefs = new Set(basePlan.definitions.map((d) => d.defId));
+  const validHeadDefs = new Set(headPlan.definitions.map((d) => d.defId));
 
-  const baseOccToDef = (sceneIdx: number): string[] => {
-    const occ = scene.base[sceneIdx];
-    if (!occ) return [];
-    const byName = baseByName.get(normalizePartName(occ.name));
-    if (byName?.size) return [...byName];
-    const fallback = basePlan.occurrences[sceneIdx];
-    return fallback ? [fallback.defId] : [];
+  // Resolve exact definition id stamped onto each scene occurrence by stepSplit/flatten/diff.
+  // Never fall back to name-based Cartesian products or misaligned occurrence indices.
+  const baseOccToDef = (sceneIdx: number): string | undefined => {
+    const id = scene.base[sceneIdx]?.defId;
+    return id && validBaseDefs.has(id) ? id : undefined;
   };
-  const headOccToDef = (sceneIdx: number): string[] => {
-    const occ = scene.head[sceneIdx];
-    if (!occ) return [];
-    const byName = headByName.get(normalizePartName(occ.name));
-    if (byName?.size) return [...byName];
-    const fallback = headPlan.occurrences[sceneIdx];
-    return fallback ? [fallback.defId] : [];
+  const headOccToDef = (sceneIdx: number): string | undefined => {
+    const id = scene.head[sceneIdx]?.defId;
+    return id && validHeadDefs.has(id) ? id : undefined;
   };
 
   const headPairByBase = new Map<number, number[]>();
@@ -346,7 +323,8 @@ export function selectRefinementDefs(
   const matchedPairs: Array<{ baseDefId: string; headDefId: string }> = [];
   let capped = false;
 
-  const tryAddPair = (baseDefId: string, headDefId: string) => {
+  const tryAddPair = (baseDefId: string | undefined, headDefId: string | undefined) => {
+    if (!baseDefId || !headDefId) return;
     const key = `${baseDefId}\0${headDefId}`;
     if (pairSeen.has(key)) return;
     const nextBaseCount = selectedBase.size + (selectedBase.has(baseDefId) ? 0 : 1);
@@ -366,25 +344,25 @@ export function selectRefinementDefs(
     const baseIndices = change.occ.base ?? [];
     const headIndices = change.occ.head ?? [];
     for (const bi of baseIndices) {
+      const bd = baseOccToDef(bi);
+      if (!bd) continue;
       const pairedHeads = headIndices.length ? headIndices : headPairByBase.get(bi) ?? [];
-      for (const bd of baseOccToDef(bi)) {
-        for (const hi of pairedHeads) {
-          for (const hd of headOccToDef(hi)) tryAddPair(bd, hd);
-        }
+      for (const hi of pairedHeads) {
+        tryAddPair(bd, headOccToDef(hi));
       }
     }
     if (baseIndices.length === 0) {
       for (const hi of headIndices) {
+        const hd = headOccToDef(hi);
+        if (!hd) continue;
         for (const bi of basePairByHead.get(hi) ?? []) {
-          for (const bd of baseOccToDef(bi)) {
-            for (const hd of headOccToDef(hi)) tryAddPair(bd, hd);
-          }
+          tryAddPair(baseOccToDef(bi), hd);
         }
       }
     }
   }
 
-  // 2. Include parts named by cad_threshold_unverified remarks, largest gap first.
+  // 2. Include pairs matching cad_threshold_unverified remark part names, largest gap first.
   for (const rem of unverifiedRemarks) {
     if (rem.parts?.length) {
       const sortedParts = [...rem.parts].sort((a, b) => (b.mm ?? 0) - (a.mm ?? 0));
@@ -395,17 +373,13 @@ export function selectRefinementDefs(
           const bName = normalizePartName(scene.base[bi]?.name ?? "");
           const hName = normalizePartName(scene.head[hi]?.name ?? "");
           if (bName !== target && hName !== target) continue;
-          for (const bd of baseOccToDef(bi)) {
-            for (const hd of headOccToDef(hi)) tryAddPair(bd, hd);
-          }
+          tryAddPair(baseOccToDef(bi), headOccToDef(hi));
         }
       }
     } else {
       // Single-part or unnamed unverified gap: refine paired definitions up to cap.
       for (const [bi, hi] of scene.pairs) {
-        for (const bd of baseOccToDef(bi)) {
-          for (const hd of headOccToDef(hi)) tryAddPair(bd, hd);
-        }
+        tryAddPair(baseOccToDef(bi), headOccToDef(hi));
       }
     }
   }
@@ -555,10 +529,20 @@ export async function runTwoPhaseSplitCompare<TOut extends TwoPhaseCompareResult
     const refinedHead = await tessellateSubset("head", selection.headDefIds, targetParams, targetTier, signal);
     signal?.throwIfAborted();
 
-    // Only apply overrides for matched pairs where BOTH sides succeeded at Pass-2 precision.
+    // Only include a defId in overrides when EVERY matched pair referencing it succeeded
+    // on both sides, so a shared definition is never mixed across Pass-1 and Pass-2 pairs.
+    const taintedBase = new Set<string>();
+    const taintedHead = new Set<string>();
+    for (const { baseDefId, headDefId } of selection.matchedPairs) {
+      if (!refinedBase.has(baseDefId) || !refinedHead.has(headDefId)) {
+        taintedBase.add(baseDefId);
+        taintedHead.add(headDefId);
+      }
+    }
     const baseOverrides = new Map<string, DefMeshResult>();
     const headOverrides = new Map<string, DefMeshResult>();
     for (const { baseDefId, headDefId } of selection.matchedPairs) {
+      if (taintedBase.has(baseDefId) || taintedHead.has(headDefId)) continue;
       const b = refinedBase.get(baseDefId);
       const h = refinedHead.get(headDefId);
       if (b && h) {

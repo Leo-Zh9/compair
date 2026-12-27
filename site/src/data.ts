@@ -4,6 +4,7 @@ import type { Parsed } from "./approx/diff.ts";
 import { resolveOcctParams, type PrecisionTier, type TessellationParams } from "./approx/flatten.ts";
 import { adaptivePrecision, budget, counted, MB } from "./formats/budget.ts";
 import { buffersOf, createWatchdog, sizeError, together } from "./formats/limits.ts";
+import { damagedStep } from "./formats/damagedStep.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
 import {
   decidePairSplitMode,
@@ -107,6 +108,10 @@ export async function compareFiles(
   const totalBytes = base.bytes.length + head.bytes.length;
   const anyCad = needsKernel([base.name, head.name]);
   const bothCad = needsKernel([base.name]) && needsKernel([head.name]);
+  const headroomRatio =
+    plan?.kernel !== undefined
+      ? plan.kernel / Math.max(1, Math.max(oldCounted.kernel, nowCounted.kernel))
+      : undefined;
   const limit = plan && { bytes: plan.kernel * MB, said: [plan.stopped("old"), plan.stopped("new")] as [string, string] };
   const vendor = new URL(VENDOR, location.href).href;
 
@@ -142,7 +147,7 @@ export async function compareFiles(
     const cancel = () => done("Comparison cancelled.");
     signal?.addEventListener("abort", cancel, { once: true });
 
-    function done(error?: string) {
+    function done(error?: string | Error) {
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", cancel);
@@ -150,7 +155,7 @@ export async function compareFiles(
       internalAbort.abort();
       for (const w of activeWorkers) w.terminate();
       activeWorkers.clear();
-      if (error) reject(new Error(error));
+      if (error) reject(typeof error === "string" ? new Error(error) : error);
     }
 
     const handleProgress = (text: string) => {
@@ -323,11 +328,6 @@ export async function compareFiles(
         onDisposeSlot: (slot) => {
           const w = slots.get(slot);
           if (w) {
-            try {
-              w.postMessage({ dispose: true });
-            } catch {
-              /* ignore terminated worker */
-            }
             killWorker(w);
             slots.delete(slot);
           }
@@ -345,7 +345,9 @@ export async function compareFiles(
 
     const runSplitPipeline = async (
       decision: Extract<ReturnType<typeof decidePairSplitMode>, { mode: "split" }>,
-      compiledKernel?: WebAssembly.Module,
+      compiledKernel: WebAssembly.Module | undefined,
+      baseDamaged: string | undefined,
+      headDamaged: string | undefined,
     ) => {
       const readStart = performance.now();
       let baseFull = false;
@@ -397,11 +399,17 @@ export async function compareFiles(
       const readMs = Math.max(0, performance.now() - readStart);
       const compareWorker = spawnWorker();
 
-      const waitCompare = (expectedKind: "pass1" | "pass2") =>
+      const waitCompare = (expectedKind: "pass1" | "pass2", waitSignal?: AbortSignal) =>
         new Promise<CompareOutput>((res, rej) => {
           const cleanup = () => {
             compareWorker.removeEventListener("message", onMessage);
             compareWorker.removeEventListener("error", onError);
+            waitSignal?.removeEventListener("abort", onAbort);
+          };
+          const onAbort = () => {
+            cleanup();
+            const reason = waitSignal?.reason;
+            rej(reason instanceof Error ? reason : Object.assign(new Error("Comparison cancelled."), { name: "AbortError" }));
           };
           const onError = (e: ErrorEvent) => {
             cleanup();
@@ -440,8 +448,13 @@ export async function compareFiles(
               res(data.result);
             }
           };
+          if (waitSignal?.aborted) {
+            onAbort();
+            return;
+          }
           compareWorker.addEventListener("message", onMessage);
           compareWorker.addEventListener("error", onError);
+          waitSignal?.addEventListener("abort", onAbort, { once: true });
         });
 
       try {
@@ -449,6 +462,7 @@ export async function compareFiles(
           basePlan: decision.basePlan,
           headPlan: decision.headPlan,
           pass1Tier: resolved.tier,
+          headroomRatio,
           signal: internalAbort.signal,
           onStage: handleProgress,
           shouldRefine: () => {
@@ -456,7 +470,7 @@ export async function compareFiles(
             return remainingMs >= 30_000;
           },
           runPass1: async () => {
-            const promise = waitCompare("pass1");
+            const promise = waitCompare("pass1", internalAbort.signal);
             const transfers = [
               ...defResultMapBuffers(pass1Base),
               ...defResultMapBuffers(pass1Head),
@@ -480,6 +494,8 @@ export async function compareFiles(
                   mixedDeflection: false,
                   fullBase: baseFull,
                   fullHead: headFull,
+                  baseDamaged,
+                  headDamaged,
                   readMs,
                 },
               },
@@ -490,7 +506,7 @@ export async function compareFiles(
           },
           tessellateSubset: async (side, defIds, params, _tier, jobSignal) => {
             const remainingMs = watchdog.startedAt + watchdog.ceilingMs - Date.now();
-            if (remainingMs < 10_000) {
+            if (remainingMs < 15_000) {
               throw new Error("insufficient time remaining before watchdog ceiling");
             }
             // Dedicated Pass-2 timeout distinct from user AbortSignal so Pass-1 is preserved on timeout.
@@ -523,24 +539,45 @@ export async function compareFiles(
             }
           },
           compareRefined: async (_mergedBase, _mergedHead, meta) => {
-            const promise = waitCompare("pass2");
-            const transfers = [
-              ...defResultMapBuffers(meta.baseOverrides),
-              ...defResultMapBuffers(meta.headOverrides),
-            ];
-            compareWorker.postMessage(
-              {
-                refineSplit: {
-                  baseOverrides: [...meta.baseOverrides.entries()],
-                  headOverrides: [...meta.headOverrides.entries()],
-                  effectiveDeflection: meta.effectiveDeflection,
-                  effectiveTier: meta.effectiveTier,
-                  mixedDeflection: meta.mixedDeflection,
+            const remainingMs = watchdog.startedAt + watchdog.ceilingMs - Date.now();
+            if (remainingMs < 15_000) {
+              throw new Error("insufficient time remaining before watchdog ceiling");
+            }
+            const pass2Abort = new AbortController();
+            const timer = setTimeout(() => {
+              killWorker(compareWorker);
+              pass2Abort.abort(new Error("Pass-2 refinement timed out."));
+            }, Math.min(remainingMs - 5_000, 120_000));
+            const onOuterAbort = () => pass2Abort.abort(internalAbort.signal.reason);
+            internalAbort.signal.addEventListener("abort", onOuterAbort, { once: true });
+            try {
+              const promise = waitCompare("pass2", pass2Abort.signal);
+              const transfers = [
+                ...defResultMapBuffers(meta.baseOverrides),
+                ...defResultMapBuffers(meta.headOverrides),
+              ];
+              compareWorker.postMessage(
+                {
+                  refineSplit: {
+                    baseOverrides: [...meta.baseOverrides.entries()],
+                    headOverrides: [...meta.headOverrides.entries()],
+                    effectiveDeflection: meta.effectiveDeflection,
+                    effectiveTier: meta.effectiveTier,
+                    mixedDeflection: meta.mixedDeflection,
+                  },
                 },
-              },
-              [...new Set(transfers)],
-            );
-            return promise;
+                [...new Set(transfers)],
+              );
+              return await promise;
+            } catch (error) {
+              if (!internalAbort.signal.aborted && pass2Abort.signal.aborted) {
+                throw new Error("Pass-2 refinement timed out.");
+              }
+              throw error;
+            } finally {
+              clearTimeout(timer);
+              internalAbort.signal.removeEventListener("abort", onOuterAbort);
+            }
           },
         });
 
@@ -565,14 +602,26 @@ export async function compareFiles(
     const start = (compiledKernel?: WebAssembly.Module) => {
       if (settled) return;
       if (isStepPair([base.name, head.name])) {
+        let baseDamaged: string | undefined;
+        let headDamaged: string | undefined;
+        try {
+          baseDamaged = damagedStep(base.bytes);
+          headDamaged = damagedStep(head.bytes);
+        } catch (error) {
+          done(error instanceof Error ? error : String(error));
+          return;
+        }
         handleProgress("Planning STEP split…");
+        const maxPoolWorkers =
+          plan?.kernel !== undefined ? Math.max(1, Math.min(8, Math.floor(plan.kernel / 64))) : undefined;
         const decision = decidePairSplitMode(base.bytes, head.bytes, {
           cores,
           warm: kernelReady || Boolean(compiledKernel),
           ...(plan?.kernel !== undefined ? { memoryBudgetMb: plan.kernel } : {}),
+          ...(maxPoolWorkers !== undefined ? { maxWorkers: maxPoolWorkers } : {}),
         });
         if (decision.mode === "split") {
-          void runSplitPipeline(decision, compiledKernel);
+          void runSplitPipeline(decision, compiledKernel, baseDamaged, headDamaged);
           return;
         }
       }

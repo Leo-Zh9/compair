@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRequire } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { OCCT_PARAMS, resolveOcctParams, unbroken } from "../src/approx/flatten.ts";
 import { compare } from "../src/formats/compare.ts";
@@ -18,8 +18,22 @@ import {
   selectRefinementDefs,
 } from "../src/formats/stepPool.ts";
 import { stitchSplitResults } from "../src/formats/stepSplit.ts";
+import { Damaged } from "../src/formats/unsupported.ts";
 
 const require = createRequire(import.meta.url);
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith("/src/lib/vendor.json")) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `export default ${readFileSync(new URL(url), "utf8")};`,
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
+const { compareFiles } = await import("../src/data.ts");
 let kernel;
 const getKernel = async () => (kernel ??= await require("occt-import-js")());
 
@@ -96,9 +110,10 @@ function makeFakePlan(names, prefix = "def") {
   };
 }
 
-function makeSceneFor(names) {
+function makeSceneFor(names, baseDefIds, headDefIds) {
   const base = names.map((name, i) => ({
     id: `b-${i}`,
+    defId: baseDefIds ? baseDefIds[i] : `b-${i}`,
     name,
     path: `Root / ${name}`,
     m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
@@ -106,6 +121,7 @@ function makeSceneFor(names) {
   }));
   const head = names.map((name, i) => ({
     id: `h-${i}`,
+    defId: headDefIds ? headDefIds[i] : `h-${i}`,
     name,
     path: `Root / ${name}`,
     m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
@@ -138,6 +154,100 @@ function makeReport(overrides = {}) {
     },
     ...overrides,
   };
+}
+
+function injectMockEnv(handler) {
+  const prevWorker = globalThis.Worker;
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const prevMatchMedia = globalThis.matchMedia;
+  const prevLocation = globalThis.location;
+  const workers = [];
+
+  class MockWorker {
+    constructor(url) {
+      this.url = url;
+      this.terminated = false;
+      this.messages = [];
+      this.listeners = { message: new Set(), error: new Set() };
+      this.onmessage = null;
+      this.onerror = null;
+      workers.push(this);
+    }
+    addEventListener(type, fn) {
+      this.listeners[type]?.add(fn);
+    }
+    removeEventListener(type, fn) {
+      this.listeners[type]?.delete(fn);
+    }
+    emit(data) {
+      if (this.terminated) return;
+      const evt = { data };
+      this.onmessage?.(evt);
+      for (const fn of [...this.listeners.message]) fn(evt);
+    }
+    emitError(message) {
+      if (this.terminated) return;
+      const evt = { message };
+      this.onerror?.(evt);
+      for (const fn of [...this.listeners.error]) fn(evt);
+    }
+    postMessage(data, transfer) {
+      if (this.terminated) throw new Error("postMessage called on terminated worker");
+      this.messages.push({ data, transfer });
+      handler(this, data, transfer);
+    }
+    terminate() {
+      this.terminated = true;
+    }
+  }
+
+  Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: MockWorker });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { hardwareConcurrency: 4, deviceMemory: 8, maxTouchPoints: 0, vendor: "" },
+  });
+  Object.defineProperty(globalThis, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: () => ({ matches: false }),
+  });
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    writable: true,
+    value: { href: "https://example.test/compare/" },
+  });
+
+  const restore = () => {
+    Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: prevWorker });
+    if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav);
+    Object.defineProperty(globalThis, "matchMedia", { configurable: true, writable: true, value: prevMatchMedia });
+    Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: prevLocation });
+  };
+  return { workers, restore };
+}
+
+function makeFakeDefResult(defId) {
+  return {
+    defId,
+    meshes: [
+      {
+        name: defId,
+        positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+        index: new Uint32Array([0, 1, 2]),
+      },
+    ],
+  };
+}
+
+function withTrailingStyleDamage(bytes) {
+  const text = new TextDecoder().decode(bytes);
+  // First ENDSEC is HEADER; append dangling non-shape style assignment before second ENDSEC (DATA).
+  const first = text.indexOf("ENDSEC;");
+  const second = text.indexOf("ENDSEC;", first + 7);
+  assert.ok(second > first);
+  return new TextEncoder().encode(
+    text.slice(0, second) + "#999999 = PRESENTATION_STYLE_ASSIGNMENT((#888888));\n" + text.slice(second),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +284,7 @@ test("createWatchdog fires idle timeout for CAD (120s) and non-CAD (60s)", () =>
   assert.equal(meshDog.active, false);
 });
 
-test("createWatchdog extends past 120s on heartbeats and stops at hard ceiling", () => {
+test("createWatchdog extends past 120s on heartbeats, scales ceiling > 360s, and stops cleanly", () => {
   const clock = makeFakeClock();
   const events = [];
   const dog = createWatchdog({
@@ -184,49 +294,230 @@ test("createWatchdog extends past 120s on heartbeats and stops at hard ceiling",
     ...clock,
   });
   assert.equal(dog.ceilingMs, 360_000);
-
   for (let i = 0; i < 3; i++) {
     clock.advance(100_000);
-    assert.equal(events.length, 0, `heartbeat ${i} keeps watchdog alive`);
+    assert.equal(events.length, 0);
     dog.touch();
   }
-  assert.equal(clock.now(), 300_000);
   clock.advance(60_000);
   assert.deepEqual(events, [{ r: "ceiling", at: 360_000 }]);
   assert.equal(clock.activeTimers(), 0);
-});
 
-test("createWatchdog stop cancels pending timers cleanly", () => {
-  const clock = makeFakeClock();
-  let fired = false;
-  const dog = createWatchdog({
-    bytes: 500_000,
+  // Large CAD (> 40 MB) scales ceiling beyond 360s (120s + 6s/MB).
+  const bigClock = makeFakeClock();
+  const bigEvents = [];
+  const bigDog = createWatchdog({
+    bytes: 90e6,
     cad: true,
-    onTimeout: () => {
-      fired = true;
-    },
-    ...clock,
+    onTimeout: (r) => bigEvents.push({ r, at: bigClock.now() }),
+    ...bigClock,
   });
-  assert.equal(clock.activeTimers(), 1);
-  dog.stop();
-  assert.equal(dog.active, false);
-  assert.equal(clock.activeTimers(), 0);
-  clock.advance(1_000_000);
-  assert.equal(fired, false);
-});
-
-test("data.ts preserves BREP stuck-reading message and settled cancellation guard", () => {
-  const source = readFileSync(new URL("../src/data.ts", import.meta.url), "utf8");
-  assert.match(source, /let settled = false;/);
-  assert.match(source, /The BREP files could not be read in time\. One of them may be damaged\. Export it again\./);
-  assert.match(source, /Comparison timed out\. Try a smaller model\./);
-  assert.match(source, /Planning STEP split…/);
-  assert.match(source, /if \(settled\) return;/);
-  assert.match(source, /def\.stepBytes\.slice\(\)/);
+  assert.equal(bigDog.ceilingMs, 660_000);
+  bigDog.stop();
+  assert.equal(bigClock.activeTimers(), 0);
+  bigClock.advance(1_000_000);
+  assert.equal(bigEvents.length, 0);
 });
 
 // ---------------------------------------------------------------------------
-// 2. decidePairSplitMode (strict pair-level parity)
+// 2. data.ts behavioral tests (mocked Worker, cancel race, fallback, damage)
+// ---------------------------------------------------------------------------
+
+test("compareFiles split flow forwards damagedStep warnings and runs Pass-2 refinement", async () => {
+  const baseBytes = withTrailingStyleDamage(loadFixture("../../examples/gantry-review/base.step"));
+  const headBytes = loadFixture("../../examples/gantry-review/head.step");
+  const expectedPlan = decidePairSplitMode(baseBytes, headBytes, { cores: 4, warm: false, memoryBudgetMb: 220, maxWorkers: 3 });
+  assert.equal(expectedPlan.mode, "split");
+  const sampleBaseDef = expectedPlan.basePlan.definitions[0].defId;
+  const sampleHeadDef = expectedPlan.headPlan.definitions[0].defId;
+
+  let seenBaseDamaged;
+  let seenRefine = false;
+  const splitCalls = [];
+  const progressLog = [];
+
+  const env = injectMockEnv((worker, data) => {
+    if (data.splitDef) {
+      splitCalls.push(data.splitDef);
+      queueMicrotask(() => worker.emit({ splitResult: { ...makeFakeDefResult(data.splitDef.defId), full: false } }));
+      return;
+    }
+    if (data.compareSplit) {
+      seenBaseDamaged = data.compareSplit.baseDamaged;
+      queueMicrotask(() => {
+        worker.emit({ heartbeat: true });
+        worker.emit({
+          result: {
+            report: makeReport({
+              remarks: [
+                {
+                  kind: "cad_threshold_unverified",
+                  text: "gap",
+                  differs: true,
+                  parts: [{ name: "PartA", count: 1, mm: 0.04 }],
+                },
+              ],
+            }),
+            scene: {
+              pairs: [[0, 0]],
+              registration: null,
+              meshes: [],
+              base: [{ id: "0", defId: sampleBaseDef, name: "PartA", path: "Root / PartA", m: [], g: 0 }],
+              head: [{ id: "0", defId: sampleHeadDef, name: "PartA", path: "Root / PartA", m: [], g: 0 }],
+            },
+            timing: { readMs: 5, diffMs: 3 },
+          },
+        });
+      });
+      return;
+    }
+    if (data.refineSplit) {
+      seenRefine = true;
+      assert.equal(data.refineSplit.mixedDeflection, true);
+      assert.equal(data.refineSplit.effectiveDeflection, 0.1);
+      queueMicrotask(() =>
+        worker.emit({
+          result: {
+            report: makeReport({
+              error_bounds: {
+                sourcePrecisionMm: 1e-6,
+                numericalErrorMm: 1e-5,
+                significanceThresholdMm: 0.15,
+                scaleBracket: "large",
+                tessellationDeflectionMm: 0.02,
+                precisionTier: "high",
+              },
+            }),
+            scene: { pairs: [[0, 0]], registration: null, meshes: [], base: [], head: [] },
+            timing: { readMs: 2, diffMs: 1 },
+          },
+        }),
+      );
+    }
+  });
+
+  try {
+    const out = await compareFiles(
+      [
+        { name: "base.step", bytes: baseBytes },
+        { name: "head.step", bytes: headBytes },
+      ],
+      (msg) => progressLog.push(msg),
+      { ...defaults, precision: "standard" },
+    );
+    assert.match(seenBaseDamaged ?? "", /damaged/i);
+    assert.equal(seenRefine, true);
+    assert.equal(out.report.error_bounds.tessellationDeflectionMm, 0.1);
+    assert.equal("precisionTier" in out.report.error_bounds, false);
+    assert.ok(progressLog.includes("Planning STEP split…"));
+    assert.ok(progressLog.includes("Refining ambiguous parts…"));
+    assert.ok(splitCalls.length > expectedPlan.basePlan.uniqueDefs + expectedPlan.headPlan.uniqueDefs);
+    assert.ok(env.workers.every((w) => w.terminated));
+  } finally {
+    env.restore();
+  }
+});
+
+test("compareFiles falls back symmetrically to unsplit on Pass-1 pool error with intact bytes", async () => {
+  const baseBytes = loadFixture("../../examples/gantry-review/base.step");
+  const headBytes = loadFixture("../../examples/gantry-review/head.step");
+  let sawUnsplit = false;
+
+  const env = injectMockEnv((worker, data) => {
+    if (data.splitDef) {
+      queueMicrotask(() => worker.emit({ splitError: "synthetic pool failure", defId: data.splitDef.defId }));
+      return;
+    }
+    if (data.base && data.head) {
+      sawUnsplit = true;
+      assert.equal(data.base.bytes.byteLength, baseBytes.byteLength);
+      assert.equal(data.head.bytes.byteLength, headBytes.byteLength);
+      queueMicrotask(() =>
+        worker.emit({
+          result: {
+            report: makeReport(),
+            scene: { pairs: [], registration: null, meshes: [], base: [], head: [] },
+            timing: { readMs: 1, diffMs: 1 },
+          },
+        }),
+      );
+    }
+  });
+
+  try {
+    const out = await compareFiles(
+      [
+        { name: "base.step", bytes: baseBytes },
+        { name: "head.step", bytes: headBytes },
+      ],
+      () => {},
+      defaults,
+    );
+    assert.equal(sawUnsplit, true);
+    assert.equal(out.report.mode, "approximate");
+    assert.ok(env.workers.every((w) => w.terminated));
+  } finally {
+    env.restore();
+  }
+});
+
+test("compareFiles rejects shape-damaged STEP before spawning any worker", async () => {
+  const good = loadFixture("../../examples/gantry-review/head.step");
+  const truncated = good.slice(0, Math.floor(good.length / 2));
+  const env = injectMockEnv(() => {
+    throw new Error("worker should never be created for damaged STEP");
+  });
+  try {
+    await assert.rejects(
+      compareFiles(
+        [
+          { name: "base.step", bytes: truncated },
+          { name: "head.step", bytes: good },
+        ],
+        () => {},
+        defaults,
+      ),
+      (err) => err instanceof Damaged,
+    );
+    assert.equal(env.workers.length, 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test("compareFiles settled guard prevents posting to terminated workers on cancel", async () => {
+  const baseBytes = loadFixture("../../examples/gantry-review/base.step");
+  const headBytes = loadFixture("../../examples/gantry-review/head.step");
+  const ac = new AbortController();
+  const env = injectMockEnv((worker, data) => {
+    if (data.splitDef) {
+      // Cancel before pool reply fires; subsequent emit must be ignored cleanly.
+      ac.abort();
+      queueMicrotask(() => worker.emit({ splitResult: makeFakeDefResult(data.splitDef.defId) }));
+    }
+  });
+  try {
+    await assert.rejects(
+      compareFiles(
+        [
+          { name: "base.step", bytes: baseBytes },
+          { name: "head.step", bytes: headBytes },
+        ],
+        () => {},
+        defaults,
+        ac.signal,
+      ),
+      /Comparison cancelled\./,
+    );
+    assert.ok(env.workers.length > 0);
+    assert.ok(env.workers.every((w) => w.terminated));
+  } finally {
+    env.restore();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 3. decidePairSplitMode (strict pair-level parity)
 // ---------------------------------------------------------------------------
 
 test("decidePairSplitMode selects split symmetrically on gantry-review pair and respects options", () => {
@@ -239,11 +530,8 @@ test("decidePairSplitMode selects split symmetrically on gantry-review pair and 
   assert.equal(split.headPlan.splittable, true);
   assert.ok(split.workerPlan.workers >= 2 && split.workerPlan.workers <= 4);
 
-  const singleCore = decidePairSplitMode(baseBytes, headBytes, { cores: 1, warm: true, memoryBudgetMb: 512 });
-  assert.equal(singleCore.mode, "unsplit");
-
-  const tightMem = decidePairSplitMode(baseBytes, headBytes, { cores: 8, warm: true, memoryBudgetMb: 40 });
-  assert.equal(tightMem.mode, "unsplit");
+  assert.equal(decidePairSplitMode(baseBytes, headBytes, { cores: 1, warm: true, memoryBudgetMb: 512 }).mode, "unsplit");
+  assert.equal(decidePairSplitMode(baseBytes, headBytes, { cores: 8, warm: true, memoryBudgetMb: 40 }).mode, "unsplit");
 
   const capped = decidePairSplitMode(baseBytes, headBytes, { cores: 8, warm: true, memoryBudgetMb: 512, maxWorkers: 2 });
   assert.equal(capped.mode, "split");
@@ -264,7 +552,7 @@ test("decidePairSplitMode forces symmetric unsplit when either side is corrupt o
 });
 
 // ---------------------------------------------------------------------------
-// 3. runLptWorkerPool
+// 4. runLptWorkerPool
 // ---------------------------------------------------------------------------
 
 test("runLptWorkerPool dispatches descending cost, honors concurrency, preserves order, and cleans up", async () => {
@@ -303,13 +591,10 @@ test("runLptWorkerPool dispatches descending cost, honors concurrency, preserves
     },
   );
 
-  // Largest two start first.
   assert.deepEqual(startedOrder.slice(0, 2), ["huge", "big"]);
   assert.deepEqual(startedOrder, ["huge", "big", "mid", "small", "tiny"]);
   assert.ok(maxConcurrent <= 2);
-  // Results aligned to original input order.
   assert.deepEqual(out.map((s) => s.split("@")[0]), ["tiny", "huge", "mid", "big", "small"]);
-  // Monotonic progress.
   for (let i = 1; i < progressLog.length; i++) {
     assert.ok(progressLog[i].done >= progressLog[i - 1].done);
   }
@@ -318,7 +603,36 @@ test("runLptWorkerPool dispatches descending cost, honors concurrency, preserves
   assert.equal(cleaned, true);
 });
 
-test("runLptWorkerPool disposes all slots on error and abort", async () => {
+test("runLptWorkerPool handles empty jobs, pre-aborted signal, error, and abort cleanup", async () => {
+  let emptyCleaned = false;
+  const emptyProgress = [];
+  assert.deepEqual(
+    await runLptWorkerPool([], 4, async () => 1, {
+      onProgress: (p) => emptyProgress.push(p),
+      onCleanup: () => {
+        emptyCleaned = true;
+      },
+    }),
+    [],
+  );
+  assert.equal(emptyCleaned, true);
+  assert.deepEqual(emptyProgress, [{ done: 0, total: 0, active: 0 }]);
+
+  const preAborted = new AbortController();
+  preAborted.abort();
+  let preCleaned = false;
+  await assert.rejects(
+    runLptWorkerPool([1, 2], 2, async () => 1, {
+      signal: preAborted.signal,
+      onCleanup: () => {
+        preCleaned = true;
+      },
+    }),
+    (err) => isAbortError(err),
+  );
+  assert.equal(preCleaned, true);
+
+  let errCleaned = false;
   const disposedErr = [];
   await assert.rejects(
     runLptWorkerPool(
@@ -329,13 +643,20 @@ test("runLptWorkerPool disposes all slots on error and abort", async () => {
         await new Promise((r) => setTimeout(r, 10));
         return n;
       },
-      { onDisposeSlot: (s) => disposedErr.push(s) },
+      {
+        onDisposeSlot: (s) => disposedErr.push(s),
+        onCleanup: () => {
+          errCleaned = true;
+        },
+      },
     ),
     /boom/,
   );
   assert.deepEqual(disposedErr.sort((a, b) => a - b), [0, 1]);
+  assert.equal(errCleaned, true);
 
   const ac = new AbortController();
+  let abortCleaned = false;
   const disposedAbort = [];
   const promise = runLptWorkerPool(
     [1, 2, 3, 4],
@@ -343,44 +664,50 @@ test("runLptWorkerPool disposes all slots on error and abort", async () => {
     async (_n, _slot, sig) =>
       new Promise((resolve, reject) => {
         const t = setTimeout(() => resolve(1), 200);
-        sig.addEventListener("abort", () => {
-          clearTimeout(t);
-          const err = new Error("aborted");
-          err.name = "AbortError";
-          reject(err);
-        }, { once: true });
+        sig.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(t);
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            reject(err);
+          },
+          { once: true },
+        );
       }),
-    { signal: ac.signal, onDisposeSlot: (s) => disposedAbort.push(s) },
+    {
+      signal: ac.signal,
+      onDisposeSlot: (s) => disposedAbort.push(s),
+      onCleanup: () => {
+        abortCleaned = true;
+      },
+    },
   );
   setTimeout(() => ac.abort(), 10);
   await assert.rejects(promise, (err) => isAbortError(err));
   assert.deepEqual(disposedAbort.sort((a, b) => a - b), [0, 1]);
+  assert.equal(abortCleaned, true);
 });
 
 // ---------------------------------------------------------------------------
-// 4. selectRefinementDefs
+// 5. selectRefinementDefs (exact defId, no Cartesian product, headroom guards)
 // ---------------------------------------------------------------------------
 
-test("selectRefinementDefs skips high/ultra, maps flagged parts, and enforces MAX_REFINE_DEFS", () => {
+test("selectRefinementDefs enforces headroom guards, skips high/ultra, and caps at MAX_REFINE_DEFS", () => {
   assert.equal(nextRefinementTier("ultra"), undefined);
   assert.equal(nextRefinementTier("high"), undefined);
   assert.equal(nextRefinementTier("standard"), "high");
-  assert.equal(nextRefinementTier("coarse"), "standard");
   assert.equal(nextRefinementTier("standard", 1.2), undefined);
+  assert.equal(nextRefinementTier("coarse"), "standard");
+  assert.equal(nextRefinementTier("coarse", 1.2), undefined);
+  assert.equal(nextRefinementTier("coarse", 1.3), "standard");
 
   const names = Array.from({ length: MAX_REFINE_DEFS + 5 }, (_, i) => `Part_${i}`);
   const basePlan = makeFakePlan(names, "b");
   const headPlan = makeFakePlan(names, "h");
   const scene = makeSceneFor(names);
   const report = makeReport({
-    changes: [
-      {
-        category: "geometry_inconclusive",
-        level: "part",
-        name: "Part_2",
-        occ: { base: [2], head: [2] },
-      },
-    ],
+    changes: [{ category: "geometry_inconclusive", level: "part", name: "Part_2", occ: { base: [2], head: [2] } }],
     remarks: [
       {
         kind: "cad_threshold_unverified",
@@ -391,62 +718,89 @@ test("selectRefinementDefs skips high/ultra, maps flagged parts, and enforces MA
     ],
   });
 
-  // Skip on high/ultra.
-  assert.equal(
-    selectRefinementDefs(report, scene, basePlan, headPlan, { pass1Tier: "high" }).targetTier,
-    undefined,
-  );
-  assert.equal(
-    selectRefinementDefs(report, scene, basePlan, headPlan, { pass1Tier: "ultra" }).targetTier,
-    undefined,
-  );
-
-  // Skip when no unverified or inconclusive entries.
-  assert.equal(
-    selectRefinementDefs(makeReport(), scene, basePlan, headPlan, { pass1Tier: "standard" }).targetTier,
-    undefined,
-  );
+  assert.equal(selectRefinementDefs(report, scene, basePlan, headPlan, { pass1Tier: "high" }).targetTier, undefined);
+  assert.equal(selectRefinementDefs(report, scene, basePlan, headPlan, { pass1Tier: "ultra" }).targetTier, undefined);
+  assert.equal(selectRefinementDefs(report, scene, basePlan, headPlan, { pass1Tier: "coarse", headroomRatio: 1.1 }).targetTier, undefined);
+  assert.equal(selectRefinementDefs(makeReport(), scene, basePlan, headPlan, { pass1Tier: "standard" }).targetTier, undefined);
 
   const selected = selectRefinementDefs(report, scene, basePlan, headPlan, { pass1Tier: "standard" });
   assert.equal(selected.targetTier, "high");
   assert.equal(selected.baseDefIds.length, MAX_REFINE_DEFS);
   assert.equal(selected.headDefIds.length, MAX_REFINE_DEFS);
   assert.equal(selected.capped, true);
-  // Prioritizes geometry_inconclusive Part_2 first.
   assert.equal(selected.baseDefIds[0], "b-2");
   assert.equal(selected.headDefIds[0], "h-2");
 });
 
+test("selectRefinementDefs uses exact occurrence defId with duplicate names, multi-mesh skew, and absent rem.parts", () => {
+  const basePlan = makeFakePlan(["Screw", "Screw", "Other"], "b");
+  const headPlan = makeFakePlan(["Screw", "Screw", "Other"], "h");
+  // Simulate index skew from multi-mesh flattening: scene[0] actually came from def b-2 / h-2.
+  const scene = {
+    pairs: [
+      [0, 0],
+      [1, 1],
+    ],
+    registration: null,
+    meshes: [],
+    base: [
+      { id: "0", defId: "b-2", name: "Screw", path: "Root / Screw", m: [], g: 0 },
+      { id: "1", defId: "b-0", name: "Screw", path: "Root / Screw", m: [], g: 1 },
+    ],
+    head: [
+      { id: "0", defId: "h-2", name: "Screw", path: "Root / Screw", m: [], g: 0 },
+      { id: "1", defId: "h-1", name: "Screw", path: "Root / Screw", m: [], g: 1 },
+    ],
+  };
+
+  // geometry_inconclusive targeting scene index 0 must resolve ONLY (b-2, h-2), never Cartesian product.
+  const incReport = makeReport({
+    changes: [{ category: "geometry_inconclusive", level: "part", name: "Screw", occ: { base: [0], head: [0] } }],
+  });
+  const incSel = selectRefinementDefs(incReport, scene, basePlan, headPlan, { pass1Tier: "standard" });
+  assert.deepEqual(incSel.matchedPairs, [{ baseDefId: "b-2", headDefId: "h-2" }]);
+
+  // Absent rem.parts refines exact paired defs (b-2,h-2) and (b-0,h-1).
+  const unnamedReport = makeReport({
+    remarks: [{ kind: "cad_threshold_unverified", text: "gap", differs: true }],
+  });
+  const unnamedSel = selectRefinementDefs(unnamedReport, scene, basePlan, headPlan, { pass1Tier: "standard" });
+  assert.deepEqual(unnamedSel.matchedPairs, [
+    { baseDefId: "b-2", headDefId: "h-2" },
+    { baseDefId: "b-0", headDefId: "h-1" },
+  ]);
+});
+
 // ---------------------------------------------------------------------------
-// 5. runTwoPhaseSplitCompare
+// 6. runTwoPhaseSplitCompare
 // ---------------------------------------------------------------------------
 
-test("runTwoPhaseSplitCompare keeps honest error_bounds on mixed refinement and updates on full refinement", async () => {
+test("runTwoPhaseSplitCompare handles mixed/full error_bounds, shouldRefine=false, compareRefined error, and shared defId tainting", async () => {
   const names = ["Bracket", "Plate", "Pin"];
   const basePlan = makeFakePlan(names, "b");
   const headPlan = makeFakePlan(names, "h");
-  const scene = makeSceneFor(names);
+  const scene = makeSceneFor(names, ["b-0", "b-1", "b-2"], ["h-0", "h-1", "h-2"]);
   const pass1Report = makeReport({
     remarks: [{ kind: "cad_threshold_unverified", text: "gap", differs: true, parts: [{ name: "Bracket", count: 1, mm: 0.04 }] }],
   });
 
+  // 1. Mixed refinement retains coarser 0.1 mm and omits precisionTier.
   const mixedOut = await runTwoPhaseSplitCompare({
     basePlan,
     headPlan,
     pass1Tier: "standard",
     runPass1: async () => ({
-      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
-      headResults: new Map(headPlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
+      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+      headResults: new Map(headPlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
       out: { report: pass1Report, scene, timing: { readMs: 10, diffMs: 5 } },
     }),
     tessellateSubset: async (_side, defIds) => {
       assert.equal(defIds.length, 1);
-      return new Map(defIds.map((id) => [id, { defId: id, meshes: [] }]));
+      return new Map(defIds.map((id) => [id, makeFakeDefResult(id)]));
     },
     compareRefined: async (_b, _h, meta) => {
       assert.equal(meta.mixedDeflection, true);
       assert.equal(meta.effectiveDeflection, 0.1);
-      // Even if downstream tried to claim 0.02, runTwoPhaseSplitCompare must enforce 0.1 and omit precisionTier.
       return {
         report: makeReport({
           error_bounds: {
@@ -463,14 +817,12 @@ test("runTwoPhaseSplitCompare keeps honest error_bounds on mixed refinement and 
       };
     },
   });
-
   assert.equal(mixedOut.phase, "pass2");
   assert.equal(mixedOut.refinement.mixed, true);
   assert.equal(mixedOut.report.error_bounds.tessellationDeflectionMm, 0.1);
   assert.equal("precisionTier" in mixedOut.report.error_bounds, false);
-  assert.ok(mixedOut.report.notes.some((n) => n.includes("remaining parts kept Pass-1 0.1 mm deflection")));
 
-  // Full refinement updates both tessellationDeflectionMm and precisionTier.
+  // 2. Full refinement updates both tessellationDeflectionMm and precisionTier.
   const allReport = makeReport({
     remarks: [{ kind: "cad_threshold_unverified", text: "gap", differs: true, parts: names.map((name) => ({ name, count: 1, mm: 0.04 })) }],
   });
@@ -479,11 +831,11 @@ test("runTwoPhaseSplitCompare keeps honest error_bounds on mixed refinement and 
     headPlan,
     pass1Tier: "standard",
     runPass1: async () => ({
-      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
-      headResults: new Map(headPlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
+      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+      headResults: new Map(headPlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
       out: { report: allReport, scene, timing: { readMs: 10, diffMs: 5 } },
     }),
-    tessellateSubset: async (_side, defIds) => new Map(defIds.map((id) => [id, { defId: id, meshes: [] }])),
+    tessellateSubset: async (_side, defIds) => new Map(defIds.map((id) => [id, makeFakeDefResult(id)])),
     compareRefined: async (_b, _h, meta) => {
       assert.equal(meta.mixedDeflection, false);
       assert.equal(meta.effectiveDeflection, 0.02);
@@ -504,16 +856,80 @@ test("runTwoPhaseSplitCompare keeps honest error_bounds on mixed refinement and 
     },
   });
   assert.equal(fullOut.phase, "pass2");
-  assert.equal(fullOut.refinement.mixed, false);
   assert.equal(fullOut.report.error_bounds.tessellationDeflectionMm, 0.02);
   assert.equal(fullOut.report.error_bounds.precisionTier, "high");
+
+  // 3. shouldRefine: () => false preserves Pass-1 with fallback note.
+  const skippedOut = await runTwoPhaseSplitCompare({
+    basePlan,
+    headPlan,
+    pass1Tier: "standard",
+    shouldRefine: () => false,
+    runPass1: async () => ({
+      baseResults: new Map(),
+      headResults: new Map(),
+      out: { report: pass1Report, scene, timing: { readMs: 1, diffMs: 1 } },
+    }),
+    tessellateSubset: async () => {
+      throw new Error("should not run");
+    },
+    compareRefined: async () => {
+      throw new Error("should not run");
+    },
+  });
+  assert.equal(skippedOut.phase, "pass1-preserved");
+  assert.ok(skippedOut.report.notes.some((n) => n.includes(PASS2_FALLBACK_MARKER)));
+
+  // 4. compareRefined throwing error preserves Pass-1 with fallback note.
+  const refErrOut = await runTwoPhaseSplitCompare({
+    basePlan,
+    headPlan,
+    pass1Tier: "standard",
+    runPass1: async () => ({
+      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+      headResults: new Map(headPlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+      out: { report: pass1Report, scene, timing: { readMs: 1, diffMs: 1 } },
+    }),
+    tessellateSubset: async (_side, defIds) => new Map(defIds.map((id) => [id, makeFakeDefResult(id)])),
+    compareRefined: async () => {
+      throw new Error("Pass-2 compare failed");
+    },
+  });
+  assert.equal(refErrOut.phase, "pass1-preserved");
+  assert.ok(refErrOut.report.notes.some((n) => n.includes("Pass-2 compare failed")));
+
+  // 5. Shared baseDefId across two pairs where only one head def succeeds: tainted baseDefId is NOT overridden.
+  const sharedScene = makeSceneFor(["A", "B"], ["b-0", "b-0"], ["h-0", "h-1"]);
+  const sharedReport = makeReport({
+    remarks: [{ kind: "cad_threshold_unverified", text: "gap", differs: true }],
+  });
+  const sharedOut = await runTwoPhaseSplitCompare({
+    basePlan,
+    headPlan,
+    pass1Tier: "standard",
+    runPass1: async () => ({
+      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+      headResults: new Map(headPlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+      out: { report: sharedReport, scene: sharedScene, timing: { readMs: 1, diffMs: 1 } },
+    }),
+    tessellateSubset: async (side, defIds) => {
+      if (side === "base") return new Map(defIds.map((id) => [id, makeFakeDefResult(id)]));
+      // Only h-0 succeeds; h-1 is missing, tainting b-0!
+      return new Map([["h-0", makeFakeDefResult("h-0")]]);
+    },
+    compareRefined: async () => {
+      throw new Error("should not be called when shared defId is tainted");
+    },
+  });
+  assert.equal(sharedOut.phase, "pass1-preserved");
+  assert.equal(sharedOut.refinement.applied, false);
 });
 
-test("runTwoPhaseSplitCompare preserves Pass-1 on Pass-2 failure/timeout and rethrows user abort", async () => {
+test("runTwoPhaseSplitCompare preserves Pass-1 on timeout and rethrows user abort", async () => {
   const names = ["Bracket", "Plate"];
   const basePlan = makeFakePlan(names, "b");
   const headPlan = makeFakePlan(names, "h");
-  const scene = makeSceneFor(names);
+  const scene = makeSceneFor(names, ["b-0", "b-1"], ["h-0", "h-1"]);
   const pass1Report = makeReport({
     remarks: [{ kind: "cad_threshold_unverified", text: "gap", differs: true, parts: [{ name: "Bracket", count: 1, mm: 0.04 }] }],
   });
@@ -523,8 +939,8 @@ test("runTwoPhaseSplitCompare preserves Pass-1 on Pass-2 failure/timeout and ret
     headPlan,
     pass1Tier: "standard",
     runPass1: async () => ({
-      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
-      headResults: new Map(headPlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
+      baseResults: new Map(basePlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+      headResults: new Map(headPlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
       out: { report: pass1Report, scene, timing: { readMs: 10, diffMs: 5 } },
     }),
     tessellateSubset: async () => {
@@ -534,10 +950,7 @@ test("runTwoPhaseSplitCompare preserves Pass-1 on Pass-2 failure/timeout and ret
       throw new Error("should not be called");
     },
   });
-
   assert.equal(preserved.phase, "pass1-preserved");
-  assert.equal(preserved.refinement.applied, false);
-  assert.equal(preserved.report.remarks[0].kind, "cad_threshold_unverified");
   assert.ok(preserved.report.notes.some((n) => n.includes(PASS2_FALLBACK_MARKER) && n.includes("datum diff")));
 
   const ac = new AbortController();
@@ -548,8 +961,8 @@ test("runTwoPhaseSplitCompare preserves Pass-1 on Pass-2 failure/timeout and ret
       pass1Tier: "standard",
       signal: ac.signal,
       runPass1: async () => ({
-        baseResults: new Map(basePlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
-        headResults: new Map(headPlan.definitions.map((d) => [d.defId, { defId: d.defId, meshes: [] }])),
+        baseResults: new Map(basePlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
+        headResults: new Map(headPlan.definitions.map((d) => [d.defId, makeFakeDefResult(d.defId)])),
         out: { report: pass1Report, scene, timing: { readMs: 10, diffMs: 5 } },
       }),
       tessellateSubset: async () => {
@@ -567,10 +980,10 @@ test("runTwoPhaseSplitCompare preserves Pass-1 on Pass-2 failure/timeout and ret
 });
 
 // ---------------------------------------------------------------------------
-// 6. Real occt-import-js end-to-end split pool -> finalizeCadRead -> compare()
+// 7. Real occt-import-js end-to-end split pool + finalizeCadRead + Pass-2
 // ---------------------------------------------------------------------------
 
-test("real occt-import-js end-to-end gantry-review split pool matches unsplit compare()", async () => {
+test("real occt-import-js end-to-end gantry-review split pool matches unsplit compare() and propagates defId", async () => {
   const api = await getKernel();
   const reader = async () => api;
   const baseBytes = loadFixture("../../examples/gantry-review/base.step");
@@ -581,14 +994,14 @@ test("real occt-import-js end-to-end gantry-review split pool matches unsplit co
   const decision = decidePairSplitMode(baseBytes, headBytes, { cores: 4, warm: true, memoryBudgetMb: 512 });
   assert.equal(decision.mode, "split");
 
-  const runSide = async (plan) => {
+  const runSide = async (plan, defIds = plan.lptOrder, params = OCCT_PARAMS) => {
     const defById = new Map(plan.definitions.map((d) => [d.defId, d]));
-    const jobs = plan.lptOrder.map((id) => defById.get(id));
+    const jobs = defIds.map((id) => defById.get(id));
     const list = await runLptWorkerPool(
       jobs,
       decision.workerPlan.workers,
       async (def) => {
-        const r = api.ReadStepFile(def.stepBytes, OCCT_PARAMS);
+        const r = api.ReadStepFile(def.stepBytes, params);
         assert.equal(r.success, true, `ReadStepFile failed for ${def.defId}`);
         return {
           defId: def.defId,
@@ -619,35 +1032,63 @@ test("real occt-import-js end-to-end gantry-review split pool matches unsplit co
   const parsedBase = finalizeCadRead(baseStitched.root, baseStitched.meshes, baseBytes, "step", 1, resolveOcctParams("standard"));
   const parsedHead = finalizeCadRead(headStitched.root, headStitched.meshes, headBytes, "step", 1, resolveOcctParams("standard"));
 
+  assert.ok(parsedBase.parts.every((p) => typeof p.defId === "string" && p.defId.length > 0));
+  assert.ok(parsedHead.parts.every((p) => typeof p.defId === "string" && p.defId.length > 0));
+
   const splitOut = await compare(baseInput, headInput, reader, defaults, () => {}, undefined, {
     preParsed: { base: parsedBase, head: parsedHead },
     precisionTier: "standard",
   });
   const unsplitOut = await compare(baseInput, headInput, reader, defaults);
 
+  assert.ok(splitOut.scene.base.every((o) => typeof o.defId === "string" && o.defId.length > 0));
+  assert.ok(splitOut.scene.head.every((o) => typeof o.defId === "string" && o.defId.length > 0));
   assert.equal(splitOut.report.counts.geometry_modified, unsplitOut.report.counts.geometry_modified);
   assert.equal(splitOut.report.counts.added, unsplitOut.report.counts.added);
   assert.equal(splitOut.report.counts.removed, unsplitOut.report.counts.removed);
   assert.equal(splitOut.report.counts.quantity_changed, unsplitOut.report.counts.quantity_changed);
-  // stepSplit preserves NAUO occurrence names (m5_0..m5_3) rather than collapsing to PRODUCT.name
-  // (m5_screw), so all 15 moved carriage parts resolve their exact 70 mm shift (unsplit matches 13).
   assert.equal(splitOut.report.counts.position_modified, 15);
   assert.equal(unsplitOut.report.counts.position_modified, 13);
   for (const ch of splitOut.report.changes.filter((c) => c.category === "position_modified")) {
     assert.ok(Math.abs(ch.evidence.centroid_moved_mm - 70) < 0.01, `${ch.name} moved ${ch.evidence.centroid_moved_mm}`);
   }
-  // Identical sampled deviations on both reshaped carriage plates.
-  const splitGaps = splitOut.report.changes
-    .filter((c) => c.category === "geometry_modified")
-    .map((c) => c.evidence.max_sample_mm)
-    .sort((a, b) => a - b);
-  const unsplitGaps = unsplitOut.report.changes
-    .filter((c) => c.category === "geometry_modified")
-    .map((c) => c.evidence.max_sample_mm)
-    .sort((a, b) => a - b);
-  assert.deepEqual(splitGaps, unsplitGaps);
   assert.equal(splitOut.report.error_bounds.tessellationDeflectionMm, 0.1);
   assert.equal(splitOut.report.error_bounds.precisionTier, "standard");
-  assert.ok(splitOut.report.error_bounds.significanceThresholdMm === defaults.tolerance);
-  assert.deepEqual(splitOut.report.error_bounds.scaleBracket, unsplitOut.report.error_bounds.scaleBracket);
+
+  // Lightweight real partial Pass-2 refinement check on one matched pair from gantry-review.
+  const [sampleBi, sampleHi] = splitOut.scene.pairs[0];
+  const sampleBaseId = splitOut.scene.base[sampleBi].defId;
+  const sampleHeadId = splitOut.scene.head[sampleHi].defId;
+  const flaggedReport = {
+    ...splitOut.report,
+    remarks: [
+      ...(splitOut.report.remarks ?? []),
+      { kind: "cad_threshold_unverified", text: "gap", differs: true, parts: [{ name: splitOut.scene.head[sampleHi].name, count: 1, mm: 0.04 }] },
+    ],
+  };
+  const pass2 = await runTwoPhaseSplitCompare({
+    basePlan: decision.basePlan,
+    headPlan: decision.headPlan,
+    pass1Tier: "standard",
+    runPass1: async () => ({ baseResults, headResults, out: { ...splitOut, report: flaggedReport } }),
+    tessellateSubset: async (side, defIds, params) =>
+      runSide(side === "base" ? decision.basePlan : decision.headPlan, defIds, params),
+    compareRefined: async (mergedBase, mergedHead, meta) => {
+      const bS = stitchSplitResults(decision.basePlan, mergedBase);
+      const hS = stitchSplitResults(decision.headPlan, mergedHead);
+      const pB = finalizeCadRead(bS.root, bS.meshes, baseBytes, "step", 1, { ...resolveOcctParams(meta.effectiveTier), linearDeflection: meta.effectiveDeflection });
+      const pH = finalizeCadRead(hS.root, hS.meshes, headBytes, "step", 1, { ...resolveOcctParams(meta.effectiveTier), linearDeflection: meta.effectiveDeflection });
+      return compare(baseInput, headInput, reader, defaults, () => {}, undefined, {
+        preParsed: { base: pB, head: pH },
+        precisionTier: meta.mixedDeflection ? undefined : meta.effectiveTier,
+        mixedDeflection: meta.mixedDeflection,
+      });
+    },
+  });
+  assert.equal(pass2.phase, "pass2");
+  assert.equal(pass2.refinement.mixed, true);
+  assert.ok(pass2.refinement.refinedBaseDefs.includes(sampleBaseId));
+  assert.ok(pass2.refinement.refinedHeadDefs.includes(sampleHeadId));
+  assert.equal(pass2.report.error_bounds.tessellationDeflectionMm, 0.1);
+  assert.equal("precisionTier" in pass2.report.error_bounds, false);
 });

@@ -2221,6 +2221,7 @@ export function stitchSplitResults(
       const meshName = multiMesh ? defName || leafName : leafName || defName;
       const cadMesh: StitchedMesh = {
         name: meshName,
+        defId: occ.defId,
         ...(defMesh.partOf !== undefined ? { partOf: defMesh.partOf } : {}),
         attributes,
         index: { array: Array.from(index) },

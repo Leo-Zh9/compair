@@ -135,9 +135,19 @@ export function AboutPanel({
         <section className="space-y-2">
           <h3 className="text-base font-medium">Refine or verify exactly</h3>
           <p className="text-muted">
-            Some native CAD differences could not be verified from browser meshes alone. Select a tighter precision tier
-            (High or Ultra) in the file dialog when memory allows, or run the exact STEP CLI (
-            <code className="font-mono text-xs">datum diff</code>) or the GitHub Action for exact B-rep checks.
+            {bounds?.precisionTier === "ultra" ? (
+              <>
+                Some native CAD differences could not be verified from browser meshes even at ultra precision. Run the
+                exact STEP CLI (<code className="font-mono text-xs">datum diff</code>) or the GitHub Action for exact
+                B-rep checks.
+              </>
+            ) : (
+              <>
+                Some native CAD differences could not be verified from browser meshes alone. Select a tighter precision
+                tier (High or Ultra) in the file dialog when memory allows, or run the exact STEP CLI (
+                <code className="font-mono text-xs">datum diff</code>) or the GitHub Action for exact B-rep checks.
+              </>
+            )}
           </p>
         </section>
       )}

@@ -57,6 +57,8 @@ type SavedSplit = {
   limit?: LimitCfg;
   fullBase: boolean;
   fullHead: boolean;
+  baseDamaged?: string;
+  headDamaged?: string;
 };
 
 let savedSplit: SavedSplit | undefined;
@@ -94,7 +96,7 @@ async function runSplitCompare(
     "step",
     units[state.settings.base],
     occtParams,
-    undefined,
+    state.baseDamaged,
     state.fullBase,
   );
   const parsedHead = finalizeCadRead(
@@ -104,7 +106,7 @@ async function runSplitCompare(
     "step",
     units[state.settings.head],
     occtParams,
-    undefined,
+    state.headDamaged,
     state.fullHead,
   );
   const load = createKernelLoader(state.vendor, state.kernel);
@@ -210,6 +212,8 @@ self.onmessage = async ({ data }) => {
       mixedDeflection,
       fullBase,
       fullHead,
+      baseDamaged,
+      headDamaged,
       readMs,
     } = data.compareSplit as {
       base: { name: string; bytes: Uint8Array };
@@ -226,6 +230,8 @@ self.onmessage = async ({ data }) => {
       mixedDeflection?: boolean;
       fullBase?: boolean;
       fullHead?: boolean;
+      baseDamaged?: string;
+      headDamaged?: string;
       readMs?: number;
     };
     try {
@@ -242,6 +248,8 @@ self.onmessage = async ({ data }) => {
         limit,
         fullBase: Boolean(fullBase),
         fullHead: Boolean(fullHead),
+        baseDamaged,
+        headDamaged,
       };
       const occtParams = resolveOcctParams(precisionTier);
       await runSplitCompare(

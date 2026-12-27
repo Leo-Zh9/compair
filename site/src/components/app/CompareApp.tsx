@@ -574,7 +574,11 @@ export function CompareApp() {
       setPreview(null);
       setPreviewError(false);
       // Files cannot be kept in an address. After a reload these units bring back the decisions of the same pair.
-      const units = [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
+      // Include precision as a 4th segment for CAD pairs so tier changes never reuse stale review decisions.
+      const isCadPair = /\.(ste?p|ige?s|brep)$/i.test(base.name) || /\.(ste?p|ige?s|brep)$/i.test(head.name);
+      const units = isCadPair
+        ? [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance, selectedSettings.precision ?? "auto"].join(",")
+        : [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
       setUrl("?files=1#" + new URLSearchParams({ units }));
       seen("/compare/own-files");
       show(
