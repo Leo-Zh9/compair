@@ -39,6 +39,7 @@ export interface Parsed {
   disabledItems?: number; // 3MF build items excluded from printing
   helpers?: Helpers; // the volumes of a slicer project that are no bodies
   warning?: string; // what could not be read, for the reader of the report
+  gltfScenes?: { selected: number; total: number }; // only one scene was read when the file has several
   short?: boolean; // the reader got less memory than it asked for, so parts or triangles can be missing
   unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
@@ -668,6 +669,7 @@ export type Laid = Pick<Measured, "from" | "offset">;
 
 export function approximateDiff(
   baseIn: Parsed, headIn: Parsed, tol: Tolerances = DEFAULT_TOL, surface?: SurfaceCheck, look?: SecondLook,
+  exact?: (a: ParsedPart, b: ParsedPart, shift: number[]) => boolean,
 ): { report: Report; scene: Scene; opened: number; compared: { parts: ParsedPart[]; shift: number[]; laid: (Laid | undefined)[] } } {
   let base = prepare(baseIn);
   const old = base, head = prepare(headIn);
@@ -1065,6 +1067,9 @@ export function approximateDiff(
       settle(place.unclear ? { ...place, found: { position_unclear: true }, marks: [{}, {}] } : place);
       if (place.unclear) where = undefined;
       if (place.moved > 0 || place.turned) also = place;
+    } else if (surface && exact?.(b, h, shift)) {
+      settle(measureAt(surface, b, h, shift));
+      pc.isMoved = turned = false;
     } else if (surface) {
       const fb = frame(b), fh = frame(h), way = fb && fh && orient(fb, fh);
       const otherHand = opposite(b, h);

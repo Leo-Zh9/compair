@@ -1,0 +1,22 @@
+# Compair
+
+> Free, open-source CAD revision comparison. Compare two versions of a file to review shape, placement, quantity and other engineering changes. No account is needed.
+
+## Usage
+
+- [Compare files](https://compair-cad.vercel.app/compare/): open two local revisions and inspect changes.
+- [Home](https://compair-cad.vercel.app/): overview, supported formats, sample comparison and FAQ.
+- [Format guide](https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md): STEP/STP, IGES/IGS, BREP, STL, OBJ, 3MF, GLB/glTF, DAE, URDF/Xacro and DXF; supported entities and limits differ by format.
+- [GitHub review guide](https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md): run the Action in a repository and produce review reports.
+- [Source and local usage](https://github.com/Leo-Zh9/compair): source code, license and instructions.
+
+## Accuracy and privacy
+
+- The browser samples surfaces and can miss small edits. The default geometry threshold is 0.15 mm. Exact geometry checks are available for STEP pairs in the GitHub Action; results can be inconclusive. Verify critical tolerances separately.
+- Local file contents stay on the device; a copied local review link contains file fingerprints and view state, not geometry. Public PR previews fetch public files from GitHub. The GitHub Action runs on the workflow runner and may use Actions minutes.
+- Local comparison requires browser JavaScript; 3D viewing requires WebGL. The website is not an upload API. Reports can be exported as Markdown or JSON.
+
+## Evidence
+
+- [Browser evaluation](https://github.com/Leo-Zh9/compair/blob/main/docs/browser-evaluation.md): comparison methodology and known limits.
+- [Real revision evidence](https://github.com/Leo-Zh9/compair/blob/main/results/real/README.md): examples with known changes.
