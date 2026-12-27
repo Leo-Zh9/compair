@@ -112,8 +112,17 @@ jobs:
           # ccache keys compiler content and command inputs; no WASM artifact
           # or unverified output is reused as a test result.
           if command -v ccache >/dev/null; then
-            export EM_COMPILER_WRAPPER=ccache CCACHE_BASEDIR="$root"
+            export EM_COMPILER_WRAPPER="$(command -v ccache)" CCACHE_BASEDIR="$root"
             ccache --zero-stats
+            # This pinned driver execv()s the wrapper rather than resolving PATH.
+            # Prove the actual compiler invocation before the expensive build.
+            printf 'int native_probe_cache_smoke() { return 42; }\n' > "$root/cache-smoke.cpp"
+            if em++ -c "$root/cache-smoke.cpp" -o "$root/cache-smoke.o"; then
+              echo "cache-enabled=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::compiler wrapper preflight failed; continuing without cache"
+              unset EM_COMPILER_WRAPPER
+            fi
           fi
           emcmake cmake -S "$root/importer" -B "$root/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DEMSCRIPTEN=1 \
             2>&1 | tee "$root/reports/configure.log"
@@ -127,7 +136,7 @@ jobs:
             ccache --show-stats | tee "$root/reports/ccache.txt"
           fi
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: steps.compile.outcome == 'success' && steps.cache-tool.outputs.available == 'true' && steps.object-cache.outputs.cache-hit != 'true'
+        if: steps.compile.outcome == 'success' && steps.compile.outputs.cache-enabled == 'true' && steps.object-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/native-probe/ccache
