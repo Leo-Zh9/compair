@@ -529,14 +529,28 @@ export async function runTwoPhaseSplitCompare<TOut extends TwoPhaseCompareResult
     const refinedHead = await tessellateSubset("head", selection.headDefIds, targetParams, targetTier, signal);
     signal?.throwIfAborted();
 
-    // Only include a defId in overrides when EVERY matched pair referencing it succeeded
-    // on both sides, so a shared definition is never mixed across Pass-1 and Pass-2 pairs.
+    // Propagate taint to a fixed point across both baseDefId and headDefId edges so no
+    // connected definition is ever mixed across Pass-1 and Pass-2 pairs.
     const taintedBase = new Set<string>();
     const taintedHead = new Set<string>();
     for (const { baseDefId, headDefId } of selection.matchedPairs) {
       if (!refinedBase.has(baseDefId) || !refinedHead.has(headDefId)) {
         taintedBase.add(baseDefId);
         taintedHead.add(headDefId);
+      }
+    }
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const { baseDefId, headDefId } of selection.matchedPairs) {
+        if (taintedBase.has(baseDefId) && !taintedHead.has(headDefId)) {
+          taintedHead.add(headDefId);
+          changed = true;
+        }
+        if (taintedHead.has(headDefId) && !taintedBase.has(baseDefId)) {
+          taintedBase.add(baseDefId);
+          changed = true;
+        }
       }
     }
     const baseOverrides = new Map<string, DefMeshResult>();

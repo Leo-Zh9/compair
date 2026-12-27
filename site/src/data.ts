@@ -19,6 +19,10 @@ import { unpack } from "./lib/packed.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
 import type { Report, Scene, Side } from "./types.ts";
 
+// Reserve 25% of plan.kernel for main-thread/diff headroom while chooseWorkerPlan
+// enforces the be21b8c-measured 29 MiB base + 30 MiB per additional worker budget.
+const POOL_MEMORY_BUDGET_SHARE = 0.75;
+
 class BudgetOverError extends Error {
   constructor(message: string) {
     super(message);
@@ -506,12 +510,14 @@ export async function compareFiles(
           },
           tessellateSubset: async (side, defIds, params, _tier, jobSignal) => {
             const remainingMs = watchdog.startedAt + watchdog.ceilingMs - Date.now();
-            if (remainingMs < 15_000) {
-              throw new Error("insufficient time remaining before watchdog ceiling");
+            const timeoutMs = Math.min(remainingMs - 5_000, watchdog.idleMs - 5_000);
+            if (remainingMs < 15_000 || timeoutMs <= 0) {
+              throw new Error("Pass-2 refinement timed out.");
             }
-            // Dedicated Pass-2 timeout distinct from user AbortSignal so Pass-1 is preserved on timeout.
+            watchdog.touch();
+            // Dedicated Pass-2 timeout strictly below outer idle/ceiling watchdog so Pass-1 is preserved on timeout.
             const pass2Abort = new AbortController();
-            const timer = setTimeout(() => pass2Abort.abort(new Error("Pass-2 refinement timed out.")), Math.min(remainingMs - 5_000, 120_000));
+            const timer = setTimeout(() => pass2Abort.abort(new Error("Pass-2 refinement timed out.")), timeoutMs);
             const onOuterAbort = () => pass2Abort.abort(jobSignal?.reason);
             jobSignal?.addEventListener("abort", onOuterAbort, { once: true });
             try {
@@ -540,14 +546,16 @@ export async function compareFiles(
           },
           compareRefined: async (_mergedBase, _mergedHead, meta) => {
             const remainingMs = watchdog.startedAt + watchdog.ceilingMs - Date.now();
-            if (remainingMs < 15_000) {
-              throw new Error("insufficient time remaining before watchdog ceiling");
+            const timeoutMs = Math.min(remainingMs - 5_000, watchdog.idleMs - 5_000);
+            if (remainingMs < 15_000 || timeoutMs <= 0) {
+              throw new Error("Pass-2 refinement timed out.");
             }
+            watchdog.touch();
             const pass2Abort = new AbortController();
             const timer = setTimeout(() => {
               killWorker(compareWorker);
               pass2Abort.abort(new Error("Pass-2 refinement timed out."));
-            }, Math.min(remainingMs - 5_000, 120_000));
+            }, timeoutMs);
             const onOuterAbort = () => pass2Abort.abort(internalAbort.signal.reason);
             internalAbort.signal.addEventListener("abort", onOuterAbort, { once: true });
             try {
@@ -612,13 +620,12 @@ export async function compareFiles(
           return;
         }
         handleProgress("Planning STEP split…");
-        const maxPoolWorkers =
-          plan?.kernel !== undefined ? Math.max(1, Math.min(8, Math.floor(plan.kernel / 64))) : undefined;
+        const poolMemoryBudgetMb =
+          plan?.kernel !== undefined ? Math.floor(plan.kernel * POOL_MEMORY_BUDGET_SHARE) : undefined;
         const decision = decidePairSplitMode(base.bytes, head.bytes, {
           cores,
           warm: kernelReady || Boolean(compiledKernel),
-          ...(plan?.kernel !== undefined ? { memoryBudgetMb: plan.kernel } : {}),
-          ...(maxPoolWorkers !== undefined ? { maxWorkers: maxPoolWorkers } : {}),
+          ...(poolMemoryBudgetMb !== undefined ? { memoryBudgetMb: poolMemoryBudgetMb } : {}),
         });
         if (decision.mode === "split") {
           void runSplitPipeline(decision, compiledKernel, baseDamaged, headDamaged);
