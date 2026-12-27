@@ -24,7 +24,6 @@ jobs:
       EMSDK_REV: a36df02dc438e8b02f91122a4c62eeecb6784272
       EMSDK_VERSION: "3.1.69"
       TRIM_GUARD_REV: 8bc5a0c6861c5c8f8fbf35c2fe0ae4ace4768ce5
-      CCACHE_DIR: ${{ runner.temp }}/native-probe/ccache
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPILERCHECK: content
     steps:
@@ -80,6 +79,7 @@ jobs:
       - name: Prepare optional compiler object cache
         id: cache-tool
         run: |
+          echo "CCACHE_DIR=$RUNNER_TEMP/native-probe/ccache" >> "$GITHUB_ENV"
           if ! command -v ccache >/dev/null; then
             sudo apt-get update -q && sudo apt-get install -y -q ccache || true
           fi
@@ -95,7 +95,7 @@ jobs:
         if: steps.cache-tool.outputs.available == 'true'
         continue-on-error: true
         with:
-          path: ${{ env.CCACHE_DIR }}
+          path: ${{ runner.temp }}/native-probe/ccache
           key: native-probe-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OCCT_REV }}-${{ env.EMSDK_REV }}-${{ env.IMPORTER_REV }}-${{ github.sha }}
           restore-keys: |
             native-probe-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OCCT_REV }}-${{ env.EMSDK_REV }}-${{ env.IMPORTER_REV }}-
@@ -130,7 +130,7 @@ jobs:
         if: steps.compile.outcome == 'success' && steps.cache-tool.outputs.available == 'true' && steps.object-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
-          path: ${{ env.CCACHE_DIR }}
+          path: ${{ runner.temp }}/native-probe/ccache
           key: native-probe-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OCCT_REV }}-${{ env.EMSDK_REV }}-${{ env.IMPORTER_REV }}-${{ github.sha }}
       - name: Verify patched WASM against the native oracle
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
