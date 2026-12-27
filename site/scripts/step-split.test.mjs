@@ -1061,4 +1061,113 @@ test("planStepSplit safely refuses all malformed, unsupported, cyclic, external,
     prevPd = pd; prevRep = rep; prevOrigin = orig;
   }
   assert.match(planStepSplit(wrapStep(diamondLines)).reason, /MAX_OCCURRENCES|exceeded 50000/i);
+
+  // Empty-node binary diamond DAG refusal via MAX_DAG_VISITS (no geometry leaves)
+  const emptyDiamondLines = [];
+  let eid = 5000;
+  let prevEPd = null;
+  let prevERep = null;
+  let prevEOrigin = null;
+  for (let lvl = 0; lvl < 20; lvl++) {
+    const ac = eid++, pc = eid++, pdc = eid++, prod = eid++, pdf = eid++, pd = eid++, pds = eid++, sdr = eid++, rep = eid++, ctx = eid;
+    eid += 4;
+    const oPt = eid++, zD = eid++, xD = eid++, orig = eid++;
+    emptyDiamondLines.push(
+      `#${ac} = APPLICATION_CONTEXT('');`,
+      `#${pc} = PRODUCT_CONTEXT('',#${ac},'mechanical');`,
+      `#${pdc} = PRODUCT_DEFINITION_CONTEXT('part definition',#${ac},'design');`,
+      `#${prod} = PRODUCT('E${lvl}','E${lvl}','',(#${pc}));`,
+      `#${pdf} = PRODUCT_DEFINITION_FORMATION('','',#${prod});`,
+      `#${pd} = PRODUCT_DEFINITION('design','',#${pdf},#${pdc});`,
+      `#${pds} = PRODUCT_DEFINITION_SHAPE('','',#${pd});`,
+      `#${sdr} = SHAPE_DEFINITION_REPRESENTATION(#${pds},#${rep});`,
+      `#${oPt} = CARTESIAN_POINT('',(0.,0.,0.));`,
+      `#${zD} = DIRECTION('',(0.,0.,1.));`,
+      `#${xD} = DIRECTION('',(1.,0.,0.));`,
+      `#${orig} = AXIS2_PLACEMENT_3D('',#${oPt},#${zD},#${xD});`,
+      ...makeUnitContext(ctx, "mm"),
+      `#${rep} = SHAPE_REPRESENTATION('',(#${orig}),#${ctx});`,
+    );
+    if (prevEPd !== null) {
+      for (let k = 0; k < 2; k++) {
+        const nauo = eid++, npds = eid++, idt = eid++, rel = eid++, cdsr = eid++;
+        emptyDiamondLines.push(
+          `#${nauo} = NEXT_ASSEMBLY_USAGE_OCCURRENCE('${k}','e${k}','',#${pd},#${prevEPd},$);`,
+          `#${npds} = PRODUCT_DEFINITION_SHAPE('','',#${nauo});`,
+          `#${idt} = ITEM_DEFINED_TRANSFORMATION('','',#${prevEOrigin},#${orig});`,
+          `#${rel} = ( REPRESENTATION_RELATIONSHIP('','',#${prevERep},#${rep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#${idt}) SHAPE_REPRESENTATION_RELATIONSHIP() );`,
+          `#${cdsr} = CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#${rel},#${npds});`,
+        );
+      }
+    }
+    prevEPd = pd; prevERep = rep; prevEOrigin = orig;
+  }
+  assert.match(planStepSplit(wrapStep(emptyDiamondLines)).reason, /exceeded 250000 visits/i);
+
+  // Deep paren nesting in parseArgs returns splittable: false (no RangeError)
+  const deepParens = "(".repeat(80) + "0." + ")".repeat(80);
+  assert.equal(planStepSplit(wrapStep([...a.lines, `#999 = STYLED_ITEM('',${deepParens},#${a.itemId});`])).splittable, false);
+
+  // OVER_RIDING_STYLED_ITEM referencing base style on external geometry outside owning rep
+  const extA = makePartRep(100, "ext_a", 0, 0, 0, 1, 1, 1, { color: [1, 0, 0] });
+  const extB = makePartRep(600, "ext_b", 0, 0, 0, 2, 2, 2, { color: [0, 0, 1] });
+  const badOverride = wrapStep([
+    ...extA.lines,
+    ...extB.lines,
+    `#980 = OVER_RIDING_STYLED_ITEM('bad',(),#${extA.faceIds[0]},#${extB.baseStyleId});`,
+  ]);
+  assert.match(planStepSplit(badOverride).reason, /outside this definition/i);
+});
+
+test("CTO3D inside CDSR with reversed endpoints (!childIsFirst) inverts transform accurately", () => {
+  const a = makePartRep(100, "part_a", 0, 0, 0, 1, 1, 1);
+  const b = makePartRep(500, "part_b", 0, 0, 0, 1, 1, 1);
+  const asm = [
+    `#1 = APPLICATION_CONTEXT('core data for automotive mechanical design processes');`,
+    `#2 = APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);`,
+    `#3 = PRODUCT_CONTEXT('',#1,'mechanical');`,
+    `#4 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');`,
+    `#5 = PRODUCT('cto_cdsr_asm','cto_cdsr_asm','',(#3));`,
+    `#6 = PRODUCT_DEFINITION_FORMATION('','',#5);`,
+    `#7 = PRODUCT_DEFINITION('design','',#6,#4);`,
+    `#8 = PRODUCT_DEFINITION_SHAPE('','',#7);`,
+    `#9 = SHAPE_DEFINITION_REPRESENTATION(#8,#10);`,
+    `#10 = SHAPE_REPRESENTATION('',(#11),#30);`,
+    `#11 = AXIS2_PLACEMENT_3D('',#12,#13,#14);`,
+    `#12 = CARTESIAN_POINT('',(0.,0.,0.));`,
+    `#13 = DIRECTION('',(0.,0.,1.));`,
+    `#14 = DIRECTION('',(1.,0.,0.));`,
+    ...makeUnitContext(30, "mm"),
+    // Reversed endpoints: parent #10 first, child a.rep second (!childIsFirst).
+    // Operator translates (10, 0, 0) with scale 2 -> inverse translates (-5, 0, 0) with scale 0.5.
+    `#35 = CARTESIAN_POINT('',(10.,0.,0.));`,
+    `#36 = DIRECTION('',(1.,0.,0.));`,
+    `#37 = DIRECTION('',(0.,1.,0.));`,
+    `#38 = DIRECTION('',(0.,0.,1.));`,
+    `#39 = CARTESIAN_TRANSFORMATION_OPERATOR_3D('','',#36,#37,#35,2.,#38);`,
+    `#40 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','a_rev','',#7,#${a.pd},$);`,
+    `#41 = PRODUCT_DEFINITION_SHAPE('Placement','',#40);`,
+    `#43 = ( REPRESENTATION_RELATIONSHIP('','',#10,#${a.rep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#39) SHAPE_REPRESENTATION_RELATIONSHIP() );`,
+    `#44 = CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#43,#41);`,
+    // Second child for >= 2 unique definitions
+    `#50 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','b_norm','',#7,#${b.pd},$);`,
+    `#51 = PRODUCT_DEFINITION_SHAPE('Placement','',#50);`,
+    `#52 = ITEM_DEFINED_TRANSFORMATION('','',#${b.origin},#11);`,
+    `#53 = ( REPRESENTATION_RELATIONSHIP('','',#${b.rep},#10) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#52) SHAPE_REPRESENTATION_RELATIONSHIP() );`,
+    `#54 = CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#53,#51);`,
+  ];
+  const plan = planStepSplit(wrapStep([...asm, ...a.lines, ...b.lines]));
+  assert.equal(plan.splittable, true, plan.splittable ? "" : plan.reason);
+  const aOcc = plan.occurrences.find((o) => o.name === "a_rev");
+  assert.ok(aOcc);
+  const p = transformPositions(new Float64Array([10, 0, 0]), aOcc.matrix);
+  assertVecClose(p, [0, 0, 0], 1e-12, "inverse CTO3D origin");
+  const p1 = transformPositions(new Float64Array([12, 2, 4]), aOcc.matrix);
+  assertVecClose(p1, [1, 1, 2], 1e-12, "inverse CTO3D scale+translate");
+
+  // Guard NaN instancedFaces/totalFaces in chooseWorkerPlan (#N4)
+  assert.equal(
+    chooseWorkerPlan({ ...plan, uniqueDefs: 20, fileBytes: 500_000, maxDefShare: 0.2, instancedFaces: NaN, totalFaces: NaN }).mode,
+    "unsplit",
+  );
 });

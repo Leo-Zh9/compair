@@ -117,6 +117,7 @@ const HIGH_UNIQUE_DEFS = 150;
 const BASE_WORKER_MEM_MB = 29;
 const EXTRA_WORKER_MEM_MB = 30;
 const MAX_DAG_DEPTH = 100;
+const MAX_DAG_VISITS = 250_000;
 const MAX_PARSE_DEPTH = 64;
 const MAX_OCCURRENCES = 50_000;
 const MAX_SAFE_ENTITY_ID = Number.MAX_SAFE_INTEGER - 1024;
@@ -1259,16 +1260,16 @@ function emitDefinitionStepBytes(
   let nextId = parsed.maxId + 1;
 
   if (!sdrTargetsRep) {
-    const safeName = encodeStepString(name);
-    if (safeName === null) {
-      return `Unsupported control character in synthetic product name for definition #${rep.id}.`;
-    }
     if (ownerPdId !== undefined && closed.has(ownerPdId)) {
       const pdsId = nextId++;
       const sdrId = nextId++;
       lines.push(`#${pdsId} = PRODUCT_DEFINITION_SHAPE('','',#${ownerPdId});`);
       lines.push(`#${sdrId} = SHAPE_DEFINITION_REPRESENTATION(#${pdsId},#${rep.id});`);
     } else {
+      const safeName = encodeStepString(name);
+      if (safeName === null) {
+        return `Unsupported control character in synthetic product name for definition #${rep.id}.`;
+      }
       const [acId, apdId, pcId, pdcId, prodId, pdfId, pdId, pdsId, sdrId] = Array.from({ length: 9 }, () => nextId++);
       lines.push(`#${acId} = APPLICATION_CONTEXT('core data for automotive mechanical design processes');`);
       lines.push(`#${apdId} = APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#${acId});`);
@@ -1409,8 +1410,8 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
       }
       items.push(it.id);
       const itemEnt = entities.get(it.id)!;
-      if (ent.type === "MANIFOLD_SURFACE_SHAPE_REPRESENTATION" && BARE_SHELL_TYPES.has(itemEnt.type)) {
-        return { splittable: false, reason: `Unsupported bare shell ${itemEnt.type} (#${it.id}) directly in MSSR #${id}.` };
+      if (BARE_SHELL_TYPES.has(itemEnt.type)) {
+        return { splittable: false, reason: `Unsupported bare shell ${itemEnt.type} (#${it.id}) directly in ${ent.type} #${id}.` };
       }
       if (SOLID_ITEM_TYPES.has(itemEnt.type)) solidItems.push(it.id);
       if (itemEnt.type === "MAPPED_ITEM") mappedItems.push(it.id);
@@ -1748,6 +1749,7 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
   const usedSolidIds = new Set<number>();
   let occSeq = 0;
   let nodeSeq = 0;
+  let dagVisits = 0;
 
   function ensureDefinition(
     rep: RepInfo,
@@ -1799,6 +1801,9 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     activeReps: Set<number>,
     depth: number,
   ): string | null {
+    if (++dagVisits > MAX_DAG_VISITS) {
+      return `Assembly DAG traversal exceeded ${MAX_DAG_VISITS} visits; refusing exponential DAG expansion.`;
+    }
     if (depth > MAX_DAG_DEPTH) return `Assembly/mapping depth exceeded ${MAX_DAG_DEPTH}.`;
     const mi = allMappedItems.get(mappedItemId);
     if (!mi) return `Missing MAPPED_ITEM #${mappedItemId}.`;
@@ -1866,10 +1871,13 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
         unitScaleToMm: mappedRep.unitScaleToMm,
       });
     }
-    for (const subMiId of mappedRep.mappedItems) {
-      const subPath = [...nodePath, { key: `mi_${mappedItemId}_${nodeSeq++}`, name: occName }];
-      const err = visitMappedItem(subMiId, mappedRep, worldMat, subPath, occName, activeReps, depth + 1);
-      if (err) return err;
+    if (mappedRep.mappedItems.length > 0) {
+      const subSeg: SplitNodeSegment = { key: `mi_${mappedItemId}_${nodeSeq++}`, name: occName };
+      const subPath = [...nodePath, subSeg];
+      for (const subMiId of mappedRep.mappedItems) {
+        const err = visitMappedItem(subMiId, mappedRep, worldMat, subPath, occName, activeReps, depth + 1);
+        if (err) return err;
+      }
     }
 
     activeReps.delete(mappedRepId);
@@ -1884,6 +1892,9 @@ export function planStepSplit(bytes: Uint8Array): SplitPlan {
     activePds: Set<number>,
     depth: number,
   ): string | null {
+    if (++dagVisits > MAX_DAG_VISITS) {
+      return `Assembly DAG traversal exceeded ${MAX_DAG_VISITS} visits; refusing exponential DAG expansion.`;
+    }
     if (depth > MAX_DAG_DEPTH) return `Assembly DAG depth exceeded ${MAX_DAG_DEPTH}.`;
     if (activePds.has(pdId)) return `Cyclic assembly DAG detected involving PRODUCT_DEFINITION #${pdId}.`;
     activePds.add(pdId);
@@ -2046,7 +2057,7 @@ export function chooseWorkerPlan(plan: SplitPlan, options: WorkerPlanOptions = {
     };
   }
   const effectiveFaces = Number.isFinite(plan.instancedFaces) ? plan.instancedFaces : plan.totalFaces;
-  if (effectiveFaces < MIN_INSTANCED_FACES) {
+  if (!Number.isFinite(effectiveFaces) || effectiveFaces < MIN_INSTANCED_FACES) {
     return {
       workers: 1,
       mode: "unsplit",
