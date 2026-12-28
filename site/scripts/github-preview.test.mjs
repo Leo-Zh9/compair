@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePreview, previewHref, previewNote, previewParams, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
+import { parsePreview, previewHref, previewNote, previewParams, previewScope, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
 
 const params = () => new URLSearchParams({
   repo: "owner/repo", pr: "6", run: "120", base: "a".repeat(40), head: "b".repeat(40),
@@ -255,4 +255,19 @@ test("gives up on GitHub after 45 seconds", async (t) => {
   });
   await assert.rejects(findPreview("github.com/owner/repo/pull/6", new AbortController().signal), /Could not reach GitHub/);
   assert.deepEqual(wait.mock.calls.map((call) => call.arguments), [[45000]]);
+});
+
+
+test("active pair scope distinguishes the listing, omitted CAD and lower-bound totals", () => {
+  const params = new URLSearchParams({ repo: "owner/repo", pr: "12", base: "a".repeat(40), head: "b".repeat(40), unit: "mm", t: "0.15", index: "2" });
+  for (const name of ["one.step", "two.step", "three.step"]) for (const side of ["old", "new"]) params.append(side, name);
+  assert.equal(previewScope(parsePreview(params)), "Pair 3 of 3 listed");
+  params.set("total", "4");
+  assert.equal(previewScope(parsePreview(params)), "Pair 3 of 3 listed · 4 CAD files · 1 not listed");
+  params.set("total", "4+");
+  assert.equal(previewScope(parsePreview(params)), "Pair 3 of 3 listed · at least 4 CAD files · at least 1 not listed");
+  params.set("total", "3+");
+  assert.equal(previewScope(parsePreview(params)), "Pair 3 of 3 listed · at least 3 CAD files · list may be incomplete");
+  params.set("total", "2"); // an invalid claimed total cannot masquerade as coverage
+  assert.equal(previewScope(parsePreview(params)), "Pair 3 of 3 listed");
 });

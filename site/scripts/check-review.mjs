@@ -2655,6 +2655,7 @@ async function studioVariantExport() {
     await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
     await p.getByRole("button", { name: "Flag", exact: true }).click();
     const original = await download();
+    assert.equal(await p.locator(".studio-pr-scope").count(), 0);
     assert.ok(Object.values(original.review).includes("investigate"));
     await buttons.nth(1).click();
     assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
@@ -2686,6 +2687,41 @@ async function studioVariantExport() {
     preview.append("new", "cad/new.obj");
     await p.goto(root + "studio/?preview=1#" + preview);
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    const scopeLink = scope.getByRole("link", { name: "All changed files on GitHub" });
+    const checkScope = async (file, count) => {
+      await scope.waitFor();
+      assert.equal(await scope.locator(".studio-pr-scope-file").textContent(), file);
+      assert.equal(await scope.getByRole("status").textContent(), count);
+      assert.equal(await scopeLink.getAttribute("href"), "https://github.com/owner/repo/pull/12/files");
+      assert.ok(await scope.evaluate(el => {
+        const box = el.getBoundingClientRect(), status = el.querySelector("[role=status]"), link = el.querySelector("a");
+        const text = status.getBoundingClientRect(), target = link.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth + 1 && text.bottom <= box.bottom + 1 && text.right <= box.right + 1 && target.height >= 24 && target.right <= box.right + 1;
+      }));
+      await scopeLink.focus();
+      assert.ok(await scopeLink.evaluate(el => document.activeElement === el));
+    };
+    const closeMobileInspector = async () => {
+      await p.waitForFunction(() => !document.querySelector(".studio-panel") || document.querySelector('.studio-panel[aria-modal="true"]'));
+      const drawer = p.getByRole("dialog", { name: "Inspector" });
+      if (await drawer.count()) {
+        await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+        await drawer.waitFor({ state: "detached" });
+        await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Open inspector panel"));
+      }
+    };
+    await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    // The label remains available without the dismissible inspector on a phone.
+    for (const width of [390, 320]) {
+      await p.setViewportSize({ width, height: 844 });
+      await closeMobileInspector();
+      await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    }
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await p.setViewportSize({ width: 1440, height: 900 });
     const publicReport = await download();
     assert.equal(publicReport.title, "cad/old.obj → cad/new.obj");
     assert.equal(publicReport.source, "https://github.com/owner/repo/pull/12");
@@ -2698,9 +2734,17 @@ async function studioVariantExport() {
     assert.match(publicMarkdown, /Showing 2 of 3 CAD files/);
     preview.set("run", "123");
     preview.set("index", "0");
+    preview.set("total", "300+");
     await p.goto("about:blank");
-    await p.goto(root + "studio/?preview=1#" + preview);
+    // Old Action links still open their original report, then the existing workbench link.
+    await p.goto(root + "compare/?preview=1#" + preview);
+    await p.getByRole("link", { name: "Open workbench", exact: true }).click();
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    await checkScope("plate.step", "Pair 1 of 2 listed · at least 300 CAD files · at least 298 not listed");
+    await p.setViewportSize({ width: 320, height: 844 });
+    await closeMobileInspector();
+    await checkScope("plate.step", "Pair 1 of 2 listed · at least 300 CAD files · at least 298 not listed");
+    await p.setViewportSize({ width: 1440, height: 900 });
     const actionReport = await download();
     assert.equal(actionReport.title, "cad/plate.step → cad/plate.step");
     assert.ok(actionReport.notes.includes("See the GitHub report for exact STEP checks."));

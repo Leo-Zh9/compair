@@ -158,6 +158,16 @@ function list(names: string[]) {
 }
 
 // What to say above the open file. In a preview from a comment the repository has chosen the unit.
+// A browser report always covers the selected pair, not the pull request.
+// A capped GitHub listing gives a lower bound, not a complete file count.
+export function previewScope({ files, index, total }: Preview) {
+  const pair = `Pair ${index + 1} of ${files.length} listed`;
+  if (!total) return pair;
+  const count = parseInt(total), omitted = count - files.length;
+  if (total.endsWith("+")) return `${pair} · at least ${count} CAD ${count === 1 ? "file" : "files"} · ${omitted > 0 ? `at least ${omitted} not listed` : "list may be incomplete"}`;
+  return `${pair} · ${count} CAD ${count === 1 ? "file" : "files"} · ${omitted} not listed`;
+}
+
 export function previewNote({ note, run, files, settings, index }: Preview) {
   const { old, next } = files[index];
   const unitless = !run && [old, next].some((path) => /\.(stl|obj|brep)$/i.test(path));

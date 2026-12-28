@@ -10,7 +10,7 @@ import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, previewScope, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
@@ -2277,6 +2277,7 @@ export function StudioApp() {
     <div
       className="studio-root"
       data-studio-theme={prefsReady ? theme : undefined}
+      data-pr-scope={!!prPreview}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -2563,6 +2564,16 @@ export function StudioApp() {
           </button>
         </div>
       </header>
+
+      {prPreview && prPath && (
+        <section className="studio-pr-scope" aria-label="Pull request review scope">
+          <span className="studio-pr-scope-file" title={prPath}>{prPath.split("/").at(-1)}</span>
+          <span className="studio-pr-scope-count" role="status">{previewScope(prPreview)}</span>
+          <a href={`https://github.com/${prPreview.repo}/pull/${prPreview.pr}/files`} target="_blank" rel="noopener noreferrer" aria-label="All changed files on GitHub">
+            All files <IconExternal />
+          </a>
+        </section>
+      )}
 
       {/* ── Row 2: Docked Workspace ── */}
       <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
