@@ -2409,6 +2409,7 @@ async function drawings() {
   await memoryBudget();
   await reviewAppearance();
   await studioVariantExport();
+  await studioDecisionPersistence();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
@@ -2699,6 +2700,194 @@ async function studioVariantExport() {
     assert.equal(actionReport.title, "cad/plate.step → cad/plate.step");
     assert.ok(actionReport.notes.includes("See the GitHub report for exact STEP checks."));
     assert.ok(actionReport.notes.includes("https://github.com/owner/repo/actions/runs/123"));
+  } finally {
+    await browser.close();
+  }
+}
+
+// Decisions belong to the exact report and pair, not a file name, slot, or URL.
+async function studioDecisionPersistence() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const storeKey = "compair:studio-decisions:v1";
+    const mesh = (height, name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(
+      `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+    const ready = async () => {
+      await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+      await p.getByRole("group", { name: "Detected changes" }).waitFor();
+    };
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    const chooseRow = async () => {
+      await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+      await flag.waitFor();
+    };
+    const runLocal = async (heights) => {
+      await p.goto("about:blank");
+      await p.goto(root + "studio/?files=1");
+      const files = p.getByRole("dialog", { name: "Files and versions" });
+      await files.waitFor();
+      for (let i = 1; i < heights.length; i++) await files.getByRole("button", { name: "Add version", exact: true }).click();
+      const inputs = files.locator("input[type=file]");
+      assert.equal(await inputs.count(), heights.length + 1);
+      await inputs.nth(0).setInputFiles(mesh(20, "base.obj"));
+      for (let i = 0; i < heights.length; i++) await inputs.nth(i + 1).setInputFiles(mesh(heights[i], "revision.obj"));
+      await files.getByRole("button", { name: heights.length > 1 ? `Compare ${heights.length + 1} versions` : "Compare", exact: true }).click();
+      await ready();
+      await chooseRow();
+    };
+    const pressed = () => flag.getAttribute("aria-pressed");
+    await runLocal([24]);
+    await flag.click();
+    assert.equal(await pressed(), "true");
+    const stored = await p.evaluate(key => localStorage.getItem(key), storeKey);
+    assert.ok(stored);
+    assert.doesNotMatch(stored, /base\.obj|revision\.obj|geometry_modified/);
+    assert.equal(JSON.parse(stored).entries.length, 1);
+
+    // A pending sample must not relabel the reviewed local result. Supersede it
+    // with a supported-extension but unreadable pair, then let the sample finish.
+    const originalUrl = p.url();
+    let releaseSample, sampleRequested;
+    const sampleGate = new Promise(resolve => { releaseSample = resolve; });
+    const sampleStarted = new Promise(resolve => { sampleRequested = resolve; });
+    const delayedSample = "**/samples/stealthburner-cw2/report.json";
+    await p.route(delayedSample, async route => {
+      sampleRequested();
+      await sampleGate;
+      await route.continue();
+    });
+    const assembly = p.getByRole("button", { name: "Select assembly" });
+    await assembly.click();
+    await p.getByRole("option", { name: "Stealthburner CW2" }).click();
+    await sampleStarted;
+    assert.equal(p.url(), originalUrl);
+    assert.doesNotMatch(await assembly.innerText(), /Stealthburner/);
+    await p.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([""], "broken-base.obj"));
+      transfer.items.add(new File([""], "broken-head.obj"));
+      document.querySelector(".studio-workspace").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    });
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    await files.locator(".studio-error-line").waitFor();
+    const sampleFinished = p.waitForResponse(response => response.url().endsWith("/samples/stealthburner-cw2/report.json"));
+    releaseSample();
+    await sampleFinished;
+    await p.unroute(delayedSample);
+    await files.getByRole("button", { name: "Close modal" }).click();
+    await chooseRow();
+    assert.equal(await pressed(), "true");
+    assert.equal(p.url(), originalUrl);
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    const sharePanel = p.getByRole("dialog", { name: "Share link" });
+    const assertOriginalExport = async () => {
+      await share.click();
+      const saved = p.waitForEvent("download");
+      await sharePanel.getByRole("button", { name: "Save JSON", exact: true }).click();
+      const report = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+      assert.equal(report.title, "base.obj → revision.obj");
+      assert.deepEqual(Object.values(report.review), ["investigate"]);
+      await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
+    };
+    await assertOriginalExport();
+
+    // A cancelled PR resolution also leaves the last installed source intact.
+    let releasePr, prRequested;
+    const prGate = new Promise(resolve => { releasePr = resolve; });
+    const prStarted = new Promise(resolve => { prRequested = resolve; });
+    const delayedPr = "https://api.github.com/repos/owner/decision-test/pulls/5";
+    await p.route(delayedPr, async route => {
+      prRequested();
+      await prGate;
+      await route.fulfill({ status: 404, json: {} });
+    });
+    await p.getByRole("button", { name: /^Files and versions/ }).click();
+    await files.getByRole("tab", { name: "Pull request" }).click();
+    await files.getByRole("textbox", { name: "GitHub pull request URL" }).fill("https://github.com/owner/decision-test/pull/5");
+    await files.getByRole("button", { name: "Open pull request" }).click();
+    await prStarted;
+    await files.getByRole("button", { name: "Close modal" }).click();
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    releasePr();
+    await p.unroute(delayedPr);
+    await assertOriginalExport();
+    assert.equal(p.url(), originalUrl);
+
+    await runLocal([24]);
+    assert.equal(await pressed(), "true");
+    await runLocal([28]);
+    assert.equal(await pressed(), "false");
+    await runLocal([24, 28, 24]);
+    assert.equal(await pressed(), "true");
+    const revisions = p.getByRole("group", { name: "Compare revision" }).locator(".studio-panel-rev-btn");
+    await revisions.nth(1).click();
+    await chooseRow();
+    assert.equal(await pressed(), "false");
+    await revisions.nth(2).click();
+    await chooseRow();
+    assert.equal(await pressed(), "true");
+    await flag.click();
+    await revisions.nth(0).click();
+    await chooseRow();
+    assert.equal(await pressed(), "false", "duplicate identical pairs share explicit decisions");
+
+    // A pinned public pair with different requested settings is a different decision scope.
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    for (const [sha, height] of [[base, 20], [head, 24]]) {
+      for (const name of ["part.obj", "other.obj"]) {
+        await p.route(`https://raw.githubusercontent.com/owner/decision-test/${sha}/cad/${name}`, route =>
+          route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: mesh(height, name).buffer }));
+      }
+    }
+    const preview = new URLSearchParams({ repo: "owner/decision-test", pr: "1", base, head, unit: "mm", t: "0.15", index: "0" });
+    for (const name of ["part.obj", "other.obj"]) {
+      preview.append("old", "cad/" + name);
+      preview.append("new", "cad/" + name);
+    }
+    const runPreview = async () => {
+      await p.goto("about:blank");
+      await p.goto(root + "studio/?preview=1#" + preview);
+      await ready();
+      await chooseRow();
+    };
+    await runPreview();
+    await flag.click();
+    await runPreview();
+    assert.equal(await pressed(), "true");
+    preview.set("t", "0.25");
+    await runPreview();
+    assert.equal(await pressed(), "false");
+    preview.set("t", "0.15");
+    preview.set("index", "1");
+    await runPreview();
+    assert.equal(await pressed(), "false");
+
+    // Saved data cannot turn an unresolved match into an accepted decision.
+    const chooseUncertain = async () => {
+      await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+      await ready();
+      await p.getByRole("button", { name: /Filter by Match inconclusive/ }).click();
+      await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row, .studio-group-main-btn").first().click();
+      await flag.waitFor();
+      assert.ok(await p.getByRole("button", { name: "Approve", exact: true }).isDisabled());
+    };
+    await chooseUncertain();
+    await flag.click();
+    assert.equal(await pressed(), "true");
+    await p.evaluate(key => {
+      const data = JSON.parse(localStorage.getItem(key));
+      const entry = data.entries[0];
+      const row = Object.keys(entry.decisions)[0];
+      entry.decisions[row] = "accepted";
+      localStorage.setItem(key, JSON.stringify(data));
+    }, storeKey);
+    await p.goto("about:blank");
+    await chooseUncertain();
+    assert.equal(await pressed(), "false");
+    assert.equal(await p.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-pressed"), "false");
   } finally {
     await browser.close();
   }
