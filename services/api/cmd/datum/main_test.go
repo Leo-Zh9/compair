@@ -141,7 +141,7 @@ esac
 	}{
 		{"diff -format jsno ../missing.step ../also-missing.step", "unsupported output format", 2},
 		{"git -format yaml NOT_A_REV NOT_A_REV missing.step", "unsupported output format", 2},
-		{"git -time-limit 2s HEAD~ HEAD a.step", "| geometry inconclusive | `cover` | the shape check ran out of time", 0},
+		{"git -time-limit 2s HEAD~ HEAD a.step", "| shape inconclusive | `cover` | the shape check ran out of time", 0},
 		{"git -time-limit 2s -json-output ../a.json HEAD~ HEAD a.step", "ran out of time", 0},
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "| `cover` | the shape check ran out of time |", 0},
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "\n- `prints/![x](y).stl`\n", 0},

@@ -558,6 +558,18 @@ async function drawings() {
     await p.getByRole("button", { name: "Filter changes by category" }).click();
     const categories = p.getByRole("listbox", { name: "Change categories" });
     await categories.waitFor();
+    const metadataOption = categories.getByRole("option", { name: /Renamed, renumbered or recolored/ });
+    await metadataOption.waitFor();
+    assert.equal(await metadataOption.locator(".studio-cat-option-label").evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth &&
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+    }), true, "the full category label fits on a small phone");
+    await metadataOption.click();
+    const categoryTrigger = p.getByRole("button", { name: "Filter changes by category" });
+    assert.equal(await categoryTrigger.getAttribute("title"), "Renamed, renumbered or recolored");
+    await categoryTrigger.click();
+    await categories.waitFor();
     const dropped = await p.evaluateHandle(() => {
       const dt = new DataTransfer();
       dt.items.add(new File(["v 0 0 0"], "test.obj", { type: "text/plain" }));

@@ -27,7 +27,7 @@ func TestShapeDetailNamesOnlyWhatChanged(t *testing.T) {
 	}
 	for want, c := range map[string]diff.Change{
 		"replaced by its mirror image, or a feature moved to the mirrored place": {Before: props(10, 6), After: props(10, 6), Evidence: map[string]any{"mirrored": true}},
-		"shape changed":          {Before: props(10, 6), After: props(10, 6)},
+		"reshaped":               {Before: props(10, 6), After: props(10, 6)},
 		"faces 6 → 7":            {Before: props(10, 6), After: props(10, 7)},
 		"volume 10.0 → 12.5 mm³": {Before: props(10, 6), After: props(12.5, 6)},
 		"volume 10.000 → 10.001 mm³, faces 6 → 7": {Before: props(10, 6), After: props(10.001, 7)},
@@ -155,8 +155,8 @@ func TestNamesFromTheFileStayText(t *testing.T) {
 	}
 	var out strings.Builder
 	Markdown(&out, "base → head", r)
-	if n := strings.Count(out.String(), want); n != 12 {
-		t.Errorf("%d names are literal text, not 12", n)
+	if n := strings.Count(out.String(), want); n != 11 {
+		t.Errorf("%d names are literal text, not 11", n)
 	}
 	if rest := strings.ReplaceAll(out.String(), want, ""); strings.ContainsAny(rest, "![<`") || strings.Contains(rest, "::") {
 		t.Error(rest)
@@ -207,5 +207,82 @@ func TestFacesThatAreNotDrawn(t *testing.T) {
 		if got := out.String(); !strings.Contains(got, want) || strings.Count(got, "gear") != 10 || !strings.HasSuffix(got, "\n- and 2 more\n") {
 			t.Error(got)
 		}
+	}
+}
+
+func TestHoleShiftAndCanonicalLabels(t *testing.T) {
+	r := &diff.Report{
+		Counts: map[string]int{diff.GeometryModified: 1, diff.GeometryUnknown: 1, diff.UnresolvedIdentity: 1},
+		Changes: []diff.Change{
+			{Category: diff.GeometryModified, Name: "Plate", Evidence: map[string]any{
+				"holes": []any{map[string]any{"change": "moved", "diameter_mm": 5.0, "distance_mm": 2.0}},
+			}},
+			{Category: diff.GeometryUnknown, Name: "ring", Evidence: map[string]any{diff.TimedOut: true}},
+			{Category: diff.UnresolvedIdentity, Name: "pin"},
+		},
+	}
+	var out strings.Builder
+	Markdown(&out, "base → head", r)
+	for _, want := range []string{"1 reshaped, 1 shape inconclusive, 1 match inconclusive", "| reshaped | `Plate` | 5 mm hole moved 2 mm |", "| shape inconclusive | `ring` | the shape check ran out of time", "| match inconclusive | `pin` |"} {
+		if !strings.Contains(out.String(), want) {
+			t.Error(want, out.String())
+		}
+	}
+	out.Reset()
+	if err := CSV(&out, r); err != nil || !strings.Contains(out.String(), "geometry_modified,,Plate") {
+		t.Error(out.String(), err)
+	}
+}
+
+func TestHoleDetailKeepsSmallDifferences(t *testing.T) {
+	evidence := map[string]any{"holes": []any{
+		map[string]any{"change": "moved", "diameter_mm": 5.0, "distance_mm": 0.0002},
+		map[string]any{"change": "resized", "before_mm": 5.0001, "diameter_mm": 5.0004},
+	}}
+	if got, want := holeDetail(evidence), "5 mm hole moved 0.0002 mm; hole resized from 5.0001 to 5.0004 mm"; got != want {
+		t.Errorf("got %q; want %q", got, want)
+	}
+}
+
+func TestDifferingRemarksDoNotClaimUnchanged(t *testing.T) {
+	for _, kind := range []string{"below_threshold", "not_compared", "left_out"} {
+		r := &diff.Report{Remarks: []diff.Remark{{Kind: kind, Text: "Difference needs review.", Differs: true}}}
+		var out strings.Builder
+		Markdown(&out, "revisions", r)
+		if strings.Contains(out.String(), "No changes found.") || !strings.Contains(out.String(), "Difference needs review.") {
+			t.Error(out.String())
+		}
+	}
+}
+
+func TestDistinctGeometryBOMRemains(t *testing.T) {
+	r := &diff.Report{Changes: []diff.Change{{Category: diff.Added, Name: "bolt"}},
+		BOM:         []diff.BOMLine{{Name: "bolt", BaseQty: 1, HeadQty: 2, Delta: 1}},
+		GeometryBOM: []diff.BOMLine{{Name: "bolt", BaseQty: 1, HeadQty: 2, Delta: 1}}}
+	var out strings.Builder
+	Markdown(&out, "revisions", r)
+	if strings.Contains(out.String(), "Parts by geometry") {
+		t.Error(out.String())
+	}
+	r.GeometryBOM[0].HeadQty = 3
+	out.Reset()
+	Markdown(&out, "revisions", r)
+	if !strings.Contains(out.String(), "Parts by geometry") {
+		t.Error(out.String())
+	}
+}
+
+func TestNonDifferingRemarkLimitsUnchangedClaim(t *testing.T) {
+	var out strings.Builder
+	r := &diff.Report{Remarks: []diff.Remark{{Kind: "left_out", Text: "Some shapes were not checked."}}}
+	Markdown(&out, "revisions", r)
+	if !strings.Contains(out.String(), "No changes detected within supported checks.") || !strings.Contains(out.String(), "Some shapes were not checked.") {
+		t.Error(out.String())
+	}
+	r.Registration = &diff.Registration{TranslationMM: [3]float64{10, 0, 0}, Agreeing: 1, Of: 1}
+	out.Reset()
+	Markdown(&out, "revisions", r)
+	if strings.Contains(out.String(), "There are no other changes.") || !strings.Contains(out.String(), "Some shapes were not checked.") {
+		t.Error(out.String())
 	}
 }
