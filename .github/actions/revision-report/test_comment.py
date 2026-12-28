@@ -186,7 +186,8 @@ class CommentTest(unittest.TestCase):
             self.assertEqual(f"| `plate.dxf` | {text} |\n" in body + "\n", detail != "brief")
             # Equal ones are counted, without a place at the top.
             body = render(report(same), detail, url)
-            self.assertIn("1 file · no changes detected within supported checks", body)
+            self.assertIn("1 file · no listed changes, notes in 1 file", body)
+            self.assertNotIn("no changes", body.lower())
             self.assertNotIn("differences", body)
             self.assertEqual(f"| `same.dxf` | No listed changes; see the notes below |\n|  | {equal} |\n" in body + "\n",
                              detail != "brief")
@@ -427,6 +428,11 @@ class CommentTest(unittest.TestCase):
         body = render(report(still), "standard", "url")
         self.assertIn("1 file · model moved as a whole, no other changes detected", body)
         self.assertIn("| Whole model moved 100 mm |\n|  | No other changes detected |", body)
+        noted = json.loads(json.dumps(still))
+        noted["report"]["remarks"] = [{"kind": "left_out", "text": "Colors were not compared.", "differs": False}]
+        body = render(report(noted), "standard", "url")
+        self.assertIn("1 file · model moved as a whole, no other listed changes\n", body)
+        self.assertIn("|  | No other listed changes; see the notes below |\n|  | Colors were not compared. |", body)
         body = render(report(moved), "standard", "url")
         self.assertIn("1 file · 1 change\n", body)
         self.assertIn("| Whole model rotated 90°<br>Moves below are relative to that |\n|  | `Joint` moved 5 mm", body)

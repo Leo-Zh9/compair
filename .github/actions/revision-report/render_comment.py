@@ -577,10 +577,10 @@ def other_rows(file):
         texts.append(f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}")
     texts.extend(remarks(file))
     if not items and not turned and not remarks(file) and (whole or not shift):
-        unchanged = "No changes detected within supported checks"
+        unchanged = "No other changes detected" if texts else "No changes detected within supported checks"
         if remarks(file, differs=False):  # a remark can name input that was not compared
-            unchanged = "No listed changes; see the notes below"
-        state = {"added": "Added", "deleted": "Deleted"}.get(file["state"], "No other changes detected" if texts else unchanged)
+            unchanged = f"No {'other ' if texts else ''}listed changes; see the notes below"
+        state = {"added": "Added", "deleted": "Deleted"}.get(file["state"], unchanged)
         if file["state"] == "added" and file.get("exactExistingBlob") is True:
             state += " (exact Git blob match with an unchanged file)"
         if file["state"] in MISSING:
@@ -692,16 +692,19 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         parts.append(count(total, "change"))
     elif not (missing or unpaired) and (files or not to_compare):
         shifts = [whole for shift, whole in map(model_shift, files) if shift]
+        noted = sum(bool(remarks(f, differs=False)) for f in files)  # as in the rows, see other_rows()
         turned = sum(map(spins, files))
         if shifts:
             noun = "drawing" if all(f["report"]["registration"].get("drawing") for f in files if model_shift(f)[0]) else "model"
             who = count(len(shifts), noun) if len(files) > 1 else noun
-            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not (turned or differing or loose) else " moved"))
+            rest = "no other listed changes" if noted else "no other changes detected"
+            parts.append(who + (f" moved as a whole, {rest}" if all(shifts) and not (turned or differing or loose) else " moved"))
         elif loose and not (turned or differing):
             which = "it is" if len(files) == 1 else f"{loose} {'is' if loose == 1 else 'are'}"
             parts.append(f"no change found, but {which} not identical")
         elif not (turned or differing):
-            parts.append("no changes detected within supported checks" if files else "no CAD files changed")
+            unchanged = "no changes detected within supported checks" if files else "no CAD files changed"
+            parts.append(f"no listed changes, notes in {count(noted, 'file')}" if noted else unchanged)
         if turned:
             parts.append(f"{count(turned, 'part')} turned")
     parts.extend(f"{words} in {count(n, 'file')}" for words, n in differing.items())
