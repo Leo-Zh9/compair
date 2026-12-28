@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/csv"
 	"encoding/json"
@@ -831,12 +832,16 @@ esac
 		return repo, rep
 	}
 
-	run := func(repo, cache, rep, mode, verdict string) string {
+	run := func(repo, cache, rep, mode, verdict string, jsonPath ...string) string {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintSurfaceMatchVerdicts$")
 		cmd.Dir = repo
+		args := "reprint -stl prints -report " + rep
+		if len(jsonPath) > 0 {
+			args += " -json-output " + jsonPath[0]
+		}
 		cmd.Env = append(os.Environ(),
-			"TEST_DATUM_ARGS=reprint -stl prints -report "+rep+" HEAD~ HEAD a.step",
+			"TEST_DATUM_ARGS="+args+" HEAD~ HEAD a.step",
 			"DATUM_GEOM="+tool,
 			"DATUM_CACHE="+cache,
 			"MOCK_MODE="+mode,
@@ -850,6 +855,92 @@ esac
 	}
 
 	boxNow := box(10, 10, 20)
+	t.Run("structured shortlist preserves Markdown and pins the actual files", func(t *testing.T) {
+		repo, rep := setupRepo("structured", boxNow)
+		cache := t.TempDir()
+		verdict := `{"state":"matched","max_mm":0.04}`
+		original := run(repo, cache, rep, "", verdict)
+		first, second := filepath.Join(root, "shortlist-one.json"), filepath.Join(root, "shortlist-two.json")
+		if out := run(repo, cache, rep, "", verdict, first); out != original {
+			t.Fatalf("Markdown changed:\n%s\n%s", original, out)
+		}
+		run(repo, cache, rep, "", verdict, second)
+		read := func(path string) []byte {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		if !bytes.Equal(read(first), read(second)) {
+			t.Fatal("shortlist output is not deterministic")
+		}
+		var report printShortlist
+		if err := json.Unmarshal(read(first), &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.Format != "compair.print-shortlist/1" || report.State != "completed_advisory" || report.Scope != "size_filtered_advisory" || report.Source != "git_inventory" {
+			t.Fatalf("unexpected scope: %+v", report)
+		}
+		git := func(rev string) string {
+			cmd := exec.Command("git", "rev-parse", rev)
+			cmd.Dir = repo
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		if report.BaseCommit != git("HEAD~") || report.HeadCommit != git("HEAD") {
+			t.Fatal("commit pins do not identify Git revisions")
+		}
+		if len(report.Steps) != 1 || report.Steps[0].ReportSource != "supplied_unverified" || report.Steps[0].EvidenceSHA256 == "" || report.Steps[0].BasePath != "a.step" || report.Steps[0].HeadPath != "a.step" {
+			t.Fatalf("step identity: %+v", report.Steps)
+		}
+		pin := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+		if report.Steps[0].Base == nil || report.Steps[0].Base.SHA256 != pin([]byte("1000 600 bracket sha-base")) || report.Steps[0].Head == nil || report.Steps[0].Head.SHA256 != pin([]byte("2000 1000 bracket sha-head")) || report.Steps[0].Report == nil || report.Steps[0].Report.SHA256 != pin(read(rep)) {
+			t.Fatal("STEP or supplied-report bytes not pinned")
+		}
+		if len(report.Files) != 1 || report.Files[0].GitBlob != git("HEAD:prints/bracket.stl") || report.Files[0].Resolved == nil || report.Files[0].Resolved.SHA256 != pin([]byte(boxNow)) {
+			t.Fatalf("STL identity: %+v", report.Files)
+		}
+		if len(report.Candidates) != 1 || report.Candidates[0].Status != "matched_sampled" || report.Candidates[0].MaxMM == nil || *report.Candidates[0].MaxMM != .04 || report.Candidates[0].Part != "bracket" || report.Candidates[0].Quantity != 1 || report.Candidates[0].Definition != "d1" {
+			t.Fatalf("candidate: %+v", report.Candidates)
+		}
+	})
+	t.Run("machine shortlist keeps uncertain and nonmatching states separate", func(t *testing.T) {
+		repo, rep := setupRepo("structured-states", boxNow)
+		for i, c := range []struct{ verdict, status string }{
+			{`{"state":"not_proven","max_mm":0.21,"reason":"incomplete face checks"}`, "not_proven"},
+			{`{"state":"mirrored","max_mm":1,"mirror_max_mm":0.04}`, "mirrored"},
+			{`{"state":"no_match","max_mm":1}`, "no_match"},
+			{`{"state":"not_checked","reason":"timeout"}`, "not_checked"},
+			{`{"state":"matched","max_mm":0.1501}`, "not_checked"},
+		} {
+			path := filepath.Join(root, fmt.Sprintf("shortlist-state-%d.json", i))
+			run(repo, t.TempDir(), rep, "", c.verdict, path)
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report printShortlist
+			if err := json.Unmarshal(b, &report); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, row := range report.Candidates {
+				if row.Status == "matched_sampled" {
+					t.Fatalf("unsafe promotion for %s", c.verdict)
+				}
+				if row.Status == c.status {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("missing %s: %+v", c.status, report.Candidates)
+			}
+		}
+	})
 	t.Run("matched and cached", func(t *testing.T) {
 		write("match.log", "", 0o644)
 		repo, rep := setupRepo("matched", boxNow)

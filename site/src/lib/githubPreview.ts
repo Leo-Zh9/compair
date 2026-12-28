@@ -67,6 +67,14 @@ export function previewHref(p: Preview) {
   return route + "?preview=1#" + previewParams(p).toString();
 }
 
+// A mixed review has one pair reader, even if its selected file is a model.
+export const pairPreview = (p: Preview) => p.files.some(file => kind(file.next) !== "model");
+
+export function studioPreviewHref(p: Preview) {
+  const pair = pairPreview(p);
+  return "/studio/?preview=1" + (pair ? "&review=pair" : "") + "#" + previewParams(p).toString();
+}
+
 const limit = 100 * 1024 * 1024;
 
 async function body(response: Response, max: number) {

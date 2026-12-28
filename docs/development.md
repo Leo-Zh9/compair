@@ -49,7 +49,22 @@ services/api/bin/datum git BASE HEAD CAD/old.step CAD/new.step
 services/api/bin/datum reprint -stl STLs BASE HEAD CAD/assembly.step
 ```
 
-`reprint` matches released STL files to STEP parts and reports which prints need updating. `-report FILE` reuses the JSON report that `datum git` or `datum diff` wrote for the same files with `-json-output`. `datum prints` and `datum reprint -prints` do the same in two steps, and only the first one needs the repository. The Action uses these. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md).
+`reprint` finds candidate released STL files for changed STEP parts and reports evidence for reviewing them. `-report FILE` reuses the JSON report that `datum git` or `datum diff` wrote for the same files with `-json-output`. `datum prints` and `datum reprint -prints` do the same in two steps, and only the first one needs the repository. The Action uses these. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md) for a historical report.
+
+Add `-json-output shortlist.json` before the revisions or file arguments to write
+`compair.print-shortlist/1` alongside the unchanged Markdown output. Its records
+separate measured sample matches, mirrors, measured non-matches, size-only
+candidates, missing or unproven correspondence, and checks that did not finish.
+These are advisory file-change findings, not a recommendation that a print is
+safe or unnecessary. The output includes exact Git commit/blob identifiers when
+available, normalized report digests, and SHA-256/length of observed STEP and
+candidate STL files where bytes are present (512 MiB total pin-read budget).
+Git blobs can identify LFS pointers; cached descriptors do not establish a
+resolved-file pin. Staged manifests and supplied reports are not independently
+verified; mutable local files are observed at output time. A failed command
+produces no new shortlist: do not reuse a previous output after a nonzero exit.
+The [frozen benchmark](print-shortlist-benchmark.md) records the source cases
+and matcher limits.
 
 ## Full workbench
 
@@ -74,3 +89,21 @@ Run `make bench-a` through `make bench-d` after fetching the datasets and genera
 Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it. To see a branch, run it locally as above. GitHub Pages builds the same app under `/compair/` when enabled. Keep `site/out/` under 28 MB. CAD samples retain their upstream licenses. Each published sample includes source revisions and attribution.
 
 See the [site development guide](../site/README.md) for asset generation and sample maintenance.
+
+### Local extraction cache
+
+The native STEP tools reuse extracted geometry in `DATUM_CACHE` (otherwise
+the operating system's user cache directory). Keep this directory on a
+trusted local filesystem, not in the repository being reviewed or in a
+shared cache exposed to untrusted jobs. Entries can contain derived CAD
+geometry; do not publish or upload them as workflow caches.
+
+Concurrent native comparisons of the same source and worker version share
+one extraction. A publisher holds a filesystem lock and writes to a private
+temporary directory before publishing the complete result; a failed or
+time-limited worker cannot replace a valid entry. Lock files are retained so
+waiting processes always refer to the same lock. Remove the cache only when
+no comparisons are using it.
+
+The extraction manifest must parse, and its source digest, when present,
+must match the input. This does not audit every B-rep or mesh artifact's bytes.
