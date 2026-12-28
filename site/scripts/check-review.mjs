@@ -2420,6 +2420,7 @@ async function drawings() {
   await studioComparisonSettings();
   await checkResponsive();
   await checkCompactSplit();
+  await import("./check-local-review-vault.mjs");
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
