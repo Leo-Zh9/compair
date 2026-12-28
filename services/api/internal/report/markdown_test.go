@@ -61,8 +61,8 @@ func TestShiftWithoutOtherChanges(t *testing.T) {
 		Markdown(&out, "base → head", r)
 		return out.String()
 	}
-	const none = "No changes found."
-	const only = "There are no other changes."
+	const none = "No changes detected within supported checks."
+	const only = "No other changes detected within supported checks."
 	if got := render(&diff.Report{}); !strings.Contains(got, none) || strings.Contains(got, only) {
 		t.Fatal(got)
 	}
@@ -93,7 +93,7 @@ func TestSpinsAreNotCalledUnchanged(t *testing.T) {
 	for _, shift := range []*diff.Registration{nil, {TranslationMM: [3]float64{100, 0, 0}, Agreeing: 6, Of: 6}} {
 		var out strings.Builder
 		Markdown(&out, "base → head", &diff.Report{Registration: shift, SymmetricSpins: 1})
-		if got := out.String(); !strings.Contains(got, "1 part occurrence only turned about its own axis") || strings.Contains(got, "no other changes") ||
+		if got := out.String(); !strings.Contains(got, "1 part occurrence only turned about its own axis") || strings.Contains(got, "No other changes") ||
 			strings.Contains(got, "No changes") || strings.Contains(got, "whole model") != (shift != nil) {
 			t.Error(got)
 		}
@@ -249,7 +249,7 @@ func TestDifferingRemarksDoNotClaimUnchanged(t *testing.T) {
 		r := &diff.Report{Remarks: []diff.Remark{{Kind: kind, Text: "Difference needs review.", Differs: true}}}
 		var out strings.Builder
 		Markdown(&out, "revisions", r)
-		if strings.Contains(out.String(), "No changes found.") || !strings.Contains(out.String(), "Difference needs review.") {
+		if strings.Contains(out.String(), "No changes") || !strings.Contains(out.String(), "Difference needs review.") {
 			t.Error(out.String())
 		}
 	}
@@ -276,13 +276,14 @@ func TestNonDifferingRemarkLimitsUnchangedClaim(t *testing.T) {
 	var out strings.Builder
 	r := &diff.Report{Remarks: []diff.Remark{{Kind: "left_out", Text: "Some shapes were not checked."}}}
 	Markdown(&out, "revisions", r)
-	if !strings.Contains(out.String(), "No changes detected within supported checks.") || !strings.Contains(out.String(), "Some shapes were not checked.") {
+	if !strings.Contains(out.String(), "No listed changes; see the notes below.") || strings.Contains(out.String(), "No changes") ||
+		!strings.Contains(out.String(), "Some shapes were not checked.") {
 		t.Error(out.String())
 	}
 	r.Registration = &diff.Registration{TranslationMM: [3]float64{10, 0, 0}, Agreeing: 1, Of: 1}
 	out.Reset()
 	Markdown(&out, "revisions", r)
-	if strings.Contains(out.String(), "There are no other changes.") || !strings.Contains(out.String(), "Some shapes were not checked.") {
+	if strings.Contains(out.String(), "No other changes") || !strings.Contains(out.String(), "Some shapes were not checked.") {
 		t.Error(out.String())
 	}
 }

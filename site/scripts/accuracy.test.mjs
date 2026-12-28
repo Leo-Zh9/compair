@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compare } from "../src/formats/compare.ts";
@@ -94,6 +97,27 @@ test("qualified controlled accuracy fixtures remain within acceptance limits", {
   assert.equal(run.status, 0, run.stdout + "\n" + run.stderr);
 });
 
+
+test("the JSON report records the threshold, precision and geometry libraries of the run", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "accuracy-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const installed = (name) => JSON.parse(readFileSync(new URL("../node_modules/" + name + "/package.json", import.meta.url))).version;
+  const report = (...args) => {
+    const file = join(folder, "report.json");
+    const run = spawnSync(process.execPath, ["scripts/accuracy/run.mjs", "--json", file, ...args],
+      { cwd: new URL("../", import.meta.url), encoding: "utf8", timeout: 60_000 });
+    assert.equal(run.status, 0, run.stdout + "\n" + run.stderr);
+    return JSON.parse(readFileSync(file, "utf8"));
+  };
+  const cad = report("--only", "STEP/move-0.5");
+  assert.deepEqual(cad.threshold_mm, [0.001]);
+  assert.deepEqual(cad.precision, ["standard"]);
+  assert.deepEqual(cad.libraries, Object.fromEntries(["three", "three-mesh-bvh", "occt-import-js"].map((name) => [name, installed(name)])));
+  const drawing = report("--only", "DXF/radius-0.02", "--tolerance", "0.15");
+  assert.deepEqual(drawing.threshold_mm, [0.0001]);
+  assert.deepEqual(drawing.precision, []);
+  assert.deepEqual(Object.keys(drawing.libraries), ["three", "three-mesh-bvh"]);
+});
 
 test("known identity and before/after values are independently checked", () => {
   const fixture = { expected: {

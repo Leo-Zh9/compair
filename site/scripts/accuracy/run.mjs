@@ -1,6 +1,6 @@
 // Runs the real browser comparison engine under Node with independent, generated ground truth.
 // Diagnostic by default; --gate fails on any classification or measurement miss.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -30,10 +30,11 @@ const rows = [];
 for (const { base, head, ...test } of all) {
   if (override !== undefined) test.settings = { ...test.settings, tolerance: override };
   const start = performance.now();
-  let result;
-  try { result = judge(test, (await compare(base, head, reader, test.settings)).report); }
+  let result, report;
+  try { ({ report } = await compare(base, head, reader, test.settings)); result = judge(test, report); }
   catch (error) { result = { outcome: "error", error: String(error?.message ?? error), measurement: null }; }
-  const row = { ...test, ...result, elapsedMs: Math.round(performance.now() - start) };
+  const row = { ...test, ...result, threshold_mm: report?.threshold_mm, precision: report?.error_bounds?.precisionTier,
+    elapsedMs: Math.round(performance.now() - start) };
   rows.push(row);
   const m = row.measurement;
   const measured = m?.actual === undefined ? "" : " (" + m.actual.toPrecision(5) + " " + m.unit +
@@ -48,5 +49,11 @@ console.table(formats.map((format) => ({ format, total: perFormat[format].total,
   direction_ok: perFormat[format].direction.match, partial: perFormat[format].coverage.partial,
   incomplete: perFormat[format].coverage.inconclusive })));
 console.log("Accepted " + accepted + "/" + rows.length + " cases; " + JSON.stringify(summary));
-if (values.json) writeFileSync(values.json, JSON.stringify({ schema: 2, revision, node: process.version, summary, perFormat, accepted, rows }, null, 2) + "\n");
+const distinct = (key) => [...new Set(rows.map((r) => r[key]).filter((v) => v !== undefined))];
+const version = (name) => JSON.parse(readFileSync(new URL("../../node_modules/" + name + "/package.json", import.meta.url))).version;
+// The CAD reader is only loaded for STEP, IGES and BREP cases.
+const libraries = Object.fromEntries(["three", "three-mesh-bvh", ...(occt ? ["occt-import-js"] : [])].map((name) => [name, version(name)]));
+if (values.json) writeFileSync(values.json, JSON.stringify({ schema: 3, revision, node: process.version,
+  threshold_mm: distinct("threshold_mm"), precision: distinct("precision"), libraries,
+  summary, perFormat, accepted, rows }, null, 2) + "\n");
 if (values.gate && accepted !== rows.length) process.exitCode = 1;
