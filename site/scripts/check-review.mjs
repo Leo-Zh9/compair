@@ -3717,6 +3717,16 @@ async function studioUnitRefit() {
   try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
+    await p.addInitScript(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function() {
+        if (this.name === "base-meters.obj" && window.holdRefitRead) {
+          window.holdRefitRead = false;
+          await new Promise(resolve => { window.releaseRefitRead = resolve; });
+        }
+        return read.call(this);
+      };
+    });
     const files = p.getByRole("dialog", { name: "Files and versions" });
     const inputs = files.locator("input[type=file]");
     const panel = p.getByRole("group", { name: "Compare revision" });
@@ -3755,10 +3765,16 @@ async function studioUnitRefit() {
     };
     const waitRefit = async (moveFocus = false) => {
       await action.focus();
+      // The tiny OBJ may finish before a separate HUD locator observes it.
+      // Pause one real file read so focus moves during, not after, the refit.
+      if (moveFocus) await p.evaluate(() => { window.holdRefitRead = true; });
       await action.press("Enter");
       if (moveFocus) {
+        await p.waitForFunction(() => typeof window.releaseRefitRead === "function");
         await progress.waitFor();
         await p.locator(".studio-files-trigger").focus();
+        assert.equal(await p.locator(".studio-files-trigger").evaluate(el => document.activeElement === el), true);
+        await p.evaluate(() => { window.releaseRefitRead(); delete window.releaseRefitRead; });
       }
       await progress.waitFor({ state: "hidden" });
       await hint.waitFor({ state: "hidden" });
