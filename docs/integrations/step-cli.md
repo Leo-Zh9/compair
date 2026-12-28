@@ -2,6 +2,20 @@
 
 The command-line program is called `datum`. It compares two STEP revisions using the same exact geometry path as the GitHub Action. The browser and the Action cover additional formats; their sampled shape results have different limits. See [formats](../formats.md).
 
+## Install into a separate directory
+
+From a trusted Compair checkout, the helper builds the same native CLI and installs the locked Python runtime packages used by the GitHub Action. It requires Git, Bash, Python 3.12 and the Go version in [go.mod](../../services/api/go.mod), but does not install Node, Docker, FreeCAD or the database. It builds the committed native sources in a separate directory, ignoring local Go workspaces and build flags, and does not edit your shell configuration. Linux x86-64 has been tested; other platforms are not verified by this helper.
+
+```sh
+mkdir -p "$HOME/.local/opt"
+bash docs/integrations/install-step-cli.sh "$HOME/.local/opt/compair"
+export PATH="$HOME/.local/opt/compair/bin:$PATH"
+```
+
+The installed launcher uses its own geometry worker, so you can run `datum` in another repository without setting `DATUM_GEOM`. Keep the installation in its original location (Python virtual environments are not relocatable). `source-revision.txt`, `worker-version.json` and `python-versions.txt` record its source and runtime versions; this is a source installation, not a bit-reproducible binary distribution. Install into a different new directory to switch versions. An incomplete install is left for inspection, without an executable launcher.
+
+The install downloads dependencies, including native geometry wheels. It does not publish files or require a Compair account. A private `DATUM_CACHE` can be set as described below.
+
 ## Install from source
 
 In a Linux or macOS shell with Git, Go (the version in [go.mod](../../services/api/go.mod)) and Python 3.12 installed, choose a checkout you trust. The commands below use the worker's locked runtime dependencies, as the Action does. A standalone CLI comparison does not require the site, Node, pnpm, Docker, PostgreSQL or FreeCAD.
@@ -34,8 +48,10 @@ The tool caches geometry locally (under the OS user cache directory unless `DATU
 From the Compair checkout, run:
 
 ```sh
-bash docs/integrations/verify-step-cli.sh
+DATUM="$(command -v datum)" bash docs/integrations/verify-step-cli.sh
 ```
+
+For the manual source build, omit `DATUM` to use the binary in the checkout.
 
 This compares a committed controlled gantry fixture whose linear rail grew from 360 to 380 mm. It checks that JSON reports a geometry change, that the same change trips an explicit policy gate, and that comparing the identical input does not trip that gate. No external CAD downloads or regeneration are needed.
 
