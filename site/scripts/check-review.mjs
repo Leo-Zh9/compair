@@ -3589,6 +3589,13 @@ async function studioHoverCoalescing() {
     const canvas = p.locator(".studio-stage canvas");
     await canvas.waitFor();
     const tip = p.locator(".studio-hover-tip");
+    // A visible canvas can still have the default 300 × 150 size.
+    // Measure the picking grid only after the renderer fills the stage.
+    await p.waitForFunction(() => {
+      const el = document.querySelector(".studio-stage canvas");
+      return el && el.clientWidth > 300 && el.clientWidth === el.parentElement.clientWidth
+        && el.clientHeight === el.parentElement.clientHeight;
+    });
     const point = await canvas.evaluate(async el => {
       const r = el.getBoundingClientRect();
       for (const y of [.38,.44,.5,.56,.62]) for (const x of [.35,.42,.49,.56,.63,.70]) {
