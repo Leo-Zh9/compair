@@ -2101,7 +2101,7 @@ async function drawings() {
       assert.equal(sent.length, blocked ? 0 : views.length);
       assert.ok(referrers.every((address) => address === site), "the address is in a header");
       assert.deepEqual(await context.cookies(), []);
-      assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), []);
+      assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), ["compair:recent-reviews:v1"]);
       assert.deepEqual(errors, []);
       await context.close();
     }

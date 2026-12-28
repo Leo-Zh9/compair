@@ -3,11 +3,9 @@
 import { useCallback, useRef, useState } from "react";
 import type { DragMode, OverlayFocus, SingleMode, StudioLayout } from "./StudioViewport";
 
-const SINGLE_MODES: { id: SingleMode; label: string }[] = [
-  { id: "standard", label: "Standard" },
-  { id: "wipe", label: "Wipe" },
-  { id: "overlay", label: "Overlay" },
-];
+import { studioActions, studioHint } from "./studioActions";
+
+const SINGLE_MODES = ["standard", "wipe", "overlay"] as const;
 
 const TICK_COUNT = 21;
 const DETENTS = [0, 50, 100];
@@ -66,6 +64,22 @@ function IconFade() {
   );
 }
 
+function IconLink() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7L7.7 4.6M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l1.1-1.1" />
+    </svg>
+  );
+}
+
+function IconUnlink() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.5 5.5 11.7 4.3a2.4 2.4 0 0 1 3.4 3.4l-1.2 1.2M5.5 10.5l-1.2 1.2a2.4 2.4 0 0 1-3.4-3.4l1.2-1.2M2.5 2.5l11 11" />
+    </svg>
+  );
+}
+
 export interface VernierScrubberProps {
   layout: StudioLayout;
   singleMode: SingleMode;
@@ -74,6 +88,8 @@ export interface VernierScrubberProps {
   onOverlayFocus: (focus: OverlayFocus) => void;
   fadeUnchanged: boolean;
   onToggleFade: () => void;
+  synced: boolean;
+  onToggleSync: () => void;
   dragMode?: DragMode;
   onToggleDragMode?: () => void;
   wipe: number;
@@ -97,6 +113,8 @@ export function VernierScrubber({
   onOverlayFocus,
   fadeUnchanged,
   onToggleFade,
+  synced,
+  onToggleSync,
   dragMode = "orbit",
   onToggleDragMode,
   wipe,
@@ -119,7 +137,7 @@ export function VernierScrubber({
   const [pctDraft, setPctDraft] = useState("");
 
   const effectiveTarget = targetWipe ?? wipe;
-  const modeIndex = Math.max(0, SINGLE_MODES.findIndex((m) => m.id === singleMode));
+  const modeIndex = Math.max(0, SINGLE_MODES.indexOf(singleMode));
 
   const valueFromClientX = useCallback((clientX: number, snapRadius = 0) => {
     const el = rulerRef.current;
@@ -357,13 +375,15 @@ export function VernierScrubber({
               />
               {SINGLE_MODES.map((m) => (
                 <button
-                  key={m.id}
+                  key={m}
                   type="button"
                   className="studio-mode-btn"
-                  aria-pressed={singleMode === m.id}
-                  onClick={() => onSingleMode(m.id)}
+                  aria-pressed={singleMode === m}
+                  onClick={() => onSingleMode(m)}
+                  title={studioHint(studioActions[m])}
+                  aria-keyshortcuts={studioActions[m].key}
                 >
-                  {m.label}
+                  {studioActions[m].label}
                 </button>
               ))}
             </div>
@@ -375,11 +395,11 @@ export function VernierScrubber({
               className="studio-bar-btn"
               aria-pressed={fadeUnchanged}
               onClick={onToggleFade}
-              title="Fade unchanged parts (F)"
-              aria-label="Fade unchanged parts"
+              title={studioHint(studioActions.fade)}
+              aria-label={studioActions.fade.label}
             >
               <IconFade />
-              <span className="studio-bar-fade-label-full">Fade unchanged</span>
+              <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
             </button>
 
             {onToggleDragMode && (
@@ -388,11 +408,11 @@ export function VernierScrubber({
                 className="studio-bar-btn"
                 aria-pressed={dragMode === "pan"}
                 onClick={onToggleDragMode}
-                title="Pan by dragging (P · or right-drag)"
-                aria-label="Pan by dragging"
+                title={studioHint(studioActions.pan)}
+                aria-label={studioActions.pan.label}
               >
                 <IconPan />
-                <span className="studio-bar-fade-label-full">Pan</span>
+                <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
               </button>
             )}
 
@@ -402,25 +422,37 @@ export function VernierScrubber({
               type="button"
               className="studio-bar-btn"
               onClick={onFitAll}
-              title="Reset view (R)"
-              aria-label="Reset view"
+              title={studioHint(studioActions.reset)}
+              aria-label={studioActions.reset.label}
             >
               <IconFit />
-              <span>Reset view</span>
+              <span>{studioActions.reset.label}</span>
             </button>
           </>
         ) : (
           <>
             <button
               type="button"
+              className="studio-bar-btn studio-sync-btn"
+              aria-pressed={synced}
+              aria-keyshortcuts={studioActions.sync.key}
+              title={studioHint(studioActions.sync)}
+              onClick={onToggleSync}
+            >
+              {synced ? <IconLink /> : <IconUnlink />}
+              <span>{studioActions.sync.label}</span>
+            </button>
+
+            <button
+              type="button"
               className="studio-bar-btn"
               aria-pressed={fadeUnchanged}
               onClick={onToggleFade}
-              title="Fade unchanged parts across all panes (F)"
-              aria-label="Fade unchanged parts"
+              title={studioHint(studioActions.fade)}
+              aria-label={studioActions.fade.label}
             >
               <IconFade />
-              <span>Fade unchanged</span>
+              <span>{studioActions.fade.label}</span>
             </button>
 
             {onToggleDragMode && (
@@ -429,11 +461,11 @@ export function VernierScrubber({
                 className="studio-bar-btn"
                 aria-pressed={dragMode === "pan"}
                 onClick={onToggleDragMode}
-                title="Pan by dragging (P · or right-drag)"
-                aria-label="Pan by dragging"
+                title={studioHint(studioActions.pan)}
+                aria-label={studioActions.pan.label}
               >
                 <IconPan />
-                <span>Pan</span>
+                <span>{studioActions.pan.label}</span>
               </button>
             )}
 
@@ -443,11 +475,11 @@ export function VernierScrubber({
               type="button"
               className="studio-bar-btn"
               onClick={onFitAll}
-              title="Reset view across all panes (R)"
-              aria-label="Reset view"
+              title={studioHint(studioActions.reset)}
+              aria-label={studioActions.reset.label}
             >
               <IconFit />
-              <span>Reset view</span>
+              <span>{studioActions.reset.label}</span>
             </button>
           </>
         )}
