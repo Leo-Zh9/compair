@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cadquery as cq
 
-REVISION = 1
+REVISION = 2
 
 
 def block(x, y, z, center):
@@ -56,7 +56,7 @@ def build(revision):
                  loc=cq.Location(cq.Vector(0, -7 if revision == 1 else 7, 11)))
     if revision == 2:
         assembly.add(guide(), name="cable_guide",
-                     loc=cq.Location(cq.Vector(37, -22, 3)))
+                     loc=cq.Location(cq.Vector(11, -22, 3)))
     return assembly
 
 
