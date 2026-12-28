@@ -595,6 +595,11 @@ export function StudioApp() {
   const [toast, setToast] = useState<string | null>(null);
 
   const compareAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    const active = compareAbortRef.current;
+    compareAbortRef.current = null;
+    active?.abort();
+  }, []);
   const dragDepthRef = useRef(0);
   const sampleMenuRef = useRef<HTMLDivElement | null>(null);
   const shortcutsRef = useRef<HTMLDivElement | null>(null);
@@ -604,6 +609,8 @@ export function StudioApp() {
   const prevHtmlRef = useRef<{ bg: string; colorScheme: string; studioTheme: string | undefined } | null>(null);
   const prefsHydratedRef = useRef(false);
   const [prefsReady, setPrefsReady] = useState(false);
+  const localFileAccept = prefsReady && matchMedia("(pointer: fine)").matches
+    ? ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae" : undefined;
   const pendingRestoreRef = useRef<PendingUrlRestore | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -894,7 +901,7 @@ export function StudioApp() {
 
     try {
       if (id === "gantry-3way") {
-        const loaded = await loadSample("gantry-review");
+        const loaded = await loadSample("gantry-review", abort.signal);
         abort.signal.throwIfAborted();
         const built = buildGantry3WayVariants(loaded);
         // Demo revisions have no complete artifact pin here. Keep them session-only.
@@ -907,7 +914,7 @@ export function StudioApp() {
         setFitKey((k) => k + 1);
         applyPendingRestore(built, `sample:${id}`);
       } else {
-        const loaded = await loadSample(id);
+        const loaded = await loadSample(id, abort.signal);
         abort.signal.throwIfAborted();
         const info = sampleByName(id);
         const rev: VariantRevision = {
@@ -3493,10 +3500,14 @@ export function StudioApp() {
                     <label className="studio-file-slot" data-filled={!!localBase}>
                       <input
                         type="file"
-                        accept=".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae"
-                        style={{ display: "none" }}
+                        accept={localFileAccept}
+                        className="sr-only"
+                        aria-label="Base file"
                         onChange={(e) => {
-                          setLocalBase(e.target.files?.[0] ?? null);
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setLocalBase(file);
+                          e.target.value = "";
                           setLocalBaseNameDraft(prev => ({ ...prev }));
                           setLocalBaseUnit(defaults.base);
                           setCompareError(null);
@@ -3528,10 +3539,13 @@ export function StudioApp() {
                       <label className="studio-file-slot" data-filled={!!slot.file}>
                         <input
                           type="file"
-                          accept=".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae"
-                          style={{ display: "none" }}
+                          accept={localFileAccept}
+                          className="sr-only"
+                          aria-label={`v${idx + 1} file`}
                           onChange={(e) => {
-                            const f = e.target.files?.[0] ?? null;
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            e.target.value = "";
                             setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? replaceLocalFile(s, f) : s)));
                             setCompareError(null);
                           }}
