@@ -106,4 +106,22 @@ waiting processes always refer to the same lock. Remove the cache only when
 no comparisons are using it.
 
 The extraction manifest must parse, and its source digest, when present,
-must match the input. This does not audit every B-rep or mesh artifact's bytes.
+must match the input.
+
+Artifact-audited entries use a separate versioned namespace; older cached
+extractions are left untouched. Before publication, the tool records actual
+serialized byte lengths and SHA-256 digests for the extraction manifest and
+derived B-rep/mesh files. It checks those pins on each warm read and rebuilds
+corrupt or missing entries under the same lock. Geometry IDs are not artifact
+checksums. A source-bearing worker must emit both derived artifacts for every
+part definition; older compatible workers without source metadata only attest
+the files they emitted.
+
+The audit is streamed with a 64 KiB buffer, at most 40,001 artifacts and 16 GiB
+of total artifact bytes. The extraction manifest itself is limited to 256 MiB
+before JSON parsing; the worker defaults to 20,000 definitions and 200,000
+instances. Exceptionally verbose larger manifests fail closed rather than
+allocating from an unbounded or sparse cache file. It honors the comparison deadline. A read error or
+expired deadline does not invalidate a previously published entry. An
+over-limit or unverifiable extraction is not used. This detects corruption
+under the trusted-local-cache assumption; it is not a signature system.
