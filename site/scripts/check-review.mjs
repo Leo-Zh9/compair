@@ -2891,17 +2891,21 @@ async function studioDepthPrecision() {
     await btn("Side by side").click();
     const panes = p.locator(".studio-pane-canvas");
     await panes.nth(1).waitFor();
-    const capture = async action => {
-      await p.evaluate(() => { window.studioDepthViews = {}; });
-      await action();
-      await p.waitForFunction(() => Object.keys(window.studioDepthViews).length >= 2);
+    // The pane elements can appear before their cameras and controls have
+    // drawn. Use the two actual scissored projections as the readiness gate.
+    await p.waitForFunction(() => Object.keys(window.studioDepthViews).length === 2);
+    const capture = async (index, steps, deltaY) => {
+      // Clear and dispatch in a single browser task. A frame after a separate
+      // clear command could repopulate the map with pre-gesture projections.
+      await panes.nth(index).evaluate((el, { steps, deltaY }) => {
+        window.studioDepthViews = {};
+        for (let i = 0; i < steps; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+      }, { steps, deltaY });
+      await p.waitForFunction(() => Object.keys(window.studioDepthViews).length === 2);
       return p.evaluate(() => Object.values(window.studioDepthViews));
     };
-    const wheel = (index, steps, deltaY) => panes.nth(index).evaluate((el, { steps, deltaY }) => {
-      for (let i = 0; i < steps; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-    }, { steps, deltaY });
-    const fit = await capture(() => wheel(0, 1, 100));
-    const far = await capture(() => wheel(0, 40, 100));
+    const fit = await capture(0, 1, 100);
+    const far = await capture(0, 40, 100);
     assert.equal(far.length, 2);
     for (const [i, depth] of far.entries()) {
       assert.ok(depth.near > fit[i].near && depth.near > 1000 && depth.far < 10000 && depth.far / depth.near < 2, "far camera must not retain the original tiny near plane");
@@ -2912,11 +2916,15 @@ async function studioDepthPrecision() {
     assert.ok(Math.abs(far[0].near - far[1].near) < 0.05, "synced panes preserve the same depth interval");
     assert.equal(await changes.innerText(), report);
     await btn("Sync views").click();
-    const independent = await capture(() => wheel(0, 32, -100));
+    await p.waitForFunction(() => document.querySelector(".studio-sync-btn")?.getAttribute("aria-pressed") === "false"
+      && document.querySelectorAll(".studio-pane-reset").length === 2);
+    const independent = await capture(0, 32, -100);
     assert.ok(independent[0].near < far[0].near * 0.5, "left pane zoomed closer");
     assert.ok(Math.abs(independent[1].near - far[1].near) < 0.05, "right pane kept its own camera");
     await btn("Sync views").click();
-    const close = await capture(() => wheel(0, 40, -100));
+    await p.waitForFunction(() => document.querySelector(".studio-sync-btn")?.getAttribute("aria-pressed") === "true"
+      && document.querySelectorAll(".studio-pane-reset").length === 0);
+    const close = await capture(0, 40, -100);
     assert.ok(close.every(d => d.near > 0 && d.far > d.near && d.far < far[0].far));
     assert.ok(Math.abs(close[0].near - close[1].near) < 0.05);
     await btn("Reset view").click();
