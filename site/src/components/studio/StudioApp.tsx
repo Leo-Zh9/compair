@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { STUDIO_SAMPLES } from "./studioSamples";
 import logo from "@/components/logo.json";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
-import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
+import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { defaults, ext, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
@@ -19,6 +19,7 @@ import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecision
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
+import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
@@ -1322,6 +1323,9 @@ export function StudioApp() {
       const abort = new AbortController();
       compareAbortRef.current = abort;
       const newFiles = pairs.map(pair => pair.file);
+      const reserving = pairs.length > 1 && [baseFile, ...newFiles].some(needsCadPrecision);
+      const device = reserving ? comparisonDevice() : null;
+      const installed = device ? variants.map(variant => variant.scene) : [];
 
       setCompareError(null);
       setPrError(null);
@@ -1353,6 +1357,7 @@ export function StudioApp() {
             (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
             settings,
             abort.signal,
+            device ? batchResidentBytes(installed, results.map(result => result.scene)) : 0,
           );
           abort.signal.throwIfAborted();
           out.scene = completedMeshes.reuse(out.scene, batchMeshScope(baseFile.name, nf.name, settings, out.report));
@@ -1374,6 +1379,7 @@ export function StudioApp() {
           });
         }
 
+        if (device) assertBatchMemory(device, installed, results.map(result => result.scene));
         const shouldRestoreFocus = refit?.keyboardTrigger && document.activeElement === refit.keyboardTrigger;
         if (!installReview(abort, {
           kind: "local", baseName: baseFile.name, baseFile,
@@ -1391,6 +1397,7 @@ export function StudioApp() {
         setExpandedGroups(new Set());
         setDetailsOpen(false);
         setCopied(false);
+
         const localKey = `local:${baseFile.name}`;
         setVersionNames((prev) => {
           const next = { ...prev };
@@ -1464,7 +1471,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, rememberReview, showToast, source],
+    [installReview, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {

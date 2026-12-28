@@ -2618,6 +2618,7 @@ async function drawings() {
   await studioMixedPrPairs();
   await studioWholeFitResize();
   await studioDecisionPersistence();
+  await studioBatchMemoryReservation();
   await studioOccurrenceIdentity();
   await studioComparisonSettings();
   await studioUnitRefit();
@@ -4563,4 +4564,74 @@ async function studioWholeFitResize() {
     await animated.close();
     console.log("Studio whole-fit resize, reverse, click, orbit, pan, zoom, focus and animated Reset passed");
   } finally { await browser.close(); }
+}
+
+// A multi-CAD comparison reserves the current scene before a reader starts.
+async function studioBatchMemoryReservation() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    await p.addInitScript(() => {
+      Object.defineProperty(navigator, "deviceMemory", { value: 0.5 });
+      let workers = 0;
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker { constructor(...args) { super(...args); workers++; } };
+      window.readerWorkers = () => workers;
+      const read = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = async function () {
+        if (this.name === "delayed.step") await new Promise(resolve => { window.releaseBatchRead = resolve; });
+        return read.call(this);
+      };
+    });
+    await p.goto(root + "studio/?sample=jubilee-groovemount");
+    const group = p.getByRole("group", { name: "Detected changes" });
+    const row = group.locator(".studio-list-row").first();
+    await row.click();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    const selected = group.locator(".studio-list-row[aria-pressed=true]");
+    const context = { url: p.url(), row: await selected.getAttribute("data-review-change"), workers: await p.evaluate(() => window.readerWorkers()) };
+    const trigger = p.getByRole("button", { name: /^Files and versions/ });
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    const selectFiles = async (name) => {
+      const input = picker.locator("input[type=file]");
+      if (await input.count() === 2) await picker.getByRole("button", { name: "Add version", exact: true }).click();
+      // The synthetic source is intended only for preflight: 1400 counted STEP
+      // faces fit the old 450 MiB single-pair estimate, but not with Jubilee resident.
+      const contents = Array.from({ length: 1400 }, (_, i) => `#${i + 1}=ADVANCED_FACE();\n`).join("");
+      for (const [index, fileName] of [[0, name], [1, "head.step"], [2, "another.step"]]) {
+        await input.nth(index).setInputFiles({ name: fileName, mimeType: "text/plain", buffer: Buffer.from(contents) });
+      }
+      await picker.getByRole("button", { name: "Compare 3 versions", exact: true }).click();
+    };
+    const unchanged = async () => {
+      assert.equal(p.url(), context.url);
+      assert.equal(await flag.getAttribute("aria-pressed"), "true");
+      assert.equal(await selected.getAttribute("data-review-change"), context.row);
+      assert.equal(await p.evaluate(() => window.readerWorkers()), context.workers);
+    };
+    await trigger.click();
+    await selectFiles("delayed.step");
+    await p.waitForFunction(() => typeof window.releaseBatchRead === "function");
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await p.evaluate(() => { window.releaseBatchRead(); });
+    await unchanged();
+    await trigger.click();
+    await selectFiles("base.step");
+    await picker.getByText(/batch and the current review may exceed this device's estimated 450 MB comparison memory budget/).waitFor();
+    await picker.getByRole("button", { name: "Close modal" }).click();
+    await unchanged();
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    await share.click();
+    const saved = p.waitForEvent("download");
+    await p.getByRole("dialog", { name: "Share link" }).getByRole("button", { name: "Save JSON", exact: true }).click();
+    const report = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+    assert.match(report.title, /Jubilee/i);
+    assert.deepEqual(Object.values(report.review), ["investigate"]);
+    console.log("CAD batch reservation refuses before worker start and retains the current review on refusal/cancel");
+  } finally {
+    await browser.close();
+  }
 }
