@@ -392,11 +392,16 @@ test("rows of the samples read as before", () => {
   assert.deepEqual(groups.map((g) => groupText(g, report).label).sort(),
     ["3 moved", "3 moved", "Moved 11.227 mm · 177.075°", "Moved 19.56 mm · 180°", "Recolored", "Reshaped", "Turned 180°"]);
   assert.equal(tellApart(groups, report).size, 0);
-  // The homepage and the line under the title repeat the change of the part that the sample opens with.
+  // Keep the exact measured change and the sample's rounded hook consistent.
+  // The cover now demonstrates the revisions visually, with a nonvisual description.
   const { focus, hook } = JSON.parse(readFileSync(new URL("../src/sample-index.json", import.meta.url))).find((s) => s.name === "jubilee-groovemount");
   const { label } = groupText(groups.find(([r]) => r.name.endsWith(focus)), report);
   const home = readFileSync(new URL("../src/components/Revision.tsx", import.meta.url), "utf8");
   const rounded = label.replace(/[\d.]+(?= mm)/, (mm) => +(+mm).toFixed(1));
-  assert.ok(home.includes(`"${rounded}"`), rounded);
+  assert.equal(label, "Moved 19.56 mm · 180°");
+  assert.equal(rounded, "Moved 19.6 mm · 180°");
   for (const value of rounded.match(/[\d.]+(?: mm|°)/g)) assert.ok(hook.includes(value), hook);
+  assert.doesNotMatch(home, /(?:\d+(?:\.\d+)?\s*mm|\d+(?:\.\d+)?°)/, "cover does not repeat measured movement");
+  assert.match(home, /aria-describedby="jubilee-preview-description"/);
+  assert.match(home, /className="assembly-description" id="jubilee-preview-description">The hotend fan changes position and orientation/);
 });

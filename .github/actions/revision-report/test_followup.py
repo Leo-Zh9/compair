@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from result_file import REPORT_TOOL_V1
+
 
 SCRIPT = Path(__file__).with_name("followup.py").resolve()
 
@@ -63,7 +65,7 @@ class FollowupTest(unittest.TestCase):
         self.event.write_text(json.dumps(data))
 
     def write_report(self, path, base, head, files):
-        path.write_text(json.dumps({"schemaVersion": 1, "tool": "Datum CAD Review",
+        path.write_text(json.dumps({"schemaVersion": 1, "tool": REPORT_TOOL_V1,
                                     "baseCommit": base, "headCommit": head, "files": files}))
 
     def sha(self, path):
@@ -138,6 +140,8 @@ class FollowupTest(unittest.TestCase):
         self.old_sidecar.write_text(prior.stdout)
         self.current = run(self.head, "current-action")
         overall = self.current.read_bytes()
+        self.assertEqual(json.loads(self.old_report.read_bytes())["tool"], REPORT_TOOL_V1)
+        self.assertEqual(json.loads(overall)["tool"], REPORT_TOOL_V1)
         self.assertEqual(json.loads(overall)["files"], [])
         result = self.invoke("plan")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -217,7 +221,7 @@ class FollowupTest(unittest.TestCase):
         link.symlink_to(self.old_report)
         self.rejected(**{"previous-report": str(link)})
         original = self.current.read_text()
-        for raw in ("{}", original.replace('"schemaVersion": 1', '"schemaVersion": 1, "schemaVersion": 1'),
+        for raw in ("{}", original.replace(REPORT_TOOL_V1, "unknown report tool"), original.replace('"schemaVersion": 1', '"schemaVersion": 1, "schemaVersion": 1'),
                     original.replace('"files": []', '"files": [{"state":"analyzed"}]'),
                     original.replace('"files": []', '"files": [NaN]'),
                     original.replace('"baseCommit":', '"wrongBase":')):

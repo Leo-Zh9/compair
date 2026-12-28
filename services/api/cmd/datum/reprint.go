@@ -29,20 +29,23 @@ import (
 // Shape tolerances for pre-filtering STL candidates against a STEP part.
 // Changed candidate STLs are then verified surface-over-surface by datum-geom match-prints.
 const (
-	stlVolumeTol = 0.02
-	stlAreaTol   = 0.03
+	stlVolumeTol            = 0.02
+	stlAreaTol              = 0.03
+	defaultPrintMatchBudget = 5 * time.Minute
 )
 
 // prints is what the list of prints needs from the repository. The STL files are next to it, each under the
 // name of its content in Git.
 type prints struct {
-	Dir     string
-	Base    string // the commits, shortened
-	Head    string
-	Outside bool       // the folder is not in the repository
-	Before  int        // STL files in Base, when Head has none
-	Files   []*stlFile // in Head
-	Changed []string   // everything in the folder that differs between the commits
+	Dir        string
+	Base       string // the commits, shortened
+	Head       string
+	BaseCommit string     `json:"base_commit,omitempty"`
+	HeadCommit string     `json:"head_commit,omitempty"`
+	Outside    bool       // the folder is not in the repository
+	Before     int        // STL files in Base, when Head has none
+	Files      []*stlFile // in Head
+	Changed    []string   // everything in the folder that differs between the commits
 }
 
 type stlFile struct {
@@ -87,6 +90,13 @@ func listSTL(rev, dir string) (found []*stlFile, err error) {
 func takePrints(r1, r2, dir, out string) (*prints, error) {
 	p := &prints{Dir: dir, Base: short(r1), Head: short(r2)}
 	var err error
+	if r1, err = gitCommit(r1); err != nil {
+		return nil, err
+	}
+	if r2, err = gitCommit(r2); err != nil {
+		return nil, err
+	}
+	p.BaseCommit, p.HeadCommit = r1, r2
 	p.Files, err = listSTL(r2, dir)
 	if errors.Is(err, errOutside) {
 		p.Outside = true
@@ -321,12 +331,14 @@ func changedSTL(r1, r2, dir string) ([]string, error) {
 // When Reason is non-empty, the STEP file was not compared and is disclosed
 // rather than treated as explaining no STL changes.
 type reprintStep struct {
-	ID     string `json:"id,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Report string `json:"report,omitempty"`
-	Base   string `json:"base,omitempty"`
-	Head   string `json:"head,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Report   string `json:"report,omitempty"`
+	Base     string `json:"base,omitempty"`
+	Head     string `json:"head,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	BasePath string `json:"base_path,omitempty"`
+	HeadPath string `json:"head_path,omitempty"`
 }
 
 func readPrints(folder string) (*prints, error) {
@@ -383,7 +395,11 @@ func reprintCmd(args []string) {
 	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
 	stepsFile := fs.String("steps", "", "JSON file listing STEP pairs (and any uncompared STEP files) for one combined check")
 	incompleteOut := fs.String("incomplete-output", "", "write JSON map of step id to failure reason for any step that failed inside this check")
+	jsonOut := fs.String("json-output", "", "also write the advisory print shortlist as JSON")
 	fs.Parse(args)
+	if *jsonOut != "" && *incompleteOut != "" && filepath.Clean(*jsonOut) == filepath.Clean(*incompleteOut) {
+		fail(errors.New("shortlist and incomplete output paths must differ"))
+	}
 	var err error
 	if *stepsFile != "" && *from == "" && *folder != "" && *dir == "" && fs.NArg() == 0 {
 		var p *prints
@@ -392,7 +408,7 @@ func reprintCmd(args []string) {
 			steps, err = readReprintSteps(*stepsFile)
 		}
 		if err == nil {
-			err = p.listAll(*folder, steps, *incompleteOut)
+			err = p.listAll(*folder, steps, *incompleteOut, *jsonOut, true)
 		}
 	} else if *stepsFile != "" && *from == "" && *folder == "" && *dir != "" && fs.NArg() == 2 {
 		r1, r2 := fs.Arg(0), fs.Arg(1)
@@ -410,31 +426,40 @@ func reprintCmd(args []string) {
 			if err != nil {
 				return err
 			}
-			return p.listAll(out, steps, *incompleteOut)
+			return p.listAll(out, steps, *incompleteOut, *jsonOut, false)
 		}()
 	} else if *stepsFile == "" && *folder != "" && *dir == "" && fs.NArg() == 2 {
 		var p *prints
 		if p, err = readPrints(*folder); err == nil {
-			err = p.list(*folder, *from, fs.Arg(0), fs.Arg(1))
+			err = p.listAll(*folder, []reprintStep{{Report: *from, Base: fs.Arg(0), Head: fs.Arg(1)}}, "", *jsonOut, true)
 		}
 	} else if *stepsFile == "" && *folder == "" && *dir != "" && (fs.NArg() == 3 || fs.NArg() == 4) {
 		r1, r2 := fs.Arg(0), fs.Arg(1)
-		err = withVersions(r1, r2, fs.Arg(2), fs.Arg(fs.NArg()-1), func(base, head string) error {
+		baseCommit, pinErr := gitCommit(r1)
+		if pinErr != nil {
+			fail(pinErr)
+		}
+		headCommit, pinErr := gitCommit(r2)
+		if pinErr != nil {
+			fail(pinErr)
+		}
+		err = withVersions(baseCommit, headCommit, fs.Arg(2), fs.Arg(fs.NArg()-1), func(base, head string) error {
 			out, err := os.MkdirTemp(filepath.Dir(base), "prints-")
 			if err != nil {
 				return err
 			}
-			p, err := takePrints(r1, r2, *dir, out)
+			p, err := takePrints(baseCommit, headCommit, *dir, out)
 			if err != nil {
 				return err
 			}
-			return p.list(out, *from, base, head)
+			p.Base, p.Head = short(r1), short(r2)
+			return p.listAll(out, []reprintStep{{Report: *from, Base: base, Head: head, BasePath: fs.Arg(2), HeadPath: fs.Arg(fs.NArg() - 1)}}, "", *jsonOut, false)
 		})
 	} else {
-		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
-			"       datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step\n"+
-			"       datum reprint -prints FOLDER -steps MANIFEST.json [-incomplete-output FILE]\n"+
-			"       datum reprint -stl DIR -steps MANIFEST.json [-incomplete-output FILE] REV1 REV2")
+		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] [-json-output FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
+			"       datum reprint -prints FOLDER [-report FILE] [-json-output FILE] BASE.step HEAD.step\n"+
+			"       datum reprint -prints FOLDER -steps MANIFEST.json [-incomplete-output FILE] [-json-output FILE]\n"+
+			"       datum reprint -stl DIR -steps MANIFEST.json [-incomplete-output FILE] [-json-output FILE] REV1 REV2")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -442,19 +467,30 @@ func reprintCmd(args []string) {
 	}
 }
 
-// list prints the answer for a single STEP file. from is the report of the comparison, or empty to compare the files here.
-func (p *prints) list(folder, from, base, head string) error {
-	return p.listAll(folder, []reprintStep{{Report: from, Base: base, Head: head}}, "")
-}
-
 // listAll prints one combined answer across all given STEP files.
-func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut string) error {
+func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut, jsonOut string, staged bool) (err error) {
+	var evidence *printShortlist
+	if jsonOut != "" {
+		evidence = newPrintShortlist(p, steps, staged)
+		defer func() {
+			if err == nil {
+				evidence.pins(folder, p, steps)
+				err = writeJSON(jsonOut, evidence)
+			}
+		}()
+	}
 	fmt.Printf("## Reprint list: %s → %s\n\n", p.Base, p.Head)
 	if p.Outside {
+		if evidence != nil {
+			evidence.Reason = "print directory outside repository"
+		}
 		fmt.Printf("**No prints checked.** %s is not a folder in the repository.\n", report.Code(p.Dir))
 		return nil
 	}
 	if len(p.Files) == 0 {
+		if evidence != nil {
+			evidence.Reason = "no head STL files"
+		}
 		hint := "Check the name of the folder."
 		if p.Before > 0 {
 			hint = fmt.Sprintf("It had %d in %s.", p.Before, p.Base)
@@ -464,11 +500,13 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 	}
 
 	var toCheck, uncompared []reprintStep
-	for _, s := range steps {
+	var stepIndices []int
+	for i, s := range steps {
 		if s.Reason != "" {
 			uncompared = append(uncompared, s)
 		} else {
 			toCheck = append(toCheck, s)
+			stepIndices = append(stepIndices, i)
 		}
 	}
 	formatUncompared := func() {
@@ -493,6 +531,9 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 	}
 	if len(toCheck) == 0 {
+		if evidence != nil {
+			evidence.Reason = "no compared STEP pair"
+		}
 		fmt.Printf("**No prints checked.** No STEP file could be compared.\n\n")
 		formatUncompared()
 		return nil
@@ -518,6 +559,9 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		unread = append(unread, f.Path)
 	}
 	if len(stls) == 0 && len(notCheckedFiles) == 0 {
+		if evidence != nil {
+			evidence.Reason = "no readable STL files"
+		}
 		fmt.Printf("**No prints checked.** None of the STL files in %s could be read (%d). They are damaged, or Git LFS could not load them.\n",
 			report.Code(p.Dir), len(unread))
 		return nil
@@ -556,14 +600,17 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 	multi := len(steps) > 1
 	type line struct{ step, part, why, stls string }
 	type pendingPart struct {
-		label       string
-		name        string
-		why         string
-		brep        string
-		changedNow  []string
-		unchanged   []string
-		oldOnly     []string
-		hasAnyUnchg bool
+		label                    string
+		name                     string
+		why                      string
+		brep                     string
+		changedNow               []string
+		unchanged                []string
+		oldOnly                  []string
+		hasAnyUnchg              bool
+		step                     int
+		definition, part, change string
+		quantity                 int
 	}
 	files := func(paths []string) string {
 		quoted := make([]string, len(paths))
@@ -583,7 +630,8 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 	incomplete := map[string]string{}
 	comparedCount := 0
 	var lastErr error
-	for _, s := range toCheck {
+	for si, s := range toCheck {
+		stepIndex := stepIndices[si]
 		stepName := s.Name
 		if stepName == "" && s.Head != "" {
 			stepName = filepath.Base(s.Head)
@@ -602,6 +650,9 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 				fmt.Fprintln(os.Stderr, "datum:", err)
 				lastErr = err
 				reason := "the comparison report could not be read"
+				if evidence != nil {
+					evidence.Steps[stepIndex].Reason = reason
+				}
 				uncompared = append(uncompared, reprintStep{ID: s.ID, Name: s.Name, Head: s.Head, Reason: reason})
 				if s.ID != "" {
 					incomplete[s.ID] = reason
@@ -620,6 +671,9 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 			if errors.Is(err, geomexec.ErrTime) {
 				reason = "ran out of time"
 			}
+			if evidence != nil {
+				evidence.Steps[stepIndex].Reason = reason
+			}
 			uncompared = append(uncompared, reprintStep{ID: s.ID, Name: s.Name, Head: s.Head, Reason: reason})
 			if s.ID != "" {
 				incomplete[s.ID] = reason
@@ -627,6 +681,10 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 			continue
 		}
 		comparedCount++
+		if evidence != nil {
+			evidence.Steps[stepIndex].State = "compared"
+			evidence.report(stepIndex, rep)
+		}
 		for _, gd := range geomDirs {
 			if !seenGeomDir[gd] {
 				seenGeomDir[gd] = true
@@ -658,6 +716,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 					explained[p] = true
 				}
 				unknown = append(unknown, line{label, report.Code(c.Name), why, files(hits)})
+				evidence.add(stepIndex, c.Head, c.Name, q[c.Head], string(c.Category), "unknown", hits, why, nil)
 				continue
 			}
 			if c.Level != "definition" || c.Head == "" || (c.Category != diff.GeometryModified && c.Category != diff.Added) {
@@ -673,7 +732,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 			}
 			name := fmt.Sprintf("%s (×%d)", report.Code(d.Name), q[c.Head])
 			now := match(d.Props)
-			pp := pendingPart{label: label, name: name, why: why, brep: d.Geometry}
+			pp := pendingPart{label: label, name: name, why: why, brep: d.Geometry, step: stepIndex, definition: c.Head, part: d.Name, quantity: q[c.Head], change: string(c.Category)}
 			for _, stlPath := range now {
 				if changedInGit[stlPath] {
 					pp.changedNow = append(pp.changedNow, stlPath)
@@ -715,24 +774,31 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 	}
 
-	const defaultPrintMatchBudget = 5 * time.Minute
 	var matchResults map[geomexec.PrintMatchKey]geomexec.PrintMatchResult
 	if len(matchPairs) > 0 {
 		matcher := geomexec.New()
 		matcher.Deadline = time.Now().Add(defaultPrintMatchBudget)
 		var err error
 		matchResults, err = matcher.MatchPrints(allGeomDirs, matchPairs)
+		if evidence != nil {
+			evidence.MatcherAlgorithm = matcher.PrintMatchVersion()
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "datum:", err)
 		}
 	}
 
 	for _, pp := range pending {
+		add := func(status string, paths []string, reason string, result *geomexec.PrintMatchResult) {
+			evidence.add(pp.step, pp.definition, pp.part, pp.quantity, pp.change, status, paths, reason, result)
+		}
 		for _, stlPath := range pp.unchanged {
 			unchangedPrints = append(unchangedPrints, line{pp.label, pp.name, pp.why, report.Code(stlPath)})
+			add("unchanged_size_only", []string{stlPath}, pp.why, nil)
 		}
 		if len(pp.oldOnly) > 0 {
 			stale = append(stale, line{pp.label, pp.name, "Size fits the previous revision only", files(pp.oldOnly)})
+			add("possible_outdated_size_only", pp.oldOnly, "size fits previous revision only", nil)
 		}
 		covered := pp.hasAnyUnchg || len(pp.oldOnly) > 0
 		for _, stlPath := range pp.changedNow {
@@ -740,11 +806,13 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 			if !f.Shape.Closed {
 				explained[stlPath] = true
 				notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (has gaps)", report.Code(stlPath)})
+				add("not_checked", []string{stlPath}, "has gaps", nil)
 				continue
 			}
 			if pp.brep == "" {
 				explained[stlPath] = true
 				notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (no part geometry)", report.Code(stlPath)})
+				add("not_checked", []string{stlPath}, "no part geometry", nil)
 				continue
 			}
 			res, ok := matchResults[geomexec.PrintMatchKey{Brep: pp.brep, STLBlob: f.Blob}]
@@ -756,6 +824,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 				if res.MaxMM == nil || math.IsNaN(*res.MaxMM) || math.IsInf(*res.MaxMM, 0) || *res.MaxMM < 0 || *res.MaxMM > geomexec.PrintMatchTolMM {
 					explained[stlPath] = true
 					notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (invalid match distance)", report.Code(stlPath)})
+					add("not_checked", []string{stlPath}, "invalid match distance", nil)
 					continue
 				}
 				explained[stlPath] = true
@@ -766,6 +835,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 				}
 				detail := fmt.Sprintf("%s; max %s (no checked point > 0.15 mm)", pp.why, dist)
 				matchedPrints = append(matchedPrints, line{pp.label, pp.name, detail, report.Code(stlPath)})
+				add("matched_sampled", []string{stlPath}, "no checked point exceeds threshold", &res)
 			case "not_proven":
 				explained[stlPath] = true
 				covered = true
@@ -774,10 +844,13 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 					why = fmt.Sprintf("same size, not proven (%s)", cleanReason(res.Reason))
 				}
 				notProvenPrints = append(notProvenPrints, line{pp.label, pp.name, why, report.Code(stlPath)})
+				add("not_proven", []string{stlPath}, why, &res)
 			case "mirrored":
 				explained[stlPath] = true
 				mirroredPrints = append(mirroredPrints, line{pp.label, pp.name, "mirror image (does not match)", report.Code(stlPath)})
+				add("mirrored", []string{stlPath}, "mirror image", &res)
 			case "no_match":
+				add("no_match", []string{stlPath}, "sampled surfaces did not match", &res)
 				// Excluded from matches: leave STL unexplained unless another part matched it,
 				// and leave the part uncovered unless another STL matched it.
 			default:
@@ -789,10 +862,12 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 					reason = "ran out of time"
 				}
 				notCheckedPrints = append(notCheckedPrints, line{pp.label, pp.name, "not checked (" + reason + ")", report.Code(stlPath)})
+				add("not_checked", []string{stlPath}, reason, nil)
 			}
 		}
 		if !covered {
 			noSTL = append(noSTL, line{pp.label, pp.name, pp.why, ""})
+			add("no_matching_candidate", nil, pp.why, nil)
 		}
 	}
 
@@ -803,6 +878,16 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut strin
 		}
 	}
 	sort.Strings(unexplained)
+	if evidence != nil {
+		evidence.Unexplained = append([]string{}, unexplained...)
+		evidence.State = "completed_advisory"
+		if len(uncompared)+len(unread)+len(notCheckedFiles)+len(notCheckedPrints)+len(unknown)+len(notProvenPrints) > 0 {
+			evidence.State = "partial"
+		}
+		for _, nc := range notCheckedFiles {
+			evidence.add(-1, "", "", 0, "", "not_checked", []string{nc.path}, nc.reason, nil)
+		}
+	}
 
 	fmt.Printf("Candidates in %s are within %.0f%% of the STEP volume and %.0f%% of its surface area. Changed STL candidates are checked against the STEP surface; unchanged STL files are listed by size only. Compare the surfaces before printing.\n\n",
 		report.Code(p.Dir), stlVolumeTol*100, stlAreaTol*100)

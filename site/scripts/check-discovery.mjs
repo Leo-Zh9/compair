@@ -60,7 +60,7 @@ for (const [path, canonical] of pages) {
     assert.equal(data.description, description);
     assert.match(document.body.textContent, /Compare CAD and mesh revisions locally in your browser/);
     assert.match(document.body.textContent, /Free and open source/);
-    const pairLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("Advanced compare"));
+    const pairLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("Two-file review"));
     assert.ok(pairLink, "homepage must link to the two-file reviewer for other formats");
     assert.match(pairLink.getAttribute("href"), /compare\/\?files=1$/);
     const nav = document.querySelector('nav[aria-label="Main navigation"]');

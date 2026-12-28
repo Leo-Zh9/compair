@@ -32,7 +32,7 @@ test("code takes the name from one place for each language", () => {
     "site/src/lib/site.ts": [`SITE_NAME = "${SITE_NAME}";`, `OLD_SITE_URLS = ${JSON.stringify(OLD_SITE_URLS).replace(",", ", ")};`],
     ".github/actions/revision-report/render_comment.py": [`NAME = "${SITE_NAME}"`],
     // Programs that read the JSON report may look for this one.
-    ".github/actions/revision-report/results.py": ['"tool": "Datum CAD Review"'],
+    ".github/actions/revision-report/result_file.py": ['REPORT_TOOL_V1 = "Datum CAD Review"'],
   };
   const code = ["site/src", "site/scripts/review.mjs", "site/scripts/samples.json", "site/scripts/build_index.py", ".github/actions/revision-report",
     "services/api/cmd", "services/api/internal"].flatMap(files).filter((path) => /\.(tsx?|mjs|json|css|svg|py|sh|go)$/.test(path));
