@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/binary"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -137,6 +139,8 @@ esac
 		args, want string
 		code       int
 	}{
+		{"diff -format jsno ../missing.step ../also-missing.step", "unsupported output format", 2},
+		{"git -format yaml NOT_A_REV NOT_A_REV missing.step", "unsupported output format", 2},
 		{"git -time-limit 2s HEAD~ HEAD a.step", "| shape inconclusive | `cover` | the shape check ran out of time", 0},
 		{"git -time-limit 2s -json-output ../a.json HEAD~ HEAD a.step", "ran out of time", 0},
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "| `cover` | the shape check ran out of time |", 0},
@@ -163,6 +167,83 @@ esac
 		}
 		if code := cmd.ProcessState.ExitCode(); code != c.code || !strings.Contains(string(out), c.want) {
 			t.Errorf("%s: exit %d\n%s", c.args, code, out)
+		}
+	}
+	// Build the command for the format checks so testing's own PASS output
+	// cannot be mistaken for part of the structured report.
+	datum := filepath.Join(t.TempDir(), "datum")
+	if runtime.GOOS == "windows" {
+		datum += ".exe"
+	}
+	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", datum, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build datum: %v\n%s", err, out)
+	}
+	for _, format := range []string{"json", "csv"} {
+		t.Run("output-success-"+format, func(t *testing.T) {
+			cmd := exec.Command(datum, "diff", "-format", format, "../old/a.step", "../old/a.step")
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(), "DATUM_GEOM="+tool, "DATUM_CACHE="+t.TempDir())
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if format == "json" {
+				var report map[string]json.RawMessage
+				if err := json.Unmarshal(out, &report); err != nil || report["changes"] == nil || report["counts"] == nil {
+					t.Fatalf("invalid JSON report: %s (%v)", out, err)
+				}
+			} else {
+				rows, err := csv.NewReader(bytes.NewReader(out)).ReadAll()
+				if err != nil || len(rows) != 1 || strings.Join(rows[0], ",") != "category,level,component,field,before,after" {
+					t.Fatalf("invalid CSV report: %q (%v)", out, err)
+				}
+			}
+		})
+	}
+	// An output consumer which has already closed its read end must not get
+	// a successful comparison or gate result from the command.
+	for _, format := range []string{"md", "json", "csv"} {
+		t.Run("broken-pipe-"+format, func(t *testing.T) {
+			readEnd, writeEnd, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			readEnd.Close()
+			defer writeEnd.Close()
+			cmd := exec.Command(datum, "diff", "-format", format, "../old/a.step", "../old/a.step")
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(), "DATUM_GEOM="+tool, "DATUM_CACHE="+t.TempDir())
+			cmd.Stdout = writeEnd
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() == 1 {
+				t.Fatalf("expected output failure, got %v: %s", err, stderr.String())
+			}
+		})
+	}
+
+	// Linux provides a writer that returns ENOSPC without raising SIGPIPE.
+	if runtime.GOOS == "linux" {
+		for _, format := range []string{"md", "json", "csv"} {
+			t.Run("output-failure-"+format, func(t *testing.T) {
+				full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer full.Close()
+				if _, err := full.Write([]byte("test")); err == nil {
+					t.Fatal("/dev/full unexpectedly accepted a write")
+				}
+				cmd := exec.Command(datum, "diff", "-format", format, "../old/a.step", "../old/a.step")
+				cmd.Dir = repo
+				cmd.Env = append(os.Environ(), "DATUM_GEOM="+tool, "DATUM_CACHE="+t.TempDir())
+				cmd.Stdout = full
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(stderr.String(), "datum: write") {
+					t.Fatalf("expected report write failure, got %v: %s", err, stderr.String())
+				}
+			})
 		}
 	}
 }

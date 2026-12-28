@@ -62,6 +62,11 @@ export function previewParams(p: Preview) {
   return params;
 }
 
+export function previewHref(p: Preview) {
+  const route = kind(p.files[p.index].next) === "model" ? "/studio/" : "/compare/";
+  return route + "?preview=1#" + previewParams(p).toString();
+}
+
 const limit = 100 * 1024 * 1024;
 
 async function body(response: Response, max: number) {
@@ -177,7 +182,8 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     const [before, after] = [old, next].map((path) => extensions.includes(ext(path)));
     if (!before && !after) continue;
     const added = !before || file.status === "added", removed = !after || file.status === "removed";
-    if (!added && !removed && files.length < 3 && validPath(old) && validPath(next) && kind(old) === kind(next))
+    const paired = file.status === "modified" || file.status === "renamed" || file.status === "changed";
+    if (paired && !added && !removed && files.length < 3 && validPath(old) && validPath(next) && kind(old) === kind(next))
       files.push({ old, next });
     else others.push((after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (deleted)" : ""));
   }

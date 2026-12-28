@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
-import { defaults, SCALE_BRACKETS, type Settings } from "@/formats/settings";
+import { defaults, kind, SCALE_BRACKETS, type Settings } from "@/formats/settings";
 import { fmt } from "@/lib/format";
-import { fetchPreview, findPreview, parsePreview, previewParams, type Preview } from "@/lib/githubPreview";
+import { coverageText } from "@/lib/coverage";
+import { withoutChanges } from "@/lib/remarks";
+import { asset } from "@/lib/paths";
+import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { sampleByName, short } from "@/lib/samples";
@@ -32,6 +35,8 @@ import {
   type VariantRevision,
 } from "./StudioViewport";
 import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs } from "./studioPrefs";
+import { clearRecentReviews, localReview, pullRequestReview, readRecentReviews, saveRecentReview, type RecentReview } from "@/lib/recentReviews";
+import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
 import "./studio.css";
 
@@ -64,73 +69,22 @@ const STUDIO_SAMPLES: SampleChoice[] = [
   { id: "voron-tap-r6-r8", label: "Voron Tap", angle: [-1, 2.35, 0.7] },
 ];
 
-interface ShortcutDef {
-  tokens: { text: string; isKey: boolean }[];
-  desc: string;
-}
-
-interface ShortcutGroup {
-  title: string;
-  items: ShortcutDef[];
-}
-
-const SHORTCUT_GROUPS: ShortcutGroup[] = [
+const SHORTCUT_GROUPS = [
   {
     title: "View",
-    items: [
-      {
-        tokens: [
-          { text: "1", isKey: true },
-          { text: "–", isKey: false },
-          { text: "3", isKey: true },
-        ],
-        desc: "Standard, Wipe, Overlay",
-      },
-      { tokens: [{ text: "L", isKey: true }], desc: "Single / Side-by-Side" },
-      { tokens: [{ text: "F", isKey: true }], desc: "Fade unchanged" },
-      { tokens: [{ text: "P", isKey: true }], desc: "Orbit / pan drag" },
-      { tokens: [{ text: "S", isKey: true }], desc: "Sync / independent views" },
-      { tokens: [{ text: "R", isKey: true }], desc: "Reset view" },
-    ],
+    items: [studioActions.standard, studioActions.wipe, studioActions.overlay, studioActions.layout,
+      studioActions.fade, studioActions.pan, studioActions.sync, studioActions.reset],
   },
   {
     title: "Compare",
     items: [
-      {
-        tokens: [
-          { text: "←", isKey: true },
-          { text: "/", isKey: false },
-          { text: "→", isKey: true },
-        ],
-        desc: "Nudge wipe 1%",
-      },
-      {
-        tokens: [
-          { text: "Shift", isKey: true },
-          { text: "+", isKey: false },
-          { text: "←", isKey: true },
-          { text: "→", isKey: true },
-        ],
-        desc: "Jump wipe 5%",
-      },
-      { tokens: [{ text: "Space", isKey: true }], desc: "Flip Old ↔ New" },
+      { key: "← / →", label: "Move wipe 1%" },
+      { key: "Shift + ← / →", label: "Move wipe 5%" },
+      { key: "Space", label: "Switch revisions" },
     ],
   },
-  {
-    title: "Selection",
-    items: [
-      { tokens: [{ text: "I", isKey: true }], desc: "Isolate part" },
-      { tokens: [{ text: "H", isKey: true }], desc: "Hide / unhide part" },
-      { tokens: [{ text: "Esc", isKey: true }], desc: "Clear selection / close" },
-    ],
-  },
-  {
-    title: "Interface",
-    items: [
-      { tokens: [{ text: "T", isKey: true }], desc: "Light / dark theme" },
-      { tokens: [{ text: "/", isKey: true }], desc: "Keyboard shortcuts" },
-    ],
-  },
+  { title: "Selection", items: [studioActions.isolate, studioActions.hide, studioActions.clear] },
+  { title: "Interface", items: [studioActions.theme, studioActions.shortcuts] },
 ];
 
 function roundWipe(v: number): number {
@@ -313,22 +267,6 @@ function IconFolder() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
-    </svg>
-  );
-}
-
-function IconLink() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7L7.7 4.6M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l1.1-1.1" />
-    </svg>
-  );
-}
-
-function IconUnlink() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M10.5 5.5 11.7 4.3a2.4 2.4 0 0 1 3.4 3.4l-1.2 1.2M5.5 10.5l-1.2 1.2a2.4 2.4 0 0 1-3.4-3.4l1.2-1.2M2.5 2.5l11 11" />
     </svg>
   );
 }
@@ -525,6 +463,7 @@ function precisionMm(v: number | undefined): string {
 // ------------------------------------------------------------------ component
 
 type SourceMeta =
+  | { kind: "empty" }
   | { kind: "sample"; id: string; label: string }
   | { kind: "local"; baseName: string }
   | { kind: "pr"; preview: Preview };
@@ -554,6 +493,28 @@ interface ChangeGroup {
   items: ChangeRow[];
 }
 
+function instanceMetric(row: ChangeRow, report: Report) {
+  if (row.cat !== "position_modified") return fmtDelta(row, report);
+  return [
+    row.movedMm !== undefined && row.movedMm >= 0.05 ? `${fmtNum(row.movedMm)} mm` : "",
+    row.movedDeg !== undefined && row.movedDeg >= 0.1 ? `${fmtNum(row.movedDeg)}°` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+function selectedDimensions(variant: VariantRevision, index: number) {
+  const change = variant.report.changes[index];
+  for (const side of ["head", "base"] as const) {
+    const indices = change.occ[side];
+    if (indices.length === 0) continue;
+    if (indices.length !== 1) return null;
+    const occ = variant.scene[side][indices[0]];
+    if (!occ || occ.g < 0) return null;
+    const dims = computeOccurrenceDims(variant.scene, occ);
+    return dims.some((n) => n > 0) ? { label: side === "head" ? "New bounds (XYZ)" : "Old bounds (XYZ)", dims } : null;
+  }
+  return null;
+}
+
 export function StudioApp() {
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
@@ -568,11 +529,7 @@ export function StudioApp() {
   const [dragMode, setDragMode] = useState<DragMode>("orbit");
 
   const [sampleId, setSampleId] = useState<string>("jubilee-groovemount");
-  const [source, setSource] = useState<SourceMeta>({
-    kind: "sample",
-    id: "jubilee-groovemount",
-    label: "Jubilee Extruder",
-  });
+  const [source, setSource] = useState<SourceMeta>({ kind: "empty" });
   const [variants, setVariants] = useState<VariantRevision[]>([]);
   const [activeVariantId, setActiveVariantId] = useState<string>("v1");
 
@@ -580,6 +537,11 @@ export function StudioApp() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [panelOpen, setPanelOpen] = useState(true);
+  const [drawerViewport, setDrawerViewport] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const panelTriggerRef = useRef<HTMLButtonElement>(null);
+  const filesTriggerRef = useRef<HTMLButtonElement>(null);
+  const filesModalRef = useRef<HTMLDivElement>(null);
   const [panelTab, setPanelTab] = useState<"changes" | "parts">("changes");
   const [partSearch, setPartSearch] = useState("");
   const [filterCat, setFilterCat] = useState<Category | "all">("all");
@@ -599,7 +561,10 @@ export function StudioApp() {
   const [shareOpen, setShareOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
-  const [filesTab, setFilesTab] = useState<"local" | "pr">("local");
+  const [filesTab, setFilesTab] = useState<"local" | "pr" | "recent">("local");
+  const [recent, setRecent] = useState<RecentReview[]>([]);
+  const recentRef = useRef<RecentReview[]>([]);
+  const [recentLocal, setRecentLocal] = useState<RecentReview | null>(null);
 
   const [versionNames, setVersionNames] = useState<Record<string, string>>({});
   const [editingRevId, setEditingRevId] = useState<string | null>(null);
@@ -637,12 +602,19 @@ export function StudioApp() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
   }, []);
 
+  const rememberReview = useCallback((review: RecentReview) => {
+    const entries = saveRecentReview(review, recentRef.current);
+    recentRef.current = entries;
+    setRecent(entries);
+  }, []);
+
   const activeVariant = useMemo(
     () => variants.find((v) => v.id === activeVariantId) ?? variants[0] ?? null,
     [variants, activeVariantId],
   );
 
   const sourceKey = useMemo(() => {
+    if (source.kind === "empty") return "empty";
     if (source.kind === "sample") return `sample:${source.id}`;
     if (source.kind === "pr") return `pr:${source.preview.repo}#${source.preview.pr}`;
     return `local:${source.baseName}`;
@@ -736,7 +708,7 @@ export function StudioApp() {
     if (!prefsReady) return;
     const html = document.documentElement;
     html.dataset.studioTheme = theme;
-    html.style.backgroundColor = theme === "dark" ? "#111317" : "#F4F3EE";
+    html.style.backgroundColor = theme === "dark" ? "#050505" : "#F4F3EE";
     html.style.colorScheme = theme;
   }, [prefsReady, theme]);
 
@@ -860,6 +832,8 @@ export function StudioApp() {
   // Load sample (including built-in 3-way Gantry showcase)
   const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean }) => {
     compareAbortRef.current?.abort();
+    const abort = new AbortController();
+    compareAbortRef.current = abort;
     setProgress(null);
     setCompareError(null);
     setPrError(null);
@@ -881,7 +855,11 @@ export function StudioApp() {
     setSource({ kind: "sample", id, label: meta.label });
     if (typeof window !== "undefined") {
       const nextUrl = new URL(window.location.href);
-      if (nextUrl.searchParams.get("preview") !== "1" && nextUrl.searchParams.get("sample") !== id) {
+      if (nextUrl.searchParams.has("preview") || nextUrl.searchParams.get("sample") !== id) {
+        if (nextUrl.searchParams.has("preview")) {
+          nextUrl.search = "";
+          nextUrl.hash = "";
+        }
         nextUrl.searchParams.set("sample", id);
         nextUrl.searchParams.delete("files");
         window.history.replaceState(window.history.state, "", nextUrl.toString());
@@ -891,6 +869,7 @@ export function StudioApp() {
     try {
       if (id === "gantry-3way") {
         const loaded = await loadSample("gantry-review");
+        abort.signal.throwIfAborted();
         const built = buildGantry3WayVariants(loaded);
         setVariants(built);
         setActiveVariantId(built[0].id);
@@ -903,6 +882,7 @@ export function StudioApp() {
         applyPendingRestore(built, `sample:${id}`);
       } else {
         const loaded = await loadSample(id);
+        abort.signal.throwIfAborted();
         const info = sampleByName(id);
         const rev: VariantRevision = {
           id: "v1",
@@ -924,9 +904,15 @@ export function StudioApp() {
         applyPendingRestore([rev], `sample:${id}`);
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Could not load sample.");
+      if (!abort.signal.aborted) {
+        setVariants([]);
+        setLoadError(err instanceof Error ? err.message : "Could not load sample.");
+      }
     } finally {
-      setLoading(false);
+      if (compareAbortRef.current === abort) {
+        compareAbortRef.current = null;
+        setLoading(false);
+      }
     }
   }, [applyPendingRestore]);
 
@@ -934,11 +920,18 @@ export function StudioApp() {
   const loadPrPreview = useCallback(
     async (preview: Preview, opts?: { preserveViewPrefs?: boolean }) => {
       compareAbortRef.current?.abort();
+      const pairMeta = preview.files[preview.index];
+      if (kind(pairMeta.next) !== "model") {
+        window.location.assign(asset(previewHref(preview)));
+        return;
+      }
       const abort = new AbortController();
       compareAbortRef.current = abort;
+      if (!opts) pendingRestoreRef.current = null;
 
-      // Show PR chip immediately even if GitHub fetch later fails or is rate-limited
       setSource({ kind: "pr", preview });
+      setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
+      setVariants([]);
       setCompareError(null);
       setPrError(null);
       setLoadError(null);
@@ -956,7 +949,6 @@ export function StudioApp() {
       setProgress(`Loading PR #${preview.pr}…`);
 
       try {
-        const pairMeta = preview.files[preview.index];
         const fileName = pairMeta.next.split("/").at(-1) || pairMeta.next;
         await prepareReader([pairMeta.old, pairMeta.next]);
         abort.signal.throwIfAborted();
@@ -994,9 +986,17 @@ export function StudioApp() {
         setFilesOpen(false);
         setFitKey((k) => k + 1);
         applyPendingRestore([rev], `pr:${preview.repo}#${preview.pr}`);
+        rememberReview(pullRequestReview(preview));
+        const url = new URL(window.location.href);
+        if (!opts) url.search = "";
+        url.searchParams.set("preview", "1");
+        url.hash = previewParams(preview).toString();
+        window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
-          const msg = err instanceof Error ? err.message : "Could not load pull request.";
+          const msg = err instanceof TypeError
+            ? "Could not download the public revisions. Check the pull request or choose local files."
+            : err instanceof Error ? err.message : "Could not load pull request.";
           setPrError(msg);
           setLoadError(msg);
         }
@@ -1004,16 +1004,18 @@ export function StudioApp() {
         if (compareAbortRef.current === abort) {
           compareAbortRef.current = null;
           setProgress(null);
+          setLoading(false);
         }
-        setLoading(false);
       }
     },
-    [applyPendingRestore],
+    [applyPendingRestore, rememberReview],
   );
 
   // Hydrate saved preferences + URL share parameters on mount
   useEffect(() => {
     const saved = readStudioPrefs();
+    recentRef.current = readRecentReviews();
+    setRecent(recentRef.current);
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
 
@@ -1024,6 +1026,7 @@ export function StudioApp() {
     const urlSample = params.get("sample");
     const urlPreview = params.get("preview");
     const urlFiles = params.get("files");
+    const localEntry = urlFiles === "1" && urlPreview !== "1" && !urlSample;
     const urlV = params.get("v") || undefined;
     const urlSel = params.get("sel") || undefined;
     const urlHideRaw = params.get("hide");
@@ -1048,10 +1051,10 @@ export function StudioApp() {
       ? urlHideRaw.split(",").map((s) => s.trim()).filter(Boolean)
       : undefined;
 
-    const hasLayoutOverride = urlLayout === "single" || urlLayout === "split";
-    const hasModeOverride = urlMode === "standard" || urlMode === "wipe" || urlMode === "overlay";
-    const hasFadeOverride = urlFade === "1" || urlFade === "0";
-    const hasSyncOverride = urlSync === "1" || urlSync === "0";
+    const hasLayoutOverride = !localEntry && (urlLayout === "single" || urlLayout === "split");
+    const hasModeOverride = !localEntry && (urlMode === "standard" || urlMode === "wipe" || urlMode === "overlay");
+    const hasFadeOverride = !localEntry && (urlFade === "1" || urlFade === "0");
+    const hasSyncOverride = !localEntry && (urlSync === "1" || urlSync === "0");
 
     setTheme(saved.theme);
     setVersionNames(saved.versionNames);
@@ -1083,7 +1086,7 @@ export function StudioApp() {
       saved.fadeUnchanged !== undefined ||
       saved.synced !== undefined;
 
-    pendingRestoreRef.current = {
+    pendingRestoreRef.current = localEntry ? null : {
       variantId: urlV,
       sel: urlSel,
       hide: parsedHide,
@@ -1102,12 +1105,25 @@ export function StudioApp() {
       } catch (err) {
         setPrError(err instanceof Error ? err.message : "Invalid GitHub preview link.");
         setLoadError(err instanceof Error ? err.message : "Invalid GitHub preview link.");
+        setLoading(false);
+        setFilesTab("pr");
+        setFilesOpen(true);
+        return;
       }
     }
 
     if (urlFiles === "1") {
       setFilesTab("local");
       setFilesOpen(true);
+      if (localEntry) {
+        // Local files are not included or verified by a link. Drop old view parameters.
+        const url = new URL(window.location.href);
+        url.search = "?files=1";
+        url.hash = "";
+        window.history.replaceState(window.history.state, "", url);
+        setLoading(false);
+        return;
+      }
     }
 
     const chosenSample =
@@ -1121,6 +1137,16 @@ export function StudioApp() {
   const runLocalMultiCompare = useCallback(
     async (baseFile: File, newFiles: File[], customSlotNames?: string[]) => {
       if (!newFiles.length) return;
+      try {
+        if ([baseFile, ...newFiles].some((file) => kind(file.name) !== "model")) {
+          throw new Error("Use Advanced compare for URDF, expanded Xacro or DXF files.");
+        }
+      } catch (error) {
+        setCompareError(error instanceof Error ? error.message : "Unsupported file.");
+        setFilesTab("local");
+        setFilesOpen(true);
+        return;
+      }
       compareAbortRef.current?.abort();
       const abort = new AbortController();
       compareAbortRef.current = abort;
@@ -1128,6 +1154,7 @@ export function StudioApp() {
       setCompareError(null);
       setPrError(null);
       setProgress("Preparing reader…");
+      setLoading(false);
       setFilesOpen(false);
       setSelected(null);
       setHoverInfo(null);
@@ -1199,6 +1226,12 @@ export function StudioApp() {
         setWipe(50);
         setFitKey((k) => k + 1);
         setLoadError(null);
+        setRecentLocal(null);
+        rememberReview(localReview(baseFile, newFiles));
+        const url = new URL(window.location.href);
+        url.search = "?files=1";
+        url.hash = "";
+        window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
           setCompareError(err instanceof Error ? err.message : "Comparison failed.");
@@ -1211,7 +1244,7 @@ export function StudioApp() {
         }
       }
     },
-    [localBaseCustomName],
+    [localBaseCustomName, rememberReview],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -1239,6 +1272,7 @@ export function StudioApp() {
     compareAbortRef.current?.abort();
     compareAbortRef.current = null;
     setProgress(null);
+    setLoading(false);
   }, []);
 
   // Precompute rows per variant for accurate revision switcher counts
@@ -1562,8 +1596,10 @@ export function StudioApp() {
   const toggleTheme = useCallback(() => setTheme((prev) => (prev === "light" ? "dark" : "light")), []);
   const toggleLayout = useCallback(() => setLayout((prev) => (prev === "single" ? "split" : "single")), []);
   const toggleFade = useCallback(() => setFadeUnchanged((prev) => !prev), []);
+  const toggleSync = useCallback(() => setSynced((prev) => !prev), []);
 
   const cliCommand = useMemo(() => {
+    if (source.kind === "empty") return "";
     if (source.kind === "local") {
       return cliCommandFor({
         kind: "local",
@@ -1606,6 +1642,7 @@ export function StudioApp() {
       url.hash = previewParams(source.preview).toString();
     } else {
       params.set("files", "1");
+      return url.toString();
     }
 
     params.set("layout", layout);
@@ -1656,6 +1693,134 @@ export function StudioApp() {
     }
   }, [shareUrl, showToast]);
 
+  // Keep the drawer's modal semantics in sync with the CSS breakpoint.
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 900px)");
+    const sync = () => setDrawerViewport(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen;
+  useEffect(() => {
+    if (drawerViewport && filesOpen) setPanelOpen(false);
+  }, [drawerViewport, filesOpen]);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]'
+    )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0);
+    focusable()[0]?.focus();
+    const containFocus = (e: FocusEvent) => {
+      if (e.target instanceof Node && !panel.contains(e.target)) {
+        focusable()[0]?.focus();
+      }
+    };
+    const trapTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const controls = focusable();
+      if (!controls.length) return;
+      const first = controls[0], last = controls[controls.length - 1];
+      if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    };
+    document.addEventListener("focusin", containFocus);
+    panel.addEventListener("keydown", trapTab);
+    return () => {
+      document.removeEventListener("focusin", containFocus);
+      panel.removeEventListener("keydown", trapTab);
+      if (!document.querySelector(".studio-files-modal")) panelTriggerRef.current?.focus();
+    };
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    if (!filesOpen) return;
+    // Drag-and-drop and restored links can open Files without using its trigger.
+    // Do not leave an underlying popup active while the dialog owns focus.
+    setCatMenuOpen(false);
+    setShareOpen(false);
+    setSamplesOpen(false);
+    setShortcutsOpen(false);
+    const modal = filesModalRef.current;
+    if (!modal) return;
+    const focusable = () => Array.from(modal.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]'
+    )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0);
+    (modal.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? focusable()[0])?.focus();
+    const containFocus = (event: FocusEvent) => {
+      if (event.target instanceof Node && !modal.contains(event.target)) focusable()[0]?.focus();
+    };
+    const trapTab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      const first = items[0], last = items[items.length - 1];
+      if (first && last && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    document.addEventListener("focusin", containFocus);
+    modal.addEventListener("keydown", trapTab);
+    return () => {
+      document.removeEventListener("focusin", containFocus);
+      modal.removeEventListener("keydown", trapTab);
+      filesTriggerRef.current?.focus();
+    };
+  }, [filesOpen]);
+
+  // Open popup choices with focus on the current selection (or first item).
+  useEffect(() => {
+    if (samplesOpen) {
+      const menu = sampleMenuRef.current;
+      (menu?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+        ?? menu?.querySelector<HTMLElement>('[role="option"]'))?.focus();
+    }
+  }, [samplesOpen]);
+  useEffect(() => {
+    if (catMenuOpen) {
+      const menu = catMenuRef.current;
+      (menu?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+        ?? menu?.querySelector<HTMLElement>('[role="option"]'))?.focus();
+    }
+  }, [catMenuOpen]);
+
+  // The change list has independent buttons for expanding and unhiding rows.
+  // Do not use listbox roles for that composite. Arrow keys move between the
+  // main row buttons without activating a change.
+  function moveRowFocus(e: React.KeyboardEvent<HTMLElement>, selector: string) {
+    const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(selector));
+    const index = buttons.indexOf(e.target as HTMLButtonElement);
+    if (index < 0) return;
+    let next: number;
+    if (e.key === "ArrowDown") next = Math.min(index + 1, buttons.length - 1);
+    else if (e.key === "ArrowUp") next = Math.max(index - 1, 0);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = buttons.length - 1;
+    else return;
+    e.preventDefault();
+    buttons[next]?.focus();
+  }
+
+  function moveTabFocus(e: React.KeyboardEvent<HTMLElement>) {
+    const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const index = tabs.indexOf(e.target as HTMLButtonElement);
+    if (index < 0) return;
+    let next: number;
+    if (e.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    else return;
+    e.preventDefault();
+    tabs[next]?.focus();
+    tabs[next]?.click();
+  }
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1663,18 +1828,35 @@ export function StudioApp() {
       const tag = target?.tagName?.toLowerCase() ?? "";
       const isField = tag === "input" || tag === "textarea" || tag === "select" || !!target?.isContentEditable;
       const isButton = tag === "button" || tag === "a";
+      const interactive = !!target?.closest('button, a[href], input, textarea, select, [contenteditable="true"], [role="tab"], [role="option"], [role="slider"], [role="dialog"]');
 
+      if (e.defaultPrevented) return;
       if (e.key === "Escape") {
-        if (catMenuOpen) return void setCatMenuOpen(false);
+        if (filesOpen) {
+          e.preventDefault();
+          return void setFilesOpen(false);
+        }
+        if (catMenuOpen) {
+          setCatMenuOpen(false);
+          catMenuRef.current?.querySelector<HTMLButtonElement>(".studio-cat-trigger")?.focus();
+          return;
+        }
         if (shareOpen) return void setShareOpen(false);
-        if (samplesOpen) return void setSamplesOpen(false);
+        if (samplesOpen) {
+          setSamplesOpen(false);
+          sampleMenuRef.current?.querySelector<HTMLButtonElement>(".studio-sample-trigger")?.focus();
+          return;
+        }
         if (shortcutsOpen) return void setShortcutsOpen(false);
-        if (filesOpen) return void setFilesOpen(false);
+        if (drawerOpen) return void setPanelOpen(false);
         if (selected || isolated) return void clearSelection();
         return;
       }
 
-      if (isField || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isField || filesOpen || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (drawerOpen && interactive) return;
+      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && interactive) return;
+      if (e.repeat && e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
 
       if (e.key === "/" || e.key === "?") {
         e.preventDefault();
@@ -1687,51 +1869,51 @@ export function StudioApp() {
       }
 
       const lower = e.key.toLowerCase();
-      if (lower === "l") {
+      if (lower === studioActions.layout.key.toLowerCase()) {
         e.preventDefault();
         return void toggleLayout();
       }
-      if (lower === "f") {
+      if (lower === studioActions.fade.key.toLowerCase()) {
         e.preventDefault();
         return void toggleFade();
       }
-      if (lower === "t") {
+      if (lower === studioActions.theme.key.toLowerCase()) {
         e.preventDefault();
         return void toggleTheme();
       }
-      if (lower === "r") {
+      if (lower === studioActions.reset.key.toLowerCase()) {
         e.preventDefault();
         return void fitView();
       }
-      if (lower === "p") {
+      if (lower === studioActions.pan.key.toLowerCase()) {
         e.preventDefault();
         return void setDragMode((m) => (m === "orbit" ? "pan" : "orbit"));
       }
-      if (lower === "s" && layout === "split") {
+      if (lower === studioActions.sync.key.toLowerCase() && layout === "split") {
         e.preventDefault();
-        return void setSynced((v) => !v);
+        return void toggleSync();
       }
-      if (lower === "i" && selected) {
+      if (lower === studioActions.isolate.key.toLowerCase() && selected) {
         e.preventDefault();
         return void setIsolated((v) => !v);
       }
-      if (lower === "h" && selected) {
+      if (lower === studioActions.hide.key.toLowerCase() && selected) {
         e.preventDefault();
         return void toggleHideSelected();
       }
 
-      if (e.key === "1") {
+      if (e.key === studioActions.standard.key) {
         setLayout("single");
         setSingleMode("standard");
         return;
       }
-      if (e.key === "2") {
+      if (e.key === studioActions.wipe.key) {
         setLayout("single");
         setSingleMode("wipe");
         if (selected) autoAdjustWipeForTarget(selected, true);
         return;
       }
-      if (e.key === "3") {
+      if (e.key === studioActions.overlay.key) {
         setLayout("single");
         setSingleMode("overlay");
         return;
@@ -1758,11 +1940,13 @@ export function StudioApp() {
     samplesOpen,
     shortcutsOpen,
     filesOpen,
+    drawerOpen,
     selected,
     isolated,
     clearSelection,
     toggleLayout,
     toggleFade,
+    toggleSync,
     toggleTheme,
     fitView,
     toggleHideSelected,
@@ -1796,6 +1980,10 @@ export function StudioApp() {
     dragDepthRef.current = 0;
     setDragActive(false);
     const dropped = [...e.dataTransfer.files];
+    if (dropped.length > 5) {
+      showToast("Choose one base and up to four revisions.");
+      return;
+    }
     if (dropped.length >= 2) {
       const base = dropped[0];
       const news = dropped.slice(1);
@@ -1819,7 +2007,7 @@ export function StudioApp() {
   const activeBounds = selectedVariant?.report.error_bounds;
   const bracketInfo = activeBounds ? SCALE_BRACKETS.find((b) => b.name === activeBounds.scaleBracket) : undefined;
   const inspectorRowFacts = selectedRow ? facts(selectedRow).filter((f) => !f.folded && !f.caveat).slice(0, 2) : [];
-  const inspectorMetric = selectedRow && selectedVariant ? fmtDelta(selectedRow, selectedVariant.report) : "";
+  const inspectorMetric = selectedRow && selectedVariant ? instanceMetric(selectedRow, selectedVariant.report) : "";
   const inspectorCat = selectedRow?.cat ?? (selected?.kind === "part" ? selected.category : undefined);
   const inspectorColor = studioColorFor(inspectorCat, theme);
   const inspectorTitle = selectedRow
@@ -1835,10 +2023,21 @@ export function StudioApp() {
   const inspectorPath = cleanAssemblyPath(
     selected?.kind === "part" ? selected.path : selectedRow?.assembly ?? "",
   );
+  const bounds = useMemo(() => {
+    if (selected?.kind === "part" && selected.dimsMm.some((n) => n > 0)) {
+      return { label: "Bounds (XYZ)", dims: selected.dimsMm };
+    }
+    if (selected?.kind === "change" && selectedVariant && selectedRow) {
+      return selectedDimensions(selectedVariant, selectedRow.i);
+    }
+    return null;
+  }, [selected, selectedVariant, selectedRow]);
 
   const filledNewSlots = localNewSlots.filter((s): s is LocalSlot & { file: File } => !!s.file);
   const filledNewFiles = filledNewSlots.map((s) => s.file);
   const paneCount = 1 + variants.length;
+  const prPreview = source.kind === "pr" ? source.preview : null;
+  const prPath = prPreview?.files[prPreview.index].next;
   const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : "v1";
   const activeDisplayLabel = activeVariant ? getVariantLabel(activeVariant) : "v1";
 
@@ -1911,7 +2110,7 @@ export function StudioApp() {
                   ? source.label
                   : source.kind === "pr"
                     ? source.preview.repo.split("/").at(-1) || source.preview.repo
-                    : cleanDisplayName(source.baseName)}
+                    : source.kind === "local" ? cleanDisplayName(source.baseName) : "Choose a sample"}
               </span>
               <span className="studio-chevron" aria-hidden="true">
                 <IconChevronDown />
@@ -1919,7 +2118,7 @@ export function StudioApp() {
             </button>
 
             {samplesOpen && (
-              <div className="studio-sample-popover studio-popover-surface" role="listbox" aria-label="Assemblies">
+              <div className="studio-sample-popover studio-popover-surface" role="listbox" aria-label="Assemblies" onKeyDown={e => moveRowFocus(e, '[role="option"]')}>
                 {STUDIO_SAMPLES.map((s) => {
                   const active = source.kind === "sample" && source.id === s.id;
                   return (
@@ -1931,6 +2130,7 @@ export function StudioApp() {
                       className="studio-sample-option"
                       onClick={() => {
                         setSamplesOpen(false);
+                        sampleMenuRef.current?.querySelector<HTMLButtonElement>(".studio-sample-trigger")?.focus();
                         void fetchSample(s.id);
                       }}
                     >
@@ -1948,10 +2148,12 @@ export function StudioApp() {
           <button
             type="button"
             className="studio-files-trigger"
+            ref={filesTriggerRef}
             aria-expanded={filesOpen}
-            aria-label={`Files and versions (${versionSummary})`}
-            title="Compare local files and revisions"
+            aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${versionSummary})` : "Files and versions"}
+            title={prPath || "Compare local files and revisions"}
             onClick={() => {
+              if (!filesOpen) setFilesTab(prPreview ? "pr" : "local");
               setFilesOpen((v) => !v);
               setShortcutsOpen(false);
               setShareOpen(false);
@@ -1961,8 +2163,8 @@ export function StudioApp() {
           >
             <IconFolder />
             <span className="studio-files-trigger-text">
-              <span>{baseDisplayName} →</span>
-              <span className="studio-files-trigger-ver">{versionSummary}</span>
+              <span>{prPath ? "PR files" : activeVariant ? `${baseDisplayName} →` : "Choose files"}</span>
+              {(prPath || activeVariant) && <span className="studio-files-trigger-ver">{prPath ? prPath.split("/").at(-1) : versionSummary}</span>}
             </span>
           </button>
 
@@ -1988,8 +2190,9 @@ export function StudioApp() {
               type="button"
               className="studio-layout-btn"
               aria-pressed={layout === "single"}
+              aria-label="Single view"
               onClick={() => setLayout("single")}
-              title="Single view (1–3)"
+              title="Single view (L)"
             >
               <span className="studio-layout-full">Single view</span>
               <span className="studio-layout-short">Single</span>
@@ -1998,11 +2201,12 @@ export function StudioApp() {
               type="button"
               className="studio-layout-btn"
               aria-pressed={layout === "split"}
+              aria-label="Side by side"
               onClick={() => setLayout("split")}
-              title="Side-by-Side (L)"
+              title="Side by side (L)"
             >
               <span className="studio-layout-full">
-                Side-by-Side{variants.length > 1 ? ` (${paneCount})` : ""}
+                Side by side{variants.length > 1 ? ` (${paneCount})` : ""}
               </span>
               <span className="studio-layout-short">
                 Split{variants.length > 1 ? ` (${paneCount})` : ""}
@@ -2013,24 +2217,11 @@ export function StudioApp() {
 
         {/* Right cluster */}
         <div className="studio-topbar-right">
-          {layout === "split" && (
-            <button
-              type="button"
-              className="studio-top-btn"
-              aria-pressed={synced}
-              aria-label={synced ? "Views synced — switch to independent" : "Independent views — sync cameras"}
-              title={synced ? "Sync views (S)" : "Independent cameras (S)"}
-              onClick={() => setSynced((v) => !v)}
-            >
-              {synced ? <IconLink /> : <IconUnlink />}
-              <span className="studio-sync-label">{synced ? "Sync views" : "Independent"}</span>
-            </button>
-          )}
-
           <div ref={shareMenuRef}>
             <button
               type="button"
               className="studio-top-btn studio-share-btn"
+              disabled={!activeVariant}
               aria-expanded={shareOpen}
               aria-haspopup="dialog"
               onClick={() => {
@@ -2088,7 +2279,7 @@ export function StudioApp() {
                   </button>
                 </div>
                 {source.kind === "local" && (
-                  <div className="studio-share-caption">Requires same files</div>
+                  <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
                 )}
               </div>
             )}
@@ -2098,8 +2289,9 @@ export function StudioApp() {
             type="button"
             className="studio-top-btn is-icon-only"
             onClick={toggleTheme}
-            title={`Switch to ${theme === "light" ? "Optical Darkroom" : "Machined Studio"} (T)`}
-            aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+            title={studioHint(studioActions.theme)}
+            aria-label={studioActions.theme.label}
+            aria-pressed={theme === "dark"}
           >
             {theme === "light" ? <IconMoon /> : <IconSun />}
           </button>
@@ -2110,7 +2302,7 @@ export function StudioApp() {
               className="studio-top-btn is-icon-only"
               aria-expanded={shortcutsOpen}
               aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts (/)"
+              title={studioHint(studioActions.shortcuts)}
               onClick={() => {
                 setShortcutsOpen((v) => !v);
                 setShareOpen(false);
@@ -2131,19 +2323,9 @@ export function StudioApp() {
                       <div className="studio-shortcut-group-title">{group.title}</div>
                       <div className="studio-shortcut-list">
                         {group.items.map((s) => (
-                          <div key={s.desc} className="studio-shortcut-row">
-                            <span>{s.desc}</span>
-                            <span className="studio-kbd-group">
-                              {s.tokens.map((tok, i) =>
-                                tok.isKey ? (
-                                  <kbd key={i} className="studio-kbd">
-                                    {tok.text}
-                                  </kbd>
-                                ) : (
-                                  <span key={i}>{tok.text}</span>
-                                ),
-                              )}
-                            </span>
+                          <div key={s.label} className="studio-shortcut-row">
+                            <span>{s.label}</span>
+                            <kbd className="studio-kbd">{s.key === "Escape" ? "Esc" : s.key}</kbd>
                           </div>
                         ))}
                       </div>
@@ -2157,9 +2339,11 @@ export function StudioApp() {
           <button
             type="button"
             className="studio-top-btn"
-            aria-expanded={panelOpen}
-            aria-label={panelOpen ? "Collapse inspector panel" : `Open inspector panel (${rows.length} changes)`}
-            title={panelOpen ? "Collapse inspector" : "Open inspector"}
+            ref={panelTriggerRef}
+            disabled={!activeVariant}
+            aria-expanded={panelOpen && !!activeVariant}
+            aria-label={panelOpen && activeVariant ? "Collapse inspector panel" : `Open inspector panel (${rows.length} changes)`}
+            title={panelOpen && activeVariant ? "Collapse inspector" : "Open inspector"}
             onClick={() => setPanelOpen((v) => !v)}
           >
             <IconPanelRight />
@@ -2171,7 +2355,7 @@ export function StudioApp() {
       </header>
 
       {/* ── Row 2: Docked Workspace ── */}
-      <div className="studio-workspace" data-panel-open={panelOpen}>
+      <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
         {/* Main Viewport Cell */}
         <main className="studio-viewport-area">
           {variants.length > 0 && activeVariant ? (
@@ -2208,10 +2392,15 @@ export function StudioApp() {
                   <strong style={{ fontSize: 13.5 }}>Could not load assembly</strong>
                   <span style={{ fontSize: 12.5, color: "var(--studio-ink-2)" }}>{loadError}</span>
                 </div>
-              ) : (
+              ) : loading || progress ? (
                 <div className="studio-loading-pill studio-surface-bar">
                   <span className="studio-spinner" aria-hidden="true" />
-                  <span>{loading ? "Loading assembly…" : "Ready"}</span>
+                  <span>{progress ?? "Loading assembly…"}</span>
+                </div>
+              ) : (
+                <div className="studio-stage-fallback-card studio-surface-bar">
+                  <strong>Choose files to compare</strong>
+                  <button type="button" className="studio-primary-btn" onClick={() => { setFilesTab("local"); setFilesOpen(true); }}>Choose files</button>
                 </div>
               )}
             </div>
@@ -2227,7 +2416,7 @@ export function StudioApp() {
           )}
 
           {/* Orthogonal Display Bar + Contextual Tray */}
-          <VernierScrubber
+          {(activeVariant || progress) && <VernierScrubber
             layout={layout}
             singleMode={singleMode}
             onSingleMode={(m) => {
@@ -2238,6 +2427,8 @@ export function StudioApp() {
             onOverlayFocus={(f) => setOverlayFocus(f)}
             fadeUnchanged={fadeUnchanged}
             onToggleFade={toggleFade}
+            synced={synced}
+            onToggleSync={toggleSync}
             dragMode={dragMode}
             onToggleDragMode={() => setDragMode((m) => (m === "orbit" ? "pan" : "orbit"))}
             wipe={displayWipe}
@@ -2251,7 +2442,7 @@ export function StudioApp() {
             onShowAllHidden={showAllHidden}
             progressMessage={progress}
             onCancelProgress={progress ? cancelCompare : undefined}
-          />
+          />}
         </main>
 
         {/* Mobile/Tablet Drawer Backdrop */}
@@ -2265,14 +2456,15 @@ export function StudioApp() {
 
         {/* Docked Right Inspector Panel (340px desktop, slide-over drawer <= 900px) */}
         {panelOpen && activeVariant && (
-          <aside className="studio-panel" aria-label="Inspector">
+          <aside ref={panelRef} className="studio-panel" role={drawerOpen ? "dialog" : undefined} aria-modal={drawerOpen || undefined} aria-label="Inspector">
             {/* Region 1: Panel Header */}
             <div className="studio-panel-header">
-              <div className="studio-panel-tabs" role="tablist" aria-label="Inspector view">
+              <div className="studio-panel-tabs" role="tablist" aria-label="Inspector view" onKeyDown={moveTabFocus}>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={panelTab === "changes"}
+                  tabIndex={panelTab === "changes" ? 0 : -1}
                   className="studio-panel-tab"
                   onClick={() => setPanelTab("changes")}
                 >
@@ -2283,6 +2475,7 @@ export function StudioApp() {
                   type="button"
                   role="tab"
                   aria-selected={panelTab === "parts"}
+                  tabIndex={panelTab === "parts" ? 0 : -1}
                   className="studio-panel-tab"
                   onClick={() => setPanelTab("parts")}
                 >
@@ -2467,6 +2660,7 @@ export function StudioApp() {
                             className="studio-cat-popover studio-popover-surface"
                             role="listbox"
                             aria-label="Change categories"
+                            onKeyDown={e => moveRowFocus(e, '[role="option"]')}
                           >
                             <button
                               type="button"
@@ -2476,6 +2670,7 @@ export function StudioApp() {
                               onClick={() => {
                                 setFilterCat("all");
                                 setCatMenuOpen(false);
+                                catMenuRef.current?.querySelector<HTMLButtonElement>(".studio-cat-trigger")?.focus();
                               }}
                             >
                               <span className="studio-cat-swatch-spacer" aria-hidden="true" />
@@ -2496,6 +2691,7 @@ export function StudioApp() {
                                 onClick={() => {
                                   setFilterCat(cat);
                                   setCatMenuOpen(false);
+                                  catMenuRef.current?.querySelector<HTMLButtonElement>(".studio-cat-trigger")?.focus();
                                 }}
                               >
                                 <span
@@ -2541,10 +2737,13 @@ export function StudioApp() {
                   </div>
                 )}
 
-                <div className="studio-list-scroll" role="listbox" aria-label="Detected changes">
+                {rows.length > 0 && activeVariant.report.coverage && (
+                  <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
+                )}
+                <div className="studio-list-scroll" role="group" aria-label="Detected changes" onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
                   {groupedChanges.length === 0 ? (
                     <div className="studio-panel-empty">
-                      {rows.length === 0 ? "No changes found." : "No matching changes."}
+                      {rows.length === 0 ? withoutChanges(activeVariant.report) : "No matching changes."}
                     </div>
                   ) : (
                     groupedChanges.map((group) => {
@@ -2562,14 +2761,13 @@ export function StudioApp() {
                           <div key={row.i} className="studio-list-row-wrap" data-hidden={isRowHidden || undefined}>
                             <button
                               type="button"
-                              role="option"
-                              aria-selected={isSelected}
+                              aria-pressed={isSelected}
                               className="studio-list-row"
                               onClick={() => handlePickRow(row.i)}
                             >
                               <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
                               <span className="studio-row-main">
-                                <span className="studio-row-name">{group.displayName}</span>
+                                <span className="studio-row-name" title={group.displayName}>{group.displayName}</span>
                                 <span className="studio-row-sub">
                                   {isRowHidden ? "Hidden" : categoryShortLabel(row.cat)}
                                 </span>
@@ -2606,6 +2804,9 @@ export function StudioApp() {
                       }
 
                       const isExpanded = expandedGroups.has(group.key);
+                      const instancePaths = isExpanded ? group.items.map((row) => cleanAssemblyPath(row.assembly)) : [];
+                      const sharedPath = instancePaths.every((path) => path === instancePaths[0]) ? instancePaths[0] : "";
+                      const instanceListId = `studio-instances-${group.items[0].i}`;
                       const groupHasSelection =
                         selected?.kind === "change" &&
                         selected.variantId === activeVariant.id &&
@@ -2622,12 +2823,11 @@ export function StudioApp() {
                             >
                               <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
                               <span className="studio-row-main">
-                                <span className="studio-row-name">
-                                  {group.displayName} × {group.items.length}
+                                <span className="studio-group-name">
+                                  <span className="studio-row-name" title={group.displayName}>{group.displayName}</span>
+                                  <span className="studio-instance-count" aria-label={`${group.items.length} instances`}>×{group.items.length}</span>
                                 </span>
-                                <span className="studio-row-sub">
-                                  {categoryShortLabel(group.cat)} · {group.items.length} instances
-                                </span>
+                                <span className="studio-row-sub">{categoryShortLabel(group.cat)}</span>
                               </span>
                               <span className="studio-row-meta">
                                 {group.metric && <span className="studio-row-delta">{group.metric}</span>}
@@ -2637,6 +2837,7 @@ export function StudioApp() {
                               type="button"
                               className="studio-group-toggle"
                               aria-expanded={isExpanded}
+                              aria-controls={isExpanded ? instanceListId : undefined}
                               aria-label={isExpanded ? `Collapse ${group.displayName} instances` : `Expand ${group.displayName} instances`}
                               onClick={() => toggleGroupExpand(group.key)}
                             >
@@ -2647,33 +2848,34 @@ export function StudioApp() {
                           </div>
 
                           {isExpanded && (
-                            <div className="studio-group-children">
+                            <div className="studio-group-children" id={instanceListId}>
+                              {sharedPath && <div className="studio-instance-context" title={sharedPath}>{sharedPath}</div>}
                               {group.items.map((row, idx) => {
                                 const isSelected =
                                   selected?.kind === "change" &&
                                   selected.variantId === activeVariant.id &&
                                   selected.changeIndex === row.i;
                                 const decision = activeDecisions[row.i];
-                                const instPath = cleanAssemblyPath(row.assembly);
+                                const instPath = instancePaths[idx];
+                                const metric = instanceMetric(row, activeVariant.report);
                                 const rowKeys = changeHideKeys(activeVariant, row.i);
                                 const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
                                 return (
                                   <div key={row.i} className="studio-list-row-wrap is-child" data-hidden={isRowHidden || undefined}>
                                     <button
                                       type="button"
-                                      role="option"
-                                      aria-selected={isSelected}
+                                      aria-pressed={isSelected}
                                       className="studio-list-row"
                                       onClick={() => handlePickRow(row.i)}
                                     >
-                                      <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
                                       <span className="studio-row-main">
                                         <span className="studio-row-name">Instance {idx + 1}</span>
-                                        <span className="studio-row-sub">
-                                          {isRowHidden ? "Hidden" : (instPath || categoryShortLabel(row.cat))}
-                                        </span>
+                                        {(isRowHidden || (instPath && !sharedPath)) && (
+                                          <span className="studio-row-sub" title={instPath}>{isRowHidden ? "Hidden" : instPath}</span>
+                                        )}
                                       </span>
                                       <span className="studio-row-meta">
+                                        {metric && <span className="studio-row-delta">{metric}</span>}
                                         {decision && (
                                           <span
                                             className="studio-decision-mark"
@@ -2740,7 +2942,7 @@ export function StudioApp() {
                   )}
                 </div>
 
-                <div className="studio-list-scroll" role="listbox" aria-label="All parts in assembly">
+                <div className="studio-list-scroll" role="group" aria-label="All parts in assembly" onKeyDown={e => moveRowFocus(e, ".studio-list-row")}>
                   {filteredPartsList.length === 0 ? (
                     <div className="studio-panel-empty">No matching parts.</div>
                   ) : (
@@ -2757,8 +2959,7 @@ export function StudioApp() {
                         <div key={item.partKey} className="studio-list-row-wrap" data-hidden={isHidden || undefined}>
                           <button
                             type="button"
-                            role="option"
-                            aria-selected={isSelected}
+                            aria-pressed={isSelected}
                             className="studio-list-row"
                             onClick={() => handlePickPartFromList(item)}
                           >
@@ -2809,8 +3010,8 @@ export function StudioApp() {
                     type="button"
                     className="studio-icon-close"
                     onClick={clearSelection}
-                    aria-label="Clear selection"
-                    title="Clear selection (Esc)"
+                    aria-label={studioActions.clear.label}
+                    title={studioHint(studioActions.clear)}
                   >
                     <IconX />
                   </button>
@@ -2818,18 +3019,16 @@ export function StudioApp() {
 
                 {inspectorPath && <div className="studio-inspector-path">{inspectorPath}</div>}
 
-                {selected.kind === "part" && (
+                {bounds && (
                   <div className="studio-inspector-metric">
-                    <span className="studio-inspector-metric-label">Bounding box</span>
-                    <span>
-                      {selected.dimsMm[0]} × {selected.dimsMm[1]} × {selected.dimsMm[2]} mm
-                    </span>
+                    <span className="studio-inspector-metric-label">{bounds.label}</span>
+                    <span>{bounds.dims.map(fmtNum).join(" × ")} mm</span>
                   </div>
                 )}
 
                 {selectedRow && inspectorMetric && (
                   <div className="studio-inspector-metric">
-                    <span className="studio-inspector-metric-label">Primary delta</span>
+                    <span className="studio-inspector-metric-label">Change</span>
                     <span>{inspectorMetric}</span>
                   </div>
                 )}
@@ -2849,10 +3048,10 @@ export function StudioApp() {
                     className="studio-action-btn"
                     aria-pressed={isolated}
                     onClick={() => setIsolated((v) => !v)}
-                    title="Isolate selected (I)"
+                    title={studioHint(studioActions.isolate)}
                   >
                     <IconIsolate />
-                    <span>Isolate</span>
+                    <span>{studioActions.isolate.label}</span>
                   </button>
                   <button
                     type="button"
@@ -2868,10 +3067,10 @@ export function StudioApp() {
                     type="button"
                     className="studio-action-btn"
                     onClick={fitView}
-                    title="Reset view (R)"
+                    title={studioHint(studioActions.reset)}
                   >
                     <IconFit />
-                    <span>Reset view</span>
+                    <span>{studioActions.reset.label}</span>
                   </button>
                 </div>
 
@@ -3001,6 +3200,7 @@ export function StudioApp() {
         >
           <div
             className="studio-files-modal studio-popover-surface"
+            ref={filesModalRef}
             role="dialog"
             aria-modal="true"
             aria-label="Files and versions"
@@ -3017,11 +3217,12 @@ export function StudioApp() {
               </button>
             </div>
 
-            <div className="studio-modal-tabs" role="tablist" aria-label="Source type">
+            <div className="studio-modal-tabs" role="tablist" aria-label="Source type" onKeyDown={moveTabFocus}>
               <button
                 type="button"
                 role="tab"
                 aria-selected={filesTab === "local"}
+                tabIndex={filesTab === "local" ? 0 : -1}
                 className="studio-panel-tab"
                 onClick={() => setFilesTab("local")}
               >
@@ -3031,15 +3232,32 @@ export function StudioApp() {
                 type="button"
                 role="tab"
                 aria-selected={filesTab === "pr"}
+                tabIndex={filesTab === "pr" ? 0 : -1}
                 className="studio-panel-tab"
                 onClick={() => setFilesTab("pr")}
               >
-                GitHub PR
+                Pull request
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filesTab === "recent"}
+                tabIndex={filesTab === "recent" ? 0 : -1}
+                className="studio-panel-tab"
+                onClick={() => setFilesTab("recent")}
+              >
+                Recent
               </button>
             </div>
 
             {filesTab === "local" ? (
               <>
+                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro, DXF or custom settings, use <a href={asset("/compare/?files=1")}>Advanced compare</a>.</p>
+                {recentLocal && (
+                  <p className="studio-source-note" role="status">
+                    Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
+                  </p>
+                )}
                 <div className="studio-file-list">
                   <div className="studio-file-row is-with-name">
                     <input
@@ -3151,7 +3369,7 @@ export function StudioApp() {
                       : "Compare"}
                 </button>
               </>
-            ) : (
+            ) : filesTab === "pr" ? (
               <div className="studio-pr-pane">
                 <input
                   type="url"
@@ -3168,23 +3386,26 @@ export function StudioApp() {
                   }}
                 />
 
-                {source.kind === "pr" && source.preview.files.length > 1 && (
-                  <div className="studio-pr-files" role="group" aria-label="PR CAD files">
-                    {source.preview.files.map((f, idx) => {
-                      const fname = f.next.split("/").at(-1) || f.next;
-                      return (
-                        <button
-                          key={`${f.old}:${f.next}`}
-                          type="button"
-                          className="studio-sample-option"
-                          aria-selected={source.preview.index === idx}
-                          onClick={() => void loadPrPreview({ ...source.preview, index: idx })}
-                        >
-                          <span>{fname}</span>
-                          {source.preview.index === idx && <IconCheck />}
-                        </button>
-                      );
-                    })}
+                <p className="studio-source-note">Open a public pull request with up to three supported old/new file pairs. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
+
+                {prPreview && (
+                  <div className="studio-pr-files">
+                    <label htmlFor="studio-pr-file">File to compare</label>
+                    <select
+                      id="studio-pr-file"
+                      value={prPreview.index}
+                      disabled={!!progress}
+                      aria-describedby="studio-pr-file-note"
+                      onChange={(event) => void loadPrPreview({ ...prPreview, index: Number(event.target.value) })}
+                    >
+                      {prPreview.files.map((file, index) => (
+                        <option key={file.next} value={index}>{file.next}{kind(file.next) === "model" ? "" : " (report viewer)"}</option>
+                      ))}
+                    </select>
+                    <p id="studio-pr-file-note" className="studio-source-note">
+                      {previewNote(prPreview) || `${prPreview.files.length} comparable ${prPreview.files.length === 1 ? "file" : "files"}.`}
+                    </p>
+                    {refLink && <a className="studio-source-link" href={refLink.href + "/files"}>See all changed files on GitHub <IconExternal /></a>}
                   </div>
                 )}
 
@@ -3196,9 +3417,51 @@ export function StudioApp() {
                   disabled={!prUrlInput.trim() || !!progress}
                   onClick={() => void handleLoadPrUrl()}
                 >
-                  {progress ? "Loading…" : "Load PR"}
+                  {progress ? "Loading…" : "Open pull request"}
                 </button>
               </div>
+            ) : (
+              <section className="studio-recent" aria-label="Recent comparisons">
+                <p className="studio-source-note">Saved in this browser. To compare local files again, select the original files.</p>
+                {recent.length ? (
+                  <>
+                    <ul>
+                      {recent.map((review) => (
+                        <li key={review.key}>
+                          <button
+                            type="button"
+                            className="studio-recent-review"
+                            title={review.files.join("\n")}
+                            onClick={() => {
+                              if (review.kind === "pr") {
+                                void loadPrPreview(parsePreview(new URLSearchParams(review.params)));
+                              } else if (kind(review.title) !== "model") {
+                                window.location.assign(asset("/compare/?files=1"));
+                              } else {
+                                setRecentLocal(review);
+                                setLocalBase(null);
+                                setLocalBaseCustomName("");
+                                setLocalNewSlots(review.files.map(() => ({ id: nextSlotIdRef.current++, file: null, customName: "" })));
+                                setFilesTab("local");
+                              }
+                            }}
+                          >
+                            <span>{review.title}</span>
+                            <time dateTime={new Date(review.viewedAt).toISOString()}>{new Date(review.viewedAt).toLocaleDateString()}</time>
+                            <small>{review.files.map((path) => path.split("/").at(-1)).join(", ")}</small>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <button type="button" className="studio-source-link" onClick={() => {
+                      clearRecentReviews();
+                      recentRef.current = [];
+                      setRecent([]);
+                      setRecentLocal(null);
+                    }}>Clear recent comparisons</button>
+                  </>
+                ) : <p className="studio-source-note">No recent comparisons.</p>}
+              </section>
             )}
           </div>
         </div>

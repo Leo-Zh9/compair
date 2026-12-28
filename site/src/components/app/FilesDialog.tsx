@@ -174,7 +174,7 @@ export function FilesDialog({
           ×
         </button>
         <h2 id="files-title">Compare your own files</h2>
-        <p>Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL.</p>
+        <p>Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. Choose the same pair and settings after reloading to recover saved decisions when local storage is available.</p>
         <fieldset disabled={busy || loading}>
           <div className="slots">
             <DropSlot side="base" file={base} add={add} accept={accept} />

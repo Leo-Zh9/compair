@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePreview, previewNote, previewParams, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
+import { parsePreview, previewHref, previewNote, previewParams, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
 
 const params = () => new URLSearchParams({
   repo: "owner/repo", pr: "6", run: "120", base: "a".repeat(40), head: "b".repeat(40),
@@ -16,6 +16,12 @@ test("GitHub preview preserves commit pairs, renames and units for shared views"
   assert.deepEqual(parsePreview(previewParams(p)), p);
   assert.equal(p.index, 1);
   assert.equal(p.settings.tolerance, 0.12);
+  const robot = new URL(previewHref(p), "https://compair.test");
+  assert.equal(robot.pathname, "/compare/");
+  assert.deepEqual(parsePreview(new URLSearchParams(robot.hash.slice(1))), p);
+  const model = new URL(previewHref({ ...p, index: 0 }), robot.origin);
+  assert.equal(model.pathname, "/studio/");
+  assert.deepEqual(parsePreview(new URLSearchParams(model.hash.slice(1))), { ...p, index: 0 });
 });
 
 test("a link says how many CAD files the pull request has, without their names", () => {

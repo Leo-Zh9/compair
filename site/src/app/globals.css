@@ -385,12 +385,19 @@ dialog::backdrop {
   height: 48px;
 }
 .models button,
+.models a,
 .review-tabs button {
   height: 100%;
   color: var(--quiet);
   position: relative;
   white-space: nowrap;
 }
+.models a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.models a:hover, .models a:focus-visible { color: white; }
 .models button[aria-pressed="true"]::after,
 .review-tabs button[aria-selected="true"]::after {
   position: absolute;
@@ -670,6 +677,7 @@ dialog::backdrop {
 .filters select {
   width: 100%;
 }
+.filters .filter-reset { grid-column: 1 / -1; justify-self: end; }
 .meta,
 .source-link {
   font-size: 13px;
@@ -1757,7 +1765,7 @@ dialog[open] {
     border-radius: 9px; border: 1px solid #333; min-width: 0;
     overflow-x: auto; scrollbar-width: none;
   }
-  .models button { height: 33px; padding-inline: 13px; font-size: 13px; border-radius: 6px; font-weight: 500 }
+  .models :is(button, a) { height: 33px; padding-inline: 13px; font-size: 13px; border-radius: 6px; font-weight: 500 }
   .studio .models button[aria-pressed=true] { background: #fafafa; color: #000 }
   .models button[aria-pressed=true]::after { display: none }
   .mode-select { margin-right: 4px }
@@ -1768,7 +1776,7 @@ dialog[open] {
   .stage { padding-right: clamp(4px, 1vw, 18px) }
 }
 @media (min-width: 961px) and (max-width: 1120px) {
-  .models button { padding-inline: 7px }
+  .models :is(button, a) { padding-inline: 7px }
   .mode-select svg { display: none }
 }
 @media (max-width: 680px) {
