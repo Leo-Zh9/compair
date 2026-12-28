@@ -21,7 +21,8 @@ RESULTS = FOLDER / "datum-json"
 RENDER = Path(__file__).with_name("render_comment.py")
 # Workflows can stop the job after five minutes, so the review ends before that unless they set another limit.
 DEFAULT = 220
-TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or DEFAULT)
+# An Action that says what a stopped review did not compare turns the default off with DATUM_DEFAULT_LIMIT=0.
+TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or os.environ.get("DATUM_DEFAULT_LIMIT") or DEFAULT)
 CHANGES = 50_000  # in all files together. Every one costs time after the comparisons, which have used up theirs.
 PREVIEW = 100 * 1024 * 1024  # bytes. The page does not open a larger file from GitHub.
 STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
@@ -45,6 +46,10 @@ def name(path):
 
 def is_step(*paths):
     return all(re.search(r"\.ste?p$", path, re.I) for path in paths)
+
+
+def has_policy():
+    return bool(re.sub(r"[,\s]", "", os.environ.get("FAIL_ON", "")))
 
 
 def read_files():
@@ -175,12 +180,13 @@ def timed_out(record):
     return record.get("reason") == WHY["124"] or any(isinstance(e, dict) and e.get("timed_out") for e in evidence)
 
 
-def write_report(target, base, head, records):
-    report = {"schemaVersion": 1, "tool": result_file.REPORT_TOOL_V1, "baseCommit": base, "headCommit": head, "files": records}
+def write_report(target, base, head, records, **more):
+    report = {"schemaVersion": 1, "tool": result_file.REPORT_TOOL_V1, "baseCommit": base, "headCommit": head, "files": records, **more}
     # A file also has a limit of its own, which has nothing to do with this one.
     if TIME_LIMIT and (RESULTS / "review-limit").exists() and any(map(timed_out, records)):
         report["timeLimitSeconds"] = TIME_LIMIT
     target.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
 
 
 def table(failed):
@@ -192,7 +198,7 @@ def table(failed):
 
 def main():
     base, head = os.environ["BASE"], os.environ["HEAD"]
-    policy, prints = bool(re.sub(r"[,\s]", "", os.environ.get("FAIL_ON", ""))), bool(os.environ.get("STL_DIR"))
+    policy, prints = has_policy(), bool(os.environ.get("STL_DIR"))
     files, notes = read_files(), read(FOLDER / "datum-notes")
     setup, example = json.loads(read(FOLDER / "datum-setup.json") or "{}"), FOLDER / "datum-example.json"
     example.write_text("")
@@ -211,7 +217,8 @@ def main():
         copies = added_copies.existing_copies(base, head, [new for status, _, new in files if status == "A"], seconds)
         records, details, failed = collect(enumerate(files), policy, prints, copies=copies)
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
-    write_report(FOLDER / "compair-report.json", base, head, records)
+    if limit := write_report(FOLDER / "compair-report.json", base, head, records).get("timeLimitSeconds"):
+        print(f"::warning::The time limit of {limit} seconds was not enough to check everything.", file=sys.stderr)
 
     top = table(failed)
     if top is None and example.stat().st_size:
@@ -229,6 +236,7 @@ def main():
         summary.write((top or b"") + b"\n" + report)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"changed-files={len(files)}\nfailed={str(failed).lower()}\njson-report={FOLDER / 'compair-report.json'}\n")
+    (RESULTS / "reported").touch()  # the job summary is there for the comment to point to
 
 
 if __name__ == "__main__":
