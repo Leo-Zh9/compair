@@ -2604,6 +2604,7 @@ async function drawings() {
   await studioNativeIntake();
   await studioSampleAbort();
   await studioVariantExport();
+  await studioWholeFitResize();
   await studioDecisionPersistence();
   await studioOccurrenceIdentity();
   await studioComparisonSettings();
@@ -3750,5 +3751,145 @@ async function studioSampleAbort() {
       await p.close();
     }
     console.log("Cancel, replacement and route exit abort all three actual sample requests");
+  } finally { await browser.close(); }
+}
+
+// Resize an untouched whole-assembly view, not a reviewer's chosen camera.
+async function studioWholeFitResize() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const init = async (viewport, reducedMotion = "reduce") => {
+      const page = await browser.newPage({ viewport, reducedMotion });
+      page.setDefaultTimeout(30000);
+      await page.addInitScript(() => {
+        const proof = window.studioCameraProof = { view: null, draws: 0 };
+        const proto = WebGL2RenderingContext.prototype, names = new WeakMap();
+        const locate = proto.getUniformLocation, uniform = proto.uniformMatrix4fv;
+        const elements = proto.drawElements, arrays = proto.drawArrays;
+        const studio = gl => gl.canvas.closest?.(".studio-stage");
+        proto.getUniformLocation = function(program, name) {
+          const location = locate.call(this, program, name);
+          if (location) names.set(location, name);
+          return location;
+        };
+        proto.uniformMatrix4fv = function(location, transpose, value, ...rest) {
+          if (studio(this) && names.get(location) === "modelViewMatrix") proof.view = Array.from(value).slice(rest[0] || 0, (rest[0] || 0) + 16);
+          return uniform.call(this, location, transpose, value, ...rest);
+        };
+        proto.drawElements = function(...args) { if (studio(this)) proof.draws++; return elements.apply(this, args); };
+        proto.drawArrays = function(...args) { if (studio(this)) proof.draws++; return arrays.apply(this, args); };
+      });
+      // A single origin-anchored part has the same model transform on every
+      // surface/edge draw, so its shader model-view matrix identifies the camera.
+      const mesh = (name, height) => ({ name, mimeType: "text/plain", buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+      await page.goto(root + "studio/?files=1");
+      const picker = page.getByRole("dialog", { name: "Files and versions" });
+      await picker.locator("input[type=file]").nth(0).setInputFiles(mesh("base.obj", 20));
+      await picker.locator("input[type=file]").nth(1).setInputFiles(mesh("head.obj", 24));
+      await picker.getByRole("button", { name: "Compare", exact: true }).click();
+      await page.waitForFunction(() => window.studioCameraProof.view?.length === 16 && window.studioCameraProof.draws > 0);
+      await page.waitForTimeout(300);
+      return page;
+    };
+    const p = await init({ width: 1440, height: 900 });
+    const pose = page => page.evaluate(() => window.studioCameraProof.view.slice());
+    const draws = () => p.evaluate(() => window.studioCameraProof.draws);
+    const near = (a, b) => a.every((value, i) => Math.abs(value - b[i]) <= 0.0002 * Math.max(1, Math.abs(value), Math.abs(b[i])));
+    const settle = async before => {
+      await p.waitForFunction(n => window.studioCameraProof.draws > n, before);
+      // No frame is requested by an idle viewport. Wait until damping stops.
+      let previous = await pose(p), lastDraws = await draws(), idle = 0;
+      for (let i = 0; i < 60; i++) {
+        await p.waitForTimeout(180);
+        const next = await pose(p), count = await draws();
+        idle = count === lastDraws && near(previous, next) ? idle + 1 : 0;
+        if (idle >= 4) return next;
+        previous = next;
+        lastDraws = count;
+      }
+      return previous;
+    };
+    const resize = async (width, height) => {
+      const before = await draws();
+      await p.setViewportSize({ width, height });
+      if (width <= 900) {
+        await p.waitForFunction(() => !document.querySelector(".studio-panel") || document.querySelector('.studio-panel[aria-modal="true"]'));
+        const drawer = p.getByRole("dialog", { name: "Inspector" });
+        if (await drawer.count()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+      }
+      return settle(before);
+    };
+    const stage = p.locator(".studio-stage");
+    const drag = async (dx, dy) => {
+      const box = await stage.boundingBox(), before = await draws();
+      await p.mouse.move(box.x + box.width * .5, box.y + box.height * .5);
+      await p.mouse.down();
+      await p.mouse.move(box.x + box.width * .5 + dx, box.y + box.height * .5 + dy, { steps: 8 });
+      await p.mouse.up();
+      return settle(before);
+    };
+    const reset = async () => {
+      const before = await draws();
+      await p.getByRole("button", { name: "Reset view", exact: true }).click();
+      return settle(before);
+    };
+    const desktop = await pose(p), box = await stage.boundingBox();
+    // A click in empty space is not an orbit, zoom or pan.
+    await p.mouse.click(box.x + 10, box.y + 10);
+    assert.ok(near(await pose(p), desktop));
+    const phone = await resize(390, 844);
+    assert.ok(!near(phone, desktop), "the untouched pose refits the portrait aspect");
+    const fresh = await init({ width: 390, height: 844 });
+    assert.ok(near(phone, await pose(fresh)), "resized and freshly fitted phone views agree");
+    await fresh.close();
+    assert.ok(near(await resize(1440, 900), desktop), "the untouched fit reverses to desktop");
+
+    const turned = await drag(85, 45);
+    assert.ok(!near(turned, desktop));
+    const orbitResized = await resize(390, 844);
+    assert.ok(near(orbitResized, turned), `manual orbit is preserved: ${JSON.stringify({ turned, orbitResized })}`);
+    await resize(1440, 900);
+    await p.getByRole("button", { name: "Pan", exact: true }).click();
+    const panned = await drag(60, 30);
+    assert.ok(!near(panned, turned));
+    assert.ok(near(await resize(390, 844), panned), "manual pan is preserved");
+    const phoneBox = await stage.boundingBox(), beforeWheel = await draws();
+    await p.mouse.move(phoneBox.x + phoneBox.width / 2, phoneBox.y + phoneBox.height / 2);
+    await p.mouse.wheel(0, -600);
+    const zoomed = await settle(beforeWheel);
+    assert.ok(!near(zoomed, panned));
+    assert.ok(near(await resize(1440, 900), zoomed), "manual zoom is preserved");
+    await reset();
+    const open = p.getByRole("button", { name: /^Open inspector panel/ });
+    if (await open.count()) await open.click();
+    const beforeFocus = await draws();
+    await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+    const focused = await settle(beforeFocus);
+    assert.ok(!near(focused, desktop));
+    assert.ok(near(await resize(390, 844), focused), "selected-part framing is preserved");
+    const resetPhone = await reset();
+    assert.ok(near(resetPhone, phone), "explicit Reset restores whole-fit ownership");
+    const resetDesktop = await resize(1440, 900);
+    assert.ok(near(resetDesktop, desktop), `Reset fit reverses to desktop: ${JSON.stringify({ desktop, resetDesktop, resetPhone })}`);
+    const beforeTheme = await draws();
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    assert.ok(near(await settle(beforeTheme), desktop), "same-size theme change does not move the camera");
+    // Default-motion Reset may still be animating when a device rotates.
+    // Its destination must become the new whole fit, not the old aspect.
+    const animated = await init({ width: 1440, height: 900 }, "no-preference");
+    const start = await pose(animated), animBox = await animated.locator(".studio-stage").boundingBox();
+    await animated.mouse.move(animBox.x + animBox.width / 2, animBox.y + animBox.height / 2);
+    await animated.mouse.wheel(0, -600);
+    await animated.waitForFunction(old => window.studioCameraProof.view.some((value, i) => Math.abs(value - old[i]) > 0.01), start);
+    await animated.getByRole("button", { name: "Reset view", exact: true }).click();
+    await animated.setViewportSize({ width: 390, height: 844 });
+    await animated.waitForFunction(() => !document.querySelector(".studio-panel") || document.querySelector('.studio-panel[aria-modal="true"]'));
+    const animDrawer = animated.getByRole("dialog", { name: "Inspector" });
+    if (await animDrawer.count()) await animDrawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await animated.waitForFunction(expected => window.studioCameraProof.view.every((value, i) =>
+      Math.abs(value - expected[i]) <= 0.0002 * Math.max(1, Math.abs(value), Math.abs(expected[i]))), phone);
+    await animated.close();
+    console.log("Studio whole-fit resize, reverse, click, orbit, pan, zoom, focus and animated Reset passed");
   } finally { await browser.close(); }
 }
