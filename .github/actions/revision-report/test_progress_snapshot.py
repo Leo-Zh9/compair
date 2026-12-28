@@ -61,6 +61,43 @@ class ProgressSnapshotTest(unittest.TestCase):
                 self.assertIn(b"ValueError", run.stderr)
                 self.assertEqual((root / "compair-progress.json").read_bytes(), old)
 
+    def test_falsey_nonlist_changes_are_invalid_except_native_null(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results = root / "datum-json"
+            results.mkdir()
+            (root / "datum-setup.json").write_text("")
+            (root / "datum-files").write_bytes(b"M\0a.step\0" * 7)
+            for i, document in enumerate(({}, {"changes": None}, {"changes": False},
+                                          {"changes": {}}, {"changes": ""}, {"changes": 0}, {"changes": []})):
+                (results / f"{i}.1").mkdir()
+                (results / f"{i}.1/report.json").write_text(json.dumps(document))
+                (results / f"{i}.done").write_text("0 1")
+            env = {**os.environ, "RUNNER_TEMP": tmp, "BASE": "a"*40, "HEAD": "b"*40}
+            script = Path(__file__).with_name("progress_snapshot.py")
+            subprocess.run(["python3", "-I", script], env=env, check=True)
+            snapshot = json.loads((root / "compair-progress.json").read_text())
+            self.assertEqual([record["state"] for record in snapshot["files"]],
+                             ["invalid", "analyzed"] + ["invalid"] * 4 + ["analyzed"])
+
+    def test_report_above_progress_limit_is_not_inspected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results = root / "datum-json"
+            results.mkdir()
+            (root / "datum-setup.json").write_text("")
+            (root / "datum-files").write_bytes(b"M\0a.step\0")
+            (results / "0.done").write_text("0 1")
+            (results / "0.1").mkdir()
+            (results / "0.1/report.json").write_text(json.dumps({"changes": [], "extra": "x"*1000}))
+            env = {**os.environ, "RUNNER_TEMP": tmp}
+            code = ("import progress_snapshot as p; p.MAX_REPORT=100; "
+                    "import json; print(json.dumps(p.snapshot('a'*40, 'b'*40)))")
+            run = subprocess.run(["python3", "-c", code], env=env, check=True, capture_output=True)
+            snapshot = json.loads(run.stdout)
+            self.assertEqual(snapshot["files"], [{"file": 0, "state": "not_inspected"}])
+            self.assertEqual(snapshot["failedComparisons"], 0)
+
     def test_budget_does_not_mislabel_unread_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -19,6 +19,10 @@ CATEGORIES = {"added", "removed", "geometry_modified", "geometry_inconclusive", 
 DISTANCES = ("max_sample_mm", "translation_mm", "world_translation_mm", "centroid_moved_mm", "rotation_deg", "world_rotation_deg")
 
 
+class TooLarge(ValueError):
+    pass
+
+
 def read(path, largest=LARGEST):
     """The bytes of a regular file. A link, a pipe or a file that is too large is an error, and so is no file."""
     folder = os.open(path.parent, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
@@ -32,7 +36,7 @@ def read(path, largest=LARGEST):
             raise ValueError("not a file of its own")
         data = source.read(largest + 1)
     if len(data) > largest:
-        raise ValueError("too large")
+        raise TooLarge("too large")
     return data
 
 

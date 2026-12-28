@@ -67,7 +67,7 @@ def state(i, status, budget):
         budget[0] += MAX_REPORT - len(data)
         report = json.loads(data, parse_float=result_file.finite, parse_constant=result_file.finite)
         result_file.check(report)
-        if "changes" not in report:
+        if "changes" not in report or (report["changes"] is not None and type(report["changes"]) is not list):
             return "invalid"
         changes = report.get("changes") or []
         limited = bool(report.get("coverage") or report.get("undrawn"))
@@ -80,6 +80,8 @@ def state(i, status, budget):
                         or bool(evidence.get("timed_out") or evidence.get("rounding_mm"))
                         or evidence.get("shape_compared") is False)
         return "analyzed_with_limits" if limited else "analyzed"
+    except result_file.TooLarge:
+        return "not_inspected"
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, MemoryError):
         return "invalid"
 
