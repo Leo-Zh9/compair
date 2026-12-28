@@ -2754,24 +2754,45 @@ async function studioDecisionPersistence() {
     assert.doesNotMatch(stored, /base\.obj|revision\.obj|geometry_modified/);
     assert.equal(JSON.parse(stored).entries.length, 1);
 
-    // A pending sample must not relabel the reviewed local result. Supersede it
-    // with a supported-extension but unreadable pair, then let the sample finish.
     const originalUrl = p.url();
+    const assembly = p.getByRole("button", { name: "Select assembly" });
+    const originalAssembly = await assembly.innerText();
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    const sharePanel = p.getByRole("dialog", { name: "Share link" });
+    const downloadReport = async () => {
+      await share.click();
+      const saved = p.waitForEvent("download");
+      await sharePanel.getByRole("button", { name: "Save JSON", exact: true }).click();
+      const report = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+      assert.equal(report.title, "base.obj → revision.obj");
+      assert.deepEqual(Object.values(report.review), ["investigate"]);
+      await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
+      return report;
+    };
+    const originalExport = await downloadReport();
+    const assertOriginalExport = async () => {
+      assert.deepEqual(await downloadReport(), originalExport);
+      assert.equal(await assembly.innerText(), originalAssembly);
+    };
+
+    // A pending sample must not relabel the reviewed local result. Superseding
+    // it with an unreadable local pair must abort its real request.
     let releaseSample, sampleRequested;
     const sampleGate = new Promise(resolve => { releaseSample = resolve; });
     const sampleStarted = new Promise(resolve => { sampleRequested = resolve; });
     const delayedSample = "**/samples/stealthburner-cw2/report.json";
-    await p.route(delayedSample, async route => {
+    await p.route(delayedSample, async () => {
       sampleRequested();
       await sampleGate;
-      await route.continue();
+      // The aborted intercepted request is never completed by this handler.
     });
-    const assembly = p.getByRole("button", { name: "Select assembly" });
     await assembly.click();
     await p.getByRole("option", { name: "Stealthburner CW2" }).click();
     await sampleStarted;
     assert.equal(p.url(), originalUrl);
     assert.doesNotMatch(await assembly.innerText(), /Stealthburner/);
+    assert.equal(await assembly.innerText(), originalAssembly);
+    const sampleCancelled = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/stealthburner-cw2/report.json"));
     await p.evaluate(() => {
       const transfer = new DataTransfer();
       transfer.items.add(new File([""], "broken-base.obj"));
@@ -2780,25 +2801,13 @@ async function studioDecisionPersistence() {
     });
     const files = p.getByRole("dialog", { name: "Files and versions" });
     await files.locator(".studio-error-line").waitFor();
-    const sampleFinished = p.waitForResponse(response => response.url().endsWith("/samples/stealthburner-cw2/report.json"));
+    assert.match((await sampleCancelled).failure()?.errorText ?? "", /ERR_ABORTED/);
     releaseSample();
-    await sampleFinished;
     await p.unroute(delayedSample);
     await files.getByRole("button", { name: "Close modal" }).click();
     await chooseRow();
     assert.equal(await pressed(), "true");
     assert.equal(p.url(), originalUrl);
-    const share = p.getByRole("button", { name: "Share link", exact: true });
-    const sharePanel = p.getByRole("dialog", { name: "Share link" });
-    const assertOriginalExport = async () => {
-      await share.click();
-      const saved = p.waitForEvent("download");
-      await sharePanel.getByRole("button", { name: "Save JSON", exact: true }).click();
-      const report = JSON.parse(await readFile(await (await saved).path(), "utf8"));
-      assert.equal(report.title, "base.obj → revision.obj");
-      assert.deepEqual(Object.values(report.review), ["investigate"]);
-      await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
-    };
     await assertOriginalExport();
 
     // A cancelled PR resolution also leaves the last installed source intact.
