@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { STUDIO_SAMPLES } from "./studioSamples";
 import logo from "@/components/logo.json";
+import { IconExternal, PrScope } from "@/components/PrScope";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
@@ -13,7 +14,7 @@ import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, previewScope, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
@@ -365,14 +366,6 @@ function IconShare() {
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M10.5 3.5 13 6l-2.5 2.5" />
       <path d="M13 6H7.2A3.2 3.2 0 0 0 4 9.2V12.5" />
-    </svg>
-  );
-}
-
-function IconExternal() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6.2 3.5h6.3v6.3M12.5 3.5 4.2 11.8" />
     </svg>
   );
 }
@@ -2682,15 +2675,7 @@ export function StudioApp() {
         </div>
       </header>
 
-      {prPreview && prPath && (
-        <section className="studio-pr-scope" aria-label="Pull request review scope">
-          <span className="studio-pr-scope-file" title={prPath}>{prPath.split("/").at(-1)}</span>
-          <span className="studio-pr-scope-count" role="status">{previewScope(prPreview)}</span>
-          <a href={`https://github.com/${prPreview.repo}/pull/${prPreview.pr}/files`} target="_blank" rel="noopener noreferrer" aria-label="All changed files on GitHub">
-            All files <IconExternal />
-          </a>
-        </section>
-      )}
+      {prPreview && <PrScope preview={prPreview} />}
 
       {/* ── Row 2: Docked Workspace ── */}
       <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>

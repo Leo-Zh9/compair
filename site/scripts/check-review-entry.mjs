@@ -39,6 +39,7 @@ export async function checkReviewEntry() {
     const verifyPair = async (index, label) => {
       await entry.waitFor();
       await entry.getByText(label, { exact: true }).waitFor();
+      assert.equal(await entry.getByRole("region", { name: "Pull request review scope" }).getByRole("status").textContent(), `Pair ${index + 1} of 3 listed`);
       // The header reflects the selected file before its comparison installs.
       // Only the result title attribute is bound to the installed report.
       await entry.locator(`#result h2[title="${pairs[index][1].split("/").at(-1)}"]`).waitFor();
@@ -132,6 +133,8 @@ export async function checkReviewEntry() {
         return b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 ? [] : [[control.textContent, control.getAttribute("aria-label"), b.x, b.width, b.y, b.height, getComputedStyle(control).display]];
       }));
       assert.deepEqual(bad, [], `${width}x${height} mast controls fit`);
+      const strip = await entry.locator(".studio-pr-scope").evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, el.getBoundingClientRect().height]);
+      assert.ok(strip[0] <= 0 && strip[1] <= 0 && strip[2] >= 30, `${width}x${height} scope strip fits ${strip}`);
     }
     await p.setViewportSize({ width: 1280, height: 900 });
     const modelOnly = new URLSearchParams(q);

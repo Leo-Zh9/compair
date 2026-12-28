@@ -5,6 +5,7 @@
 
 import dynamic from "next/dynamic";
 import { Brand } from "@/components/Brand";
+import { PrScope } from "@/components/PrScope";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remark } from "@/formats/remarks";
 import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } from "@/formats/settings";
@@ -995,6 +996,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
           Compare files <span aria-hidden>→</span>
         </button>
       </header>
+      {preview && <PrScope preview={preview} />}
       <main className="workspace">
         <section className="stage" aria-label={canonical && family === "drawing" ? "Drawing view" : canonical && family === "robot" ? "Robot schematic" : "3D view"}>
           <div className="stage-head">
