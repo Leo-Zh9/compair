@@ -883,7 +883,8 @@ export function StudioApp() {
   // Keep only the last local review while browsing examples. The browser
   // history entry contains an opaque token, never files or geometry.
   const localReturn = useRef<{ token: string; restore: () => void } | null>(null);
-  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; onInstall?: () => void }) => {
+  const captureLocalReturn = useRef<(() => () => void) | null>(null);
+  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; beforeInstall?: () => void; onInstall?: () => void }) => {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -914,6 +915,7 @@ export function StudioApp() {
         abort.signal.throwIfAborted();
         const built = buildGantry3WayVariants(loaded);
         // Demo revisions have no complete artifact pin here. Keep them session-only.
+        opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, built, built.map(() => null))) return;
         resetReviewContext();
         if (!opts?.preserveViewPrefs) {
@@ -937,6 +939,7 @@ export function StudioApp() {
         const scope = info.source === "demo" ? null : await decisionScope({
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
+        opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, [rev], [scope])) return;
         resetReviewContext();
         if (!opts?.preserveViewPrefs) {
@@ -978,41 +981,57 @@ export function StudioApp() {
     }
   }, [applyPendingRestore, installReview, showToast]);
 
-  function openExample(id: string, forward = false) {
-    if (source.kind !== "local") return void fetchSample(id);
-    const bindings = decisionBindings.current;
-    const restore = () => {
-      compareAbortRef.current?.abort();
-      compareAbortRef.current = null;
-      decisionBindings.current = bindings;
-      decisionsRef.current = decisions;
-      setDecisions(decisions);
-      setVariants(variants);
-      setSource(source);
-      setSampleId(sampleId);
-      setActiveVariantId(activeVariantId);
-      setSelected(selected);
-      setHiddenKeys(hiddenKeys);
-      setIsolated(isolated);
-      setFilterCat(filterCat);
-      setExpandedGroups(expandedGroups);
-      setPanelTab(panelTab);
-      setPanelOpen(panelOpen);
-      setPartSearch(partSearch);
-      setDetailsOpen(detailsOpen);
-      setLayout(layout);
-      setSingleMode(singleMode);
-      setFadeUnchanged(fadeUnchanged);
-      setSynced(synced);
-      setWipe(wipe);
-      setHoverInfo(null);
-      setLoading(false);
-      setProgress(null);
-      setLoadError(null);
-      setFilesOpen(false);
-      setFitKey(k => k + 1);
+  // Capture the most recently committed local view immediately before a
+  // successful sample install, not when its network request starts.
+  useLayoutEffect(() => {
+    if (source.kind !== "local") {
+      captureLocalReturn.current = null;
+      return;
+    }
+    captureLocalReturn.current = () => {
+      const bindings = decisionBindings.current;
+      const savedDecisions = decisionsRef.current;
+      return () => {
+        compareAbortRef.current?.abort();
+        compareAbortRef.current = null;
+        decisionBindings.current = bindings;
+        decisionsRef.current = savedDecisions;
+        setDecisions(savedDecisions);
+        setVariants(variants);
+        setSource(source);
+        setSampleId(sampleId);
+        setActiveVariantId(activeVariantId);
+        setSelected(selected);
+        setHiddenKeys(hiddenKeys);
+        setIsolated(isolated);
+        setFilterCat(filterCat);
+        setExpandedGroups(expandedGroups);
+        setPanelTab(panelTab);
+        setPanelOpen(panelOpen);
+        setPartSearch(partSearch);
+        setDetailsOpen(detailsOpen);
+        setLayout(layout);
+        setSingleMode(singleMode);
+        setFadeUnchanged(fadeUnchanged);
+        setSynced(synced);
+        setWipe(wipe);
+        setHoverInfo(null);
+        setLoading(false);
+        setProgress(null);
+        setLoadError(null);
+        setFilesOpen(false);
+        setFitKey(k => k + 1);
+      };
     };
-    void fetchSample(id, { onInstall() {
+  });
+
+  const openExample = useCallback((id: string, forward = false) => {
+    if (!forward && !captureLocalReturn.current) return void fetchSample(id);
+    let restore: (() => void) | null = null;
+    void fetchSample(id, { beforeInstall() {
+      restore = captureLocalReturn.current?.() ?? null;
+    }, onInstall() {
+      if (!restore) return;
       if (forward) {
         if (localReturn.current) localReturn.current.restore = restore;
         return;
@@ -1023,7 +1042,7 @@ export function StudioApp() {
       history.pushState({ exampleToken: token }, "", "?sample=" + encodeURIComponent(id));
       showToast("Use Back to return to your local review.");
     } });
-  }
+  }, [fetchSample, showToast]);
 
   useEffect(() => {
     const navigate = (event: PopStateEvent) => {
@@ -1039,7 +1058,7 @@ export function StudioApp() {
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  });
+  }, [openExample]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(

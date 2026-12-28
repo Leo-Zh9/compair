@@ -72,8 +72,11 @@ export function previewHref(p: Preview) {
   return route + "?preview=1#" + previewParams(p).toString();
 }
 
-// A mixed review has one pair reader, even if its selected file is a model.
-export const pairPreview = (p: Preview) => p.files.some(file => kind(file.next) !== "model");
+// A large listing shares only its selected pair. Smaller mixed previews
+// retain every listed pair and use the shared pair reader.
+export const pairPreview = (p: Preview) => p.files.length > 3
+  ? kind(p.files[p.index].next) !== "model"
+  : p.files.some(file => kind(file.next) !== "model");
 
 export function studioPreviewHref(p: Preview) {
   const pair = pairPreview(p);

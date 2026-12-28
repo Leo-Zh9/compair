@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePreview, previewHref, previewNote, previewParams, previewScope, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
+import { parsePreview, previewHref, studioPreviewHref, pairPreview, previewNote, previewParams, previewScope, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
 
 const params = () => new URLSearchParams({
   repo: "owner/repo", pr: "6", run: "120", base: "a".repeat(40), head: "b".repeat(40),
@@ -321,6 +321,20 @@ test("Studio handles mixed large lists and the existing GitHub 300-file cutoff w
   assert.equal(mixed.index,2); assert.equal(mixed.files.length,5);
   assert.equal(new URL(previewHref(mixed),"https://compair.test").pathname,"/studio/");
   assert.equal(new URL(previewHref({...mixed,index:0}),"https://compair.test").pathname,"/compare/");
+  assert.equal(pairPreview(mixed),false);
+  assert.equal(pairPreview({...mixed,index:0}),true);
+  const modelLink=new URL(studioPreviewHref(mixed),"https://compair.test");
+  const robotLink=new URL(studioPreviewHref({...mixed,index:0}),"https://compair.test");
+  assert.equal(modelLink.pathname,"/studio/");
+  assert.equal(modelLink.searchParams.has("review"),false);
+  assert.equal(robotLink.pathname,"/studio/");
+  assert.equal(robotLink.searchParams.get("review"),"pair");
+  assert.deepEqual(parsePreview(new URLSearchParams(robotLink.hash.slice(1))).files,[{old:"a.urdf",next:"a.urdf"}]);
+  const smallMixed=(await findAll(t,[edit("a.obj"),edit("b.urdf"),edit("c.dxf")])).preview;
+  assert.equal(pairPreview(smallMixed),true);
+  const smallLink=new URL(studioPreviewHref(smallMixed),"https://compair.test");
+  assert.equal(smallLink.searchParams.get("review"),"pair");
+  assert.equal(parsePreview(new URLSearchParams(smallLink.hash.slice(1))).files.length,3);
   const drawings = [edit("a.urdf"),edit("b.dxf"),edit("c.urdf"),edit("d.dxf")];
   assert.deepEqual((await findAll(t,drawings)).preview,(await find(t,json(pull),json(diff(...drawings)))).preview);
   const many = (await findAll(t,Array.from({length:301},(_,i)=>edit(`part-${i}.stl`)))).preview;

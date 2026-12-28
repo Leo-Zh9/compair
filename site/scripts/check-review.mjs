@@ -4163,19 +4163,52 @@ async function studioLocalHistory() {
     const samples = files.getByRole("region", { name: "Try a sample" }).getByRole("button");
     await samples.first().press("ArrowDown");
     assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
+    let releaseReport;
+    const held = new Promise(resolve => { releaseReport = resolve; });
+    const requestStarted = p.waitForRequest(url => url.url().endsWith("/samples/jubilee-groovemount/report.json"));
+    await p.route("**/samples/jubilee-groovemount/report.json", async route => {
+      await held;
+      await route.continue();
+    });
     await samples.first().click();
+    await requestStarted;
+    // Old review is still installed, and permitted layout/selection edits
+    // must be restored from the successful sample-install boundary.
+    assert.equal(p.url(), root + "studio/?files=1");
+    const wipe = p.getByRole("button", { name: "Wipe", exact: true });
+    const row = list.locator(".studio-list-row").first();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    await wipe.click();
+    await row.click();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "true");
+    assert.equal(await row.getAttribute("aria-pressed"), "false");
+    releaseReport();
     await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
     await list.getByText("19.6 mm · 180°").waitFor();
     await p.goBack();
+    await row.waitFor();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "true");
+    assert.equal(await row.getAttribute("aria-pressed"), "false");
+    assert.equal(await list.innerText(), original);
+    await row.click();
     await flag.waitFor();
     assert.equal(await flag.getAttribute("aria-pressed"), "true");
-    assert.equal(await list.innerText(), original);
+    await flag.click();
+    assert.equal(await flag.getAttribute("aria-pressed"), "false");
+    await p.getByRole("button", { name: "Standard", exact: true }).click();
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    const edited = await list.innerText();
     await p.goForward();
     await list.getByText("19.6 mm · 180°").waitFor();
     await p.goBack();
     await flag.waitFor();
-    assert.equal(await flag.getAttribute("aria-pressed"), "true");
-    assert.equal(await list.innerText(), original);
+    assert.equal(await flag.getAttribute("aria-pressed"), "false");
+    assert.equal(await list.innerText(), edited);
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    console.log("Local review restores selection/layout edits during sample loading and later Back/Forward selection/layout/decision edits");
   } finally { await browser.close(); }
 }
 
@@ -4322,9 +4355,18 @@ async function studioMixedPrPairs() {
     await picker.getByText("Open a robot or drawing in a new tab to keep this list available.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     await select.selectOption("0");
+    const separate = picker.getByRole("link", { name: /Open review in Studio/ });
+    await separate.waitFor();
+    const href = new URL(await separate.getAttribute("href"), root);
+    assert.ok(href.pathname.endsWith("/studio/"));
+    assert.equal(href.searchParams.get("review"), "pair");
+    assert.equal(await separate.getAttribute("target"), "_blank");
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.equal(await select.inputValue(), "2");
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
     const [reader] = await Promise.all([
       p.context().waitForEvent("page"),
-      picker.getByRole("link", { name: /Open review in Studio/ }).click(),
+      separate.press("Enter"),
     ]);
     await reader.waitForURL(url => url.pathname.endsWith("/studio/") && url.searchParams.get("review") === "pair");
     const pin = new URLSearchParams(new URL(reader.url()).hash.slice(1));
@@ -4341,7 +4383,8 @@ async function studioMixedPrPairs() {
     assert.deepEqual(raw.slice(2).sort(), pairUrls(names[0]));
     const modelRequests = raw.length;
     await reader.close();
-    assert.equal(await select.locator("option").count(), 5);
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
     await p.reload({ waitUntil: "domcontentloaded" });
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
