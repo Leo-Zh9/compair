@@ -18,11 +18,11 @@ BRAND = f'<img src="{SITE}icon.svg" width="22" height="22" alt=""> **{NAME}**'
 GUIDE = "https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md"
 UNCERTAIN = {"geometry_inconclusive", "unresolved_identity"}
 LABEL = {
-    "geometry_modified": "shape changed",
-    "position_modified": "placement changed",
+    "geometry_modified": "reshaped",
+    "position_modified": "moved",
     "quantity_changed": "quantity",
-    "geometry_inconclusive": "inconclusive geometry",
-    "unresolved_identity": "uncertain match",
+    "geometry_inconclusive": "shape inconclusive",
+    "unresolved_identity": "match inconclusive",
 }
 
 
@@ -81,8 +81,21 @@ def mm(value):
 
 def hole_changes(title, holes):
     """The row for holes the exact check named. Several kinds of change share one row."""
-    groups = Counter((h["change"], mm(h["diameter_mm"]), mm(h.get("before_mm", 0)), mm(h.get("distance_mm", 0)))
-                     for h in holes)
+    def nonzero_mm(value):
+        rounded = mm(value)
+        return f"{value:.4g}" if value and rounded == "0" else rounded
+
+    def group(h):
+        diameter = h["diameter_mm"]
+        previous = h["before_mm"] if h["change"] == "resized" else h.get("before_mm", 0)
+        size, before = nonzero_mm(diameter), nonzero_mm(previous)
+        if h["change"] == "resized" and diameter != previous and size == before:
+            # Keep enough of the reported values to distinguish the two diameters.
+            size, before = str(diameter), str(previous)
+        distance = h["distance_mm"] if h["change"] == "moved" else h.get("distance_mm", 0)
+        return h["change"], size, before, nonzero_mm(distance)
+
+    groups = Counter(group(h) for h in holes)
     lines = []
     for (kind, size, before, distance), n in groups.items():
         some, noun = (f"{n} ", "holes") if n > 1 else ("", "hole")
@@ -90,7 +103,7 @@ def hole_changes(title, holes):
             return f"{title} " + (f"diameter of {n} holes (mm)" if n > 1 else "hole diameter (mm)"), before, size
         lines.append({"added": f"{some}new {size} mm {noun}",
                       "removed": f"removed {some}{size} mm {noun}",
-                      "moved": f"{size} mm {noun} moved {distance} mm",
+                      "moved": f"{some}{size} mm {noun} moved {distance} mm",
                       "resized": f"{some}{noun} resized from {before} to {size} mm"}[kind])
     return f"{title} " + "<br>".join(lines), "—", "—"
 
@@ -260,9 +273,14 @@ def describe(change):
         return f"{title} · **{LABEL[category]}**{why}", "—", "—"
     if change.get("quantity"):
         return f"{title} · {category} · quantity", *map(str, change["quantity"])
-    if field or category in ("quantity_changed", "hierarchy_changed"):
+    if category == "hierarchy_changed":
+        return f"{title} in another assembly", code(before) if before is not None else "—", code(after) if after is not None else "—"
+    if category == "metadata_changed" and field in ("name", "color"):
+        verb = "renamed" if field == "name" else "recolored"
+        return f"{title} {verb}", code(before) if before is not None else "—", code(after) if after is not None else "—"
+    if field or category == "quantity_changed":
         if not field:
-            field = "parent" if category == "hierarchy_changed" else "quantity"
+            field = "quantity"
         match = UNITS.fullmatch(field)
         label, unit = (match[1], match[2]) if match else (field, "")
         box = BOX.fullmatch(field)
@@ -290,7 +308,7 @@ def describe(change):
             return hole_changes(title, evidence["holes"])
         if evidence.get("mirrored"):
             return f"{title} replaced by its mirror image, or a feature moved to the mirrored place", "—", "—"
-        label = title + " shape changed"
+        label = title + " reshaped"
         if evidence.get("position_unclear"):
             label += "<br>The old and the new shape lie apart and fit nowhere on each other, so there is no distance for this change"
         if evidence.get("max_sample_mm") is not None:
@@ -449,7 +467,7 @@ KINDS = {
     "position_modified": "moved",
     "property_changed": "with another property",
     "quantity_changed": "with another quantity",
-    "hierarchy_changed": "under another parent",
+    "hierarchy_changed": "in another assembly",
     "metadata_changed": "renamed or recoloured",
 }
 

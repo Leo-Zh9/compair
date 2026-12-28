@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -17,6 +19,25 @@ import (
 
 var order = []string{diff.Added, diff.Removed, diff.GeometryModified, diff.GeometryUnknown, diff.PositionModified,
 	diff.QuantityChanged, diff.HierarchyChanged, diff.MetadataChanged, diff.UnresolvedIdentity}
+
+// Display labels match the browser list. Machine-readable categories stay unchanged.
+func label(category string) string {
+	switch category {
+	case diff.GeometryModified:
+		return "reshaped"
+	case diff.GeometryUnknown:
+		return "shape inconclusive"
+	case diff.PositionModified:
+		return "moved"
+	case diff.HierarchyChanged:
+		return "in another assembly"
+	case diff.MetadataChanged:
+		return "renamed, renumbered or recolored"
+	case diff.UnresolvedIdentity:
+		return "match inconclusive"
+	}
+	return strings.ReplaceAll(category, "_", " ")
+}
 
 func Markdown(w io.Writer, title string, r *diff.Report) {
 	fmt.Fprintf(w, "## %s\n\n", title) // the caller escapes the file names in it
@@ -51,12 +72,22 @@ func changes(w io.Writer, r *diff.Report) {
 		}
 		spins = who + "; whether the shape itself is symmetric about that axis was not checked.\n\n"
 	}
+	differing := false
+	for _, remark := range r.Remarks {
+		differing = differing || remark.Differs
+	}
 	if len(r.Changes) == 0 {
 		if shift == "" && spins == "" {
-			fmt.Fprintln(w, "No changes found.")
+			if differing {
+				fmt.Fprintln(w, "No listed changes; see the differences below.")
+			} else if len(r.Remarks) > 0 {
+				fmt.Fprintln(w, "No changes detected within supported checks.")
+			} else {
+				fmt.Fprintln(w, "No changes found.")
+			}
 		} else if shift == "" {
 			fmt.Fprint(w, spins)
-		} else if spins != "" || r.Registration.Agreeing < r.Registration.Of { // the rest may have moved too, or only turned
+		} else if spins != "" || len(r.Remarks) > 0 || r.Registration.Agreeing < r.Registration.Of { // the rest may have moved too, or only turned
 			fmt.Fprintf(w, "%s.\n\n%s", shift, spins)
 		} else {
 			fmt.Fprintf(w, "%s. There are no other changes.\n", shift)
@@ -66,7 +97,7 @@ func changes(w io.Writer, r *diff.Report) {
 	var parts []string
 	for _, c := range order {
 		if n := r.Counts[c]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ReplaceAll(c, "_", " ")))
+			parts = append(parts, fmt.Sprintf("%d %s", n, label(c)))
 		}
 	}
 	fmt.Fprintf(w, "%s.\n\n", strings.Join(parts, ", "))
@@ -101,15 +132,24 @@ func changes(w io.Writer, r *diff.Report) {
 			text := detail(c)
 			if c.Category == diff.PositionModified {
 				text += frame
-				if m, ok := c.Evidence.(map[string]any); ok && m["same_shape_after_turn"] == true {
-					text += ". The shape is the same after this turn. It can also mean that a hole or other feature moved, for example to the mirrored place"
+				if m, ok := c.Evidence.(map[string]any); ok {
+					if m["same_shape_after_turn"] == true {
+						text += ". The shape is the same after this turn. It can also mean that a hole or other feature moved, for example to the mirrored place"
+					}
+					if m["shape_compared"] == false {
+						text += ". Its shape was not compared with the old one"
+					}
 				}
 			}
-			fmt.Fprintf(w, "| %s | %s | %s |\n", strings.ReplaceAll(c.Category, "_", " "), Code(c.Name), text)
+			word := label(c.Category)
+			if c.Category == diff.MetadataChanged && c.Field == "name" {
+				word = "renamed"
+			}
+			fmt.Fprintf(w, "| %s | %s | %s |\n", word, Code(c.Name), text)
 		}
 	}
 	if colours > 0 {
-		fmt.Fprintf(w, "| metadata changed | %d parts | colour only (listed in the JSON report) |\n", colours)
+		fmt.Fprintf(w, "| recolored | %d parts | colour only (listed in the JSON report) |\n", colours)
 	}
 	var bom []diff.BOMLine
 	for _, l := range r.BOM {
@@ -125,7 +165,7 @@ func changes(w io.Writer, r *diff.Report) {
 			fmt.Fprintf(w, "| %s | %d | %d | %+d |\n", Code(l.Name), l.BaseQty, l.HeadQty, l.Delta)
 		}
 	}
-	if len(r.GeometryBOM) > 0 {
+	if len(r.GeometryBOM) > 0 && !sameBOM(bom, r.GeometryBOM) {
 		fmt.Fprint(w, "\n**Parts by geometry** (identical shapes counted together, whatever the exporter called them)\n\n")
 		fmt.Fprintln(w, "| Part | Before | After | Change |")
 		fmt.Fprintln(w, "|---|---:|---:|---:|")
@@ -140,6 +180,14 @@ func changes(w io.Writer, r *diff.Report) {
 		for _, im := range r.Impacted {
 			because := make([]string, len(im.Because))
 			for i, b := range im.Because {
+				// The suffix is a known category or an instance reason. Names stay escaped.
+				if split := strings.LastIndex(b, ": "); split >= 0 {
+					name, reason := b[:split], b[split+2:]
+					if slices.Contains(order, reason) {
+						word := label(reason)
+						b = name + ": " + word
+					}
+				}
 				because[i] = Code(b)
 			}
 			line := fmt.Sprintf("- %s: %s\n", Code(im.Name), strings.Join(because, "; "))
@@ -158,6 +206,87 @@ func changes(w io.Writer, r *diff.Report) {
 			fmt.Fprintf(w, "- and %d more\n", more)
 		}
 	}
+}
+
+// The geometry table is redundant only if every displayed name and quantity agrees.
+func sameBOM(a, b []diff.BOMLine) bool {
+	type key struct {
+		name                 string
+		before, after, delta int
+	}
+	counts := map[key]int{}
+	if len(a) != len(b) {
+		return false
+	}
+	for _, l := range a {
+		counts[key{l.Name, l.BaseQty, l.HeadQty, l.Delta}]++
+	}
+	for _, l := range b {
+		k := key{l.Name, l.BaseQty, l.HeadQty, l.Delta}
+		if counts[k] == 0 {
+			return false
+		}
+		counts[k]--
+	}
+	return true
+}
+
+func holeDetail(e map[string]any) string {
+	holes, ok := e["holes"].([]any)
+	if !ok {
+		return ""
+	}
+	number := func(h map[string]any, key string) (float64, bool) {
+		v, ok := h[key].(float64)
+		return v, ok && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0
+	}
+	mm := func(v float64) string {
+		if v != 0 && v < 0.0005 {
+			return fmt.Sprintf("%.4g", v)
+		}
+		if v == 0 {
+			return "0"
+		}
+		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.3f", v), "0"), ".")
+	}
+	var lines []string
+	for _, item := range holes {
+		h, ok := item.(map[string]any)
+		if !ok {
+			return ""
+		}
+		diameter, ok := number(h, "diameter_mm")
+		if !ok {
+			return ""
+		}
+		size := mm(diameter)
+		switch h["change"] {
+		case "added":
+			lines = append(lines, "new "+size+" mm hole")
+		case "removed":
+			lines = append(lines, "removed "+size+" mm hole")
+		case "moved":
+			distance, ok := number(h, "distance_mm")
+			if !ok {
+				return ""
+			}
+			lines = append(lines, size+" mm hole moved "+mm(distance)+" mm")
+		case "resized":
+			previous, ok := number(h, "before_mm")
+			if !ok {
+				return ""
+			}
+			before := mm(previous)
+			if diameter != previous && size == before {
+				// Keep enough of the reported values to distinguish the two diameters.
+				size, before = strconv.FormatFloat(diameter, 'g', -1, 64), strconv.FormatFloat(previous, 'g', -1, 64)
+			}
+			lines = append(lines, "hole resized from "+before+" to "+size+" mm")
+		default:
+			return ""
+		}
+	}
+	return strings.Join(lines, "; ")
 }
 
 func detail(c diff.Change) string {
@@ -181,6 +310,11 @@ func detail(c diff.Change) string {
 			return "replaced by its mirror image, or a feature moved to the mirrored place"
 		}
 		var changed []string
+		if e, ok := c.Evidence.(map[string]any); ok {
+			if text := holeDetail(e); text != "" {
+				changed = append(changed, text)
+			}
+		}
 		oldSize, oldOK := b["dims_mm"].([3]float64)
 		newSize, newOK := a["dims_mm"].([3]float64)
 		if oldOK && newOK && oldSize != newSize {
@@ -198,7 +332,7 @@ func detail(c diff.Change) string {
 			changed = append(changed, fmt.Sprintf("faces %v → %v", b["faces"], a["faces"]))
 		}
 		if len(changed) == 0 {
-			return "shape changed"
+			return "reshaped"
 		}
 		return strings.Join(changed, ", ")
 	case diff.GeometryUnknown:

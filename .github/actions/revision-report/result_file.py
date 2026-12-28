@@ -74,8 +74,10 @@ def check_change(change):
         holes = evidence.get("holes") or []
         need(type(holes) is list, "holes")
         for hole in holes:
-            need(type(hole) is dict and type(hole.get("change")) is str and hole["change"] in ("added", "removed", "moved", "resized") and number(hole.get("diameter_mm"))
-                 and all(number(hole.get(key, 0)) for key in ("before_mm", "distance_mm")), "hole")
+            need(type(hole) is dict and type(hole.get("change")) is str and hole["change"] in ("added", "removed", "moved", "resized") and number(hole.get("diameter_mm")) and hole["diameter_mm"] >= 0
+                 and all(number(hole.get(key, 0)) and hole.get(key, 0) >= 0 for key in ("before_mm", "distance_mm")), "hole")
+            required = {"moved": "distance_mm", "resized": "before_mm"}.get(hole["change"])
+            need(required is None or required in hole, "hole measurement")
 
 
 def check(report):

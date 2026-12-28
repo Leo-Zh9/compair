@@ -327,7 +327,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
   touch {self.tmp}/again; echo '{found}' > "$5"; echo "first report"; exit; fi; if [[ "$*" == *a.step ]]; then echo "second report"; {second}; fi; """ + self.DONE
                 _, text, states = self.compare(["a.step", "b.step"], engine, STL_DIR="prints")
                 self.assertEqual(states, ["analyzed"] * 2)
-                self.assertIn("`plate` shape changed", text)
+                self.assertIn("`plate` reshaped", text)
                 self.assertIn("first report", text)
                 self.assertNotIn("second report", text)
                 self.assertEqual(len([line for line in self.log("datum diff") if line.endswith("a.step")]), 2)
@@ -938,7 +938,7 @@ esac"""
             ("a file further back in the commit", ["hole", dict.fromkeys(names[:5], "same") | {"5.step": "hole"}], 0, ["5.step"], "new 8 mm hole"),
             ("an earlier commit", ["hole", "same", "fails", "name"], 3, names[:3], "new 8 mm hole"),
             ("a part that ran out of time", ["hole", dict.fromkeys(names[:2], "same") | {"2.step": "late"}], 1, names[:3], "new 8 mm hole"),
-            ("only new names", ["same", "name", "same"], 1, names[:3], "`name`"),
+            ("only new names", ["same", "name", "same"], 1, names[:3], "`plate` renamed"),
             ("nothing anywhere", ["same", "same"], 0, names[:3], "No changes detected"),
             ("too far back", ["hole", "same", "same", "same", "same", "same"], 0, names[:3], "No changes detected"),
         ):

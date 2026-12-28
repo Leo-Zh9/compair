@@ -1467,7 +1467,8 @@ html[data-studio-theme="dark"] .studio-root,
   position: absolute;
   top: calc(100% + 4px);
   left: 10px;
-  min-width: 212px;
+  right: 10px;
+  min-width: 0;
   padding: 5px;
   border-radius: var(--studio-radius-card);
   display: grid;
@@ -1482,8 +1483,8 @@ html[data-studio-theme="dark"] .studio-root,
   grid-template-columns: 6px minmax(0, 1fr) auto 14px;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 8px;
+  min-height: 30px;
+  padding: 6px 8px;
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
@@ -1503,9 +1504,8 @@ html[data-studio-theme="dark"] .studio-root,
 }
 
 .studio-cat-option-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .studio-cat-option-count {
