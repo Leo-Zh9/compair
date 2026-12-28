@@ -11,7 +11,7 @@ import {
   type PersistedTheme,
 } from "@/components/studio/studioPrefs";
 import { seen } from "@/lib/analytics";
-import { browserFormats, extensions, formatLabel } from "@/formats/registry";
+import { extensions } from "@/formats/registry";
 import { softwareData } from "@/lib/discovery";
 import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
@@ -30,12 +30,6 @@ const preview = asset(previewHref({
   }),
   settings: { base: "mm", head: "mm", tolerance: 0.15 }, index: 1,
 }));
-
-const formatGroups = [
-  { group: "cad", label: "CAD exports" },
-  { group: "mesh", label: "3D meshes" },
-  { group: "structured", label: "Robots and drawings" },
-] as const;
 
 function Arrow({ diagonal = false }) {
   return (
@@ -168,7 +162,7 @@ export default function Home() {
         <section className="pitch">
           <div className="pitch-copy">
             <h1>Review changes<br />in 3D files.</h1>
-            <p>Compare CAD and mesh revisions locally in your browser, or review changes on GitHub pull requests. Free and open source.</p>
+            <p>Compare CAD and mesh revisions locally in your browser or on GitHub.</p>
             <div className="pitch-links">
               <a className="home-btn home-btn-primary" href={studio + "?files=1"}>
                 Compare files <Arrow />
@@ -177,84 +171,30 @@ export default function Home() {
                 Explore sample <Arrow diagonal />
               </a>
             </div>
+            <ul className="pitch-proof" aria-label="Local comparison features">
+              <li>Free and open source</li>
+              <li>No account</li>
+              <li>Local files stay on your device</li>
+            </ul>
           </div>
           <Revision />
         </section>
 
         <section className="formats-band" aria-label="Supported formats">
-          <span className="formats-label">Formats ({extensions.length} extensions)</span>
-          <div className="formats-details">
-            <dl className="formats-groups">
-              {formatGroups.map(({ group, label }) => (
-                <div key={group}>
-                  <dt>{label}</dt>
-                  <dd>{browserFormats.filter((format) => format.group === group).map(formatLabel).join(" · ")}</dd>
-                </div>
-              ))}
-            </dl>
-            <p>Compare CAD or meshes in the workbench, or use <a href={asset("/compare/") + "?files=1"}>Advanced compare</a> for two models, two robot descriptions or two DXF drawings. Choose self-contained exports; unpack ordinary archives first. Browser 3D checks use tessellated and sampled surfaces; exact STEP verification is available through the CLI and GitHub Action.</p>
-            <p><a href={DOCS_URL + "formats.md"} target="_blank" rel="noopener noreferrer">Format details and comparison limits</a></p>
-          </div>
+          <ul className="format-suffixes" role="list" tabIndex={0} aria-label="Supported file extensions, scroll horizontally for more">
+            {extensions.map(extension => <li key={extension}>.{extension}</li>)}
+          </ul>
         </section>
 
         <section className="spread" id="github" aria-labelledby="git-title">
           <div className="spread-copy">
             <h2 id="git-title">Pull request reviews.</h2>
-            <p>Updates one PR comment with changed measurements.</p>
-            <button
-              type="button"
-              className="home-btn home-btn-secondary"
-              onClick={() => openSetup(setup)}
-            >
+          </div>
+          <div className="pr-actions">
+            <button type="button" className="home-btn home-btn-secondary" onClick={() => openSetup(setup)}>
               GitHub setup <Arrow />
             </button>
-          </div>
-          <div className="pr-example">
-            <div className="pr-heading">
-              <svg width="16" height="16" viewBox="0 0 18 18" stroke="currentColor" strokeWidth="1.5" fill="none" aria-hidden="true">
-                <circle cx="4" cy="4" r="2" />
-                <circle cx="4" cy="14" r="2" />
-                <circle cx="14" cy="14" r="2" />
-                <path d="M4 6v6m10 0V7q0-3-3-3H9m3-3L9 4l3 3" />
-              </svg>
-              <span>Robot arm</span>
-              <span className="pr-number">PR #6</span>
-            </div>
-            <table>
-              <caption>Selected changes in mount.stl and arm.urdf</caption>
-              <thead>
-                <tr>
-                  <th>Change</th>
-                  <th>Before</th>
-                  <th>After</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th>Mount surface area</th>
-                  <td>14,660.72 mm²</td>
-                  <td>14,761.44 mm²</td>
-                </tr>
-                <tr>
-                  <th>Forearm visual length</th>
-                  <td>200 mm</td>
-                  <td>280 mm</td>
-                </tr>
-                <tr>
-                  <th>Forearm mass</th>
-                  <td>0.60 kg</td>
-                  <td>0.82 kg</td>
-                </tr>
-                <tr>
-                  <th>Elbow upper limit</th>
-                  <td>1.57 rad</td>
-                  <td>1.20 rad</td>
-                </tr>
-              </tbody>
-            </table>
-            <div className="pr-footer">
-              <a href={preview}>Open pull request review <Arrow diagonal /></a>
-            </div>
+            <a className="home-btn home-btn-secondary" href={preview}>Open pull request review <Arrow diagonal /></a>
           </div>
         </section>
       </main>
@@ -264,10 +204,11 @@ export default function Home() {
           <nav aria-label="Footer links">
             <a href={DOCS_URL + "README.md"} target="_blank" rel="noopener noreferrer">Documentation</a>
             <a href={DOCS_URL + "formats.md"} target="_blank" rel="noopener noreferrer">Formats</a>
+            <a href={asset("/compare/") + "?files=1"}>Two-file review</a>
             <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href={SOURCE_URL + "/blob/main/LICENSE"} target="_blank" rel="noopener noreferrer">MIT License</a>
           </nav>
-          <a className="home-footer-mail" href="mailto:leo.zhang@outlook.com">leo.zhang@outlook.com</a>
+          <a className="home-footer-contact" href={SOURCE_URL + "/issues"} target="_blank" rel="noopener noreferrer">GitHub issues</a>
         </div>
       </footer>
 

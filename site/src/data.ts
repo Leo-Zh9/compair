@@ -37,19 +37,20 @@ type CompareOutput = {
   timing: { readMs: number; diffMs: number };
 };
 
-async function get(url: string) {
-  const r = await fetch(url);
+async function get(url: string, signal?: AbortSignal) {
+  const r = await fetch(url, { signal });
   if (!r.ok) throw new Error(`${r.status} for ${url}`);
   return r;
 }
 
-export async function loadSample(name: string): Promise<{ scene: Scene; report: Report }> {
+export async function loadSample(name: string, signal?: AbortSignal): Promise<{ scene: Scene; report: Report }> {
   const dir = asset(`/samples/${name}/`);
   const [sceneJson, reportJson, bin] = await Promise.all([
-    get(dir + "scene.json").then((r) => r.json()),
-    get(dir + "report.json").then((r) => r.json()),
-    get(dir + "geometry.bin").then((r) => r.arrayBuffer()),
+    get(dir + "scene.json", signal).then((r) => r.json()),
+    get(dir + "report.json", signal).then((r) => r.json()),
+    get(dir + "geometry.bin", signal).then((r) => r.arrayBuffer()),
   ]);
+  signal?.throwIfAborted();
   const scene: Scene = {
     pairs: sceneJson.pairs,
     registration: sceneJson.registration,

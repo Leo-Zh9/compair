@@ -108,8 +108,69 @@ func FileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// extractionLock serializes publishers across CLI processes. Keep the lock
+// inode for the life of the cache; unlinking it could split waiting publishers
+// onto different inodes. Kernel locks release on process exit, even after SIGKILL.
+func (r *Runner) extractionLock(version, sum string) (*os.File, error) {
+	dir := filepath.Join(r.CacheDir, "locks", "extract", version)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	fd, err := syscall.Open(filepath.Join(dir, sum+".lock"),
+		syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), "extraction lock")
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("invalid extraction lock")
+	}
+	for {
+		if r.left() <= 0 {
+			f.Close()
+			return nil, ErrTime
+		}
+		err = syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if err != syscall.EWOULDBLOCK && err != syscall.EAGAIN && err != syscall.EINTR {
+			f.Close()
+			return nil, err
+		}
+		time.Sleep(min(r.left(), 20*time.Millisecond))
+	}
+}
+
+func regularArtifact(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+// Preserve the extraction parser's format contract. When the worker supplies
+// source provenance, it must agree with the cache key. This is structural
+// validation, not a checksum audit of every derived artifact.
+func loadExtraction(dir, sum string) (*extraction.Extraction, error) {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return nil, errors.New("missing extraction directory")
+	}
+	manifest := filepath.Join(dir, "extraction.json")
+	if !regularArtifact(manifest) {
+		return nil, errors.New("missing extraction manifest")
+	}
+	e, err := extraction.Load(manifest)
+	if err != nil {
+		return nil, err
+	}
+	if e.Source.SHA256 != "" && e.Source.SHA256 != sum {
+		return nil, errors.New("extraction source does not match")
+	}
+	return e, nil
+}
+
 // Extract returns the extraction for a STEP file and the directory holding its
-// artifacts. Results are cached by file content.
+// artifacts. Results are cached by file content on a trusted local filesystem.
 func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 	sum, err := FileSHA256(step)
 	if err != nil {
@@ -120,17 +181,29 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 		return nil, "", err
 	}
 	dir := filepath.Join(r.CacheDir, "extract", v, sum)
-	if e, err := extraction.Load(filepath.Join(dir, "extraction.json")); err == nil {
+	if e, err := loadExtraction(dir, sum); err == nil {
 		return e, dir, nil
 	}
-	tmp := dir + ".tmp"
-	os.RemoveAll(tmp)
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
+	lock, err := r.extractionLock(v, sum)
+	if err != nil {
 		return nil, "", err
 	}
+	defer lock.Close()
+	// Another process may have published while we waited. Never remove a
+	// valid final directory, including when other comparisons are using it.
+	if e, err := loadExtraction(dir, sum); err == nil {
+		return e, dir, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return nil, "", err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), "."+sum+".tmp-")
+	if err != nil {
+		return nil, "", err
+	}
+	defer os.RemoveAll(tmp)
 	out, err := r.run(nil, "extract", step, tmp)
 	if err != nil {
-		os.RemoveAll(tmp)
 		if errors.Is(err, ErrTime) {
 			return nil, "", fmt.Errorf("reading %s: %w", filepath.Base(step), err)
 		}
@@ -142,12 +215,22 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 		}
 		return nil, "", fmt.Errorf("extract %s: %w: %s", filepath.Base(step), err, lastLine(out))
 	}
-	os.RemoveAll(dir)
+	e, err := loadExtraction(tmp, sum)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid extraction output: %w", err)
+	}
+	// Only a corrupt previous directory is eligible for replacement. Publish
+	// the entire verified directory with one same-filesystem rename.
+	if prior, err := loadExtraction(dir, sum); err == nil {
+		return prior, dir, nil
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return nil, "", err
+	}
 	if err := os.Rename(tmp, dir); err != nil {
 		return nil, "", err
 	}
-	e, err := extraction.Load(filepath.Join(dir, "extraction.json"))
-	return e, dir, err
+	return e, dir, nil
 }
 
 func (r *Runner) run(stdin []byte, args ...string) ([]byte, error) {
@@ -531,6 +614,9 @@ func isValidPrintResult(res PrintMatchResult) bool {
 	}
 	return true
 }
+
+// PrintMatchVersion returns the algorithm token used to key the matcher cache.
+func (r *Runner) PrintMatchVersion() string { return r.printMatchAlgo() }
 
 func (r *Runner) printMatchAlgo() string {
 	if r.printMatchVer != "" {

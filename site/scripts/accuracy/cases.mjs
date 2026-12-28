@@ -82,10 +82,25 @@ const gltf = ({ vertices, triangles }, binary = false, shift = 0) => {
   };
   return input("part.glb", Buffer.concat([words(0x46546c67, 2, json.length + bin.length + 28, json.length, 0x4e4f534a), json, words(bin.length, 0x004e4942), bin]));
 };
+// A decimal COLLADA source, with optional shared geometry under two independent
+// instances. Unit conversion and triangulation are encoded explicitly.
+const dae = ({ vertices, triangles }, { meter = 0.001, parent = 0, child = 0, second = false } = {}) => {
+  const scale = 0.001 / meter, coords = vertices.flatMap(p => p.map(x => x * scale));
+  const node = (id, x, z = 0) => `<node id="${id}" name="${id}"><translate>${x * scale} 0 ${z * scale}</translate><instance_geometry url="#g"/></node>`;
+  return input("part.dae", `<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit meter="${meter}"/><up_axis>Y_UP</up_axis></asset>
+  <library_geometries><geometry id="g"><mesh>
+  <source id="gp"><float_array id="ga" count="${coords.length}">${coords.join(" ")}</float_array>
+  <technique_common><accessor source="#ga" count="${vertices.length}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+  <vertices id="gv"><input semantic="POSITION" source="#gp"/></vertices>
+  <triangles count="${triangles.length}"><input semantic="VERTEX" source="#gv" offset="0"/><p>${triangles.flat().join(" ")}</p></triangles></mesh></geometry></library_geometries>
+  <library_visual_scenes><visual_scene id="s"><node id="assembly" name="assembly"><translate>${parent * scale} 0 0</translate>${node("target", child)}${second ? node("fixed", 0, 30) : ""}</node></visual_scene></library_visual_scenes>
+  <scene><instance_visual_scene url="#s"/></scene></COLLADA>`);
+};
 const dxf = (radius, x = 3, y = 2) => input("drawing.dxf", [
   0, "SECTION", 2, "ENTITIES", 0, "CIRCLE", 5, "A", 10, x, 20, y, 40, radius, 0, "ENDSEC", 0, "EOF",
 ].join("\n"));
-const urdf = (mass, limit = "1") => input("robot.urdf", '<robot name="r"><link name="base"><inertial><mass value="' + mass + '"/></inertial></link><link name="tip"/><joint name="joint" type="revolute"><parent link="base"/><child link="tip"/><limit lower="0" upper="' + limit + '" effort="1" velocity="1"/></joint></robot>');
+const urdf = (mass, limit = "1", name = "robot.urdf") => input(name, '<robot name="r"><link name="base"><inertial><mass value="' + mass + '"/></inertial></link><link name="tip"/><joint name="joint" type="revolute"><parent link="base"/><child link="tip"/><limit lower="0" upper="' + limit + '" effort="1" velocity="1"/></joint></robot>');
 const cad = (ext, name) => input("part." + ext, readFileSync(new URL("../../../fixtures/accuracy/" + name + "." + ext, import.meta.url)));
 
 const surface = (value) => ({ kind: "surface", unit: "mm", value, errorLimit: 0.001 });
@@ -98,7 +113,8 @@ export function cases() {
   const all = [];
   const add = (format, name, base, head, category = null, measurement = null, settings = {}, detail) =>
     all.push({ id: format + "/" + name, format, base, head, settings: { base: "mm", head: "mm", tolerance: 0.001, ...settings },
-      expected: { category, measurement }, detail });
+      expected: { category, measurement, coverageMethod: format === "DXF" ? "drawing" :
+        format === "URDF" || format === "URDF/Xacro" ? "robot" : "mesh" }, detail });
   const resize = (format, id, codec, delta, origin = 0, encodedDelta = delta) =>
     add(format, id, codec(box(10, origin)), codec(box(10 + delta, origin)), encodedDelta === 0 ? null : "geometry_modified",
       encodedDelta === 0 ? null : surface(encodedDelta), {}, encodedDelta === 0 ? "Source coordinates round to the same binary values." : undefined);
@@ -125,6 +141,10 @@ export function cases() {
   add("GLB", "grow-0.02", gltf(box(), true), gltf(box(10.02), true), "geometry_modified", surface(deltaFloatMeters));
   add("glTF/GLB", "encoding-reexport", gltf(box()), gltf(box(), true));
   add("OBJ/STL", "encoding-reexport", obj(box()), stl(box()));
+  add("DAE", "grow-0.02-at-1000000", dae(box(10, 1000000)), dae(box(10.02, 1000000)), "geometry_modified", surface(0.02));
+  add("DAE", "unit-and-triangulation-reexport", dae(box(10, 1000000)), dae(box(10, 1000000, true), { meter: 0.0254 }));
+  add("DAE", "nested-shared-instance-move-0.5", dae(box(), { parent: 30, second: true }),
+    dae(box(), { parent: 30, child: 0.5, second: true }), "position_modified", moved(0.5));
   for (const ext of ["step", "iges", "brep"]) {
     const format = ext.toUpperCase();
     add(format, "grow-0.02", cad(ext, "box"), cad(ext, "box-grown"), "geometry_modified", surface(0.02));
@@ -137,9 +157,15 @@ export function cases() {
   add("URDF", "mass-0.00001", urdf("1"), urdf("1.00001"), "property_changed", property("mass (kg)", 0.00001, "kg"));
   add("URDF", "limit-0.001", urdf("1"), urdf("1", "1.001"), "property_changed", property("limit upper (rad)", 0.001, "rad"));
   add("URDF", "numeric-spelling", urdf("1"), urdf("1.0000", "1.0000"));
+  add("URDF/Xacro", "expanded-limit-0.001", urdf("1"), urdf("1", "1.001", "robot.xacro"),
+    "property_changed", property("limit upper (rad)", 0.001, "rad"));
+  add("URDF/Xacro", "expanded-numeric-spelling", urdf("1"), urdf("1.0000", "1.0000", "robot.xacro"));
   // Named source entities and before/after values below are prescribed by
   // the constructors, not derived from any comparator output.
   const expectedDetails = {
+    "DAE/grow-0.02-at-1000000": { identity: "target" },
+    "DAE/nested-shared-instance-move-0.5": { identity: "target", direction: { before: [35, 5, 5], after: [35.5, 5, 5] } },
+    "URDF/Xacro/expanded-limit-0.001": { identity: "joint", direction: { before: 1, after: 1.001 } },
     "OBJ/move-0.5": { identity: "part", direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },
     "glTF/node-move-0.5": { identity: "part", direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },
     "STEP/move-0.5": { direction: { before: [5, 5, 5], after: [5.5, 5, 5] } },

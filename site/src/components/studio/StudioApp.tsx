@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
+import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { defaults, ext, kind, SCALE_BRACKETS, units, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
@@ -16,8 +17,10 @@ import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, rev
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
+import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
+import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
@@ -26,7 +29,6 @@ import {
   cleanDisplayName,
   computeOccurrenceDims,
   mostSpecificChangeIndex,
-  occurrenceKey,
   statusLabelFor,
   STUDIO_PALETTES,
   studioColorFor,
@@ -141,17 +143,17 @@ function sampleRefLink(sampleId: string): RefLink | null {
   return null;
 }
 
-function changeHideKeys(v: VariantRevision, changeIndex: number): string[] {
+function changeHideKeys(v: VariantRevision, changeIndex: number, identities: OccurrenceKeys): string[] {
   const ch = v.report.changes[changeIndex];
   if (!ch) return [];
   const keys: string[] = [];
   ch.occ.head.forEach((hi) => {
     const o = v.scene.head[hi];
-    if (o) keys.push(occurrenceKey(o, "head", hi));
+    if (o) keys.push(identities.key(v.id, "head", hi));
   });
   ch.occ.base.forEach((bi) => {
     const o = v.scene.base[bi];
-    if (o) keys.push(occurrenceKey(o, "base", bi));
+    if (o) keys.push(identities.key(v.id, "base", bi));
   });
   return [...new Set(keys)];
 }
@@ -554,7 +556,8 @@ export function StudioApp() {
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
-  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const hoverTipRef = useRef<HoverTipHandle>(null);
+  const setHoverInfo = useCallback((info: HoverInfo | null) => hoverTipRef.current?.show(info), []);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
   const decisionsRef = useRef<Record<string, Decisions>>({});
@@ -593,6 +596,11 @@ export function StudioApp() {
   const [toast, setToast] = useState<string | null>(null);
 
   const compareAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    const active = compareAbortRef.current;
+    compareAbortRef.current = null;
+    active?.abort();
+  }, []);
   const dragDepthRef = useRef(0);
   const sampleMenuRef = useRef<HTMLDivElement | null>(null);
   const shortcutsRef = useRef<HTMLDivElement | null>(null);
@@ -602,6 +610,8 @@ export function StudioApp() {
   const prevHtmlRef = useRef<{ bg: string; colorScheme: string; studioTheme: string | undefined } | null>(null);
   const prefsHydratedRef = useRef(false);
   const [prefsReady, setPrefsReady] = useState(false);
+  const localFileAccept = prefsReady && matchMedia("(pointer: fine)").matches
+    ? ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae" : undefined;
   const pendingRestoreRef = useRef<PendingUrlRestore | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -642,6 +652,7 @@ export function StudioApp() {
     return true;
   }, []);
 
+  const identities = useMemo(() => buildOccurrenceKeys(variants), [variants]);
   const activeVariant = useMemo(
     () => variants.find((v) => v.id === activeVariantId) ?? variants[0] ?? null,
     [variants, activeVariantId],
@@ -822,8 +833,9 @@ export function StudioApp() {
         setActiveVariantId(targetVariant.id);
       }
 
+      const restoredIdentities = buildOccurrenceKeys(loadedVariants);
       if (pending.hide && pending.hide.length > 0) {
-        setHiddenKeys(new Set(pending.hide));
+        setHiddenKeys(restoredIdentities.restoreHidden(pending.hide));
       }
 
       if (pending.sel && targetVariant) {
@@ -834,10 +846,11 @@ export function StudioApp() {
             setFocusKey((k) => k + 1);
           }
         } else if (pending.sel.startsWith("p:")) {
-          const partKey = pending.sel.slice(2);
+          const partKey = restoredIdentities.resolve(targetVariant.id, pending.sel.slice(2));
+          if (!partKey) return;
           for (const side of ["head", "base"] as const) {
             const idx = targetVariant.scene[side].findIndex(
-              (o, i) => o.g >= 0 && occurrenceKey(o, side, i) === partKey,
+              (o, i) => o.g >= 0 && restoredIdentities.key(targetVariant.id, side, i) === partKey,
             );
             if (idx >= 0) {
               const occ = targetVariant.scene[side][idx];
@@ -889,7 +902,7 @@ export function StudioApp() {
 
     try {
       if (id === "gantry-3way") {
-        const loaded = await loadSample("gantry-review");
+        const loaded = await loadSample("gantry-review", abort.signal);
         abort.signal.throwIfAborted();
         const built = buildGantry3WayVariants(loaded);
         // Demo revisions have no complete artifact pin here. Keep them session-only.
@@ -902,7 +915,7 @@ export function StudioApp() {
         setFitKey((k) => k + 1);
         applyPendingRestore(built, `sample:${id}`);
       } else {
-        const loaded = await loadSample(id);
+        const loaded = await loadSample(id, abort.signal);
         abort.signal.throwIfAborted();
         const info = sampleByName(id);
         const rev: VariantRevision = {
@@ -1211,6 +1224,7 @@ export function StudioApp() {
 
         const results: VariantRevision[] = [];
         const scopes: (DecisionScope | null)[] = [];
+        const completedMeshes = new CompletedBatchMeshes();
         let baseDigest: string | null | undefined;
         for (let i = 0; i < newFiles.length; i++) {
           const { file: nf, settings } = pairs[i];
@@ -1231,6 +1245,7 @@ export function StudioApp() {
             device ? batchResidentBytes(installed, results.map(result => result.scene)) : 0,
           );
           abort.signal.throwIfAborted();
+          out.scene = completedMeshes.reuse(out.scene, batchMeshScope(baseFile.name, nf.name, settings, out.report));
           const scope = baseDigest && headDigest ? await decisionScope({
             kind: "local", base: { sha256: baseDigest, extension: ext(baseFile.name) },
             head: { sha256: headDigest, extension: ext(nf.name) }, settings,
@@ -1422,7 +1437,7 @@ export function StudioApp() {
     const addSide = (side: "head" | "base") => {
       activeVariant.scene[side].forEach((occ, idx) => {
         if (occ.g < 0) return;
-        const key = occurrenceKey(occ, side, idx);
+        const key = identities.key(activeVariant.id, side, idx);
         if (seen.has(key)) return;
         const rawName = occ.name || "Unnamed part";
         const rawPath = occ.path || occ.name || "";
@@ -1442,7 +1457,7 @@ export function StudioApp() {
     addSide("head");
     addSide("base");
     return [...seen.values()];
-  }, [activeVariant]);
+  }, [activeVariant, identities]);
 
   const trimmedSearch = partSearch.trim().toLowerCase();
   const filteredPartsList = useMemo(() => {
@@ -1477,8 +1492,8 @@ export function StudioApp() {
   const selectedHideKeys = useMemo((): string[] => {
     if (!selected || !selectedVariant) return [];
     if (selected.kind === "part") return [selected.partKey];
-    return changeHideKeys(selectedVariant, selected.changeIndex);
-  }, [selected, selectedVariant]);
+    return changeHideKeys(selectedVariant, selected.changeIndex, identities);
+  }, [selected, selectedVariant, identities]);
 
   const isSelectedHidden = useMemo(
     () => selectedHideKeys.length > 0 && selectedHideKeys.every((k) => hiddenKeys.has(k)),
@@ -2264,22 +2279,6 @@ export function StudioApp() {
       changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
   };
 
-  // Clamp hover tooltip inside hovered pane bounds (or viewport bounds)
-  const tooltipStyle = useMemo(() => {
-    if (!hoverInfo) return undefined;
-    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-    const b = hoverInfo.bounds;
-    const maxW = b ? Math.max(110, Math.min(256, b.right - b.left - 16)) : 256;
-    const minX = b ? b.left + 8 : 12;
-    const maxX = b ? Math.max(minX, b.right - maxW - 8) : vw - 270;
-    const minY = b ? b.top + 8 : 56;
-    const maxY = b ? Math.max(minY, b.bottom - 38) : vh - 44;
-    const left = Math.max(minX, Math.min(maxX, hoverInfo.x + 14));
-    const top = Math.max(minY, Math.min(maxY, hoverInfo.y + 14));
-    return { left, top, maxWidth: maxW };
-  }, [hoverInfo]);
-
   return (
     <div
       className="studio-root"
@@ -2998,7 +2997,7 @@ export function StudioApp() {
                           selected.variantId === activeVariant.id &&
                           selected.changeIndex === row.i;
                         const decision = activeDecisions[row.i];
-                        const rowKeys = changeHideKeys(activeVariant, row.i);
+                        const rowKeys = changeHideKeys(activeVariant, row.i, identities);
                         const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
                         return (
                           <div key={row.i} className="studio-list-row-wrap" data-hidden={isRowHidden || undefined}>
@@ -3102,7 +3101,7 @@ export function StudioApp() {
                                 const decision = activeDecisions[row.i];
                                 const instPath = instancePaths[idx];
                                 const metric = instanceMetric(row, activeVariant.report);
-                                const rowKeys = changeHideKeys(activeVariant, row.i);
+                                const rowKeys = changeHideKeys(activeVariant, row.i, identities);
                                 const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
                                 return (
                                   <div key={row.i} className="studio-list-row-wrap is-child" data-hidden={isRowHidden || undefined}>
@@ -3423,17 +3422,7 @@ export function StudioApp() {
         )}
       </div>
 
-      {/* Cursor-adjacent hover tooltip (clamped within viewport bounds) */}
-      {hoverInfo && tooltipStyle && (
-        <div
-          className="studio-hover-tip studio-popover-surface"
-          style={tooltipStyle}
-          aria-hidden="true"
-        >
-          <span className="studio-hover-tip-name">{hoverInfo.name}</span>
-          <span className="studio-hover-tip-status">· {hoverInfo.statusLabel}</span>
-        </div>
-      )}
+      <StudioHoverTip ref={hoverTipRef} />
 
       {/* ── Centered Files & Versions Modal ── */}
       {filesOpen && (
@@ -3518,10 +3507,14 @@ export function StudioApp() {
                     <label className="studio-file-slot" data-filled={!!localBase}>
                       <input
                         type="file"
-                        accept=".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae"
-                        style={{ display: "none" }}
+                        accept={localFileAccept}
+                        className="sr-only"
+                        aria-label="Base file"
                         onChange={(e) => {
-                          setLocalBase(e.target.files?.[0] ?? null);
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setLocalBase(file);
+                          e.target.value = "";
                           setLocalBaseNameDraft(prev => ({ ...prev }));
                           setLocalBaseUnit(defaults.base);
                           setCompareError(null);
@@ -3553,10 +3546,13 @@ export function StudioApp() {
                       <label className="studio-file-slot" data-filled={!!slot.file}>
                         <input
                           type="file"
-                          accept=".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae"
-                          style={{ display: "none" }}
+                          accept={localFileAccept}
+                          className="sr-only"
+                          aria-label={`v${idx + 1} file`}
                           onChange={(e) => {
-                            const f = e.target.files?.[0] ?? null;
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            e.target.value = "";
                             setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? replaceLocalFile(s, f) : s)));
                             setCompareError(null);
                           }}
