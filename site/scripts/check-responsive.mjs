@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { checkThemeFoundation } from "./check-theme-foundation.mjs";
 
 // CSS viewport sizes, not a claim of hardware/browser certification. Half-width
 // desktop viewports exercise the reflow expected at 200% browser zoom.
@@ -25,6 +26,12 @@ export async function checkResponsive() {
         context = `${route} ${theme} ${width}x${height} ${touch ? "touch" : "pointer"}`;
         await p.setViewportSize({ width, height });
         assert.equal(await p.evaluate(() => innerWidth), width, `${context}: viewport meta`);
+        const chrome = await p.evaluate(() => ({
+          theme: [...document.querySelectorAll('meta[name="theme-color"]')].map(meta => meta.content),
+          scheme: [...document.querySelectorAll('meta[name="color-scheme"]')].map(meta => meta.content),
+          applied: getComputedStyle(document.documentElement).colorScheme,
+        }));
+        assert.deepEqual(chrome, { theme: [theme === "dark" ? "#080808" : "#FAF9F5"], scheme: [theme], applied: theme }, `${context}: browser chrome follows review theme`);
         assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${context}: page overflow`);
       };
       const fits = async (selector, vertical = true) => {
@@ -155,4 +162,5 @@ export async function checkResponsive() {
   } finally {
     await browser.close();
   }
+  await checkThemeFoundation();
 }

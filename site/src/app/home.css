@@ -29,14 +29,14 @@ html[data-studio-theme="light"] .home,
 .home[data-studio-theme="light"] {
   color-scheme: light;
   --home-bg: #F4F3EE;
-  --home-topbar: #FAF9F5;
+  --home-topbar: var(--review-chrome);
   --home-surface: #FFFFFF;
   --home-surface-subtle: rgba(22, 24, 28, 0.045);
   --home-surface-hover: rgba(22, 24, 28, 0.07);
-  --home-ink: #16181C;
-  --home-ink-2: #434750;
-  --home-ink-3: #545862;
-  --home-ink-inv: #FAF9F5;
+  --home-ink: var(--review-ink);
+  --home-ink-2: var(--review-secondary);
+  --home-ink-3: var(--review-muted);
+  --home-ink-inv: var(--review-inverse);
   --home-line: rgba(22, 24, 28, 0.1);
   --home-line-strong: rgba(22, 24, 28, 0.16);
   --home-accent-blue: #1B63C2;
@@ -45,21 +45,21 @@ html[data-studio-theme="light"] .home,
   --home-pill-shadow: 0 1px 2px rgba(22, 24, 28, 0.1), 0 0 0 0.5px rgba(22, 24, 28, 0.08);
   --home-card-shadow: 0 1px 2px rgba(22, 24, 28, 0.04), 0 10px 30px -16px rgba(22, 24, 28, 0.14);
   --home-backdrop: rgba(22, 24, 28, 0.34);
-  --home-btn-primary-hover: #2B2E35;
+  --home-btn-primary-hover: var(--review-action-hover);
 }
 
 html[data-studio-theme="dark"] .home,
 .home[data-studio-theme="dark"] {
   color-scheme: dark;
   --home-bg: #050505;
-  --home-topbar: #080808;
+  --home-topbar: var(--review-chrome);
   --home-surface: #141414;
   --home-surface-subtle: rgba(255, 255, 255, 0.055);
   --home-surface-hover: rgba(255, 255, 255, 0.09);
-  --home-ink: #F2F4F8;
-  --home-ink-2: #c0c0c0;
-  --home-ink-3: #aaa;
-  --home-ink-inv: #080808;
+  --home-ink: var(--review-ink);
+  --home-ink-2: var(--review-secondary);
+  --home-ink-3: var(--review-muted);
+  --home-ink-inv: var(--review-inverse);
   --home-line: rgba(255, 255, 255, 0.09);
   --home-line-strong: rgba(255, 255, 255, 0.16);
   --home-accent-blue: #6EA9F5;
@@ -68,7 +68,7 @@ html[data-studio-theme="dark"] .home,
   --home-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   --home-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 14px 34px -16px rgba(0, 0, 0, 0.58);
   --home-backdrop: rgba(0, 0, 0, 0.6);
-  --home-btn-primary-hover: #DDE1E8;
+  --home-btn-primary-hover: var(--review-action-hover);
 }
 
 .home *,
@@ -78,7 +78,7 @@ html[data-studio-theme="dark"] .home,
 }
 
 .home :focus-visible {
-  outline: 2px solid var(--home-ink);
+  outline: 2px solid var(--review-focus);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -419,7 +419,7 @@ html[data-studio-theme="dark"] .home,
 }
 
 .assembly-stage:has(canvas:focus-visible) {
-  outline: 2px solid var(--home-ink);
+  outline: 2px solid var(--review-focus);
   outline-offset: 2px;
 }
 
