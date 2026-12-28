@@ -8,7 +8,7 @@ import { Brand } from "@/components/Brand";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remark } from "@/formats/remarks";
 import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } from "@/formats/settings";
-import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { markdown } from "@/lib/markdown";
@@ -16,7 +16,8 @@ import { seen, type Page } from "@/lib/analytics";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
 import { firstChange, githubLink, partName, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
-import { BASE_PATH } from "@/lib/paths";
+import { asset, BASE_PATH } from "@/lib/paths";
+import { localReview, pullRequestReview, saveRecentReview } from "@/lib/recentReviews";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
@@ -481,6 +482,7 @@ export function CompareApp() {
             ...(preview.run && /\.ste?p$/i.test(head.name) ? ["See the GitHub report for exact STEP checks."] : []),
           ],
         }, view);
+        saveRecentReview(pullRequestReview(preview));
         setNotice(previewNote(preview));
       } catch (error) {
         if (!current()) return;
@@ -581,6 +583,7 @@ export function CompareApp() {
         : [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
       setUrl("?files=1#" + new URLSearchParams({ units }));
       seen("/compare/own-files");
+      saveRecentReview(localReview(base, [head]));
       show(
         {
           key: ids
@@ -935,6 +938,9 @@ export function CompareApp() {
           </a>
         ) : (
           <button onClick={() => openSetup(setup)}>GitHub setup</button>
+        )}
+        {preview && kind(preview.files[preview.index].next) === "model" && (
+          <a className="btn btn-secondary" href={asset(previewHref(preview))}>Open workbench</a>
         )}
         <ReviewColors {...palette} />
         <button className="btn btn-primary" onClick={() => setDialog(true)}>

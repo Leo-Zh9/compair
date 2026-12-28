@@ -6,7 +6,9 @@ The [first run](https://github.com/Leo-Zh9/compair/actions/runs/50253537196) on 
 
 ## Preview a pull request
 
-Without the workflow, open [Compare files](https://compair-cad.vercel.app/compare/?files=1) and paste the link of a public pull request. It opens the same preview for up to three modified or renamed files, with STL, OBJ and BREP read in millimetres.
+Without the workflow, open [Files & versions](https://compair-cad.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. The preview lists up to three modified or renamed files in supported formats with a base and head revision. Additions and deletions are visible in GitHub’s **Files changed** tab. A link posted by the Action opens only the file pairs encoded in that link. Pasted links read STL, OBJ and BREP in millimetres. Models open in the workbench, while URDF and DXF open in the two-file report viewer.
+
+**Recent** in **Files & versions** keeps up to 12 comparisons in your browser. Public reviews reopen at the saved commits. Local entries keep file names for reference and ask you to select the files again.
 
 Choose **🔗 Preview in browser** to compare the revisions. It opens on one of the changes, or on the whole model when there are many. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Below the filename, **before** opens the old revision on GitHub, at the commit that was compared. The filename opens the new one, or **after** does when the filename opens a preview. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 
