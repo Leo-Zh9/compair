@@ -27,6 +27,7 @@ import {
   Vector3,
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
+import { isRenderedHit } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
@@ -606,13 +607,13 @@ function buildGroupForSide(
   };
 }
 
-function solidFirstPick(raycaster: Raycaster, targets: Group[]): PickMeta | null {
+function solidFirstPick(raycaster: Raycaster, targets: Group[], camera: PerspectiveCamera, localClipping: boolean): PickMeta | null {
   const hits = raycaster.intersectObjects(targets, true);
   let ghostFallback: PickMeta | null = null;
   for (const h of hits) {
     if (!(h.object instanceof Mesh)) continue;
     const meta = h.object.userData.pick as PickMeta | undefined;
-    if (!meta || !h.object.visible) continue;
+    if (!meta || !isRenderedHit({ ...h, object: h.object }, camera, localClipping)) continue;
     if (!meta.isGhost) return meta;
     if (!ghostFallback) ghostFallback = meta;
   }
@@ -1585,7 +1586,7 @@ function StudioEngine({
         const prev = grp.visible;
         grp.visible = true;
         raycaster.setFromCamera(ndc, cam);
-        const hit = solidFirstPick(raycaster, [grp]);
+        const hit = solidFirstPick(raycaster, [grp], cam, gl.localClippingEnabled);
         grp.visible = prev;
         return hit;
       }
@@ -1599,7 +1600,7 @@ function StudioEngine({
       );
       raycaster.setFromCamera(ndc, camera);
       const targets = activeSingleTargets();
-      return solidFirstPick(raycaster, targets);
+      return solidFirstPick(raycaster, targets, camera as PerspectiveCamera, gl.localClippingEnabled);
     };
 
     let downX = 0;
