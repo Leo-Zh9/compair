@@ -1260,22 +1260,36 @@ esac"""
             self.assertEqual([(f["state"], f.get("reason")) for f in files], [("analyzed", None), ("not_finished", "the run was stopped")])
             (self.tmp / "compair-report.json").unlink()
 
-    def pull_request(self):
+    def pull_request(self, lookup=None, write=""):
         """The settings of a run on a pull request, with a comment that gh keeps."""
         event = self.tmp / "event.json"
         event.write_text(json.dumps({"pull_request": {"number": 6}}))
-        for name in ("ids", "bodies"):
+        for name in ("ids", "bodies", "stamp", "written"):
             (self.tmp / name).write_text("")
-        self.fake("gh", f"""case "$*" in
-  *--paginate*) cat "{self.tmp}/ids" ;;
-  *pulls/6*) git rev-parse HEAD ;;
-  *) echo 1 > "{self.tmp}/ids"; printf '%s %s\\0' "$3" "${{!#}}" >> "{self.tmp}/bodies" ;;
-esac""")
+        self.fake("gh", f"""if [[ $2 == -X ]]; then
+  {write}
+  echo 1 > "{self.tmp}/ids"; echo $RANDOM > "{self.tmp}/stamp"
+  printf '%s %s\\0' "$3" "${{6#body=}}" >> "{self.tmp}/bodies"; echo "1 $(cat "{self.tmp}/stamp")"
+else case "$*" in
+  *--paginate*) {lookup or f'cat "{self.tmp}/ids"'} ;;
+  */pulls/*) git rev-parse HEAD ;;
+  *) cat "{self.tmp}/stamp" ;;
+esac; fi""")
         return dict(GITHUB_EVENT_PATH=str(event), DATUM_COMMENT_TOKEN="secret", PATH=self.tools(), GITHUB_REPOSITORY="owner/repo",
                     GITHUB_SERVER_URL="https://github.com", GITHUB_RUN_ID="7")
 
     def bodies(self):
         return (self.tmp / "bodies").read_text().split("\0")[:-1]
+
+    def headlines(self):
+        return [f"{body.split()[0]} {body.split(f'**{NAME}** · ')[1].splitlines()[0].split(' · ')[0]}" for body in self.bodies()]
+
+    def step(self, name, env):
+        """Run a later step of the Action, with the commits that the first one found."""
+        commits = {key: self.rev(env.get(key, default)) for key, default in (("BASE", "HEAD~"), ("HEAD", "HEAD"))}
+        command = ["python3", "-I", self.scripts / name] if name.endswith(".py") else ["bash", self.scripts / name]
+        subprocess.run(command, cwd=self.root, check=True, env=dict(os.environ, RUNNER_TEMP=str(self.tmp)) | env | commits
+                       | {"REPORT_HEAD": commits["HEAD"]})
 
     def test_the_comment_follows_the_review(self):
         self.with_limits(INTERVAL="1")
@@ -1284,49 +1298,112 @@ esac""")
 if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.tmp}/bodies" && break; sleep 0.1; done; fi
 """ + self.DONE
         names = {"a.step": "%s", "b.step": "%s" + " " * 50}
-        for earlier, first in (("", ["POST"]), ("1", ["PATCH", "PATCH"])):
+        for earlier, detail, want in (("", "standard", ["POST 1 of 2 files compared"]),
+                                      ("1", "brief", ["PATCH 0 of 2 files compared", "PATCH 1 of 2 files compared"])):
             with self.subTest(earlier=earlier):
                 env = self.pull_request()
                 (self.tmp / "ids").write_text(earlier)
-                _, _, states = self.compare(names, engine, **env)
+                _, _, states = self.compare(names, engine, COMMENT_DETAIL=detail, **env)
                 self.assertEqual(states, ["analyzed"] * 2)
-                bodies = self.bodies()
-                self.assertEqual([body.split()[0] for body in bodies[:len(first)]], first)
-                if earlier:
-                    self.assertIn(f"**{NAME}** · 0 of 2 files compared\n", bodies[0])
-                    self.assertNotIn("| File |", bodies[0])
-                shown = bodies[len(first) - 1]
-                self.assertIn(f"**{NAME}** · 1 of 2 files compared · no changes detected", shown)
-                self.assertIn("a.step", shown)
+                self.assertEqual(self.headlines()[:len(want)], want)
+                shown = self.bodies()[len(want) - 1]
+                self.assertIn("no changes detected", shown)
+                self.assertNotIn("Full report", shown)
+                self.assertEqual("| File |" in shown, detail == "standard")
                 self.assertNotIn("b.step", shown)
+        # One update, then a wait, also after the one that says that the review started again.
+        self.with_limits(INTERVAL="30")
+        for earlier, want in (("", ["POST 1 of 3 files compared"]), ("1", ["PATCH 0 of 3 files compared"])):
+            with self.subTest(wait=earlier):
+                env = self.pull_request()
+                (self.tmp / "ids").write_text(earlier)
+                seconds, _, _ = self.compare(["a.step", "b.step", "c.step"], "sleep 0.7; " + self.DONE, **env)
+                self.assertEqual(self.headlines(), want)
+                self.assertLess(seconds, 20)
+        # An update that is under way arrives before the report is there, so it cannot replace the final comment.
+        env = self.pull_request(write=f"""touch "{self.tmp}/sending"; sleep 2
+  if [[ -e "{self.tmp}/compair-report.json" ]]; then echo late >> "{self.tmp}/written"; fi""")
+        engine = f'if [[ "$*" == *b.step ]]; then while [[ ! -e "{self.tmp}/sending" ]]; do sleep 0.1; done; fi; ' + self.DONE
+        (self.tmp / "compair-report.json").unlink()
+        self.compare(names, engine, **env)
+        self.assertEqual((len(self.bodies()), (self.tmp / "written").read_text()), (1, ""))
         # Without the token of the Action nothing is said, also when the job has one for gh.
         env = dict(self.pull_request(), DATUM_COMMENT_TOKEN="", GH_TOKEN="secret")
         self.compare(names, self.DONE, **env)
+        self.assertEqual(self.bodies(), [])
+
+    def test_the_example_of_a_new_setup_has_no_progress(self):
+        env = self.pull_request()
+        (self.tmp / "ids").write_text("1")
+        self.set_up([{"a.step": "1"}, {"a.step": "2"}], **env)
         self.assertEqual(self.bodies(), [])
 
     def test_a_stopped_run_says_which_files_were_not_compared(self):
         late = "b`@team|$(touch pwned).step"
         for text in "12":
             self.commit({"a.step": text, late: text * 9})
-        env = self.pull_request()
+        # The run is stopped while an update is under way. That update must not arrive later.
+        env = self.pull_request(write=f"""if [[ "$6" == *"1 of 2"* ]]; then touch "{self.tmp}/sending"; sleep 3; fi""")
         engine = self.fake("datum", 'if [[ "$*" == *pwned* ]]; then hang; fi; ' + self.DONE)
-        env = dict(os.environ, **env, RUNNER_TEMP=str(self.tmp), BASE="HEAD~", HEAD="HEAD", PATHS="*.step", FAIL_ON="", DATUM=engine)
-        script = Path(__file__).resolve().with_name("report.sh")
-        run = subprocess.Popen(["bash", script], cwd=self.root, env=env)
+        env |= dict(BASE="HEAD~", HEAD="HEAD", PATHS="*.step", FAIL_ON="", DATUM=engine)
+        run = subprocess.Popen(["bash", self.scripts / "report.sh"], cwd=self.root, env=dict(os.environ, RUNNER_TEMP=str(self.tmp)) | env)
         for _ in range(200):
-            if self.log("pid ") and self.bodies():
+            if self.log("pid ") and (self.tmp / "sending").exists():
                 break
             time.sleep(0.05)
         run.send_signal(signal.SIGTERM)
-        self.assertNotEqual(run.wait(5), 0)
-        resolved = {key: subprocess.check_output(["git", "rev-parse", env[key]], cwd=self.root, text=True).strip() for key in ("BASE", "HEAD")}
-        subprocess.run(["python3", "-I", script.with_name("progress.py")], cwd=self.root, check=True, env=env | resolved)
+        self.assertNotEqual(run.wait(8), 0)
+        self.step("progress.py", env)
+        time.sleep(3.5)
+        self.assertEqual(self.headlines(), ["POST 2 files"])
         last = self.bodies()[-1]
         self.assertIn("2 files · **1 not compared**\n", last)
         self.assertIn("**The review ended early.** Not compared: `b @team|$(touch pwned).step`.", last)
         self.assertIn("**Not compared**, the run was stopped", last)
+        self.assertNotIn("Full report", last)
         self.assertFalse((self.root / "pwned").exists())
         self.assertFalse((self.tmp / "compair-report.json").exists())
+
+    def test_every_step_writes_to_the_comment_of_the_run(self):
+        for text in "12":
+            self.commit({"a.step": text, "b.step": text * 9})
+        # As with a personal token: the search for the comment of the Action finds nothing.
+        env = self.pull_request(lookup="true")
+        engine = f'if [[ "$*" == *b.step ]]; then while [[ ! -s "{self.tmp}/bodies" ]]; do sleep 0.1; done; fi; ' + self.DONE
+        env |= dict(PATHS="*.step", FAIL_ON="", DATUM=self.fake("datum", engine))
+        self.run_script("*.step", BASE="HEAD~", HEAD="HEAD", **env)
+        self.step("progress.py", env)
+        self.step("comment.sh", env | dict(COMMENT_DETAIL="standard", REPO="owner/repo", PR="6", CHANGED_FILES="1", REPORT_FAILED="false"))
+        self.assertEqual([body.split()[0] for body in self.bodies()][-2:], ["PATCH", "PATCH"])
+        self.assertEqual([body.split()[0] for body in self.bodies()].count("POST"), 1)
+        # The job summary was written, so the comment can point to it.
+        self.assertIn("[Full report]", self.bodies()[-2])
+
+    def test_a_second_use_in_one_job_starts_again(self):
+        for text in "12":
+            self.commit({"a.step": text})
+        env = self.pull_request()
+        engine = self.fake("datum", """echo '{"changes": [{"category": "geometry_modified", "name": "FIRST_USE"}]}' > "$5" """)
+        self.run_script("a.step", BASE="HEAD~", HEAD="HEAD", DATUM=engine, **env)
+        for text in "34":
+            self.commit({"other.step": text})
+        # The second use fails before it compares anything.
+        (self.tmp / "bodies").write_text("")
+        self.run_script("other.step", "--plan", BASE="HEAD~", HEAD="HEAD", **env)
+        self.step("progress.py", env)
+        self.assertIn("Not compared: `other.step`.", self.bodies()[-1])
+        self.assertNotIn("FIRST_USE", self.bodies()[-1])
+
+    def test_an_update_that_hangs_is_ended_with_gh(self):
+        self.with_limits("progress.py", SEND_SECONDS="1")
+        for text in "12":
+            self.commit({"a.step": text})
+        env = self.pull_request(write=f'sleep 3; echo late >> "{self.tmp}/written"')
+        env |= dict(PATHS="*.step", FAIL_ON="", DATUM=self.fake("datum", self.DONE))
+        self.run_script("*.step", BASE="HEAD~", HEAD="HEAD", **env)
+        self.step("progress.py", env)
+        time.sleep(3.5)
+        self.assertEqual((self.bodies(), (self.tmp / "written").read_text()), ([], ""))
 
     def test_renamed_and_edited_lfs_files(self):
         def pointer(content, size):

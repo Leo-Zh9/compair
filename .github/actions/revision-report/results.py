@@ -236,6 +236,7 @@ def main():
         summary.write((top or b"") + b"\n" + report)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"changed-files={len(files)}\nfailed={str(failed).lower()}\njson-report={FOLDER / 'compair-report.json'}\n")
+    (RESULTS / "reported").touch()  # the job summary is there for the comment to point to
 
 
 if __name__ == "__main__":

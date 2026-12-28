@@ -4,6 +4,7 @@ compare.py calls post() during the review. The Action runs this file when a revi
 """
 
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -12,8 +13,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 from render_comment import summary_settings
 from results import FOLDER, RESULTS, collect, has_policy, read, read_files, write_report
 
+KEPT = FOLDER / "datum-comment"  # which comment this run wrote, see comment.sh
+SEND_SECONDS = 60
 
-def post(token, running=False):
+
+def send(command, env):
+    """Run comment.sh in a group of its own, so that the limit of time also ends gh."""
+    process = subprocess.Popen(command, env=env, start_new_session=True)
+    try:
+        process.wait(SEND_SECONDS)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+def post(token, running=False, send=send):
     """Give comment.sh the results that are there. While the review runs, a file without one is left out,
     and before the first one only a comment of an earlier run is changed."""
     if not token or read(FOLDER / "datum-setup.json"):  # the example of a new setup has no progress
@@ -29,13 +43,15 @@ def post(token, running=False):
     # Not the folder of the final report, which is uploaded and must have every file.
     folder = FOLDER / "datum-progress"
     folder.mkdir(exist_ok=True)
-    write_report(folder / "compair-report.json", os.environ["BASE"], os.environ["HEAD"], records,
-                 **({"filesToCompare": len(changed)} if running else {}))
+    more = {"filesToCompare": len(changed)} if running else {}
+    if running or not (RESULTS / "reported").exists():
+        more["noFullReport"] = True
+    write_report(folder / "compair-report.json", os.environ["BASE"], os.environ["HEAD"], records, **more)
     env = {**os.environ, **settings, "COMMENT_DETAIL": os.environ.get("COMMENT_DETAIL", "standard"),
-           "RUNNER_TEMP": str(folder), "GH_TOKEN": token, "REPORT_HEAD": os.environ["HEAD"],
+           "RUNNER_TEMP": str(folder), "DATUM_COMMENT_KEPT": str(KEPT), "GH_TOKEN": token, "REPORT_HEAD": os.environ["HEAD"],
            "CHANGED_FILES": "0" if running and not done else str(len(files)), "REPORT_FAILED": str(failed).lower()}
     env.pop("STL_DIR", None)  # there is no job summary yet to point to for the print check
-    subprocess.run(["bash", Path(__file__).with_name("comment.sh")], env=env, timeout=60)
+    send(["bash", Path(__file__).with_name("comment.sh")], env)
 
 
 if __name__ == "__main__":

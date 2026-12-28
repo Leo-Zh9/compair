@@ -17,7 +17,11 @@ if [[ ! "${DATUM_TIME_LIMIT:-0}" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
   echo "::error::$limit_name must be a whole number of seconds from 1 to 999999, without a unit, or 0 for no limit. It is '${DATUM_TIME_LIMIT//[[:cntrl:]]/ }'." >&2
   exit 1
 fi
-if [[ "${DATUM_PLANNED:-}" != true ]]; then date +%s > "$RUNNER_TEMP/datum-started"; fi
+if [[ "${DATUM_PLANNED:-}" != true ]]; then
+  date +%s > "$RUNNER_TEMP/datum-started"
+  # An earlier use in the same job leaves its results and its comment.
+  rm -rf "$RUNNER_TEMP/datum-json" "$RUNNER_TEMP/datum-comment"
+fi
 : "${BASE:?Set base when running outside a pull request}" "${HEAD:?Missing head commit}"
 # Resolve refs before passing them to the CLI. A missing revision must fail the job.
 resolve() {

@@ -727,7 +727,10 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     links = []
     if not public:
         preview = f"**[🔗 Compare local files]({SITE}studio/?files=1)**"
-    links.append(f"[Full report]({url})")
+    # The report of a review that still runs, or that stopped, has no full report in the job summary.
+    partial = report.get("noFullReport")
+    if not partial:
+        links.append(f"[Full report]({url})")
     if artifact and artifact.startswith(f"{url}/artifacts/") and artifact.rsplit("/", 1)[1].isdigit():
         links.append(f"[JSON]({artifact})")
     commits = []
@@ -750,7 +753,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         more = [count(n, unit) for n, unit in ((sum(hidden.values()), "more change"), (len(other), "more file")) if n]
         if more:
             kinds = ", ".join(f"{hidden[k]} {words}" for k, words in KINDS.items() if hidden[k])
-            where = "in the full report" if url else "in the detailed report below"
+            where = "in the detailed report below" if not url else "not shown" if partial else "in the full report"
             lines.extend(["", " and ".join(more) + f" {where}{kinds and ': ' + kinds}."])
         if other and not url:
             lines.extend(["", *file_links(other, report, repo, direct)])

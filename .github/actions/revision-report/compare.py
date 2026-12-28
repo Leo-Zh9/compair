@@ -86,16 +86,12 @@ def size(rev, path):
     return (int(pointer[1]), pointer[0]) if pointer else (length, None)
 
 
-def run(command, output, log, seconds, slots, folder=None, given=os.devnull):
-    """Run a tool with a limit of time, its share of the memory and files of at most 2 GB. Return its exit code."""
-    seconds = min(seconds, deadline - time.time())
-    if seconds < 1:
-        return LATE
-    limited = ["bash", "-c", 'ulimit -d "$0" -f 2000000; exec "$@"', str(MEMORY_KB * slots // SLOTS), *command]
-    with open(given, "rb") as source, open(output, "wb") as out, turn:
+def launch(command, seconds, **options):
+    """Run a command in a group of its own, which stop() ends. Return its exit code."""
+    with turn:
         if stopping:
             return LATE
-        process = subprocess.Popen(limited, stdin=source, stdout=out, stderr=log, cwd=folder, start_new_session=True)
+        process = subprocess.Popen(command, start_new_session=True, **options)
         running.add(process)
     try:
         code = process.wait(seconds)
@@ -105,6 +101,16 @@ def run(command, output, log, seconds, slots, folder=None, given=os.devnull):
     with turn:
         running.discard(process)
     return code
+
+
+def run(command, output, log, seconds, slots, folder=None, given=os.devnull):
+    """Run a tool with a limit of time, its share of the memory and files of at most 2 GB. Return its exit code."""
+    seconds = min(seconds, deadline - time.time())
+    if seconds < 1:
+        return LATE
+    limited = ["bash", "-c", 'ulimit -d "$0" -f 2000000; exec "$@"', str(MEMORY_KB * slots // SLOTS), *command]
+    with open(given, "rb") as source, open(output, "wb") as out:
+        return launch(limited, seconds, stdin=source, stdout=out, stderr=log, cwd=folder)
 
 
 def session(leader):
@@ -398,7 +404,7 @@ def compare_all(reader):
 
 def update_comment():
     try:
-        progress.post(TOKEN, running=True)
+        progress.post(TOKEN, running=True, send=lambda command, env: launch(command, progress.SEND_SECONDS, env=env))
     except Exception as error:  # the review goes on, and its end posts the comment again
         print(f"Could not update the comment: {type(error).__name__}: {error}", file=sys.stderr)
 
@@ -406,6 +412,8 @@ def update_comment():
 def follow():
     """Update the comment when there is news, until the review is over."""
     update_comment()  # the comment of an earlier run says that the review started again
+    if progress.KEPT.exists():  # there was one, so the next update waits as well
+        over.wait(INTERVAL)
     while True:
         news.wait()
         news.clear()

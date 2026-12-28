@@ -1058,6 +1058,46 @@ esac
             self.assertIn("datum-cad-review[bot]", queries[-1])
             self.assertNotIn("github-actions[bot]", queries[-1])
 
+    def test_a_run_keeps_to_its_own_comment_and_tries_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "compair-report.json").write_text(json.dumps(report(file())))
+            gh = root / "gh"
+            # The search finds nothing, as with a personal token. A write fails as often as the file "fail" says.
+            gh.write_text("""#!/bin/bash
+if [[ $2 == -X ]]; then
+  echo "$3" >> "$RUNNER_TEMP/posted"
+  left=$(cat "$RUNNER_TEMP/fail")
+  if (( left > 0 )); then echo $((left - 1)) > "$RUNNER_TEMP/fail"; exit 1; fi
+  echo "7 stamp"
+else case "$*" in
+  */pulls/*) echo "$CURRENT" ;;
+  */issues/comments/7*) echo "$STAMP" ;;
+esac; fi
+""")
+            gh.chmod(0o700)
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false",
+                       REPORT_HEAD="abc123", CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo",
+                       PR="5", GITHUB_RUN_ID="1", CURRENT="abc123", STAMP="stamp")
+
+            def run(fail=0, **settings):
+                (root / "fail").write_text(str(fail))
+                (root / "posted").write_text("")
+                out = subprocess.run(["bash", Path(__file__).with_name("comment.sh")], env={**env, **settings}, check=True,
+                                     capture_output=True, text=True).stdout
+                return (root / "posted").read_text().split(), "::warning::" in out
+
+            self.assertEqual(run(), (["POST"], False))
+            self.assertEqual(run(), (["PATCH"], False))
+            # After a push, or when the pull request is closed, only a comment that nobody else wrote since.
+            for current in ("newer", ""):
+                self.assertEqual(run(CURRENT=current), (["PATCH"], False))
+                self.assertEqual(run(CURRENT=current, STAMP="of a newer run"), ([], False))
+            self.assertEqual(run(fail=2), (["PATCH"] * 3, False))
+            self.assertEqual(run(fail=3), (["PATCH"] * 3, True))
+            (root / "datum-comment").unlink()
+            self.assertEqual(run(fail=1), (["POST"] * 2, False))
+
     def test_comment_with_an_earlier_name_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

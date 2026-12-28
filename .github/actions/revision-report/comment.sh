@@ -19,18 +19,37 @@ if [[ ! "$slug" =~ ^[a-zA-Z0-9-]+$ ]]; then
   echo "::warning::Invalid GitHub App slug. Skipping comment."
   exit 0
 fi
-if ! ids=$(gh api "$comments" --paginate --jq ".[] | select(.user.login == \"${slug}[bot]\" and (.body | startswith(\"$mark\"))) | .id"); then
-  fallback
-  exit 0
-fi
-# An earlier run may finish after another push or after the PR closed.
-if ! current=$(gh api "repos/$REPO/pulls/$PR" --jq 'select(.state == "open") | .head.sha'); then
-  fallback
-  exit 0
-fi
-[[ "$current" == "$REPORT_HEAD" ]] || exit 0
-if [[ -n "$ids" ]]; then
-  gh api -X PATCH "repos/$REPO/issues/comments/${ids%%$'\n'*}" -f body="$body" >/dev/null || fallback
-elif [[ "$CHANGED_FILES" != 0 || -s "$RUNNER_TEMP/datum-setup.json" ]]; then
-  gh api -X POST "$comments" -f body="$body" >/dev/null || fallback
-fi
+# The id of the comment that this run wrote, and when GitHub says that it did. A review writes several times.
+kept=${DATUM_COMMENT_KEPT:-$RUNNER_TEMP/datum-comment}
+own="" written=""
+if [[ -s "$kept" ]]; then read -r own written < "$kept"; fi
+answer='"\(.id) \(.updated_at)"'
+# One attempt. It fails when a call to GitHub did, which is worth another one.
+send() {
+  local id=$own ids current now
+  if [[ -z "$id" ]]; then
+    ids=$(gh api "$comments" --paginate --jq ".[] | select(.user.login == \"${slug}[bot]\" and (.body | startswith(\"$mark\"))) | .id") || return 1
+    id=${ids%%$'\n'*}
+  fi
+  # An earlier run may finish after another push or after the PR closed.
+  current=$(gh api "repos/$REPO/pulls/$PR" --jq 'select(.state == "open") | .head.sha') || return 1
+  if [[ "$current" != "$REPORT_HEAD" ]]; then
+    # It only finishes a comment that it wrote itself, and only while no other run wrote to it since.
+    [[ -n "$own" ]] || return 0
+    now=$(gh api "repos/$REPO/issues/comments/$own" --jq .updated_at) || return 1
+    [[ "$now" == "$written" ]] || return 0
+  fi
+  if [[ -n "$id" ]]; then
+    gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" --jq "$answer" > "$kept.new" || return 1
+  elif [[ "$CHANGED_FILES" != 0 || -s "$RUNNER_TEMP/datum-setup.json" ]]; then
+    gh api -X POST "$comments" -f body="$body" --jq "$answer" > "$kept.new" || return 1
+  else
+    return 0
+  fi
+  mv "$kept.new" "$kept"
+}
+for attempt in 1 2 3; do
+  if send; then exit 0; fi
+  if [[ $attempt != 3 ]]; then sleep "$attempt"; fi
+done
+fallback
