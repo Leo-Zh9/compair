@@ -5,7 +5,7 @@ import { compare } from "../src/formats/compare.ts";
 import { cases } from "./accuracy/cases.mjs";
 import { judge, passes, summarize } from "./accuracy/measure.mjs";
 
-const report = (changes = [], remarks = []) => ({ changes, remarks });
+const report = (changes = [], remarks = []) => ({ changes, remarks, coverage: { method: "mesh", state: "limited" } });
 const measurement = { kind: "surface", value: 0.02, unit: "mm", errorLimit: 0.001 };
 const positive = { expected: { category: "geometry_modified", measurement } };
 const negative = { expected: { category: null, measurement: null } };
@@ -22,6 +22,12 @@ test("accuracy cases use distinct IDs and independent, source-precision-aware tr
   assert.equal(binary.expected.category, null);
   assert.deepEqual(binary.base.bytes, binary.head.bytes);
   assert.ok(ids.get("glTF/grow-0.02-at-node-offset").expected.measurement.value > 0.01999);
+  assert.equal(ids.get("DAE/grow-0.02-at-1000000").expected.measurement.value, 0.02);
+  assert.equal(ids.get("DAE/nested-shared-instance-move-0.5").expected.measurement.value, 0.5);
+  assert.equal(ids.get("DAE/nested-shared-instance-move-0.5").expected.identity, "target");
+  assert.deepEqual(ids.get("DAE/nested-shared-instance-move-0.5").expected.direction, { before: [35,5,5], after: [35.5,5,5] });
+  assert.equal(ids.get("URDF/Xacro/expanded-limit-0.001").head.name, "robot.xacro");
+  assert.equal(ids.get("URDF/Xacro/expanded-limit-0.001").expected.coverageMethod, "robot");
   for (const c of all) {
     assert.ok(c.base.bytes.length && c.head.bytes.length, c.id);
     if (c.expected.measurement) assert.ok(c.expected.category && Number.isFinite(c.expected.measurement.value), c.id);
@@ -123,6 +129,22 @@ test("correct measurement or absence does not establish complete review coverage
   const summary = summarize([partial, uncertain, limited]);
   assert.deepEqual(summary.coverage, { limited: 1, partial: 1, inconclusive: 1, unreported: 0 });
   assert.equal(summary.measurements.within_error, 2);
+});
+
+test("missing or malformed browser coverage cannot satisfy the release gate", () => {
+  const malformed = [undefined, null, {}, { method: "mesh", state: "unknown" },
+    { method: "wrong", state: "limited" }, { state: "limited" }, { method: "mesh" }];
+  const rows = malformed.flatMap(coverage => [
+    row(negative, { ...report(), coverage }),
+    row(positive, { ...report([one()]), coverage }),
+  ]);
+  assert.ok(rows.every(r => !passes(r)));
+  assert.equal(summarize(rows).coverage.unreported, rows.length);
+  assert.equal(rows[0].outcome, "true_negative");
+  assert.equal(rows[1].measurement.status, "within_error");
+  const expected = { expected: { ...negative.expected, coverageMethod: "robot" } };
+  assert.equal(passes(row(expected, report())), false);
+  assert.equal(passes(row(expected, { ...report(), coverage: { method: "robot", state: "limited" } })), true);
 });
 
 test("movement requires signed before/after centers, not just distance", () => {
