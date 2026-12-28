@@ -2413,6 +2413,7 @@ async function drawings() {
   await reviewAppearance();
   await studioVariantExport();
   await studioDecisionPersistence();
+  await studioComparisonSettings();
   await checkResponsive();
   await checkCompactSplit();
   await checkReviewEntry();
@@ -2897,6 +2898,237 @@ async function studioDecisionPersistence() {
     await chooseUncertain();
     assert.equal(await pressed(), "false");
     assert.equal(await p.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-pressed"), "false");
+  } finally {
+    await browser.close();
+  }
+}
+
+// Local settings apply to the next immutable batch, never the installed report.
+async function studioComparisonSettings() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    const settings = files.locator(".studio-comparison-settings");
+    const inputs = files.locator("input[type=file]");
+    const threshold = files.getByLabel("Surface threshold (mm)");
+    const baseUnit = files.getByLabel("Base file units");
+    const headUnit = i => files.getByLabel(`v${i} file units`);
+    const compare = files.getByRole("button", { name: /^Compare(?: \d+ versions)?$/ });
+    const openFiles = async () => {
+      await p.locator(".studio-files-trigger").click();
+      await files.waitFor();
+    };
+    const expandSettings = async () => {
+      if (!await settings.evaluate(el => el.open)) await settings.locator("summary").click();
+    };
+    const run = async () => {
+      await compare.click();
+      await files.waitFor({ state: "hidden" });
+      await p.locator(".studio-progress-hud").waitFor({ state: "hidden" });
+      await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    };
+    const download = async () => {
+      await p.getByRole("button", { name: "Share link", exact: true }).click();
+      const panel = p.getByRole("dialog", { name: "Share link" });
+      const saved = p.waitForEvent("download");
+      await panel.getByRole("button", { name: "Save JSON", exact: true }).click();
+      const result = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+      await panel.getByRole("button", { name: "Close share dialog" }).click();
+      return result;
+    };
+    const plate = (unit, name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("o plate\n" +
+      [0, 1, 2, 3, 4, 5, 6, 7].map(i => `v ${(i & 1) * 80 / unit} ${(i & 2) * 30 / unit} ${(i & 4) / unit}\n`).join("") +
+      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 4 8 7", "1 5 7 3", "2 4 8 6"].map(f => `f ${f}\n`).join("")) });
+    const mesh = (height, name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(
+      `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+    await p.goto(root + "studio/?files=1");
+    await files.waitFor();
+    await inputs.nth(0).setInputFiles(plate(1, "old.obj"));
+    await inputs.nth(1).setInputFiles(plate(1000, "meters.obj"));
+    assert.equal(await settings.evaluate(el => el.open), false);
+    await expandSettings();
+    assert.equal(await baseUnit.inputValue(), "mm");
+    assert.equal(await headUnit(1).inputValue(), "mm");
+    assert.equal(await threshold.inputValue(), "0.15");
+    assert.equal(await files.getByLabel("CAD precision").count(), 0);
+    await threshold.fill("0");
+    assert.ok(await compare.isDisabled());
+    await files.getByRole("alert").filter({ hasText: /threshold/ }).waitFor();
+    await threshold.fill("0.15");
+    await headUnit(1).selectOption("m");
+    await run();
+    const correct = await download();
+    assert.equal(correct.report.changes.length, 0, "matching plate read in the right units");
+    assert.ok(correct.notes.includes("Old file units (unitless input): mm."));
+    assert.ok(correct.notes.includes("New file units (unitless input): m."));
+    assert.deepEqual(correct.review, {});
+    assert.equal(p.url(), root + "studio/?files=1");
+
+    // Closing the picker after draft name edits must not rename the installed
+    // review, even if validation rejects the pending batch.
+    const assertOriginalNames = async () => {
+      const report = await download();
+      assert.equal(report.title, correct.title);
+      assert.ok(report.notes.includes("Revision: v1"));
+      assert.match(await p.locator(".studio-files-trigger").textContent(), /Original.*v1/);
+    };
+    await openFiles();
+    await files.getByLabel("Base version name").fill("Draft base");
+    await files.getByLabel("v1 version name").fill("Draft revision");
+    await files.getByRole("button", { name: "Close modal" }).click();
+    await assertOriginalNames();
+    await openFiles();
+    await expandSettings();
+    await threshold.fill("0");
+    assert.ok(await compare.isDisabled());
+    await files.getByRole("alert").filter({ hasText: /threshold/ }).waitFor();
+    await files.getByRole("button", { name: "Close modal" }).click();
+    await assertOriginalNames();
+    // A readable-size but invalid OBJ fails in the actual reader.
+    await openFiles();
+    await expandSettings();
+    await threshold.fill("0.15");
+    await inputs.nth(1).setInputFiles({ name: "invalid.obj", mimeType: "text/plain", buffer: Buffer.from("not a model") });
+    await compare.click();
+    await files.getByRole("alert").waitFor();
+    await files.getByRole("button", { name: "Close modal" }).click();
+    await assertOriginalNames();
+
+    // Draft changes do not alter the current report. Configure a batch with
+    // a blank middle slot and two differently scaled filled heads.
+    await openFiles();
+    await expandSettings();
+    await inputs.nth(1).setInputFiles(plate(1000, "meters.obj"));
+    await headUnit(1).selectOption("m");
+    await threshold.fill("0.25");
+    await files.getByRole("button", { name: "Add version", exact: true }).click();
+    await files.getByRole("button", { name: "Add version", exact: true }).click();
+    await inputs.nth(3).setInputFiles(plate(10, "centimeters.obj"));
+    await headUnit(3).selectOption("cm");
+    await threshold.fill("0.25");
+    await files.getByRole("button", { name: "Close modal" }).click();
+    assert.ok((await download()).notes.includes("Surface threshold requested: 0.15 mm. Reported: 0.15 mm."));
+    await openFiles();
+    await expandSettings();
+    await run();
+    const revisions = p.getByRole("group", { name: "Compare revision" }).locator(".studio-panel-rev-btn");
+    const first = await download();
+    assert.equal(first.title, "old.obj → meters.obj");
+    assert.ok(first.notes.includes("Revision: Draft revision"));
+    assert.match(await p.locator(".studio-files-trigger").textContent(), /Draft base.*Draft revision/);
+    assert.ok(first.notes.includes("New file units (unitless input): m."));
+    assert.ok(first.notes.includes("Surface threshold requested: 0.25 mm. Reported: 0.25 mm."));
+    const revisionPanel = p.getByRole("group", { name: "Compare revision" });
+    await revisionPanel.getByRole("button", { name: "Rename Draft revision", exact: true }).click();
+    const rename = revisionPanel.getByRole("textbox", { name: "Rename Draft revision", exact: true });
+    await rename.fill("Reviewed revision");
+    await rename.press("Enter");
+    assert.ok((await download()).notes.includes("Revision: Reviewed revision"), "explicit pane rename still applies immediately");
+    // A committed draft is consumed. Opening and comparing an untouched picker
+    // must not undo a later explicit rename.
+    await openFiles();
+    assert.equal(await files.getByLabel("v1 version name").inputValue(), "Reviewed revision");
+    await run();
+    assert.ok((await download()).notes.includes("Revision: Reviewed revision"), "untouched recompare preserves pane rename");
+    await openFiles();
+    await files.getByLabel("v1 version name").fill("");
+    await files.getByRole("button", { name: "Close modal" }).click();
+    assert.ok((await download()).notes.includes("Revision: Reviewed revision"), "clearing a draft does not rename current review");
+    await openFiles();
+    await run();
+    assert.ok((await download()).notes.includes("Revision: v1"), "explicit blank applies on successful comparison");
+    await revisions.nth(1).click();
+    const third = await download();
+    assert.equal(third.title, "old.obj → centimeters.obj");
+    assert.ok(third.notes.includes("New file units (unitless input): cm."));
+    assert.equal(third.report.changes.length, 0);
+    await revisionPanel.getByRole("button", { name: "Rename v2", exact: true }).click();
+    const renameOther = revisionPanel.getByRole("textbox", { name: "Rename v2", exact: true });
+    await renameOther.fill("Other revision");
+    await renameOther.press("Enter");
+    await openFiles();
+    await expandSettings();
+    await files.getByRole("button", { name: "Remove v1" }).click();
+    assert.equal(await headUnit(2).inputValue(), "cm");
+    assert.equal(await files.getByLabel("v2 version name").inputValue(), "Other revision");
+    await run();
+    const movedSlot = await download();
+    assert.equal(movedSlot.title, "old.obj → centimeters.obj");
+    assert.ok(movedSlot.notes.includes("Revision: Other revision"), "untouched rename follows the exact slot, not its former revision index");
+    await openFiles();
+    await expandSettings();
+    await inputs.nth(2).setInputFiles(plate(1, "replacement.obj"));
+    assert.equal(await headUnit(2).inputValue(), "mm", "only the replaced file's unit resets");
+    assert.equal(await files.getByLabel("v2 version name").inputValue(), "");
+    await run();
+    const replaced = await download();
+    assert.equal(replaced.title, "old.obj → replacement.obj");
+    assert.ok(replaced.notes.includes("Revision: v1"), "a replacement file does not inherit the old slot's untouched alias");
+    await openFiles();
+    await expandSettings();
+
+    for (const [width, height] of [[320, 568], [568, 320]]) {
+      await p.setViewportSize({ width, height });
+      await threshold.scrollIntoViewIfNeeded();
+      assert.ok(await settings.evaluate(el => {
+        const modal = el.closest(".studio-files-modal");
+        return modal.scrollWidth <= modal.clientWidth + 1 &&
+          [...el.querySelectorAll("input, select")].every(control => {
+            const b = control.getBoundingClientRect();
+            return b.left >= 0 && b.right <= innerWidth + 1 && b.height >= 40;
+          });
+      }), `settings fit at ${width}×${height}`);
+    }
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?files=1");
+    await files.waitFor();
+    await inputs.nth(0).setInputFiles(mesh(20, "base.obj"));
+    await inputs.nth(1).setInputFiles(mesh(24, "head.obj"));
+    await run();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    const choose = async () => {
+      await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+      await flag.waitFor();
+    };
+    await choose();
+    await flag.click();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    await openFiles();
+    await expandSettings();
+    await threshold.fill("0.25");
+    await run();
+    await choose();
+    assert.equal(await flag.getAttribute("aria-pressed"), "false");
+    assert.deepEqual((await download()).review, {});
+    await openFiles();
+    await expandSettings();
+    await files.getByRole("button", { name: "Reset comparison settings" }).click();
+    await run();
+    await choose();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+
+    // Native CAD declares its own units; the optional precision selector uses
+    // exactly the same existing reader contract.
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?files=1");
+    await files.waitFor();
+    await inputs.nth(0).setInputFiles(fileURLToPath(new URL("../../fixtures/controlled/c05_add_hole/base.step", import.meta.url)));
+    await inputs.nth(1).setInputFiles(fileURLToPath(new URL("../../fixtures/controlled/c05_add_hole/head.step", import.meta.url)));
+    await expandSettings();
+    assert.equal(await baseUnit.count(), 0);
+    assert.equal(await headUnit(1).count(), 0);
+    const precision = files.getByLabel("CAD precision");
+    assert.equal(await precision.inputValue(), "auto");
+    await precision.selectOption("high");
+    await run();
+    const cad = await download();
+    assert.ok(cad.notes.some(note => note.startsWith("Requested CAD precision: high.")));
+    assert.ok(cad.notes.every(note => !note.includes("unitless input")));
+    assert.equal(cad.report.threshold_mm, 0.15);
   } finally {
     await browser.close();
   }

@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel } from "../src/components/studio/localComparison.ts";
+
+const file = name => new File(["data"], name);
+const slot = (id, name, unit = "mm", customName = "") => ({ id, file: name === null ? null : file(name), unit, customName });
+
+test("the workbench retains its default request and model family", () => {
+  const result = localComparison(file("BASE.OBJ"), "mm", [slot(1, "head.STL")], localDefaults);
+  assert.deepEqual(result[0].settings, { base: "mm", head: "mm", tolerance: 0.15, precision: "auto" });
+  assert.ok(Object.isFrozen(result[0].settings));
+  assert.equal(unitlessModel(file("old.BREP")), true);
+  assert.equal(unitlessModel(file("old.DXF")), false);
+  assert.equal(needsCadPrecision(file("old.IGS")), true);
+  assert.equal(needsCadPrecision(file("old.GLTF")), false);
+});
+
+test("base settings are shared; filled stable slots retain their own units and names", () => {
+  const base = file("base.obj");
+  const slots = [slot(7, "v1.STL", "m", "first"), slot(11, null), slot(13, "v3.BREP", "in", "third"), slot(18, "v4.3MF", "cm")];
+  const draft = { tolerance: 0.02, precision: "high" };
+  const pairs = localComparison(base, "cm", slots, draft);
+  assert.deepEqual(pairs.map(p => [p.id, p.customName, p.settings]), [
+    [7, "first", { base: "cm", head: "m", tolerance: 0.02, precision: "auto" }],
+    [13, "third", { base: "cm", head: "in", tolerance: 0.02, precision: "high" }],
+    [18, "", { base: "cm", head: "mm", tolerance: 0.02, precision: "auto" }],
+  ]);
+  slots[0].unit = "mm";
+  slots[0].file = file("replacement.obj");
+  draft.tolerance = 0.5;
+  assert.equal(pairs[0].file.name, "v1.STL");
+  assert.equal(pairs[0].settings.head, "m");
+  assert.equal(pairs[0].settings.tolerance, 0.02);
+  assert.deepEqual(localComparison(base, "cm", slots.filter(s => s.id !== 7), draft).map(p => p.id), [13, 18]);
+});
+
+test("replacement resets only the replaced file's unit; embedded units are not overridden", () => {
+  const original = slot(4, "old.obj", "m", "named");
+  const replacement = file("new.obj");
+  assert.deepEqual(replaceLocalFile(original, replacement), { ...original, file: replacement, unit: "mm" });
+  assert.equal(original.unit, "m");
+  assert.deepEqual(replaceLocalFile(original, null), { ...original, file: null, unit: "mm" });
+  assert.deepEqual(localComparison(file("base.step"), "in", [slot(2, "head.glb", "cm")], { tolerance: 1, precision: "ultra" })[0].settings,
+    { base: "mm", head: "mm", tolerance: 1, precision: "ultra" });
+});
+
+test("validation rejects an invalid later pair before returning a plan", () => {
+  const base = file("base.obj");
+  for (const threshold of [NaN, Infinity, 0, 0.0009, 101]) {
+    assert.throws(() => localComparison(base, "mm", [slot(1, "ok.obj")], { ...localDefaults, tolerance: threshold }), /threshold/);
+  }
+  assert.throws(() => localComparison(base, "bad", [slot(1, "ok.obj")], localDefaults), /units/);
+  assert.throws(() => localComparison(base, "mm", [slot(1, "ok.obj"), slot(2, "bad.zip")], localDefaults), /Unpack/);
+  assert.throws(() => localComparison(base, "mm", [slot(1, "ok.obj"), slot(2, "robot.urdf")], localDefaults), /two 3D models/);
+  assert.throws(() => localComparison(file("base.urdf"), "mm", [slot(1, "head.urdf")], localDefaults), /Advanced compare/);
+  assert.throws(() => localComparison(base, "mm", [{ ...slot(1, "empty.obj"), file: new File([], "empty.obj") }], localDefaults), /empty/);
+  assert.throws(() => localComparison(base, "mm", Array.from({ length: 5 }, (_, i) => slot(i, "head.obj")), localDefaults), /four revisions/);
+  assert.throws(() => localComparison(base, "mm", [slot(1, null)], localDefaults), /four revisions/);
+  assert.equal(localComparison(base, "mm", Array.from({ length: 4 }, (_, i) => slot(i, "head.obj")), localDefaults).length, 4);
+});
