@@ -24,8 +24,8 @@ export function ExactLimits() {
         past that it is reported as inconclusive, never guessed.
       </li>
       <li>
-        A part that only turned about its own axis of mass symmetry is counted as a spin and not listed as a move. Whether
-        the shape really is symmetric about that axis (a hex head is not) is not checked.
+        A rotation about a fixed centre can be omitted from moves. The check does not verify symmetry,
+        so a change in orientation can matter even when the part stays in place.
       </li>
       <li>
         Parts whose geometry changed have no exact frame to compare, so whether they also moved is a heuristic (centroid
