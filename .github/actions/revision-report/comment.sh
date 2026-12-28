@@ -40,9 +40,15 @@ send() {
     [[ "$now" == "$written" ]] || return 0
   fi
   if [[ -n "$id" ]]; then
-    gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" --jq "$answer" > "$kept.new" || return 1
+    if ! gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" --jq "$answer" > "$kept.new" 2> "$kept.error"; then
+      cat "$kept.error" >&2
+      # The comment was deleted, so the next attempt writes a new one.
+      if grep -q 'HTTP 404' "$kept.error"; then rm -f "$kept"; own=""; fi
+      return 1
+    fi
   elif [[ "$CHANGED_FILES" != 0 || -s "$RUNNER_TEMP/datum-setup.json" ]]; then
-    gh api -X POST "$comments" -f body="$body" --jq "$answer" > "$kept.new" || return 1
+    # Never retried: a call that reports an error may still have made the comment.
+    gh api -X POST "$comments" -f body="$body" --jq "$answer" > "$kept.new" || { fallback; return 0; }
   else
     return 0
   fi

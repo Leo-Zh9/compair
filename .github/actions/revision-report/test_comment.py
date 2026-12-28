@@ -1073,6 +1073,7 @@ esac
             gh.write_text("""#!/bin/bash
 if [[ $2 == -X ]]; then
   echo "$3" >> "$RUNNER_TEMP/posted"
+  if [[ $3 == PATCH && -e "$RUNNER_TEMP/deleted" ]]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
   left=$(cat "$RUNNER_TEMP/fail")
   if (( left > 0 )); then echo $((left - 1)) > "$RUNNER_TEMP/fail"; exit 1; fi
   echo "7 stamp"
@@ -1102,7 +1103,11 @@ esac; fi
             self.assertEqual(run(fail=2), (["PATCH"] * 3, False))
             self.assertEqual(run(fail=3), (["PATCH"] * 3, True))
             (root / "datum-comment").unlink()
-            self.assertEqual(run(fail=1), (["POST"] * 2, False))
+            # A POST that reports an error may have made the comment, so it is not repeated.
+            self.assertEqual(run(fail=1), (["POST"], True))
+            self.assertEqual(run(), (["POST"], False))
+            (root / "deleted").touch()
+            self.assertEqual(run(), (["PATCH", "POST"], False))
 
     def test_comment_with_an_earlier_name_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
