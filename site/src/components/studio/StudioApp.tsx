@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
-import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
+import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { defaults, ext, kind, SCALE_BRACKETS, units, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
@@ -16,6 +16,7 @@ import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, rev
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
+import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
@@ -1194,21 +1195,15 @@ export function StudioApp() {
       const abort = new AbortController();
       compareAbortRef.current = abort;
       const newFiles = pairs.map(pair => pair.file);
+      const reserving = pairs.length > 1 && [baseFile, ...newFiles].some(needsCadPrecision);
+      const device = reserving ? comparisonDevice() : null;
+      const installed = device ? variants.map(variant => variant.scene) : [];
 
       setCompareError(null);
       setPrError(null);
       setProgress("Preparing reader…");
       setLoading(false);
       setFilesOpen(false);
-      setSelected(null);
-      setHoverInfo(null);
-      setHiddenKeys(new Set());
-      setIsolated(false);
-      setFilterCat("all");
-      setPartSearch("");
-      setExpandedGroups(new Set());
-      setDetailsOpen(false);
-      setCopied(false);
 
       try {
         await prepareReader([baseFile.name, ...newFiles.map((f) => f.name)]);
@@ -1233,6 +1228,7 @@ export function StudioApp() {
             (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
             settings,
             abort.signal,
+            device ? batchResidentBytes(installed, results.map(result => result.scene)) : 0,
           );
           abort.signal.throwIfAborted();
           const scope = baseDigest && headDigest ? await decisionScope({
@@ -1252,10 +1248,21 @@ export function StudioApp() {
           });
         }
 
+        if (device) assertBatchMemory(device, installed, results.map(result => result.scene));
         if (!installReview(abort, {
           kind: "local", baseName: baseFile.name, baseFile,
           nameSlots: pairs.map((pair, i) => ({ id: pair.id, file: pair.file, variantId: results[i].id })),
         }, results, scopes)) return;
+        setSelected(null);
+        setHoverInfo(null);
+        setHiddenKeys(new Set());
+        setIsolated(false);
+        setFilterCat("all");
+        setPartSearch("");
+        setExpandedGroups(new Set());
+        setDetailsOpen(false);
+        setCopied(false);
+
         const localKey = `local:${baseFile.name}`;
         setVersionNames((prev) => {
           const next = { ...prev };
@@ -1316,7 +1323,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, rememberReview, source],
+    [installReview, rememberReview, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {

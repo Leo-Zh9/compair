@@ -119,18 +119,41 @@ const faceWord = (n: number) => (n === 1 ? "1 face" : `${n.toLocaleString("en-US
 const SPLIT = "Export the changed subassembly from both revisions";
 
 type Plan = { refuse: string } | { refuse?: undefined; kernel: number; both: boolean; stopped: (side: Side) => string };
+
+export function deviceBudget(device: Device) {
+  // Safari and Firefox do not say how much memory there is, and an iPad says that it is a Mac.
+  const small = device.touch || (device.memory === undefined && device.touches > 1);
+  const [page, forKernel, forMb] = small && device.apple && device.memory === undefined ? APPLE : USUAL;
+  const limit = Math.min(small ? PHONE : COMPUTER, device.memory === undefined ? Infinity : Math.max(LEAST, SHARE * device.memory));
+  return { small, page, forKernel, forMb, limit };
+}
+
+export function batchMemoryMessage(device: Device) {
+  return `This batch and the current review may exceed this device's estimated ${size(deviceBudget(device).limit)} comparison memory budget. Compare fewer revisions at a time or try a larger device.`;
+}
+
+// Reserve known resident payloads outside the one-pair reader's existing page/file allowance.
+// The caller chooses the original precision first; this only limits reader memory/concurrency.
+export function reserveCadBudget(old: Counted, now: Counted, device: Device, plan: Plan | undefined, bytes: number): Plan | undefined {
+  if (!plan || plan.refuse !== undefined || bytes === 0) return plan;
+  const { page, forKernel, forMb, limit } = deviceBudget(device);
+  const available = (limit - page - forMb * (old.mb + now.mb) - bytes / MB) / forKernel;
+  const message = batchMemoryMessage(device);
+  if (!Number.isFinite(available) || available < Math.max(old.low, now.low)) return { refuse: message };
+  const kernel = Math.min(plan.kernel, available), both = plan.both && 2 * kernel <= available;
+  if (kernel === plan.kernel && both === plan.both) return plan;
+  return { kernel, both, stopped: kernel < plan.kernel ? () => message : plan.stopped };
+}
+
 // Nothing for a pair that needs no kernel. `refuse` is said instead of starting. Otherwise each kernel may grow to
 // `kernel`, `stopped` is said when one asks for more, and `both` tells whether the device has room for two at once.
 export function budget(old: Counted, now: Counted, device: Device): Plan | undefined {
   const files: [Side, Counted][] = [["old", old], ["new", now]], mb = old.mb + now.mb;
   const most = Math.max(old.kernel, now.kernel), least = Math.max(old.low, now.low);
   if (!most) return undefined;
-  // Safari and Firefox do not say how much memory there is, and an iPad says that it is a Mac.
-  const small = device.touch || (device.memory === undefined && device.touches > 1);
-  const [page, forKernel, forMb] = small && device.apple && device.memory === undefined ? APPLE : USUAL;
+  const { small, page, forKernel, forMb, limit } = deviceBudget(device);
   // What a kernel of this size takes from the device, and the kernel that a part of the device can hold.
   const need = (kernel: number) => page + forKernel * kernel + forMb * mb, held = (total: number) => (total - page - forMb * mb) / forKernel;
-  const limit = Math.min(small ? PHONE : COMPUTER, device.memory === undefined ? Infinity : Math.max(LEAST, SHARE * device.memory));
   // The Action reads IGES and BREP with the same kernel, so it is no way out for them.
   const action = files.some(([, file]) => file.kernel && file.faces === undefined) ? "" : ", or try the GitHub Action";
   const advice = `${SPLIT}${small && USUAL[0] + least + USUAL[2] * mb <= COMPUTER ? ", or use a computer" : action}.`;

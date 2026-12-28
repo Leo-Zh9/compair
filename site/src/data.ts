@@ -2,7 +2,7 @@
 
 import type { Parsed } from "./approx/diff.ts";
 import { resolveOcctParams, type PrecisionTier, type TessellationParams } from "./approx/flatten.ts";
-import { adaptivePrecision, budget, counted, MB } from "./formats/budget.ts";
+import { adaptivePrecision, budget, counted, MB, reserveCadBudget } from "./formats/budget.ts";
 import { buffersOf, createWatchdog, sizeError, together } from "./formats/limits.ts";
 import { damagedStep } from "./formats/damagedStep.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
@@ -93,28 +93,37 @@ export async function readPair(base: File, head: File, signal: AbortSignal) {
   return pair;
 }
 
+export function comparisonDevice() {
+  const { deviceMemory: memory, maxTouchPoints: touches, vendor: maker } = navigator as Navigator & { deviceMemory?: number };
+  return { memory, touches, touch: matchMedia("(pointer: coarse)").matches, apple: /Apple/.test(maker) };
+}
+
 export async function compareFiles(
   [base, head]: Awaited<ReturnType<typeof readPair>>,
   progress: (message: string) => void,
   settings: Settings = defaults,
   signal?: AbortSignal,
+  residentBytes = 0,
 ) {
   signal?.throwIfAborted();
-  const { hardwareConcurrency: cores, deviceMemory: memory, maxTouchPoints: touches, vendor: maker } = navigator as Navigator & { deviceMemory?: number };
+  const { hardwareConcurrency: cores } = navigator;
+  const device = comparisonDevice();
   const oldCounted = counted(base), nowCounted = counted(head);
-  const plan = budget(oldCounted, nowCounted, { memory, touches, touch: matchMedia("(pointer: coarse)").matches, apple: /Apple/.test(maker) });
-  if (plan?.refuse !== undefined) throw new Error(plan.refuse);
+  const originalPlan = budget(oldCounted, nowCounted, device);
+  if (originalPlan?.refuse !== undefined) throw new Error(originalPlan.refuse);
   const mode = settings.precision ?? "standard";
   const resolved = mode === "auto"
-    ? adaptivePrecision(oldCounted, nowCounted, plan, { mode })
+    ? adaptivePrecision(oldCounted, nowCounted, originalPlan, { mode })
     : { tier: mode, params: resolveOcctParams(mode) };
+  const plan = reserveCadBudget(oldCounted, nowCounted, device, originalPlan, residentBytes);
+  if (plan?.refuse !== undefined) throw new Error(plan.refuse);
   const resolvedSettings: Settings = { ...settings, precision: resolved.tier };
   const totalBytes = base.bytes.length + head.bytes.length;
   const anyCad = needsKernel([base.name, head.name]);
   const bothCad = needsKernel([base.name]) && needsKernel([head.name]);
   const headroomRatio =
-    plan?.kernel !== undefined
-      ? plan.kernel / Math.max(1, Math.max(oldCounted.kernel, nowCounted.kernel))
+    originalPlan?.kernel !== undefined
+      ? originalPlan.kernel / Math.max(1, Math.max(oldCounted.kernel, nowCounted.kernel))
       : undefined;
   const limit = plan && { bytes: plan.kernel * MB, said: [plan.stopped("old"), plan.stopped("new")] as [string, string] };
   const vendor = new URL(VENDOR, location.href).href;
