@@ -137,7 +137,7 @@ esac
 		args, want string
 		code       int
 	}{
-		{"git -time-limit 2s HEAD~ HEAD a.step", "| geometry inconclusive | `cover` | the shape check ran out of time", 0},
+		{"git -time-limit 2s HEAD~ HEAD a.step", "| shape inconclusive | `cover` | the shape check ran out of time", 0},
 		{"git -time-limit 2s -json-output ../a.json HEAD~ HEAD a.step", "ran out of time", 0},
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "| `cover` | the shape check ran out of time |", 0},
 		{"reprint -stl prints -report ../a.json HEAD~ HEAD a.step", "\n- `prints/![x](y).stl`\n", 0},

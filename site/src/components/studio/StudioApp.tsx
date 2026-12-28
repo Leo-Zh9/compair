@@ -12,7 +12,7 @@ import { facts, isUncertain, partName, type Decision, type Decisions } from "@/l
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
-import { PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
+import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
 import {
   cleanAssemblyPath,
   cleanDisplayName,
@@ -485,18 +485,8 @@ function fmtDelta(row: ChangeRow, report: Report): string {
 }
 
 function categoryShortLabel(cat: Category): string {
-  switch (cat) {
-    case "geometry_modified": return "Reshaped";
-    case "position_modified": return "Moved";
-    case "added": return "Added";
-    case "removed": return "Removed";
-    case "geometry_inconclusive": return "Inconclusive";
-    case "unresolved_identity": return "Match unclear";
-    case "quantity_changed": return "Quantity";
-    case "metadata_changed": return "Metadata";
-    case "hierarchy_changed": return "Assembly";
-    case "property_changed": return "Property";
-  }
+  const label = LABEL[cat];
+  return label[0].toUpperCase() + label.slice(1);
 }
 
 function cliCommandFor(
@@ -2425,6 +2415,7 @@ export function StudioApp() {
                           aria-haspopup="listbox"
                           aria-expanded={catMenuOpen}
                           aria-label="Filter changes by category"
+                          title={filterCat === "all" ? "All changes" : categoryShortLabel(filterCat)}
                           onClick={() => {
                             setCatMenuOpen((v) => !v);
                             setShareOpen(false);
@@ -2501,6 +2492,7 @@ export function StudioApp() {
                                 role="option"
                                 aria-selected={filterCat === cat}
                                 className="studio-cat-option"
+                                title={categoryShortLabel(cat)}
                                 onClick={() => {
                                   setFilterCat(cat);
                                   setCatMenuOpen(false);

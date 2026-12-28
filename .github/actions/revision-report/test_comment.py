@@ -138,8 +138,8 @@ class CommentTest(unittest.TestCase):
         item = stl("a.stl", **hidden, changes=renamed)
         body = render(report(item, same), "standard", "url")
         self.assertIn("2 files · 20 changes · differences below the threshold in 1 file\n", body)
-        self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` `color` | `a` | `b0` |", body)
-        self.assertEqual(body.count("| `a` `color` |"), 10)
+        self.assertIn(f"| `a.stl` | {text} | — | — |\n|  | `a` recolored | `a` | `b0` |", body)
+        self.assertEqual(body.count("| `a` recolored |"), 10)
         self.assertIn("\n10 more changes in the full report: 10 renamed or recoloured.\n", body)
         # The size limit of a long comment still holds, and the headline counts every file.
         many = [stl(f"{'x' * 80}{i}.stl", **hidden) for i in range(600)]
@@ -193,7 +193,7 @@ class CommentTest(unittest.TestCase):
         part["report"]["changes"][0]["evidence"] = {"timed_out": True}
         late = {"fileStatus": "M", "headPath": "frame.step", "state": "comparison_failed", "reason": "ran out of time"}
         body = render(report(part, late), "standard", "url")
-        self.assertIn("`Joint` · **inconclusive geometry**, the shape check ran out of time", body)
+        self.assertIn("`Joint` · **shape inconclusive**, the shape check ran out of time", body)
         self.assertIn("| `frame.step` | **Not compared**, ran out of time |", body)
         self.assertNotIn("Comparison failed", body)
         self.assertNotIn("time", render(report(file(category="geometry_inconclusive")), "standard", "url"))
@@ -210,7 +210,7 @@ class CommentTest(unittest.TestCase):
         part = file(category="geometry_inconclusive")
         self.assertNotIn("rounding", render(report(part), "standard", "url"))
         part["report"]["changes"][0]["evidence"] = {"rounding_mm": 0.0022997}
-        self.assertIn("`Joint` · **inconclusive geometry**, same shape to within the rounding of the files (0.0023 mm) |",
+        self.assertIn("`Joint` · **shape inconclusive**, same shape to within the rounding of the files (0.0023 mm) |",
                       render(report(part), "standard", "url"))
 
     def test_bounded_preview(self):
@@ -376,7 +376,7 @@ class CommentTest(unittest.TestCase):
     def test_a_shape_that_fits_nowhere_on_the_old_one(self):
         item = file()
         item["report"]["changes"] = [dict(category="geometry_modified", name="plate", evidence={"position_unclear": True})]
-        self.assertIn("| `plate` shape changed<br>The old and the new shape lie apart and fit nowhere on each other, "
+        self.assertIn("| `plate` reshaped<br>The old and the new shape lie apart and fit nowhere on each other, "
                       "so there is no distance for this change |", render(report(item), "standard", "url"))
 
     def test_names_and_colours_come_last(self):
@@ -393,8 +393,8 @@ class CommentTest(unittest.TestCase):
         self.assertIn("\n6 more changes and 2 more files in the full report: 6 renamed or recoloured.\n", render(report(item, *others), "standard", "url"))
         item["report"]["changes"] += [dict(category=c, name=c) for c in ("position_modified", "added", "geometry_modified")]
         body = render(report(item), "standard", "url")
-        self.assertLess(body.index("shape changed"), body.index("· added"))
-        self.assertLess(body.index("· removed"), body.index("placement changed"))
+        self.assertLess(body.index("reshaped"), body.index("· added"))
+        self.assertLess(body.index("· removed"), body.index("moved"))
 
     def test_an_added_part_is_one_row_with_its_quantity(self):
         item = file()
@@ -437,7 +437,7 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(first, sorted(first))
         self.assertEqual(first[0], 0)
         self.assertIn("\n168 more changes in the full report: 22 inconclusive, 29 reshaped, 29 added, 29 removed, 29 moved, "
-                      "6 with another property, 8 with another quantity, 7 under another parent, 9 renamed or recoloured.\n", body)
+                      "6 with another property, 8 with another quantity, 7 in another assembly, 9 renamed or recoloured.\n", body)
         # The kinds can be spread over the files, in any order, and each file keeps three rows.
         for files in ([item(("position_modified", 30)), item(*((c, 30) for c in kinds[:4])), item(("added", 30))],
                       [item(("added", 30)), item(("added", 30)), item(*((c, 30) for c in kinds))]):
@@ -480,7 +480,7 @@ class CommentTest(unittest.TestCase):
                          ["c05_add_hole.step", "c12_anonymized_resize.step", "", "mount.stl", "c10_rename_part.step"])
         self.assertIn("`Part004`", rows[1])
         self.assertEqual(rows[2], "|  | 14 parts renamed | — | — |")
-        self.assertTrue(rows[4].endswith("| `M5x16 SHCS` `name` | `m5_screw` | `M5x16 SHCS` |"))
+        self.assertTrue(rows[4].endswith("| `M5x16 SHCS` renamed | `m5_screw` | `M5x16 SHCS` |"))
         self.assertNotIn("in the full report", body)
         # The link takes the three files with a changed shape.
         link = re.search(r"Preview in browser\]\((.*?)\)", body)[1]
@@ -490,7 +490,7 @@ class CommentTest(unittest.TestCase):
         full = render(data, "full", "url", **args)
         self.assertNotIn("parts renamed", full)
         for name in old:
-            self.assertIn(f"`name` | `{name}` |", full)
+            self.assertIn(f"renamed | `{name}` |", full)
 
     def test_every_file_has_a_row_before_any_has_two(self):
         def item(name, *groups):
@@ -510,7 +510,7 @@ class CommentTest(unittest.TestCase):
         self.assertIn("\n11 more changes in the full report: 2 reshaped, 2 moved, 2 with another quantity, 5 renamed or recoloured.\n", body)
         # The names of one file give way to the shapes of another.
         body = render(report(item("a.step", ("geometry_modified", 1), ("metadata_changed", 5)), item("b.step", ("geometry_modified", 12))), "standard", "url")
-        self.assertEqual((body.count("shape changed"), body.count("parts renamed")), (12, 0))
+        self.assertEqual((body.count("reshaped |"), body.count("parts renamed")), (12, 0))
         self.assertIn("\n6 more changes in the full report: 1 reshaped, 5 renamed or recoloured.\n", body)
         # In the link, a file with a changed shape also comes before those that need attention for another reason.
         policy = [dict(item(f"{i}.step", ("metadata_changed", 1)), basePath=f"{i}.step", state="review_required") for i in range(3)]
@@ -529,17 +529,17 @@ class CommentTest(unittest.TestCase):
         noted["report"]["registration"] = {"translation_mm": [5, 0, 0], "rotation_deg": 0}
         body = render(report(*many[:11], noted, *mixed[1:3]), "standard", "url")
         self.assertEqual((len(names(body)), len(self.rows(body)[0])), (12, 12))
-        self.assertIn("| `08.step` | Whole model moved 5 mm<br>Moves below are relative to that<br>`08.step 0` · placement changed |", body)
+        self.assertIn("| `08.step` | Whole model moved 5 mm<br>Moves below are relative to that<br>`08.step 0` · moved |", body)
         self.assertIn("\n34 more changes and 2 more files in the full report: 22 reshaped, 7 moved, 5 with another quantity.\n", body)
         body = render(report(*[noted] * 9), "standard", "url")
         self.assertEqual((len(names(body)), len(self.rows(body)[0])), (9, 12))
-        self.assertEqual(render(report(*many[:10], noted), "standard", "url").count("|  | `08.step 0` · placement changed |"), 1)
+        self.assertEqual(render(report(*many[:10], noted), "standard", "url").count("|  | `08.step 0` · moved |"), 1)
         # Files without a change do not take the rows of changes, and fill the table when there is room.
         same = [item(f"same{i}.step") for i in range(20)]
         body = render(report(*same, item("shape.step", ("geometry_modified", 30))), "standard", "url")
-        self.assertEqual((len(names(body)), body.count("shape changed")), (3, 10))
+        self.assertEqual((len(names(body)), body.count("reshaped |")), (3, 10))
         body = render(report(*same, item("shape.step", ("geometry_modified", 4))), "standard", "url")
-        self.assertEqual((len(names(body)), body.count("shape changed")), (9, 4))
+        self.assertEqual((len(names(body)), body.count("reshaped |")), (9, 4))
 
     def test_rows_with_the_same_text_are_one(self):
         pin = dict(category="added", name="pin")
@@ -639,7 +639,7 @@ class CommentTest(unittest.TestCase):
     def test_a_difference_that_an_export_explains(self):
         change = dict(category="geometry_inconclusive", name="ring", evidence={"max_sample_mm": 0.3, "remeshed": True})
         body = render(report(dict(file(), basePath="ring.stl", headPath="ring.stl", report={"changes": [change]})), "standard", "url")
-        self.assertIn("`ring` · **inconclusive geometry**, an export with other settings can explain the difference", body)
+        self.assertIn("`ring` · **shape inconclusive**, an export with other settings can explain the difference", body)
         self.assertIn("May have changed, check before printing (1)", body)
 
     def test_columns_without_values_are_left_out(self):
@@ -822,6 +822,11 @@ class CommentTest(unittest.TestCase):
                                        evidence={"translation_mm": 2, "rotation_deg": 45})),
                          ("`Plate` moved 2 mm · rotated 45°", "—", "—"))
 
+    def test_specific_category_words(self):
+        self.assertEqual(describe(dict(category="hierarchy_changed", name="plate", before="A", after="B")),
+                         ("`plate` in another assembly", "`A`", "`B`"))
+        self.assertIn("match inconclusive", describe(dict(category="unresolved_identity", name="pin"))[0])
+
     def test_names_changed_holes(self):
         def row(*holes, **more):
             return describe(dict(category="geometry_modified", name="Plate", evidence={"holes": list(holes)},
@@ -833,10 +838,20 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(row(dict(added, change="removed"))[0], "`Plate` removed 8 mm hole")
         self.assertEqual(row({"change": "moved", "diameter_mm": 6.35, "distance_mm": 2.0000000004}),
                          ("`Plate` 6.35 mm hole moved 2 mm", "—", "—"))
+        moved = {"change": "moved", "diameter_mm": 5.0, "distance_mm": 2.0}
+        self.assertEqual(row(moved, moved), ("`Plate` 2 5 mm holes moved 2 mm", "—", "—"))
+        # c16_hole_shift: the fixture's 5 mm through-hole moves 2 mm.
+        self.assertEqual(row({"change": "moved", "diameter_mm": 5.0, "distance_mm": 2.0}),
+                         ("`Plate` 5 mm hole moved 2 mm", "—", "—"))
         resized = {"change": "resized", "before_mm": 6.00000001, "diameter_mm": 7.5}
         self.assertEqual(row(resized), ("`Plate` hole diameter (mm)", "6", "7.5"))
         self.assertEqual(row(resized, resized), ("`Plate` diameter of 2 holes (mm)", "6", "7.5"))
         self.assertEqual(row(resized, added), ("`Plate` hole resized from 6 to 7.5 mm<br>new 8 mm hole", "—", "—"))
+        small_move = {"change": "moved", "diameter_mm": 5.0, "distance_mm": 0.0002}
+        self.assertEqual(row(small_move), ("`Plate` 5 mm hole moved 0.0002 mm", "—", "—"))
+        small_resize = {"change": "resized", "before_mm": 5.0001, "diameter_mm": 5.0004}
+        self.assertEqual(row(small_resize), ("`Plate` hole diameter (mm)", "5.0001", "5.0004"))
+        self.assertEqual(row(small_resize, added), ("`Plate` hole resized from 5.0001 to 5.0004 mm<br>new 8 mm hole", "—", "—"))
         self.assertEqual(row(), ("`Plate` Surface area (mm²)", "10.00", "12.00"))
 
     def test_computed_values_have_no_rounding_noise(self):
@@ -854,7 +869,7 @@ class CommentTest(unittest.TestCase):
                 self.assertEqual(moved([20, 9, 1.2], [20 + noise + 0.0002, 9, 1.2], 0.0002), ("`Mesh` moved 0.0002 mm", "—", "—"))
                 same = {"area_mm2": 3808.0187, "volume_mm3": 500, "dims_mm": [1, 2, 3]}
                 near = {"area_mm2": 3808.0187 + noise, "volume_mm3": 500 + noise, "dims_mm": [1, 2 + noise, 3]}
-                self.assertEqual(shape(same, near), ("`Plate` shape changed", "—", "—"))
+                self.assertEqual(shape(same, near), ("`Plate` reshaped", "—", "—"))
                 self.assertEqual(shape(same, dict(near, volume_mm3=501.5)), ("`Plate` Volume (mm³)", "500.00", "501.50"))
                 self.assertEqual(shape(same, dict(near, dims_mm=[1, 2 + noise, 3.125]))[1:], ("1.000 x 2.000 x **3.000**", "1.000 x 2.000 x **3.125**"))
         self.assertEqual(moved([20.00000001080981, 9.00000000063248, 1.20000004768372], [-9.00000000063248, 20.0000000108, 1.2000000476], 31.0161248)[1:],
