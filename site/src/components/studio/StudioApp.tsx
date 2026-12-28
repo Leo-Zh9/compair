@@ -10,12 +10,13 @@ import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
+import { STUDIO_SAMPLES } from "./studioSamples";
 import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { sampleByName, short } from "@/lib/samples";
@@ -59,20 +60,6 @@ const StudioViewport = dynamic(
     ),
   },
 );
-
-interface SampleChoice {
-  id: string;
-  label: string;
-  angle: [number, number, number];
-}
-
-const STUDIO_SAMPLES: SampleChoice[] = [
-  { id: "jubilee-groovemount", label: "Jubilee Extruder", angle: [-1.45, -1, 0.85] },
-  { id: "gantry-3way", label: "Gantry · 3 Versions", angle: [1, -1.4, 0.9] },
-  { id: "gantry-review", label: "Gantry Assembly", angle: [1, -1.4, 0.9] },
-  { id: "stealthburner-cw2", label: "Stealthburner CW2", angle: [-1.4, 1, 0.9] },
-  { id: "voron-tap-r6-r8", label: "Voron Tap", angle: [-1, 2.35, 0.7] },
-];
 
 const NO_DECISIONS: Decisions = {};
 
@@ -585,6 +572,7 @@ export function StudioApp() {
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
+  const [pairReviewLink, setPairReviewLink] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -959,10 +947,26 @@ export function StudioApp() {
     async (preview: Preview, opts?: { preserveViewPrefs?: boolean }) => {
       compareAbortRef.current?.abort();
       const pairMeta = preview.files[preview.index];
-      if (kind(pairMeta.next) !== "model") {
-        window.location.assign(asset(previewHref(preview)));
+      if (kind(pairMeta.next) !== "model" || (!opts && pairPreview(preview))) {
+        const href = asset(studioPreviewHref(preview));
+        compareAbortRef.current = null;
+        pendingRestoreRef.current = null;
+        setProgress(null);
+        setLoading(false);
+        setPrError(null);
+        // Do not unload an installed comparison before the other reader has
+        // fetched the new pair. An explicit new tab leaves this review intact.
+        if (decisionBindings.current.size) {
+          setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
+          setPairReviewLink(href);
+          setFilesTab("pr");
+          setFilesOpen(true);
+        } else {
+          window.location.assign(href);
+        }
         return;
       }
+      setPairReviewLink(null);
       const abort = new AbortController();
       compareAbortRef.current = abort;
       if (!opts) pendingRestoreRef.current = null;
@@ -1325,6 +1329,7 @@ export function StudioApp() {
   const handleLoadPrUrl = useCallback(async () => {
     const trimmed = prUrlInput.trim();
     if (!trimmed) return;
+    setPairReviewLink(null);
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -3674,7 +3679,7 @@ export function StudioApp() {
                   placeholder="https://github.com/owner/repo/pull/123"
                   aria-label="GitHub pull request URL"
                   value={prUrlInput}
-                  onChange={(e) => setPrUrlInput(e.target.value)}
+                  onChange={(e) => { setPrUrlInput(e.target.value); setPairReviewLink(null); }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -3707,6 +3712,12 @@ export function StudioApp() {
                 )}
 
                 {prError && <div className="studio-error-line">{prError}</div>}
+                {pairReviewLink && (
+                  <div className="studio-source-note" role="status">
+                    <p>This pull request uses the two-file reviewer. Your current comparison stays open.</p>
+                    <a className="studio-source-link" href={pairReviewLink} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
+                  </div>
+                )}
 
                 <button
                   type="button"

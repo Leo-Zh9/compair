@@ -1,6 +1,7 @@
 import "./check-discovery.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
+import { checkReviewEntry } from "./check-review-entry.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -2606,6 +2607,7 @@ async function drawings() {
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
+  await checkReviewEntry();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
