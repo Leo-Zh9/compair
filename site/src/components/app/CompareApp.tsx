@@ -112,10 +112,30 @@ const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
 export function CompareApp() {
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
+  const [prefsReady, setPrefsReady] = useState(false);
   useEffect(() => {
+    const html = document.documentElement;
+    const prev = { bg: html.style.backgroundColor, colorScheme: html.style.colorScheme, theme: html.dataset.studioTheme };
     setTheme(readStudioPrefs().theme);
-    return subscribeStudioTheme(setTheme);
+    setPrefsReady(true);
+    const unsub = subscribeStudioTheme(setTheme);
+    return () => {
+      unsub();
+      const path = location.pathname;
+      if (path === "/" || /^\/(studio|compare)(\/|$)/.test(path)) return;
+      html.style.backgroundColor = prev.bg;
+      html.style.colorScheme = prev.colorScheme;
+      if (prev.theme === undefined) delete html.dataset.studioTheme;
+      else html.dataset.studioTheme = prev.theme;
+    };
   }, []);
+  useEffect(() => {
+    if (!prefsReady) return;
+    const html = document.documentElement;
+    html.dataset.studioTheme = theme;
+    html.style.backgroundColor = theme === "dark" ? "#050505" : "#F4F3EE";
+    html.style.colorScheme = theme;
+  }, [prefsReady, theme]);
   const toggleReviewTheme = () => {
     const next = theme === "light" ? "dark" : "light";
     setTheme(next);
@@ -939,7 +959,7 @@ export function CompareApp() {
   const workbenchIndex = preview?.files.findIndex(file => kind(file.next) === "model") ?? -1;
   const structured = result?.report.coverage?.method === "robot" || result?.report.coverage?.method === "drawing";
   return (
-    <div className={"studio review-shell" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")} data-studio-theme={theme}>
+    <div className={"studio review-shell" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")} data-studio-theme={prefsReady ? theme : undefined}>
       <a href="#result" className="sr-only focus:not-sr-only">
         Skip to review
       </a>

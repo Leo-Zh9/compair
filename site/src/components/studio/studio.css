@@ -41,6 +41,7 @@
 .studio-root,
 html[data-studio-theme="light"] .studio-root,
 .studio-root[data-studio-theme="light"],
+.review-shell,
 .review-shell[data-studio-theme="light"] {
   color-scheme: light;
   --studio-bg: #F1EFE9;
@@ -94,6 +95,7 @@ html[data-studio-theme="light"] .studio-root,
 /* ── Optical Darkroom (Dark) ────────────────────────────────────────────── */
 html[data-studio-theme="dark"] .studio-root,
 .studio-root[data-studio-theme="dark"],
+html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 .review-shell[data-studio-theme="dark"] {
   color-scheme: dark;
   --studio-bg: #050505;

@@ -147,7 +147,7 @@ export function ChangeList({
       <li
         key={group[0].i}
         data-current={!!current}
-        style={current ? { borderLeftColor: colors[r.cat] } : undefined}
+        style={current ? { borderLeftColor: `var(--review-swatch-outline, ${colors[r.cat]})` } : undefined}
         ref={current ? active : null}
       >
         <button className={measured ? "change measured" : "change"} aria-pressed={!!current} onClick={() => onSelect(r.i)}>
@@ -165,7 +165,7 @@ export function ChangeList({
               <span><b className="sr-only">After </b>{r.property.after}</span>
             </>
           ) : (
-            <span style={{ color: current || isUncertain(r) ? colors[r.cat] : undefined }}>
+            <span style={{ color: current || isUncertain(r) ? `var(--review-label-color, ${colors[r.cat]})` : undefined }}>
               {(r.round ? label.replace(/(\d) (mm|→)/g, "$1\u00a0$2").replace(/→ /g, "→\u00a0") : label.replace(/up to (\S+) mm$/, "up\u00a0to\u00a0$1\u00a0mm")) /* a line break would split the amount */}
             </span>
           )}
@@ -203,7 +203,7 @@ export function ChangeList({
             {related.map(({ row, part, overlap }) => (
               <div className="related-change" key={part + "-" + row}>
                 {overlap ? "Overlaps" : "Also on this part"}
-                <button onClick={() => onRelated(row, part)} style={{ color: colors[rows[row].cat] }}>
+                <button onClick={() => onRelated(row, part)} style={{ color: `var(--review-label-color, ${colors[rows[row].cat]})` }}>
                   {overlap ? displayName(overlap) + " · " : ""}{delta(rows[row])}
                 </button>
               </div>
