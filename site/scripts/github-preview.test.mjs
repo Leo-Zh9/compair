@@ -214,7 +214,14 @@ test("names the files of a pull request that are not shown", async (t) => {
   assert.equal(await note(edit("a.stl"), edit("b.stl"), edit("c.stl"), edit("d.stl"), added),
     "Showing 4 of 5 CAD files. Not shown: new.step (added). STL, OBJ and BREP are read in mm.");
   assert.equal(await note(edit("a.step"), other, edit("bad\\path.stl"), edit("bad\ud800.stl"), removed, added),
-    "Showing 1 of 6 CAD files. Not shown: a.stl, bad\\path.stl, bad\ud800.stl and 2 more.");
+    "Showing 1 of 6 CAD files. Not shown: a.stl (file type changed), bad\\path.stl (unsupported path), bad\ud800.stl (unsupported path) and 2 more (1 deleted, 1 added).");
+  const copied = { status: "copied", previous_filename: "a.step", filename: "cad/copy.step" }, untouched = { status: "unchanged", filename: "same.stl" };
+  const every = (await find(t, json(pull), json(diff(edit("a.step"), copied, untouched, other, removed, added, edit("bad\\path.stl"))))).preview;
+  assert.deepEqual(every.omitted, [
+    { path: "cad/copy.step", reason: "copied" }, { path: "same.stl", reason: "not modified" }, { path: "a.stl", reason: "file type changed" },
+    { path: "gone.stl", reason: "deleted" }, { path: "x/new.step", reason: "added" }, { path: "bad\\path.stl", reason: "unsupported path" },
+  ]);
+  assert.equal(previewParams(every).has("omitted"), false);
   assert.equal(await note({ status: "renamed", previous_filename: "a.txt", filename: "a.stl" }, edit("b.step")),
     "Showing 1 of 2 CAD files. Not shown: a.stl (added).");
   for (const [previous_filename, filename] of [["../a.step", "a.step"], ["a.step", "a\\b.step"]])

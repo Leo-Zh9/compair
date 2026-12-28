@@ -14,9 +14,17 @@ export function PrScope({ preview }: { preview: Preview }) {
     <section className="studio-pr-scope" aria-label="Pull request review scope">
       <span className="studio-pr-scope-file" title={path}>{path.split("/").at(-1)}</span>
       <span className="studio-pr-scope-count" role="status">{previewScope(preview)}</span>
-      <a href={`https://github.com/${preview.repo}/pull/${preview.pr}/files`} target="_blank" rel="noopener noreferrer" aria-label="All changed files on GitHub">
-        All files <IconExternal />
-      </a>
+      <div className="studio-pr-scope-actions">
+        {preview.omitted && (
+          <details>
+            <summary>Reasons</summary>
+            <ul>{preview.omitted.map(({ path, reason }, i) => <li key={i}>{path} ({reason})</li>)}</ul>
+          </details>
+        )}
+        <a href={`https://github.com/${preview.repo}/pull/${preview.pr}/files`} target="_blank" rel="noopener noreferrer" aria-label="All changed files on GitHub">
+          All files <IconExternal />
+        </a>
+      </div>
     </section>
   );
 }

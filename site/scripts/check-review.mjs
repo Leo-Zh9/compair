@@ -2105,6 +2105,11 @@ async function drawings() {
     }
     await address.press("Enter");
     await p.getByText("Showing 2 of 3 CAD files. Not shown: <b>new.step (added).").waitFor();
+    const reasons = p.getByRole("region", { name: "Pull request review scope" });
+    assert.equal(await reasons.getByText("cad/<b>new.step (added)").isVisible(), false);
+    await reasons.getByText("Reasons").click();
+    await reasons.getByText("cad/<b>new.step (added)").waitFor();
+    await reasons.getByText("Reasons").click();
     await p.locator(".change").filter({ hasText: "mass" }).waitFor();
     assert.ok(p.url().includes("compare/?preview=1#repo=owner%2Frobot&pr=6&base=" + fork));
     assert.equal(await p.getByRole("link", { name: "PR #6" }).getAttribute("href"), "https://github.com/owner/robot/pull/6");

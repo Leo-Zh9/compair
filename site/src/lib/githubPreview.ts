@@ -11,6 +11,7 @@ export type Preview = {
   index: number;
   total?: string; // CAD files in the pull request, if there are more than these. "5+" means at least 5
   note?: string; // names the others and is never part of a link
+  omitted?: { path: string; reason: string }[]; // every file without a pair, also never part of a link
 };
 
 const showing = (shown: number, total: string) => `Showing ${shown} of ${total.replace(/(.+)\+/, "at least $1")} CAD files.`;
@@ -169,8 +170,13 @@ async function ask(path: string, signal: AbortSignal, missing = unreadable) {
   }
 }
 
-function list(names: string[]) {
-  return names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+// The first names, and the reasons of the rest.
+function list(omitted: NonNullable<Preview["omitted"]>) {
+  const names = omitted.slice(0, 3).map(({ path, reason }) => `${path.split("/").at(-1)} (${reason})`).join(", ");
+  const rest = omitted.slice(3);
+  const counts = [...new Set(rest.map((file) => file.reason))]
+    .map((reason) => `${rest.filter((file) => file.reason === reason).length} ${reason}`);
+  return names + (rest.length ? ` and ${rest.length} more (${counts.join(", ")})` : "");
 }
 
 // What to say above the open file. In a preview from a comment the repository has chosen the unit.
@@ -201,7 +207,7 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
   const base = diff?.merge_base_commit?.sha;
   if (!isSha(base) || !Array.isArray(diff.files)) throw new Error(unreadable);
 
-  const files: Preview["files"] = [], others: string[] = [];
+  const files: Preview["files"] = [], omitted: NonNullable<Preview["omitted"]> = [];
   for (const file of diff.files.slice(0, 300)) {
     const next = file?.filename, old = file?.status === "renamed" ? file.previous_filename : next;
     if (typeof next !== "string" || typeof old !== "string") throw new Error(unreadable);
@@ -209,22 +215,29 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     if (!before && !after) continue;
     const added = !before || file.status === "added", removed = !after || file.status === "removed";
     const paired = file.status === "modified" || file.status === "renamed" || file.status === "changed";
-    if (paired && !added && !removed && validPath(old) && validPath(next) && kind(old) === kind(next)) files.push({ old, next });
-    else others.push((after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (deleted)" : ""));
+    const reason = added ? "added" : removed ? "deleted"
+      : !paired ? (file.status === "copied" ? "copied" : "not modified")
+      : !validPath(old) || !validPath(next) ? "unsupported path"
+      : kind(old) !== kind(next) ? "file type changed" : "";
+    if (reason) omitted.push({ path: after ? next : old, reason });
+    else files.push({ old, next });
   }
   const cut = diff.files.length < 300 ? "" : "GitHub lists only the first 300 changed files.";
   const say = (...sentences: string[]) => sentences.filter(Boolean).join(" ");
   if (!files.length)
-    throw new Error(say(others.length
-      ? `This pull request has no CAD file with two revisions to compare: ${list(others)}.`
+    throw new Error(say(omitted.length
+      ? `This pull request has no CAD file with two revisions to compare: ${list(omitted)}.`
       : "This pull request changes no supported CAD file.", cut));
-  const total = files.length + others.length + (cut && "+");
+  const total = files.length + omitted.length + (cut && "+");
   const note = say(
-    others.length ? `${showing(files.length, total)} Not shown: ${list(others)}.` : "",
+    omitted.length ? `${showing(files.length, total)} Not shown: ${list(omitted)}.` : "",
     cut,
   );
   // A large mixed listing opens a model in Studio instead of immediately
   // leaving the workbench for the separate drawing/robot report route.
   const index = files.length > 3 ? Math.max(0, files.findIndex(file => kind(file.next) === "model")) : 0;
-  return { repo, pr, run: "", base, head, files, settings: defaults, index, note, ...((others.length || cut) && { total }) };
+  return {
+    repo, pr, run: "", base, head, files, settings: defaults, index, note,
+    ...(omitted.length && { omitted }), ...((omitted.length || cut) && { total }),
+  };
 }
