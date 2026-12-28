@@ -5,6 +5,7 @@ import { SITE_NAME, SITE_TITLE, SITE_URL, SOURCE_URL } from "../src/lib/site.ts"
 const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
 const compare = new URL("compare/", SITE_URL).href;
 const studio = new URL("studio/", SITE_URL).href;
+const docs = new URL("docs/", SITE_URL).href;
 
 async function get(path, contentType) {
   const response = await fetch(new URL(path, root), { signal: AbortSignal.timeout(10000) });
@@ -20,6 +21,8 @@ const pages = [
   ["compare/?sample=jubilee-groovemount", compare],
   ["studio/", studio],
   ["studio/?files=1", studio],
+  ["docs/", docs],
+  ["docs/?ignored=secret", docs],
 ];
 let homeTitle;
 let homeDescription;
@@ -27,6 +30,8 @@ let compareTitle;
 let compareDescription;
 let studioTitle;
 let studioDescription;
+let docsTitle;
+let docsDescription;
 for (const [path, canonical] of pages) {
   const { document } = parseHTML(await get(path, /text\/html/));
   const meta = (name, attribute = "name") => {
@@ -62,11 +67,15 @@ for (const [path, canonical] of pages) {
     assert.match(document.body.textContent, /Free and open source/);
     const pairLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("Two-file review"));
     assert.ok(pairLink, "homepage must link to the two-file reviewer for other formats");
-    assert.match(pairLink.getAttribute("href"), /compare\/\?files=1$/);
+    assert.match(pairLink.getAttribute("href"), /studio\/\?review=pair&files=1$/);
     const nav = document.querySelector('nav[aria-label="Main navigation"]');
     const navLink = label => [...nav.querySelectorAll("a")].find(a => a.textContent.trim() === label)?.getAttribute("href");
-    assert.equal(navLink("Docs"), SOURCE_URL + "/blob/main/docs/README.md");
+    assert.match(navLink("Docs"), /\/docs\/$/);
     assert.equal(navLink("GitHub"), SOURCE_URL);
+    assert.equal(document.querySelectorAll('a[href^="mailto:"]').length, 0);
+    const contact = document.querySelector(".home-footer-contact");
+    assert.equal(contact?.textContent, "GitHub issues");
+    assert.equal(contact?.getAttribute("href"), SOURCE_URL + "/issues");
     const prLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("Open pull request review"));
     assert.ok(prLink);
     assert.match(prLink.getAttribute("href"), /studio\/\?preview=1#/);
@@ -93,6 +102,23 @@ for (const [path, canonical] of pages) {
       assert.notEqual(description, compareDescription, path);
       studioTitle = title;
       studioDescription = description;
+    } else if (path === "docs/") {
+      assert.notEqual(title, compareTitle, path);
+      assert.notEqual(title, studioTitle, path);
+      assert.notEqual(description, compareDescription, path);
+      assert.notEqual(description, studioDescription, path);
+      docsTitle = title;
+      docsDescription = description;
+      assert.equal(document.querySelectorAll("h1").length, 1);
+      for (const id of ["local-review", "formats", "accuracy", "github-review", "sharing", "integration"]) {
+        assert.ok(document.getElementById(id)?.querySelector("h2"), id);
+        assert.ok(document.querySelector(`a[href="${"#" + id}"]`), id);
+      }
+      assert.match(document.body.textContent, /Partial or inconclusive coverage is not proof of unchanged geometry/);
+      assert.equal(document.querySelector('nav[aria-label="Main navigation"] a[aria-current="page"]')?.textContent, "Docs");
+    } else if (path.startsWith("docs/")) {
+      assert.equal(title, docsTitle);
+      assert.equal(description, docsDescription);
     } else {
       const studioPage = path.startsWith("studio/");
       assert.equal(title, studioPage ? studioTitle : compareTitle, path);
@@ -106,11 +132,11 @@ assert.match(robots, /^Allow: \/$/mi);
 assert.ok(robots.includes("Sitemap: " + SITE_URL + "sitemap.xml"));
 
 const sitemap = await get("sitemap.xml", /(?:text|application)\/xml/);
-assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]), [SITE_URL, compare, studio]);
+assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]), [SITE_URL, compare, studio, docs]);
 
 const guide = await get("llms.txt", /text\/plain/);
 assert.ok(guide.startsWith("# " + SITE_NAME + "\n"));
-for (const url of [SITE_URL, compare, studio, SOURCE_URL + "/blob/main/docs/formats.md", SOURCE_URL + "/blob/main/docs/github-review.md", SOURCE_URL + "/blob/main/docs/browser-evaluation.md"]) {
+for (const url of [SITE_URL, compare, studio, docs, SOURCE_URL + "/blob/main/docs/formats.md", SOURCE_URL + "/blob/main/docs/github-review.md", SOURCE_URL + "/blob/main/docs/browser-evaluation.md"]) {
   assert.ok(guide.includes(`(${url})`), url);
 }
 assert.match(guide, /can miss small edits/);
