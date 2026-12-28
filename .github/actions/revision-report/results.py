@@ -176,7 +176,7 @@ def timed_out(record):
 
 
 def write_report(target, base, head, records):
-    report = {"schemaVersion": 1, "tool": "Datum CAD Review", "baseCommit": base, "headCommit": head, "files": records}
+    report = {"schemaVersion": 1, "tool": result_file.REPORT_TOOL_V1, "baseCommit": base, "headCommit": head, "files": records}
     # A file also has a limit of its own, which has nothing to do with this one.
     if TIME_LIMIT and (RESULTS / "review-limit").exists() and any(map(timed_out, records)):
         report["timeLimitSeconds"] = TIME_LIMIT

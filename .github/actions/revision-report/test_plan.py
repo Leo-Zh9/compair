@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 from render_comment import NAME, render
 from added_copies import existing_copies
 from result_file import CATEGORIES, check, plain, sentence
+from test_followup import FollowupTest
 
 
 def running(pid):
