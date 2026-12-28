@@ -452,7 +452,7 @@ export function VernierScrubber({
               aria-label={studioActions.fade.label}
             >
               <IconFade />
-              <span>{studioActions.fade.label}</span>
+              <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
             </button>
 
             {onToggleDragMode && (
@@ -465,7 +465,7 @@ export function VernierScrubber({
                 aria-label={studioActions.pan.label}
               >
                 <IconPan />
-                <span>{studioActions.pan.label}</span>
+                <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
               </button>
             )}
 

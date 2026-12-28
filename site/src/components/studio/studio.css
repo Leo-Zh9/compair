@@ -1764,10 +1764,14 @@ html[data-studio-theme="dark"] .studio-root,
 }
 
 .studio-instance-context {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--studio-ink-3);
   font-size: 11.5px;
+  overflow: hidden;
   overflow-wrap: anywhere;
-  padding: 4px 30px 4px 8px;
+  margin: 4px 30px 4px 8px;
 }
 
 .studio-group-name {

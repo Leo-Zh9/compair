@@ -2026,6 +2026,7 @@ export function StudioApp() {
               type="button"
               className="studio-layout-btn"
               aria-pressed={layout === "single"}
+              aria-label="Single view"
               onClick={() => setLayout("single")}
               title="Single view (L)"
             >
