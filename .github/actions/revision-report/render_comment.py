@@ -87,12 +87,13 @@ def hole_changes(title, holes):
 
     def group(h):
         diameter = h["diameter_mm"]
-        previous = h.get("before_mm", 0)
+        previous = h["before_mm"] if h["change"] == "resized" else h.get("before_mm", 0)
         size, before = nonzero_mm(diameter), nonzero_mm(previous)
         if h["change"] == "resized" and diameter != previous and size == before:
             # Keep enough of the reported values to distinguish the two diameters.
             size, before = str(diameter), str(previous)
-        return h["change"], size, before, nonzero_mm(h.get("distance_mm", 0))
+        distance = h["distance_mm"] if h["change"] == "moved" else h.get("distance_mm", 0)
+        return h["change"], size, before, nonzero_mm(distance)
 
     groups = Counter(group(h) for h in holes)
     lines = []

@@ -827,6 +827,23 @@ class CommentTest(unittest.TestCase):
                          ("`plate` in another assembly", "`A`", "`B`"))
         self.assertIn("match inconclusive", describe(dict(category="unresolved_identity", name="pin"))[0])
 
+    def test_hole_evidence_requires_applicable_measurements(self):
+        for kind, measurement in (("moved", "distance_mm"), ("resized", "before_mm")):
+            hole = {"change": kind, "diameter_mm": 5}
+            change = {"category": "geometry_modified", "evidence": {"holes": [hole]}}
+            for bad in (None, -1, float("nan"), True):
+                with self.subTest(kind=kind, value=bad):
+                    hole[measurement] = bad
+                    with self.assertRaises(ValueError):
+                        result_file.check_change(change)
+            del hole[measurement]
+            with self.assertRaises(ValueError):
+                result_file.check_change(change)
+            hole[measurement] = 0
+            result_file.check_change(change)
+            hole[measurement] = .0002
+            result_file.check_change(change)
+
     def test_names_changed_holes(self):
         def row(*holes, **more):
             return describe(dict(category="geometry_modified", name="Plate", evidence={"holes": list(holes)},
