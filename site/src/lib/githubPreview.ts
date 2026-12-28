@@ -50,12 +50,17 @@ export function parsePreview(params: URLSearchParams): Preview {
 }
 
 export function previewParams(p: Preview) {
+  // A directly resolved large PR is an in-memory listing, not a long share
+  // fragment. Its link always names the exact selected pair and pinned commits.
+  const single = p.files.length > 3;
+  const files = single ? [p.files[p.index]] : p.files;
+  const total = p.total ?? (single ? String(p.files.length) : undefined);
   const params = new URLSearchParams({
     repo: p.repo, pr: p.pr, ...(p.run && { run: p.run }), base: p.base, head: p.head,
-    unit: p.settings.base, t: String(p.settings.tolerance), index: String(p.index),
-    ...(p.total && { total: p.total }),
+    unit: p.settings.base, t: String(p.settings.tolerance), index: String(single ? 0 : p.index),
+    ...(total && { total }),
   });
-  for (const file of p.files) {
+  for (const file of files) {
     params.append("old", file.old);
     params.append("new", file.next);
   }
@@ -166,13 +171,23 @@ function list(names: string[]) {
 }
 
 // What to say above the open file. In a preview from a comment the repository has chosen the unit.
+// A browser report always covers the selected pair, not the pull request.
+// A capped GitHub listing gives a lower bound, not a complete file count.
+export function previewScope({ files, index, total }: Preview) {
+  const pair = `Pair ${index + 1} of ${files.length} listed`;
+  if (!total) return pair;
+  const count = parseInt(total), omitted = count - files.length;
+  if (total.endsWith("+")) return `${pair} · at least ${count} CAD ${count === 1 ? "file" : "files"} · ${omitted > 0 ? `at least ${omitted} not listed` : "list may be incomplete"}`;
+  return `${pair} · ${count} CAD ${count === 1 ? "file" : "files"} · ${omitted} not listed`;
+}
+
 export function previewNote({ note, run, files, settings, index }: Preview) {
   const { old, next } = files[index];
   const unitless = !run && [old, next].some((path) => /\.(stl|obj|brep)$/i.test(path));
   return [note, unitless && `STL, OBJ and BREP are read in ${settings.base === "in" ? "inches" : settings.base}.`].filter(Boolean).join(" ");
 }
 
-export async function findPreview(text: string, signal: AbortSignal): Promise<Preview> {
+export async function findPreview(text: string, signal: AbortSignal, options?: { allPairs?: boolean }): Promise<Preview> {
   const { repo, pr } = pullLink(text);
   const request = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
   const pull = await ask(`${repo}/pulls/${pr}`, request, "This pull request is private or does not exist. Choose its files instead.");
@@ -184,16 +199,24 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
   if (!isSha(base) || !Array.isArray(diff.files)) throw new Error(unreadable);
 
   const files: Preview["files"] = [], others: string[] = [];
-  for (const file of diff.files) {
+  const available = options?.allPairs ? diff.files.slice(0, 300) : diff.files;
+  const entries: { pair?: Preview["files"][number]; omitted: string }[] = [];
+  for (const file of available) {
     const next = file?.filename, old = file?.status === "renamed" ? file.previous_filename : next;
     if (typeof next !== "string" || typeof old !== "string") throw new Error(unreadable);
     const [before, after] = [old, next].map((path) => extensions.includes(ext(path)));
     if (!before && !after) continue;
     const added = !before || file.status === "added", removed = !after || file.status === "removed";
     const paired = file.status === "modified" || file.status === "renamed" || file.status === "changed";
-    if (paired && !added && !removed && files.length < 3 && validPath(old) && validPath(next) && kind(old) === kind(next))
-      files.push({ old, next });
-    else others.push((after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (deleted)" : ""));
+    const pair = paired && !added && !removed && validPath(old) && validPath(next) && kind(old) === kind(next) ? { old, next } : undefined;
+    entries.push({ pair, omitted: (after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (deleted)" : "") });
+  }
+  // Studio can choose all known pairs when the PR includes a model. A purely
+  // drawing/robot PR continues to open the existing bounded report viewer.
+  const allPairs = options?.allPairs && entries.some(({ pair }) => pair && kind(pair.next) === "model");
+  for (const { pair, omitted } of entries) {
+    if (pair && (allPairs || files.length < 3)) files.push(pair);
+    else others.push(omitted);
   }
   const cut = diff.files.length < 300 ? "" : "GitHub lists only the first 300 changed files.";
   const say = (...sentences: string[]) => sentences.filter(Boolean).join(" ");
@@ -206,5 +229,8 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     others.length ? `${showing(files.length, total)} Not shown: ${list(others)}.` : "",
     cut,
   );
-  return { repo, pr, run: "", base, head, files, settings: defaults, index: 0, note, ...((others.length || cut) && { total }) };
+  // A large mixed listing opens a model in Studio instead of immediately
+  // leaving the workbench for the separate drawing/robot report route.
+  const index = allPairs && files.length > 3 ? files.findIndex(file => kind(file.next) === "model") : 0;
+  return { repo, pr, run: "", base, head, files, settings: defaults, index, note, ...((others.length || cut) && { total }) };
 }
