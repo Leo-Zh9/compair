@@ -49,7 +49,22 @@ services/api/bin/datum git BASE HEAD CAD/old.step CAD/new.step
 services/api/bin/datum reprint -stl STLs BASE HEAD CAD/assembly.step
 ```
 
-`reprint` matches released STL files to STEP parts and reports which prints need updating. `-report FILE` reuses the JSON report that `datum git` or `datum diff` wrote for the same files with `-json-output`. `datum prints` and `datum reprint -prints` do the same in two steps, and only the first one needs the repository. The Action uses these. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md).
+`reprint` finds candidate released STL files for changed STEP parts and reports evidence for reviewing them. `-report FILE` reuses the JSON report that `datum git` or `datum diff` wrote for the same files with `-json-output`. `datum prints` and `datum reprint -prints` do the same in two steps, and only the first one needs the repository. The Action uses these. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md) for a historical report.
+
+Add `-json-output shortlist.json` before the revisions or file arguments to write
+`compair.print-shortlist/1` alongside the unchanged Markdown output. Its records
+separate measured sample matches, mirrors, measured non-matches, size-only
+candidates, missing or unproven correspondence, and checks that did not finish.
+These are advisory file-change findings, not a recommendation that a print is
+safe or unnecessary. The output includes exact Git commit/blob identifiers when
+available, normalized report digests, and SHA-256/length of observed STEP and
+candidate STL files where bytes are present (512 MiB total pin-read budget).
+Git blobs can identify LFS pointers; cached descriptors do not establish a
+resolved-file pin. Staged manifests and supplied reports are not independently
+verified; mutable local files are observed at output time. A failed command
+produces no new shortlist: do not reuse a previous output after a nonzero exit.
+The [frozen benchmark](print-shortlist-benchmark.md) records the source cases
+and matcher limits.
 
 ## Full workbench
 
