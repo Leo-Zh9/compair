@@ -2410,6 +2410,8 @@ async function drawings() {
   await drawings();
   await memoryBudget();
   await reviewAppearance();
+  await studioNativeIntake();
+  await studioSampleAbort();
   await studioVariantExport();
   await studioDecisionPersistence();
   await studioComparisonSettings();
@@ -3130,4 +3132,103 @@ async function studioComparisonSettings() {
   } finally {
     await browser.close();
   }
+}
+
+
+// Use the actual browser file picker: keyboard on desktop and a touch tap on
+// a coarse-pointer viewport. The selected local draft survives an empty event.
+async function studioNativeIntake() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const touch of [false,true]) {
+      const p = await browser.newPage({ viewport: {width:touch?390:1280,height:844}, isMobile:touch, hasTouch:touch });
+      await p.goto(root+"studio/?files=1");
+      const files = p.getByRole("dialog",{name:"Files and versions"});
+      const base = files.getByLabel("Base file",{exact:true});
+      const head = files.getByLabel("v1 file",{exact:true});
+      await base.waitFor({state:"attached"});
+      assert.equal(await base.evaluate(el=>el.accept.split(",").includes(".step")),!touch);
+      assert.equal(await head.evaluate(el=>el.accept.split(",").includes(".step")),!touch);
+      if (touch) {
+        assert.equal(await base.getAttribute("accept"),null);
+        assert.equal(await head.getAttribute("accept"),null);
+      }
+      const obj = name => ({name,mimeType:"text/plain",buffer:Buffer.from("o pin\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")});
+      const choose = async (input, version, filename) => {
+        const chooser = p.waitForEvent("filechooser");
+        if (touch) await input.locator("xpath=..").tap();
+        else {
+          await files.getByLabel(version,{exact:true}).focus();
+          await p.keyboard.press("Tab");
+          assert.ok(await input.evaluate(el=>el===document.activeElement));
+          assert.equal(await input.locator("xpath=..").evaluate(el=>getComputedStyle(el).outlineWidth),"2px");
+          await p.keyboard.press("Enter");
+        }
+        await (await chooser).setFiles(obj(filename));
+        await input.locator("xpath=..").getByText(filename,{exact:true}).waitFor();
+      };
+      await choose(base,"Base version name","base.obj");
+      await choose(head,"v1 version name","head.obj");
+      // A file change with no selection must not delete the existing draft.
+      await base.dispatchEvent("change");
+      await head.dispatchEvent("change");
+      await base.locator("xpath=..").getByText("base.obj",{exact:true}).waitFor();
+      await head.locator("xpath=..").getByText("head.obj",{exact:true}).waitFor();
+      assert.equal(await files.getByRole("button",{name:"Compare",exact:true}).isEnabled(),true);
+      await p.close();
+    }
+    console.log("Studio file slots open the actual native picker from keyboard and touch");
+  } finally { await browser.close(); }
+}
+
+// Hold the three public assets before any data can load. Observe every real
+// fetch signal and browser request failure for cancel, replacement and route exit.
+async function studioSampleAbort() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args:["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const action of ["cancel","replace","leave"]) {
+      const p = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:"reduce"});
+      await p.addInitScript(() => {
+        window.sampleFetches = [];
+        const fetch = window.fetch;
+        window.fetch = function(url, init) {
+          if (typeof url==="string" && url.includes("/samples/gantry-review/")) {
+            const signal=init?.signal;
+            const item={url,aborted:signal?.aborted??false,hasSignal:!!signal};
+            signal?.addEventListener("abort",()=>{item.aborted=true;},{once:true});
+            window.sampleFetches.push(item);
+          }
+          return fetch.call(this,url,init);
+        };
+      });
+      // Keep intercepted asset bodies pending until the browser cancels them.
+      await p.route("**/samples/gantry-review/**",()=>{});
+      await p.goto(root+"studio/?files=1");
+      await p.getByRole("dialog",{name:"Files and versions"}).waitFor();
+      await p.keyboard.press("Escape");
+      await p.getByRole("button",{name:"Select assembly",exact:true}).click();
+      await p.getByRole("option",{name:"Gantry Assembly",exact:true}).click();
+      await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.hasSignal&&!e.aborted));
+      const files=["scene.json","report.json","geometry.bin"];
+      const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/gantry-review/"+file)}));
+      if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
+      if(action==="replace"){
+        await p.getByRole("button",{name:"Select assembly",exact:true}).click();
+        await p.getByRole("option",{name:"Jubilee Extruder",exact:true}).click();
+      }
+      if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
+      await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.aborted));
+      for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
+      if(action==="replace") {
+        await p.getByRole("group",{name:"Detected changes"}).waitFor();
+        assert.equal((await p.getByRole("button",{name:"Select assembly",exact:true}).innerText()).trim(),"Jubilee Extruder");
+      }
+      if(action==="leave") await p.waitForURL(root);
+      await p.close();
+    }
+    console.log("Cancel, replacement and route exit abort all three actual sample requests");
+  } finally { await browser.close(); }
 }
