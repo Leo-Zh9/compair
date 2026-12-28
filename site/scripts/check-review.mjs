@@ -4352,9 +4352,10 @@ async function studioMixedPrPairs() {
     const select = picker.locator("#studio-pr-file");
     assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
-    await picker.getByText("Open a robot or drawing in a new tab to keep this list available.", { exact: true }).waitFor();
+    await picker.getByText("Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     await select.selectOption("0");
+    await picker.getByText("robot.urdf uses the two-file reviewer. Your current comparison stays open.", { exact: true }).waitFor();
     const separate = picker.getByRole("link", { name: /Open review in Studio/ });
     await separate.waitFor();
     const href = new URL(await separate.getAttribute("href"), root);

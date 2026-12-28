@@ -575,7 +575,7 @@ export function StudioApp() {
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
-  const [pairReviewLink, setPairReviewLink] = useState<string | null>(null);
+  const [pairReviewLink, setPairReviewLink] = useState<{ href: string; path: string } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -1076,7 +1076,7 @@ export function StudioApp() {
         // fetched the new pair. An explicit new tab leaves this review intact.
         if (decisionBindings.current.size) {
           setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
-          setPairReviewLink(href);
+          setPairReviewLink({ href, path: pairMeta.next });
           setFilesTab("pr");
           setFilesOpen(true);
         } else {
@@ -3843,7 +3843,7 @@ export function StudioApp() {
                       {previewNote(prPreview) || `${prPreview.files.length} comparable ${prPreview.files.length === 1 ? "file" : "files"}.`}
                     </p>
                     {prPreview.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
-                    {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Open a robot or drawing in a new tab to keep this list available.</p>}
+                    {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.</p>}
                     {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
                     {refLink && <a className="studio-source-link" href={refLink.href + "/files"}>See all changed files on GitHub <IconExternal /></a>}
                   </div>
@@ -3852,8 +3852,8 @@ export function StudioApp() {
                 {prError && <div className="studio-error-line">{prError}</div>}
                 {pairReviewLink && (
                   <div className="studio-source-note" role="status">
-                    <p>This pull request uses the two-file reviewer. Your current comparison stays open.</p>
-                    <a className="studio-source-link" href={pairReviewLink} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
+                    <p>{mixedPrListing ? pairReviewLink.path + " uses the two-file reviewer." : "This pull request uses the two-file reviewer."} Your current comparison stays open.</p>
+                    <a className="studio-source-link" href={pairReviewLink.href} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
                   </div>
                 )}
 
