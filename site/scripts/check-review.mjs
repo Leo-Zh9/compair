@@ -2799,10 +2799,11 @@ async function studioDecisionPersistence() {
     const prGate = new Promise(resolve => { releasePr = resolve; });
     const prStarted = new Promise(resolve => { prRequested = resolve; });
     const delayedPr = "https://api.github.com/repos/owner/decision-test/pulls/5";
-    await p.route(delayedPr, async route => {
+    await p.route(delayedPr, async () => {
       prRequested();
       await prGate;
-      await route.fulfill({ status: 404, json: {} });
+      // The request has been verified cancelled below. Do not respond to an
+      // intercepted route after the browser has already handled its abort.
     });
     await p.getByRole("button", { name: /^Files and versions/ }).click();
     await files.getByRole("tab", { name: "Pull request" }).click();
@@ -2810,7 +2811,9 @@ async function studioDecisionPersistence() {
     await files.getByRole("button", { name: "Open pull request" }).click();
     await prStarted;
     await files.getByRole("button", { name: "Close modal" }).click();
+    const prCancelled = p.waitForEvent("requestfailed", request => request.url() === delayedPr);
     await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.match((await prCancelled).failure()?.errorText ?? "", /ERR_ABORTED/);
     releasePr();
     await p.unroute(delayedPr);
     await assertOriginalExport();
