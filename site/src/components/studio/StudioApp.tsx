@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { STUDIO_SAMPLES } from "./studioSamples";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
@@ -11,7 +12,7 @@ import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
@@ -60,20 +61,6 @@ const StudioViewport = dynamic(
     ),
   },
 );
-
-interface SampleChoice {
-  id: string;
-  label: string;
-  angle: [number, number, number];
-}
-
-const STUDIO_SAMPLES: SampleChoice[] = [
-  { id: "jubilee-groovemount", label: "Jubilee Extruder", angle: [-1.45, -1, 0.85] },
-  { id: "gantry-3way", label: "Gantry · 3 Versions", angle: [1, -1.4, 0.9] },
-  { id: "gantry-review", label: "Gantry Assembly", angle: [1, -1.4, 0.9] },
-  { id: "stealthburner-cw2", label: "Stealthburner CW2", angle: [-1.4, 1, 0.9] },
-  { id: "voron-tap-r6-r8", label: "Voron Tap", angle: [-1, 2.35, 0.7] },
-];
 
 const NO_DECISIONS: Decisions = {};
 
@@ -587,6 +574,7 @@ export function StudioApp() {
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
+  const [pairReviewLink, setPairReviewLink] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -971,10 +959,26 @@ export function StudioApp() {
     async (preview: Preview, opts?: { preserveViewPrefs?: boolean }) => {
       compareAbortRef.current?.abort();
       const pairMeta = preview.files[preview.index];
-      if (kind(pairMeta.next) !== "model") {
-        window.location.assign(asset(previewHref(preview)));
+      if (kind(pairMeta.next) !== "model" || (!opts && pairPreview(preview))) {
+        const href = asset(studioPreviewHref(preview));
+        compareAbortRef.current = null;
+        pendingRestoreRef.current = null;
+        setProgress(null);
+        setLoading(false);
+        setPrError(null);
+        // Do not unload an installed comparison before the other reader has
+        // fetched the new pair. An explicit new tab leaves this review intact.
+        if (decisionBindings.current.size) {
+          setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
+          setPairReviewLink(href);
+          setFilesTab("pr");
+          setFilesOpen(true);
+        } else {
+          window.location.assign(href);
+        }
         return;
       }
+      setPairReviewLink(null);
       const abort = new AbortController();
       compareAbortRef.current = abort;
       if (!opts) pendingRestoreRef.current = null;
@@ -1337,6 +1341,7 @@ export function StudioApp() {
   const handleLoadPrUrl = useCallback(async () => {
     const trimmed = prUrlInput.trim();
     if (!trimmed) return;
+    setPairReviewLink(null);
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -1397,7 +1402,7 @@ export function StudioApp() {
     const order: string[] = [];
     for (const row of visibleRows) {
       const name = cleanDisplayName(partName(row));
-      const metric = fmtDelta(row, activeVariant.report);
+      const metric = instanceMetric(row, activeVariant.report);
       const key = `${row.cat}::${name}::${metric}`;
       const existing = map.get(key);
       if (existing) {
@@ -2027,11 +2032,9 @@ export function StudioApp() {
         e.preventDefault();
         return void flipRevision();
       }
-      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && target?.getAttribute("role") !== "slider") {
+      if (layout === "single" && singleMode === "wipe" && (e.key === "ArrowLeft" || e.key === "ArrowRight") && target?.getAttribute("role") !== "slider") {
         const step = e.shiftKey ? 5 : 1;
         e.preventDefault();
-        setLayout("single");
-        setSingleMode("wipe");
         setWipe((prev) => roundWipe(prev + (e.key === "ArrowRight" ? step : -step)));
       }
     };
@@ -2972,6 +2975,11 @@ export function StudioApp() {
                   </section>
                 )}
 
+                {activeVariant.report.symmetric_spins > 0 && (
+                  <p className="studio-coverage-note">
+                    Excluded rotations with fixed centres: {activeVariant.report.symmetric_spins}. Symmetry was not checked.
+                  </p>
+                )}
                 {rows.length > 0 && activeVariant.report.coverage && (
                   <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
                 )}
@@ -3050,7 +3058,7 @@ export function StudioApp() {
 
                       return (
                         <div key={group.key} className="studio-group-wrap">
-                          <div className="studio-group-row" data-selected={groupHasSelection || undefined}>
+                          <div className="studio-group-row" data-selected={groupHasSelection || undefined} data-collapsed={!isExpanded || undefined}>
                             <button
                               type="button"
                               className="studio-group-main-btn"
@@ -3480,7 +3488,7 @@ export function StudioApp() {
 
             {filesTab === "local" ? (
               <>
-                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/compare/?files=1")}>Advanced compare</a>.</p>
+                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/studio/?review=pair&files=1")}>Advanced compare</a>.</p>
                 {recentLocal && (
                   <p className="studio-source-note" role="status">
                     Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
@@ -3667,7 +3675,7 @@ export function StudioApp() {
                   placeholder="https://github.com/owner/repo/pull/123"
                   aria-label="GitHub pull request URL"
                   value={prUrlInput}
-                  onChange={(e) => setPrUrlInput(e.target.value)}
+                  onChange={(e) => { setPrUrlInput(e.target.value); setPairReviewLink(null); }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -3700,6 +3708,12 @@ export function StudioApp() {
                 )}
 
                 {prError && <div className="studio-error-line">{prError}</div>}
+                {pairReviewLink && (
+                  <div className="studio-source-note" role="status">
+                    <p>This pull request uses the two-file reviewer. Your current comparison stays open.</p>
+                    <a className="studio-source-link" href={pairReviewLink} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -3726,7 +3740,7 @@ export function StudioApp() {
                               if (review.kind === "pr") {
                                 void loadPrPreview(parsePreview(new URLSearchParams(review.params)));
                               } else if (kind(review.title) !== "model") {
-                                window.location.assign(asset("/compare/?files=1"));
+                                window.location.assign(asset("/studio/?review=pair&files=1"));
                               } else {
                                 setRecentLocal(review);
                                 setLocalBase(null);
