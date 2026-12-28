@@ -1,0 +1,21 @@
+/* Shared interface colors. Geometry and change palettes remain owned by the readers. */
+:root,
+[data-studio-theme="light"] {
+  --review-chrome: #FAF9F5;
+  --review-ink: #16181C;
+  --review-secondary: #434750;
+  --review-muted: #545862;
+  --review-inverse: #FAF9F5;
+  --review-action-hover: #2B2E35;
+  --review-focus: #0969DA;
+}
+
+[data-studio-theme="dark"] {
+  --review-chrome: #080808;
+  --review-ink: #F2F4F8;
+  --review-secondary: #C0C0C0;
+  --review-muted: #AAA;
+  --review-inverse: #080808;
+  --review-action-hover: #DDE1E8;
+  --review-focus: #79C0FF;
+}

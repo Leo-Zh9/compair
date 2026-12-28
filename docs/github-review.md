@@ -6,7 +6,7 @@ The [first run](https://github.com/Leo-Zh9/compair/actions/runs/50253537196) on 
 
 ## Preview a pull request
 
-Without the workflow, open [Files & versions](https://compair-cad.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. The preview lists up to three modified or renamed files in supported formats with a base and head revision. Additions and deletions are visible in GitHub’s **Files changed** tab. A link posted by the Action opens only the file pairs encoded in that link. Pasted links read STL, OBJ and BREP in millimetres. Models open in the workbench, while URDF and DXF open in the two-file report viewer.
+Without the workflow, open [Files & versions](https://compair-cad.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. For a PR with a model, the workbench lists supported modified or renamed pairs from the first 300 changed files GitHub returns. Only the chosen pair is downloaded. A shared link from a list of more than three pairs includes just the selected pair and its pinned commits; it does not resolve the current PR head again. Additions and deletions stay in GitHub’s **Files changed** tab. A link posted by the Action opens only the file pairs encoded in that link. Pasted links read STL, OBJ and BREP in millimetres. Models open in the workbench; URDF and DXF use the existing two-file report viewer, whose direct PR list remains limited to three pairs. From a mixed list of more than three pairs, opening a robot or drawing takes just that pinned pair to the report viewer. Returning to a pinned model link does not restore the full list; reopen the PR to list the currently available pairs again.
 
 **Recent** in **Files & versions** keeps up to 12 comparisons in your browser. Public reviews reopen at the saved commits. Local entries keep file names for reference and ask you to select the files again.
 
@@ -103,7 +103,7 @@ When the time was not enough, the comment and the job summary say so near the to
 
 `time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing, and the review keeps its 220 seconds. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
 
-The input needs a commit of the Action that is newer than `4b6ad50`, which the supplied workflow pins. That commit ignores the input, and GitHub warns about an unexpected input. It reads the variable `DATUM_TIME_LIMIT` instead, as the supplied workflow sets it. The variable still works in newer commits when the input is not set:
+The current supplied workflow pins `5fae875` and uses the input directly. Workflows that still pin the earlier `4b6ad50` commit must use the `DATUM_TIME_LIMIT` environment variable instead: that version ignores the input, and GitHub warns about it. The variable still works in newer commits when the input is empty:
 
 ```yaml
     timeout-minutes: 60

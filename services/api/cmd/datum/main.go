@@ -47,12 +47,12 @@ func main() {
   datum diff [OPTIONS] BASE.step HEAD.step
   datum git [OPTIONS] REV1 REV2 PATH [PATH_AT_REV2]
       [-matcher combined] [-format md|json|csv] [-json-output FILE] [-fail-on categories] [-time-limit 90s]
-  datum reprint -stl DIR [-report FILE] REV1 REV2 PATH [PATH_AT_REV2]
+  datum reprint -stl DIR [-report FILE] [-json-output FILE] REV1 REV2 PATH [PATH_AT_REV2]
   datum analyze [-exhaustive] FILE.step
   datum verify-incremental BASE.step HEAD.step
 In two steps, where the second one needs no repository:
   datum prints -stl DIR -out FOLDER REV1 REV2
-  datum reprint -prints FOLDER [-report FILE] BASE.step HEAD.step`)
+  datum reprint -prints FOLDER [-report FILE] [-json-output FILE] BASE.step HEAD.step`)
 		os.Exit(2)
 	}
 }

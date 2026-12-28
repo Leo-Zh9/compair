@@ -86,6 +86,8 @@ export function judge(test, report) {
 
 export const outcomes = ["true_positive", "true_negative", "false_positive", "false_negative", "wrong_change", "inconclusive", "error"];
 const ratio = (n, d) => d ? n / d : null;
+const coverageState = coverage => ["mesh", "drawing", "robot"].includes(coverage?.method) &&
+  ["limited", "partial", "inconclusive"].includes(coverage?.state) ? coverage.state : "unreported";
 export function summarize(rows) {
   const counts = Object.fromEntries(outcomes.map((o) => [o, rows.filter((r) => r.outcome === o).length]));
   const positive = rows.filter((r) => r.expected.category !== null).length, negative = rows.length - positive;
@@ -100,7 +102,7 @@ export function summarize(rows) {
     decisiveCorrectRate: ratio(counts.true_positive + counts.true_negative, rows.length),
     inconclusiveRate: ratio(counts.inconclusive, rows.length), measurements,
     coverage: Object.fromEntries(["limited", "partial", "inconclusive", "unreported"].map((state) =>
-      [state, rows.filter((r) => (r.coverage?.state ?? "unreported") === state).length])),
+      [state, rows.filter((r) => coverageState(r.coverage) === state).length])),
     ...Object.fromEntries(["identity", "direction"].map((key) => [key, Object.fromEntries(
       ["match", "mismatch", "unmeasured", "not_asserted"].map((state) =>
         [state, rows.filter((r) => (r[key]?.status ?? (r.expected[key] === undefined ? "not_asserted" : "unmeasured")) === state).length])
@@ -115,5 +117,8 @@ export function summarize(rows) {
 
 export const passes = (row) => (row.outcome === "true_positive" || row.outcome === "true_negative") &&
   (!row.expected.measurement || row.measurement?.status === "within_error") &&
-  !["partial", "inconclusive"].includes(row.coverage?.state) &&
+  // This gate evaluates the browser entry point, where coverage is required.
+  // Legacy/native reports without coverage cannot qualify as browser evidence.
+  coverageState(row.coverage) === "limited" &&
+  (row.expected.coverageMethod === undefined || row.coverage.method === row.expected.coverageMethod) &&
   ["identity", "direction"].every((key) => row.expected[key] === undefined || row[key]?.status === "match");
