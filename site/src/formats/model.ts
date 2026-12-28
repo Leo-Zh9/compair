@@ -285,7 +285,7 @@ export async function model(
         (json.scenes !== undefined && (!Array.isArray(json.scenes) || selected >= json.scenes.length))
       )
         throw new Error("Invalid glTF default scene.");
-      checkGltf({ ...json, scene: selected });
+      const hasMorphs = checkGltf({ ...json, scene: selected });
       let unpacked = 0;
       for (const view of json.bufferViews ?? [])
         for (const name of ["EXT_meshopt_compression", "KHR_meshopt_compression"]) {
@@ -319,7 +319,10 @@ export async function model(
         while (!node(mesh) && mesh.parent) mesh = mesh.parent;
         return mesh;
       };
-      const warning = json.skins?.length || json.animations?.length ? atRest : undefined;
+      const warning = [
+        (json.skins?.length || json.animations?.length) && atRest,
+        hasMorphs && "Only the stored initial morph pose was compared. Alternate poses, inactive target shapes and morph animations were not evaluated.",
+      ].filter(Boolean).join(" ") || undefined;
       const { parts } = fromScene(scene, 1000, owner, look);
       if (!parts.length) say(noMesh(type === "glb" ? "GLB" : "glTF", json.meshes));
       return { parts, images: [...used], warning, ...(json.scenes?.length > 1 && { gltfScenes: { selected, total: json.scenes.length } }) };

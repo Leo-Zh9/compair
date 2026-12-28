@@ -1,5 +1,5 @@
 import { maxParts } from "./limits.ts";
-import { BufferGeometry, Matrix4, Mesh, Object3D, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Matrix4, Mesh, Object3D, SkinnedMesh, Vector3 } from "three";
 import { compact } from "../approx/precision.ts";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Painted } from "./colors.ts";
@@ -50,21 +50,58 @@ export function join(parts: ParsedPart[]): ParsedPart {
   return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
 }
 
+// glTF POSITION deltas were checked against the source before loading. Keep their initial pose in double
+// precision, with a separate geometry identity for each weight vector; shared base meshes remain unchanged.
+function morphed(mesh: Mesh, cache: WeakMap<BufferGeometry, Map<string, BufferGeometry>>) {
+  const g = mesh.geometry, weights = mesh.morphTargetInfluences;
+  if (!weights?.length) return atRest(mesh);
+  const deltas = g.morphAttributes.position, base = g.getAttribute("position");
+  if (mesh instanceof SkinnedMesh || !g.morphTargetsRelative || !base || !deltas ||
+      Object.keys(g.morphAttributes).some((key) => key !== "position") || deltas.length !== weights.length ||
+      !weights.every(Number.isFinite) || deltas.some((a) => a.count !== base.count || a.itemSize !== 3))
+    throw new Unsupported("Export the model without morph targets. Only unskinned triangle meshes with non-sparse POSITION-only targets are supported.");
+  const key = JSON.stringify(weights), poses = cache.get(g) ?? new Map<string, BufferGeometry>();
+  cache.set(g, poses);
+  const existing = poses.get(key);
+  if (existing) return existing;
+  const positions = new Float64Array(base.count * 3);
+  for (let i = 0; i < base.count; i++) {
+    for (let k = 0; k < 3; k++) {
+      let value = base.getComponent(i, k);
+      for (let t = 0; t < deltas.length; t++) {
+        const delta = deltas[t].getComponent(i, k);
+        if (!Number.isFinite(delta)) throw new Error("Invalid glTF morph vertex.");
+        value += delta * weights[t];
+      }
+      if (!Number.isFinite(value)) throw new Error("Invalid glTF morph vertex.");
+      positions[i * 3 + k] = value;
+    }
+  }
+  if (g.index && (g.index.count % 3 || g.index.array.some((i) => !Number.isInteger(i) || i < 0 || i >= base.count)))
+    throw new Error("Invalid glTF morph triangle.");
+  if (!g.index && base.count % 3) throw new Error("Invalid glTF morph triangle.");
+  const posed = new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3)).setIndex(g.index);
+  poses.set(key, posed);
+  return posed;
+}
+
 // Meshes with the same owner make one part, which takes its name and place in the tree.
 export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh, look?: (mesh: Mesh) => Look, painted?: (mesh: Mesh) => Painted) {
   const parts = new Map<Object3D, ParsedPart[]>();
   root.updateMatrixWorld(true);
   let vertices = 0;
+  const poses = new WeakMap<BufferGeometry, Map<string, BufferGeometry>>();
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
-    if ("isInstancedMesh" in o || o.morphTargetInfluences?.length)
+    if ("isInstancedMesh" in o)
       throw new Unsupported("Export the model without morph targets.");
     vertices += o.geometry.attributes.position.count;
     const top = owner(o);
     if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw new Error("The scene is too large.");
     const path: string[] = [];
     for (let node = top.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
-    const mesh = fromGeometry(atRest(o), top.name || "Mesh", o.matrixWorld, scale, path);
+    const mesh = fromGeometry(morphed(o, poses), top.name || "Mesh", o.matrixWorld, scale, path);
+    if (o.morphTargetInfluences?.length && !mesh.positions.every(Number.isFinite)) throw new Error("Invalid glTF morph vertex.");
     if (!top.name) mesh.unnamed = true;
     if (look) mesh.look = [look(o)];
     if (painted) mesh.painted = painted(o);
