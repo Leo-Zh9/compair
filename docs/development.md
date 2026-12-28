@@ -74,3 +74,21 @@ Run `make bench-a` through `make bench-d` after fetching the datasets and genera
 Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it. To see a branch, run it locally as above. GitHub Pages builds the same app under `/compair/` when enabled. Keep `site/out/` under 28 MB. CAD samples retain their upstream licenses. Each published sample includes source revisions and attribution.
 
 See the [site development guide](../site/README.md) for asset generation and sample maintenance.
+
+### Local extraction cache
+
+The native STEP tools reuse extracted geometry in `DATUM_CACHE` (otherwise
+the operating system's user cache directory). Keep this directory on a
+trusted local filesystem, not in the repository being reviewed or in a
+shared cache exposed to untrusted jobs. Entries can contain derived CAD
+geometry; do not publish or upload them as workflow caches.
+
+Concurrent native comparisons of the same source and worker version share
+one extraction. A publisher holds a filesystem lock and writes to a private
+temporary directory before publishing the complete result; a failed or
+time-limited worker cannot replace a valid entry. Lock files are retained so
+waiting processes always refer to the same lock. Remove the cache only when
+no comparisons are using it.
+
+The extraction manifest must parse, and its source digest, when present,
+must match the input. This does not audit every B-rep or mesh artifact's bytes.
