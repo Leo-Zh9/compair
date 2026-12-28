@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from result_file import load
-from results import DEFAULT, FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, WHY, is_step, read_files, tells, timed_out
+from results import FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, WHY, is_step, read_files, tells, timed_out
 
 WORK = FOLDER / "datum-work"
 SITE = Path(__file__).resolve().parents[3] / "site"
@@ -42,6 +42,7 @@ POINTER = re.compile(rb"version https://git-lfs\..*size (\d+)\s*", re.S)
 # long for it: a file gets this many seconds while others are left, and after so many no further file is tried.
 EXAMPLE_FILE = 40
 EXAMPLE_FILES = 90
+EXAMPLE_LIMIT = 220  # seconds for all of the example, also without a limit for the review
 # Git LFS counts what it sends, so all files that are tried may load this many bytes together.
 EXAMPLE_LFS = 100_000_000
 
@@ -49,7 +50,7 @@ setup = (FOLDER / "datum-setup.json").read_text(encoding="utf-8")
 examples = json.loads(setup)["examples"] if setup else []
 BASE, HEAD = os.environ["BASE"], os.environ["HEAD"]
 FAIL_ON, STL_DIR = ("" if setup else os.environ.get(key, "") for key in ("FAIL_ON", "STL_DIR"))
-deadline = STARTED + (min(TIME_LIMIT or DEFAULT, DEFAULT) if setup else TIME_LIMIT or float("inf"))
+deadline = STARTED + (min(TIME_LIMIT or EXAMPLE_LIMIT, EXAMPLE_LIMIT) if setup else TIME_LIMIT or float("inf"))
 
 # How many files are compared at the same time. The largest mesh that is accepted can need 3 GB.
 MEMORY_KB = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 1024 * 4 // 5

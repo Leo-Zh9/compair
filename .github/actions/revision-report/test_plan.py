@@ -271,7 +271,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         (self.tmp / "log").unlink(missing_ok=True)
         (self.tmp / "summary").unlink(missing_ok=True)
         start = time.monotonic()
-        self.run_script(paths, DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT=str(limit), **env)
+        self.stderr = self.run_script(paths, DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT=str(limit), **env).stderr
         seconds = time.monotonic() - start
         for line in self.log("pid "):
             self.assertFalse(running(int(line.split()[1])))
@@ -632,7 +632,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.commit({name: f"{i} old\n" * 50 for i, name in enumerate(names) if i != 0})
         self.commit({name: f"{i} old\n" * 50 + "new" for i, name in enumerate(names) if i != 2})
         event = self.event(pull_request={"number": 5}, repository={"visibility": "public"})
-        run = self.run_script("*", DATUM=engine, GITHUB_EVENT_PATH=event)
+        run = self.run_script("*", DATUM=engine, GITHUB_EVENT_PATH=event, DATUM_TIME_LIMIT="220")
         table, details = (self.tmp / "summary").read_text().split("\n## Detailed report\n")
         for text, count in ((table, 8), (details, 4)):
             literal = re.compile(r"`[^`\n]*`")
@@ -655,7 +655,9 @@ cp "{self.tmp}/hostile.json" "$5" """)
         token = re.search(r"^::stop-commands::(\w{32})$", run.stderr, re.M)
         ignored, after = run.stderr[token.end():].split(f"\n::{token[1]}::\n")
         self.assertIn("\n::error::x\n", ignored)
-        self.assertNotIn("::", run.stderr[:token.start()] + after + run.stdout)
+        warning = "::warning::The time limit of 220 seconds was not enough to check everything.\n"
+        self.assertEqual(after.count(warning), 1)
+        self.assertNotIn("::", run.stderr[:token.start()] + after.replace(warning, "") + run.stdout)
 
     def test_long_report_stays_within_the_limit_of_github(self):
         engine = self.DONE + '; for ((i = 0; i < 9000; i++)); do echo "| ä $i ' + "ö" * 100 + ' |"; done'
@@ -679,13 +681,15 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.assertLess(seconds, 9)
         self.assertEqual(states, ["analyzed", self.LATE, "analyzed"])
         self.assertIn("**The time limit of 6 seconds was not enough", text)
+        self.assertIn("::warning::The time limit of 6 seconds was not enough", self.stderr)
         self.assertIn("failed=false", self.output.read_text())
         self.assertRegex(self.log("datum ")[0], r"-time-limit [12]\d{3}ms ")
-        # A limit that was enough is not mentioned.
-        for limit, own in (("", r"1[89]\d{4}"), (0, r"16[12]\d{4}")):
+        # A limit that was enough is not mentioned. Without one, a file has only the limit of its own.
+        for limit in ("", 0):
             _, text, _ = self.compare(["a.step"], self.DONE, limit=limit)
             self.assertNotIn("time limit", text)
-            self.assertRegex(self.log("datum ")[0], f"-time-limit {own}ms ")
+            self.assertNotIn("time limit", self.stderr)
+            self.assertRegex(self.log("datum ")[0], r"-time-limit 16[12]\d{4}ms ")
 
     def test_prints_never_cost_a_comparison(self):
         """A Git LFS store that hangs makes every print check hang. The files are compared all the same."""
@@ -797,7 +801,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         # left, so each limit has a range that no slow machine leaves and that no other limit reaches.
         for given, limit, below in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220),
                                     (dict(TIME_LIMIT="0", DATUM_TIME_LIMIT="900"), 1800, 900),
-                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0)):
+                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 1800, 900)):
             with self.subTest(**given):
                 (self.tmp / "log").unlink(missing_ok=True)
                 self.run_script("*.step", DATUM=engine, DATUM_PLANNED="false", **given)
@@ -819,7 +823,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
             self.run_script("*.step", "--plan")
             clock = self.tmp / "datum-started"
             clock.write_text(str(int(clock.read_text()) - seconds))
-            self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true")
+            self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true", DATUM_TIME_LIMIT="220")
             file = json.loads((self.tmp / "compair-report.json").read_text())["files"][0]
             self.assertEqual((file["state"], file.get("reason")), (state, self.LATE if seconds else None))
         self.assertEqual(len(self.log("datum")), 1)

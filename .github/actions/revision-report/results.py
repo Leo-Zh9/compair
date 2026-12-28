@@ -19,9 +19,7 @@ import result_file
 FOLDER = Path(os.environ["RUNNER_TEMP"])
 RESULTS = FOLDER / "datum-json"
 RENDER = Path(__file__).with_name("render_comment.py")
-# Workflows can stop the job after five minutes, so the review ends before that unless they set another limit.
-DEFAULT = 220
-TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or DEFAULT)
+TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or 0)  # seconds for the whole review, 0 for no limit
 CHANGES = 50_000  # in all files together. Every one costs time after the comparisons, which have used up theirs.
 PREVIEW = 100 * 1024 * 1024  # bytes. The page does not open a larger file from GitHub.
 STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
@@ -181,6 +179,7 @@ def write_report(target, base, head, records):
     if TIME_LIMIT and (RESULTS / "review-limit").exists() and any(map(timed_out, records)):
         report["timeLimitSeconds"] = TIME_LIMIT
     target.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
 
 
 def table(failed):
@@ -211,7 +210,8 @@ def main():
         copies = added_copies.existing_copies(base, head, [new for status, _, new in files if status == "A"], seconds)
         records, details, failed = collect(enumerate(files), policy, prints, copies=copies)
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
-    write_report(FOLDER / "compair-report.json", base, head, records)
+    if limit := write_report(FOLDER / "compair-report.json", base, head, records).get("timeLimitSeconds"):
+        print(f"::warning::The time limit of {limit} seconds was not enough to check everything.", file=sys.stderr)
 
     top = table(failed)
     if top is None and example.stat().st_size:
