@@ -2414,6 +2414,7 @@ async function drawings() {
   await drawings();
   await memoryBudget();
   await reviewAppearance();
+  await studioDepthPrecision();
   await studioVariantExport();
   await studioDecisionPersistence();
   await studioComparisonSettings();
@@ -2629,6 +2630,99 @@ async function reviewAppearance() {
     await verify("light");
     await context.close();
     console.log("advanced report appearance persists and shares the workbench preference");
+  } finally {
+    await browser.close();
+  }
+}
+
+// Actual Studio draw calls use camera-relative clipping at every zoom level.
+async function studioDepthPrecision() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await p.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype;
+      const locations = new WeakMap(), projections = new WeakMap(), states = new WeakMap();
+      const state = gl => {
+        if (!states.has(gl)) states.set(gl, { viewport: [], program: null });
+        return states.get(gl);
+      };
+      window.studioDepthViews = {};
+      const location = proto.getUniformLocation;
+      proto.getUniformLocation = function(program, name) {
+        const loc = location.call(this, program, name);
+        if (loc && name === "projectionMatrix") locations.set(loc, program);
+        return loc;
+      };
+      const use = proto.useProgram;
+      proto.useProgram = function(program) { state(this).program = program; return use.call(this, program); };
+      const viewport = proto.viewport;
+      proto.viewport = function(...args) { state(this).viewport = args; return viewport.apply(this, args); };
+      const matrix = proto.uniformMatrix4fv;
+      proto.uniformMatrix4fv = function(loc, transpose, value, ...rest) {
+        const program = locations.get(loc);
+        if (program) {
+          const offset = rest[0] || 0;
+          projections.set(program, [value[offset + 10], value[offset + 14]]);
+        }
+        return matrix.call(this, loc, transpose, value, ...rest);
+      };
+      const draw = proto.drawElements;
+      proto.drawElements = function(...args) {
+        const st = state(this);
+        const proj = projections.get(st.program);
+        if (proj && this.canvas.closest?.(".studio-stage")) {
+          window.studioDepthViews[st.viewport[0]] = { near: proj[1] / (proj[0] - 1), far: proj[1] / (proj[0] + 1), bits: this.getParameter(this.DEPTH_BITS) };
+        }
+        return draw.apply(this, args);
+      };
+    });
+    const btn = name => p.getByRole("button", { name, exact: true });
+    await p.goto(root + "studio/?sample=gantry-review");
+    const changes = p.getByRole("group", { name: "Detected changes" });
+    await changes.waitFor();
+    const report = await changes.innerText();
+    await btn("Side by side").click();
+    const panes = p.locator(".studio-pane-canvas");
+    await panes.nth(1).waitFor();
+    const capture = async action => {
+      await p.evaluate(() => { window.studioDepthViews = {}; });
+      await action();
+      await p.waitForFunction(() => Object.keys(window.studioDepthViews).length >= 2);
+      return p.evaluate(() => Object.values(window.studioDepthViews));
+    };
+    const wheel = (index, steps, deltaY) => panes.nth(index).evaluate((el, { steps, deltaY }) => {
+      for (let i = 0; i < steps; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+    }, { steps, deltaY });
+    const fit = await capture(() => wheel(0, 1, 100));
+    const far = await capture(() => wheel(0, 40, 100));
+    assert.equal(far.length, 2);
+    for (const [i, depth] of far.entries()) {
+      assert.ok(depth.near > fit[i].near && depth.near > 1000 && depth.far < 10000 && depth.far / depth.near < 2, "far camera must not retain the original tiny near plane");
+      // Conservative upper bound on the world-space displacement of 32 depth units.
+      const unit = depth.far * (depth.far - depth.near) / (depth.near * 2 ** depth.bits);
+      assert.ok(unit * 32 < 0.05, "polygon offset must not hide a solid part several mm away");
+    }
+    assert.ok(Math.abs(far[0].near - far[1].near) < 0.05, "synced panes preserve the same depth interval");
+    assert.equal(await changes.innerText(), report);
+    await btn("Sync views").click();
+    const independent = await capture(() => wheel(0, 32, -100));
+    assert.ok(independent[0].near < far[0].near * 0.5, "left pane zoomed closer");
+    assert.ok(Math.abs(independent[1].near - far[1].near) < 0.05, "right pane kept its own camera");
+    await btn("Sync views").click();
+    const close = await capture(() => wheel(0, 40, -100));
+    assert.ok(close.every(d => d.near > 0 && d.far > d.near && d.far < far[0].far));
+    assert.ok(Math.abs(close[0].near - close[1].near) < 0.05);
+    await btn("Reset view").click();
+    await btn("Single view").click();
+    await p.evaluate(() => { window.studioDepthViews = {}; });
+    await btn("Wipe").click();
+    await p.waitForFunction(() => Object.values(window.studioDepthViews).some(d => d.near > 10 && d.far < 10000));
+    await btn("Overlay").click();
+    assert.equal(await changes.innerText(), report);
+    assert.equal(await p.getByText("WebGL could not be initialized or was lost", { exact: false }).count(), 0);
+    console.log("Studio depth precision across synced, independent, close, wipe and overlay passed");
   } finally {
     await browser.close();
   }
