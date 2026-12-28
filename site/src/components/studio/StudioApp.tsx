@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { STUDIO_SAMPLES } from "./studioSamples";
 import logo from "@/components/logo.json";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
-import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
+import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { defaults, ext, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
@@ -19,6 +19,7 @@ import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecision
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
+import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
@@ -575,7 +576,7 @@ export function StudioApp() {
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
-  const [pairReviewLink, setPairReviewLink] = useState<string | null>(null);
+  const [pairReviewLink, setPairReviewLink] = useState<{ href: string; path: string } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -883,7 +884,8 @@ export function StudioApp() {
   // Keep only the last local review while browsing examples. The browser
   // history entry contains an opaque token, never files or geometry.
   const localReturn = useRef<{ token: string; restore: () => void } | null>(null);
-  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; onInstall?: () => void }) => {
+  const captureLocalReturn = useRef<(() => () => void) | null>(null);
+  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; beforeInstall?: () => void; onInstall?: () => void }) => {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -914,6 +916,7 @@ export function StudioApp() {
         abort.signal.throwIfAborted();
         const built = buildGantry3WayVariants(loaded);
         // Demo revisions have no complete artifact pin here. Keep them session-only.
+        opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, built, built.map(() => null))) return;
         resetReviewContext();
         if (!opts?.preserveViewPrefs) {
@@ -937,6 +940,7 @@ export function StudioApp() {
         const scope = info.source === "demo" ? null : await decisionScope({
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
+        opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, [rev], [scope])) return;
         resetReviewContext();
         if (!opts?.preserveViewPrefs) {
@@ -978,41 +982,57 @@ export function StudioApp() {
     }
   }, [applyPendingRestore, installReview, showToast]);
 
-  function openExample(id: string, forward = false) {
-    if (source.kind !== "local") return void fetchSample(id);
-    const bindings = decisionBindings.current;
-    const restore = () => {
-      compareAbortRef.current?.abort();
-      compareAbortRef.current = null;
-      decisionBindings.current = bindings;
-      decisionsRef.current = decisions;
-      setDecisions(decisions);
-      setVariants(variants);
-      setSource(source);
-      setSampleId(sampleId);
-      setActiveVariantId(activeVariantId);
-      setSelected(selected);
-      setHiddenKeys(hiddenKeys);
-      setIsolated(isolated);
-      setFilterCat(filterCat);
-      setExpandedGroups(expandedGroups);
-      setPanelTab(panelTab);
-      setPanelOpen(panelOpen);
-      setPartSearch(partSearch);
-      setDetailsOpen(detailsOpen);
-      setLayout(layout);
-      setSingleMode(singleMode);
-      setFadeUnchanged(fadeUnchanged);
-      setSynced(synced);
-      setWipe(wipe);
-      setHoverInfo(null);
-      setLoading(false);
-      setProgress(null);
-      setLoadError(null);
-      setFilesOpen(false);
-      setFitKey(k => k + 1);
+  // Capture the most recently committed local view immediately before a
+  // successful sample install, not when its network request starts.
+  useLayoutEffect(() => {
+    if (source.kind !== "local") {
+      captureLocalReturn.current = null;
+      return;
+    }
+    captureLocalReturn.current = () => {
+      const bindings = decisionBindings.current;
+      const savedDecisions = decisionsRef.current;
+      return () => {
+        compareAbortRef.current?.abort();
+        compareAbortRef.current = null;
+        decisionBindings.current = bindings;
+        decisionsRef.current = savedDecisions;
+        setDecisions(savedDecisions);
+        setVariants(variants);
+        setSource(source);
+        setSampleId(sampleId);
+        setActiveVariantId(activeVariantId);
+        setSelected(selected);
+        setHiddenKeys(hiddenKeys);
+        setIsolated(isolated);
+        setFilterCat(filterCat);
+        setExpandedGroups(expandedGroups);
+        setPanelTab(panelTab);
+        setPanelOpen(panelOpen);
+        setPartSearch(partSearch);
+        setDetailsOpen(detailsOpen);
+        setLayout(layout);
+        setSingleMode(singleMode);
+        setFadeUnchanged(fadeUnchanged);
+        setSynced(synced);
+        setWipe(wipe);
+        setHoverInfo(null);
+        setLoading(false);
+        setProgress(null);
+        setLoadError(null);
+        setFilesOpen(false);
+        setFitKey(k => k + 1);
+      };
     };
-    void fetchSample(id, { onInstall() {
+  });
+
+  const openExample = useCallback((id: string, forward = false) => {
+    if (!forward && !captureLocalReturn.current) return void fetchSample(id);
+    let restore: (() => void) | null = null;
+    void fetchSample(id, { beforeInstall() {
+      restore = captureLocalReturn.current?.() ?? null;
+    }, onInstall() {
+      if (!restore) return;
       if (forward) {
         if (localReturn.current) localReturn.current.restore = restore;
         return;
@@ -1023,7 +1043,7 @@ export function StudioApp() {
       history.pushState({ exampleToken: token }, "", "?sample=" + encodeURIComponent(id));
       showToast("Use Back to return to your local review.");
     } });
-  }
+  }, [fetchSample, showToast]);
 
   useEffect(() => {
     const navigate = (event: PopStateEvent) => {
@@ -1039,7 +1059,7 @@ export function StudioApp() {
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  });
+  }, [openExample]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
@@ -1057,7 +1077,7 @@ export function StudioApp() {
         // fetched the new pair. An explicit new tab leaves this review intact.
         if (decisionBindings.current.size) {
           setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
-          setPairReviewLink(href);
+          setPairReviewLink({ href, path: pairMeta.next });
           setFilesTab("pr");
           setFilesOpen(true);
         } else {
@@ -1303,6 +1323,9 @@ export function StudioApp() {
       const abort = new AbortController();
       compareAbortRef.current = abort;
       const newFiles = pairs.map(pair => pair.file);
+      const reserving = pairs.length > 1 && [baseFile, ...newFiles].some(needsCadPrecision);
+      const device = reserving ? comparisonDevice() : null;
+      const installed = device ? variants.map(variant => variant.scene) : [];
 
       setCompareError(null);
       setPrError(null);
@@ -1334,6 +1357,7 @@ export function StudioApp() {
             (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
             settings,
             abort.signal,
+            device ? batchResidentBytes(installed, results.map(result => result.scene)) : 0,
           );
           abort.signal.throwIfAborted();
           out.scene = completedMeshes.reuse(out.scene, batchMeshScope(baseFile.name, nf.name, settings, out.report));
@@ -1355,6 +1379,7 @@ export function StudioApp() {
           });
         }
 
+        if (device) assertBatchMemory(device, installed, results.map(result => result.scene));
         const shouldRestoreFocus = refit?.keyboardTrigger && document.activeElement === refit.keyboardTrigger;
         if (!installReview(abort, {
           kind: "local", baseName: baseFile.name, baseFile,
@@ -1372,6 +1397,7 @@ export function StudioApp() {
         setExpandedGroups(new Set());
         setDetailsOpen(false);
         setCopied(false);
+
         const localKey = `local:${baseFile.name}`;
         setVersionNames((prev) => {
           const next = { ...prev };
@@ -1445,7 +1471,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, rememberReview, showToast, source],
+    [installReview, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -3824,7 +3850,7 @@ export function StudioApp() {
                       {previewNote(prPreview) || `${prPreview.files.length} comparable ${prPreview.files.length === 1 ? "file" : "files"}.`}
                     </p>
                     {prPreview.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
-                    {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Open a robot or drawing in a new tab to keep this list available.</p>}
+                    {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.</p>}
                     {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
                     {refLink && <a className="studio-source-link" href={refLink.href + "/files"}>See all changed files on GitHub <IconExternal /></a>}
                   </div>
@@ -3833,8 +3859,8 @@ export function StudioApp() {
                 {prError && <div className="studio-error-line">{prError}</div>}
                 {pairReviewLink && (
                   <div className="studio-source-note" role="status">
-                    <p>This pull request uses the two-file reviewer. Your current comparison stays open.</p>
-                    <a className="studio-source-link" href={pairReviewLink} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
+                    <p>{mixedPrListing ? pairReviewLink.path + " uses the two-file reviewer." : "This pull request uses the two-file reviewer."} Your current comparison stays open.</p>
+                    <a className="studio-source-link" href={pairReviewLink.href} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
                   </div>
                 )}
 

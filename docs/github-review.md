@@ -1,8 +1,8 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/compair/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
+[See the live review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
-The [first run](https://github.com/Leo-Zh9/compair/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compair/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
+The [CAD review run](https://github.com/Leo-Zh9/compair/actions/runs/52282904886) on PR #440 reports three changes in an instrument enclosure: the shell surface area changed from 40,756.46 to 40,532.46 mm², a cable guide was added (quantity 0 to 1), and the mounting carrier moved 14 mm.
 
 ## Preview a pull request
 

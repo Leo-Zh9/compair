@@ -2613,10 +2613,13 @@ async function drawings() {
   await studioHoverCoalescing();
   await studioNativeIntake();
   await studioSampleAbort();
+  await studioClippedPicking();
   await studioVariantExport();
   await studioLazyPrPairs();
   await studioMixedPrPairs();
+  await studioWholeFitResize();
   await studioDecisionPersistence();
+  await studioBatchMemoryReservation();
   await studioOccurrenceIdentity();
   await studioComparisonSettings();
   await studioUnitRefit();
@@ -2891,17 +2894,21 @@ async function studioDepthPrecision() {
     await btn("Side by side").click();
     const panes = p.locator(".studio-pane-canvas");
     await panes.nth(1).waitFor();
-    const capture = async action => {
-      await p.evaluate(() => { window.studioDepthViews = {}; });
-      await action();
-      await p.waitForFunction(() => Object.keys(window.studioDepthViews).length >= 2);
+    // The pane elements can appear before their cameras and controls have
+    // drawn. Use the two actual scissored projections as the readiness gate.
+    await p.waitForFunction(() => Object.keys(window.studioDepthViews).length === 2);
+    const capture = async (index, steps, deltaY) => {
+      // Clear and dispatch in a single browser task. A frame after a separate
+      // clear command could repopulate the map with pre-gesture projections.
+      await panes.nth(index).evaluate((el, { steps, deltaY }) => {
+        window.studioDepthViews = {};
+        for (let i = 0; i < steps; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+      }, { steps, deltaY });
+      await p.waitForFunction(() => Object.keys(window.studioDepthViews).length === 2);
       return p.evaluate(() => Object.values(window.studioDepthViews));
     };
-    const wheel = (index, steps, deltaY) => panes.nth(index).evaluate((el, { steps, deltaY }) => {
-      for (let i = 0; i < steps; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-    }, { steps, deltaY });
-    const fit = await capture(() => wheel(0, 1, 100));
-    const far = await capture(() => wheel(0, 40, 100));
+    const fit = await capture(0, 1, 100);
+    const far = await capture(0, 40, 100);
     assert.equal(far.length, 2);
     for (const [i, depth] of far.entries()) {
       assert.ok(depth.near > fit[i].near && depth.near > 1000 && depth.far < 10000 && depth.far / depth.near < 2, "far camera must not retain the original tiny near plane");
@@ -2912,11 +2919,15 @@ async function studioDepthPrecision() {
     assert.ok(Math.abs(far[0].near - far[1].near) < 0.05, "synced panes preserve the same depth interval");
     assert.equal(await changes.innerText(), report);
     await btn("Sync views").click();
-    const independent = await capture(() => wheel(0, 32, -100));
+    await p.waitForFunction(() => document.querySelector(".studio-sync-btn")?.getAttribute("aria-pressed") === "false"
+      && document.querySelectorAll(".studio-pane-reset").length === 2);
+    const independent = await capture(0, 32, -100);
     assert.ok(independent[0].near < far[0].near * 0.5, "left pane zoomed closer");
     assert.ok(Math.abs(independent[1].near - far[1].near) < 0.05, "right pane kept its own camera");
     await btn("Sync views").click();
-    const close = await capture(() => wheel(0, 40, -100));
+    await p.waitForFunction(() => document.querySelector(".studio-sync-btn")?.getAttribute("aria-pressed") === "true"
+      && document.querySelectorAll(".studio-pane-reset").length === 0);
+    const close = await capture(0, 40, -100);
     assert.ok(close.every(d => d.near > 0 && d.far > d.near && d.far < far[0].far));
     assert.ok(Math.abs(close[0].near - close[1].near) < 0.05);
     await btn("Reset view").click();
@@ -3717,6 +3728,16 @@ async function studioUnitRefit() {
   try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
+    await p.addInitScript(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function() {
+        if (this.name === "base-meters.obj" && window.holdRefitRead) {
+          window.holdRefitRead = false;
+          await new Promise(resolve => { window.releaseRefitRead = resolve; });
+        }
+        return read.call(this);
+      };
+    });
     const files = p.getByRole("dialog", { name: "Files and versions" });
     const inputs = files.locator("input[type=file]");
     const panel = p.getByRole("group", { name: "Compare revision" });
@@ -3755,10 +3776,16 @@ async function studioUnitRefit() {
     };
     const waitRefit = async (moveFocus = false) => {
       await action.focus();
+      // The tiny OBJ may finish before a separate HUD locator observes it.
+      // Pause one real file read so focus moves during, not after, the refit.
+      if (moveFocus) await p.evaluate(() => { window.holdRefitRead = true; });
       await action.press("Enter");
       if (moveFocus) {
+        await p.waitForFunction(() => typeof window.releaseRefitRead === "function");
         await progress.waitFor();
         await p.locator(".studio-files-trigger").focus();
+        assert.equal(await p.locator(".studio-files-trigger").evaluate(el => document.activeElement === el), true);
+        await p.evaluate(() => { window.releaseRefitRead(); delete window.releaseRefitRead; });
       }
       await progress.waitFor({ state: "hidden" });
       await hint.waitFor({ state: "hidden" });
@@ -4163,19 +4190,52 @@ async function studioLocalHistory() {
     const samples = files.getByRole("region", { name: "Try a sample" }).getByRole("button");
     await samples.first().press("ArrowDown");
     assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
+    let releaseReport;
+    const held = new Promise(resolve => { releaseReport = resolve; });
+    const requestStarted = p.waitForRequest(url => url.url().endsWith("/samples/jubilee-groovemount/report.json"));
+    await p.route("**/samples/jubilee-groovemount/report.json", async route => {
+      await held;
+      await route.continue();
+    });
     await samples.first().click();
+    await requestStarted;
+    // Old review is still installed, and permitted layout/selection edits
+    // must be restored from the successful sample-install boundary.
+    assert.equal(p.url(), root + "studio/?files=1");
+    const wipe = p.getByRole("button", { name: "Wipe", exact: true });
+    const row = list.locator(".studio-list-row").first();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    await wipe.click();
+    await row.click();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "true");
+    assert.equal(await row.getAttribute("aria-pressed"), "false");
+    releaseReport();
     await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
     await list.getByText("19.6 mm · 180°").waitFor();
     await p.goBack();
+    await row.waitFor();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "true");
+    assert.equal(await row.getAttribute("aria-pressed"), "false");
+    assert.equal(await list.innerText(), original);
+    await row.click();
     await flag.waitFor();
     assert.equal(await flag.getAttribute("aria-pressed"), "true");
-    assert.equal(await list.innerText(), original);
+    await flag.click();
+    assert.equal(await flag.getAttribute("aria-pressed"), "false");
+    await p.getByRole("button", { name: "Standard", exact: true }).click();
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    const edited = await list.innerText();
     await p.goForward();
     await list.getByText("19.6 mm · 180°").waitFor();
     await p.goBack();
     await flag.waitFor();
-    assert.equal(await flag.getAttribute("aria-pressed"), "true");
-    assert.equal(await list.innerText(), original);
+    assert.equal(await flag.getAttribute("aria-pressed"), "false");
+    assert.equal(await list.innerText(), edited);
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    console.log("Local review restores selection/layout edits during sample loading and later Back/Forward selection/layout/decision edits");
   } finally { await browser.close(); }
 }
 
@@ -4319,12 +4379,22 @@ async function studioMixedPrPairs() {
     const select = picker.locator("#studio-pr-file");
     assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
-    await picker.getByText("Open a robot or drawing in a new tab to keep this list available.", { exact: true }).waitFor();
+    await picker.getByText("Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     await select.selectOption("0");
+    await picker.getByText("robot.urdf uses the two-file reviewer. Your current comparison stays open.", { exact: true }).waitFor();
+    const separate = picker.getByRole("link", { name: /Open review in Studio/ });
+    await separate.waitFor();
+    const href = new URL(await separate.getAttribute("href"), root);
+    assert.ok(href.pathname.endsWith("/studio/"));
+    assert.equal(href.searchParams.get("review"), "pair");
+    assert.equal(await separate.getAttribute("target"), "_blank");
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.equal(await select.inputValue(), "2");
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
     const [reader] = await Promise.all([
       p.context().waitForEvent("page"),
-      picker.getByRole("link", { name: /Open review in Studio/ }).click(),
+      separate.press("Enter"),
     ]);
     await reader.waitForURL(url => url.pathname.endsWith("/studio/") && url.searchParams.get("review") === "pair");
     const pin = new URLSearchParams(new URL(reader.url()).hash.slice(1));
@@ -4341,7 +4411,8 @@ async function studioMixedPrPairs() {
     assert.deepEqual(raw.slice(2).sort(), pairUrls(names[0]));
     const modelRequests = raw.length;
     await reader.close();
-    assert.equal(await select.locator("option").count(), 5);
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
     await p.reload({ waitUntil: "domcontentloaded" });
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
@@ -4353,5 +4424,313 @@ async function studioMixedPrPairs() {
     await picker.getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     console.log("mixed PR robot route retains exact pins, honest coverage and reload listing guidance");
+  } finally { await browser.close(); }
+}
+
+// Resize an untouched whole-assembly view, not a reviewer's chosen camera.
+async function studioWholeFitResize() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const init = async (viewport, reducedMotion = "reduce") => {
+      const page = await browser.newPage({ viewport, reducedMotion });
+      page.setDefaultTimeout(30000);
+      await page.addInitScript(() => {
+        const proof = window.studioCameraProof = { view: null, draws: 0 };
+        const proto = WebGL2RenderingContext.prototype, names = new WeakMap();
+        const locate = proto.getUniformLocation, uniform = proto.uniformMatrix4fv;
+        const elements = proto.drawElements, arrays = proto.drawArrays;
+        const studio = gl => gl.canvas.closest?.(".studio-stage");
+        proto.getUniformLocation = function(program, name) {
+          const location = locate.call(this, program, name);
+          if (location) names.set(location, name);
+          return location;
+        };
+        proto.uniformMatrix4fv = function(location, transpose, value, ...rest) {
+          if (studio(this) && names.get(location) === "modelViewMatrix") proof.view = Array.from(value).slice(rest[0] || 0, (rest[0] || 0) + 16);
+          return uniform.call(this, location, transpose, value, ...rest);
+        };
+        proto.drawElements = function(...args) { if (studio(this)) proof.draws++; return elements.apply(this, args); };
+        proto.drawArrays = function(...args) { if (studio(this)) proof.draws++; return arrays.apply(this, args); };
+      });
+      // A single origin-anchored part has the same model transform on every
+      // surface/edge draw, so its shader model-view matrix identifies the camera.
+      const mesh = (name, height) => ({ name, mimeType: "text/plain", buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+      await page.goto(root + "studio/?files=1");
+      const picker = page.getByRole("dialog", { name: "Files and versions" });
+      await picker.locator("input[type=file]").nth(0).setInputFiles(mesh("base.obj", 20));
+      await picker.locator("input[type=file]").nth(1).setInputFiles(mesh("head.obj", 24));
+      await picker.getByRole("button", { name: "Compare", exact: true }).click();
+      await page.waitForFunction(() => window.studioCameraProof.view?.length === 16 && window.studioCameraProof.draws > 0);
+      await page.waitForTimeout(300);
+      return page;
+    };
+    const p = await init({ width: 1440, height: 900 });
+    const pose = page => page.evaluate(() => window.studioCameraProof.view.slice());
+    const draws = () => p.evaluate(() => window.studioCameraProof.draws);
+    const near = (a, b) => a.every((value, i) => Math.abs(value - b[i]) <= 0.0002 * Math.max(1, Math.abs(value), Math.abs(b[i])));
+    const settle = async before => {
+      await p.waitForFunction(n => window.studioCameraProof.draws > n, before);
+      // No frame is requested by an idle viewport. Wait until damping stops.
+      let previous = await pose(p), lastDraws = await draws(), idle = 0;
+      for (let i = 0; i < 60; i++) {
+        await p.waitForTimeout(180);
+        const next = await pose(p), count = await draws();
+        idle = count === lastDraws && near(previous, next) ? idle + 1 : 0;
+        if (idle >= 4) return next;
+        previous = next;
+        lastDraws = count;
+      }
+      return previous;
+    };
+    const resize = async (width, height) => {
+      const before = await draws();
+      await p.setViewportSize({ width, height });
+      if (width <= 900) {
+        await p.waitForFunction(() => !document.querySelector(".studio-panel") || document.querySelector('.studio-panel[aria-modal="true"]'));
+        const drawer = p.getByRole("dialog", { name: "Inspector" });
+        if (await drawer.count()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+      }
+      return settle(before);
+    };
+    const stage = p.locator(".studio-stage");
+    const drag = async (dx, dy) => {
+      const box = await stage.boundingBox(), before = await draws();
+      await p.mouse.move(box.x + box.width * .5, box.y + box.height * .5);
+      await p.mouse.down();
+      await p.mouse.move(box.x + box.width * .5 + dx, box.y + box.height * .5 + dy, { steps: 8 });
+      await p.mouse.up();
+      return settle(before);
+    };
+    const reset = async () => {
+      const before = await draws();
+      await p.getByRole("button", { name: "Reset view", exact: true }).click();
+      return settle(before);
+    };
+    const desktop = await pose(p), box = await stage.boundingBox();
+    // A click in empty space is not an orbit, zoom or pan.
+    await p.mouse.click(box.x + 10, box.y + 10);
+    assert.ok(near(await pose(p), desktop));
+    const phone = await resize(390, 844);
+    assert.ok(!near(phone, desktop), "the untouched pose refits the portrait aspect");
+    const fresh = await init({ width: 390, height: 844 });
+    assert.ok(near(phone, await pose(fresh)), "resized and freshly fitted phone views agree");
+    await fresh.close();
+    assert.ok(near(await resize(1440, 900), desktop), "the untouched fit reverses to desktop");
+
+    const turned = await drag(85, 45);
+    assert.ok(!near(turned, desktop));
+    const orbitResized = await resize(390, 844);
+    assert.ok(near(orbitResized, turned), `manual orbit is preserved: ${JSON.stringify({ turned, orbitResized })}`);
+    await resize(1440, 900);
+    await p.getByRole("button", { name: "Pan", exact: true }).click();
+    const panned = await drag(60, 30);
+    assert.ok(!near(panned, turned));
+    assert.ok(near(await resize(390, 844), panned), "manual pan is preserved");
+    const phoneBox = await stage.boundingBox(), beforeWheel = await draws();
+    await p.mouse.move(phoneBox.x + phoneBox.width / 2, phoneBox.y + phoneBox.height / 2);
+    await p.mouse.wheel(0, -600);
+    const zoomed = await settle(beforeWheel);
+    assert.ok(!near(zoomed, panned));
+    assert.ok(near(await resize(1440, 900), zoomed), "manual zoom is preserved");
+    await reset();
+    const open = p.getByRole("button", { name: /^Open inspector panel/ });
+    if (await open.count()) await open.click();
+    const beforeFocus = await draws();
+    await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+    const focused = await settle(beforeFocus);
+    assert.ok(!near(focused, desktop));
+    assert.ok(near(await resize(390, 844), focused), "selected-part framing is preserved");
+    const resetPhone = await reset();
+    assert.ok(near(resetPhone, phone), "explicit Reset restores whole-fit ownership");
+    const resetDesktop = await resize(1440, 900);
+    assert.ok(near(resetDesktop, desktop), `Reset fit reverses to desktop: ${JSON.stringify({ desktop, resetDesktop, resetPhone })}`);
+    const beforeTheme = await draws();
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    assert.ok(near(await settle(beforeTheme), desktop), "same-size theme change does not move the camera");
+    // Default-motion Reset may still be animating when a device rotates.
+    // Its destination must become the new whole fit, not the old aspect.
+    const animated = await init({ width: 1440, height: 900 }, "no-preference");
+    const start = await pose(animated), animBox = await animated.locator(".studio-stage").boundingBox();
+    await animated.mouse.move(animBox.x + animBox.width / 2, animBox.y + animBox.height / 2);
+    await animated.mouse.wheel(0, -600);
+    await animated.waitForFunction(old => window.studioCameraProof.view.some((value, i) => Math.abs(value - old[i]) > 0.01), start);
+    await animated.getByRole("button", { name: "Reset view", exact: true }).click();
+    await animated.setViewportSize({ width: 390, height: 844 });
+    await animated.waitForFunction(() => !document.querySelector(".studio-panel") || document.querySelector('.studio-panel[aria-modal="true"]'));
+    const animDrawer = animated.getByRole("dialog", { name: "Inspector" });
+    if (await animDrawer.count()) await animDrawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await animated.waitForFunction(expected => window.studioCameraProof.view.every((value, i) =>
+      Math.abs(value - expected[i]) <= 0.0002 * Math.max(1, Math.abs(value), Math.abs(expected[i]))), phone);
+    await animated.close();
+    console.log("Studio whole-fit resize, reverse, click, orbit, pan, zoom, focus and animated Reset passed");
+  } finally { await browser.close(); }
+}
+
+// A multi-CAD comparison reserves the current scene before a reader starts.
+async function studioBatchMemoryReservation() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    await p.addInitScript(() => {
+      Object.defineProperty(navigator, "deviceMemory", { value: 0.5 });
+      let workers = 0;
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker { constructor(...args) { super(...args); workers++; } };
+      window.readerWorkers = () => workers;
+      const read = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = async function () {
+        if (this.name === "delayed.step") await new Promise(resolve => { window.releaseBatchRead = resolve; });
+        return read.call(this);
+      };
+    });
+    await p.goto(root + "studio/?sample=jubilee-groovemount");
+    const group = p.getByRole("group", { name: "Detected changes" });
+    const row = group.locator(".studio-list-row").first();
+    await row.click();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    const selected = group.locator(".studio-list-row[aria-pressed=true]");
+    const context = { url: p.url(), row: await selected.getAttribute("data-review-change"), workers: await p.evaluate(() => window.readerWorkers()) };
+    const trigger = p.getByRole("button", { name: /^Files and versions/ });
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    const selectFiles = async (name) => {
+      const input = picker.locator("input[type=file]");
+      if (await input.count() === 2) await picker.getByRole("button", { name: "Add version", exact: true }).click();
+      // The synthetic source is intended only for preflight: 1400 counted STEP
+      // faces fit the old 450 MiB single-pair estimate, but not with Jubilee resident.
+      const contents = Array.from({ length: 1400 }, (_, i) => `#${i + 1}=ADVANCED_FACE();\n`).join("");
+      for (const [index, fileName] of [[0, name], [1, "head.step"], [2, "another.step"]]) {
+        await input.nth(index).setInputFiles({ name: fileName, mimeType: "text/plain", buffer: Buffer.from(contents) });
+      }
+      await picker.getByRole("button", { name: "Compare 3 versions", exact: true }).click();
+    };
+    const unchanged = async () => {
+      assert.equal(p.url(), context.url);
+      assert.equal(await flag.getAttribute("aria-pressed"), "true");
+      assert.equal(await selected.getAttribute("data-review-change"), context.row);
+      assert.equal(await p.evaluate(() => window.readerWorkers()), context.workers);
+    };
+    await trigger.click();
+    await selectFiles("delayed.step");
+    await p.waitForFunction(() => typeof window.releaseBatchRead === "function");
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await p.evaluate(() => { window.releaseBatchRead(); });
+    await unchanged();
+    await trigger.click();
+    await selectFiles("base.step");
+    await picker.getByText(/batch and the current review may exceed this device's estimated 450 MB comparison memory budget/).waitFor();
+    await picker.getByRole("button", { name: "Close modal" }).click();
+    await unchanged();
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    await share.click();
+    const saved = p.waitForEvent("download");
+    await p.getByRole("dialog", { name: "Share link" }).getByRole("button", { name: "Save JSON", exact: true }).click();
+    const report = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+    assert.match(report.title, /Jubilee/i);
+    assert.deepEqual(Object.values(report.review), ["investigate"]);
+    console.log("CAD batch reservation refuses before worker start and retains the current review on refusal/cancel");
+  } finally {
+    await browser.close();
+  }
+}
+
+// Two added objects overlap in the default camera. The nearer object is
+// clipped at the middle of the wipe; picking must reach the visible rear.
+async function studioClippedPicking() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    // A visible canvas or a changed slider value does not establish that
+    // the demand-rendered scene has actually drawn its new state.
+    await p.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype;
+      const clear = proto.clear, arrays = proto.drawArrays, elements = proto.drawElements;
+      const studio = gl => gl.canvas.closest?.(".studio-stage");
+      window.pickFrame = { sequence: 0, cubes: 0 };
+      proto.clear = function(...args) {
+        if (studio(this)) window.pickFrame = { sequence: window.pickFrame.sequence + 1, cubes: 0 };
+        return clear.apply(this,args);
+      };
+      const count = (gl, mode, n) => {
+        if (studio(gl) && mode === gl.TRIANGLES && n === 36) window.pickFrame.cubes++;
+      };
+      proto.drawArrays = function(mode, first, n) {
+        count(this, mode, n);
+        return arrays.call(this,mode,first,n);
+      };
+      proto.drawElements = function(mode,n,type,offset) {
+        count(this, mode, n);
+        return elements.call(this,mode,n,type,offset);
+      };
+    });
+    const cube = (name, [x,y,z], r) => {
+      const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
+      return `o ${name}\n` + vs.map(([a,b,c]) => `v ${x+a*r} ${y+b*r} ${z+c*r}\n`).join("") +
+        faces.map(f => "f " + f.map(i => i-9).join(" ") + "\n").join("");
+    };
+    const anchor = cube("anchor", [0,0,-7],1);
+    const front = cube("front", [-14.5,-10,8.5],3);
+    const rear = cube("rear", [14.5,10,-8.5],3);
+    const obj = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+    await p.goto(root + "studio/?files=1");
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    await files.locator("input[type=file]").nth(0).setInputFiles(obj("before.obj",anchor));
+    await files.locator("input[type=file]").nth(1).setInputFiles(obj("after.obj", anchor+front+rear));
+    await files.getByRole("button", { name: "Compare", exact: true }).click();
+    const changes = p.getByRole("group", { name: "Detected changes" });
+    const frontRow = changes.getByRole("button",{name:"Front Added",exact:true});
+    const rearRow = changes.getByRole("button",{name:"Rear Added",exact:true});
+    await frontRow.waitFor();
+    await rearRow.waitFor();
+    const btn = name => p.getByRole("button", {name,exact:true});
+    await btn("Wipe").click();
+    const slider = p.getByRole("slider", {name:"Before and after wipe position"});
+    const canvas = p.locator(".studio-stage canvas");
+    await canvas.waitFor();
+    const center = async () => {
+      const b = await canvas.boundingBox();
+      return {x:b.x+b.width/2,y:b.y+b.height/2};
+    };
+    const rendered = async (cubes, previous = -1) => {
+      await p.waitForFunction(({cubes,previous}) => window.pickFrame.sequence > previous &&
+        window.pickFrame.cubes === cubes, {cubes,previous});
+    };
+    // The cube draw calls contain 36 triangle indices each. Count them
+    // separately from the reticle. A wipe draws four cubes, pure head three.
+    await rendered(4);
+    const midFrame = await p.evaluate(() => window.pickFrame.sequence);
+    await slider.press("End");
+    await p.waitForFunction(() => document.querySelector('[aria-label="Before and after wipe position"]').getAttribute("aria-valuenow")==="100");
+    await rendered(3, midFrame);
+    const a = await center();
+    await p.mouse.move(a.x-2,a.y);
+    await p.mouse.move(a.x,a.y);
+    await p.locator(".studio-hover-tip-name").filter({hasText:/^Front$/}).waitFor();
+    await p.mouse.click(a.x,a.y);
+    await p.waitForFunction(() => [...document.querySelectorAll(".studio-list-row[aria-pressed=true]")].some(el=>el.textContent.includes("Front")));
+    await p.keyboard.press("Escape");
+    await btn("Reset view").click();
+    const frontFrame = await p.evaluate(() => window.pickFrame.sequence);
+    await slider.press("Home");
+    for (let i=0;i<10;i++) await slider.press("Shift+ArrowRight");
+    await p.waitForFunction(() => document.querySelector('[aria-label="Before and after wipe position"]').getAttribute("aria-valuenow")==="50");
+    await rendered(4, frontFrame);
+    const b = await center();
+    assert.deepEqual(b,a);
+    await p.mouse.move(b.x-2,b.y);
+    await p.mouse.move(b.x,b.y);
+    await p.locator(".studio-hover-tip-name").filter({hasText:/^Rear$/}).waitFor();
+    await p.mouse.click(b.x,b.y);
+    await p.waitForFunction(() => [...document.querySelectorAll(".studio-list-row[aria-pressed=true]")].some(el=>el.textContent.includes("Rear")));
+    assert.equal(await frontRow.getAttribute("aria-pressed"),"false");
+    assert.equal(await rearRow.getAttribute("aria-pressed"),"true");
+    console.log("Studio wipe picks the visible rear object, not the clipped front object");
   } finally { await browser.close(); }
 }

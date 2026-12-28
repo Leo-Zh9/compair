@@ -20,15 +20,13 @@ import "./home.css";
 
 const studio = asset("/studio/");
 const example = studio + "?sample=" + DEFAULT_SAMPLE;
+const revisionPath = "examples/instrument-enclosure/enclosure.step";
 const preview = asset(previewHref({
-  repo: "Leo-Zh9/compair", pr: "6", run: "50407352971",
-  base: "eafaae95b8683f4c4f6de52fd16fd4733c3cc0c1",
-  head: "3bc2b97023d2e77eac808e07f5aa520f11a2f36c",
-  files: ["arm.urdf", "mount.stl"].map(name => {
-    const path = "examples/bench-arm/" + name;
-    return { old: path, next: path };
-  }),
-  settings: { base: "mm", head: "mm", tolerance: 0.15 }, index: 1,
+  repo: "Leo-Zh9/compair", pr: "440", run: "",
+  base: "ff5c97835ca5065003c9f15d8c0296332ec655c3",
+  head: "c8c7b0602dc45cbf3cf447212aa10b51e183e4a9",
+  files: [{ old: revisionPath, next: revisionPath }],
+  settings: { base: "mm", head: "mm", tolerance: 0.15 }, index: 0,
 }));
 
 function Arrow({ diagonal = false }) {
