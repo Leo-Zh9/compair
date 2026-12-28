@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { readFile } from "node:fs/promises";
+import { parsePreview } from "../src/lib/githubPreview.ts";
+
+export async function checkReviewEntry() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  const [base, head] = ["a", "b"].map(c => c.repeat(40));
+  const plate = radius => ["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100", "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n");
+  const mesh = height => `o part\nv 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`;
+  const q = new URLSearchParams({ repo: "owner/review-entry", pr: "12", run: "3", base, head, unit: "mm", t: "0.15", index: "2" });
+  const pairs = [["cad/part.obj", "cad/part.obj"], ["robot/arm.urdf", "robot/arm.urdf"], ["plan/old.dxf", "plan/new.dxf"]];
+  for (const [old, next] of pairs) { q.append("old", old); q.append("new", next); }
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", permissions: ["clipboard-write", "clipboard-read"] });
+    p.setDefaultTimeout(30000);
+    const requests = [], errors = [];
+    p.on("pageerror", e => errors.push(e.message));
+    p.on("request", r => { if (r.url().includes("raw.githubusercontent.com") || r.url().includes("/samples/") || r.url().includes("private.obj")) requests.push(r.url()); });
+    for (const [i, commit] of [base, head].entries()) {
+      const robot = (await readFile(new URL(`../public/examples/arm-v${i + 1}.urdf`, import.meta.url), "utf8"))
+        .replace('<link name="forearm">', '<link name="forearm"><visual><geometry><mesh filename="private.obj"/></geometry></visual>');
+      const body = [mesh(20 + i * 4), robot, plate(10 + i * 5)];
+      for (const [j, paths] of pairs.entries()) {
+        await p.route(`https://raw.githubusercontent.com/owner/review-entry/${commit}/${paths[i]}`, route => route.fulfill({ body: body[j], headers: { "access-control-allow-origin": "*" } }));
+      }
+    }
+    const entry = p.locator(".review-shell[data-canonical-review]");
+    const row = p.locator(".change").first();
+    const nav = p.getByRole("navigation", { name: "Changed files" });
+    const source = index => parsePreview(new URLSearchParams(new URL(p.url()).hash.slice(1))).index === index;
+    const verifyPair = async (index, label) => {
+      await entry.waitFor();
+      await entry.getByText(label, { exact: true }).waitFor();
+      await row.waitFor();
+      assert.equal(await nav.getByRole("button").nth(index).getAttribute("aria-pressed"), "true");
+      assert.ok(source(index));
+      const current = parsePreview(new URLSearchParams(new URL(p.url()).hash.slice(1)));
+      assert.deepEqual(current.files, parsePreview(q).files);
+      assert.equal(current.base, base); assert.equal(current.head, head);
+      assert.equal(current.settings.tolerance, 0.15);
+      assert.equal(new URL(p.url()).searchParams.get("review"), "pair");
+      assert.equal(await p.getByRole("link", { name: "Open workbench" }).count(), 0);
+    };
+    // The actual selected drawing, rather than the first model, is rendered.
+    await p.goto(root + "studio/?preview=1#" + q);
+    await verifyPair(2, "Drawing review");
+    console.log("selected drawing loaded");
+    assert.deepEqual(requests.filter(u => u.includes("raw.githubusercontent.com")).sort(), [
+      `https://raw.githubusercontent.com/owner/review-entry/${base}/plan/old.dxf`,
+      `https://raw.githubusercontent.com/owner/review-entry/${head}/plan/new.dxf`,
+    ].sort());
+    const drawingView = p.getByRole("application", { name: /Drawing, arrow keys move/ });
+    await drawingView.waitFor();
+    await p.getByLabel("Comparison mode").selectOption("wipe");
+    await p.getByRole("button", { name: "Fit", exact: true }).click();
+    // The drawer mounts before the renderer has committed its camera. A real
+    // keyboard pan and repeated copy wait for the camera to reach the link.
+    await drawingView.focus();
+    await p.keyboard.press("ArrowRight");
+    let share;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await p.waitForTimeout(250);
+      await p.locator(".copy-view").click();
+      const copied = await p.evaluate(() => navigator.clipboard.readText());
+      if (copied) {
+        share = new URL(copied);
+        if (new URLSearchParams(share.hash.slice(1)).has("wipeCam")) break;
+      }
+    }
+    assert.ok(share && new URLSearchParams(share.hash.slice(1)).has("wipeCam"), "drawing camera is exported");
+    assert.match(share.pathname, /\/studio\/$/);
+    assert.equal(share.searchParams.get("review"), "pair");
+    const view = new URLSearchParams(share.hash.slice(1));
+    assert.equal(view.get("index"), "2");
+    const cam = view.get("wipeCam").split(",").map(Number);
+    assert.ok(Math.hypot(cam[0] - cam[3], cam[1] - cam[4]) < 0.001 * Math.abs(cam[2] - cam[5]), "drawing remains top-down");
+    await p.goto(share.href);
+    await verifyPair(2, "Drawing review");
+    await nav.getByRole("button").nth(1).click();
+    await verifyPair(1, "Robot review");
+    console.log("robot selected");
+    await p.getByRole("tab", { name: "Report", exact: true }).click();
+    await p.getByText(/Schematic view. External mesh paths and scales are compared/).first().waitFor();
+    assert.ok(!requests.some(url => url.includes("private.obj")), "referenced mesh is not fetched");
+    await p.getByRole("tab", { name: "Changes", exact: true }).click();
+    await nav.getByRole("button").nth(0).click();
+    await verifyPair(0, "Model review");
+    console.log("model selected in pair reader");
+    await p.reload();
+    await verifyPair(0, "Model review");
+    await p.getByRole("button", { name: "Switch to dark theme" }).click();
+    await entry.locator("xpath=.").waitFor();
+    assert.equal(await entry.getAttribute("data-studio-theme"), "dark");
+    for (const [width, height] of [[320, 568], [390, 844], [568, 320], [834, 1194]]) {
+      await p.setViewportSize({ width, height });
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${width}x${height} page fits`);
+      const bad = await entry.locator(".mast").evaluate(el => [...el.querySelectorAll(":scope > a, :scope > button")].flatMap(control => {
+        const b = control.getBoundingClientRect();
+        return b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 ? [] : [[control.textContent, control.getAttribute("aria-label"), b.x, b.width, b.y, b.height, getComputedStyle(control).display]];
+      }));
+      assert.deepEqual(bad, [], `${width}x${height} mast controls fit`);
+    }
+    await p.setViewportSize({ width: 1280, height: 900 });
+    const modelOnly = new URLSearchParams(q);
+    modelOnly.delete("old"); modelOnly.delete("new"); modelOnly.set("index", "0");
+    modelOnly.append("old", pairs[0][0]); modelOnly.append("new", pairs[0][1]);
+    await p.goto(root + "studio/?preview=1#" + modelOnly);
+    await p.locator(".studio-root .studio-share-btn:enabled").waitFor();
+    assert.equal(await entry.count(), 0, "model-only still opens native Studio");
+    await p.goto(root + "compare/?preview=1#" + q);
+    await row.waitFor();
+    assert.equal(await entry.count(), 0, "old compatibility route remains its own reviewer");
+    assert.ok(source(2));
+    const canonicalLink = p.getByRole("link", { name: "Open review in Studio" });
+    const samePair = new URL(await canonicalLink.getAttribute("href"), root);
+    assert.equal(samePair.hash, new URL(p.url()).hash);
+    assert.equal(samePair.searchParams.get("review"), "pair");
+    await p.locator(".copy-view").click();
+    assert.match(new URL(await p.evaluate(() => navigator.clipboard.readText())).pathname, /\/compare\/$/);
+
+    await p.goto(root + "studio/?sample=doomcube-frame");
+    await entry.waitFor();
+    await row.waitFor();
+    assert.ok(requests.some(url => url.includes("/samples/doomcube-frame/")));
+    for (const address of ["studio/?sample=unknown", "studio/?preview=1#repo=invalid", "compare/?sample=unknown"]) {
+      requests.length = 0;
+      await p.goto(root + address);
+      await p.getByText(/sample does not exist|Invalid GitHub preview link/).first().waitFor();
+      assert.deepEqual(requests, [], `${address} never silently fetches another source`);
+    }
+    // A fresh PR starts with a model, but its complete mixed file list selects
+    // the canonical pair reader before the first file is compared.
+    await p.route("https://api.github.com/repos/owner/review-entry/pulls/12", route => route.fulfill({
+      json: { base: { sha: base }, head: { sha: head } }, headers: { "access-control-allow-origin": "*" },
+    }));
+    await p.route(`https://api.github.com/repos/owner/review-entry/compare/${base}...${head}?per_page=1`, route => route.fulfill({
+      json: { merge_base_commit: { sha: base }, files: pairs.map(([old, next]) => ({ status: old === next ? "modified" : "renamed", filename: next, previous_filename: old })) },
+      headers: { "access-control-allow-origin": "*" },
+    }));
+    const openPull = async () => {
+      const dlg = p.getByRole("dialog", { name: "Files and versions" });
+      await dlg.waitFor();
+      await dlg.getByRole("tab", { name: "Pull request" }).click();
+      await dlg.getByRole("textbox", { name: "GitHub pull request URL" }).fill("https://github.com/owner/review-entry/pull/12");
+      await dlg.getByRole("button", { name: "Open pull request" }).click();
+    };
+    await p.goto(root + "studio/?files=1");
+    await openPull();
+    await verifyPair(0, "Model review");
+    const legacyNative = new URLSearchParams(q); legacyNative.set("index", "0");
+    await p.goto(root + "studio/?preview=1&layout=single&mode=wipe#" + legacyNative);
+    await p.locator(".studio-root .studio-share-btn:enabled").waitFor();
+    assert.equal(await entry.count(), 0, "explicit original native view survives");
+    assert.equal(new URL(p.url()).searchParams.get("mode"), "wipe");
+
+    // A local review cannot be reloaded by an inert hash or unloaded by a
+    // public mixed PR that might fail in the other reader.
+    await p.goto(root + "studio/?files=1");
+    const local = p.getByRole("dialog", { name: "Files and versions" });
+    for (const [i, height] of [20, 24].entries()) await local.locator("input[type=file]").nth(i).setInputFiles({
+      name: `local-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(mesh(height)),
+    });
+    await local.getByRole("button", { name: "Compare", exact: true }).click();
+    await p.locator(".studio-root .studio-share-btn:enabled").waitFor();
+    await p.locator(".studio-list-row").first().click();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    await p.evaluate(() => { location.hash = "inert"; });
+    await p.waitForTimeout(250);
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    await p.locator(".studio-files-trigger").click();
+    await local.waitFor();
+    assert.equal(await local.locator(".studio-file-slot[data-filled=true]").count(), 2);
+    await openPull();
+    const separate = local.getByRole("link", { name: /Open review in Studio/ });
+    await separate.waitFor();
+    const separateUrl = new URL(await separate.getAttribute("href"), root);
+    assert.equal(separateUrl.searchParams.get("review"), "pair");
+    assert.equal(parsePreview(new URLSearchParams(separateUrl.hash.slice(1))).index, 0);
+    assert.equal(await separate.getAttribute("target"), "_blank");
+    assert.match(p.url(), /studio\/\?files=1#inert$/);
+    await p.context().route("https://raw.githubusercontent.com/**", route => route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" } }));
+    const popup = p.waitForEvent("popup");
+    await separate.click();
+    const failed = await popup;
+    await failed.getByText(/GitHub could not provide both public revisions/).waitFor();
+    await failed.close();
+    await local.getByRole("button", { name: "Close modal" }).click();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    await p.getByRole("button", { name: "Share link", exact: true }).click();
+    const localSaved = p.waitForEvent("download");
+    await p.getByRole("button", { name: "Save JSON", exact: true }).click();
+    const localReport = JSON.parse(await readFile(await (await localSaved).path(), "utf8"));
+    assert.equal(localReport.title, "local-0.obj → local-1.obj");
+    assert.ok(Object.values(localReport.review).includes("investigate"));
+    await p.context().unroute("https://raw.githubusercontent.com/**");
+    // The same canonical entry still has a meaningful report without WebGL.
+    await p.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type === "webgl" || type === "webgl2" ? null : get.call(this, type, ...args);
+      };
+    });
+    await p.goto(root + "studio/?preview=1#" + q);
+    await verifyPair(2, "Drawing review");
+    await p.getByText("3D view is not available in this browser. The list of changes works without it.").waitFor();
+    await p.getByRole("tab", { name: "Report", exact: true }).click();
+    const saved = p.waitForEvent("download");
+    await p.getByRole("button", { name: "Save JSON ↓", exact: true }).click();
+    const exported = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+    assert.equal(exported.source, "https://github.com/owner/review-entry/pull/12");
+    assert.ok(exported.report.changes.length > 0);
+    assert.deepEqual(errors, []);
+    console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
+  } finally {
+    await browser.close();
+  }
+}

@@ -9,6 +9,8 @@ const allSamples = sampleIndex as unknown as SampleInfo[];
 export const SAMPLES = ["jubilee-groovemount", "stealthburner-cw2", "voron-tap-r6-r8"]
   .map(name => allSamples.find(sample => sample.name === name)!);
 
+export const exactSample = (name: string) => allSamples.find(s => s.name === name);
+
 export const sampleByName = (name: string | null | undefined) =>
   allSamples.find((s) => s.name === name) ?? allSamples.find((s) => s.name === DEFAULT_SAMPLE) ?? allSamples[0];
 
