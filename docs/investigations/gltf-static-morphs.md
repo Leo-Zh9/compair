@@ -26,7 +26,7 @@ The original triangle therefore reaches 1500 mm along Y. An implementation must 
 
 ## Implementation boundaries and acceptance cases
 
-Use the source primitive's declared target attributes, not the loader's substituted arrays. Resolve each mesh's initial weights, node override and missing-weight default (zero); validate a common target count across morph-bearing primitives (primitives without targets are all-zero deltas) and finite values without clamping valid signed or out-of-range weights. Use loader-decoded accessors (including sparse/interleaved values) only when they correspond to a declared POSITION. Validate counts, components, index ranges and finite results. Accumulate positions in double precision, apply skinning once to the morphed position, then apply the node's world matrix and convert meters to millimeters. Preserve the original topology. Rebase only for rendering as in the existing precision path; do not claim source precision lost at import.
+Use the source primitive's declared target attributes, not the loader's substituted arrays. Resolve each mesh's initial weights, node override and missing-weight default (zero); require the same number and order of morph targets across every primitive of the mesh (reject a missing target array when another primitive has targets) and finite values without clamping valid signed or out-of-range weights. Use loader-decoded accessors (including sparse/interleaved values) only when they correspond to a declared POSITION. Validate counts, components, index ranges and finite results. Accumulate positions in double precision, apply skinning once to the morphed position, then apply the node's world matrix and convert meters to millimeters. Preserve the original topology. Rebase only for rendering as in the existing precision path; do not claim source precision lost at import.
 
 | Case | Independent expected result |
 |---|---|
@@ -36,7 +36,7 @@ Use the source primitive's declared target attributes, not the loader's substitu
 | Sparse POSITION target, interleaved base | Absent sparse entries are zero deltas; independently decoded explicit entries are added exactly. |
 | Signed weights, mirrored/nonuniform parent, far origin | Weighted local delta is transformed as a vector (no extra translation); reflected winding follows existing path; small finite displacement is not lost in Float32 world coordinates. |
 | Morph and skin together | Weighted positional deltas precede joint matrices in bind space. A noncommuting transform fixture catches reversal and double application. |
-| Multiple primitives and scenes | All morph-bearing primitives use the same node weights by source index; a primitive without targets remains unchanged. A non-default scene remains partial, with omission disclosed even where no differences are listed. |
+| Multiple primitives and scenes | All primitives of a morph-bearing mesh use the same node weights by source index. A target may omit POSITION; that target adds no positional delta. A primitive missing its required target array is invalid. A non-default scene remains partial, with omission disclosed even where no differences are listed. |
 | Animation-only edit | No claim of animation equality; disclose static-rest scope regardless of whether stored weights differ. |
 | Invalid target count, accessor bounds, non-finite weights/deltas, excessive expanded work | Fixed actionable refusal or explicit incomplete result. No undeformed fallback, invented geometry or unbounded allocation. |
 
