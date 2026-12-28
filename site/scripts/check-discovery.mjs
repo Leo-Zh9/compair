@@ -71,7 +71,17 @@ for (const [path, canonical] of pages) {
     assert.ok(prLink);
     assert.match(prLink.getAttribute("href"), /studio\/\?preview=1#/);
     const preview = new URL(prLink.getAttribute("href"), SITE_URL);
-    assert.equal(new URLSearchParams(preview.hash.slice(1)).get("index"), "1");
+    const params = new URLSearchParams(preview.hash.slice(1));
+    assert.equal(params.get("repo"), "Leo-Zh9/compair");
+    assert.equal(params.get("pr"), "440");
+    assert.equal(params.get("base"), "ff5c97835ca5065003c9f15d8c0296332ec655c3");
+    assert.equal(params.get("head"), "c8c7b0602dc45cbf3cf447212aa10b51e183e4a9");
+    assert.equal(params.has("run"), false, "this is a browser preview, not an Action run");
+    assert.equal(params.get("index"), "0");
+    assert.deepEqual(params.getAll("old"), ["examples/instrument-enclosure/enclosure.step"]);
+    assert.deepEqual(params.getAll("new"), params.getAll("old"));
+    assert.equal(params.get("unit"), "mm");
+    assert.equal(params.get("t"), "0.15");
   } else {
     assert.notEqual(title, homeTitle, path);
     assert.notEqual(description, homeDescription, path);
