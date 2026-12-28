@@ -532,6 +532,9 @@ func isValidPrintResult(res PrintMatchResult) bool {
 	return true
 }
 
+// PrintMatchVersion returns the algorithm token used to key the matcher cache.
+func (r *Runner) PrintMatchVersion() string { return r.printMatchAlgo() }
+
 func (r *Runner) printMatchAlgo() string {
 	if r.printMatchVer != "" {
 		return r.printMatchVer
