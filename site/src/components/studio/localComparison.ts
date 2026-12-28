@@ -1,4 +1,4 @@
-import { defaults, ext, kind, validate, type Settings, type Unit } from "../../formats/settings.ts";
+import { defaults, ext, kind, units, validate, type Settings, type Unit } from "../../formats/settings.ts";
 import { formatForExtension } from "../../formats/registry.ts";
 import { pairError } from "../../lib/filePair.ts";
 
@@ -36,4 +36,31 @@ export function localComparison(base: File, baseUnit: Unit, slots: readonly Loca
       throw new Error("Use Advanced compare for URDF, expanded Xacro or DXF files.");
     return { id: slot.id, file: slot.file, customName: slot.customName, settings: Object.freeze(settings) };
   });
+}
+
+export type UnitFit = Readonly<{ side: "base" | "head"; unit: Unit }>;
+export type InstalledLocalBatch = Readonly<{
+  baseFile: File;
+  baseUnit: Unit;
+  options: Readonly<LocalOptions>;
+  nameSlots: readonly Readonly<{ id: number; file: File; variantId: string; unit: Unit }>[];
+}>;
+
+// A fit is a suggestion for one installed pair. The base is shared by every
+// revision; changing one head's unit does not change the other heads.
+export function refitLocalBatch(batch: InstalledLocalBatch, variantId: string, hint: UnitFit) {
+  const target = batch.nameSlots.find(slot => slot.variantId === variantId);
+  if (!target || !Object.hasOwn(units, hint.unit)) return null;
+  const file = hint.side === "base" ? batch.baseFile : hint.side === "head" ? target.file : null;
+  const previous = hint.side === "base" ? batch.baseUnit : target.unit;
+  if (!unitlessModel(file) || hint.unit === previous) return null;
+  return {
+    baseFile: batch.baseFile,
+    baseUnit: hint.side === "base" ? hint.unit : batch.baseUnit,
+    options: batch.options,
+    slots: batch.nameSlots.map(slot => ({
+      id: slot.id, file: slot.file, customName: null,
+      unit: hint.side === "head" && slot === target ? hint.unit : slot.unit,
+    })),
+  };
 }
