@@ -6,6 +6,7 @@ exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65
 66 for a damaged file, 124 when the time ran out and 137 when the memory did. The tool writes
 datum-json/NUMBER.ATTEMPT/report.json and no other result.
 A file that fails, never ends or needs too much memory does not stop the others.
+With a token in GH_TOKEN the comment on the pull request follows the results, see progress.py.
 Only this program reads the repository. The tools get the two versions of a file in datum-work, and run there.
 """
 
@@ -23,6 +24,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import progress
 from result_file import load
 from results import FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, WHY, is_step, read_files, tells, timed_out
 
@@ -45,6 +47,10 @@ EXAMPLE_FILES = 90
 EXAMPLE_LIMIT = 220  # seconds for all of the example, also without a limit for the review
 # Git LFS counts what it sends, so all files that are tried may load this many bytes together.
 EXAMPLE_LFS = 100_000_000
+
+INTERVAL = 20  # seconds between two updates of the comment, at least
+TOKEN = os.environ.pop("GH_TOKEN", "")  # the tools do not get it
+news, over = threading.Event(), threading.Event()  # a file has a result, and all of them have one
 
 setup = (FOLDER / "datum-setup.json").read_text(encoding="utf-8")
 examples = json.loads(setup)["examples"] if setup else []
@@ -297,6 +303,7 @@ def work(i, kind, slots, job, *args):
                 finish("prints", str(code))
             else:
                 keep(i, kind, code, time.monotonic() - begin)
+                news.set()
         give_back(slots)
 
 
@@ -390,6 +397,25 @@ def compare_all(reader):
         (RESULTS / "review-limit").touch()
 
 
+def update_comment():
+    try:
+        progress.post(TOKEN, running=True)
+    except Exception as error:  # the review goes on, and its end posts the comment again
+        print(f"Could not update the comment: {type(error).__name__}: {error}", file=sys.stderr)
+
+
+def follow():
+    """Update the comment when there is news, until the review is over."""
+    update_comment()  # the comment of an earlier run says that the review started again
+    while True:
+        news.wait()
+        news.clear()
+        if over.is_set():
+            return
+        update_comment()
+        over.wait(INTERVAL)
+
+
 def stop(number, _):
     """End everything when the run is cancelled. The results that are there stay."""
     global stopping
@@ -414,7 +440,12 @@ if __name__ == "__main__":
     # The tools can print a file name in an error, and a line that starts with :: is a command to GitHub.
     token = secrets.token_hex(16)
     print(f"::stop-commands::{token}", file=sys.stderr, flush=True)
+    follower = threading.Thread(target=follow, daemon=True)
+    follower.start()
     (find_example if setup else compare_all)(Reader())
+    over.set()
+    news.set()
+    follower.join()  # an update that is under way must not arrive after the final comment
     print(f"\n::{token}::", file=sys.stderr, flush=True)
     shutil.rmtree(WORK, ignore_errors=True)
     if "--report" in sys.argv:

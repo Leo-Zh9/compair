@@ -256,6 +256,20 @@ def unchecked_prints(files):
     return ["", f"**Not known which prints changed.** The print check was not finished for {', '.join(names)}{more}."]
 
 
+def not_reached(files):
+    """Name the files that a stopped run did not come to, also where the table has no room for them."""
+    paths = [f.get("headPath") or f["basePath"] for f in files if f["state"] == "not_finished"]
+    names, size = [], 0
+    for path in paths:
+        name = plain_code(path if len(path) <= 120 else "…" + path[-119:])
+        size += len(name.encode()) + 2
+        if size > 2500:
+            names.append(f"and {len(paths) - len(names)} more")
+            break
+        names.append(name)
+    return ["", f"**The review ended early.** Not compared: {', '.join(names)}."] if paths else []
+
+
 def describe(change):
     """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
@@ -668,9 +682,13 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     loose = sum(print_group(f) == "unknown" for f in files)
 
     parts = [count(len(files), "file")]
+    # Only the report of a review that still runs has this. It lists the files that have a result.
+    if to_compare := report.get("filesToCompare"):
+        compared = sum(f["state"] in ("analyzed", "review_required") for f in files)
+        parts = [f"{compared} of {count(to_compare, 'file')} compared"]
     if total:
         parts.append(count(total, "change"))
-    elif not (missing or unpaired):
+    elif not (missing or unpaired) and (files or not to_compare):
         shifts = [whole for shift, whole in map(model_shift, files) if shift]
         turned = sum(map(spins, files))
         if shifts:
@@ -719,6 +737,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if limit := report.get("timeLimitSeconds"):
         lines += ["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
                       f"`timeout-minutes` and set the input `time-limit`. [Example]({GUIDE}#give-a-review-more-time)"]
+    lines.extend(not_reached(files))
     if preview:
         lines.extend(["", preview])
     lines.extend(print_list(files, detail))

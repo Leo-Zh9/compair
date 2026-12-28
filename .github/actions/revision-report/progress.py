@@ -1,0 +1,42 @@
+"""Keep the comment up to date while files are compared, and say what is missing when a run ends early.
+
+compare.py calls post() during the review. The Action runs this file when a review did not reach its comment.
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from render_comment import summary_settings
+from results import FOLDER, RESULTS, collect, has_policy, read, read_files, write_report
+
+
+def post(token, running=False):
+    """Give comment.sh the results that are there. While the review runs, a file without one is left out,
+    and before the first one only a comment of an earlier run is changed."""
+    if not token or read(FOLDER / "datum-setup.json"):  # the example of a new setup has no progress
+        return
+    files = read_files()
+    changed = [i for i, (status, *_) in enumerate(files) if status not in ("A", "D")]
+    settings = summary_settings()
+    if not (settings["PR"] and changed):  # a run without a pull request has no comment
+        return
+    done = {i for i in changed if (RESULTS / f"{i}.done").exists()}
+    chosen = [(i, file) for i, file in enumerate(files) if not running or i in done or i not in changed]
+    records, _, failed = collect(chosen, has_policy(), not running and bool(os.environ.get("STL_DIR")))
+    # Not the folder of the final report, which is uploaded and must have every file.
+    folder = FOLDER / "datum-progress"
+    folder.mkdir(exist_ok=True)
+    write_report(folder / "compair-report.json", os.environ["BASE"], os.environ["HEAD"], records,
+                 **({"filesToCompare": len(changed)} if running else {}))
+    env = {**os.environ, **settings, "COMMENT_DETAIL": os.environ.get("COMMENT_DETAIL", "standard"),
+           "RUNNER_TEMP": str(folder), "GH_TOKEN": token, "REPORT_HEAD": os.environ["HEAD"],
+           "CHANGED_FILES": "0" if running and not done else str(len(files)), "REPORT_FAILED": str(failed).lower()}
+    env.pop("STL_DIR", None)  # there is no job summary yet to point to for the print check
+    subprocess.run(["bash", Path(__file__).with_name("comment.sh")], env=env, timeout=60)
+
+
+if __name__ == "__main__":
+    post(os.environ.get("GH_TOKEN", ""))

@@ -1259,6 +1259,74 @@ esac"""
             self.assertEqual([(f["state"], f.get("reason")) for f in files], [("analyzed", None), ("not_finished", "the run was stopped")])
             (self.tmp / "compair-report.json").unlink()
 
+    def pull_request(self):
+        """The settings of a run on a pull request, with a comment that gh keeps."""
+        event = self.tmp / "event.json"
+        event.write_text(json.dumps({"pull_request": {"number": 6}}))
+        for name in ("ids", "bodies"):
+            (self.tmp / name).write_text("")
+        self.fake("gh", f"""case "$*" in
+  *--paginate*) cat "{self.tmp}/ids" ;;
+  *pulls/6*) git rev-parse HEAD ;;
+  *) echo 1 > "{self.tmp}/ids"; printf '%s %s\\0' "$3" "${{!#}}" >> "{self.tmp}/bodies" ;;
+esac""")
+        return dict(GITHUB_EVENT_PATH=str(event), GH_TOKEN="secret", PATH=self.tools(), GITHUB_REPOSITORY="owner/repo",
+                    GITHUB_SERVER_URL="https://github.com", GITHUB_RUN_ID="7")
+
+    def bodies(self):
+        return (self.tmp / "bodies").read_text().split("\0")[:-1]
+
+    def test_the_comment_follows_the_review(self):
+        self.with_limits(INTERVAL="1")
+        # The second file ends only after the comment has shown the first one.
+        engine = f"""if [[ -n "${{GH_TOKEN:-}}" ]]; then exit 2; fi
+if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.tmp}/bodies" && break; sleep 0.1; done; fi
+""" + self.DONE
+        names = {"a.step": "%s", "b.step": "%s" + " " * 50}
+        for earlier, first in (("", ["POST"]), ("1", ["PATCH", "PATCH"])):
+            with self.subTest(earlier=earlier):
+                env = self.pull_request()
+                (self.tmp / "ids").write_text(earlier)
+                _, _, states = self.compare(names, engine, **env)
+                self.assertEqual(states, ["analyzed"] * 2)
+                bodies = self.bodies()
+                self.assertEqual([body.split()[0] for body in bodies[:len(first)]], first)
+                if earlier:
+                    self.assertIn(f"**{NAME}** · 0 of 2 files compared\n", bodies[0])
+                    self.assertNotIn("| File |", bodies[0])
+                shown = bodies[len(first) - 1]
+                self.assertIn(f"**{NAME}** · 1 of 2 files compared · no changes detected", shown)
+                self.assertIn("a.step", shown)
+                self.assertNotIn("b.step", shown)
+        # Without a token nothing is said.
+        env = dict(self.pull_request(), GH_TOKEN="")
+        self.compare(names, self.DONE, **env)
+        self.assertEqual(self.bodies(), [])
+
+    def test_a_stopped_run_says_which_files_were_not_compared(self):
+        late = "b`@team|$(touch pwned).step"
+        for text in "12":
+            self.commit({"a.step": text, late: text * 9})
+        env = self.pull_request()
+        engine = self.fake("datum", 'if [[ "$*" == *pwned* ]]; then hang; fi; ' + self.DONE)
+        env = dict(os.environ, **env, RUNNER_TEMP=str(self.tmp), BASE="HEAD~", HEAD="HEAD", PATHS="*.step", FAIL_ON="", DATUM=engine)
+        script = Path(__file__).resolve().with_name("report.sh")
+        run = subprocess.Popen(["bash", script], cwd=self.root, env=env)
+        for _ in range(200):
+            if self.log("pid ") and self.bodies():
+                break
+            time.sleep(0.05)
+        run.send_signal(signal.SIGTERM)
+        self.assertNotEqual(run.wait(5), 0)
+        resolved = {key: subprocess.check_output(["git", "rev-parse", env[key]], cwd=self.root, text=True).strip() for key in ("BASE", "HEAD")}
+        subprocess.run(["python3", "-I", script.with_name("progress.py")], cwd=self.root, check=True, env=env | resolved)
+        last = self.bodies()[-1]
+        self.assertIn("2 files · **1 not compared**\n", last)
+        self.assertIn("**The review ended early.** Not compared: `b @team|$(touch pwned).step`.", last)
+        self.assertIn("**Not compared**, the run was stopped", last)
+        self.assertFalse((self.root / "pwned").exists())
+        self.assertFalse((self.tmp / "compair-report.json").exists())
+
     def test_renamed_and_edited_lfs_files(self):
         def pointer(content, size):
             return f"version https://git-lfs.github.com/spec/v1\noid sha256:{hashlib.sha256(content.encode()).hexdigest()}\nsize {size}\n"

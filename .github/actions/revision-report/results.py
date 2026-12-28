@@ -45,6 +45,10 @@ def is_step(*paths):
     return all(re.search(r"\.ste?p$", path, re.I) for path in paths)
 
 
+def has_policy():
+    return bool(re.sub(r"[,\s]", "", os.environ.get("FAIL_ON", "")))
+
+
 def read_files():
     """The changed files as status, old path and new path."""
     fields = iter(os.fsdecode((FOLDER / "datum-files").read_bytes()).split("\0")[:-1])
@@ -173,8 +177,8 @@ def timed_out(record):
     return record.get("reason") == WHY["124"] or any(isinstance(e, dict) and e.get("timed_out") for e in evidence)
 
 
-def write_report(target, base, head, records):
-    report = {"schemaVersion": 1, "tool": result_file.REPORT_TOOL_V1, "baseCommit": base, "headCommit": head, "files": records}
+def write_report(target, base, head, records, **more):
+    report = {"schemaVersion": 1, "tool": result_file.REPORT_TOOL_V1, "baseCommit": base, "headCommit": head, "files": records, **more}
     # A file also has a limit of its own, which has nothing to do with this one.
     if TIME_LIMIT and (RESULTS / "review-limit").exists() and any(map(timed_out, records)):
         report["timeLimitSeconds"] = TIME_LIMIT
@@ -191,7 +195,7 @@ def table(failed):
 
 def main():
     base, head = os.environ["BASE"], os.environ["HEAD"]
-    policy, prints = bool(re.sub(r"[,\s]", "", os.environ.get("FAIL_ON", ""))), bool(os.environ.get("STL_DIR"))
+    policy, prints = has_policy(), bool(os.environ.get("STL_DIR"))
     files, notes = read_files(), read(FOLDER / "datum-notes")
     setup, example = json.loads(read(FOLDER / "datum-setup.json") or "{}"), FOLDER / "datum-example.json"
     example.write_text("")

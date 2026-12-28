@@ -202,6 +202,20 @@ class CommentTest(unittest.TestCase):
         body = render(report(both), "standard", "url")
         self.assertIn("differences below the threshold in 1 file · differences in what was left out in 1 file", body)
 
+    def test_progress_and_an_early_end(self):
+        running = dict(report(file()), filesToCompare=7)
+        self.assertIn("1 of 7 files compared · 1 change\n", render(running, "standard", "url"))
+        self.assertIn("0 of 7 files compared\n", render(dict(report(), filesToCompare=7), "standard", "url"))
+        stopped = [dict(file(), headPath=f"part {i}.step", state="not_finished", reason="the run was stopped", report={})
+                   for i in range(500)]
+        for detail in ("brief", "standard", "full"):
+            body = render(report(file(), *stopped), detail, "url")
+            line = next(line for line in body.splitlines() if line.startswith("**The review ended early.** Not compared:"))
+            self.assertIn("`part 0.step`, `part 1.step`", line)
+            self.assertRegex(line, r", and \d+ more\.$")
+            self.assertLess(len(line), 3000)
+        self.assertNotIn("ended early", render(report(file()), "standard", "url"))
+
     def test_time_limits(self):
         part = file(category="geometry_inconclusive")
         part["report"]["changes"][0]["evidence"] = {"timed_out": True}
