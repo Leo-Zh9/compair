@@ -2817,13 +2817,13 @@ async function reviewAppearance() {
       for (const fg of [colors.title, colors.muted]) {
         assert.ok(contrast(rgb(fg), rgb(colors.report)) >= 4.5, `${theme} report text contrast`);
       }
-      assert.ok(await p.locator(".mast").evaluate(el => [...el.querySelectorAll("button")].every(button => {
+      assert.ok(await p.locator(".studio-topbar").evaluate(el => [...el.querySelectorAll(":scope > div > button")].every(button => {
         const rect = button.getBoundingClientRect();
         return rect.left >= 0 && rect.right <= innerWidth + 1;
-      })), `${theme} mast controls fit`);
+      })), `${theme} top bar controls fit`);
     };
     for (const theme of ["light", "dark"]) {
-      if (theme === "dark") await btn("Switch to dark theme").click();
+      if (theme === "dark") await btn("Dark mode").click();
       for (const width of [320, 390, 1280]) {
         await p.setViewportSize({ width, height: 900 });
         await verify(theme);
@@ -2855,7 +2855,7 @@ async function reviewAppearance() {
     const other = await context.newPage();
     await other.goto(root + "studio/");
     await other.locator(".studio-root[data-studio-theme=dark]").waitFor();
-    await btn("Switch to light theme").click();
+    await btn("Dark mode").click();
     await other.locator(".studio-root[data-studio-theme=light]").waitFor();
     await verify("light");
     await context.close();

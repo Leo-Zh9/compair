@@ -122,17 +122,17 @@ export async function checkReviewEntry() {
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
     await p.reload();
     await verifyPair(0, "Model review");
-    await p.getByRole("button", { name: "Switch to dark theme" }).click();
+    await p.getByRole("button", { name: "Dark mode" }).click();
     await entry.locator("xpath=.").waitFor();
     assert.equal(await entry.getAttribute("data-studio-theme"), "dark");
     for (const [width, height, view] of [[320, 568, 90], [375, 667, 100], [390, 844, 200], [568, 320, 100], [834, 1194, 450]]) {
       await p.setViewportSize({ width, height });
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${width}x${height} page fits`);
-      const bad = await entry.locator(".mast").evaluate(el => [...el.querySelectorAll(":scope > a, :scope > button")].flatMap(control => {
+      const bad = await entry.locator(".studio-topbar").evaluate(el => [...el.querySelectorAll(":scope > div > a, :scope > div > button")].flatMap(control => {
         const b = control.getBoundingClientRect();
         return b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 ? [] : [[control.textContent, control.getAttribute("aria-label"), b.x, b.width, b.y, b.height, getComputedStyle(control).display]];
       }));
-      assert.deepEqual(bad, [], `${width}x${height} mast controls fit`);
+      assert.deepEqual(bad, [], `${width}x${height} top bar controls fit`);
       const strip = await entry.locator(".studio-pr-scope").evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, el.getBoundingClientRect().height]);
       assert.ok(strip[0] <= 0 && strip[1] <= 0 && strip[2] >= 30, `${width}x${height} scope strip fits ${strip}`);
       const tall = await entry.locator(".viewport").evaluate(el => el.getBoundingClientRect().height);

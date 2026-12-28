@@ -152,7 +152,7 @@ export async function checkResponsive() {
       for (const theme of ["light", "dark"]) {
         if (theme === "dark") {
           await p.locator(".file-dialog").getByRole("button", { name: "Close", exact: true }).click();
-          await btn("Switch to dark theme").click();
+          await btn("Dark mode").click();
           await p.getByRole("button", { name: /Compare files/ }).click();
           await p.locator(".file-dialog").waitFor();
         }
