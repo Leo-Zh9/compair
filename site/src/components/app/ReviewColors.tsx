@@ -63,7 +63,7 @@ export function ReviewColors({ colors, save }: ReturnType<typeof useReviewColors
       <form method="dialog" className="dialog-inner" onSubmit={() => save(draft)}>
         <h2 id="palette-title">Change colors</h2>
         <button type="button" className="close" aria-label="Cancel" onClick={() => dialog.current?.close()}>×</button>
-        <p>Use these colors for all reviews in this browser.</p>
+        <p>Use these highlight colors for advanced comparisons in this browser.</p>
         <div className="palette-list">
           {groups.map(([label, key, ...aliases]) => (
             <label key={key}>
@@ -77,7 +77,7 @@ export function ReviewColors({ colors, save }: ReturnType<typeof useReviewColors
             </label>
           ))}
         </div>
-        {invalid && <p role="alert">Choose a lighter color for {invalid[0]} so labels stay readable.</p>}
+        {invalid && <p role="alert">Choose a lighter color for {invalid[0]} so highlights stay readable on the dark model view.</p>}
         <div className="palette-actions">
           <button type="button" onClick={() => setDraft(COLOR)}>Restore defaults</button>
           <button className="btn btn-primary" disabled={!!invalid}>Apply</button>

@@ -95,7 +95,7 @@ export default function Home() {
     return () => {
       unsub();
       const p = location.pathname;
-      if (p !== "/" && p !== "/studio" && !p.startsWith("/studio/")) {
+      if (p !== "/" && p !== "/studio" && !p.startsWith("/studio/") && p !== "/compare" && !p.startsWith("/compare/")) {
         const prev = prevHtmlRef.current;
         if (prev) {
           html.style.backgroundColor = prev.bg;
