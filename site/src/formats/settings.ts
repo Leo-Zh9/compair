@@ -1,21 +1,8 @@
 import { PRECISION_TIERS, type PrecisionMode, type PrecisionTier } from "../approx/flatten.ts";
 
-export const extensions = [
-  "step",
-  "stp",
-  "iges",
-  "igs",
-  "brep",
-  "stl",
-  "obj",
-  "3mf",
-  "glb",
-  "gltf",
-  "dae",
-  "urdf",
-  "xacro",
-  "dxf",
-];
+import { formatForExtension } from "./registry.ts";
+export { extensions } from "./registry.ts";
+
 export const units = { mm: 1, cm: 10, m: 1000, in: 25.4 };
 export type Unit = keyof typeof units;
 export const unitNames: Record<Unit, string> = { mm: "millimeters", cm: "centimeters", m: "meters", in: "inches" };
@@ -67,9 +54,9 @@ export function ext(name: string) {
   return name.match(/\.([^.]+)$/)?.[1].toLowerCase() ?? "";
 }
 export function kind(name: string) {
-  const type = ext(name);
-  if (!extensions.includes(type)) throw new Error("Unsupported file. Export a STEP or mesh file first.");
-  return type === "urdf" || type === "xacro" ? "robot" : type === "dxf" ? "drawing" : "model";
+  const format = formatForExtension(ext(name));
+  if (!format) throw new Error("Unsupported file. Export a STEP or mesh file first.");
+  return format.family;
 }
 export function validate(options: Settings) {
   if (

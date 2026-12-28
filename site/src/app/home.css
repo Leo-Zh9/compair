@@ -499,12 +499,12 @@ html[data-studio-theme="dark"] .home,
   text-underline-offset: 2px;
 }
 
-/* ── Static Format Strip ───────────────────────────────────────────────── */
+/* ── Supported Formats ────────────────────────────────────────────────── */
 .formats-band {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px 24px;
+  gap: 16px 32px;
   padding-block: 18px;
   border-top: 1px solid var(--home-line);
 }
@@ -519,17 +519,42 @@ html[data-studio-theme="dark"] .home,
   flex-shrink: 0;
 }
 
-.formats-list {
-  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12.5px;
-  font-weight: 450;
-  letter-spacing: 0.01em;
+.formats-details {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
   color: var(--home-ink-2);
-  text-align: right;
-  text-wrap: balance;
+  line-height: 1.65;
 }
 
-.formats-list a {
+.formats-groups {
+  display: grid;
+  gap: 8px;
+}
+
+.formats-groups > div {
+  display: grid;
+  grid-template-columns: minmax(94px, 0.16fr) minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+.formats-groups dt {
+  font-weight: 550;
+  color: var(--home-ink);
+}
+
+.formats-groups dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+}
+
+.formats-details p {
+  margin-top: 9px;
+}
+
+.formats-details a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -854,9 +879,9 @@ html[data-studio-theme="dark"] .home,
     gap: 6px;
   }
 
-  .formats-list {
-    text-align: left;
-    line-height: 1.65;
+  .formats-groups > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 
   .spread {

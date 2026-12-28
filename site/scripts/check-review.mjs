@@ -7,6 +7,48 @@ import { fileURLToPath } from "node:url";
 import { SITE_NAME, SITE_TITLE } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+// Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
+async function homeFormats() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(18000);
+    await p.goto(root);
+    const section = p.locator('section[aria-label="Supported formats"]');
+    await section.waitFor();
+    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
+    assert.match(await section.locator(".formats-label").textContent(), /14 extensions/);
+    assert.deepEqual((await section.locator("dd").allTextContents()).join(" ").match(/\.[a-z0-9]+(?=[,)])/g), expected);
+    assert.deepEqual(await section.locator("dt").allTextContents(), ["CAD exports", "3D meshes", "Robots and drawings"]);
+    const description = await section.textContent();
+    assert.match(description, /self-contained exports/);
+    assert.match(description, /tessellated and sampled surfaces; exact STEP verification is available through the CLI and GitHub Action/);
+    assert.doesNotMatch(description, /native CAD support|\.(?:sldprt|sldasm|dwg|f3d|ipt|iam|fbx|blend|prt)\b/i);
+    assert.match(await section.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.equal(await section.getByRole("link", { name: "Format details and comparison limits" }).getAttribute("href"),
+      "https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md");
+    for (const theme of ["light", "dark"]) {
+      if (theme === "dark") await p.getByRole("button", { name: "Switch to dark theme" }).click();
+      await p.locator(`.home[data-studio-theme=${theme}]`).waitFor();
+      for (const width of [320, 390, 1280]) {
+        await p.setViewportSize({ width, height: 900 });
+        assert.ok(await section.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const groups = [...el.querySelectorAll("dt, dd")];
+          return box.left >= 0 && box.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
+            groups.length === 6 && groups.every(group => {
+              const rect = group.getBoundingClientRect();
+              return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth + 1;
+            });
+        }), `${theme} format section fits at ${width}px`);
+      }
+    }
+    console.log("all 14 format extensions visible in both themes");
+  } finally {
+    await browser.close();
+  }
+}
 // An iPhone cannot choose a STEP file while the file field names endings.
 async function touchFiles() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
@@ -2242,6 +2284,7 @@ async function drawings() {
   } finally {
     await browser.close();
   }
+  await homeFormats();
   await touchFiles();
   await previewNames();
   await endlessBrep();
