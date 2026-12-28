@@ -170,12 +170,16 @@ async function ask(path: string, signal: AbortSignal, missing = unreadable) {
   }
 }
 
+const counted: Record<string, string> = {
+  "unsupported path": "with an unsupported path", "file type changed": "with a changed file type",
+};
+
 // The first names, and the reasons of the rest.
 function list(omitted: NonNullable<Preview["omitted"]>) {
   const names = omitted.slice(0, 3).map(({ path, reason }) => `${path.split("/").at(-1)} (${reason})`).join(", ");
   const rest = omitted.slice(3);
   const counts = [...new Set(rest.map((file) => file.reason))]
-    .map((reason) => `${rest.filter((file) => file.reason === reason).length} ${reason}`);
+    .map((reason) => `${rest.filter((file) => file.reason === reason).length} ${counted[reason] ?? reason}`);
   return names + (rest.length ? ` and ${rest.length} more (${counts.join(", ")})` : "");
 }
 

@@ -4462,44 +4462,118 @@ async function robotPrPairs() {
   try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     p.setDefaultTimeout(30000);
-    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const base = "a".repeat(40), headOf = pr => String(pr).repeat(40);
     const repo = "owner/robots", raw = [], names = ["one", "two", "three", "four"].map(name => `${name}.urdf`);
-    const pairUrls = name => [base, head].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
+    const many = Array.from({ length: 200 }, (_, i) => `arm-${i}.urdf`);
+    const edit = filename => ({ filename, status: "modified" }), added = filename => ({ filename, status: "added" });
+    const unpaired = "new/\u202efive.urdf";
+    const pulls = {
+      1: [...names.map(edit), added(unpaired)],
+      2: [edit("a.urdf"), added("new/b.urdf")],
+      3: ["one.obj", "two.obj"].map(edit),
+      4: many.map(edit),
+      5: ["m.obj", ...names.slice(1)].map(edit),
+    };
+    const pairUrls = (name, pr = 1) => [base, headOf(pr)].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
     const headers = { "access-control-allow-origin": "*" };
-    await p.context().route("https://api.github.com/repos/**", route => route.fulfill({ headers, json: route.request().url().includes("/pulls/1")
-      ? { base: { sha: base }, head: { sha: head } }
-      : { merge_base_commit: { sha: base }, files: names.map(filename => ({ filename, status: "modified" })) } }));
-    await p.context().route(`https://raw.githubusercontent.com/${repo}/**`, route => {
-      const url = route.request().url(); raw.push(url);
-      return route.fulfill({ headers, body: readFileSync(fixture(url.includes(base) ? "arm-v1.urdf" : "arm-v2.urdf")) });
+    await p.context().route("https://api.github.com/repos/**", route => {
+      const url = route.request().url(), pr = /\/pulls\/(\d)/.exec(url)?.[1];
+      return route.fulfill({ headers, json: pr ? { base: { sha: base }, head: { sha: headOf(pr) } }
+        : { merge_base_commit: { sha: base }, files: pulls[/\.\.\.(\d)/.exec(url)[1]] } });
     });
-    await p.goto(root + "compare/?files=1");
-    await p.getByLabel(/public pull request/).fill(`https://github.com/${repo}/pull/1`);
-    await p.getByLabel(/public pull request/).press("Enter");
+    await p.context().route(`https://raw.githubusercontent.com/${repo}/**`, route => {
+      const url = route.request().url(), old = url.includes(base); raw.push(url);
+      return route.fulfill({ headers, body: url.endsWith(".obj")
+        ? `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${old ? 20 : 24}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`
+        : readFileSync(fixture(old ? "arm-v1.urdf" : "arm-v2.urdf")) });
+    });
+    const link = pr => `https://github.com/${repo}/pull/${pr}`;
     const files = p.getByRole("navigation", { name: "Changed files" }).getByRole("button");
-    await p.locator(".change").first().waitFor();
+    const scope = page => page.getByRole("region", { name: "Pull request review scope" });
+    const reasons = async (page, path) => {
+      await scope(page).getByText("Reasons").click();
+      assert.equal(await scope(page).locator("li bdi").textContent(), path);
+      assert.equal(await scope(page).locator("li").textContent(), `${path} (added)`);
+    };
+    const target = name => p.getByRole("link", { name }).getAttribute("target");
+    const openReader = async pr => {
+      await p.goto(root + "compare/?files=1");
+      await p.getByLabel(/public pull request/).fill(link(pr));
+      await p.getByLabel(/public pull request/).press("Enter");
+      await p.locator(".change").first().waitFor();
+    };
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    const select = picker.locator("#studio-pr-file");
+    const paste = async pr => {
+      await picker.getByRole("tab", { name: "Pull request" }).click();
+      await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(link(pr));
+      await picker.getByRole("button", { name: "Open pull request" }).click();
+    };
+
+    await openReader(1);
     assert.deepEqual(await files.allTextContents(), names);
     assert.deepEqual(raw.slice().sort(), pairUrls(names[0]));
     await files.nth(3).click();
     await p.locator(`#result h2[title="${names[3]}"]`).waitFor();
     await p.locator(".change").first().waitFor();
     assert.deepEqual(raw.slice(2).sort(), pairUrls(names[3]));
-    assert.equal(await p.getByRole("region", { name: "Pull request review scope" }).getByRole("status").textContent(), "Pair 4 of 4 listed");
+    assert.equal(await scope(p).getByRole("status").textContent(), "Pair 4 of 4 listed · 5 CAD files · 1 not listed");
     assert.deepEqual(new URLSearchParams(new URL(p.url()).hash.slice(1)).getAll("new"), [names[3]]);
+    assert.equal(await target("Open review in Studio"), "_blank");
 
     await p.goto(root + "studio/?files=1");
-    const picker = p.getByRole("dialog", { name: "Files and versions" });
-    await picker.getByRole("tab", { name: "Pull request" }).click();
-    await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(`https://github.com/${repo}/pull/1`);
-    await picker.getByRole("button", { name: "Open pull request" }).click();
-    const select = picker.locator("#studio-pr-file");
+    await paste(1);
     await select.selectOption("3");
     await picker.getByText("This pull request uses the two-file reviewer.", { exact: true }).waitFor();
-    const link = new URL(await picker.getByRole("link", { name: /Open review in Studio/ }).getAttribute("href"), root);
-    assert.deepEqual(new URLSearchParams(link.hash.slice(1)).getAll("new"), [names[3]]);
+    const separate = picker.getByRole("link", { name: /Open review in Studio/ });
+    const href = new URL(await separate.getAttribute("href"), root);
+    assert.deepEqual(new URLSearchParams(href.hash.slice(1)).getAll("new"), [names[3]]);
     assert.equal(await select.locator("option").count(), 4);
     assert.equal(raw.length, 4, "listing a pair does not fetch it");
-    console.log("every pair of a robot pull request can be picked in both readers");
+    const [tab] = await Promise.all([p.context().waitForEvent("page"), separate.click()]);
+    await tab.locator(".change").first().waitFor();
+    await reasons(tab, unpaired);
+    await tab.close();
+
+    await p.goto(root + "studio/?files=1");
+    await paste(2);
+    await p.locator(".change").first().waitFor();
+    assert.equal(await scope(p).getByRole("status").textContent(), "Pair 1 of 1 listed · 2 CAD files · 1 not listed");
+    await reasons(p, "new/b.urdf");
+
+    // A list that was looked at over an open review does not replace its files.
+    await p.goto(root + "studio/?files=1");
+    await paste(3);
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const trigger = p.getByRole("button", { name: "Pull request files" });
+    await trigger.click();
+    await paste(1);
+    await separate.waitFor();
+    assert.equal(await select.locator("option").count(), 4);
+    await picker.getByRole("button", { name: "Close modal" }).click();
+    await trigger.click();
+    assert.deepEqual(await select.locator("option").allTextContents(), ["one.obj", "two.obj"]);
+    assert.equal(await separate.count(), 0);
+    assert.equal(await picker.getByRole("textbox", { name: "GitHub pull request URL" }).inputValue(), link(3));
+
+    await openReader(4);
+    const inSight = () => p.locator(".preview-files").evaluate(row => {
+      const open = row.querySelector('[aria-pressed="true"]').getBoundingClientRect(), frame = row.getBoundingClientRect();
+      return open.left >= frame.left - 1 && open.right <= frame.right + 1;
+    });
+    const jump = p.getByRole("combobox", { name: "Jump to file" });
+    for (const [width, height, pick] of [[1440, 900, 150], [390, 844, 199]]) {
+      await p.setViewportSize({ width, height });
+      await jump.selectOption(String(pick));
+      await p.locator(`#result h2[title="${many[pick]}"]`).waitFor();
+      assert.ok(await inSight(), `${many[pick]} is in sight at ${width}px`);
+      const box = await jump.boundingBox();
+      assert.ok(box.width > 40 && box.x >= 0 && box.x + box.width <= width, `the file menu is on the page at ${width}px`);
+    }
+
+    await openReader(5);
+    assert.equal(await target("Open workbench"), "_blank");
+    console.log("every pair of a long pull request list can be reached, and its reasons follow it");
   } finally { await browser.close(); }
 }
 

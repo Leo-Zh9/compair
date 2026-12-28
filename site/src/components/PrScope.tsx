@@ -18,7 +18,7 @@ export function PrScope({ preview }: { preview: Preview }) {
         {preview.omitted && (
           <details>
             <summary>Reasons</summary>
-            <ul>{preview.omitted.map(({ path, reason }, i) => <li key={i}>{path} ({reason})</li>)}</ul>
+            <ul>{preview.omitted.map(({ path, reason }, i) => <li key={i}><bdi>{path}</bdi> ({reason})</li>)}</ul>
           </details>
         )}
         <a href={`https://github.com/${preview.repo}/pull/${preview.pr}/files`} target="_blank" rel="noopener noreferrer" aria-label="All changed files on GitHub">

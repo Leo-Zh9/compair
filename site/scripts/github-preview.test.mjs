@@ -222,6 +222,8 @@ test("names the files of a pull request that are not shown", async (t) => {
     { path: "gone.stl", reason: "deleted" }, { path: "x/new.step", reason: "added" }, { path: "bad\\path.stl", reason: "unsupported path" },
   ]);
   assert.equal(previewParams(every).has("omitted"), false);
+  assert.match(await note(edit("a.step"), removed, removed, removed, other, other, edit("bad\\path.stl")),
+    /and 3 more \(2 with a changed file type, 1 with an unsupported path\)\.$/);
   assert.equal(await note({ status: "renamed", previous_filename: "a.txt", filename: "a.stl" }, edit("b.step")),
     "Showing 1 of 2 CAD files. Not shown: a.stl (added).");
   for (const [previous_filename, filename] of [["../a.step", "a.step"], ["a.step", "a\\b.step"]])

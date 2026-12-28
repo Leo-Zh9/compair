@@ -22,7 +22,7 @@ import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integratio
 import { firstChange, githubLink, partName, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { asset, BASE_PATH } from "@/lib/paths";
-import { localReview, pullRequestReview, saveRecentReview } from "@/lib/recentReviews";
+import { keepOmitted, localReview, pullRequestReview, saveRecentReview, withOmitted } from "@/lib/recentReviews";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, exactSample, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE } from "@/lib/site";
@@ -435,7 +435,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
     if (q.has("preview")) {
       setSampleName(null);
       try {
-        setPreview(parsePreview(new URLSearchParams(location.hash.slice(1))));
+        setPreview(withOmitted(parsePreview(new URLSearchParams(location.hash.slice(1)))));
       } catch {
         setPreviewError(true);
         setMessage("Invalid preview link. Open the current review on GitHub or compare files locally.");
@@ -489,6 +489,12 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
     return () => window.removeEventListener("hashchange", follow);
   }, []);
 
+  // The row of files scrolls. The open one stays in sight.
+  const fileRow = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (preview) fileRow.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [preview]);
+
   useEffect(() => {
     if (!preview) return;
     const controller = new AbortController();
@@ -500,6 +506,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
     setResult(null);
     setPreviewError(false);
     setIssue(source);
+    keepOmitted(preview);
     setNotice(previewNote(preview));
     setMessage("Loading revisions from GitHub…");
     if (!setupInAddress()) seen("/compare/pull-request");
@@ -952,6 +959,8 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
   };
 
   const workbenchLink = preview && !pairPreview(preview);
+  // The address holds one pair of a long list, so a link away from it leaves this tab open.
+  const apart = preview && preview.files.length > 3 ? { target: "_blank", rel: "noopener noreferrer" } : {};
   const canonicalPairLink = preview && !canonical && !workbenchLink
     ? asset("/studio/?preview=1&review=pair" + location.hash) : null;
   const structured = result?.report.coverage?.method === "robot" || result?.report.coverage?.method === "drawing";
@@ -977,10 +986,10 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
           <button onClick={() => openSetup(setup)}>GitHub setup</button>
         )}
         {!canonical && workbenchLink && preview && (
-          <a className="btn btn-secondary review-workbench-link" href={asset(previewHref(preview))}>Open workbench</a>
+          <a className="btn btn-secondary review-workbench-link" href={asset(previewHref(preview))} {...apart}>Open workbench</a>
         )}
         {canonicalPairLink && (
-          <a className="btn btn-secondary review-workbench-link" href={canonicalPairLink}>Open review in Studio</a>
+          <a className="btn btn-secondary review-workbench-link" href={canonicalPairLink} {...apart}>Open review in Studio</a>
         )}
         <button type="button" className="review-theme-button" onClick={toggleReviewTheme}
           aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
@@ -1000,7 +1009,12 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
       <main className="workspace">
         <section className="stage" aria-label={canonical && family === "drawing" ? "Drawing view" : canonical && family === "robot" ? "Robot schematic" : "3D view"}>
           <div className="stage-head">
-            <nav className={preview ? "models preview-files" : "models"} aria-label={preview ? "Changed files" : keepLocalReview ? "Samples (open in a new tab)" : "Samples"}>
+            {preview && preview.files.length > 3 && (
+              <select className="preview-jump" aria-label="Jump to file" value={preview.index} onChange={(e) => switchPreview(Number(e.target.value))}>
+                {preview.files.map(({ next }, i) => <option key={i} value={i}>{i + 1}/{preview.files.length} · {next}</option>)}
+              </select>
+            )}
+            <nav ref={fileRow} className={preview ? "models preview-files" : "models"} aria-label={preview ? "Changed files" : keepLocalReview ? "Samples (open in a new tab)" : "Samples"}>
               {preview ? preview.files.map(({ next }, i) => {
                 const name = next.split("/").at(-1);
                 const duplicate = preview.files.some((p, j) => i !== j && p.next.split("/").at(-1) === name);

@@ -125,7 +125,7 @@ export async function checkReviewEntry() {
     await p.getByRole("button", { name: "Switch to dark theme" }).click();
     await entry.locator("xpath=.").waitFor();
     assert.equal(await entry.getAttribute("data-studio-theme"), "dark");
-    for (const [width, height] of [[320, 568], [390, 844], [568, 320], [834, 1194]]) {
+    for (const [width, height, view] of [[320, 568, 90], [375, 667, 100], [390, 844, 200], [568, 320, 100], [834, 1194, 450]]) {
       await p.setViewportSize({ width, height });
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${width}x${height} page fits`);
       const bad = await entry.locator(".mast").evaluate(el => [...el.querySelectorAll(":scope > a, :scope > button")].flatMap(control => {
@@ -135,6 +135,8 @@ export async function checkReviewEntry() {
       assert.deepEqual(bad, [], `${width}x${height} mast controls fit`);
       const strip = await entry.locator(".studio-pr-scope").evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, el.getBoundingClientRect().height]);
       assert.ok(strip[0] <= 0 && strip[1] <= 0 && strip[2] >= 30, `${width}x${height} scope strip fits ${strip}`);
+      const tall = await entry.locator(".viewport").evaluate(el => el.getBoundingClientRect().height);
+      assert.ok(tall >= view, `${width}x${height} view is ${tall}px tall`);
     }
     await p.setViewportSize({ width: 1280, height: 900 });
     const modelOnly = new URLSearchParams(q);

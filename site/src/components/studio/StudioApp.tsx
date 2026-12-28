@@ -45,7 +45,7 @@ import {
   type VariantRevision,
 } from "./StudioViewport";
 import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs } from "./studioPrefs";
-import { clearRecentReviews, localReview, pullRequestReview, readRecentReviews, saveRecentReview, type RecentReview } from "@/lib/recentReviews";
+import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRecentReviews, saveRecentReview, withOmitted, type RecentReview } from "@/lib/recentReviews";
 import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
@@ -1073,6 +1073,7 @@ export function StudioApp() {
         setProgress(null);
         setLoading(false);
         setPrError(null);
+        keepOmitted(preview);
         // Do not unload an installed comparison before the other reader has
         // fetched the new pair. An explicit new tab leaves this review intact.
         // It also keeps a list that is too long for the address of that tab.
@@ -1264,7 +1265,7 @@ export function StudioApp() {
 
     if (urlPreview === "1") {
       try {
-        const parsed = parsePreview(hashParams);
+        const parsed = withOmitted(parsePreview(hashParams));
         void loadPrPreview(parsed, { preserveViewPrefs });
         return;
       } catch (err) {
@@ -1947,6 +1948,13 @@ export function StudioApp() {
     media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   }, []);
+
+  // A list that was only looked at goes with the dialog, which reopens on the review on screen.
+  useEffect(() => {
+    if (filesOpen || !pairReview || source.kind !== "pr") return;
+    setPairReview(null);
+    setPrUrlInput(`https://github.com/${source.preview.repo}/pull/${source.preview.pr}`);
+  }, [filesOpen, pairReview, source]);
 
   const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen;
   useEffect(() => {
