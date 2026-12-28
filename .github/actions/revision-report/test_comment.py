@@ -232,7 +232,7 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        links = re.findall(r"https://compair-cad\.vercel\.app/compare/[^ )]+", body)
+        links = re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", body)
         self.assertEqual(len(links), 7)
         for i, link in enumerate(links[1:4]):
             self.assertEqual(link, links[0] + f"&index={i}")
@@ -258,7 +258,7 @@ class CommentTest(unittest.TestCase):
         # One more character in each path, until the third and then the second file no longer fits.
         for length in range(200, 420):
             long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
-            for link in re.findall(r"https://compair-cad\.vercel\.app/compare/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
+            for link in re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
                 self.assertIn("&total=6", link)
                 self.assertLessEqual(len(link + "&index=2"), 1800)
         brief = render(data, "brief", "url", **args)
