@@ -1,6 +1,10 @@
 import { PRIORITY, type Category, type Report, type Scene, type Side } from "../types.ts";
 import { indexParts } from "./visibility.ts";
 
+// A quantity or parent edit can reference every child in an assembly. Those
+// records remain in the report, but are not shown on the children.
+export const UNPAINTED: Category[] = ["metadata_changed", "hierarchy_changed", "quantity_changed"];
+
 // Some assemblies include alternate hardware at the same location. Group only
 // matching shapes with coincident world bounds in the same revision. Keep the
 // report, placement IDs and per-face comparisons independent of this display rule.
@@ -79,10 +83,8 @@ function overlaps(scene: Scene, side: Side) {
 export function partChanges(scene: Scene, report: Report) {
   const index = indexParts(scene);
   const changes = index.parts.map(() => [] as number[]);
-  // A quantity or parent edit can reference every child in an assembly. Those
-  // records remain in the report, but do not paint the children as changed.
   report.changes.forEach(({ category, occ }, i) => {
-    if (["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(category)) return;
+    if (UNPAINTED.includes(category)) return;
     for (const id of index.ids(occ)) changes[id].push(i);
   });
   const category = (i: number): Category => report.changes[i].category;
