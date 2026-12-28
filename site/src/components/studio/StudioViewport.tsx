@@ -2,7 +2,7 @@
 
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Box3,
   BufferAttribute,
@@ -27,6 +27,7 @@ import {
   Vector3,
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
+import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
 import { partName } from "@/lib/review";
@@ -709,6 +710,7 @@ export interface StudioViewportProps {
 interface EngineProps extends StudioViewportProps {
   paneElementsRef: React.MutableRefObject<(HTMLDivElement | null)[]>;
   splitMountSeq: number;
+  arrangement: SplitArrangement;
   resetPaneKey: { pane: number; seq: number } | null;
   axisPlan: AxisPlan;
   onContextLost: () => void;
@@ -737,6 +739,7 @@ function StudioEngine({
   resetPaneKey,
   paneElementsRef,
   splitMountSeq,
+  arrangement,
   onPickTarget,
   onHover,
   onContextLost,
@@ -1257,7 +1260,9 @@ function StudioEngine({
     for (let i = 0; i < paneCount; i++) {
       const el = paneElementsRef.current[i];
       if (!el) continue;
-      const aspect = Math.max(el.clientWidth, 1) / Math.max(el.clientHeight, 1);
+      const basePane = paneElementsRef.current[0];
+      const aspect = el.clientWidth > 0 && el.clientHeight > 0 ? el.clientWidth / el.clientHeight
+        : basePane && basePane.clientWidth > 0 && basePane.clientHeight > 0 ? basePane.clientWidth / basePane.clientHeight : 1;
       const pose = wholePose(aspect);
       const pCam = new PerspectiveCamera(
         35,
@@ -1345,7 +1350,7 @@ function StudioEngine({
       });
     }
     invalidate();
-  }, [size.width, size.height, layout, paneElementsRef, invalidate]);
+  }, [size.width, size.height, layout, arrangement, activeVariantId, paneElementsRef, invalidate]);
 
   // Snap all panes to last-interacted pane when toggling Independent -> Synced
   useEffect(() => {
@@ -1921,6 +1926,17 @@ export function StudioViewport(props: StudioViewportProps) {
   const [resetPaneKey, setResetPaneKey] = useState<{ pane: number; seq: number } | null>(null);
   const [editingPaneId, setEditingPaneId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [arrangement, setArrangement] = useState<SplitArrangement>("all");
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || layout !== "split") return;
+    const measure = () => setArrangement(splitArrangement(stage.clientWidth, stage.clientHeight, variants.length + 1));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [layout, variants.length, contextLost]);
 
   const axisPlan = useMemo(() => computeAxisPlan(variants, angle), [variants, angle]);
 
@@ -1967,7 +1983,7 @@ export function StudioViewport(props: StudioViewportProps) {
     </div>
   );
 
-  if (contextLost) return <div className="studio-stage">{fallback}</div>;
+  if (contextLost) return <div ref={stageRef} className="studio-stage">{fallback}</div>;
 
   const paneDefs = [
     { id: "__base__", title: baseName || "Original", subtitle: "Reference", isVariant: false },
@@ -1978,6 +1994,9 @@ export function StudioViewport(props: StudioViewportProps) {
       isVariant: true,
     })),
   ];
+
+  const paired = variants.length > 1 && arrangement !== "all";
+  const activeIndex = Math.max(0, variants.findIndex(v => v.id === activeVariantId));
 
   const initialPos: [number, number, number] = [
     axisPlan.center.x + angle[0] * axisPlan.radius * 1.8,
@@ -1995,6 +2014,7 @@ export function StudioViewport(props: StudioViewportProps) {
 
   return (
     <div
+      ref={stageRef}
       className="studio-stage"
       role="region"
       aria-label={layout === "split" ? "Side-by-side 3D comparison viewport" : "3D comparison viewport"}
@@ -2014,16 +2034,31 @@ export function StudioViewport(props: StudioViewportProps) {
               resetPaneKey={resetPaneKey}
               paneElementsRef={paneElementsRef}
               splitMountSeq={splitMountSeq}
+              arrangement={arrangement}
               axisPlan={axisPlan}
               onContextLost={handleLost}
               onContextRestored={handleRestored}
             />
           </Canvas>
 
+          {layout === "split" && paired && variants.length > 1 && (
+            <div className="studio-split-revisions">
+              <span role="status">2 of {paneDefs.length} views · Revision {activeIndex + 1} of {variants.length}</span>
+              <label>
+                <span className="sr-only">Visible revision</span>
+                <select value={activeVariantId} onChange={e => onSelectVariant?.(e.target.value)}>
+                  {variants.map(v => <option key={v.id} value={v.id}>{variantLabels?.[v.id] || v.label}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+
           {/* N-Up Side-by-Side Flush Pane Headers + Scissored Canvas Regions */}
           {layout === "split" && (
             <div
               className="studio-split-grid"
+              data-arrangement={paired ? arrangement : "all"}
+              data-multi={variants.length > 1 || undefined}
               style={{ "--pane-count": paneDefs.length } as CSSProperties}
             >
               {paneDefs.map((p, idx) => {
@@ -2032,7 +2067,7 @@ export function StudioViewport(props: StudioViewportProps) {
                 const canRename = p.isVariant ? !!onRenameVariant : !!onRenameBase;
                 const isEditing = editingPaneId === p.id;
                 return (
-                  <div key={p.id} className="studio-split-pane">
+                  <div key={p.id} className="studio-split-pane" hidden={paired && p.isVariant && !isActiveVariant} data-variant={p.isVariant || undefined}>
                     <div
                       className="studio-pane-header"
                       data-selectable={canSelect || undefined}
