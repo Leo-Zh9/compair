@@ -2450,6 +2450,35 @@ export function StudioApp() {
       changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
   };
 
+  // The files window and the empty stage say the same.
+  const intakeNote = (
+    <p className="studio-files-note">Choose files or drop them on this page. Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/studio/?review=pair&files=1")}>Advanced compare</a>.</p>
+  );
+  const intakeSamples = (
+    <section className="studio-intake-samples" aria-label="Try a sample">
+      <h4>Try a sample</h4>
+      <p className="studio-source-note">Open a prepared review without choosing files.</p>
+      <ul onKeyDown={e => moveRowFocus(e, "button")}>
+        {STUDIO_SAMPLES.map(sample => {
+          const active = source.kind === "sample" && source.id === sample.id;
+          return (
+            <li key={sample.id}>
+              <button type="button" className="studio-intake-sample"
+                aria-current={active || undefined}
+                onClick={() => {
+                  setFilesOpen(false);
+                  openExample(sample.id);
+                }}>
+                <span>{sample.label}</span>
+                {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+
   return (
     <div
       className="studio-root"
@@ -2734,10 +2763,12 @@ export function StudioApp() {
                   <span className="studio-spinner" aria-hidden="true" />
                   <span>{progress ?? "Loading assembly…"}</span>
                 </div>
-              ) : (
-                <div className="studio-stage-fallback-card studio-surface-bar">
+              ) : !filesOpen && (
+                <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
                   <strong>Choose files to compare</strong>
+                  {intakeNote}
                   <button type="button" className="studio-primary-btn" onClick={() => { setFilesTab("local"); setFilesOpen(true); }}>Choose files</button>
+                  {intakeSamples}
                 </div>
               )}
             </div>
@@ -3622,7 +3653,7 @@ export function StudioApp() {
 
             {filesTab === "local" ? (
               <>
-                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/studio/?review=pair&files=1")}>Advanced compare</a>.</p>
+                {intakeNote}
                 {recentLocal && (
                   <p className="studio-source-note" role="status">
                     Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
@@ -3804,28 +3835,7 @@ export function StudioApp() {
                   <summary>Comparison limits</summary>
                   <BrowserLimits formats={LOCAL_FORMATS} />
                 </details>
-                <section className="studio-intake-samples" aria-label="Try a sample">
-                  <h4>Try a sample</h4>
-                  <p className="studio-source-note">Open a prepared review without choosing files.</p>
-                  <ul onKeyDown={e => moveRowFocus(e, "button")}>
-                    {STUDIO_SAMPLES.map(sample => {
-                      const active = source.kind === "sample" && source.id === sample.id;
-                      return (
-                        <li key={sample.id}>
-                          <button type="button" className="studio-intake-sample"
-                            aria-current={active || undefined}
-                            onClick={() => {
-                              setFilesOpen(false);
-                              openExample(sample.id);
-                            }}>
-                            <span>{sample.label}</span>
-                            {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
+                {intakeSamples}
               </>
             ) : filesTab === "pr" ? (
               <div className="studio-pr-pane">

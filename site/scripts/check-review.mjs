@@ -974,6 +974,9 @@ async function drawings() {
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
+    const emptyStage = p.locator(".studio-stage-empty");
+    await emptyStage.getByText(/drop them on this page\. Files stay on this device\..* STEP, IGES/).waitFor();
+    assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 5);
     await p.getByRole("button", { name: "Choose files", exact: true }).click();
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
