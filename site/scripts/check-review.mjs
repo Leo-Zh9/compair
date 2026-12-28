@@ -1,6 +1,7 @@
 import "./check-discovery.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
+import { checkReviewEntry } from "./check-review-entry.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -949,7 +950,7 @@ async function drawings() {
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText(/Files stay on this device/).waitFor();
-    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
@@ -2612,6 +2613,7 @@ async function drawings() {
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
+  await checkReviewEntry();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
@@ -3633,6 +3635,13 @@ async function studioHoverCoalescing() {
     const canvas = p.locator(".studio-stage canvas");
     await canvas.waitFor();
     const tip = p.locator(".studio-hover-tip");
+    // A visible canvas can still have the default 300 × 150 size.
+    // Measure the picking grid only after the renderer fills the stage.
+    await p.waitForFunction(() => {
+      const el = document.querySelector(".studio-stage canvas");
+      return el && el.clientWidth > 300 && el.clientWidth === el.parentElement.clientWidth
+        && el.clientHeight === el.parentElement.clientHeight;
+    });
     const point = await canvas.evaluate(async el => {
       const r = el.getBoundingClientRect();
       for (const y of [.38,.44,.5,.56,.62]) for (const x of [.35,.42,.49,.56,.63,.70]) {
@@ -3900,8 +3909,8 @@ async function studioLazyPrPairs() {
 }
 
 
-// Switching from a large mixed listing into the separate report viewer
-// preserves the selected pins, but the browser history holds a one-pair link.
+// A large mixed listing keeps the model and all options open while a pinned
+// robot or drawing opens in a separate canonical two-file viewer.
 async function studioMixedPrPairs() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -3912,14 +3921,14 @@ async function studioMixedPrPairs() {
     const repo = "owner/mixed", api = [], raw = [];
     const names = ["robot.urdf", "drawing.dxf", "a.obj", "b.obj", "c.obj"];
     const pairUrls = name => [base, head].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
-    await p.route("https://api.github.com/repos/**", route => {
+    await p.context().route("https://api.github.com/repos/**", route => {
       const url = route.request().url(); api.push(url);
       const body = url.includes("/pulls/1") ? { base: { sha: base }, head: { sha: head } }
         : { merge_base_commit: { sha: base }, files: names.map(filename => ({ filename, status: "modified" })) };
       return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: body });
     });
     const model = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
-    await p.route(`https://raw.githubusercontent.com/${repo}/**`, route => {
+    await p.context().route(`https://raw.githubusercontent.com/${repo}/**`, route => {
       const url = route.request().url(); raw.push(url);
       const old = url.includes(base);
       return route.fulfill({ headers: { "access-control-allow-origin": "*" },
@@ -3940,24 +3949,40 @@ async function studioMixedPrPairs() {
     const select = picker.locator("#studio-pr-file");
     assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
-    await picker.getByText("Robot and drawing pairs open a separate one-pair viewer. Reopen the PR to see the full list again.", { exact: true }).waitFor();
+    await picker.getByText("Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     await select.selectOption("0");
-    await p.waitForURL(url => url.pathname.endsWith("/compare/"));
-    const pin = new URLSearchParams(new URL(p.url()).hash.slice(1));
+    const separate = picker.getByRole("link", { name: /Open review in Studio/ });
+    await separate.waitFor();
+    const href = new URL(await separate.getAttribute("href"), root);
+    assert.equal(href.pathname, "/studio/");
+    assert.equal(href.searchParams.get("review"), "pair");
+    assert.equal(await separate.getAttribute("target"), "_blank");
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.equal(await select.inputValue(), "2");
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
+    const pin = new URLSearchParams(href.hash.slice(1));
     assert.deepEqual(pin.getAll("old"), [names[0]]);
     assert.deepEqual(pin.getAll("new"), [names[0]]);
     assert.equal(pin.get("index"), "0");
     assert.equal(pin.get("total"), "5");
     assert.equal(pin.get("base"), base);
     assert.equal(pin.get("head"), head);
-    await p.getByText("Showing 1 of 5 CAD files.", { exact: true }).waitFor();
-    await p.locator(".pr-preview .change").first().waitFor();
-    assert.equal(await p.locator(".report-title h2").textContent(), names[0]);
+    const popup = p.waitForEvent("popup");
+    await separate.focus();
+    await separate.press("Enter");
+    const pairPage = await popup;
+    await pairPage.getByText("Showing 1 of 5 CAD files.", { exact: true }).waitFor();
+    await pairPage.locator(".pr-preview .change").first().waitFor();
+    assert.equal(await pairPage.locator(".report-title h2").textContent(), names[0]);
+    await pairPage.close();
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(api.length, 2);
     assert.deepEqual(raw.slice(2).sort(), pairUrls(names[0]));
     const modelRequests = raw.length;
-    await p.goBack({ waitUntil: "domcontentloaded" });
+    await picker.getByRole("button", { name: "Close modal" }).click();
+    await p.reload({ waitUntil: "domcontentloaded" });
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
     assert.equal(await scope.getByRole("status").textContent(), "Pair 1 of 1 listed · 5 CAD files · 4 not listed");
     assert.equal(api.length, 2);
@@ -3966,6 +3991,6 @@ async function studioMixedPrPairs() {
     assert.deepEqual(await select.locator("option").allTextContents(), [names[2]]);
     await picker.getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
-    console.log("mixed PR robot route retains exact pins, honest coverage and Back listing guidance");
+    console.log("mixed PR robot opens exact pins in a separate tab; original list survives and reload is honest");
   } finally { await browser.close(); }
 }
