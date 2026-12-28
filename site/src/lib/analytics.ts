@@ -7,6 +7,7 @@ import { OLD_SITE_URLS, SITE_URL } from "./site.ts";
 export const pages = [
   "/",
   "/setup",
+  "/docs",
   "/compare/files",
   "/compare/own-files",
   "/compare/pull-request",

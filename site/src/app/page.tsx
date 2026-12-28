@@ -15,7 +15,7 @@ import { extensions } from "@/formats/registry";
 import { softwareData } from "@/lib/discovery";
 import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
-import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
+import { DEFAULT_SAMPLE, SOURCE_URL } from "@/lib/site";
 import "./home.css";
 
 const studio = asset("/studio/");
@@ -144,7 +144,7 @@ export default function Home() {
           <nav aria-label="Main navigation">
             <a href={studio + "?files=1"}>Compare</a>
             <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href={DOCS_URL + "README.md"} target="_blank" rel="noopener noreferrer">Docs</a>
+            <a href={asset("/docs/")}>Docs</a>
             <button
               type="button"
               className="home-theme-btn"
@@ -202,9 +202,9 @@ export default function Home() {
       <footer className="home-footer">
         <div className="home-footer-inner">
           <nav aria-label="Footer links">
-            <a href={DOCS_URL + "README.md"} target="_blank" rel="noopener noreferrer">Documentation</a>
-            <a href={DOCS_URL + "formats.md"} target="_blank" rel="noopener noreferrer">Formats</a>
-            <a href={asset("/compare/") + "?files=1"}>Two-file review</a>
+            <a href={asset("/docs/")}>Documentation</a>
+            <a href={asset("/docs/#formats")}>Formats</a>
+            <a href={studio + "?review=pair&files=1"}>Two-file review</a>
             <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href={SOURCE_URL + "/blob/main/LICENSE"} target="_blank" rel="noopener noreferrer">MIT License</a>
           </nav>
