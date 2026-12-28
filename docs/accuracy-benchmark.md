@@ -29,6 +29,12 @@ fails on a wrong/missed/extra change, a false alarm, an inconclusive/error answe
 missing numeric measurement, a partial or inconclusive review, or a missing or incorrect asserted
 identity or before/after value. This is not a blanket release gate for all current formats.
 
+The `--json` report (schema 3) records the revision, the Node version, the thresholds
+(`threshold_mm`) and CAD precision tiers (`precision`) that the engine reported, and the installed
+versions of the geometry libraries that the run loaded (`libraries`: three, three-mesh-bvh and, for
+STEP, IGES or BREP cases, occt-import-js). Drawings use a fixed 0.0001 mm threshold and robot cases
+have none. The committed result files below use earlier schemas without these three fields.
+
 The first integrated precision and bounded-surface milestone met acceptance on 43 controlled
 cases at their prescribed thresholds. The suite now also qualifies five COLLADA and expanded
 Xacro cases (48 total). The normal site test command runs these qualified fixtures with `--gate` to retain that evidence in CI. The diagnostic command remains available
