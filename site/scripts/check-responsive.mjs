@@ -78,15 +78,12 @@ export async function checkResponsive() {
           await fits(".studio-topbar-left button, .studio-topbar-right button, .studio-layout-btn, .studio-bottom-bar button");
           await contained(".studio-topbar-left");
           await contained(".studio-mode-group");
-          assert.ok(await btn("Select assembly").evaluate(el => el.clientWidth >= 28), `${context}: assembly switch collapsed`);
+          assert.ok(await p.locator(".studio-files-trigger").evaluate(el => el.clientWidth >= 28), `${context}: file intake collapsed`);
           await btn("Keyboard shortcuts").click();
           await fits(".studio-shortcuts-popover");
           await p.locator(".studio-shortcut-row").last().scrollIntoViewIfNeeded();
           await fits(".studio-shortcut-row:last-child", false);
           await btn("Keyboard shortcuts").click();
-          await btn("Select assembly").click();
-          await fits(".studio-sample-popover");
-          await btn("Select assembly").click();
           await btn("Share link").click();
           await fits(".studio-share-popover");
           await btn("Save JSON").scrollIntoViewIfNeeded();
@@ -137,6 +134,16 @@ export async function checkResponsive() {
           await p.locator(".studio-files-trigger").click();
           await p.getByRole("dialog", { name: "Files and versions" }).waitFor();
           await fits(".studio-files-modal");
+          const sampleButtons = p.getByRole("region", { name: "Try a sample" }).getByRole("button");
+          assert.equal(await sampleButtons.count(), 5);
+          for (const sample of await sampleButtons.all()) {
+            await sample.scrollIntoViewIfNeeded();
+            assert.ok(await sample.evaluate(el => {
+              const b = el.getBoundingClientRect(), modal = el.closest(".studio-files-modal").getBoundingClientRect();
+              return b.height >= 40 && b.left >= modal.left && b.right <= modal.right && b.top >= modal.top && b.bottom <= modal.bottom + 1;
+            }), context + ": sample fits intake");
+          }
+          assert.equal(await sampleButtons.first().getAttribute("aria-current"), "true");
           await btn("Close modal").click();
         }
       }

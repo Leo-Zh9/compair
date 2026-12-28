@@ -2,17 +2,17 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { STUDIO_SAMPLES } from "./studioSamples";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
-import { defaults, ext, kind, SCALE_BRACKETS, units, type Unit } from "@/formats/settings";
+import { defaults, ext, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, previewScope, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
@@ -20,8 +20,8 @@ import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
-import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
+import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
@@ -465,7 +465,7 @@ function precisionMm(v: number | undefined): string {
 type SourceMeta =
   | { kind: "empty" }
   | { kind: "sample"; id: string; label: string }
-  | { kind: "local"; baseName: string; baseFile: File; nameSlots: { id: number; file: File; variantId: string }[] }
+  | ({ kind: "local"; baseName: string } & InstalledLocalBatch)
   | { kind: "pr"; preview: Preview };
 
 interface PendingUrlRestore {
@@ -549,12 +549,12 @@ export function StudioApp() {
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
   const decisionsRef = useRef<Record<string, Decisions>>({});
   const decisionBindings = useRef(new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>());
+  const pendingRefitFocus = useRef<{ variant: VariantRevision; trigger: HTMLButtonElement } | null>(null);
   const [isolated, setIsolated] = useState(false);
   const [fitKey, setFitKey] = useState(0);
   const [focusKey, setFocusKey] = useState(0);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [samplesOpen, setSamplesOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -569,7 +569,8 @@ export function StudioApp() {
 
   const [localBase, setLocalBase] = useState<File | null>(null);
   const [localBaseNameDraft, setLocalBaseNameDraft] = useState<{ value: string | null }>({ value: null });
-  const [localBaseUnit, setLocalBaseUnit] = useState<Unit>(defaults.base);
+  const [baseUnitDraft, setBaseUnitDraft] = useState<{ value: Unit }>({ value: defaults.base });
+  const localBaseUnit = baseUnitDraft.value;
   const [localOptions, setLocalOptions] = useState<LocalOptions>(localDefaults);
   const [localNewSlots, setLocalNewSlots] = useState<LocalSlot[]>([{ id: 1, file: null, customName: null, unit: defaults.head }]);
   const nextSlotIdRef = useRef(2);
@@ -590,7 +591,6 @@ export function StudioApp() {
     active?.abort();
   }, []);
   const dragDepthRef = useRef(0);
-  const sampleMenuRef = useRef<HTMLDivElement | null>(null);
   const shortcutsRef = useRef<HTMLDivElement | null>(null);
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
   const catMenuRef = useRef<HTMLDivElement | null>(null);
@@ -617,20 +617,27 @@ export function StudioApp() {
 
   // Install source, comparison and restored decisions together, only for the
   // request that is still current. No persistence writes during restoration.
-  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[]) => {
+  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[], retainExactDecisions = false) => {
     if (request.signal.aborted || compareAbortRef.current !== request) return false;
     const storage = decisionStorage();
     const next: Record<string, Decisions> = {};
     const byKey = new Map<string, Decisions>();
     const bindings = new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>();
+    const previous = new Map<string, Decisions>();
+    if (retainExactDecisions) {
+      for (const [id, binding] of decisionBindings.current) {
+        if (binding.scope) previous.set(binding.scope.key, decisionsRef.current[id] ?? {});
+      }
+    }
     revisions.forEach((variant, index) => {
       const scope = scopes[index] ?? null;
       // Identical report-bound pairs share decisions, independent of slot or label.
-      const map = scope ? byKey.get(scope.key) ?? readReviewDecisions(scope, storage) : {};
+      const map = scope ? byKey.get(scope.key) ?? previous.get(scope.key) ?? readReviewDecisions(scope, storage) : {};
       if (scope) byKey.set(scope.key, map);
       next[variant.id] = map;
       bindings.set(variant.id, { variant, scope });
     });
+    if (nextSource.kind !== "sample") localReturn.current = null;
     decisionsRef.current = next;
     decisionBindings.current = bindings;
     setDecisions(next);
@@ -645,6 +652,18 @@ export function StudioApp() {
     () => variants.find((v) => v.id === activeVariantId) ?? variants[0] ?? null,
     [variants, activeVariantId],
   );
+
+  // A keyboard-invoked refit can remove its own button. Focus the stable
+  // active revision (or inspector tab) only if the user kept focus there.
+  useLayoutEffect(() => {
+    const pending = pendingRefitFocus.current;
+    pendingRefitFocus.current = null;
+    if (!pending || activeVariant !== pending.variant ||
+        (document.activeElement !== document.body && document.activeElement !== pending.trigger)) return;
+    const target = panelRef.current?.querySelector<HTMLButtonElement>('.studio-panel-rev-btn[aria-pressed="true"]')
+      ?? panelRef.current?.querySelector<HTMLButtonElement>('.studio-panel-tab[aria-selected="true"]');
+    target?.focus({ preventScroll: true });
+  }, [activeVariant]);
 
   const sourceKey = useMemo(() => {
     if (source.kind === "empty") return "empty";
@@ -694,12 +713,9 @@ export function StudioApp() {
 
   // Close popovers on outside click
   useEffect(() => {
-    if (!samplesOpen && !shortcutsOpen && !shareOpen && !catMenuOpen) return;
+    if (!shortcutsOpen && !shareOpen && !catMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (samplesOpen && sampleMenuRef.current && !sampleMenuRef.current.contains(target)) {
-        setSamplesOpen(false);
-      }
       if (shortcutsOpen && shortcutsRef.current && !shortcutsRef.current.contains(target)) {
         setShortcutsOpen(false);
       }
@@ -712,7 +728,7 @@ export function StudioApp() {
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [samplesOpen, shortcutsOpen, shareOpen, catMenuOpen]);
+  }, [shortcutsOpen, shareOpen, catMenuOpen]);
 
   // Capture initial <html> styling once on mount; restore only if navigating away from / or /studio*
   useEffect(() => {
@@ -865,25 +881,30 @@ export function StudioApp() {
   );
 
   // Load sample (including built-in 3-way Gantry showcase)
-  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean }) => {
+  // Keep only the last local review while browsing examples. The browser
+  // history entry contains an opaque token, never files or geometry.
+  const localReturn = useRef<{ token: string; restore: () => void } | null>(null);
+  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; onInstall?: () => void }) => {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
-    if (!opts) pendingRestoreRef.current = null;
+    if (!opts || opts.onInstall) pendingRestoreRef.current = null;
     setProgress("Loading assembly…");
     setCompareError(null);
     setPrError(null);
     setLoading(true);
     setLoadError(null);
-    setSelected(null);
-    setHoverInfo(null);
-    setHiddenKeys(new Set());
-    setIsolated(false);
-    setFilterCat("all");
-    setPartSearch("");
-    setExpandedGroups(new Set());
-    setDetailsOpen(false);
-    setCopied(false);
+    const resetReviewContext = () => {
+      setSelected(null);
+      setHoverInfo(null);
+      setHiddenKeys(new Set());
+      setIsolated(false);
+      setFilterCat("all");
+      setPartSearch("");
+      setExpandedGroups(new Set());
+      setDetailsOpen(false);
+      setCopied(false);
+    };
 
     const meta = STUDIO_SAMPLES.find((s) => s.id === id) ?? STUDIO_SAMPLES[0];
     const nextSource: SourceMeta = { kind: "sample", id, label: meta.label };
@@ -895,6 +916,7 @@ export function StudioApp() {
         const built = buildGantry3WayVariants(loaded);
         // Demo revisions have no complete artifact pin here. Keep them session-only.
         if (!installReview(abort, nextSource, built, built.map(() => null))) return;
+        resetReviewContext();
         if (!opts?.preserveViewPrefs) {
           setLayout("split");
           setSynced(true);
@@ -917,6 +939,7 @@ export function StudioApp() {
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
         if (!installReview(abort, nextSource, [rev], [scope])) return;
+        resetReviewContext();
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
           setSingleMode("standard");
@@ -927,6 +950,7 @@ export function StudioApp() {
         setFitKey((k) => k + 1);
         applyPendingRestore([rev], `sample:${id}`);
       }
+      opts?.onInstall?.();
       setSampleId(id);
       if (typeof window !== "undefined") {
         const nextUrl = new URL(window.location.href);
@@ -955,12 +979,75 @@ export function StudioApp() {
     }
   }, [applyPendingRestore, installReview, showToast]);
 
+  function openExample(id: string, forward = false) {
+    if (source.kind !== "local") return void fetchSample(id);
+    const bindings = decisionBindings.current;
+    const restore = () => {
+      compareAbortRef.current?.abort();
+      compareAbortRef.current = null;
+      decisionBindings.current = bindings;
+      decisionsRef.current = decisions;
+      setDecisions(decisions);
+      setVariants(variants);
+      setSource(source);
+      setSampleId(sampleId);
+      setActiveVariantId(activeVariantId);
+      setSelected(selected);
+      setHiddenKeys(hiddenKeys);
+      setIsolated(isolated);
+      setFilterCat(filterCat);
+      setExpandedGroups(expandedGroups);
+      setPanelTab(panelTab);
+      setPanelOpen(panelOpen);
+      setPartSearch(partSearch);
+      setDetailsOpen(detailsOpen);
+      setLayout(layout);
+      setSingleMode(singleMode);
+      setFadeUnchanged(fadeUnchanged);
+      setSynced(synced);
+      setWipe(wipe);
+      setHoverInfo(null);
+      setLoading(false);
+      setProgress(null);
+      setLoadError(null);
+      setFilesOpen(false);
+      setFitKey(k => k + 1);
+    };
+    void fetchSample(id, { onInstall() {
+      if (forward) {
+        if (localReturn.current) localReturn.current.restore = restore;
+        return;
+      }
+      const token = String(Date.now());
+      localReturn.current = { token, restore };
+      history.replaceState({ ...history.state, localToken: token }, "", location.href);
+      history.pushState({ exampleToken: token }, "", "?sample=" + encodeURIComponent(id));
+      showToast("Use Back to return to your local review.");
+    } });
+  }
+
+  useEffect(() => {
+    const navigate = (event: PopStateEvent) => {
+      const saved = localReturn.current;
+      if (saved && event.state?.localToken === saved.token) {
+        saved.restore();
+      } else if (saved && event.state?.exampleToken === saved.token) {
+        const id = new URLSearchParams(location.search).get("sample");
+        if (id && STUDIO_SAMPLES.some(sample => sample.id === id)) openExample(id, true);
+      } else if (event.state?.localToken || event.state?.exampleToken) {
+        location.reload();
+      }
+    };
+    window.addEventListener("popstate", navigate);
+    return () => window.removeEventListener("popstate", navigate);
+  });
+
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
     async (preview: Preview, opts?: { preserveViewPrefs?: boolean }) => {
       compareAbortRef.current?.abort();
       const pairMeta = preview.files[preview.index];
-      if (kind(pairMeta.next) !== "model" || (!opts && pairPreview(preview))) {
+      if (kind(pairMeta.next) !== "model" || (!opts && preview.files.length <= 3 && pairPreview(preview))) {
         const href = asset(studioPreviewHref(preview));
         compareAbortRef.current = null;
         pendingRestoreRef.current = null;
@@ -1193,7 +1280,8 @@ export function StudioApp() {
 
   // Run one immutable base-to-revisions batch sequentially with explicit pair settings.
   const runLocalMultiCompare = useCallback(
-    async (baseFile: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions, baseNameDraft: { value: string | null }) => {
+    async (baseFile: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions, baseNameDraft: { value: string | null },
+      refit?: { variantId: string; updatePicker: () => void; keyboardTrigger?: HTMLButtonElement }) => {
       compareAbortRef.current?.abort();
       compareAbortRef.current = null;
       pendingRestoreRef.current = null;
@@ -1204,9 +1292,13 @@ export function StudioApp() {
         // Validate every filled pair before preparing or reading any file.
         pairs = localComparison(baseFile, baseUnit, slots, options);
       } catch (error) {
-        setCompareError(error instanceof Error ? error.message : "Unsupported file.");
-        setFilesTab("local");
-        setFilesOpen(true);
+        const message = error instanceof Error ? error.message : "Unsupported file.";
+        if (refit) showToast("Could not compare with suggested units. " + message);
+        else {
+          setCompareError(message);
+          setFilesTab("local");
+          setFilesOpen(true);
+        }
         return;
       }
       const abort = new AbortController();
@@ -1264,14 +1356,19 @@ export function StudioApp() {
             scene: out.scene,
             report: out.report,
             reviewSettings: settings,
+            ...(out.fits && { unitFit: out.fits }),
           });
         }
 
         if (device) assertBatchMemory(device, installed, results.map(result => result.scene));
+        const shouldRestoreFocus = refit?.keyboardTrigger && document.activeElement === refit.keyboardTrigger;
         if (!installReview(abort, {
           kind: "local", baseName: baseFile.name, baseFile,
-          nameSlots: pairs.map((pair, i) => ({ id: pair.id, file: pair.file, variantId: results[i].id })),
-        }, results, scopes)) return;
+          baseUnit: pairs[0].settings.base, options: Object.freeze({ ...options }),
+          nameSlots: Object.freeze(pairs.map((pair, i) => Object.freeze({
+            id: pair.id, file: pair.file, variantId: results[i].id, unit: pair.settings.head,
+          }))),
+        }, results, scopes, !!refit)) return;
         setSelected(null);
         setHoverInfo(null);
         setHiddenKeys(new Set());
@@ -1310,17 +1407,26 @@ export function StudioApp() {
           slot.file && slot.customName !== null && slots.some(captured => captured === slot)
             ? { ...slot, customName: null } : slot));
 
-        if (results.length >= 2) {
-          setLayout("split");
-          setSynced(true);
-          setPanelOpen(window.innerWidth >= 1280);
+        if (refit) {
+          setActiveVariantId(refit.variantId);
+          const revised = results.find(variant => variant.id === refit.variantId);
+          if (shouldRestoreFocus && revised && refit.keyboardTrigger)
+            pendingRefitFocus.current = { variant: revised, trigger: refit.keyboardTrigger };
+          refit.updatePicker();
+          showToast("Comparison updated with suggested units.");
         } else {
-          setLayout("single");
-          setSingleMode("standard");
-          setFadeUnchanged(false);
-          setPanelOpen(window.innerWidth > 900);
+          if (results.length >= 2) {
+            setLayout("split");
+            setSynced(true);
+            setPanelOpen(window.innerWidth >= 1280);
+          } else {
+            setLayout("single");
+            setSingleMode("standard");
+            setFadeUnchanged(false);
+            setPanelOpen(window.innerWidth > 900);
+          }
+          setWipe(50);
         }
-        setWipe(50);
         setFitKey((k) => k + 1);
         setLoadError(null);
         setRecentLocal(null);
@@ -1331,9 +1437,13 @@ export function StudioApp() {
         window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
-          setCompareError(err instanceof Error ? err.message : "Comparison failed.");
-          setFilesTab("local");
-          setFilesOpen(true);
+          const message = err instanceof Error ? err.message : "Comparison failed.";
+          if (refit) showToast("Could not compare with suggested units. " + message);
+          else {
+            setCompareError(message);
+            setFilesTab("local");
+            setFilesOpen(true);
+          }
         }
       } finally {
         if (compareAbortRef.current === abort) {
@@ -1342,7 +1452,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, rememberReview, source, variants],
+    [installReview, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -1357,7 +1467,7 @@ export function StudioApp() {
     setLoading(false);
     setProgress("Resolving GitHub PR…");
     try {
-      const preview = await findPreview(trimmed, abort.signal);
+      const preview = await findPreview(trimmed, abort.signal, { allPairs: true });
       abort.signal.throwIfAborted();
       await loadPrPreview(preview);
     } catch (err) {
@@ -1860,7 +1970,6 @@ export function StudioApp() {
     // Do not leave an underlying popup active while the dialog owns focus.
     setCatMenuOpen(false);
     setShareOpen(false);
-    setSamplesOpen(false);
     setShortcutsOpen(false);
     const modal = filesModalRef.current;
     if (!modal) return;
@@ -1890,13 +1999,6 @@ export function StudioApp() {
   }, [filesOpen]);
 
   // Open popup choices with focus on the current selection (or first item).
-  useEffect(() => {
-    if (samplesOpen) {
-      const menu = sampleMenuRef.current;
-      (menu?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
-        ?? menu?.querySelector<HTMLElement>('[role="option"]'))?.focus();
-    }
-  }, [samplesOpen]);
   useEffect(() => {
     if (catMenuOpen) {
       const menu = catMenuRef.current;
@@ -1958,11 +2060,6 @@ export function StudioApp() {
           return;
         }
         if (shareOpen) return void setShareOpen(false);
-        if (samplesOpen) {
-          setSamplesOpen(false);
-          sampleMenuRef.current?.querySelector<HTMLButtonElement>(".studio-sample-trigger")?.focus();
-          return;
-        }
         if (shortcutsOpen) return void setShortcutsOpen(false);
         if (drawerOpen) return void setPanelOpen(false);
         if (selected || isolated) return void clearSelection();
@@ -1978,7 +2075,6 @@ export function StudioApp() {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
         setFilesOpen(false);
-        setSamplesOpen(false);
         setShareOpen(false);
         setCatMenuOpen(false);
         return;
@@ -2051,7 +2147,6 @@ export function StudioApp() {
   }, [
     catMenuOpen,
     shareOpen,
-    samplesOpen,
     shortcutsOpen,
     filesOpen,
     drawerOpen,
@@ -2102,7 +2197,7 @@ export function StudioApp() {
       const base = dropped[0];
       const slots = dropped.slice(1).map((file, i) => ({ id: i + 1, file, customName: null, unit: defaults.head }));
       setLocalBase(base);
-      setLocalBaseUnit(defaults.base);
+      setBaseUnitDraft({ value: defaults.base });
       const baseNameDraft = { value: null };
       setLocalBaseNameDraft(baseNameDraft);
       setLocalOptions(localDefaults);
@@ -2114,7 +2209,7 @@ export function StudioApp() {
       if (!localBase) {
         setLocalBase(dropped[0]);
         setLocalBaseNameDraft(prev => ({ ...prev }));
-        setLocalBaseUnit(defaults.base);
+        setBaseUnitDraft({ value: defaults.base });
       } else {
         const present = localNewSlots.filter(s => s.file);
         if (present.length >= 4) {
@@ -2232,10 +2327,47 @@ export function StudioApp() {
       draftError = err instanceof Error ? err.message : "Check comparison settings.";
     }
   }
+  const unitHint = activeVariant?.unitFit && source.kind === "local"
+    ? activeVariant.report.remarks?.find(remark => remark.kind === "check_files")
+    : undefined;
+  const unitRefit = activeVariant?.unitFit && unitHint && source.kind === "local"
+    ? refitLocalBatch(source, activeVariant.id, activeVariant.unitFit) : null;
+
+  const applyUnitRefit = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (!unitRefit || !activeVariant?.unitFit || source.kind !== "local" ||
+        loading || progress || compareAbortRef.current || decisionBindings.current.get(activeVariant.id)?.variant !== activeVariant) return;
+    const keyboardTrigger = event.detail === 0 && document.activeElement === event.currentTarget
+      ? event.currentTarget : undefined;
+    const hint = activeVariant.unitFit;
+    const target = source.nameSlots.find(slot => slot.variantId === activeVariant.id);
+    const baseSnapshot = source.baseFile === localBase && source.baseUnit === localBaseUnit ? baseUnitDraft : null;
+    const headSnapshot = localNewSlots.find(slot => target && slot.id === target.id && slot.file === target.file && slot.unit === target.unit);
+    void runLocalMultiCompare(unitRefit.baseFile, unitRefit.baseUnit, unitRefit.slots, unitRefit.options, { value: null }, {
+      variantId: activeVariant.id,
+      keyboardTrigger,
+      updatePicker: () => {
+        // Update matching untouched units only. Do not consume other drafts,
+        // replace picker files, or overwrite edits made during this request.
+        if (hint.side === "base" && baseSnapshot) {
+          setBaseUnitDraft(prev => prev === baseSnapshot ? { value: hint.unit } : prev);
+        } else if (hint.side === "head" && headSnapshot) {
+          setLocalNewSlots(prev => prev.map(slot => slot === headSnapshot ? { ...slot, unit: hint.unit } : slot));
+        }
+      },
+    });
+  };
+
   const paneCount = 1 + variants.length;
   const prPreview = source.kind === "pr" ? source.preview : null;
   const prPath = prPreview?.files[prPreview.index].next;
+  const mixedPrListing = !!prPreview && prPreview.files.length > 3 &&
+    prPreview.files.some(file => kind(file.next) !== "model");
+  const pinnedPrListing = !!prPreview && !prPreview.run && prPreview.files.length === 1 &&
+    !!prPreview.total && parseInt(prPreview.total, 10) > 3;
   const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : "v1";
+  const intakeName = source.kind === "sample" ? source.label
+    : source.kind === "pr" ? source.preview.repo.split("/").at(-1) || source.preview.repo
+    : source.kind === "local" ? cleanDisplayName(source.baseName) : "Choose files";
   const activeDisplayLabel = activeVariant ? getVariantLabel(activeVariant) : "v1";
 
   const refLink: RefLink | null = useMemo(() => {
@@ -2286,6 +2418,7 @@ export function StudioApp() {
     <div
       className="studio-root"
       data-studio-theme={prefsReady ? theme : undefined}
+      data-pr-scope={!!prPreview}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -2301,82 +2434,28 @@ export function StudioApp() {
 
           <span className="studio-divider-v" aria-hidden="true" />
 
-          <div className="studio-sample-menu" ref={sampleMenuRef}>
-            <button
-              type="button"
-              className="studio-sample-trigger"
-              aria-haspopup="listbox"
-              aria-expanded={samplesOpen}
-              aria-label="Select assembly"
-              onClick={() => {
-                setSamplesOpen((v) => !v);
-                setShortcutsOpen(false);
-                setShareOpen(false);
-                setCatMenuOpen(false);
-                setFilesOpen(false);
-              }}
-            >
-              <span className="studio-sample-label">
-                {source.kind === "sample"
-                  ? source.label
-                  : source.kind === "pr"
-                    ? source.preview.repo.split("/").at(-1) || source.preview.repo
-                    : source.kind === "local" ? cleanDisplayName(source.baseName) : "Choose a sample"}
-              </span>
-              <span className="studio-chevron" aria-hidden="true">
-                <IconChevronDown />
-              </span>
-            </button>
-
-            {samplesOpen && (
-              <div className="studio-sample-popover studio-popover-surface" role="listbox" aria-label="Assemblies" onKeyDown={e => moveRowFocus(e, '[role="option"]')}>
-                {STUDIO_SAMPLES.map((s) => {
-                  const active = source.kind === "sample" && source.id === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      className="studio-sample-option"
-                      onClick={() => {
-                        setSamplesOpen(false);
-                        sampleMenuRef.current?.querySelector<HTMLButtonElement>(".studio-sample-trigger")?.focus();
-                        void fetchSample(s.id);
-                      }}
-                    >
-                      <span>{s.label}</span>
-                      {active && <IconCheck />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <span className="studio-divider-v" aria-hidden="true" />
-
           <button
             type="button"
             className="studio-files-trigger"
             ref={filesTriggerRef}
+            aria-haspopup="dialog"
             aria-expanded={filesOpen}
-            aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${versionSummary})` : "Files and versions"}
-            title={prPath || "Compare local files and revisions"}
+            aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${intakeName}, ${versionSummary})` : "Files and versions"}
+            title={prPath || "Open files, samples or pull requests"}
             onClick={() => {
               if (!filesOpen) setFilesTab(prPreview ? "pr" : "local");
               setFilesOpen((v) => !v);
               setShortcutsOpen(false);
               setShareOpen(false);
               setCatMenuOpen(false);
-              setSamplesOpen(false);
             }}
           >
             <IconFolder />
             <span className="studio-files-trigger-text">
-              <span>{prPath ? "PR files" : activeVariant ? `${baseDisplayName} →` : "Choose files"}</span>
-              {(prPath || activeVariant) && <span className="studio-files-trigger-ver">{prPath ? prPath.split("/").at(-1) : versionSummary}</span>}
+              <span className="studio-files-trigger-name">{intakeName}</span>
+              {activeVariant && <span className="studio-files-trigger-ver">{prPath ? prPath.split("/").at(-1) : `${baseDisplayName} → ${versionSummary}`}</span>}
             </span>
+            <span className="studio-chevron" aria-hidden="true"><IconChevronDown /></span>
           </button>
 
           {refLink && (
@@ -2439,7 +2518,6 @@ export function StudioApp() {
                 setShareOpen((v) => !v);
                 setShareCopied(false);
                 setShortcutsOpen(false);
-                setSamplesOpen(false);
                 setFilesOpen(false);
                 setCatMenuOpen(false);
               }}
@@ -2492,6 +2570,9 @@ export function StudioApp() {
                 {source.kind === "local" && (
                   <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
                 )}
+                {source.kind === "pr" && source.preview.files.length > 3 && (
+                  <div className="studio-share-caption">This link includes only the current file pair, pinned to these two commits.</div>
+                )}
                 <div className="studio-export-options">
                   <p>Download report · {activeDisplayLabel}</p>
                   <p className="studio-share-caption">Includes file names, active revision changes and review decisions. Saved locally.</p>
@@ -2526,7 +2607,6 @@ export function StudioApp() {
                 setShortcutsOpen((v) => !v);
                 setShareOpen(false);
                 setFilesOpen(false);
-                setSamplesOpen(false);
                 setCatMenuOpen(false);
               }}
             >
@@ -2572,6 +2652,16 @@ export function StudioApp() {
           </button>
         </div>
       </header>
+
+      {prPreview && prPath && (
+        <section className="studio-pr-scope" aria-label="Pull request review scope">
+          <span className="studio-pr-scope-file" title={prPath}>{prPath.split("/").at(-1)}</span>
+          <span className="studio-pr-scope-count" role="status">{previewScope(prPreview)}</span>
+          <a href={`https://github.com/${prPreview.repo}/pull/${prPreview.pr}/files`} target="_blank" rel="noopener noreferrer" aria-label="All changed files on GitHub">
+            All files <IconExternal />
+          </a>
+        </section>
+      )}
 
       {/* ── Row 2: Docked Workspace ── */}
       <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
@@ -2832,7 +2922,6 @@ export function StudioApp() {
                             setCatMenuOpen((v) => !v);
                             setShareOpen(false);
                             setShortcutsOpen(false);
-                            setSamplesOpen(false);
                             setFilesOpen(false);
                           }}
                         >
@@ -2991,6 +3080,15 @@ export function StudioApp() {
                   <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
                 )}
                 <div ref={reviewListRef} className="studio-list-scroll" role="group" aria-label="Detected changes" onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
+                  {unitRefit && unitHint && activeVariant.unitFit && (
+                    <div className="studio-unit-fit" role="group" aria-label="Suggested units">
+                      <p>{unitHint.text}</p>
+                      <button type="button" className="studio-source-link" aria-disabled={loading || !!progress} onClick={applyUnitRefit}>
+                        Compare with {activeVariant.unitFit.side === "base" ? source.kind === "local" && source.baseFile.name : activeVariant.fileName} in {unitNames[activeVariant.unitFit.unit]}
+                      </button>
+                      {variants.length > 1 && <p>{activeVariant.unitFit.side === "base" ? "The base unit changes for every pair." : "Only this revision’s unit changes."} All revisions are compared again.</p>}
+                    </div>
+                  )}
                   {groupedChanges.length === 0 ? (
                     <div className="studio-panel-empty">
                       {rows.length === 0 ? withoutChanges(activeVariant.report) : "No matching changes."}
@@ -3524,7 +3622,7 @@ export function StudioApp() {
                           setLocalBase(file);
                           e.target.value = "";
                           setLocalBaseNameDraft(prev => ({ ...prev }));
-                          setLocalBaseUnit(defaults.base);
+                          setBaseUnitDraft({ value: defaults.base });
                           setCompareError(null);
                         }}
                       />
@@ -3604,7 +3702,7 @@ export function StudioApp() {
                       <p className="studio-source-note">Applies to the next comparison. Choose the same files and settings to restore saved decisions. Units are only needed for files without declared units.</p>
                       {unitlessModel(localBase) && (
                         <label>Base file units
-                          <select value={localBaseUnit} onChange={e => { setLocalBaseUnit(e.target.value as Unit); setCompareError(null); }}>
+                          <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
                             {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
                           </select>
                         </label>
@@ -3646,7 +3744,7 @@ export function StudioApp() {
                       )}
                       <p className="studio-source-note">The threshold applies to surfaces; CAD precision controls tessellation, not guaranteed accuracy.</p>
                       <button type="button" className="studio-source-link" onClick={() => {
-                        setLocalBaseUnit(defaults.base);
+                        setBaseUnitDraft({ value: defaults.base });
                         setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));
                         setLocalOptions(localDefaults);
                         setCompareError(null);
@@ -3673,6 +3771,28 @@ export function StudioApp() {
                       ? `Compare ${filledNewFiles.length + 1} versions`
                       : "Compare"}
                 </button>
+                <section className="studio-intake-samples" aria-label="Try a sample">
+                  <h4>Try a sample</h4>
+                  <p className="studio-source-note">Open a prepared review without choosing files.</p>
+                  <ul onKeyDown={e => moveRowFocus(e, "button")}>
+                    {STUDIO_SAMPLES.map(sample => {
+                      const active = source.kind === "sample" && source.id === sample.id;
+                      return (
+                        <li key={sample.id}>
+                          <button type="button" className="studio-intake-sample"
+                            aria-current={active || undefined}
+                            onClick={() => {
+                              setFilesOpen(false);
+                              openExample(sample.id);
+                            }}>
+                            <span>{sample.label}</span>
+                            {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               </>
             ) : filesTab === "pr" ? (
               <div className="studio-pr-pane">
@@ -3691,7 +3811,7 @@ export function StudioApp() {
                   }}
                 />
 
-                <p className="studio-source-note">Open a public pull request with up to three supported old/new file pairs. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
+                <p className="studio-source-note">Open a public pull request to choose a supported old/new file pair. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
 
                 {prPreview && (
                   <div className="studio-pr-files">
@@ -3700,7 +3820,7 @@ export function StudioApp() {
                       id="studio-pr-file"
                       value={prPreview.index}
                       disabled={!!progress}
-                      aria-describedby="studio-pr-file-note"
+                      aria-describedby={`studio-pr-file-note${mixedPrListing || pinnedPrListing ? " studio-pr-route-note" : ""}`}
                       onChange={(event) => void loadPrPreview({ ...prPreview, index: Number(event.target.value) })}
                     >
                       {prPreview.files.map((file, index) => (
@@ -3710,6 +3830,9 @@ export function StudioApp() {
                     <p id="studio-pr-file-note" className="studio-source-note">
                       {previewNote(prPreview) || `${prPreview.files.length} comparable ${prPreview.files.length === 1 ? "file" : "files"}.`}
                     </p>
+                    {prPreview.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
+                    {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Open a robot or drawing in a new tab to keep this list available.</p>}
+                    {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
                     {refLink && <a className="studio-source-link" href={refLink.href + "/files"}>See all changed files on GitHub <IconExternal /></a>}
                   </div>
                 )}
@@ -3752,7 +3875,7 @@ export function StudioApp() {
                                 setRecentLocal(review);
                                 setLocalBase(null);
                                 setLocalBaseNameDraft({ value: null });
-                                setLocalBaseUnit(defaults.base);
+                                setBaseUnitDraft({ value: defaults.base });
                                 setLocalOptions(localDefaults);
                                 setCompareError(null);
                                 setLocalNewSlots(review.files.slice(0, 4).map(() => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head })));

@@ -873,7 +873,7 @@ async function drawings() {
     const originalViewport = p.viewportSize();
     await p.locator(".studio-panel").getByRole("button", { name: "Collapse inspector", exact: true }).click();
     await p.setViewportSize({ width: 320, height: 800 });
-    const sourceControls = p.locator(".studio-topbar-left .studio-files-trigger, .studio-topbar-left .studio-sample-trigger, .studio-topbar-left .studio-pr-chip");
+    const sourceControls = p.locator(".studio-topbar-left .studio-files-trigger, .studio-topbar-left .studio-pr-chip");
     assert.equal(await sourceControls.evaluateAll(elements => elements.every(el => {
       const box = el.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
@@ -991,8 +991,8 @@ async function drawings() {
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
-    await p.getByRole("button", { name: "Select assembly" }).click();
-    await p.getByRole("option", { name: "Jubilee Extruder" }).click();
+    await p.locator(".studio-files-trigger").click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Jubilee Extruder" }).click();
     await p.getByRole("group", { name: "Detected changes" }).waitFor();
     assert.equal(p.url(), root + "studio/?sample=jubilee-groovemount");
     assert.equal(await p.getByText("Unrelated local label", { exact: true }).count(), 0);
@@ -2614,10 +2614,14 @@ async function drawings() {
   await studioNativeIntake();
   await studioSampleAbort();
   await studioVariantExport();
+  await studioLazyPrPairs();
+  await studioMixedPrPairs();
   await studioDecisionPersistence();
   await studioBatchMemoryReservation();
   await studioOccurrenceIdentity();
   await studioComparisonSettings();
+  await studioUnitRefit();
+  await studioLocalHistory();
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
@@ -2955,6 +2959,7 @@ async function studioVariantExport() {
     await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
     await p.getByRole("button", { name: "Flag", exact: true }).click();
     const original = await download();
+    assert.equal(await p.locator(".studio-pr-scope").count(), 0);
     assert.ok(Object.values(original.review).includes("investigate"));
     await buttons.nth(1).click();
     assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
@@ -2986,6 +2991,41 @@ async function studioVariantExport() {
     preview.append("new", "cad/new.obj");
     await p.goto(root + "studio/?preview=1#" + preview);
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    const scopeLink = scope.getByRole("link", { name: "All changed files on GitHub" });
+    const checkScope = async (file, count) => {
+      await scope.waitFor();
+      assert.equal(await scope.locator(".studio-pr-scope-file").textContent(), file);
+      assert.equal(await scope.getByRole("status").textContent(), count);
+      assert.equal(await scopeLink.getAttribute("href"), "https://github.com/owner/repo/pull/12/files");
+      assert.ok(await scope.evaluate(el => {
+        const box = el.getBoundingClientRect(), status = el.querySelector("[role=status]"), link = el.querySelector("a");
+        const text = status.getBoundingClientRect(), target = link.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth + 1 && text.bottom <= box.bottom + 1 && text.right <= box.right + 1 && target.height >= 24 && target.right <= box.right + 1;
+      }));
+      await scopeLink.focus();
+      assert.ok(await scopeLink.evaluate(el => document.activeElement === el));
+    };
+    const closeMobileInspector = async () => {
+      await p.waitForFunction(() => !document.querySelector(".studio-panel") || document.querySelector('.studio-panel[aria-modal="true"]'));
+      const drawer = p.getByRole("dialog", { name: "Inspector" });
+      if (await drawer.count()) {
+        await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+        await drawer.waitFor({ state: "detached" });
+        await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Open inspector panel"));
+      }
+    };
+    await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    // The label remains available without the dismissible inspector on a phone.
+    for (const width of [390, 320]) {
+      await p.setViewportSize({ width, height: 844 });
+      await closeMobileInspector();
+      await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    }
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await p.setViewportSize({ width: 1440, height: 900 });
     const publicReport = await download();
     assert.equal(publicReport.title, "cad/old.obj → cad/new.obj");
     assert.equal(publicReport.source, "https://github.com/owner/repo/pull/12");
@@ -2998,9 +3038,17 @@ async function studioVariantExport() {
     assert.match(publicMarkdown, /Showing 2 of 3 CAD files/);
     preview.set("run", "123");
     preview.set("index", "0");
+    preview.set("total", "300+");
     await p.goto("about:blank");
-    await p.goto(root + "studio/?preview=1#" + preview);
+    // Old Action links still open their original report, then the existing workbench link.
+    await p.goto(root + "compare/?preview=1#" + preview);
+    await p.getByRole("link", { name: "Open workbench", exact: true }).click();
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    await checkScope("plate.step", "Pair 1 of 2 listed · at least 300 CAD files · at least 298 not listed");
+    await p.setViewportSize({ width: 320, height: 844 });
+    await closeMobileInspector();
+    await checkScope("plate.step", "Pair 1 of 2 listed · at least 300 CAD files · at least 298 not listed");
+    await p.setViewportSize({ width: 1440, height: 900 });
     const actionReport = await download();
     assert.equal(actionReport.title, "cad/plate.step → cad/plate.step");
     assert.ok(actionReport.notes.includes("See the GitHub report for exact STEP checks."));
@@ -3122,7 +3170,8 @@ async function studioDecisionPersistence() {
     };
     const flag = p.getByRole("button", { name: "Flag", exact: true });
     const chooseRow = async () => {
-      await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+      const first = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first();
+      if (await first.getAttribute("aria-pressed") !== "true") await first.click();
       await flag.waitFor();
     };
     const runLocal = async (heights) => {
@@ -3148,6 +3197,7 @@ async function studioDecisionPersistence() {
     assert.doesNotMatch(stored, /base\.obj|revision\.obj|geometry_modified/);
     assert.equal(JSON.parse(stored).entries.length, 1);
 
+    {
     // Starting a local batch is transactional: failed/cancelled new drafts
     // leave the installed decision, selected row, category and hidden part intact.
     const installedUrl = p.url();
@@ -3187,11 +3237,90 @@ async function studioDecisionPersistence() {
     await assertContext();
     await p.getByRole("button", { name: "Show all", exact: true }).click();
     await p.getByRole("button", { name: "Clear category filter", exact: true }).click();
+    }
+    await runLocal([24]);
+    // Both local files and prepared samples are accessible in the same dialog.
+    const intake = p.locator(".studio-files-trigger");
+    const intakeDialog = p.getByRole("dialog", { name: "Files and versions" });
+    const samples = intakeDialog.getByRole("region", { name: "Try a sample" });
+    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Gantry Assembly", "Stealthburner CW2", "Voron Tap"];
+    const installedUrl = p.url();
+    let sampleRequests = 0;
+    const onSampleRequest = request => { if (request.url().includes("/samples/")) sampleRequests++; };
+    p.on("request", onSampleRequest);
+    assert.equal(await p.locator(".studio-topbar-left .studio-files-trigger").count(), 1);
+    assert.equal(await p.locator(".studio-sample-trigger").count(), 0);
+    await intake.focus();
+    await intake.press("Enter");
+    await intakeDialog.waitFor();
+    assert.equal(await intakeDialog.getByRole("tab", { name: "Local files" }).evaluate(el => document.activeElement === el), true);
+    assert.deepEqual(await samples.getByRole("button").allTextContents(), sampleNames);
+    assert.equal(await intakeDialog.locator('input[type="file"]').count(), 2);
+    await intakeDialog.getByLabel("Base version name").fill("Draft base");
+    await intakeDialog.getByRole("tab", { name: "Local files" }).press("ArrowRight");
+    assert.equal(await intakeDialog.getByRole("tab", { name: "Pull request" }).getAttribute("aria-selected"), "true");
+    await intakeDialog.getByRole("tab", { name: "Pull request" }).press("ArrowLeft");
+    await samples.waitFor();
+    assert.equal(await intakeDialog.getByLabel("Base version name").inputValue(), "Draft base");
+    await p.keyboard.press("Escape");
+    await intakeDialog.waitFor({ state: "hidden" });
+    assert.equal(await intake.evaluate(el => document.activeElement === el), true);
+    assert.equal(sampleRequests, 0, "opening intake does not load any sample");
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    assert.equal(p.url(), installedUrl);
+
+    // Explicit sample cancellation/failure leaves selection, filter, hidden
+    // parts, decision, installed URL and unsaved picker drafts intact.
+    const category = p.getByRole("button", { name: "Filter changes by category" });
+    const hidden = p.locator(".studio-hidden-strip");
+    const selectedRow = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row[aria-pressed=true]");
+    await p.getByRole("button", { name: "Hide selected", exact: true }).click();
+    await chooseRow();
+    const originalContext = { filter: await category.getAttribute("title"),
+      hidden: await hidden.textContent(), row: await selectedRow.getAttribute("data-review-change") };
+    const unchanged = async () => {
+      assert.equal(p.url(), installedUrl);
+      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await hidden.textContent(), originalContext.hidden);
+      assert.equal(await selectedRow.getAttribute("data-review-change"), originalContext.row);
+      assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    };
+    const failedSample = "**/samples/voron-tap-r6-r8/report.json";
+    let release, started;
+    const gate = new Promise(resolve => { release = resolve; });
+    const requested = new Promise(resolve => { started = resolve; });
+    await p.route(failedSample, async () => { started(); await gate; });
+    await intake.click();
+    await samples.getByRole("button", { name: "Voron Tap" }).focus();
+    await samples.getByRole("button", { name: "Voron Tap" }).press("Enter");
+    await requested;
+    await intakeDialog.waitFor({ state: "hidden" });
+    assert.equal(await intake.evaluate(el => document.activeElement === el), true);
+    await unchanged();
+    const sampleResponse = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/voron-tap-r6-r8/report.json"));
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await unchanged();
+    release();
+    assert.match((await sampleResponse).failure()?.errorText ?? "", /ABORTED/);
+    await p.unroute(failedSample);
+    await p.route(failedSample, route => route.fulfill({ status: 500, body: "" }));
+    await intake.click();
+    await samples.getByRole("button", { name: "Voron Tap" }).click();
+    await p.getByText("Could not load sample. Previous review is unchanged.").waitFor();
+    await unchanged();
+    await p.unroute(failedSample);
+    await intake.click();
+    assert.equal(await intakeDialog.getByLabel("Base version name").inputValue(), "Draft base");
+    assert.ok(await intakeDialog.getByText("base.obj", { exact: true }).isVisible());
+    assert.ok(await intakeDialog.getByText("revision.obj", { exact: true }).isVisible());
+    await intakeDialog.getByRole("button", { name: "Close modal" }).click();
+    await p.getByRole("button", { name: "Show all", exact: true }).click();
+    p.off("request", onSampleRequest);
 
     // A pending sample must not relabel the reviewed local result. Supersede it
     // with a supported-extension but unreadable pair, then let the sample finish.
     const originalUrl = p.url();
-    const assembly = p.getByRole("button", { name: "Select assembly" });
+    const assembly = p.locator(".studio-files-trigger");
     const originalAssembly = await assembly.innerText();
     const share = p.getByRole("button", { name: "Share link", exact: true });
     const sharePanel = p.getByRole("dialog", { name: "Share link" });
@@ -3223,7 +3352,7 @@ async function studioDecisionPersistence() {
       // The aborted intercepted request is never completed by this handler.
     });
     await assembly.click();
-    await p.getByRole("option", { name: "Stealthburner CW2" }).click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Stealthburner CW2" }).click();
     await sampleStarted;
     assert.equal(p.url(), originalUrl);
     assert.doesNotMatch(await assembly.innerText(), /Stealthburner/);
@@ -3578,6 +3707,247 @@ async function studioComparisonSettings() {
     await browser.close();
   }
 }
+
+// Suggested units rerun the installed local batch, not unsaved picker files.
+async function studioUnitRefit() {
+  // The full viewer suite exercises WebGL separately; this test covers the
+  // actual comparison worker, installed report and controls without GPU rendering.
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    const inputs = files.locator("input[type=file]");
+    const panel = p.getByRole("group", { name: "Compare revision" });
+    const revisions = panel.locator(".studio-panel-rev-btn");
+    const hint = p.getByRole("group", { name: "Suggested units" });
+    const progress = p.locator(".studio-progress-hud");
+    const action = hint.getByRole("button");
+    const openFiles = async () => {
+      await p.locator(".studio-files-trigger").click();
+      await files.waitFor();
+    };
+    const plate = (unit, name, height = 4) => ({ name, mimeType: "text/plain", buffer: Buffer.from("o plate\n" +
+      [0, 1, 2, 3, 4, 5, 6, 7].map(i => `v ${(i & 1) * 80 / unit} ${(i & 2) * 30 / unit} ${((i & 4) ? height : 0) / unit}\n`).join("") +
+      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 4 8 7", "1 5 7 3", "2 4 8 6"].map(f => `f ${f}\n`).join("")) });
+    const batch = async (base, first, second) => {
+      await p.goto("about:blank");
+      await p.goto(root + "studio/?files=1");
+      await files.waitFor();
+      await files.getByRole("button", { name: "Add version", exact: true }).click();
+      await inputs.nth(0).setInputFiles(base);
+      await inputs.nth(1).setInputFiles(first);
+      await inputs.nth(2).setInputFiles(second);
+      await files.getByRole("button", { name: "Compare 3 versions", exact: true }).click();
+      await files.waitFor({ state: "hidden" });
+      await panel.waitFor();
+      await progress.waitFor({ state: "hidden" });
+    };
+    const download = async () => {
+      await p.getByRole("button", { name: "Share link", exact: true }).click();
+      const dialog = p.getByRole("dialog", { name: "Share link" });
+      const saved = p.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Save JSON", exact: true }).click();
+      const result = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+      await dialog.getByRole("button", { name: "Close share dialog" }).click();
+      return result;
+    };
+    const waitRefit = async (moveFocus = false) => {
+      await action.focus();
+      await action.press("Enter");
+      if (moveFocus) {
+        await progress.waitFor();
+        await p.locator(".studio-files-trigger").focus();
+      }
+      await progress.waitFor({ state: "hidden" });
+      await hint.waitFor({ state: "hidden" });
+      await p.getByRole("status").filter({ hasText: "Comparison updated with suggested units." }).waitFor();
+    };
+    const worker = "**/parse-worker.js";
+    const holdReader = async () => {
+      await p.route(worker, route => route.fulfill({ contentType: "text/javascript", body: 'self.onmessage=()=>self.postMessage({progress:"Holding refit for cancellation"})'  }));
+    };
+
+    await batch(plate(1, "base.obj"), plate(1000, "meters.obj"), plate(1, "edited.obj", 5));
+    await hint.waitFor();
+    assert.match(await hint.textContent(), /Check the units/);
+    assert.equal(await action.textContent(), "Compare with meters.obj in meters");
+    const before = await download();
+    assert.ok(before.notes.includes("New file units (unitless input): mm."));
+    await revisions.nth(1).click();
+    await panel.getByRole("button", { name: "Rename v2", exact: true }).click();
+    const name = panel.getByRole("textbox", { name: "Rename v2", exact: true });
+    await name.fill("Kept revision");
+    await name.press("Enter");
+    await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+    await p.getByRole("button", { name: "Flag", exact: true }).click();
+    const unaffected = await download();
+    assert.ok(Object.values(unaffected.review).includes("investigate"));
+    await revisions.nth(0).click();
+
+    // Unsaved picker entries and settings are not the installed report.
+    await openFiles();
+    await inputs.nth(2).setInputFiles(plate(1, "uninstalled.obj", 8));
+    await files.getByLabel("v2 version name").fill("Unsaved name");
+    await files.locator(".studio-comparison-settings summary").click();
+    await files.getByLabel("Surface threshold (mm)").fill("0.25");
+    await files.getByRole("button", { name: "Close modal" }).click();
+
+    // Preserve a real selection, filter and hidden part on the installed
+    // comparison while the replacement is pending or does not install.
+    const category = p.getByRole("button", { name: "Filter changes by category" });
+    await p.getByRole("button", { name: /^Filter by / }).first().click();
+    const row = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first();
+    await row.click();
+    await p.getByRole("button", { name: "Hide selected", exact: true }).click();
+    await row.click();
+    const details = p.getByRole("region", { name: "Selected part details" });
+    await details.waitFor();
+    const originalContext = {
+      filter: await category.getAttribute("title"),
+      row: await row.getAttribute("data-review-change"),
+      hidden: await p.locator(".studio-hidden-strip").textContent(),
+      selected: await details.locator(".studio-inspector-title").textContent(),
+    };
+    const assertContext = async () => {
+      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await row.getAttribute("data-review-change"), originalContext.row);
+      assert.equal(await row.getAttribute("aria-pressed"), "true");
+      assert.equal(await p.locator(".studio-hidden-strip").textContent(), originalContext.hidden);
+      assert.equal(await details.locator(".studio-inspector-title").textContent(), originalContext.selected);
+    };
+    await assertContext();
+
+    // A cancelled or failed refit must leave the same report, context and suggestion.
+    await holdReader();
+    await action.focus();
+    await action.press("Enter");
+    await p.getByText(/Holding refit for cancellation/).waitFor();
+    assert.equal(await action.getAttribute("aria-disabled"), "true");
+    assert.equal(await action.evaluate(el => document.activeElement === el), true);
+    await assertContext();
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await p.unroute(worker);
+    await hint.waitFor();
+    await assertContext();
+    assert.deepEqual((await download()).report, before.report);
+    assert.equal((await download()).title, before.title);
+    await p.route(worker, route => route.fulfill({
+      contentType: "text/javascript", body: 'self.onmessage=()=>self.postMessage({error:"Reader refused this refit."})',
+    }));
+    await action.focus();
+    await action.press("Enter");
+    await p.getByText(/Could not compare with suggested units.*Reader refused this refit/).waitFor();
+    await p.unroute(worker);
+    await hint.waitFor();
+    assert.equal(await action.evaluate(el => document.activeElement === el), true, "failure does not discard keyboard focus");
+    await assertContext();
+    assert.deepEqual((await download()).report, before.report);
+
+    // A different request can supersede a running refit but fail without
+    // installing anything. The old selection and filter must still be intact.
+    await holdReader();
+    await action.click();
+    await p.getByText(/Holding refit for cancellation/).waitFor();
+    const missingPr = "https://api.github.com/repos/owner/unit-test/pulls/5";
+    await p.route(missingPr, route => route.fulfill({ status: 404, json: {} }));
+    await openFiles();
+    await files.getByRole("tab", { name: "Pull request" }).click();
+    const prUrl = files.getByRole("textbox", { name: "GitHub pull request URL" });
+    await prUrl.fill("https://github.com/owner/unit-test/pull/5");
+    await prUrl.press("Enter");
+    await files.locator(".studio-error-line").waitFor();
+    await p.unroute(worker);
+    await p.unroute(missingPr);
+    await files.getByRole("button", { name: "Close modal" }).click();
+    await assertContext();
+    assert.deepEqual((await download()).report, before.report);
+
+    await waitRefit();
+    assert.equal(await revisions.nth(0).evaluate(el => document.activeElement === el), true, "successful keyboard refit focuses the installed revision");
+    assert.equal(await p.locator(".studio-hidden-strip").count(), 0);
+    assert.equal(await details.count(), 0);
+    const fixed = await download();
+    assert.equal(fixed.title, "base.obj → meters.obj");
+    assert.equal(fixed.report.changes.length, 0);
+    assert.ok(fixed.notes.includes("New file units (unitless input): m."));
+    assert.ok(fixed.notes.includes("Surface threshold requested: 0.15 mm. Reported: 0.15 mm."));
+    await revisions.nth(1).click();
+    const after = await download();
+    assert.equal(after.title, unaffected.title);
+    assert.deepEqual(after.review, unaffected.review);
+    assert.deepEqual(after.report, unaffected.report);
+    assert.ok(after.notes.includes("Revision: Kept revision"));
+    assert.ok(after.notes.includes("New file units (unitless input): mm."));
+    await openFiles();
+    assert.ok(await files.getByText("uninstalled.obj", { exact: true }).isVisible());
+    assert.equal(await files.getByLabel("v2 version name").inputValue(), "Unsaved name");
+    await files.locator(".studio-comparison-settings summary").click();
+    assert.equal(await files.getByLabel("v1 file units").inputValue(), "m");
+    assert.equal(await files.getByLabel("Surface threshold (mm)").inputValue(), "0.25");
+    await files.getByRole("button", { name: "Close modal" }).click();
+
+    // A base hint changes every pair consistently. Superseding a pending
+    // refit with a sample cannot install that stale local report afterward.
+    const base = plate(1000, "base-meters.obj");
+    const first = plate(1, "first.obj");
+    const second = plate(1, "second.obj", 5);
+    await batch(base, first, second);
+    await hint.waitFor();
+    assert.equal(await action.textContent(), "Compare with base-meters.obj in meters");
+    await holdReader();
+    await action.click();
+    await p.getByText(/Holding refit for cancellation/).waitFor();
+    await p.locator(".studio-files-trigger").click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Jubilee Extruder" }).click();
+    await p.unroute(worker);
+    await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
+    await hint.waitFor({ state: "hidden" });
+    assert.match((await download()).title, /Jubilee/);
+
+    await batch(base, first, second);
+    await revisions.nth(1).click();
+    await hint.waitFor();
+    await p.setViewportSize({ width: 568, height: 320 });
+    await action.scrollIntoViewIfNeeded();
+    assert.ok(await action.evaluate(el => {
+      const box = el.getBoundingClientRect(), pane = el.closest(".studio-panel").getBoundingClientRect();
+      return box.left >= pane.left && box.right <= innerWidth + 1 && box.top >= pane.top && box.bottom <= pane.bottom + 1 && box.height >= 40;
+    }), "short drawer keeps the explicit fit action reachable");
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await waitRefit(true);
+    assert.equal(await p.locator(".studio-files-trigger").evaluate(el => document.activeElement === el), true,
+      "successful refit does not steal focus after the user moves it");
+    const secondFixed = await download();
+    assert.equal(secondFixed.title, "base-meters.obj → second.obj", "refit keeps the selected revision");
+    assert.ok(secondFixed.notes.includes("Old file units (unitless input): m."));
+    await revisions.nth(0).click();
+    const firstFixed = await download();
+    assert.equal(firstFixed.report.changes.length, 0);
+    assert.ok(firstFixed.notes.includes("Old file units (unitless input): m."));
+    await openFiles();
+    await files.locator(".studio-comparison-settings summary").click();
+    assert.equal(await files.getByLabel("Base file units").inputValue(), "m");
+    await files.getByRole("button", { name: "Close modal" }).click();
+
+    // The public preview contract stays pinned; it never offers a local refit.
+    const [b, h] = ["a", "b"].map(c => c.repeat(40));
+    for (const [sha, entry] of [[b, plate(1, "old.obj")], [h, plate(1000, "new.obj")]]) {
+      await p.route(`https://raw.githubusercontent.com/owner/unit-test/${sha}/cad/${entry.name}`, route =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: entry.buffer }));
+    }
+    const preview = new URLSearchParams({ repo: "owner/unit-test", pr: "1", base: b, head: h, unit: "mm", t: "0.15", old: "cad/old.obj", new: "cad/new.obj" });
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?preview=1#" + preview);
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    await hint.waitFor({ state: "hidden" });
+    assert.ok((await download()).notes.includes("New file units (unitless input): mm."));
+  } finally {
+    await browser.close();
+  }
+}
 // Hover work follows the newest pointer position, but selecting is immediate.
 async function studioHoverCoalescing() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
@@ -3748,27 +4118,242 @@ async function studioSampleAbort() {
       await p.goto(root+"studio/?files=1");
       await p.getByRole("dialog",{name:"Files and versions"}).waitFor();
       await p.keyboard.press("Escape");
-      await p.getByRole("button",{name:"Select assembly",exact:true}).click();
-      await p.getByRole("option",{name:"Gantry Assembly",exact:true}).click();
+      await p.locator(".studio-files-trigger").click();
+      await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Gantry Assembly",exact:true}).click();
       await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.hasSignal&&!e.aborted));
       const files=["scene.json","report.json","geometry.bin"];
       const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/gantry-review/"+file)}));
       if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
       if(action==="replace"){
-        await p.getByRole("button",{name:"Select assembly",exact:true}).click();
-        await p.getByRole("option",{name:"Jubilee Extruder",exact:true}).click();
+        await p.locator(".studio-files-trigger").click();
+        await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Jubilee Extruder",exact:true}).click();
       }
       if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
       await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.aborted));
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
-        assert.equal((await p.getByRole("button",{name:"Select assembly",exact:true}).innerText()).trim(),"Jubilee Extruder");
+        assert.match(await p.locator(".studio-files-trigger").innerText(), /Jubilee Extruder/);
       }
       if(action==="leave") await p.waitForURL(root);
       await p.close();
     }
     console.log("Cancel, replacement and route exit abort all three actual sample requests");
+  } finally { await browser.close(); }
+}
+
+async function studioLocalHistory() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await p.goto(root + "studio/?files=1");
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    await files.waitFor();
+    const mesh = h => ({ name: "revision" + h + ".obj", mimeType: "text/plain",
+      buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${h}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+    for (const i of [0, 1]) await files.locator("input[type=file]").nth(i).setInputFiles(mesh(20 + i * 4));
+    await files.getByRole("button", { name: "Compare", exact: true }).click();
+    const list = p.getByRole("group", { name: "Detected changes" });
+    await list.locator(".studio-list-row").first().click();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    const original = await list.innerText();
+    await p.locator(".studio-files-trigger").click();
+    const samples = files.getByRole("region", { name: "Try a sample" }).getByRole("button");
+    await samples.first().press("ArrowDown");
+    assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
+    await samples.first().click();
+    await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
+    await list.getByText("19.6 mm · 180°").waitFor();
+    await p.goBack();
+    await flag.waitFor();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    assert.equal(await list.innerText(), original);
+    await p.goForward();
+    await list.getByText("19.6 mm · 180°").waitFor();
+    await p.goBack();
+    await flag.waitFor();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    assert.equal(await list.innerText(), original);
+  } finally { await browser.close(); }
+}
+
+// A directly resolved public PR lists all known pairs, but links retain only
+// the selected pair and the original commits when the list is large.
+async function studioLazyPrPairs() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const repo = "owner/four-pairs", api = [], raw = [], names = ["one", "two", "three", "four"].map(name => `cad/${name}.obj`);
+    await p.route("https://api.github.com/repos/**", route => {
+      const url = route.request().url(); api.push(url);
+      const body = url.includes("/pulls/7") ? { base: { sha: base }, head: { sha: head } }
+        : { merge_base_commit: { sha: base }, files: names.map(filename => ({ filename, status: "modified" })) };
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: body });
+    });
+    const model = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
+    await p.route(`https://raw.githubusercontent.com/${repo}/**`, route => {
+      const url = route.request().url(); raw.push(url);
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: model(url.includes(base) ? 20 : 24) });
+    });
+    const pairUrls = name => [base, head].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
+    const waitPair = async name => {
+      await p.waitForURL(url => new URLSearchParams(url.hash.slice(1)).get("new") === name);
+      await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    };
+    await p.goto(root + "studio/?files=1");
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    await picker.getByRole("tab", { name: "Pull request" }).click();
+    await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(`https://github.com/${repo}/pull/7`);
+    await picker.getByRole("button", { name: "Open pull request" }).click();
+    await waitPair(names[0]);
+    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    const checkScope = async (file, count) => {
+      await scope.locator(".studio-pr-scope-file").filter({ hasText: file.split("/").at(-1) }).waitFor();
+      assert.equal(await scope.getByRole("status").textContent(), count);
+    };
+    await checkScope(names[0], "Pair 1 of 4 listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[0]));
+    const trigger = p.getByRole("button", { name: "Pull request files" });
+    await trigger.click();
+    const select = picker.locator("#studio-pr-file");
+    assert.deepEqual(await select.locator("option").allTextContents(), names);
+    await picker.getByText("Files load one pair at a time. The shared link includes only the selected pair at these commits.").waitFor();
+    await select.selectOption("3");
+    await waitPair(names[3]);
+    await checkScope(names[3], "Pair 4 of 4 listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice(2).sort(), pairUrls(names[3]));
+    const group = p.getByRole("group", { name: "Detected changes" });
+    await group.locator(".studio-list-row").first().click();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    const panel = p.getByRole("dialog", { name: "Share link" });
+    const save = async () => {
+      const downloaded = p.waitForEvent("download");
+      await panel.getByRole("button", { name: "Save JSON", exact: true }).click();
+      return JSON.parse(await readFile(await (await downloaded).path(), "utf8"));
+    };
+    await share.click();
+    await panel.getByText("This link includes only the current file pair, pinned to these two commits.").waitFor();
+    const link = await panel.getByRole("textbox", { name: "Shareable link" }).inputValue();
+    const pin = new URLSearchParams(new URL(link).hash.slice(1));
+    assert.deepEqual(pin.getAll("old"), [names[3]]);
+    assert.deepEqual(pin.getAll("new"), [names[3]]);
+    assert.equal(pin.get("index"), "0");
+    assert.equal(pin.get("total"), "4");
+    assert.equal(pin.get("base"), base);
+    assert.equal(pin.get("head"), head);
+    const before = await save();
+    assert.equal(before.title, `${names[3]} → ${names[3]}`);
+    assert.ok(before.notes.includes("Report covers file pair 4 of 4 shown in this preview."));
+    assert.deepEqual(Object.values(before.review), ["investigate"]);
+    await p.goto("about:blank");
+    await p.goto(link);
+    await waitPair(names[3]);
+    await checkScope(names[3], "Pair 1 of 1 listed · 4 CAD files · 3 not listed");
+    assert.equal(api.length, 2); // no resolution of the current PR head on reload
+    assert.deepEqual(raw.slice(4).sort(), pairUrls(names[3]));
+    await flag.waitFor();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    await trigger.click();
+    assert.equal(await select.locator("option").count(), 1);
+    assert.equal(await select.locator("option").first().textContent(), names[3]);
+    await picker.getByText(/Showing 1 of 4 CAD files/).waitFor();
+    await picker.getByRole("button", { name: "Close modal" }).click();
+    await share.click();
+    const after = await save();
+    assert.equal(after.title, before.title);
+    assert.deepEqual(after.report, before.report);
+    assert.deepEqual(after.review, before.review);
+    assert.ok(after.notes.includes("Report covers file pair 1 of 1 shown in this preview."));
+    assert.ok(after.notes.some(note => note.includes("Showing 1 of 4 CAD files.")));
+    console.log("direct public PR fourth pair, exact pinned reload and review decision passed");
+  } finally { await browser.close(); }
+}
+
+
+// Switching from a large mixed listing into the separate report viewer
+// preserves the selected pins, but the browser history holds a one-pair link.
+async function studioMixedPrPairs() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const repo = "owner/mixed", api = [], raw = [];
+    const names = ["robot.urdf", "drawing.dxf", "a.obj", "b.obj", "c.obj"];
+    const pairUrls = name => [base, head].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
+    await p.context().route("https://api.github.com/repos/**", route => {
+      const url = route.request().url(); api.push(url);
+      const body = url.includes("/pulls/1") ? { base: { sha: base }, head: { sha: head } }
+        : { merge_base_commit: { sha: base }, files: names.map(filename => ({ filename, status: "modified" })) };
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: body });
+    });
+    const model = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
+    await p.context().route(`https://raw.githubusercontent.com/${repo}/**`, route => {
+      const url = route.request().url(); raw.push(url);
+      const old = url.includes(base);
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" },
+        body: url.endsWith("robot.urdf") ? readFileSync(fixture(old ? "arm-v1.urdf" : "arm-v2.urdf")) : model(old ? 20 : 24) });
+    });
+    await p.goto(root + "studio/?files=1");
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    await picker.getByRole("tab", { name: "Pull request" }).click();
+    await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(`https://github.com/${repo}/pull/1`);
+    await picker.getByRole("button", { name: "Open pull request" }).click();
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
+    const trigger = p.getByRole("button", { name: "Pull request files" });
+    await trigger.click();
+    const select = picker.locator("#studio-pr-file");
+    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
+    assert.equal(await select.inputValue(), "2");
+    await picker.getByText("Open a robot or drawing in a new tab to keep this list available.", { exact: true }).waitFor();
+    assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
+    await select.selectOption("0");
+    const [reader] = await Promise.all([
+      p.context().waitForEvent("page"),
+      picker.getByRole("link", { name: /Open review in Studio/ }).click(),
+    ]);
+    await reader.waitForURL(url => url.pathname.endsWith("/studio/") && url.searchParams.get("review") === "pair");
+    const pin = new URLSearchParams(new URL(reader.url()).hash.slice(1));
+    assert.deepEqual(pin.getAll("old"), [names[0]]);
+    assert.deepEqual(pin.getAll("new"), [names[0]]);
+    assert.equal(pin.get("index"), "0");
+    assert.equal(pin.get("total"), "5");
+    assert.equal(pin.get("base"), base);
+    assert.equal(pin.get("head"), head);
+    await reader.getByText("Showing 1 of 5 CAD files.", { exact: true }).waitFor();
+    await reader.locator(".pr-preview .change").first().waitFor();
+    assert.equal(await reader.locator(".report-title h2").textContent(), names[0]);
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice(2).sort(), pairUrls(names[0]));
+    const modelRequests = raw.length;
+    await reader.close();
+    assert.equal(await select.locator("option").count(), 5);
+    assert.equal(await select.inputValue(), "2");
+    await p.reload({ waitUntil: "domcontentloaded" });
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 1 of 1 listed · 5 CAD files · 4 not listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice(modelRequests).sort(), pairUrls(names[2]));
+    await trigger.click();
+    assert.deepEqual(await select.locator("option").allTextContents(), [names[2]]);
+    await picker.getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
+    assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
+    console.log("mixed PR robot route retains exact pins, honest coverage and reload listing guidance");
   } finally { await browser.close(); }
 }
 
