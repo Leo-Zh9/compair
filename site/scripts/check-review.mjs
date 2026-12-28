@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { SITE_NAME, SITE_TITLE } from "../src/lib/site.ts";
+import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
 // Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
@@ -508,7 +508,8 @@ async function drawings() {
     await staticPreview.getByText("Moved 19.6 mm · 180°").waitFor();
     assert.equal(await staticPreview.getByRole("link", { name: "Open this review" }).count(), 1);
     await staticPreview.close();
-    assert.equal(await p.locator("a[href=\"mailto:leo.zhang@outlook.com\"]").count(), 1);
+    assert.equal(await p.locator('a[href^="mailto:"]').count(), 0);
+    assert.equal(await p.getByRole("link", { name: "GitHub issues", exact: true }).getAttribute("href"), SOURCE_URL + "/issues");
     await btn("Before").click();
     await p.getByText("Original position").waitFor();
     await btn("After").click();
