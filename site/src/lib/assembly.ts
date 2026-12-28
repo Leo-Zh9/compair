@@ -103,17 +103,36 @@ export async function prepareAssembly(canvas: HTMLCanvasElement, photos: HTMLIma
     return { vao, image, depth, length: indices.length };
   });
   gl.uniform1i(baking, 0);
-  return (side: number, matrix: number[], scale: number) => {
-    const { vao, image, depth, length } = revisions[side];
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, image);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, depth);
-    gl.bindVertexArray(vao);
+  return (reveal: number, matrix: number[], scale: number) => {
+    const width = canvas.width;
+    const height = canvas.height;
+    const split = Math.round(width * Math.min(1, Math.max(0, reveal)));
+    gl.viewport(0, 0, width, height);
     gl.uniformMatrix3fv(rotation, false, matrix);
     gl.uniform1f(zoom, scale);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, 0);
+    const render = (side: number) => {
+      const { vao, image, depth, length } = revisions[side];
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, image);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, depth);
+      gl.bindVertexArray(vao);
+      gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, 0);
+    };
+    if (split === 0 || split === width) {
+      render(split === 0 ? 0 : 1);
+    } else {
+      // The two revisions share one projection; neither is translated by the wipe.
+      gl.enable(gl.SCISSOR_TEST);
+      try {
+        gl.scissor(0, 0, split, height);
+        render(1);
+        gl.scissor(split, 0, width - split, height);
+        render(0);
+      } finally {
+        gl.disable(gl.SCISSOR_TEST);
+      }
+    }
   };
 }

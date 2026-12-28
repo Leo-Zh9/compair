@@ -22,39 +22,43 @@ export function Revision() {
   useEffect(() => {
     const root = drawing.current!;
     const canvas = root.querySelector("canvas")!;
-    const marker = root.querySelector("circle")!;
-    const line = root.querySelector("path")!;
     const abort = new AbortController();
     const { signal } = abort;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const pose = [...center];
     let target = [...center];
     let frame = 0, previous = 0;
+    let reveal = root.dataset.after === "true" ? 1 : 0;
     let draw: Awaited<ReturnType<typeof import("@/lib/assembly").prepareAssembly>>;
     function update(now: number) {
       frame = 0;
-      const speed = reduced.matches ? 1 : 1 - Math.exp(-Math.min(90, now - previous) / 54);
+      const elapsed = Math.max(0, Math.min(90, now - previous));
+      const speed = reduced.matches ? 1 : 1 - Math.exp(-elapsed / 54);
       previous = now;
       for (let i = 0; i < 3; i++) {
         const d = target[i] - pose[i];
         pose[i] = Math.abs(d) < .001 ? target[i] : pose[i] + d * speed;
       }
       const [yaw, pitch, zoom] = pose;
-      const side = root.dataset.after === "true" ? 1 : 0;
+      const revision = root.dataset.after === "true" ? 1 : 0;
+      const step = reduced.matches ? 1 : elapsed / 680;
+      reveal = revision === 1 ? Math.min(1, reveal + step) : Math.max(0, reveal - step);
+      root.style.setProperty("--wipe", `${reveal * 100}%`);
+      root.toggleAttribute("data-wiping", reveal > 0 && reveal < 1);
       const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch);
       const matrix = [c,b*s,-a*s, 0,a,b, s,-b*c,a*c];
-      draw?.(side, matrix, zoom);
-      root.toggleAttribute("data-active", !!draw && (yaw !== 0 || pitch !== 0 || zoom !== 1));
-      const [x,y,z] = side ? [.36,.10,.62] : [.24,-.26,.57];
-      const u = 50 + 50 * zoom * (x*c + z*s);
-      const v = 50 - 50 * zoom * (x*b*s + y*a - z*b*c);
-      marker.setAttribute("cx", String(u));
-      marker.setAttribute("cy", String(v));
-      line.setAttribute("d", `M${u} ${v} V${Math.min(v-2, 20 + Math.abs(78-u))} L78 20H98`);
-      if (pose.some((n,i) => n !== target[i])) invalidate();
+      const active = !!draw && (reveal !== revision || yaw !== 0 || pitch !== 0 || zoom !== 1);
+      if (active) draw?.(reveal, matrix, zoom);
+      root.toggleAttribute("data-active", active);
+      if (reveal !== revision || pose.some((n,i) => n !== target[i])) {
+        frame = requestAnimationFrame(update);
+      }
     }
     function invalidate() {
-      if (draw && !frame) frame = requestAnimationFrame(update);
+      if (!frame) {
+        previous = performance.now();
+        frame = requestAnimationFrame(update);
+      }
     }
     refresh.current = invalidate;
     function move(x = 0, y = 0, z = 0) {
@@ -118,8 +122,9 @@ export function Revision() {
       setMode("static");
       target = [...center];
       pose.splice(0, 3, ...center);
-      update(performance.now());
+      invalidate();
     }
+    reduced.addEventListener("change", invalidate, { signal });
     canvas.addEventListener("webglcontextlost", fallback, {signal});
     const timer = window.setTimeout(async () => {
       try {
@@ -145,25 +150,23 @@ export function Revision() {
   }, []);
 
   return (
-    <figure className="assembly">
+    <figure className="assembly" aria-labelledby="jubilee-preview-title" aria-describedby="jubilee-preview-description">
+      <div className="assembly-title" id="jubilee-preview-title">
+        <span>Jubilee extruder</span>
+      </div>
+      <p className="assembly-description" id="jubilee-preview-description">The hotend fan changes position and orientation between the two revisions. Switch between Before and After to compare them.</p>
       <div className="assembly-stage">
         <div className="drawing" data-after={after} ref={drawing}>
-          <img src={asset("/media/jubilee-base.webp")} alt="" width="1440" height="1440" fetchPriority="low" />
-          <img src={asset("/media/jubilee-head.webp")} alt="" width="1440" height="1440" fetchPriority="high" />
+          <img src={asset("/media/jubilee-base.webp")} alt="Before: Jubilee extruder with the fan in its original position" aria-hidden={mode === "interactive" || after} width="1440" height="1440" fetchPriority="low" />
+          <img src={asset("/media/jubilee-head.webp")} alt="After: Jubilee extruder with the fan relocated and turned" aria-hidden={mode === "interactive" || !after} width="1440" height="1440" fetchPriority="high" />
           <canvas
             tabIndex={mode === "interactive" ? 0 : -1}
             aria-hidden={mode !== "interactive" ? true : undefined}
+            aria-describedby="jubilee-preview-description"
             title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
             aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
           />
-          <svg className="leader" viewBox="0 0 100 100" aria-hidden="true">
-            <path d={after ? "M68 45V30L78 20H98" : "M62 63V36L78 20H98"} />
-            <circle cx={after ? 68 : 62} cy={after ? 45 : 63} r="1.4" />
-          </svg>
-          <div className="callout" aria-live="polite">
-            Hotend fan
-            <span>{after ? "Moved 19.6 mm · 180°" : "Original position"}</span>
-          </div>
+          <div className="revision-wipe" aria-hidden="true" />
         </div>
         <div ref={toggle} className="revision-toggle" role="group" aria-label="Jubilee extruder revision">
           <button type="button" aria-pressed={!after} onClick={() => setAfter(false)}>Before</button>
@@ -172,7 +175,7 @@ export function Revision() {
       </div>
       <div className="assembly-controls">
         <span role="status" className="assembly-hint">
-          {mode === "interactive" ? "Drag or use arrow keys to rotate" : mode === "static" ? "Static preview · Switch revisions above" : "Loading interactive preview…"}
+          {mode === "interactive" ? "Drag or use arrow keys to rotate" : mode === "static" ? "Static preview" : "Loading preview…"}
         </span>
         {mode === "interactive" && (
           <button ref={resetButton} type="button" className="assembly-reset" onClick={() => resetView.current()}>
