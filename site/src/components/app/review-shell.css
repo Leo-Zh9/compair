@@ -1,0 +1,136 @@
+/* Shared workbench chrome for the existing structured and custom-settings reviewer.
+   The report data surfaces retain their dark, contrast-checked change palette. */
+.studio.review-shell {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  color-scheme: dark;
+  background: #050505;
+  color: #f2f4f8;
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+
+.studio.review-shell .mast {
+  min-height: 48px;
+  height: auto;
+  padding: 6px 14px;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--studio-surface-topbar);
+  color: var(--studio-ink);
+  border-bottom: 1px solid var(--studio-hairline-strong);
+}
+
+.review-shell[data-studio-theme="light"] .mast {
+  color-scheme: light;
+}
+.review-shell .mast > a:first-child {
+  margin: 0;
+  color: var(--studio-ink);
+  font-size: 19px;
+  gap: 8px;
+}
+.review-shell .mast > a:first-child svg {
+  height: 22px;
+}
+.review-shell .review-mode-label {
+  color: var(--studio-ink-3);
+  font-size: 12px;
+  margin-inline-end: auto;
+  white-space: nowrap;
+}
+.review-shell .mast > :is(a.preview-pr, button:not(.btn)) {
+  color: var(--studio-ink-2);
+  font-size: 12px;
+}
+.review-shell .mast > :is(a.preview-pr, button:not(.btn)):hover {
+  color: var(--studio-ink);
+}
+.review-shell .mast > .btn-primary {
+  background: var(--studio-accent-btn);
+  color: var(--studio-ink-inv);
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 0 12px;
+}
+.review-shell .mast > .btn-primary:hover:not(:disabled) {
+  background: var(--studio-accent-btn-hover);
+  color: var(--studio-ink-inv);
+}
+.review-shell .mast > .btn-secondary {
+  background: transparent;
+  border-color: var(--studio-hairline-strong);
+  color: var(--studio-ink);
+  min-height: 32px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.review-shell .mast > .btn-secondary:hover {
+  background: var(--studio-surface-hover);
+  color: var(--studio-ink);
+}
+.review-shell .review-theme-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  flex: none;
+  border-radius: 7px;
+}
+.review-shell .mast .review-theme-button:hover {
+  background: var(--studio-surface-hover);
+}
+.review-shell .mast > :focus-visible {
+  outline-color: var(--studio-ink);
+}
+/* Keep the palette panel itself dark in either chrome theme. */
+.review-shell .mast .palette-dialog { color-scheme: dark; }
+.review-shell .mast :is(.palette-trigger, .palette-trigger:hover) {
+  color: var(--studio-ink-2);
+}
+
+.studio.review-shell .workspace {
+  gap: 12px;
+  padding: 12px;
+}
+@media (min-width: 961px) and (min-height: 591px) {
+  .studio.review-shell .workspace {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 460px);
+    padding: 0;
+    gap: 0;
+  }
+  .studio.review-shell .stage {
+    padding: 12px;
+    border-right: 1px solid #242424;
+  }
+  .studio.review-shell #result {
+    padding: 12px 14px;
+    background: #0c0c0c;
+  }
+}
+@media (max-width: 570px) {
+  .studio.review-shell .mast {
+    padding: 6px 10px;
+    gap: 6px 8px;
+  }
+  .review-shell .review-mode-label {
+    margin-inline-end: auto;
+  }
+  .studio.review-shell .mast .preview-pr {
+    min-width: 0;
+    max-width: min(100%, 180px);
+    margin: 0;
+  }
+  .studio.review-shell .mast > .btn-primary {
+    padding-inline: 8px;
+  }
+  .studio.review-shell .workspace {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+}

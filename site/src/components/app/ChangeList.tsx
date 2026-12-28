@@ -276,12 +276,9 @@ export function ChangeList({
         </span>
         <button
           aria-expanded={search}
-          onClick={() => {
-            if (search) reset();
-            setSearch(!search);
-          }}
+          onClick={() => setSearch(!search)}
         >
-          {search ? "Reset" : "Filter"}
+          {search ? "Hide filters" : narrowed ? "Filter (active)" : "Filter"}
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
             <path d="M1 5H4M8 5H15M1 11H9M13 11H15" />
             <circle cx="6" cy="5" r="2" />
@@ -313,6 +310,7 @@ export function ChangeList({
               ))}
             </select>
           )}
+          {narrowed && <button className="link filter-reset" onClick={reset}>Reset filters</button>}
         </div>
       )}
       {measured && <div className="measure-head"><span>Property</span><span>Before</span><span>After</span></div>}
@@ -341,9 +339,7 @@ export function ChangeList({
         {!filtered.length && (
           <li className="py-5 text-muted">
             No matching changes.{" "}
-            <button className="link" onClick={reset}>
-              Reset filters
-            </button>
+            {!search && <button className="link" onClick={reset}>Reset filters</button>}
           </li>
         )}
         {foot && <li className="coverage-footer py-3 text-xs text-muted">{coverageText(report)}</li>}

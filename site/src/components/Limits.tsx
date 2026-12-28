@@ -24,7 +24,7 @@ export function ExactLimits() {
         past that it is reported as inconclusive, never guessed.
       </li>
       <li>
-        A part that only turned about its own axis of symmetry is counted as a spin and not listed as a move. Whether
+        A part that only turned about its own axis of mass symmetry is counted as a spin and not listed as a move. Whether
         the shape really is symmetric about that axis (a hex head is not) is not checked.
       </li>
       <li>

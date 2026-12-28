@@ -108,6 +108,7 @@ export function Revision() {
       root.removeAttribute("data-ready");
       root.removeAttribute("data-active");
       canvas.tabIndex = -1;
+      canvas.setAttribute("aria-hidden", "true");
       target = [...center];
       pose.splice(0, 3, ...center);
       update(performance.now());
@@ -120,6 +121,7 @@ export function Revision() {
         draw = await prepareAssembly(canvas, Array.from(root.querySelectorAll("img")), signal);
         if (!draw || signal.aborted) return;
         canvas.tabIndex = 0;
+        canvas.removeAttribute("aria-hidden");
         root.setAttribute("data-ready", "");
         invalidate();
       } catch {
@@ -143,6 +145,7 @@ export function Revision() {
           <img src={asset("/media/jubilee-head.webp")} alt="" width="1440" height="1440" fetchPriority="high" />
           <canvas
             tabIndex={-1}
+            aria-hidden="true"
             title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
             aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
           />

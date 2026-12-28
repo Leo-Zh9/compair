@@ -58,11 +58,20 @@ for (const [path, canonical] of pages) {
     assert.equal(data.isAccessibleForFree, true);
     assert.equal(data.license, SOURCE_URL + "/blob/main/LICENSE");
     assert.equal(data.description, description);
-    assert.match(document.body.textContent, /Compare revisions locally in your browser/);
+    assert.match(document.body.textContent, /Compare CAD and mesh revisions locally in your browser/);
     assert.match(document.body.textContent, /Free and open source/);
-    const pairLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("URDF / DXF and custom settings"));
+    const pairLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("Advanced compare"));
     assert.ok(pairLink, "homepage must link to the two-file reviewer for other formats");
     assert.match(pairLink.getAttribute("href"), /compare\/\?files=1$/);
+    const nav = document.querySelector('nav[aria-label="Main navigation"]');
+    const navLink = label => [...nav.querySelectorAll("a")].find(a => a.textContent.trim() === label)?.getAttribute("href");
+    assert.equal(navLink("Docs"), SOURCE_URL + "/blob/main/docs/README.md");
+    assert.equal(navLink("GitHub"), SOURCE_URL);
+    const prLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("Open pull request review"));
+    assert.ok(prLink);
+    assert.match(prLink.getAttribute("href"), /studio\/\?preview=1#/);
+    const preview = new URL(prLink.getAttribute("href"), SITE_URL);
+    assert.equal(new URLSearchParams(preview.hash.slice(1)).get("index"), "1");
   } else {
     assert.notEqual(title, homeTitle, path);
     assert.notEqual(description, homeDescription, path);

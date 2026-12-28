@@ -80,3 +80,21 @@ test("3MF pair with both unit change and differing basematerials stays partial",
     r.text === "Colors, materials and slicer settings were not compared."));
   assert.equal(report.coverage.state, "partial");
 });
+
+test("empty limited comparisons report what was not checked", () => {
+  for (const [kind, state, text, expected] of [
+    ["not_compared", "partial", "One scene was not compared.", /Some input data was not fully compared/],
+    ["large_surface", "inconclusive", "An area could not be sampled closely.", /Some results are inconclusive/],
+  ]) {
+    const report = empty();
+    report.threshold_mm = 0.15;
+    report.remarks.push({ kind, text, differs: false });
+    setCoverage(report, "mesh");
+    assert.equal(report.coverage.state, state);
+    const message = withoutChanges(report);
+    assert.match(message, /No changes detected above 0\.15 mm in compared data/);
+    assert.match(message, expected);
+    assert.ok(message.includes(text));
+    assert.doesNotMatch(message, /No changes found/);
+  }
+});
