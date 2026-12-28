@@ -1,6 +1,7 @@
 import "./check-discovery.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
+import { checkReviewEntry } from "./check-review-entry.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -949,7 +950,7 @@ async function drawings() {
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText(/Files stay on this device/).waitFor();
-    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
@@ -2611,6 +2612,7 @@ async function drawings() {
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
+  await checkReviewEntry();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
@@ -3588,6 +3590,13 @@ async function studioHoverCoalescing() {
     const canvas = p.locator(".studio-stage canvas");
     await canvas.waitFor();
     const tip = p.locator(".studio-hover-tip");
+    // A visible canvas can still have the default 300 × 150 size.
+    // Measure the picking grid only after the renderer fills the stage.
+    await p.waitForFunction(() => {
+      const el = document.querySelector(".studio-stage canvas");
+      return el && el.clientWidth > 300 && el.clientWidth === el.parentElement.clientWidth
+        && el.clientHeight === el.parentElement.clientHeight;
+    });
     const point = await canvas.evaluate(async el => {
       const r = el.getBoundingClientRect();
       for (const y of [.38,.44,.5,.56,.62]) for (const x of [.35,.42,.49,.56,.63,.70]) {

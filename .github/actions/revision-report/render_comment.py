@@ -410,7 +410,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
         return None, {}
     args = dict(repo=repo.removeprefix("https://github.com/"), pr=pr, run=run,
                 base=report["baseCommit"], head=report["headCommit"], unit=unit, t=tolerance)
-    prefix = SITE + "compare/?preview=1#" + urlencode(args)
+    prefix = SITE + "studio/?preview=1#" + urlencode(args)
     total = f"&total={len(files)}"
     pairs = []
     indices = {}
@@ -696,7 +696,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     preview, direct = preview_links(report, sorted(ordered, key=lambda file: not reshaped(file)), repo, public, pr, run, unit, tolerance)
     links = []
     if not public:
-        preview = f"**[🔗 Compare local files]({SITE}compare/?files=1)**"
+        preview = f"**[🔗 Compare local files]({SITE}studio/?files=1)**"
     links.append(f"[Full report]({url})")
     if artifact and artifact.startswith(f"{url}/artifacts/") and artifact.rsplit("/", 1)[1].isdigit():
         links.append(f"[JSON]({artifact})")
