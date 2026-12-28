@@ -544,6 +544,26 @@ async function drawings() {
     await fan.waitFor();
     if (await fan.getAttribute("aria-selected") !== "true" && await fan.getAttribute("aria-pressed") !== "true") await fan.click();
     assert.match(await p.locator(".studio-inspector-metric").filter({ hasText: "Change" }).textContent(), /19\.6 mm · 180°/);
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    await p.getByRole("button", { name: "Share link", exact: true }).click();
+    const sharePanel = p.getByRole("dialog", { name: "Share link" });
+    const readExport = async (name) => {
+      const saved = p.waitForEvent("download");
+      await sharePanel.getByRole("button", { name, exact: true }).click();
+      const download = await saved;
+      return readFile(await download.path(), "utf8");
+    };
+    const studioReport = JSON.parse(await readExport("Save JSON"));
+    assert.match(studioReport.title, /Jubilee/);
+    assert.ok(studioReport.notes.some(note => note.startsWith("Sample source: ")));
+    assert.ok(studioReport.notes.some(note => note.startsWith("Base: ") && /@[ ]*[a-f0-9]+$/.test(note)));
+    assert.ok(studioReport.report.changes.length > 0);
+    assert.ok(Object.values(studioReport.review).includes("investigate"));
+    assert.equal(Object.hasOwn(studioReport, "scene"), false);
+    assert.match(await readExport("Save Markdown"), /investigate/);
+    await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
+    await flag.click();
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "studio overflow");
     const originalViewport = p.viewportSize();
     await p.locator(".studio-panel").getByRole("button", { name: "Collapse inspector", exact: true }).click();
@@ -629,6 +649,13 @@ async function drawings() {
     await localShare.click();
     assert.equal(await p.getByLabel("Shareable link").inputValue(), root + "studio/?files=1");
     await p.getByText("Opens the file picker. Files and review state are not included.").waitFor();
+    const localReport = JSON.parse(await readExport("Save JSON"));
+    assert.equal(localReport.title, "local-20.obj → local-24.obj");
+    assert.equal(localReport.source, "");
+    assert.ok(localReport.notes.includes("Report covers the base and revision 1 of 1."));
+    assert.ok(localReport.notes.includes("Old file units (unitless input): mm."));
+    assert.equal(Object.hasOwn(localReport, "scene"), false);
+    assert.match(await readExport("Save Markdown"), /local-20\.obj → local-24\.obj/);
     // Older links may contain names and selection; do not apply them to a later sample.
     const stale = new URLSearchParams({ files: "1", layout: "split", mode: "wipe", sel: "c:0", names: JSON.stringify({ v1: "Unrelated local label" }) });
     await p.goto(root + "studio/?" + stale);
@@ -2250,6 +2277,7 @@ async function drawings() {
   await drawings();
   await memoryBudget();
   await reviewAppearance();
+  await studioVariantExport();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
@@ -2460,6 +2488,86 @@ async function reviewAppearance() {
     await verify("light");
     await context.close();
     console.log("advanced report appearance persists and shares the workbench preference");
+  } finally {
+    await browser.close();
+  }
+}
+
+// Exports follow the selected revision rather than the full multi-view layout.
+async function studioVariantExport() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(18000);
+    await p.goto(root + "studio/?sample=gantry-3way");
+    const revisions = p.getByRole("group", { name: "Compare revision" });
+    await revisions.waitFor();
+    const buttons = revisions.locator(".studio-panel-rev-btn");
+    assert.equal(await buttons.count(), 2);
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    const panel = p.getByRole("dialog", { name: "Share link" });
+    const download = async (format = "json") => {
+      await share.click();
+      const saved = p.waitForEvent("download");
+      await panel.getByRole("button", { name: format === "json" ? "Save JSON" : "Save Markdown", exact: true }).click();
+      const raw = await readFile(await (await saved).path(), "utf8");
+      await panel.getByRole("button", { name: "Close share dialog" }).click();
+      return format === "json" ? JSON.parse(raw) : raw;
+    };
+    await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+    await p.getByRole("button", { name: "Flag", exact: true }).click();
+    const original = await download();
+    assert.ok(Object.values(original.review).includes("investigate"));
+    await buttons.nth(1).click();
+    assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
+    const derived = await download();
+    assert.notEqual(original.title, derived.title);
+    assert.ok(original.report.changes.length > 1);
+    assert.equal(derived.report.changes.length, 1);
+    assert.equal(derived.report.changes[0].category, "position_modified");
+    assert.ok(derived.notes.some(note => /Derived demonstration/.test(note)));
+    assert.equal(Object.hasOwn(derived, "scene"), false);
+    assert.deepEqual(derived.review, {});
+    await buttons.nth(0).click();
+    assert.deepEqual((await download()).review, original.review);
+
+    // A shared GitHub preview reports only the pinned pair, not the whole PR.
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const mesh = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
+    for (const [sha, side, name, height] of [[base, "base", "old.obj", 20], [head, "head", "new.obj", 24]]) {
+      await p.route(`https://raw.githubusercontent.com/owner/repo/${sha}/cad/${name}`, route =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: mesh(height) }));
+      const step = await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url));
+      await p.route(`https://raw.githubusercontent.com/owner/repo/${sha}/cad/plate.step`, route =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: step }));
+    }
+    const preview = new URLSearchParams({ repo: "owner/repo", pr: "12", base, head, unit: "cm", t: "0.4", index: "1", total: "3" });
+    preview.append("old", "cad/plate.step");
+    preview.append("new", "cad/plate.step");
+    preview.append("old", "cad/old.obj");
+    preview.append("new", "cad/new.obj");
+    await p.goto(root + "studio/?preview=1#" + preview);
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const publicReport = await download();
+    assert.equal(publicReport.title, "cad/old.obj → cad/new.obj");
+    assert.equal(publicReport.source, "https://github.com/owner/repo/pull/12");
+    assert.ok(publicReport.notes.includes("Base commit: " + base));
+    assert.ok(publicReport.notes.includes("Head commit: " + head));
+    assert.ok(publicReport.notes.includes("Report covers file pair 2 of 2 shown in this preview."));
+    assert.ok(publicReport.notes.some(note => note.includes("Showing 2 of 3 CAD files.") && note.includes("read in cm")));
+    assert.ok(publicReport.notes.some(note => note.includes("triangle can extend beyond the edit")));
+    const publicMarkdown = await download("md");
+    assert.match(publicMarkdown, /Showing 2 of 3 CAD files/);
+    preview.set("run", "123");
+    preview.set("index", "0");
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?preview=1#" + preview);
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const actionReport = await download();
+    assert.equal(actionReport.title, "cad/plate.step → cad/plate.step");
+    assert.ok(actionReport.notes.includes("See the GitHub report for exact STEP checks."));
+    assert.ok(actionReport.notes.includes("https://github.com/owner/repo/actions/runs/123"));
   } finally {
     await browser.close();
   }

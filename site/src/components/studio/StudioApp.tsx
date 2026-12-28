@@ -11,7 +11,8 @@ import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
 import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
-import { facts, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
+import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
+import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
@@ -974,6 +975,7 @@ export function StudioApp() {
           fileName,
           scene: out.scene,
           report: out.report,
+          reviewSettings: settings,
         };
         setVariants([rev]);
         setActiveVariantId("v1");
@@ -1192,6 +1194,7 @@ export function StudioApp() {
             fileName: nf.name,
             scene: out.scene,
             report: out.report,
+            reviewSettings: settings,
           });
         }
 
@@ -2055,6 +2058,36 @@ export function StudioApp() {
     return null;
   }, [source]);
 
+  const exportActiveReview = (format: ReviewExportFormat) => {
+    if (!activeVariant || loading || progress || source.kind === "empty") return;
+    const { report, scene, fileName } = activeVariant;
+    const notes = reportNotes(report);
+    const variant = getVariantLabel(activeVariant);
+    let title: string;
+    if (source.kind === "local") {
+      title = `${source.baseName} → ${fileName ?? activeVariant.subtitle}`;
+      notes.push(`Revision: ${variant}`,
+        `Report covers the base and revision ${variants.indexOf(activeVariant) + 1} of ${variants.length}.`);
+      if (activeVariant.reviewSettings && fileName) {
+        notes.push(...pairSettingsNotes(report, activeVariant.reviewSettings, source.baseName, fileName));
+      }
+    } else if (source.kind === "pr") {
+      const pair = source.preview.files[source.preview.index];
+      title = `${pair.old} → ${pair.next}`;
+      if (activeVariant.reviewSettings) notes.push(...previewReviewNotes(source.preview, report, activeVariant.reviewSettings));
+    } else {
+      title = `${source.label} · ${variant}`;
+      const sample = sampleByName(source.id === "gantry-3way" ? "gantry-review" : source.id);
+      notes.push(`Sample source: ${sample.repo}`);
+      if (activeVariant.isDerivedPreview) notes.push("Derived demonstration, not a separate source revision.");
+      else if (sample.source !== "demo") notes.push(
+        `Base: ${sample.base.path} @ ${sample.base.commit}`, `New: ${sample.head.path} @ ${sample.head.commit}`);
+    }
+    const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+    downloadReview(reviewExport(format, { title, notes: [...new Set(notes)], report, scene },
+      changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
+  };
+
   // Clamp hover tooltip inside hovered pane bounds (or viewport bounds)
   const tooltipStyle = useMemo(() => {
     if (!hoverInfo) return undefined;
@@ -2281,6 +2314,14 @@ export function StudioApp() {
                 {source.kind === "local" && (
                   <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
                 )}
+                <div className="studio-export-options">
+                  <p>Download report · {activeDisplayLabel}</p>
+                  <p className="studio-share-caption">Includes file names, active revision changes and review decisions. Saved locally.</p>
+                  <div className="studio-export-actions">
+                    <button type="button" disabled={!activeVariant || loading || !!progress} onClick={() => exportActiveReview("md")}>Save Markdown</button>
+                    <button type="button" disabled={!activeVariant || loading || !!progress} onClick={() => exportActiveReview("json")}>Save JSON</button>
+                  </div>
+                </div>
               </div>
             )}
           </div>

@@ -2219,6 +2219,32 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   margin-top: -4px;
 }
 
+.studio-export-options {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--studio-hairline-strong);
+  padding-top: 10px;
+}
+.studio-export-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.studio-export-actions button {
+  min-height: 32px;
+  border: 1px solid var(--studio-hairline-strong);
+  border-radius: var(--studio-radius-ctrl);
+  color: var(--studio-ink);
+  font-size: 12px;
+}
+.studio-export-actions button:hover:not(:disabled) {
+  background: var(--studio-surface-hover);
+}
+.studio-export-actions button:disabled {
+  color: var(--studio-btn-disabled-fg);
+  cursor: not-allowed;
+}
+
 /* ── Shortcuts Popover (flush top-right below top bar) ─────────────────── */
 .studio-shortcuts-popover {
   position: fixed;

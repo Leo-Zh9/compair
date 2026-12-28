@@ -28,6 +28,7 @@ import {
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { markedGeometry } from "@/lib/marks";
+import type { Settings } from "@/formats/settings";
 import { partName } from "@/lib/review";
 import { changeRows } from "@/lib/rows";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene, type Side } from "@/types";
@@ -46,6 +47,7 @@ export interface VariantRevision {
   scene: Scene;
   report: Report;
   isDerivedPreview?: boolean;
+  reviewSettings?: Settings;
 }
 
 export type SelectedTarget =
