@@ -1,0 +1,41 @@
+# Additional engineering formats
+
+Investigation for [#325](https://github.com/Leo-Zh9/compair/issues/325). No new format is supported by this change. The order below reflects reader reuse and how narrowly a defensible comparison can be scoped, not measured market share.
+
+## Candidate matrix
+
+| Candidate / workflow evidence | Reader and execution | Evidence and outstanding risk | Decision |
+|---|---|---|---|
+| Wider glTF, 3MF and DAE: existing reviewer paths and public samples | Current local browser readers, Three and existing mesh/3MF readers | Incomplete glTF morph/scene and 3MF print-project coverage, material and unsupported feature disclosure. Do not treat acceptance as accuracy. | Existing gaps first |
+| PLY: [Blender supports ASCII and binary PLY imports/exports](https://docs.blender.org/manual/en/3.6/files/import_export/ply.html); common scan and mesh interchange workflow | Existing dependency Three r187, [MIT license](https://github.com/mrdoob/three.js/blob/r187/LICENSE), browser reader candidate | Triangle subset, typed coordinate storage, explicit units; point-only, polygons and custom elements must not silently become surfaces. | First new mesh feasibility gate |
+| SDF / MJCF: [SDF link schema](https://sdformat.org/spec/?elem=link&ver=1.9), [MJCF XML reference](https://mujoco.readthedocs.io/en/latest/XMLreference.html); adjacent to URDF review | Existing bounded XML tooling could read a versioned subset locally. No chosen native dependency or verified redistribution license. | Resolve frame references, defaults, nested includes/assets, collision versus visual geometry and declared inertia/joints. No simulation, plugin execution or external retrieval. | Later, semantic robot reader |
+| FBX / USD: scene interchange, [OpenUSD reference](https://openusd.org/release/intro.html) | Three FBX loader and OpenUSD are candidates; dependency, WASM, asset resolvers and distribution licenses need review at chosen revisions | Instances, transforms, topology, variants, composition, pivots, skin and materials. Scope static embedded assets; never evaluate scripts or fetch unresolved assets. | Later, scene reader gates |
+| Rich DXF / DWG: existing drawing review path | Extend current local DXF reader; DWG parser/redistribution choice not qualified | Curves, dimensions, blocks, units and unsupported entities; existing ignored annotations must not become confirmed equality. | DXF fidelity first; defer DWG |
+| GDSII / OASIS: [KLayout XOR workflow](https://www.klayout.de/doc/manual/xor.html) | KLayout as independent oracle; parser/runner license, distribution, and browser feasibility not qualified | Integer grid/DBU conversion, cell hierarchy, array repetition and layer identity. Compare planar layer polygons; no 3D tessellation or fabricated chip dimensions. | Separate representation and engine |
+| IFC: BIM models and placement | [IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell) candidate oracle; pin schema, license and runtime boundaries before selecting a reader | Semantic object identity, relationships, placements and geometry; external references, georeferencing and units. Equal tessellation cannot prove equal IFC declarations. | Investigate separately |
+| LAS / PCD / XYZ: [PCD native point-cloud storage](https://pointclouds.org/documentation/tutorials/pcd_file_format.html) | Point Cloud Library candidate oracle; no local reader/dependency license selected | Registration ambiguity, sampling and noise, coordinate transforms, missing/occluded surfaces and uncertainty. No inferred surfaces or solid measurements. | Separate comparison semantics |
+| Proprietary native CAD | No reader qualified; neutral export is the current boundary | Feature history/parameters and omitted geometry, vendor library license, redistribution and privacy. | Defer |
+
+The workflow references establish that the representations exist in relevant tools; they do not show what Compair users will adopt. Before prioritizing beyond PLY, collect actual file/revision pairs (with consent and redistribution rights), issue requests and failed-review examples by format and authoring tool. Keep counts and availability separate from integration effort. Do not collect files or telemetry from existing users without their approval. An engineering file format with no independent licensed corpus remains research only.
+
+## PLY feasibility (source inspected, no integration)
+
+The pinned [Three r187 PLYLoader](https://github.com/mrdoob/three.js/blob/r187/examples/jsm/loaders/PLYLoader.js) recognizes ASCII and little/big-endian binary records. Its type map distinguishes float32 and float64 (including the float/double aliases). Face handling appends triangle indices and splits quads, but there is no general branch for a five-corner face. An importer that trusts only its output triangle count could miss declared faces. In addition, `part()` in `site/src/formats/parts.ts` generates consecutive triangle indices for unindexed geometry, so routing a point-only PLY through that path would invent surfaces.
+
+Use a strict first subset: one vertex element with declared x/y/z scalar fields of supported types, at most one face element containing a validated vertex-index list with exactly three entries per face. Require positive face count, explicit user-selected units, no inferred topology, and an explicit policy for custom properties (consume and disclose irrelevant scalar metadata; reject properties/elements whose semantics may change geometry). The reader must distinguish a genuine point cloud from unsupported/damaged mesh data. Preserve original coordinate scalar precision until world-space conversion and compaction. Validate buffer lengths, indices, bounds and aggregate record/list size before allocating; do not evaluate record contents as code.
+
+| Acceptance case | Expected evidence |
+|---|---|
+| Identical triangle mesh in ASCII, binary LE, binary BE | Equal vertices and indices against an independent decoder; no changes across encodings. |
+| Double x coordinates 1000000 mm and 1000000.02 mm (0.02 mm edit at 1 km) | Use an independently decoded, finite double difference; correct unit and storage precision in the report. No premature Float32 conversion. |
+| Explicit mm versus m representations of the same triangle | No geometric difference after conversion; unit assumptions visible. |
+| Triangle plus pentagon (or quad), face-free points and face lists missing indices | Reject unsupported polygons or point-only data rather than claiming an unchanged or partially read surface. |
+| Declared count differs from complete records, truncated binary, invalid endian/version, malformed numeric token, invalid index, nonfinite coordinate | Explicit damaged/unsupported outcome. Reject trailing undeclared data unless unambiguous permitted whitespace in ASCII. |
+| Huge counts, list lengths, header/property strings and repeated elements | Budget before decode/allocation, bounded work, actionable refusal with no tab crash; cancellation works. |
+| Remeshed, moved, added/removed and mixed STL/PLY revisions | Correct independent report, units, highlight and coverage; no confidence beyond the mesh comparison's evidence. |
+
+Source inspection confirms the loader shape and numeric conversions but does not establish acceptance or robustness. npm package retrieval did not succeed in the investigation environment, so no reader execution is claimed. Use the existing dependency if independent direct validation supports it; otherwise prefer a small bounded parser over silently accepting a loader's incomplete output.
+
+## Release gate
+
+For the selected scope, pin reader and licenses (including transitive dependencies and fixtures), explicitly list unsupported record types and privacy/asset boundaries, and use two exporter sources plus generated known-answer cases. Record source hashes, units, precision, identity and expected changes before seeing comparator output. Use the [release criteria](../release-quality.md) and [accuracy diagnostic](../accuracy-benchmark.md), including inconclusive outcomes, renderer agreement, cancellation, peak memory and latency on representative browser/runner hardware. Keep the format opt-in/unadvertised until it passes the gates. The comparison should not turn into editing, layout synthesis or simulation.
