@@ -2249,6 +2249,7 @@ async function drawings() {
   await withoutWebGL();
   await drawings();
   await memoryBudget();
+  await reviewAppearance();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
@@ -2353,6 +2354,112 @@ async function memoryBudget() {
       await q.close();
     }
     console.log("a comparison keeps to its memory budget, and the page says why it did not start or was stopped");
+  } finally {
+    await browser.close();
+  }
+}
+
+// The advanced inspector follows the shared preference without recoloring the model viewport.
+async function reviewAppearance() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    const p = await context.newPage();
+    p.setDefaultTimeout(18000);
+    const url = root + "compare/?sample=jubilee-groovemount";
+    await p.goto(url);
+    await p.locator(".review-shell[data-studio-theme=light]").waitFor();
+    await p.locator(".change").first().waitFor();
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const luminance = (rgb) => rgb.map(c => {
+      c /= 255;
+      return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+    }).reduce((l, c, i) => l + c * [.2126, .7152, .0722][i], 0);
+    const contrast = (fg, bg) => {
+      const [lo, hi] = [luminance(fg), luminance(bg)].sort((a, b) => a - b);
+      return (hi + .05) / (lo + .05);
+    };
+    const rgb = (color) => color.match(/[\d.]+/g).map(Number).slice(0, 3);
+    // Composite transparent/translucent ancestor backgrounds exactly as painted.
+    const contrastAt = async (locator) => {
+      const colors = await locator.evaluate(el => {
+        const components = c => c.match(/[\d.]+/g).map(Number);
+        const backgrounds = [];
+        for (let node = el; node; node = node.parentElement) {
+          backgrounds.unshift(components(getComputedStyle(node).backgroundColor));
+        }
+        let bg = [255, 255, 255];
+        for (const [r, g, b, a = 1] of backgrounds) {
+          bg = [r, g, b].map((n, i) => n * a + bg[i] * (1 - a));
+        }
+        return { fg: components(getComputedStyle(el).color).slice(0, 3), bg };
+      });
+      return contrast(colors.fg, colors.bg);
+    };
+    const verify = async (theme) => {
+      await p.locator(`.review-shell[data-studio-theme=${theme}]`).waitFor();
+      const colors = await p.locator(".review-shell").evaluate(el => {
+        const color = (selector, property) => getComputedStyle(el.querySelector(selector))[property];
+        return {
+          html: document.documentElement.dataset.studioTheme,
+          scheme: getComputedStyle(el).colorScheme,
+          report: color("#result", "backgroundColor"),
+          viewport: color(".viewport", "backgroundColor"),
+          title: color(".report-title h2", "color"),
+          muted: color(".report-title p", "color"),
+        };
+      });
+      assert.equal(colors.html, theme);
+      assert.equal(colors.scheme, theme);
+      assert.equal(colors.viewport, "rgb(0, 0, 0)");
+      assert.equal(colors.report, theme === "dark" ? "rgb(12, 12, 12)" : "rgb(250, 249, 245)");
+      for (const fg of [colors.title, colors.muted]) {
+        assert.ok(contrast(rgb(fg), rgb(colors.report)) >= 4.5, `${theme} report text contrast`);
+      }
+      assert.ok(await p.locator(".mast").evaluate(el => [...el.querySelectorAll("button")].every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth + 1;
+      })), `${theme} mast controls fit`);
+    };
+    for (const theme of ["light", "dark"]) {
+      if (theme === "dark") await btn("Switch to dark theme").click();
+      for (const width of [320, 390, 1280]) {
+        await p.setViewportSize({ width, height: 900 });
+        await verify(theme);
+      }
+      const sample = p.locator(".models button[aria-pressed=true]");
+      await sample.hover();
+      assert.ok(await contrastAt(sample) >= 4.5, `${theme} selected sample hover contrast`);
+      const mode = p.locator(".mode-select svg");
+      await mode.waitFor();
+      assert.ok(await contrastAt(mode) >= 3, `${theme} mode icon contrast`);
+      const change = p.locator(".change").filter({ hasText: "Hotend fan" });
+      if (await change.getAttribute("aria-pressed") !== "true") await change.click();
+      const state = p.locator(".review-state select");
+      await state.waitFor();
+      assert.ok(await contrastAt(state) >= 4.5, `${theme} closed review state contrast`);
+      const details = p.locator(".evidence summary");
+      await details.hover();
+      assert.ok(await contrastAt(details) >= 4.5, `${theme} evidence hover contrast`);
+      await btn("Change colors").click();
+      await p.locator(".palette-dialog[open]").waitFor();
+      const apply = btn("Apply");
+      await apply.hover();
+      assert.ok(await contrastAt(apply) >= 4.5, `${theme} primary Apply hover contrast`);
+      await p.keyboard.press("Escape");
+      await p.locator(".palette-dialog").waitFor({ state: "hidden" });
+      await p.reload();
+      await verify(theme);
+    }
+    const other = await context.newPage();
+    await other.goto(root + "studio/");
+    await other.locator(".studio-root[data-studio-theme=dark]").waitFor();
+    await btn("Switch to light theme").click();
+    await other.locator(".studio-root[data-studio-theme=light]").waitFor();
+    await verify("light");
+    await context.close();
+    console.log("advanced report appearance persists and shares the workbench preference");
   } finally {
     await browser.close();
   }

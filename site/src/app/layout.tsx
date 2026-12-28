@@ -15,7 +15,7 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var p=location.pathname;if(p!=="/"&&p!=="/studio"&&p.indexOf("/studio/")!==0)return;var r=localStorage.getItem("compair:prefs:v1");var t=r&&JSON.parse(r).theme==="dark"?"dark":"light";var d=document.documentElement;d.dataset.studioTheme=t;d.style.backgroundColor=t==="dark"?"#111317":"#F4F3EE";d.style.colorScheme=t;}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){var p=location.pathname;if(p!=="/"&&p!=="/studio"&&p.indexOf("/studio/")!==0&&p!=="/compare"&&p.indexOf("/compare/")!==0)return;var t="light";try{var r=localStorage.getItem("compair:prefs:v1");if(r&&JSON.parse(r).theme==="dark")t="dark";}catch(e){t="light";}var d=document.documentElement;d.dataset.studioTheme=t;d.style.backgroundColor=t==="dark"?"#050505":"#F4F3EE";d.style.colorScheme=t;})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
