@@ -12,10 +12,10 @@ import { changeRegions, REGION_VERSION } from "../src/lib/regions.ts";
 
 const AT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
-// A 100 x 60 x 8 plate with 8 mm holes, whose flat faces are as few triangles as possible.
-function extruded(holes) {
-  const shape = new Shape([[0, 0], [100, 0], [100, 60], [0, 60]].map(([x, y]) => new Vector2(x, y)));
-  for (const [x, y] of holes) shape.holes.push(new Path().absarc(x, y, 4, 0, 2 * Math.PI, true));
+// An 8 mm thick plate with round holes, whose flat faces are as few triangles as possible.
+function extruded(holes, width = 100, height = 60) {
+  const shape = new Shape([[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => new Vector2(x, y)));
+  for (const [x, y, radius = 4] of holes) shape.holes.push(new Path().absarc(x, y, radius, 0, 2 * Math.PI, true));
   return new ExtrudeGeometry(shape, { depth: 8, bevelEnabled: false, curveSegments: 40 });
 }
 function part(...geometries) {
@@ -66,6 +66,15 @@ test("distant holes in one body are regions of their own, which cover every one"
   }
   assert.equal(new Set(found.regions.map((r) => r.id)).size, 6);
   assert.deepEqual([found.omitted, found.limits], [0, ["sampled"]]);
+});
+
+test("a small hole on a large plate is listed beside a large one", () => {
+  const large = (...holes) => part(extruded(holes, 3000, 2000));
+  const found = changeRegions(reshaped(large([100, 100]), large([100, 100], [2800, 1800], [1500, 1000, 30])), report("geometry_modified"), 0);
+  for (const name of ["base", "head"]) {
+    const holes = side(found, name).map((r) => [...centre(r), r.max[0] - r.min[0]].map(Math.round).join());
+    assert.deepEqual([...new Set(holes)].sort(), ["1500,1000,60", "2800,1800,8"], name);
+  }
 });
 
 test("a moved hole keeps its old and new places apart and pairs none of them", () => {
@@ -134,24 +143,42 @@ test("marks join where they touch and stay apart where they do not, at any scale
   }
 });
 
-test("a long marked triangle joins nothing that it does not touch", () => {
-  const mesh = patch([[0, 0, 0], [100, 0, 0], [100, 1, 0]], corner(50, 10));
-  assert.equal(changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0).regions.length, 2);
+test("a sliver that reaches from one patch to another does not join them", () => {
+  const mesh = patch(corner(0), [[1, 0, 0], [100, 0, 0], [50, 1e-5, 0]], corner(100));
+  const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
+  assert.deepEqual(found.regions.map((r) => [r.min[0], r.max[0]]).sort((a, b) => a[0] - b[0]), [[0, 1], [100, 101]]);
+});
+
+test("a long triangle stays in its patch where the part is small enough for it to show", () => {
+  const strip = [[1, 0, 0], [101, 0, 0], [101, 0.2, 0]];
+  const found = changeRegions(scene([patch(corner(0), strip)]), report("geometry_modified", [0], []), 0);
+  assert.deepEqual(found.regions.map((r) => rounded([r.min[0], r.max[0]])), [[0, 101]]);
+});
+
+test("a narrow band of marks is listed with its whole area beside other marks", () => {
+  const band = [[[0, 0, 0], [1000, 0, 0], [1000, 0.2, 0]], [[0, 0, 0], [1000, 0.2, 0], [0, 0.2, 0]]];
+  const found = changeRegions(scene([patch(...band, corner(500, 300, 10))]), report("geometry_modified", [0], []), 0);
+  assert.deepEqual(found.regions.map((r) => [rounded(r.max), rounded([r.area])[0]]), [[[1000, 0.2, 0], 200], [[510, 310, 0], 50]]);
+});
+
+test("patches that mirror each other through a point have ids of their own", () => {
+  const triangle = corner(10).map(([x, y]) => [x, y, 5]);
+  const mesh = patch(triangle, triangle.map((p) => p.map((v) => -v)));
+  const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
+  assert.deepEqual(found.regions.map((r) => r.id), [0, 1].map((n) => `${REGION_VERSION}.0.base.0.${n}`));
+});
+
+test("marks have a place only on a part whose shape is known to differ", () => {
+  const found = changeRegions(scene([patch(corner(0)), patch(corner(0))]), report("geometry_inconclusive"), 0);
+  assert.deepEqual([found.regions.map((r) => r.evidence), found.limits], [["occurrence", "occurrence"], []]);
 });
 
 test("says what the marks may miss", () => {
   const made = scene([patch(corner(0)), { ...patch(corner(0)), changedFaces: undefined }]);
   made.head[0].undrawn = 2;
-  const found = changeRegions(made, report("geometry_inconclusive"), 0);
+  const found = changeRegions(made, report("geometry_modified", [0], [0], "exact"), 0);
   assert.deepEqual(found.limits, ["sampled", "undrawn"]);
   assert.deepEqual(found.regions.map((r) => [r.side, r.evidence]), [["head", "occurrence"], ["base", "marked"]]);
-  assert.deepEqual(changeRegions(scene(made.meshes), report("geometry_modified", [0], [0], "exact"), 0).limits, []);
-});
-
-test("slivers are shown where nothing else is marked", () => {
-  const sliver = patch([[0, 0, 0], [100, 0, 0], [50, 0.001, 0]]);
-  const found = changeRegions(scene([sliver]), report("geometry_modified", [0], []), 0);
-  assert.deepEqual(found.regions.map((r) => rounded(r.max)), [[100, 0.001, 0]]);
 });
 
 test("a side whose marks cover nothing has no region", () => {
@@ -170,13 +197,33 @@ test("lists the largest regions of many and counts the rest", () => {
   assert.deepEqual([many.regions.length, many.omitted], [64, 36 + 64 * 436 + 63 * 64]);
 });
 
-test("shows the whole part when the marks are too many to group", () => {
-  const triangles = 100_001, positions = Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+// The same triangle over and over.
+function stacked(triangles) {
+  const positions = Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0]);
   const index = Uint32Array.from({ length: 3 * triangles }, (_, i) => i % 3);
-  const mesh = { positions, index, changedFaces: new Uint8Array(triangles).fill(1) };
-  const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
-  assert.deepEqual(found.limits, ["sampled", "too_many_marks"]);
+  return { positions, index, changedFaces: new Uint8Array(triangles).fill(1) };
+}
+
+test("shows the whole part when the marks of a change are too many to group", () => {
+  const found = changeRegions(scene([stacked(100_001)]), report("geometry_modified", [0], []), 0);
+  assert.deepEqual(found.limits, ["too_many_marks"]);
   assert.deepEqual(found.regions.map((r) => [r.evidence, r.max]), [["occurrence", [1, 1, 0]]]);
+  const both = changeRegions(scene([stacked(60_000), stacked(60_000)]), report("geometry_modified"), 0);
+  assert.deepEqual(both.regions.map((r) => [r.side, r.evidence]), [["head", "occurrence"], ["base", "marked"]]);
+});
+
+test("groups many triangles at one place without comparing each with all others", () => {
+  const start = performance.now();
+  assert.equal(changeRegions(scene([stacked(10_000)]), report("geometry_modified", [0], []), 0).regions.length, 1);
+  assert.ok(performance.now() - start < 2_000);
+});
+
+test("stops placing large occurrences, on both sides alike, and counts the rest", () => {
+  const mesh = { positions: new Float32Array(3_000_000).fill(1), index: new Uint32Array(3) };
+  const ten = Array.from({ length: 10 }, () => ({ g: 0, m: AT }));
+  const found = changeRegions(scene([mesh], ten, ten), report("position_modified", [...ten.keys()], [...ten.keys()]), 0);
+  assert.deepEqual(found.regions.map((r) => r.side + r.occurrence), ["base0", "head0", "base1", "head1"]);
+  assert.equal(found.omitted, 16);
 });
 
 test("a compared pair gives the same regions again and from a shared review, and stays as it was", async () => {
