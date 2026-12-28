@@ -2410,6 +2410,7 @@ async function drawings() {
   await drawings();
   await memoryBudget();
   await reviewAppearance();
+  await studioClippedPicking();
   await studioVariantExport();
   await studioDecisionPersistence();
   await studioComparisonSettings();
@@ -3130,4 +3131,67 @@ async function studioComparisonSettings() {
   } finally {
     await browser.close();
   }
+}
+
+
+// Two added objects overlap in the default camera. The nearer object is
+// clipped at the middle of the wipe; picking must reach the visible rear.
+async function studioClippedPicking() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const cube = (name, [x,y,z], r) => {
+      const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
+      return `o ${name}\n` + vs.map(([a,b,c]) => `v ${x+a*r} ${y+b*r} ${z+c*r}\n`).join("") +
+        faces.map(f => "f " + f.map(i => i-9).join(" ") + "\n").join("");
+    };
+    const anchor = cube("anchor", [0,0,-7],1);
+    const front = cube("front", [-14.5,-10,8.5],3);
+    const rear = cube("rear", [14.5,10,-8.5],3);
+    const obj = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+    await p.goto(root + "studio/?files=1");
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    await files.locator("input[type=file]").nth(0).setInputFiles(obj("before.obj",anchor));
+    await files.locator("input[type=file]").nth(1).setInputFiles(obj("after.obj", anchor+front+rear));
+    await files.getByRole("button", { name: "Compare", exact: true }).click();
+    const changes = p.getByRole("group", { name: "Detected changes" });
+    const frontRow = changes.getByRole("button",{name:"Front Added",exact:true});
+    const rearRow = changes.getByRole("button",{name:"Rear Added",exact:true});
+    await frontRow.waitFor();
+    await rearRow.waitFor();
+    const btn = name => p.getByRole("button", {name,exact:true});
+    await btn("Wipe").click();
+    const slider = p.getByRole("slider", {name:"Before and after wipe position"});
+    const canvas = p.locator(".studio-stage canvas");
+    await canvas.waitFor();
+    const center = async () => {
+      const b = await canvas.boundingBox();
+      return {x:b.x+b.width/2,y:b.y+b.height/2};
+    };
+    await slider.press("End");
+    await p.waitForFunction(() => document.querySelector('[aria-label="Before and after wipe position"]').getAttribute("aria-valuenow")==="100");
+    const a = await center();
+    await p.mouse.move(a.x,a.y);
+    await p.locator(".studio-hover-tip-name").filter({hasText:/^Front$/}).waitFor();
+    await p.mouse.click(a.x,a.y);
+    await p.waitForFunction(() => [...document.querySelectorAll(".studio-list-row[aria-pressed=true]")].some(el=>el.textContent.includes("Front")));
+    await p.keyboard.press("Escape");
+    await btn("Reset view").click();
+    await slider.press("Home");
+    for (let i=0;i<10;i++) await slider.press("Shift+ArrowRight");
+    await p.waitForFunction(() => document.querySelector('[aria-label="Before and after wipe position"]').getAttribute("aria-valuenow")==="50");
+    const b = await center();
+    assert.deepEqual(b,a);
+    await p.mouse.move(b.x,b.y);
+    await p.locator(".studio-hover-tip-name").filter({hasText:/^Rear$/}).waitFor();
+    await p.mouse.click(b.x,b.y);
+    await p.waitForFunction(() => [...document.querySelectorAll(".studio-list-row[aria-pressed=true]")].some(el=>el.textContent.includes("Rear")));
+    assert.equal(await frontRow.getAttribute("aria-pressed"),"false");
+    assert.equal(await rearRow.getAttribute("aria-pressed"),"true");
+    console.log("Studio wipe picks the visible rear object, not the clipped front object");
+  } finally { await browser.close(); }
 }

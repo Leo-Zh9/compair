@@ -1,0 +1,21 @@
+import type { Intersection, Material, Mesh, PerspectiveCamera } from "three";
+
+// Raycasting tests geometry, not the renderer's clipping planes or projection.
+export function isRenderedHit(hit: Intersection<Mesh>, camera: PerspectiveCamera, localClipping: boolean): boolean {
+  const { point, object } = hit;
+  if (!object.visible) return false;
+  const e = camera.matrixWorldInverse.elements;
+  const depth = -(e[2] * point.x + e[6] * point.y + e[10] * point.z + e[14]);
+  if (depth < camera.near || depth > camera.far) return false;
+
+  const material: Material | undefined = Array.isArray(object.material)
+    ? object.material[hit.face?.materialIndex ?? -1]
+    : object.material;
+  if (!material?.visible) return false;
+  const planes = material.clippingPlanes;
+  if (!localClipping || !planes?.length) return true;
+  // Three discards negative half-spaces. With clipIntersection it discards
+  // only their common intersection (all planes negative).
+  const outside = (plane: NonNullable<Material["clippingPlanes"]>[number]) => plane.distanceToPoint(point) < 0;
+  return !(material.clipIntersection ? planes.every(outside) : planes.some(outside));
+}
