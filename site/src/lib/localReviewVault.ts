@@ -179,9 +179,20 @@ async function transaction<T>(mode: IDBTransactionMode,
       try { tx = db.transaction(LOCAL_VAULT_STORE, mode); }
       catch { reject(new LocalReviewVaultError("unavailable", "Saved review storage transaction is unavailable.")); return; }
       let result: T, error: unknown;
-      const abort = (cause: unknown) => { error = cause instanceof LocalReviewVaultError ? cause :
+      const abort = (cause: unknown) => {
+        error ??= cause instanceof LocalReviewVaultError ? cause :
           new LocalReviewVaultError(cause instanceof DOMException && cause.name === "QuotaExceededError" ?
-            "quota" : "unavailable", "Saved comparison storage transaction failed."); try { tx.abort(); } catch { /* already ended */ } };
+            "quota" : "unavailable", "Saved comparison storage transaction failed.");
+        try { tx.abort(); }
+        catch (abortError) {
+          // A committing or finished transaction cannot be rolled back. Its
+          // terminal event settles the operation; preserve the first cause.
+          if (abortError instanceof DOMException && abortError.name === "InvalidStateError") return;
+          error = new LocalReviewVaultError("unavailable", "Could not abort saved comparison storage.");
+          cleanup();
+          reject(error);
+        }
+      };
       const cancel = () => abort(new LocalReviewVaultError("aborted", "Saved comparison operation cancelled."));
       signal?.addEventListener("abort", cancel, { once: true });
       const cleanup = () => signal?.removeEventListener("abort", cancel);

@@ -167,6 +167,23 @@ try {
     IDBObjectStore.prototype.add=function(){throw new DOMException("simulated storage full","QuotaExceededError")};
     try{return await attempt(()=>vault.saveLocalReview(fixture()))}finally{IDBObjectStore.prototype.add=original}
   }),"quota");
+  // Cancel after the actual IndexedDB add request is issued, rather than
+  // only during hashing. Its subsequent error must not overwrite cancellation.
+  assert.equal(await page.evaluate(async()=>{
+    const a=new AbortController(), original=IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add=function(...args){const request=original.apply(this,args);a.abort();return request};
+    try{return await attempt(()=>vault.saveLocalReview(fixture(),a.signal))}
+    finally{IDBObjectStore.prototype.add=original}
+  }),"aborted");
+  // An unexpected abort exception must surface, even if the transaction's
+  // terminal abort event later reports a different storage error.
+  assert.equal(await page.evaluate(async()=>{
+    const originalAdd=IDBObjectStore.prototype.add, originalAbort=IDBTransaction.prototype.abort;
+    IDBObjectStore.prototype.add=function(){throw new DOMException("write failed","QuotaExceededError")};
+    IDBTransaction.prototype.abort=function(){originalAbort.call(this);throw new DOMException("abort failed","OperationError")};
+    try{return await attempt(()=>vault.saveLocalReview(fixture()))}
+    finally{IDBObjectStore.prototype.add=originalAdd;IDBTransaction.prototype.abort=originalAbort}
+  }),"unavailable");
   assert.equal(await page.evaluate(async()=> (await vault.listLocalReviews()).length),1);
   const saves=await Promise.all([page,fresh].map(p=>p.evaluate(async()=>Promise.all(Array.from({length:6},()=>attempt(()=>vault.saveLocalReview(fixture())))))));
   assert.equal(saves.flat().filter(x=>x==="ok").length,9);
