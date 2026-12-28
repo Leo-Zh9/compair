@@ -636,6 +636,7 @@ export function StudioApp() {
       next[variant.id] = map;
       bindings.set(variant.id, { variant, scope });
     });
+    if (nextSource.kind !== "sample") localReturn.current = null;
     decisionsRef.current = next;
     decisionBindings.current = bindings;
     setDecisions(next);
@@ -879,11 +880,14 @@ export function StudioApp() {
   );
 
   // Load sample (including built-in 3-way Gantry showcase)
-  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean }) => {
+  // Keep only the last local review while browsing examples. The browser
+  // history entry contains an opaque token, never files or geometry.
+  const localReturn = useRef<{ token: string; restore: () => void } | null>(null);
+  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; onInstall?: () => void }) => {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
-    if (!opts) pendingRestoreRef.current = null;
+    if (!opts || opts.onInstall) pendingRestoreRef.current = null;
     setProgress("Loading assembly…");
     setCompareError(null);
     setPrError(null);
@@ -945,6 +949,7 @@ export function StudioApp() {
         setFitKey((k) => k + 1);
         applyPendingRestore([rev], `sample:${id}`);
       }
+      opts?.onInstall?.();
       setSampleId(id);
       if (typeof window !== "undefined") {
         const nextUrl = new URL(window.location.href);
@@ -972,6 +977,69 @@ export function StudioApp() {
       }
     }
   }, [applyPendingRestore, installReview, showToast]);
+
+  function openExample(id: string, forward = false) {
+    if (source.kind !== "local") return void fetchSample(id);
+    const bindings = decisionBindings.current;
+    const restore = () => {
+      compareAbortRef.current?.abort();
+      compareAbortRef.current = null;
+      decisionBindings.current = bindings;
+      decisionsRef.current = decisions;
+      setDecisions(decisions);
+      setVariants(variants);
+      setSource(source);
+      setSampleId(sampleId);
+      setActiveVariantId(activeVariantId);
+      setSelected(selected);
+      setHiddenKeys(hiddenKeys);
+      setIsolated(isolated);
+      setFilterCat(filterCat);
+      setExpandedGroups(expandedGroups);
+      setPanelTab(panelTab);
+      setPanelOpen(panelOpen);
+      setPartSearch(partSearch);
+      setDetailsOpen(detailsOpen);
+      setLayout(layout);
+      setSingleMode(singleMode);
+      setFadeUnchanged(fadeUnchanged);
+      setSynced(synced);
+      setWipe(wipe);
+      setHoverInfo(null);
+      setLoading(false);
+      setProgress(null);
+      setLoadError(null);
+      setFilesOpen(false);
+      setFitKey(k => k + 1);
+    };
+    void fetchSample(id, { onInstall() {
+      if (forward) {
+        if (localReturn.current) localReturn.current.restore = restore;
+        return;
+      }
+      const token = String(Date.now());
+      localReturn.current = { token, restore };
+      history.replaceState({ ...history.state, localToken: token }, "", location.href);
+      history.pushState({ exampleToken: token }, "", "?sample=" + encodeURIComponent(id));
+      showToast("Use Back to return to your local review.");
+    } });
+  }
+
+  useEffect(() => {
+    const navigate = (event: PopStateEvent) => {
+      const saved = localReturn.current;
+      if (saved && event.state?.localToken === saved.token) {
+        saved.restore();
+      } else if (saved && event.state?.exampleToken === saved.token) {
+        const id = new URLSearchParams(location.search).get("sample");
+        if (id && STUDIO_SAMPLES.some(sample => sample.id === id)) openExample(id, true);
+      } else if (event.state?.localToken || event.state?.exampleToken) {
+        location.reload();
+      }
+    };
+    window.addEventListener("popstate", navigate);
+    return () => window.removeEventListener("popstate", navigate);
+  });
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
@@ -3681,7 +3749,7 @@ export function StudioApp() {
                 <section className="studio-intake-samples" aria-label="Try a sample">
                   <h4>Try a sample</h4>
                   <p className="studio-source-note">Open a prepared review without choosing files.</p>
-                  <ul>
+                  <ul onKeyDown={e => moveRowFocus(e, "button")}>
                     {STUDIO_SAMPLES.map(sample => {
                       const active = source.kind === "sample" && source.id === sample.id;
                       return (
@@ -3690,7 +3758,7 @@ export function StudioApp() {
                             aria-current={active || undefined}
                             onClick={() => {
                               setFilesOpen(false);
-                              void fetchSample(sample.id);
+                              openExample(sample.id);
                             }}>
                             <span>{sample.label}</span>
                             {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}

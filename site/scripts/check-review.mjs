@@ -2618,6 +2618,7 @@ async function drawings() {
   await studioOccurrenceIdentity();
   await studioComparisonSettings();
   await studioUnitRefit();
+  await studioLocalHistory();
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
@@ -4084,5 +4085,43 @@ async function studioSampleAbort() {
       await p.close();
     }
     console.log("Cancel, replacement and route exit abort all three actual sample requests");
+  } finally { await browser.close(); }
+}
+
+async function studioLocalHistory() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await p.goto(root + "studio/?files=1");
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    await files.waitFor();
+    const mesh = h => ({ name: "revision" + h + ".obj", mimeType: "text/plain",
+      buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${h}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+    for (const i of [0, 1]) await files.locator("input[type=file]").nth(i).setInputFiles(mesh(20 + i * 4));
+    await files.getByRole("button", { name: "Compare", exact: true }).click();
+    const list = p.getByRole("group", { name: "Detected changes" });
+    await list.locator(".studio-list-row").first().click();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    const original = await list.innerText();
+    await p.locator(".studio-files-trigger").click();
+    const samples = files.getByRole("region", { name: "Try a sample" }).getByRole("button");
+    await samples.first().press("ArrowDown");
+    assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
+    await samples.first().click();
+    await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
+    await list.getByText("19.6 mm · 180°").waitFor();
+    await p.goBack();
+    await flag.waitFor();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    assert.equal(await list.innerText(), original);
+    await p.goForward();
+    await list.getByText("19.6 mm · 180°").waitFor();
+    await p.goBack();
+    await flag.waitFor();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    assert.equal(await list.innerText(), original);
   } finally { await browser.close(); }
 }
