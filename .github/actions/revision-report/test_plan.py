@@ -522,7 +522,7 @@ fi"""
         public, private = {"visibility": "public"}, {"visibility": "private"}
         for event, link in (
             (dict(pull_request=fork, repository=public), r"\*\*\[🔗 Preview in browser\]\((https://compair\S+)\)\*\*"),
-            (dict(pull_request=fork, repository=private), r"\*\*\[🔗 Compare local files\]\(\S+/compare/\?files=1\)\*\*"),
+            (dict(pull_request=fork, repository=private), r"\*\*\[🔗 Compare local files\]\(\S+/studio/\?files=1\)\*\*"),
             (dict(repository=public), None),
         ):
             with self.subTest(event=event):
@@ -532,7 +532,7 @@ fi"""
                 self.assertRegex(top, r"\| \[`plate\.step`\]\(https://github\.com/owner/repo/blob/\w{40}/plate\.step\)" + self.BEFORE + r" \| `plate` new 8 mm hole \|\n")
                 self.assertRegex(details, r"^\nCompared `\w{10}` → `\w{10}`\n\n\nengine report\n$")
                 found = re.search(link, top) if link else None
-                self.assertEqual("/compare/" in top, bool(found))
+                self.assertEqual("/studio/" in top, bool(found))
                 if "pull_request" in event and event["repository"] == public:
                     query = parse_qs(urlsplit(found[1]).fragment)
                     commits = [subprocess.check_output(["git", "rev-parse", rev], cwd=self.root, text=True).strip() for rev in ("HEAD~", "HEAD")]
