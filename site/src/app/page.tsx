@@ -15,7 +15,7 @@ import { browserFormats, extensions, formatLabel } from "@/formats/registry";
 import { softwareData } from "@/lib/discovery";
 import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
-import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
+import { DEFAULT_SAMPLE, SOURCE_URL } from "@/lib/site";
 import "./home.css";
 
 const studio = asset("/studio/");
@@ -150,7 +150,7 @@ export default function Home() {
           <nav aria-label="Main navigation">
             <a href={studio + "?files=1"}>Compare</a>
             <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href={DOCS_URL + "README.md"} target="_blank" rel="noopener noreferrer">Docs</a>
+            <a href={asset("/docs/")}>Docs</a>
             <button
               type="button"
               className="home-theme-btn"
@@ -193,7 +193,7 @@ export default function Home() {
               ))}
             </dl>
             <p>Compare CAD or meshes in the workbench, or use <a href={asset("/compare/") + "?files=1"}>Advanced compare</a> for two models, two robot descriptions or two DXF drawings. Choose self-contained exports; unpack ordinary archives first. Browser 3D checks use tessellated and sampled surfaces; exact STEP verification is available through the CLI and GitHub Action.</p>
-            <p><a href={DOCS_URL + "formats.md"} target="_blank" rel="noopener noreferrer">Format details and comparison limits</a></p>
+            <p><a href={asset("/docs/#formats")}>Format details and comparison limits</a></p>
           </div>
         </section>
 
@@ -262,12 +262,12 @@ export default function Home() {
       <footer className="home-footer">
         <div className="home-footer-inner">
           <nav aria-label="Footer links">
-            <a href={DOCS_URL + "README.md"} target="_blank" rel="noopener noreferrer">Documentation</a>
-            <a href={DOCS_URL + "formats.md"} target="_blank" rel="noopener noreferrer">Formats</a>
+            <a href={asset("/docs/")}>Documentation</a>
+            <a href={asset("/docs/#formats")}>Formats</a>
             <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href={SOURCE_URL + "/blob/main/LICENSE"} target="_blank" rel="noopener noreferrer">MIT License</a>
           </nav>
-          <a className="home-footer-mail" href="mailto:leo.zhang@outlook.com">leo.zhang@outlook.com</a>
+          <a className="home-footer-contact" href={SOURCE_URL + "/issues"} target="_blank" rel="noopener noreferrer">GitHub issues</a>
         </div>
       </footer>
 

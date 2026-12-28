@@ -806,7 +806,7 @@ html[data-studio-theme="dark"] .home,
   color: var(--home-ink);
 }
 
-.home-footer-mail {
+.home-footer-contact {
   font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
 }

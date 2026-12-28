@@ -35,7 +35,7 @@ test("an address that is not a page of the site is not sent", () => {
   for (const url of [
     "/acme/secret-robot", "/compare/secret.step", "/compare/own-files/secret.step", "/compare/sample/secret",
     "/compare/%2e%2e/secret", "/compare/;secret", "/compare//secret", "/COMPARE/", "/%23repo=acme",
-    "/compare/%3Frepo=acme", "/compare/", "/compare/error/too-large", "/_next/static/x.js",
+    "/compare/%3Frepo=acme", "/compare/", "/compare/error/too-large", "/docs/private.step", "/docs/secret", "/_next/static/x.js",
   ]) assert.equal(send(site + url), undefined, url);
   for (const url of ["", "secret", "/compare/", "javascript:secret", "data:text/plain,secret", "file:///home/leo/secret.step", "https://"])
     assert.equal(send(url), undefined, url);
@@ -78,7 +78,7 @@ test("a page view leaves only from the real site, once for each state", () => {
     assert.equal(scripts.length, 0, "the script loads although it can read the referring address");
     assert.equal(window.vaq, undefined);
     globalThis.document = { referrer: "https://github.com/acme/secret-robot/pull/4821", head, createElement };
-    for (const page of ["/", "/", "/setup", "/setup", "/"]) seen(page);
+    for (const page of ["/", "/", "/setup", "/setup", "/docs", "/docs", "/"]) seen(page);
     // Links that people already have open the same site at an earlier address.
     globalThis.location = new URL(OLD_SITE_URLS[0]);
     seen("/compare/files");
@@ -91,7 +91,7 @@ test("a page view leaves only from the real site, once for each state", () => {
     assert.equal(document.referrer, "https://github.com/");
     const [first, ...views] = window.vaq;
     assert.deepEqual(first, ["beforeSend", onlyPage]);
-    assert.deepEqual(views, ["/", "/setup", "/", "/compare/files"].map((page) => ["pageview", { route: page, path: page }]));
+    assert.deepEqual(views, ["/", "/setup", "/docs", "/", "/compare/files"].map((page) => ["pageview", { route: page, path: page }]));
   } finally {
     for (const name of ["window", "document", "location", "va", "vaq", "vam"]) delete globalThis[name];
   }

@@ -18,6 +18,11 @@ const pages = {
     title: "3D CAD revision workbench | " + SITE_NAME,
     description: "Inspect changes across a base CAD or mesh model and up to four revisions locally in your browser. Review geometry and placements in 3D.",
   },
+  docs: {
+    url: new URL("docs/", SITE_URL).href,
+    title: "Documentation: compare engineering files | " + SITE_NAME,
+    description: "Learn to compare CAD, mesh, robot and DXF revisions, check coverage and units, export reports and review GitHub pull requests with " + SITE_NAME + ".",
+  },
 } as const;
 
 export const publicPages = Object.values(pages).map(page => page.url);
