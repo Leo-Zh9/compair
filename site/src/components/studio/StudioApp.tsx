@@ -7,6 +7,7 @@ import { STUDIO_SAMPLES } from "./studioSamples";
 import logo from "@/components/logo.json";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
+import { browserFormats } from "@/formats/registry";
 import { defaults, ext, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
@@ -46,6 +47,7 @@ import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs } from "./studi
 import { clearRecentReviews, localReview, pullRequestReview, readRecentReviews, saveRecentReview, type RecentReview } from "@/lib/recentReviews";
 import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
+import { BrowserLimits } from "@/components/Limits";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -64,6 +66,7 @@ const StudioViewport = dynamic(
 );
 
 const NO_DECISIONS: Decisions = {};
+const LOCAL_FORMATS = browserFormats.filter((f) => f.family === "model").flatMap((f) => f.extensions);
 
 const SHORTCUT_GROUPS = [
   {
@@ -599,7 +602,7 @@ export function StudioApp() {
   const prefsHydratedRef = useRef(false);
   const [prefsReady, setPrefsReady] = useState(false);
   const localFileAccept = prefsReady && matchMedia("(pointer: fine)").matches
-    ? ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae" : undefined;
+    ? LOCAL_FORMATS.map((x) => "." + x).join(",") : undefined;
   const pendingRestoreRef = useRef<PendingUrlRestore | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -2388,6 +2391,13 @@ export function StudioApp() {
     : source.kind === "pr" ? source.preview.repo.split("/").at(-1) || source.preview.repo
     : source.kind === "local" ? cleanDisplayName(source.baseName) : "Choose files";
   const activeDisplayLabel = activeVariant ? getVariantLabel(activeVariant) : "v1";
+  const resultOrigin = activeVariant?.isDerivedPreview
+    ? "Demo revision derived in your browser: the carriage move only. No file was compared for it."
+    : activeVariant?.report.mode !== "exact"
+      ? null
+      : source.kind === "sample" && source.id.startsWith("gantry")
+        ? "Generated demo assembly. Prepared result from an exact STEP comparison."
+        : "Prepared sample result from an exact STEP comparison.";
 
   const refLink: RefLink | null = useMemo(() => {
     if (source.kind === "pr") {
@@ -3090,6 +3100,7 @@ export function StudioApp() {
                   </section>
                 )}
 
+                {resultOrigin && <p className="studio-coverage-note studio-result-origin">{resultOrigin}</p>}
                 {activeVariant.report.symmetric_spins > 0 && (
                   <p className="studio-coverage-note">
                     Excluded rotations with fixed centres: {activeVariant.report.symmetric_spins}. Symmetry was not checked.
@@ -3491,7 +3502,7 @@ export function StudioApp() {
                       <div id="studio-eng-details" className="studio-details-body">
                         <dl className="studio-kv">
                           <dt>Comparison mode</dt>
-                          <dd>{selectedVariant.report.mode}</dd>
+                          <dd>{selectedVariant.isDerivedPreview ? "not compared (derived demo)" : selectedVariant.report.mode}</dd>
                           {activeBounds?.precisionTier && (
                             <>
                               <dt>Precision tier</dt>
@@ -3790,6 +3801,10 @@ export function StudioApp() {
                       ? `Compare ${filledNewFiles.length + 1} versions`
                       : "Compare"}
                 </button>
+                <details className="studio-comparison-limits">
+                  <summary>Comparison limits</summary>
+                  <BrowserLimits formats={LOCAL_FORMATS} />
+                </details>
                 <section className="studio-intake-samples" aria-label="Try a sample">
                   <h4>Try a sample</h4>
                   <p className="studio-source-note">Open a prepared review without choosing files.</p>

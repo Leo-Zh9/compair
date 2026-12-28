@@ -461,6 +461,18 @@ async function withoutWebGL() {
       unit: "mm", t: "0.15", index: "0", old: "arm.urdf", new: "arm.urdf" }));
     await p.locator(".pr-preview").waitFor();
     await review(["Parts", "Report"]);
+    // Studio has no view either, and says what still works.
+    await p.goto(root + "studio/?sample=jubilee-groovemount");
+    await p.getByText("The change list and report download still work.").waitFor();
+    assert.equal(await p.locator(".studio-result-origin").innerText(), "Prepared sample result from an exact STEP comparison.");
+    await p.locator(".studio-list-row").first().click();
+    await btn("Flag").click();
+    await btn("Share link").click();
+    for (const name of ["Save Markdown", "Save JSON"]) {
+      const saved = p.waitForEvent("download");
+      await btn(name).click();
+      assert.match(readFileSync(await (await saved).path(), "utf8"), /investigate/);
+    }
     assert.deepEqual(errors, []);
     console.log("the review works without WebGL");
   } finally {
@@ -2970,11 +2982,14 @@ async function studioVariantExport() {
     await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
     await p.getByRole("button", { name: "Flag", exact: true }).click();
     const original = await download();
+    const origin = p.locator(".studio-result-origin");
+    assert.match(await origin.innerText(), /^Generated demo assembly\. .*exact STEP/);
     assert.equal(await p.locator(".studio-pr-scope").count(), 0);
     assert.ok(Object.values(original.review).includes("investigate"));
     await buttons.nth(1).click();
     assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
     const derived = await download();
+    assert.match(await origin.innerText(), /derived in your browser.*No file was compared/);
     assert.notEqual(original.title, derived.title);
     assert.ok(original.report.changes.length > 1);
     assert.equal(derived.report.changes.length, 1);
@@ -3533,6 +3548,11 @@ async function studioComparisonSettings() {
     await files.waitFor();
     await inputs.nth(0).setInputFiles(plate(1, "old.obj"));
     await inputs.nth(1).setInputFiles(plate(1000, "meters.obj"));
+    const limits = files.locator(".studio-comparison-limits");
+    await limits.locator("summary").click();
+    assert.match(await limits.innerText(), /Surface samples can miss small changes/);
+    assert.doesNotMatch(await limits.innerText(), /URDF|DXF/);
+    await limits.locator("summary").click();
     assert.equal(await settings.evaluate(el => el.open), false);
     await expandSettings();
     assert.equal(await baseUnit.inputValue(), "mm");
@@ -3546,6 +3566,7 @@ async function studioComparisonSettings() {
     await headUnit(1).selectOption("m");
     await run();
     const correct = await download();
+    assert.equal(await p.locator(".studio-result-origin").count(), 0);
     assert.equal(correct.report.changes.length, 0, "matching plate read in the right units");
     assert.ok(correct.notes.includes("Old file units (unitless input): mm."));
     assert.ok(correct.notes.includes("New file units (unitless input): m."));
