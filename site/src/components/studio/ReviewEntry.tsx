@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { exactSample } from "@/lib/samples";
 import { resolveReviewEntry, type ReviewEntry as Entry } from "@/lib/reviewEntry";
@@ -15,6 +15,13 @@ const Pair = dynamic(() => import("../app/CompareApp").then(m => m.CompareApp));
 export function ReviewEntry() {
   const [entry, setEntry] = useState<Entry | null>(null);
   const [theme, setTheme] = useState<PersistedTheme>("light");
+  const [files, setFiles] = useState<{ base: File; head: File }>();
+  // Studio passes on the files that only the two-file reader can read.
+  const openPair = useCallback((pair: { base: File; head: File }) => {
+    window.history.replaceState(window.history.state, "", "?review=pair&files=1");
+    setFiles(pair);
+    setEntry({ mode: "pair" });
+  }, []);
   useEffect(() => {
     setTheme(readStudioPrefs().theme);
     const address = new URL(window.location.href);
@@ -40,8 +47,8 @@ export function ReviewEntry() {
     return () => window.removeEventListener("hashchange", follow);
   }, [entry?.mode]);
 
-  if (entry?.mode === "studio") return <Studio />;
-  if (entry?.mode === "pair") return <Pair canonical />;
+  if (entry?.mode === "studio") return <Studio onPair={openPair} />;
+  if (entry?.mode === "pair") return <Pair canonical initialFiles={files} />;
   return (
     <div className="studio-root studio-entry" data-studio-theme={theme}>
       <header className="studio-topbar"><Brand /></header>

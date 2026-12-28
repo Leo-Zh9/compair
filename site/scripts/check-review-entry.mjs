@@ -248,6 +248,27 @@ export async function checkReviewEntry() {
     const exported = JSON.parse(await readFile(await (await saved).path(), "utf8"));
     assert.equal(exported.source, "https://github.com/owner/review-entry/pull/12");
     assert.ok(exported.report.changes.length > 0);
+    // Studio passes robot descriptions and drawings on, with the files already chosen.
+    await p.goto(root + "studio/?files=1");
+    for (const i of [1, 2]) await local.locator("input[type=file]").nth(i - 1).setInputFiles({
+      name: `arm-v${i}.urdf`, mimeType: "text/xml", buffer: await readFile(new URL(`../public/examples/arm-v${i}.urdf`, import.meta.url)),
+    });
+    await local.getByRole("button", { name: "Compare", exact: true }).click();
+    await entry.locator('#result h2[title="arm-v1.urdf → arm-v2.urdf"]').waitFor();
+    await entry.getByText("Robot review", { exact: true }).waitFor();
+    assert.equal(new URL(p.url()).searchParams.get("review"), "pair");
+    await p.getByRole("button", { name: /Compare files/ }).click();
+    assert.deepEqual(await p.locator(".file-dialog .file-name").allTextContents(), ["arm-v1.urdf", "arm-v2.urdf"]);
+    await p.goto(root + "studio/?files=1");
+    await local.getByRole("button", { name: "Close modal" }).click();
+    const drawings = await p.evaluateHandle(texts => {
+      const transfer = new DataTransfer();
+      texts.forEach((text, i) => transfer.items.add(new File([text], `plan-${i}.dxf`)));
+      return transfer;
+    }, [plate(10), plate(15)]);
+    await p.locator(".studio-root").dispatchEvent("drop", { dataTransfer: drawings });
+    await entry.locator('#result h2[title="plan-0.dxf → plan-1.dxf"]').waitFor();
+    await entry.getByText("Drawing review", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
   } finally {

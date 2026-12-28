@@ -9,7 +9,7 @@ import { IconExternal, PrScope } from "@/components/PrScope";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
-import { defaults, ext, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
+import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
@@ -23,7 +23,7 @@ import { reviewProgress } from "./reviewProgress";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { localComparison, localDefaults, needsCadPrecision, readerPair, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
@@ -509,7 +509,7 @@ function selectedDimensions(variant: VariantRevision, index: number) {
   return null;
 }
 
-export function StudioApp() {
+export function StudioApp({ onPair }: { onPair: (pair: { base: File; head: File }) => void }) {
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
   const [singleMode, setSingleMode] = useState<SingleMode>("standard");
@@ -599,7 +599,7 @@ export function StudioApp() {
   const prefsHydratedRef = useRef(false);
   const [prefsReady, setPrefsReady] = useState(false);
   const localFileAccept = prefsReady && matchMedia("(pointer: fine)").matches
-    ? LOCAL_FORMATS.map((x) => "." + x).join(",") : undefined;
+    ? extensions.map((x) => "." + x).join(",") : undefined;
   const pendingRestoreRef = useRef<PendingUrlRestore | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -1308,6 +1308,8 @@ export function StudioApp() {
       pendingRestoreRef.current = null;
       setProgress(null);
       setLoading(false);
+      const pair = readerPair(baseFile, slots);
+      if (pair) return onPair(pair);
       let pairs: ReturnType<typeof localComparison>;
       try {
         // Validate every filled pair before preparing or reading any file.
@@ -1473,7 +1475,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, rememberReview, showToast, source, variants],
+    [installReview, onPair, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -2347,8 +2349,9 @@ export function StudioApp() {
     ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
     (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
     filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
+  const forReader = !!localBase && !!readerPair(localBase, localNewSlots);
   let draftError = "";
-  if (localBase && filledNewFiles.length) {
+  if (localBase && filledNewFiles.length && !forReader) {
     try {
       localComparison(localBase, localBaseUnit, localNewSlots, localOptions);
     } catch (err) {
@@ -2452,7 +2455,7 @@ export function StudioApp() {
 
   // The files window and the empty stage say the same.
   const intakeNote = (
-    <p className="studio-files-note">Choose files or drop them on this page. Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/studio/?review=pair&files=1")}>Advanced compare</a>.</p>
+    <p className="studio-files-note">Choose files or drop them on this page. Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.</p>
   );
   const intakeSamples = (
     <section className="studio-intake-samples" aria-label="Try a sample">
@@ -3755,7 +3758,7 @@ export function StudioApp() {
                   )}
                 </div>
 
-                {(localBase || filledNewFiles.length > 0) && (
+                {(localBase || filledNewFiles.length > 0) && !forReader && (
                   <details className="studio-comparison-settings">
                     <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                     <fieldset disabled={!!progress}>

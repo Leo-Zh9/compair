@@ -114,7 +114,7 @@ const discussion: Record<string, string> = {
 };
 const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
 
-export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) {
+export function CompareApp({ canonical = false, initialFiles }: { canonical?: boolean; initialFiles?: Required<Files> } = {}) {
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
@@ -248,7 +248,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
   // your files
   const [dialog, setDialog] = useState(false);
   const [settings, setSettings] = useState<Settings>(interactiveDefaults);
-  const [files, setFiles] = useState<Files>({});
+  const [files, setFiles] = useState<Files>(initialFiles ?? {});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -677,6 +677,11 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
       }
     }
   };
+
+  // Files that Studio passed on are compared at once, so nobody chooses them twice.
+  useEffect(() => {
+    if (initialFiles) void runCompare(initialFiles);
+  }, [initialFiles]);
 
   const rows = useMemo(() => (result ? changeRows(result.report, result.scene, result.file) : []), [result]);
 
