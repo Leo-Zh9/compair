@@ -86,7 +86,7 @@ The Action compares STEP pairs with exact geometry checks. Other shapes, and all
 
 ## Run locally
 
-The [development guide](docs/development.md) covers the site, the command line and the STEP tools. See also [reports on real revisions](results/real/README.md) and [benchmarks](docs/benchmarks.md).
+Use the [local STEP CLI](docs/integrations/step-cli.md) for exact comparisons from a terminal. The [development guide](docs/development.md) covers the site and other tools. See also [reports on real revisions](results/real/README.md) and [benchmarks](docs/benchmarks.md).
 
 ## License
 
