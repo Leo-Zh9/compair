@@ -80,17 +80,17 @@ func changes(w io.Writer, r *diff.Report) {
 		if shift == "" && spins == "" {
 			if differing {
 				fmt.Fprintln(w, "No listed changes; see the differences below.")
-			} else if len(r.Remarks) > 0 {
-				fmt.Fprintln(w, "No changes detected within supported checks.")
+			} else if len(r.Remarks) > 0 { // a remark can name input that was not compared
+				fmt.Fprintln(w, "No listed changes; see the notes below.")
 			} else {
-				fmt.Fprintln(w, "No changes found.")
+				fmt.Fprintln(w, "No changes detected within supported checks.")
 			}
 		} else if shift == "" {
 			fmt.Fprint(w, spins)
 		} else if spins != "" || len(r.Remarks) > 0 || r.Registration.Agreeing < r.Registration.Of { // the rest may have moved too, or only turned
 			fmt.Fprintf(w, "%s.\n\n%s", shift, spins)
 		} else {
-			fmt.Fprintf(w, "%s. There are no other changes.\n", shift)
+			fmt.Fprintf(w, "%s. No other changes detected within supported checks.\n", shift)
 		}
 		return
 	}
