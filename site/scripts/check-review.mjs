@@ -433,6 +433,36 @@ async function drawings() {
     await p.waitForFunction(x => +document.querySelector(".leader circle").getAttribute("cx") > x, rotated);
     await p.keyboard.press("Escape");
     await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    await p.getByText("Drag or use arrow keys to rotate").waitFor();
+    const resetView = btn("Reset view");
+    await resetView.waitFor();
+    await model.focus();
+    await p.keyboard.press("ArrowLeft");
+    await p.locator(".drawing[data-active]").waitFor();
+    await resetView.focus();
+    await p.keyboard.press("Enter");
+    await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    assert.ok(await resetView.evaluate(el => el.getBoundingClientRect().height >= 40));
+    const sampleReview = p.getByRole("link", { name: "Open this review" });
+    assert.equal(await sampleReview.getAttribute("href"), await p.getByRole("link", {name: "Explore sample"}).getAttribute("href"));
+    assert.equal(await p.locator(".revision-toggle").evaluate(el => getComputedStyle(el, "::before").transitionDuration), "0s");
+    // No graphics context: both revision renders and their reviewer link remain usable.
+    const staticPreview = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await staticPreview.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type === "webgl" || type === "webgl2" ? null : get.call(this, type, ...args);
+      };
+    });
+    await staticPreview.goto(root);
+    await staticPreview.getByText("Static preview · Switch revisions above").waitFor();
+    assert.equal(await staticPreview.getByRole("button", { name: "Reset view" }).count(), 0);
+    await staticPreview.getByRole("button", { name: "Before", exact: true }).tap();
+    await staticPreview.getByText("Original position").waitFor();
+    await staticPreview.getByRole("button", { name: "After", exact: true }).tap();
+    await staticPreview.getByText("Moved 19.6 mm · 180°").waitFor();
+    assert.equal(await staticPreview.getByRole("link", { name: "Open this review" }).count(), 1);
+    await staticPreview.close();
     assert.equal(await p.locator("a[href=\"mailto:leo.zhang@outlook.com\"]").count(), 1);
     await btn("Before").click();
     await p.getByText("Original position").waitFor();
