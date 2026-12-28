@@ -11,6 +11,7 @@ import {
   type PersistedTheme,
 } from "@/components/studio/studioPrefs";
 import { seen } from "@/lib/analytics";
+import { browserFormats, extensions, formatLabel } from "@/formats/registry";
 import { softwareData } from "@/lib/discovery";
 import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
@@ -30,9 +31,11 @@ const preview = asset(previewHref({
   settings: { base: "mm", head: "mm", tolerance: 0.15 }, index: 1,
 }));
 
-const SUPPORTED_EXTENSIONS = [
-  "STEP", "IGES", "BREP", "STL", "OBJ", "3MF", "GLB", "glTF", "DAE",
-];
+const formatGroups = [
+  { group: "cad", label: "CAD exports" },
+  { group: "mesh", label: "3D meshes" },
+  { group: "structured", label: "Robots and drawings" },
+] as const;
 
 function Arrow({ diagonal = false }) {
   return (
@@ -179,10 +182,19 @@ export default function Home() {
         </section>
 
         <section className="formats-band" aria-label="Supported formats">
-          <span className="formats-label">Formats</span>
-          <p className="formats-list">
-            {SUPPORTED_EXTENSIONS.join(" · ")} · <a href={asset("/compare/") + "?files=1"}>Advanced compare</a> (URDF, expanded Xacro, DXF, custom settings)
-          </p>
+          <span className="formats-label">Formats ({extensions.length} extensions)</span>
+          <div className="formats-details">
+            <dl className="formats-groups">
+              {formatGroups.map(({ group, label }) => (
+                <div key={group}>
+                  <dt>{label}</dt>
+                  <dd>{browserFormats.filter((format) => format.group === group).map(formatLabel).join(" · ")}</dd>
+                </div>
+              ))}
+            </dl>
+            <p>Compare CAD or meshes in the workbench, or use <a href={asset("/compare/") + "?files=1"}>Advanced compare</a> for two models, two robot descriptions or two DXF drawings. Choose self-contained exports; unpack ordinary archives first. Browser 3D checks use tessellated and sampled surfaces; exact STEP verification is available through the CLI and GitHub Action.</p>
+            <p><a href={DOCS_URL + "formats.md"} target="_blank" rel="noopener noreferrer">Format details and comparison limits</a></p>
+          </div>
         </section>
 
         <section className="spread" id="github" aria-labelledby="git-title">

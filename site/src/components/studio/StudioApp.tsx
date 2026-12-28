@@ -11,8 +11,10 @@ import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
 import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
-import { facts, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
+import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
+import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { changeRows, type ChangeRow } from "@/lib/rows";
+import { reviewProgress } from "./reviewProgress";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
@@ -68,6 +70,8 @@ const STUDIO_SAMPLES: SampleChoice[] = [
   { id: "stealthburner-cw2", label: "Stealthburner CW2", angle: [-1.4, 1, 0.9] },
   { id: "voron-tap-r6-r8", label: "Voron Tap", angle: [-1, 2.35, 0.7] },
 ];
+
+const NO_DECISIONS: Decisions = {};
 
 const SHORTCUT_GROUPS = [
   {
@@ -974,6 +978,7 @@ export function StudioApp() {
           fileName,
           scene: out.scene,
           report: out.report,
+          reviewSettings: settings,
         };
         setVariants([rev]);
         setActiveVariantId("v1");
@@ -1192,6 +1197,7 @@ export function StudioApp() {
             fileName: nf.name,
             scene: out.scene,
             report: out.report,
+            reviewSettings: settings,
           });
         }
 
@@ -2002,7 +2008,56 @@ export function StudioApp() {
   const heroAngle: [number, number, number] =
     STUDIO_SAMPLES.find((s) => s.id === sampleId)?.angle ?? [1, -1.4, 0.9];
   const palette = STUDIO_PALETTES[theme];
-  const activeDecisions = decisions[activeVariant?.id ?? ""] ?? {};
+  const activeDecisions = decisions[activeVariant?.id ?? ""] ?? NO_DECISIONS;
+  const selectedReviewId = selected?.kind === "change" && selected.variantId === activeVariant?.id
+    ? selected.changeIndex : null;
+  const review = useMemo(() => reviewProgress(
+    rows.map(row => ({ i: row.i, uncertain: isUncertain(row) })),
+    groupedChanges.flatMap(group => group.items.map(row => row.i)),
+    activeDecisions,
+    selectedReviewId,
+  ), [rows, groupedChanges, activeDecisions, selectedReviewId]);
+  const reviewSelectionAnnouncement = useMemo(() => {
+    if (selectedReviewId === null || !selectedRow) return "No change selected.";
+    const group = groupedChanges.find(g => g.items.some(row => row.i === selectedReviewId));
+    const instance = group && group.items.length > 1
+      ? `, instance ${group.items.findIndex(row => row.i === selectedReviewId) + 1} of ${group.items.length}` : "";
+    const state = activeDecisions[selectedReviewId];
+    const uncertain = isUncertain(selectedRow);
+    const status = [
+      state === "investigate" ? "Flagged" : !uncertain && state === "accepted" ? "Approved" : "Unreviewed",
+      uncertain ? "Needs verification" : "",
+      !group ? "Outside current filter" : "",
+    ].filter(Boolean).join(". ");
+    return `Selected ${cleanDisplayName(partName(selectedRow))}${instance}. ${status}.`;
+  }, [selectedReviewId, selectedRow, groupedChanges, activeDecisions]);
+  const reviewListRef = useRef<HTMLDivElement>(null);
+  const pendingReviewScroll = useRef<{ variantId: string; id: number } | null>(null);
+  const navigateReview = (id: number | null) => {
+    if (id === null || !activeVariant) return;
+    const group = groupedChanges.find(g => g.items.some(row => row.i === id));
+    if (!group) return;
+    if (group.items.length > 1) {
+      setExpandedGroups(prev => new Set(prev).add(group.key));
+    }
+    pendingReviewScroll.current = { variantId: activeVariant.id, id };
+    // Navigation changes only the selection; keep the camera and wipe position in place.
+    setCopied(false);
+    setDetailsOpen(false);
+    setSelected({ kind: "change", variantId: activeVariant.id, changeIndex: id });
+  };
+  useEffect(() => {
+    const pending = pendingReviewScroll.current;
+    pendingReviewScroll.current = null;
+    if (!pending || pending.variantId !== activeVariant?.id || pending.id !== selectedReviewId) return;
+    const id = pending.id;
+    const list = reviewListRef.current;
+    const row = list?.querySelector<HTMLElement>(`[data-review-change="${id}"]`);
+    if (!list || !row) return;
+    const bounds = list.getBoundingClientRect(), item = row.getBoundingClientRect();
+    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+  }, [selectedReviewId, expandedGroups, activeVariant?.id]);
 
   const activeBounds = selectedVariant?.report.error_bounds;
   const bracketInfo = activeBounds ? SCALE_BRACKETS.find((b) => b.name === activeBounds.scaleBracket) : undefined;
@@ -2054,6 +2109,36 @@ export function StudioApp() {
     }
     return null;
   }, [source]);
+
+  const exportActiveReview = (format: ReviewExportFormat) => {
+    if (!activeVariant || loading || progress || source.kind === "empty") return;
+    const { report, scene, fileName } = activeVariant;
+    const notes = reportNotes(report);
+    const variant = getVariantLabel(activeVariant);
+    let title: string;
+    if (source.kind === "local") {
+      title = `${source.baseName} → ${fileName ?? activeVariant.subtitle}`;
+      notes.push(`Revision: ${variant}`,
+        `Report covers the base and revision ${variants.indexOf(activeVariant) + 1} of ${variants.length}.`);
+      if (activeVariant.reviewSettings && fileName) {
+        notes.push(...pairSettingsNotes(report, activeVariant.reviewSettings, source.baseName, fileName));
+      }
+    } else if (source.kind === "pr") {
+      const pair = source.preview.files[source.preview.index];
+      title = `${pair.old} → ${pair.next}`;
+      if (activeVariant.reviewSettings) notes.push(...previewReviewNotes(source.preview, report, activeVariant.reviewSettings));
+    } else {
+      title = `${source.label} · ${variant}`;
+      const sample = sampleByName(source.id === "gantry-3way" ? "gantry-review" : source.id);
+      notes.push(`Sample source: ${sample.repo}`);
+      if (activeVariant.isDerivedPreview) notes.push("Derived demonstration, not a separate source revision.");
+      else if (sample.source !== "demo") notes.push(
+        `Base: ${sample.base.path} @ ${sample.base.commit}`, `New: ${sample.head.path} @ ${sample.head.commit}`);
+    }
+    const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+    downloadReview(reviewExport(format, { title, notes: [...new Set(notes)], report, scene },
+      changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
+  };
 
   // Clamp hover tooltip inside hovered pane bounds (or viewport bounds)
   const tooltipStyle = useMemo(() => {
@@ -2281,6 +2366,14 @@ export function StudioApp() {
                 {source.kind === "local" && (
                   <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
                 )}
+                <div className="studio-export-options">
+                  <p>Download report · {activeDisplayLabel}</p>
+                  <p className="studio-share-caption">Includes file names, active revision changes and review decisions. Saved locally.</p>
+                  <div className="studio-export-actions">
+                    <button type="button" disabled={!activeVariant || loading || !!progress} onClick={() => exportActiveReview("md")}>Save Markdown</button>
+                    <button type="button" disabled={!activeVariant || loading || !!progress} onClick={() => exportActiveReview("json")}>Save JSON</button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -2737,10 +2830,36 @@ export function StudioApp() {
                   </div>
                 )}
 
+                {review.total > 0 && (
+                  <section className="studio-review-progress" aria-label="Review progress">
+                    <div className="studio-review-count" role="status">
+                      <span><strong>{review.approved} of {review.total}</strong> approved · {review.unresolved} unresolved</span>
+                      {(review.flagged > 0 || review.uncertain > 0) && (
+                        <span className="studio-review-note">
+                          {[
+                            review.flagged > 0 ? `${review.flagged} flagged` : "",
+                            review.uncertain > 0 ? `${review.uncertain} need verification` : "",
+                          ].filter(Boolean).join(" · ")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="studio-review-nav" role="group" aria-label="Navigate unresolved changes">
+                      <span>{review.inView} unresolved in view</span>
+                      <button type="button" aria-label="Previous unresolved change" aria-disabled={review.previous === null}
+                        onClick={() => navigateReview(review.previous)}>← Prev</button>
+                      <button type="button" aria-label="Next unresolved change" aria-disabled={review.next === null}
+                        onClick={() => navigateReview(review.next)}>Next →</button>
+                    </div>
+                    <span className="sr-only studio-review-selection" role="status" aria-atomic="true">
+                      {reviewSelectionAnnouncement}
+                    </span>
+                  </section>
+                )}
+
                 {rows.length > 0 && activeVariant.report.coverage && (
                   <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
                 )}
-                <div className="studio-list-scroll" role="group" aria-label="Detected changes" onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
+                <div ref={reviewListRef} className="studio-list-scroll" role="group" aria-label="Detected changes" onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
                   {groupedChanges.length === 0 ? (
                     <div className="studio-panel-empty">
                       {rows.length === 0 ? withoutChanges(activeVariant.report) : "No matching changes."}
@@ -2763,6 +2882,7 @@ export function StudioApp() {
                               type="button"
                               aria-pressed={isSelected}
                               className="studio-list-row"
+                              data-review-change={row.i}
                               onClick={() => handlePickRow(row.i)}
                             >
                               <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
@@ -2866,6 +2986,7 @@ export function StudioApp() {
                                       type="button"
                                       aria-pressed={isSelected}
                                       className="studio-list-row"
+                                      data-review-change={row.i}
                                       onClick={() => handlePickRow(row.i)}
                                     >
                                       <span className="studio-row-main">

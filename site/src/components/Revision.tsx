@@ -11,8 +11,12 @@ const center = [0, 0, 1];
 
 export function Revision() {
   const [after, setAfter] = useState(true);
+  const [mode, setMode] = useState<"loading" | "interactive" | "static">("loading");
   const drawing = useRef<HTMLDivElement>(null);
   const refresh = useRef<() => void>(() => {});
+  const resetView = useRef<() => void>(() => {});
+  const toggle = useRef<HTMLDivElement>(null);
+  const resetButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { refresh.current(); }, [after]);
 
   useEffect(() => {
@@ -58,6 +62,7 @@ export function Revision() {
       invalidate();
     }
     function reset() { target = [...center]; invalidate(); }
+    resetView.current = reset;
     const touches = new Map<number, [number, number]>();
     function distance() {
       const [a,b] = [...touches.values()];
@@ -107,8 +112,10 @@ export function Revision() {
       draw = undefined;
       root.removeAttribute("data-ready");
       root.removeAttribute("data-active");
-      canvas.tabIndex = -1;
-      canvas.setAttribute("aria-hidden", "true");
+      if (document.activeElement === canvas || document.activeElement === resetButton.current) {
+        toggle.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+      }
+      setMode("static");
       target = [...center];
       pose.splice(0, 3, ...center);
       update(performance.now());
@@ -119,9 +126,9 @@ export function Revision() {
         const { prepareAssembly } = await import("@/lib/assembly");
         if (signal.aborted) return;
         draw = await prepareAssembly(canvas, Array.from(root.querySelectorAll("img")), signal);
-        if (!draw || signal.aborted) return;
-        canvas.tabIndex = 0;
-        canvas.removeAttribute("aria-hidden");
+        if (signal.aborted) return;
+        if (!draw) { fallback(); return; }
+        setMode("interactive");
         root.setAttribute("data-ready", "");
         invalidate();
       } catch {
@@ -144,8 +151,8 @@ export function Revision() {
           <img src={asset("/media/jubilee-base.webp")} alt="" width="1440" height="1440" fetchPriority="low" />
           <img src={asset("/media/jubilee-head.webp")} alt="" width="1440" height="1440" fetchPriority="high" />
           <canvas
-            tabIndex={-1}
-            aria-hidden="true"
+            tabIndex={mode === "interactive" ? 0 : -1}
+            aria-hidden={mode !== "interactive" ? true : undefined}
             title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
             aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
           />
@@ -158,12 +165,26 @@ export function Revision() {
             <span>{after ? "Moved 19.6 mm · 180°" : "Original position"}</span>
           </div>
         </div>
-        <div className="revision-toggle" role="group" aria-label="Jubilee extruder revision">
+        <div ref={toggle} className="revision-toggle" role="group" aria-label="Jubilee extruder revision">
           <button type="button" aria-pressed={!after} onClick={() => setAfter(false)}>Before</button>
           <button type="button" aria-pressed={after} onClick={() => setAfter(true)}>After</button>
         </div>
       </div>
+      <div className="assembly-controls">
+        <span role="status" className="assembly-hint">
+          {mode === "interactive" ? "Drag or use arrow keys to rotate" : mode === "static" ? "Static preview · Switch revisions above" : "Loading interactive preview…"}
+        </span>
+        {mode === "interactive" && (
+          <button ref={resetButton} type="button" className="assembly-reset" onClick={() => resetView.current()}>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 6a5.2 5.2 0 1 1 .5 5M3 2.8V6h3.3" />
+            </svg>
+            Reset view
+          </button>
+        )}
+      </div>
       <figcaption>
+        <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + DEFAULT_SAMPLE}>Open this review <span aria-hidden="true">↗</span></a>
         <small>
           <a href={"https://github.com/" + sample.repo}>Jubilee by Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
         </small>

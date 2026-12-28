@@ -1629,6 +1629,70 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   font-variant-numeric: tabular-nums;
 }
 
+/* Explicit review progress and navigation (current revision, current filter). */
+.studio-review-progress {
+  flex-shrink: 0;
+  display: grid;
+  gap: 3px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--studio-hairline);
+  color: var(--studio-ink-2);
+  font-size: 12px;
+}
+
+.studio-review-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.studio-review-count strong {
+  color: var(--studio-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-review-note {
+  color: var(--studio-ink-2);
+  font-size: 11.5px;
+}
+
+.studio-review-nav {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.studio-review-nav > span {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-review-nav button {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--studio-hairline-strong);
+  border-radius: var(--studio-radius-ctrl);
+  color: var(--studio-ink);
+  background: transparent;
+  font: inherit;
+  white-space: nowrap;
+  transition: background-color 140ms var(--studio-ease);
+}
+
+.studio-review-nav button:not([aria-disabled="true"]):hover {
+  background: var(--studio-surface-hover);
+}
+
+.studio-review-nav button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 900px) {
+  .studio-review-nav button { min-height: 40px; }
+}
+
 /* Scrollable List */
 .studio-list-scroll {
   flex: 1;
@@ -2217,6 +2281,32 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   font-size: 11px;
   color: var(--studio-ink-3);
   margin-top: -4px;
+}
+
+.studio-export-options {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--studio-hairline-strong);
+  padding-top: 10px;
+}
+.studio-export-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.studio-export-actions button {
+  min-height: 32px;
+  border: 1px solid var(--studio-hairline-strong);
+  border-radius: var(--studio-radius-ctrl);
+  color: var(--studio-ink);
+  font-size: 12px;
+}
+.studio-export-actions button:hover:not(:disabled) {
+  background: var(--studio-surface-hover);
+}
+.studio-export-actions button:disabled {
+  color: var(--studio-btn-disabled-fg);
+  cursor: not-allowed;
 }
 
 /* ── Shortcuts Popover (flush top-right below top bar) ─────────────────── */
