@@ -28,6 +28,10 @@ import {
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
+import { cameraDepthRange } from "./cameraDepth";
+import { assemblyBounds, registrationInverse } from "./assemblyBounds";
+import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
+import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
 import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
 import { partName } from "@/lib/review";
@@ -196,25 +200,8 @@ export function statusLabelFor(cat: Category | undefined): string {
   return raw ? raw[0].toUpperCase() + raw.slice(1) : "Changed";
 }
 
-export function occurrenceKey(occ: Occurrence, side: Side, index: number): string {
-  if (occ.path && occ.path.trim()) return occ.path.trim();
-  if (occ.id && occ.id.trim()) return occ.id.trim();
-  if (occ.name && occ.name.trim()) return `${occ.name.trim()}::${index}`;
-  return `${side}:${index}`;
-}
-
 export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
-  let bestIdx = -1;
-  let bestCount = Infinity;
-  v.report.changes.forEach((c, idx) => {
-    if (!c.occ[side].includes(occIndex)) return;
-    const count = c.occ.base.length + c.occ.head.length;
-    if (count < bestCount) {
-      bestCount = count;
-      bestIdx = idx;
-    }
-  });
-  return bestIdx;
+  return occurrenceChangeIndex(v.report, side, occIndex);
 }
 
 export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
@@ -267,15 +254,6 @@ class CanvasErrorBoundary extends Component<
 
 const depthBias = (category?: Category) =>
   category ? 2 + 3 * PRIORITY.indexOf(category) : 2 + 3 * PRIORITY.length;
-
-function registrationInverse(registration: number[] | null): Matrix4 {
-  const m = new Matrix4();
-  if (registration) {
-    const r = registration;
-    m.set(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], 0, 0, 0, 1).invert();
-  }
-  return m;
-}
 
 function makeStandardMat(
   hex: string,
@@ -516,45 +494,7 @@ interface AxisPlan {
 }
 
 function computeAxisPlan(variants: VariantRevision[], angle: [number, number, number]): AxisPlan {
-  const bounds = new Box3();
-  const tmpBox = new Box3();
-  const mat = new Matrix4();
-  const worldMat = new Matrix4();
-
-  for (const v of variants) {
-    const regInv = registrationInverse(v.scene.registration);
-    for (const side of ["base", "head"] as Side[]) {
-      for (const o of v.scene[side]) {
-        if (o.g < 0 || !v.scene.meshes[o.g]) continue;
-        const pos = v.scene.meshes[o.g].positions;
-        if (pos.length < 3) continue;
-        let minX = Infinity, minY = Infinity, minZ = Infinity;
-        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-        for (let i = 0; i < pos.length; i += 3) {
-          const x = pos[i], y = pos[i + 1], z = pos[i + 2];
-          if (x < minX) minX = x;
-          if (y < minY) minY = y;
-          if (z < minZ) minZ = z;
-          if (x > maxX) maxX = x;
-          if (y > maxY) maxY = y;
-          if (z > maxZ) maxZ = z;
-        }
-        tmpBox.min.set(minX, minY, minZ);
-        tmpBox.max.set(maxX, maxY, maxZ);
-        const r = o.m;
-        mat.set(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], 0, 0, 0, 1);
-        if (side === "head") worldMat.multiplyMatrices(regInv, mat);
-        else worldMat.copy(mat);
-        tmpBox.applyMatrix4(worldMat);
-        bounds.union(tmpBox);
-      }
-    }
-  }
-
-  if (bounds.isEmpty()) {
-    bounds.min.set(-50, -50, -50);
-    bounds.max.set(50, 50, 50);
-  }
+  const bounds = assemblyBounds(variants.map(v => v.scene));
 
   const size = bounds.getSize(new Vector3());
   const center = bounds.getCenter(new Vector3());
@@ -608,6 +548,7 @@ function buildGroupForSide(
   geoms: BuiltGeometry[],
   bank: MaterialBank,
   applyRegInv: boolean,
+  identities: OccurrenceKeys,
 ): BuiltPaneData {
   const group = new Group();
   if (applyRegInv) {
@@ -635,7 +576,7 @@ function buildGroupForSide(
       path: occ.path || occ.name || "",
       category: occ.s,
       statusLabel: statusLabelFor(occ.s),
-      partKey: occurrenceKey(occ, side, occIndex),
+      partKey: identities.key(variantId, side, occIndex),
       isGhost: false,
     };
     mesh.userData.pick = meta;
@@ -746,6 +687,7 @@ function StudioEngine({
   onContextRestored,
 }: EngineProps) {
   const { camera, gl, scene: threeScene, size, invalidate } = useThree();
+  const depthScratch = useMemo(() => new Vector3(), []);
   const singleControlsRef = useRef<ThreeOrbitControls | null>(null);
   const cutPlaneGroupRef = useRef<Group | null>(null);
 
@@ -811,6 +753,7 @@ function StudioEngine({
   const basePlane = useMemo(() => new Plane(new Vector3(-1, 0, 0), 0), []);
   const headPlane = useMemo(() => new Plane(new Vector3(1, 0, 0), 0), []);
 
+  const identities = useMemo(() => buildOccurrenceKeys(variants), [variants]);
   // Build Three.js groups for Base + every variant head (shared across all layouts & modes)
   const sceneGroups = useMemo(() => {
     const baseVariant = variants[0];
@@ -821,21 +764,22 @@ function StudioEngine({
       geomCache.get(baseVariant.scene)!,
       baseBank,
       false,
+      identities,
     );
     const heads = new Map<string, BuiltPaneData>();
     const activeBases = new Map<string, BuiltPaneData>();
     for (const v of variants) {
       const geoms = geomCache.get(v.scene)!;
-      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, geoms, headBank, true));
+      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, geoms, headBank, true, identities));
       activeBases.set(
         v.id,
         v === baseVariant
           ? baseData
-          : buildGroupForSide(v.id, "base", v.scene, geoms, baseBank, false),
+          : buildGroupForSide(v.id, "base", v.scene, geoms, baseBank, false, identities),
       );
     }
     return { baseData, heads, activeBases };
-  }, [variants, geomCache, baseBank, headBank]);
+  }, [variants, geomCache, baseBank, headBank, identities]);
 
   // Mount/unmount groups into scene graph cleanly
   const mountedRootRef = useRef<Group | null>(null);
@@ -908,7 +852,6 @@ function StudioEngine({
     if (selected.kind === "part") {
       return {
         keys: new Set<string>([selected.partKey]),
-        names: new Set<string>([selected.name]),
         exactBase: new Set<number>(),
         exactHead: new Set<number>(),
       };
@@ -916,32 +859,30 @@ function StudioEngine({
     const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
     const ch = v.report.changes[selected.changeIndex];
     const keys = new Set<string>();
-    const names = new Set<string>();
     const exactBase = new Set<number>(ch?.occ.base ?? []);
     const exactHead = new Set<number>(ch?.occ.head ?? []);
     if (ch) {
       for (const bi of ch.occ.base) {
         const occ = v.scene.base[bi];
         if (occ) {
-          keys.add(occurrenceKey(occ, "base", bi));
-          if (occ.name) names.add(occ.name);
+          keys.add(identities.key(v.id, "base", bi));
         }
       }
       for (const hi of ch.occ.head) {
         const occ = v.scene.head[hi];
         if (occ) {
-          keys.add(occurrenceKey(occ, "head", hi));
-          if (occ.name) names.add(occ.name);
+          keys.add(identities.key(v.id, "head", hi));
         }
       }
     }
-    return { keys, names, exactBase, exactHead };
-  }, [selected, variants, activeVariant]);
+    return { keys, exactBase, exactHead };
+  }, [selected, variants, activeVariant, identities]);
 
   // Precompute clean display labels matching the Changes panel for hover tooltips
   const changeLabelCache = useMemo(() => {
     const map = new Map<string, Map<number, string>>();
     for (const v of variants) {
+      prepareChangeIndex(v.report);
       const inner = new Map<number, string>();
       for (const row of changeRows(v.report, v.scene, v.fileName)) {
         inner.set(row.i, cleanDisplayName(partName(row)));
@@ -995,12 +936,7 @@ function StudioEngine({
               (pane.side === "base" && selectedMatch.exactBase.has(meta.occIndex)) ||
               (pane.side === "head" && selectedMatch.exactHead.has(meta.occIndex));
           } else {
-            const hasIdentity = Boolean((occ.path && occ.path.trim()) || (occ.id && occ.id.trim()));
-            if (selectedMatch.keys.has(meta.partKey)) {
-              isSel = true;
-            } else if (!hasIdentity && meta.name !== "Unnamed part" && selectedMatch.names.has(meta.name)) {
-              isSel = true;
-            }
+            isSel = selectedMatch.keys.has(meta.partKey);
           }
         }
 
@@ -1143,6 +1079,18 @@ function StudioEngine({
     }
     invalidate();
   }, [isWipe, pureOld, pureNew, cutCoord, axisPlan, basePlane, headPlane, baseBank, headBank, scrubbing, cutFillMat, cutLineMat, invalidate]);
+
+  // Refit only the depth interval for the actual current camera pose. A fixed
+  // tiny near plane makes polygon offset represent millimetres at far zoom,
+  // allowing a changed surface to appear in front of unrelated solid parts.
+  const fitCameraDepth = (cam: PerspectiveCamera) => {
+    cam.updateMatrixWorld();
+    const centerDepth = -depthScratch.copy(axisPlan.center).applyMatrix4(cam.matrixWorldInverse).z;
+    const { near, far } = cameraDepthRange(centerDepth, axisPlan.radius);
+    cam.near = near;
+    cam.far = far;
+    cam.updateProjectionMatrix();
+  };
 
   // Clean perspective projection (no setViewOffset hack)
   useEffect(() => {
@@ -1604,10 +1552,38 @@ function StudioEngine({
     let downX = 0;
     let downY = 0;
     let activePaneIdx: number | null = null;
+    let hoverFrame = 0;
+    let pendingHover: { el: HTMLElement; paneIdx: number | null; x: number; y: number } | null = null;
     const cleanups: (() => void)[] = [];
+    const clearHover = () => {
+      if (hoverFrame) cancelAnimationFrame(hoverFrame);
+      hoverFrame = 0;
+      pendingHover = null;
+      onHover(null);
+    };
+    const updateHover = () => {
+      hoverFrame = 0;
+      const move = pendingHover;
+      pendingHover = null;
+      if (!move || !move.el.isConnected) return;
+      const { el, paneIdx, x, y } = move;
+      const hit = pickAt(x, y, paneIdx);
+      el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
+      if (!hit) { onHover(null); return; }
+      const v = variants.find((variant) => variant.id === hit.variantId) ?? activeVariant;
+      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex);
+      const resolvedName = chIdx >= 0
+        ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
+        : cleanDisplayName(hit.name);
+      const resolvedStatus = chIdx >= 0 ? statusLabelFor(v.report.changes[chIdx]?.category) : hit.statusLabel;
+      const r = el.getBoundingClientRect();
+      onHover({ name: resolvedName, statusLabel: resolvedStatus, x, y,
+        bounds: layout === "split" && paneIdx !== null ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : undefined });
+    };
 
     const attach = (el: HTMLElement, paneIdx: number | null) => {
       const onDown = (e: PointerEvent) => {
+        clearHover();
         downX = e.clientX;
         downY = e.clientY;
         activePaneIdx = paneIdx;
@@ -1619,49 +1595,23 @@ function StudioEngine({
         onPickTarget(hit ? metaToTarget(hit) : null);
       };
       const onMove = (e: PointerEvent) => {
-        if (e.buttons !== 0) {
-          onHover(null);
-          return;
-        }
-        const hit = pickAt(e.clientX, e.clientY, paneIdx);
-        el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
-        if (hit) {
-          const v = variants.find((x) => x.id === hit.variantId) ?? activeVariant;
-          const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex);
-          const resolvedName =
-            chIdx >= 0
-              ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
-              : cleanDisplayName(hit.name);
-          const resolvedStatus =
-            chIdx >= 0
-              ? statusLabelFor(v.report.changes[chIdx]?.category)
-              : hit.statusLabel;
-          const r = el.getBoundingClientRect();
-          onHover({
-            name: resolvedName,
-            statusLabel: resolvedStatus,
-            x: e.clientX,
-            y: e.clientY,
-            bounds:
-              layout === "split" && paneIdx !== null
-                ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
-                : undefined,
-          });
-        } else {
-          onHover(null);
-        }
+        if (e.buttons !== 0) { clearHover(); return; }
+        pendingHover = { el, paneIdx, x: e.clientX, y: e.clientY };
+        if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover);
       };
-      const onLeave = () => onHover(null);
+      const onLeave = () => clearHover();
 
       el.addEventListener("pointerdown", onDown);
       el.addEventListener("pointerup", onUp);
       el.addEventListener("pointermove", onMove);
       el.addEventListener("pointerleave", onLeave);
+      el.addEventListener("pointercancel", onLeave);
       cleanups.push(() => {
         el.removeEventListener("pointerdown", onDown);
         el.removeEventListener("pointerup", onUp);
         el.removeEventListener("pointermove", onMove);
         el.removeEventListener("pointerleave", onLeave);
+        el.removeEventListener("pointercancel", onLeave);
       });
     };
 
@@ -1676,7 +1626,7 @@ function StudioEngine({
 
     return () => {
       cleanups.forEach((fn) => fn());
-      onHover(null);
+      clearHover();
     };
   }, [
     layout,
@@ -1770,7 +1720,7 @@ function StudioEngine({
         const h = paneRect.height;
 
         pCam.aspect = w / h;
-        pCam.updateProjectionMatrix();
+        fitCameraDepth(pCam);
 
         hideAll();
         if (i === 0) {
@@ -1816,6 +1766,7 @@ function StudioEngine({
 
     gl.setScissorTest(false);
     gl.setViewport(0, 0, size.width, size.height);
+    fitCameraDepth(camera as PerspectiveCamera);
     gl.render(threeScene, camera);
   }, 1);
 
