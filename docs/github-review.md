@@ -1,12 +1,16 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/compair/pull/6#issuecomment-7835386209) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
+[See the live review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
-The [first run](https://github.com/Leo-Zh9/compair/actions/runs/50253537196) on PR #6 found six changes in the robot arm. The [second run](https://github.com/Leo-Zh9/compair/actions/runs/50253632678) updated the same comment after a mounting hole was added. The 3.656 mm value measures the peak sampled surface difference. The hole diameter is 8 mm.
+The [CAD review run](https://github.com/Leo-Zh9/compair/actions/runs/52282904886) on PR #440 reports three changes in an instrument enclosure: the shell surface area changed from 40,756.46 to 40,532.46 mm², a cable guide was added (quantity 0 to 1), and the mounting carrier moved 14 mm.
 
 ## Preview a pull request
 
-Without the workflow, open [Files & versions](https://compair-cad.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. The preview lists up to three modified or renamed files in supported formats with a base and head revision. Additions and deletions are visible in GitHub’s **Files changed** tab. A link posted by the Action opens only the file pairs encoded in that link. Pasted links read STL, OBJ and BREP in millimetres. Models open in the workbench, while URDF and DXF open in the two-file report viewer.
+Open [Files and versions](https://compair-cad.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. Studio lists supported modified or renamed pairs from the first 300 changed files. Additions and deletions stay in GitHub’s **Files changed** tab. Studio downloads only the selected pair and reads STL, OBJ and BREP in millimetres.
+
+A shared preview pins the files and commits. For lists longer than three pairs, the link includes only the selected pair. Open the PR again to retrieve the current list. Links posted by the Action open the pairs included in the link.
+
+The drawing and robot viewer lists up to three pairs. In a longer mixed list, open a URDF or DXF pair in a new tab to keep the full list available in Studio.
 
 **Recent** in **Files & versions** keeps up to 12 comparisons in your browser. Public reviews reopen at the saved commits. Local entries keep file names for reference and ask you to select the files again.
 
