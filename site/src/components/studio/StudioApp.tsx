@@ -1066,6 +1066,7 @@ export function StudioApp() {
     async (preview: Preview, opts?: { preserveViewPrefs?: boolean }) => {
       compareAbortRef.current?.abort();
       const pairMeta = preview.files[preview.index];
+      keepOmitted(preview);
       if (kind(pairMeta.next) !== "model" || (!opts && preview.files.length <= 3 && pairPreview(preview))) {
         const href = asset(studioPreviewHref(preview));
         compareAbortRef.current = null;
@@ -1073,7 +1074,6 @@ export function StudioApp() {
         setProgress(null);
         setLoading(false);
         setPrError(null);
-        keepOmitted(preview);
         // Do not unload an installed comparison before the other reader has
         // fetched the new pair. An explicit new tab leaves this review intact.
         // It also keeps a list that is too long for the address of that tab.
@@ -3901,7 +3901,7 @@ export function StudioApp() {
                             title={review.files.join("\n")}
                             onClick={() => {
                               if (review.kind === "pr") {
-                                void loadPrPreview(parsePreview(new URLSearchParams(review.params)));
+                                void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
                               } else if (kind(review.title) !== "model") {
                                 window.location.assign(asset("/studio/?review=pair&files=1"));
                               } else {

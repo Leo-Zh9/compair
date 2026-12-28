@@ -4473,6 +4473,7 @@ async function robotPrPairs() {
       3: ["one.obj", "two.obj"].map(edit),
       4: many.map(edit),
       5: ["m.obj", ...names.slice(1)].map(edit),
+      6: [...["one.obj", "two.obj"].map(edit), added("new/extra.stl")],
     };
     const pairUrls = (name, pr = 1) => [base, headOf(pr)].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
     const headers = { "access-control-allow-origin": "*" };
@@ -4573,6 +4574,17 @@ async function robotPrPairs() {
 
     await openReader(5);
     assert.equal(await target("Open workbench"), "_blank");
+    // A model review keeps its reasons over a reload and from the recent list.
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.goto(root + "studio/?files=1");
+    await paste(6);
+    await reasons(p, "new/extra.stl");
+    await p.reload({ waitUntil: "domcontentloaded" });
+    await reasons(p, "new/extra.stl");
+    await p.goto(root + "studio/?files=1");
+    await picker.getByRole("tab", { name: /^Recent/ }).click();
+    await p.locator(".studio-recent-review").filter({ hasText: `${repo} #6` }).click();
+    await reasons(p, "new/extra.stl");
     console.log("every pair of a long pull request list can be reached, and its reasons follow it");
   } finally { await browser.close(); }
 }

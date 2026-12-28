@@ -106,7 +106,8 @@ export function keepOmitted(preview: Preview): boolean {
 export function withOmitted(preview: Preview): Preview {
   try {
     const [key, omitted] = JSON.parse(localStorage.getItem(omittedKey) ?? "[]");
-    return key === listingKey(preview) && preview.total ? { ...preview, omitted } : preview;
+    const named = Array.isArray(omitted) && omitted.every((f) => typeof f?.path === "string" && typeof f?.reason === "string");
+    return key === listingKey(preview) && preview.total && named ? { ...preview, omitted } : preview;
   } catch {
     return preview;
   }
