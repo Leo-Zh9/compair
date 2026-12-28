@@ -11,6 +11,10 @@ import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } fr
 import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
 import { fmt } from "@/lib/format";
+import { coverageText } from "@/lib/coverage";
+import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs, type PersistedTheme } from "../studio/studioPrefs";
+import "../studio/studio.css";
+import "./review-shell.css";
 import { markdown } from "@/lib/markdown";
 import { seen, type Page } from "@/lib/analytics";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
@@ -107,6 +111,16 @@ const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
 
 export function CompareApp() {
   const palette = useReviewColors();
+  const [theme, setTheme] = useState<PersistedTheme>("light");
+  useEffect(() => {
+    setTheme(readStudioPrefs().theme);
+    return subscribeStudioTheme(setTheme);
+  }, []);
+  const toggleReviewTheme = () => {
+    const next = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    writeStudioPrefs({ theme: next });
+  };
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const incoming = useRef<URLSearchParams | null>(null);
@@ -410,7 +424,7 @@ export function CompareApp() {
         }
       }
       if (incoming.current.has("pair")) setStatus("Choose the same two revisions to restore this view.");
-      else if (incoming.current.has("units")) setStatus("Your files are no longer open. Choose both revisions again.");
+      else if (incoming.current.has("units")) setStatus("Your files are no longer open. Choose the same revisions and settings to restore saved review decisions on this device.");
     }
     if (!q.has("files")) {
       const source = githubLink(new URLSearchParams(location.hash.slice(1)).get("source") ?? "");
@@ -893,6 +907,7 @@ export function CompareApp() {
       ? "The 3D view has stopped. The list of changes works without it."
       : "";
   const sample = result?.sample ?? (sampleName ? sampleByName(sampleName) : undefined);
+  const keepLocalReview = sampleName === null && !!(result || files.base || files.head || busy);
   const active = row === null ? undefined : rows[row]?.cat;
   const ref =
     sample && sample.source !== "demo"
@@ -921,13 +936,16 @@ export function CompareApp() {
     document.getElementById(`tab-${tabs[next].id}`)?.focus();
   };
 
+  const workbenchIndex = preview?.files.findIndex(file => kind(file.next) === "model") ?? -1;
+  const structured = result?.report.coverage?.method === "robot" || result?.report.coverage?.method === "drawing";
   return (
-    <div className={"studio" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")}>
+    <div className={"studio review-shell" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")} data-studio-theme={theme}>
       <a href="#result" className="sr-only focus:not-sr-only">
         Skip to review
       </a>
       <header className="mast">
         <Brand />
+        <span className="review-mode-label">{structured ? "Property review" : "Advanced compare"}</span>
         {preview ? (
           <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
             <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
@@ -939,9 +957,18 @@ export function CompareApp() {
         ) : (
           <button onClick={() => openSetup(setup)}>GitHub setup</button>
         )}
-        {preview && kind(preview.files[preview.index].next) === "model" && (
-          <a className="btn btn-secondary" href={asset(previewHref(preview))}>Open workbench</a>
+        {preview && workbenchIndex >= 0 && (
+          <a className="btn btn-secondary review-workbench-link" href={asset(previewHref({ ...preview, index: kind(preview.files[preview.index].next) === "model" ? preview.index : workbenchIndex }))}>Open workbench</a>
         )}
+        <button type="button" className="review-theme-button" onClick={toggleReviewTheme}
+          aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+          title={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}>
+          {theme === "light" ? (
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z"/></svg>
+          ) : (
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1"/></svg>
+          )}
+        </button>
         <ReviewColors {...palette} />
         <button className="btn btn-primary" onClick={() => setDialog(true)}>
           Compare files <span aria-hidden>→</span>
@@ -950,7 +977,7 @@ export function CompareApp() {
       <main className="workspace">
         <section className="stage" aria-label="3D view">
           <div className="stage-head">
-            <nav className={preview ? "models preview-files" : "models"} aria-label={preview ? "Changed files" : "Samples"}>
+            <nav className={preview ? "models preview-files" : "models"} aria-label={preview ? "Changed files" : keepLocalReview ? "Samples (open in a new tab)" : "Samples"}>
               {preview ? preview.files.map(({ next }, i) => {
                 const name = next.split("/").at(-1);
                 const duplicate = preview.files.some((p, j) => i !== j && p.next.split("/").at(-1) === name);
@@ -959,7 +986,12 @@ export function CompareApp() {
                     <span>{duplicate ? next : name}</span>
                   </button>
                 );
-              }) : SAMPLES.map((s) => (
+              }) : SAMPLES.map((s) => keepLocalReview ? (
+                <a key={s.name} href={`${BASE_PATH}/compare/?sample=${encodeURIComponent(s.name)}`}
+                  target="_blank" rel="noopener noreferrer" aria-label={`${s.label} (opens in a new tab)`}>
+                  {s.label} <span aria-hidden>↗</span>
+                </a>
+              ) : (
                 <button
                   key={s.name}
                   aria-pressed={sampleName === s.name}
@@ -1179,8 +1211,13 @@ export function CompareApp() {
                     ? "Schematic · external meshes excluded"
                     : result?.notes.some((n) => n.startsWith("Combined"))
                       ? "Combined surfaces · no part counts"
-                      : "Approximate · on this device")}
+                      : result?.report.coverage?.method === "robot" || result?.report.coverage?.method === "drawing"
+                        ? "Compared on this device"
+                        : "Approximate · on this device")}
               </p>
+              {result?.report.coverage && result.report.coverage.method !== "mesh" && (
+                <p>{coverageText(result.report)}</p>
+              )}
             </div>
             {result && (sample || preview || revisionKey) && (
               <button

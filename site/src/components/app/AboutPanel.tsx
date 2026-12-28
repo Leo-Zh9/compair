@@ -82,8 +82,8 @@ export function AboutPanel({
         )}
         {spins > 0 && (
           <p className="text-muted">
-            {spins} part{spins > 1 ? "s" : ""} only turned about {spins > 1 ? "their" : "its"} own axis of symmetry,
-            centre fixed, and {spins > 1 ? "are not listed as moves" : "is not listed as a move"}.
+            {spins} part occurrence{spins > 1 ? "s" : ""} only turned about {spins > 1 ? "their" : "its"} own axis of mass symmetry,
+            centre fixed, and {spins > 1 ? "are not listed as moves" : "is not listed as a move"}. Whether the shape itself is symmetric about that axis was not checked.
           </p>
         )}
         {notes.map((n) => (

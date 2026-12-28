@@ -169,7 +169,12 @@ async function withoutWebGL() {
       await btn("Filter").click();
       await p.getByLabel("Review status").selectOption("investigate");
       assert.equal(await p.locator(".change").count(), 1);
-      await btn("Reset").click();
+      await btn("Hide filters").click();
+      assert.equal(await p.locator(".change").count(), 1);
+      await btn("Filter (active)").click();
+      assert.equal(await p.getByLabel("Review status").inputValue(), "investigate");
+      await btn("Reset filters").click();
+      await btn("Hide filters").click();
       for (const name of tabs) {
         await p.getByRole("tab", { name, exact: true }).click();
         assert.ok((await p.locator("[role=tabpanel]").innerText()).trim());
@@ -239,7 +244,9 @@ async function drawings() {
   const [old, next] = ["a", "b"].map((c) => c.repeat(40));
   try {
     for (const deviceScaleFactor of [1, 2]) {
-      const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor, reducedMotion: "reduce",
+      // Give the fitted plate room vertically after a downward drag and zoom.
+      // The width check still exercises the full-width review viewport.
+      const p = await browser.newPage({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor, reducedMotion: "reduce",
         permissions: ["clipboard-write", "clipboard-read"] });
       p.setDefaultTimeout(18000);
       const btn = (name) => p.getByRole("button", { name, exact: true });
@@ -314,8 +321,12 @@ async function drawings() {
       const zoomed = await drawn();
       near(zoomed.left, moved.left, 3);
       near(zoomed.top, moved.top, 3);
-      assert.ok((await camera()).distance < 0.9 * whole.distance);
-      assert.ok(zoomed.line >= 1);
+      const zoomedCamera = await camera();
+      assert.ok(zoomedCamera.distance < 0.9 * whole.distance);
+      const expectedBottom = moved.top + (moved.bottom - moved.top) * whole.distance / zoomedCamera.distance;
+      assert.ok(expectedBottom < zoomed.place.y + zoomed.place.height - 5, "the lower side stays visible for measuring line width");
+      near(zoomed.bottom, expectedBottom, 5);
+      assert.ok(zoomed.line >= 1, "a zoomed line is " + zoomed.line + " pixels wide");
       await btn("Fit").click();
       near((await drawn()).left, start.left);
 
@@ -515,12 +526,53 @@ async function drawings() {
     await p.getByRole("link", { name: "Explore sample" }).click();
     await p.locator("canvas").first().waitFor();
     assert.ok(p.url().includes("studio/?sample=jubilee-groovemount"));
-    await p.getByRole("tab", { name: /Changes/ }).waitFor();
+    const changesTab = p.getByRole("tab", { name: /Changes/ });
+    const partsTab = p.getByRole("tab", { name: /All parts/ });
+    await changesTab.waitFor();
+    await p.getByRole("button", { name: "Standard", exact: true }).click();
+    await partsTab.focus();
+    await p.keyboard.press("ArrowLeft");
+    assert.equal(await changesTab.getAttribute("aria-selected"), "true");
+    assert.equal(await p.getByRole("button", { name: "Standard", exact: true }).getAttribute("aria-pressed"), "true");
+    const changeRows = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row, .studio-group-main-btn");
+    assert.ok(await changeRows.count() > 1);
+    await changeRows.first().focus();
+    await p.keyboard.press("ArrowDown");
+    assert.equal(await changeRows.nth(1).evaluate(el => document.activeElement === el), true);
     await p.getByRole("button", { name: "Share" }).waitFor();
+    const fan = p.locator(".studio-list-row, .studio-group-main-btn").filter({ hasText: /hotend fan/i }).first();
+    await fan.waitFor();
+    if (await fan.getAttribute("aria-selected") !== "true" && await fan.getAttribute("aria-pressed") !== "true") await fan.click();
+    assert.match(await p.locator(".studio-inspector-metric").filter({ hasText: "Change" }).textContent(), /19\.6 mm · 180°/);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "studio overflow");
     const originalViewport = p.viewportSize();
     await p.locator(".studio-panel").getByRole("button", { name: "Collapse inspector", exact: true }).click();
     await p.setViewportSize({ width: 320, height: 800 });
+    const sourceControls = p.locator(".studio-topbar-left .studio-files-trigger, .studio-topbar-left .studio-sample-trigger, .studio-topbar-left .studio-pr-chip");
+    assert.equal(await sourceControls.evaluateAll(elements => elements.every(el => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
+    })), true, "source controls fit on a small phone");
+    await p.getByRole("button", { name: /Open inspector panel/ }).click();
+    await p.getByRole("dialog", { name: "Inspector" }).waitFor();
+    await p.getByRole("button", { name: "Filter changes by category" }).click();
+    const categories = p.getByRole("listbox", { name: "Change categories" });
+    await categories.waitFor();
+    const dropped = await p.evaluateHandle(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["v 0 0 0"], "test.obj", { type: "text/plain" }));
+      return dt;
+    });
+    await p.locator(".studio-root").dispatchEvent("drop", { dataTransfer: dropped });
+    const mobileFiles = p.getByRole("dialog", { name: "Files and versions" });
+    await mobileFiles.waitFor();
+    assert.equal(await p.getByRole("dialog", { name: "Inspector" }).count(), 0);
+    await categories.waitFor({ state: "hidden" });
+    await mobileFiles.getByRole("tab", { name: "Local files" }).focus();
+    assert.equal(await mobileFiles.evaluate(el => el.contains(document.activeElement)), true);
+    await p.keyboard.press("Escape");
+    await mobileFiles.waitFor({ state: "hidden" });
+    assert.equal(await p.locator(".studio-files-trigger").evaluate(el => document.activeElement === el), true);
     await p.getByRole("button", { name: "Side by side" }).click();
     const displayControls = p.getByRole("navigation", { name: "Side-by-side display controls" });
     await displayControls.getByRole("button", { name: "Sync views" }).waitFor();
@@ -543,6 +595,40 @@ async function drawings() {
     const filesDialog = p.getByRole("dialog", { name: "Files and versions" });
     await filesDialog.waitFor();
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
+    assert.equal(p.url(), root + "studio/?files=1");
+    await filesDialog.getByText(/Files stay on this device/).waitFor();
+    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
+    await filesDialog.getByRole("button", { name: "Close modal" }).click();
+    await p.getByText("Choose files to compare", { exact: true }).waitFor();
+    await p.getByRole("button", { name: "Choose files", exact: true }).click();
+    await filesDialog.waitFor();
+    assert.equal(p.url(), root + "studio/?files=1");
+    // Local links reopen the picker rather than sharing unverified geometry or view state.
+    const localMesh = (height) => ({
+      name: `local-${height}.obj`, mimeType: "text/plain",
+      buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`),
+    });
+    await files(localMesh(20), localMesh(24));
+    await filesDialog.getByRole("button", { name: "Compare", exact: true }).click();
+    await filesDialog.waitFor({ state: "hidden" });
+    const localShare = p.getByRole("button", { name: "Share link", exact: true });
+    await p.waitForFunction(() => !document.querySelector(".studio-share-btn").disabled);
+    await localShare.click();
+    assert.equal(await p.getByLabel("Shareable link").inputValue(), root + "studio/?files=1");
+    await p.getByText("Opens the file picker. Files and review state are not included.").waitFor();
+    // Older links may contain names and selection; do not apply them to a later sample.
+    const stale = new URLSearchParams({ files: "1", layout: "split", mode: "wipe", sel: "c:0", names: JSON.stringify({ v1: "Unrelated local label" }) });
+    await p.goto(root + "studio/?" + stale);
+    await filesDialog.waitFor();
+    assert.equal(p.url(), root + "studio/?files=1");
+    await filesDialog.getByRole("button", { name: "Close modal" }).click();
+    await p.getByRole("button", { name: "Select assembly" }).click();
+    await p.getByRole("option", { name: "Jubilee Extruder" }).click();
+    await p.getByRole("group", { name: "Detected changes" }).waitFor();
+    assert.equal(p.url(), root + "studio/?sample=jubilee-groovemount");
+    assert.equal(await p.getByText("Unrelated local label", { exact: true }).count(), 0);
+    assert.equal(await p.getByRole("region", { name: "Selected part details" }).count(), 0);
     await p.goto(root + "?sample=jubilee-groovemount&view=wipe&change=0");
     await p.waitForURL(root + "compare/?sample=jubilee-groovemount&view=wipe&change=0");
     await p.goto(root + "compare/?files=1");
@@ -558,6 +644,8 @@ async function drawings() {
     await btn("Swap revisions").click();
     await compare().click();
     await picker().waitFor({ state: "hidden" });
+    await p.locator(".report-title").getByText(/Comparison covers supported robot properties only, not the contents of external meshes/).waitFor();
+    assert.doesNotMatch(await p.locator(".report-title").textContent(), /Approximate · on this device/);
     await p.locator(".change").filter({ hasText: "mass" }).click();
     for (const action of ["X-ray", "Hide", "Isolate"]) assert.ok(await btn(action).isVisible());
     const mass = p.locator(".change").filter({ hasText: "mass" });
@@ -673,7 +761,20 @@ async function drawings() {
     await p.getByLabel("New units").selectOption("mm");
     await btn("Close").click();
     console.log("a hint about units offers the unit that fits");
-    await btn("Voron Tap").click();
+    // A sample opens separately from a local review, leaving the selected files and URL intact.
+    const localUrl = p.url(), localTitle = await p.locator(".report-title h2").innerText();
+    const [example] = await Promise.all([
+      p.waitForEvent("popup"),
+      p.getByRole("link", { name: "Voron Tap (opens in a new tab)" }).click(),
+    ]);
+    await example.getByText("66 design changes · 5 to verify").waitFor();
+    assert.equal(p.url(), localUrl);
+    assert.equal(await p.locator(".report-title h2").innerText(), localTitle);
+    await open();
+    assert.equal(await p.getByLabel("New units").inputValue(), "mm");
+    await btn("Close").click();
+    await example.close();
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8");
     await p.getByText("66 design changes · 5 to verify").waitFor();
     await btn("Filter").click();
     await p.getByLabel("Change type").selectOption("geometry_modified");
@@ -708,7 +809,7 @@ async function drawings() {
     assert.equal(await p.locator(".change").count(), 5);
     await p.locator(".change").first().click();
     assert.equal(await p.locator(".review-state option[value=accepted]").evaluate((opt) => opt.disabled), true);
-    await btn("Reset").click();
+    await btn("Reset filters").click();
     await btn("Jubilee").click();
     await change().filter({ hasText: "Hotend fan" }).waitFor();
     await p.locator(".revisions input").fill("50");
@@ -1044,8 +1145,11 @@ async function drawings() {
     await open();
     await files(...["same-1.urdf", "same-2.urdf"].map((name) => ({ name, mimeType: "text/xml", buffer: Buffer.from(text) })));
     await compare().click();
-    await p.getByText(/No changes detected in compared data\./).waitFor();
-    await p.getByText(/not the contents of external meshes/).waitFor();
+    const robotScope = /Comparison covers supported robot properties only, not the contents of external meshes\./;
+    await p.locator(".report-title").getByText(robotScope).waitFor();
+    const emptyRobotReview = p.locator("#panel-changes").getByText(/No changes detected in compared data\./);
+    await emptyRobotReview.waitFor();
+    assert.match(await emptyRobotReview.textContent(), robotScope);
     assert.equal(await btn("Clear selection").count(), 0);
     await p.setViewportSize(desktop);
     // Every line of a drawing is a part, so the whole sheet is framed. One click goes to the line, the next one clears.
@@ -1392,7 +1496,7 @@ async function drawings() {
     const again = (await look(red)).color;
     assert.ok(again[0] > 90 && again[0] > again[1] * 1.3, "a selected removed part is not red: " + again);
     console.log("a removed part is faint in Overlay while another part is selected");
-    await btn("Jubilee").click();
+    await p.goto(root + "compare/?sample=jubilee-groovemount");
     await change().filter({ hasText: "Hotend fan" }).waitFor();
     console.log("a selected change is not hidden behind its own part");
     // One box per part: some grow, some move and some are left out of the new revision.
@@ -1449,7 +1553,7 @@ async function drawings() {
     await headings.nth(1).getByRole("button").click();
     await visitParts();
     assert.equal(await p.locator(".change").count(), 15);
-    await btn("Stealthburner").click();
+    await p.goto(root + "compare/?sample=stealthburner-cw2");
     await change().waitFor();
     await btn("Clear selection").click();
     const opened = await p.locator(".change").count();
@@ -1505,7 +1609,7 @@ async function drawings() {
     assert.equal(await tab.getByRole("table").count(), 1);
     assert.match(await tab.innerText(), /rail_bearing: removed/);
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    await btn("Voron Tap").click();
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8");
     await change().filter({ hasText: "Belt cover" }).waitFor();
     await p.locator(".review-state select").selectOption("accepted");
     await btn("Clear selection").click();
@@ -1513,7 +1617,7 @@ async function drawings() {
     await btn("Filter").click();
     await p.getByLabel("Review status").selectOption("pending");
     assert.equal(await p.locator(".change").filter({ hasText: "Accepted" }).count(), 0);
-    await btn("Reset").click();
+    await btn("Reset filters").click();
     console.log("removed copies, their quantity and every decision can be seen");
     // A link that names a change without a camera shows that change, in every mode. One with a camera keeps it.
     const isNear = async (link, id) => {
@@ -1919,7 +2023,7 @@ async function drawings() {
       await show();
       await verdict.selectOption("investigate");
       await p.reload();
-      await p.getByText("Your files are no longer open. Choose both revisions again.").waitFor();
+      await p.getByText("Your files are no longer open. Choose the same revisions and settings to restore saved review decisions on this device.").waitFor();
       assert.equal(await p.locator("canvas").count(), 0);
       assert.equal(await p.locator(".report-title h2").textContent(), "Local files");
       await files(old, next);

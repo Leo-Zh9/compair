@@ -27,7 +27,7 @@ const preview = asset(previewHref({
     const path = "examples/bench-arm/" + name;
     return { old: path, next: path };
   }),
-  settings: { base: "mm", head: "mm", tolerance: 0.15 }, index: 0,
+  settings: { base: "mm", head: "mm", tolerance: 0.15 }, index: 1,
 }));
 
 const SUPPORTED_EXTENSIONS = [
@@ -146,8 +146,8 @@ export default function Home() {
           <Brand />
           <nav aria-label="Main navigation">
             <a href={studio + "?files=1"}>Compare</a>
-            <a href="#github">GitHub</a>
-            <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Docs</a>
+            <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href={DOCS_URL + "README.md"} target="_blank" rel="noopener noreferrer">Docs</a>
             <button
               type="button"
               className="home-theme-btn"
@@ -164,8 +164,8 @@ export default function Home() {
       <main className="home-main">
         <section className="pitch">
           <div className="pitch-copy">
-            <h1>Review CAD<br />changes in 3D.</h1>
-            <p>Compare revisions locally in your browser or on a GitHub pull request. Free and open source.</p>
+            <h1>Review changes<br />in 3D files.</h1>
+            <p>Compare CAD and mesh revisions locally in your browser, or review changes on GitHub pull requests. Free and open source.</p>
             <div className="pitch-links">
               <a className="home-btn home-btn-primary" href={studio + "?files=1"}>
                 Compare files <Arrow />
@@ -181,7 +181,7 @@ export default function Home() {
         <section className="formats-band" aria-label="Supported formats">
           <span className="formats-label">Formats</span>
           <p className="formats-list">
-            {SUPPORTED_EXTENSIONS.join(" · ")} · <a href={asset("/compare/") + "?files=1"}>URDF / DXF and custom settings</a>
+            {SUPPORTED_EXTENSIONS.join(" · ")} · <a href={asset("/compare/") + "?files=1"}>Advanced compare</a> (URDF, expanded Xacro, DXF, custom settings)
           </p>
         </section>
 
@@ -209,7 +209,7 @@ export default function Home() {
               <span className="pr-number">PR #6</span>
             </div>
             <table>
-              <caption>Selected changes in arm.urdf</caption>
+              <caption>Selected changes in mount.stl and arm.urdf</caption>
               <thead>
                 <tr>
                   <th>Change</th>
@@ -219,7 +219,12 @@ export default function Home() {
               </thead>
               <tbody>
                 <tr>
-                  <th>Forearm length</th>
+                  <th>Mount surface area</th>
+                  <td>14,660.72 mm²</td>
+                  <td>14,761.44 mm²</td>
+                </tr>
+                <tr>
+                  <th>Forearm visual length</th>
                   <td>200 mm</td>
                   <td>280 mm</td>
                 </tr>
@@ -245,7 +250,7 @@ export default function Home() {
       <footer className="home-footer">
         <div className="home-footer-inner">
           <nav aria-label="Footer links">
-            <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">Documentation</a>
+            <a href={DOCS_URL + "README.md"} target="_blank" rel="noopener noreferrer">Documentation</a>
             <a href={DOCS_URL + "formats.md"} target="_blank" rel="noopener noreferrer">Formats</a>
             <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href={SOURCE_URL + "/blob/main/LICENSE"} target="_blank" rel="noopener noreferrer">MIT License</a>
