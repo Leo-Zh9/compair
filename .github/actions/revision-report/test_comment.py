@@ -188,7 +188,7 @@ class CommentTest(unittest.TestCase):
             body = render(report(same), detail, url)
             self.assertIn("1 file · no changes detected within supported checks", body)
             self.assertNotIn("differences", body)
-            self.assertEqual(f"| `same.dxf` | No changes detected within supported checks |\n|  | {equal} |\n" in body + "\n",
+            self.assertEqual(f"| `same.dxf` | No listed changes; see the notes below |\n|  | {equal} |\n" in body + "\n",
                              detail != "brief")
         # Both can stand next to changes, and a file that differs comes before one that does not.
         body = render(report(same, differs, dxf("both.dxf", text, True, moved), dxf("hole.dxf", equal, False, moved)), "full", "url")
