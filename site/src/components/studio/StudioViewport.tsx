@@ -1178,12 +1178,41 @@ function StudioEngine({
   const prevVariantsRef = useRef<VariantRevision[]>(variants);
   const prevLayoutRef = useRef<StudioLayout>(layout);
   const goalRef = useRef<{ pos: Vector3; target: Vector3 } | null>(null);
+  // A resized single viewport can refit an untouched whole-assembly pose.
+  // A different camera position, target or zoom belongs to the reviewer.
+  const wholeFitRef = useRef<{ pos: Vector3; target: Vector3; zoom: number } | null>(null);
+  const previousAspectRef = useRef<number | null>(null);
   const initializedRef = useRef(false);
   const userZoomedRef = useRef(false);
   const hadSelectionRef = useRef(false);
   const lastCamDistRef = useRef<number | null>(null);
   const dragModeRef = useRef<DragMode>(dragMode);
   dragModeRef.current = dragMode;
+
+  const snapSingleWholeFit = (pose: { pos: Vector3; target: Vector3 }) => {
+    const ctrl = singleControlsRef.current;
+    if (!ctrl) {
+      camera.position.copy(pose.pos);
+      camera.lookAt(pose.target);
+      return;
+    }
+    // A snap to a whole-model fit replaces the old gesture, including its
+    // residual damping. Otherwise a tiny old pan can move the fitted camera
+    // on the next frame and make it look like a manually changed pose.
+    const damping = ctrl.enableDamping;
+    ctrl.enableDamping = false;
+    ctrl.update();
+    lastCamDistRef.current = null;
+    camera.position.copy(pose.pos);
+    ctrl.target.copy(pose.target);
+    ctrl.update();
+    ctrl.enableDamping = damping;
+    wholeFitRef.current = { pos: camera.position.clone(), target: ctrl.target.clone(), zoom: (camera as PerspectiveCamera).zoom };
+  };
+  // The resize effect is driven by viewport changes, not by a new angle
+  // array from an unrelated local/PR hover render.
+  const resizeFitRef = useRef({ camera: camera as PerspectiveCamera, radius: axisPlan.radius, wholePose, snapSingleWholeFit });
+  resizeFitRef.current = { camera: camera as PerspectiveCamera, radius: axisPlan.radius, wholePose, snapSingleWholeFit };
 
   // ── Per-Pane Cameras & Independent/Synced OrbitControls for N-Up Side-by-Side
   const paneCount = 1 + variants.length;
@@ -1289,8 +1318,11 @@ function StudioEngine({
     };
   }, [layout, paneCount, variants, axisPlan, paneElementsRef, splitMountSeq, invalidate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Re-invalidate on viewport size changes (e.g. toggling docked right panel)
+  // Re-invalidate on viewport size changes (e.g. toggling docked right panel).
   useEffect(() => {
+    const aspect = size.width > 0 && size.height > 0 ? size.width / size.height : null;
+    const previousAspect = previousAspectRef.current;
+    previousAspectRef.current = aspect;
     if (layout === "split") {
       paneCamerasRef.current.forEach((cam, idx) => {
         const el = paneElementsRef.current[idx];
@@ -1298,6 +1330,19 @@ function StudioEngine({
         cam.aspect = el.clientWidth / el.clientHeight;
         cam.updateProjectionMatrix();
       });
+    } else if (aspect !== null && aspect !== previousAspect && initializedRef.current) {
+      const fit = wholeFitRef.current;
+      const ctrl = singleControlsRef.current;
+      const { camera: pCam, radius, wholePose: fitPose, snapSingleWholeFit: snap } = resizeFitRef.current;
+      const epsilon = Math.max(radius * 1e-6, 1e-7);
+      // OrbitControls can round-trip an identical pose through spherical coordinates.
+      // Only refit that same pose, or an explicit whole-fit animation still in progress.
+      if (fit && ctrl && pCam.zoom === fit.zoom && (goalRef.current === fit || (!goalRef.current &&
+          pCam.position.distanceTo(fit.pos) <= epsilon && ctrl.target.distanceTo(fit.target) <= epsilon))) {
+        snap(fitPose(aspect));
+        goalRef.current = null;
+        sharedPoseRef.current = { pos: pCam.position.clone(), target: ctrl.target.clone() };
+      }
     }
     invalidate();
   }, [size.width, size.height, layout, arrangement, activeVariantId, paneElementsRef, invalidate]);
@@ -1368,15 +1413,17 @@ function StudioEngine({
       hadSelectionRef.current = false;
     }
 
-    const pose = wholePose();
+    const pose = { ...wholePose(), zoom: (camera as PerspectiveCamera).zoom };
+    wholeFitRef.current = pose;
     if (!initializedRef.current || variantsChanged) {
       initializedRef.current = true;
-      camera.position.copy(pose.pos);
-      if (singleControlsRef.current) {
-        singleControlsRef.current.target.copy(pose.target);
-        singleControlsRef.current.update();
-      } else {
-        camera.lookAt(pose.target);
+      if (layout === "single") snapSingleWholeFit(pose);
+      else {
+        camera.position.copy(pose.pos);
+        if (singleControlsRef.current) {
+          singleControlsRef.current.target.copy(pose.target);
+          singleControlsRef.current.update();
+        } else camera.lookAt(pose.target);
       }
       paneCamerasRef.current.forEach((c, i) => {
         const el = paneElementsRef.current[i];
@@ -1393,10 +1440,13 @@ function StudioEngine({
     }
     const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
-      camera.position.copy(pose.pos);
-      if (singleControlsRef.current) {
-        singleControlsRef.current.target.copy(pose.target);
-        singleControlsRef.current.update();
+      if (layout === "single") snapSingleWholeFit(pose);
+      else {
+        camera.position.copy(pose.pos);
+        if (singleControlsRef.current) {
+          singleControlsRef.current.target.copy(pose.target);
+          singleControlsRef.current.update();
+        }
       }
       paneCamerasRef.current.forEach((c, i) => {
         const el = paneElementsRef.current[i];
@@ -1437,6 +1487,7 @@ function StudioEngine({
     if (focusKey === 0) return;
     const bb = computeSelectionBox();
     if (!bb) return;
+    wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     const target = bb.getCenter(new Vector3());
     const radius = Math.max(bb.getBoundingSphere(new Sphere()).radius, axisPlan.radius * 0.12);
     const refCam =
@@ -1677,9 +1728,12 @@ function StudioEngine({
           camera.position.distanceTo(goal.pos) < axisPlan.radius * 0.004 &&
           singleControlsRef.current.target.distanceTo(goal.target) < axisPlan.radius * 0.004
         ) {
-          camera.position.copy(goal.pos);
-          singleControlsRef.current.target.copy(goal.target);
-          singleControlsRef.current.update();
+          if (goal === wholeFitRef.current) snapSingleWholeFit(goal);
+          else {
+            camera.position.copy(goal.pos);
+            singleControlsRef.current.target.copy(goal.target);
+            singleControlsRef.current.update();
+          }
           goalRef.current = null;
         } else {
           invalidate();
