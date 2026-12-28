@@ -31,6 +31,7 @@ import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
+import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
 import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
 import { partName } from "@/lib/review";
@@ -200,17 +201,7 @@ export function statusLabelFor(cat: Category | undefined): string {
 }
 
 export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
-  let bestIdx = -1;
-  let bestCount = Infinity;
-  v.report.changes.forEach((c, idx) => {
-    if (!c.occ[side].includes(occIndex)) return;
-    const count = c.occ.base.length + c.occ.head.length;
-    if (count < bestCount) {
-      bestCount = count;
-      bestIdx = idx;
-    }
-  });
-  return bestIdx;
+  return occurrenceChangeIndex(v.report, side, occIndex);
 }
 
 export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
@@ -891,6 +882,7 @@ function StudioEngine({
   const changeLabelCache = useMemo(() => {
     const map = new Map<string, Map<number, string>>();
     for (const v of variants) {
+      prepareChangeIndex(v.report);
       const inner = new Map<number, string>();
       for (const row of changeRows(v.report, v.scene, v.fileName)) {
         inner.set(row.i, cleanDisplayName(partName(row)));
@@ -1560,10 +1552,38 @@ function StudioEngine({
     let downX = 0;
     let downY = 0;
     let activePaneIdx: number | null = null;
+    let hoverFrame = 0;
+    let pendingHover: { el: HTMLElement; paneIdx: number | null; x: number; y: number } | null = null;
     const cleanups: (() => void)[] = [];
+    const clearHover = () => {
+      if (hoverFrame) cancelAnimationFrame(hoverFrame);
+      hoverFrame = 0;
+      pendingHover = null;
+      onHover(null);
+    };
+    const updateHover = () => {
+      hoverFrame = 0;
+      const move = pendingHover;
+      pendingHover = null;
+      if (!move || !move.el.isConnected) return;
+      const { el, paneIdx, x, y } = move;
+      const hit = pickAt(x, y, paneIdx);
+      el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
+      if (!hit) { onHover(null); return; }
+      const v = variants.find((variant) => variant.id === hit.variantId) ?? activeVariant;
+      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex);
+      const resolvedName = chIdx >= 0
+        ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
+        : cleanDisplayName(hit.name);
+      const resolvedStatus = chIdx >= 0 ? statusLabelFor(v.report.changes[chIdx]?.category) : hit.statusLabel;
+      const r = el.getBoundingClientRect();
+      onHover({ name: resolvedName, statusLabel: resolvedStatus, x, y,
+        bounds: layout === "split" && paneIdx !== null ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : undefined });
+    };
 
     const attach = (el: HTMLElement, paneIdx: number | null) => {
       const onDown = (e: PointerEvent) => {
+        clearHover();
         downX = e.clientX;
         downY = e.clientY;
         activePaneIdx = paneIdx;
@@ -1575,49 +1595,23 @@ function StudioEngine({
         onPickTarget(hit ? metaToTarget(hit) : null);
       };
       const onMove = (e: PointerEvent) => {
-        if (e.buttons !== 0) {
-          onHover(null);
-          return;
-        }
-        const hit = pickAt(e.clientX, e.clientY, paneIdx);
-        el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
-        if (hit) {
-          const v = variants.find((x) => x.id === hit.variantId) ?? activeVariant;
-          const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex);
-          const resolvedName =
-            chIdx >= 0
-              ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
-              : cleanDisplayName(hit.name);
-          const resolvedStatus =
-            chIdx >= 0
-              ? statusLabelFor(v.report.changes[chIdx]?.category)
-              : hit.statusLabel;
-          const r = el.getBoundingClientRect();
-          onHover({
-            name: resolvedName,
-            statusLabel: resolvedStatus,
-            x: e.clientX,
-            y: e.clientY,
-            bounds:
-              layout === "split" && paneIdx !== null
-                ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
-                : undefined,
-          });
-        } else {
-          onHover(null);
-        }
+        if (e.buttons !== 0) { clearHover(); return; }
+        pendingHover = { el, paneIdx, x: e.clientX, y: e.clientY };
+        if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover);
       };
-      const onLeave = () => onHover(null);
+      const onLeave = () => clearHover();
 
       el.addEventListener("pointerdown", onDown);
       el.addEventListener("pointerup", onUp);
       el.addEventListener("pointermove", onMove);
       el.addEventListener("pointerleave", onLeave);
+      el.addEventListener("pointercancel", onLeave);
       cleanups.push(() => {
         el.removeEventListener("pointerdown", onDown);
         el.removeEventListener("pointerup", onUp);
         el.removeEventListener("pointermove", onMove);
         el.removeEventListener("pointerleave", onLeave);
+        el.removeEventListener("pointercancel", onLeave);
       });
     };
 
@@ -1632,7 +1626,7 @@ function StudioEngine({
 
     return () => {
       cleanups.forEach((fn) => fn());
-      onHover(null);
+      clearHover();
     };
   }, [
     layout,
