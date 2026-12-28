@@ -2602,6 +2602,7 @@ async function drawings() {
   await studioDepthPrecision();
   await studioVariantExport();
   await studioDecisionPersistence();
+  await studioOccurrenceIdentity();
   await studioComparisonSettings();
   await checkResponsive();
   await checkCompactSplit();
@@ -2992,6 +2993,93 @@ async function studioVariantExport() {
   } finally {
     await browser.close();
   }
+}
+
+// Repeated identical OBJ names are not a single physical part.
+async function studioOccurrenceIdentity() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    // Count actual triangles rendered in each scissored Studio pane, not CSS
+    // flags alone. Each input occurrence is one triangle.
+    await p.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype;
+      const clear = proto.clear, arrays = proto.drawArrays, elements = proto.drawElements;
+      const own = gl => gl.canvas.closest?.(".studio-stage");
+      window.pinTriangles = {};
+      proto.clear = function(...args) {
+        if (own(this)) window.pinTriangles = {};
+        return clear.apply(this,args);
+      };
+      function count(gl, mode, n) {
+        if (own(gl) && mode === gl.TRIANGLES) {
+          const x = gl.getParameter(gl.VIEWPORT)[0];
+          window.pinTriangles[x] = (window.pinTriangles[x] || 0) + n / 3;
+        }
+      }
+      proto.drawArrays = function(mode, first, n) { count(this, mode, n); return arrays.call(this,mode,first,n); };
+      proto.drawElements = function(mode,n,type,offset) { count(this, mode, n); return elements.call(this,mode,n,type,offset); };
+    });
+    const pins = (move, name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(Array.from({ length: 12 }, (_, i) => {
+      const x = 4 * i + (i === 7 ? move : 0);
+      return `o pin\nv ${x} 0 0\nv ${x+1} 0 0\nv ${x} 1 0\nf -3 -2 -1\n`;
+    }).join("")) });
+    await p.goto(root + "studio/?files=1");
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    await files.waitFor();
+    await files.locator("input[type=file]").nth(0).setInputFiles(pins(0,"before.obj"));
+    await files.locator("input[type=file]").nth(1).setInputFiles(pins(2,"after.obj"));
+    await files.getByRole("button", { name: "Compare", exact: true }).click();
+    const changes = p.getByRole("group", { name: "Detected changes" });
+    const row = changes.locator(".studio-list-row");
+    await row.waitFor();
+    assert.equal(await row.count(),1);
+    assert.match(await row.textContent(), /Moved.*2 mm/);
+    const btn = name => p.getByRole("button", {name, exact:true});
+    await btn("Side by side").click();
+    const actual = async (each) => {
+      await p.waitForFunction(n => {
+        const counts = Object.values(window.pinTriangles);
+        return counts.length === 2 && counts.every(v => v === n);
+      },each);
+    };
+    await actual(12);
+    await row.click();
+    await btn("Flag").click();
+    assert.equal(await btn("Flag").getAttribute("aria-pressed"),"true");
+    await btn("Hide selected").click();
+    await p.locator(".studio-bottom-bar").getByRole("button",{name:"Reset view",exact:true}).click();
+    await actual(11);
+    await p.locator(".studio-hidden-strip").getByText("1 hidden").waitFor();
+    assert.equal(await row.locator("xpath=..").getAttribute("data-hidden"),"true");
+    await p.getByRole("tab",{name:/All parts/}).click();
+    const parts=p.getByRole("group",{name:"All parts in assembly"});
+    assert.equal(await parts.locator(".studio-list-row").count(),12);
+    assert.equal(await parts.locator("[data-hidden=true]").count(),1);
+    await parts.getByRole("button",{name:"Unhide Pin",exact:true}).click();
+    await actual(12);
+    assert.equal(await parts.locator("[data-hidden=true]").count(),0);
+    await p.getByRole("tab",{name:/Changes/}).click();
+    await row.click();
+    assert.equal(await btn("Flag").getAttribute("aria-pressed"),"true");
+    await btn("Isolate").click();
+    await actual(1);
+    await btn("Isolate").click();
+    await p.locator(".studio-bottom-bar").getByRole("button",{name:"Reset view",exact:true}).click();
+    await actual(12);
+    const share = btn("Share link");
+    await share.click();
+    const download = p.waitForEvent("download");
+    await btn("Save JSON").click();
+    const exported=JSON.parse(await readFile(await(await download).path(),"utf8"));
+    assert.deepEqual(exported.report.counts,{position_modified:1});
+    assert.deepEqual(exported.report.changes[0].occ,{base:[7],head:[7]});
+    assert.deepEqual(Object.values(exported.review),["investigate"]);
+    console.log("Studio repeated-name occurrence identity, rendered hide/isolate and decision scope passed");
+  } finally { await browser.close(); }
 }
 
 // Decisions belong to the exact report and pair, not a file name, slot, or URL.

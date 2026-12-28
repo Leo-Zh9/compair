@@ -16,6 +16,7 @@ import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, rev
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
+import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { sampleByName, short } from "@/lib/samples";
@@ -26,7 +27,6 @@ import {
   cleanDisplayName,
   computeOccurrenceDims,
   mostSpecificChangeIndex,
-  occurrenceKey,
   statusLabelFor,
   STUDIO_PALETTES,
   studioColorFor,
@@ -141,17 +141,17 @@ function sampleRefLink(sampleId: string): RefLink | null {
   return null;
 }
 
-function changeHideKeys(v: VariantRevision, changeIndex: number): string[] {
+function changeHideKeys(v: VariantRevision, changeIndex: number, identities: OccurrenceKeys): string[] {
   const ch = v.report.changes[changeIndex];
   if (!ch) return [];
   const keys: string[] = [];
   ch.occ.head.forEach((hi) => {
     const o = v.scene.head[hi];
-    if (o) keys.push(occurrenceKey(o, "head", hi));
+    if (o) keys.push(identities.key(v.id, "head", hi));
   });
   ch.occ.base.forEach((bi) => {
     const o = v.scene.base[bi];
-    if (o) keys.push(occurrenceKey(o, "base", bi));
+    if (o) keys.push(identities.key(v.id, "base", bi));
   });
   return [...new Set(keys)];
 }
@@ -642,6 +642,7 @@ export function StudioApp() {
     return true;
   }, []);
 
+  const identities = useMemo(() => buildOccurrenceKeys(variants), [variants]);
   const activeVariant = useMemo(
     () => variants.find((v) => v.id === activeVariantId) ?? variants[0] ?? null,
     [variants, activeVariantId],
@@ -822,8 +823,9 @@ export function StudioApp() {
         setActiveVariantId(targetVariant.id);
       }
 
+      const restoredIdentities = buildOccurrenceKeys(loadedVariants);
       if (pending.hide && pending.hide.length > 0) {
-        setHiddenKeys(new Set(pending.hide));
+        setHiddenKeys(restoredIdentities.restoreHidden(pending.hide));
       }
 
       if (pending.sel && targetVariant) {
@@ -834,10 +836,11 @@ export function StudioApp() {
             setFocusKey((k) => k + 1);
           }
         } else if (pending.sel.startsWith("p:")) {
-          const partKey = pending.sel.slice(2);
+          const partKey = restoredIdentities.resolve(targetVariant.id, pending.sel.slice(2));
+          if (!partKey) return;
           for (const side of ["head", "base"] as const) {
             const idx = targetVariant.scene[side].findIndex(
-              (o, i) => o.g >= 0 && occurrenceKey(o, side, i) === partKey,
+              (o, i) => o.g >= 0 && restoredIdentities.key(targetVariant.id, side, i) === partKey,
             );
             if (idx >= 0) {
               const occ = targetVariant.scene[side][idx];
@@ -1418,7 +1421,7 @@ export function StudioApp() {
     const addSide = (side: "head" | "base") => {
       activeVariant.scene[side].forEach((occ, idx) => {
         if (occ.g < 0) return;
-        const key = occurrenceKey(occ, side, idx);
+        const key = identities.key(activeVariant.id, side, idx);
         if (seen.has(key)) return;
         const rawName = occ.name || "Unnamed part";
         const rawPath = occ.path || occ.name || "";
@@ -1438,7 +1441,7 @@ export function StudioApp() {
     addSide("head");
     addSide("base");
     return [...seen.values()];
-  }, [activeVariant]);
+  }, [activeVariant, identities]);
 
   const trimmedSearch = partSearch.trim().toLowerCase();
   const filteredPartsList = useMemo(() => {
@@ -1473,8 +1476,8 @@ export function StudioApp() {
   const selectedHideKeys = useMemo((): string[] => {
     if (!selected || !selectedVariant) return [];
     if (selected.kind === "part") return [selected.partKey];
-    return changeHideKeys(selectedVariant, selected.changeIndex);
-  }, [selected, selectedVariant]);
+    return changeHideKeys(selectedVariant, selected.changeIndex, identities);
+  }, [selected, selectedVariant, identities]);
 
   const isSelectedHidden = useMemo(
     () => selectedHideKeys.length > 0 && selectedHideKeys.every((k) => hiddenKeys.has(k)),
@@ -2994,7 +2997,7 @@ export function StudioApp() {
                           selected.variantId === activeVariant.id &&
                           selected.changeIndex === row.i;
                         const decision = activeDecisions[row.i];
-                        const rowKeys = changeHideKeys(activeVariant, row.i);
+                        const rowKeys = changeHideKeys(activeVariant, row.i, identities);
                         const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
                         return (
                           <div key={row.i} className="studio-list-row-wrap" data-hidden={isRowHidden || undefined}>
@@ -3098,7 +3101,7 @@ export function StudioApp() {
                                 const decision = activeDecisions[row.i];
                                 const instPath = instancePaths[idx];
                                 const metric = instanceMetric(row, activeVariant.report);
-                                const rowKeys = changeHideKeys(activeVariant, row.i);
+                                const rowKeys = changeHideKeys(activeVariant, row.i, identities);
                                 const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
                                 return (
                                   <div key={row.i} className="studio-list-row-wrap is-child" data-hidden={isRowHidden || undefined}>

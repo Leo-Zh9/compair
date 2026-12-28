@@ -30,6 +30,7 @@ import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
+import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
 import { partName } from "@/lib/review";
@@ -196,13 +197,6 @@ export function statusLabelFor(cat: Category | undefined): string {
   if (!cat) return "Unchanged";
   const raw = LABEL[cat];
   return raw ? raw[0].toUpperCase() + raw.slice(1) : "Changed";
-}
-
-export function occurrenceKey(occ: Occurrence, side: Side, index: number): string {
-  if (occ.path && occ.path.trim()) return occ.path.trim();
-  if (occ.id && occ.id.trim()) return occ.id.trim();
-  if (occ.name && occ.name.trim()) return `${occ.name.trim()}::${index}`;
-  return `${side}:${index}`;
 }
 
 export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
@@ -563,6 +557,7 @@ function buildGroupForSide(
   geoms: BuiltGeometry[],
   bank: MaterialBank,
   applyRegInv: boolean,
+  identities: OccurrenceKeys,
 ): BuiltPaneData {
   const group = new Group();
   if (applyRegInv) {
@@ -590,7 +585,7 @@ function buildGroupForSide(
       path: occ.path || occ.name || "",
       category: occ.s,
       statusLabel: statusLabelFor(occ.s),
-      partKey: occurrenceKey(occ, side, occIndex),
+      partKey: identities.key(variantId, side, occIndex),
       isGhost: false,
     };
     mesh.userData.pick = meta;
@@ -767,6 +762,7 @@ function StudioEngine({
   const basePlane = useMemo(() => new Plane(new Vector3(-1, 0, 0), 0), []);
   const headPlane = useMemo(() => new Plane(new Vector3(1, 0, 0), 0), []);
 
+  const identities = useMemo(() => buildOccurrenceKeys(variants), [variants]);
   // Build Three.js groups for Base + every variant head (shared across all layouts & modes)
   const sceneGroups = useMemo(() => {
     const baseVariant = variants[0];
@@ -777,21 +773,22 @@ function StudioEngine({
       geomCache.get(baseVariant.scene)!,
       baseBank,
       false,
+      identities,
     );
     const heads = new Map<string, BuiltPaneData>();
     const activeBases = new Map<string, BuiltPaneData>();
     for (const v of variants) {
       const geoms = geomCache.get(v.scene)!;
-      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, geoms, headBank, true));
+      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, geoms, headBank, true, identities));
       activeBases.set(
         v.id,
         v === baseVariant
           ? baseData
-          : buildGroupForSide(v.id, "base", v.scene, geoms, baseBank, false),
+          : buildGroupForSide(v.id, "base", v.scene, geoms, baseBank, false, identities),
       );
     }
     return { baseData, heads, activeBases };
-  }, [variants, geomCache, baseBank, headBank]);
+  }, [variants, geomCache, baseBank, headBank, identities]);
 
   // Mount/unmount groups into scene graph cleanly
   const mountedRootRef = useRef<Group | null>(null);
@@ -864,7 +861,6 @@ function StudioEngine({
     if (selected.kind === "part") {
       return {
         keys: new Set<string>([selected.partKey]),
-        names: new Set<string>([selected.name]),
         exactBase: new Set<number>(),
         exactHead: new Set<number>(),
       };
@@ -872,27 +868,24 @@ function StudioEngine({
     const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
     const ch = v.report.changes[selected.changeIndex];
     const keys = new Set<string>();
-    const names = new Set<string>();
     const exactBase = new Set<number>(ch?.occ.base ?? []);
     const exactHead = new Set<number>(ch?.occ.head ?? []);
     if (ch) {
       for (const bi of ch.occ.base) {
         const occ = v.scene.base[bi];
         if (occ) {
-          keys.add(occurrenceKey(occ, "base", bi));
-          if (occ.name) names.add(occ.name);
+          keys.add(identities.key(v.id, "base", bi));
         }
       }
       for (const hi of ch.occ.head) {
         const occ = v.scene.head[hi];
         if (occ) {
-          keys.add(occurrenceKey(occ, "head", hi));
-          if (occ.name) names.add(occ.name);
+          keys.add(identities.key(v.id, "head", hi));
         }
       }
     }
-    return { keys, names, exactBase, exactHead };
-  }, [selected, variants, activeVariant]);
+    return { keys, exactBase, exactHead };
+  }, [selected, variants, activeVariant, identities]);
 
   // Precompute clean display labels matching the Changes panel for hover tooltips
   const changeLabelCache = useMemo(() => {
@@ -951,12 +944,7 @@ function StudioEngine({
               (pane.side === "base" && selectedMatch.exactBase.has(meta.occIndex)) ||
               (pane.side === "head" && selectedMatch.exactHead.has(meta.occIndex));
           } else {
-            const hasIdentity = Boolean((occ.path && occ.path.trim()) || (occ.id && occ.id.trim()));
-            if (selectedMatch.keys.has(meta.partKey)) {
-              isSel = true;
-            } else if (!hasIdentity && meta.name !== "Unnamed part" && selectedMatch.names.has(meta.name)) {
-              isSel = true;
-            }
+            isSel = selectedMatch.keys.has(meta.partKey);
           }
         }
 
