@@ -1,5 +1,6 @@
 import "./check-discovery.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
+import { checkCompactSplit } from "./check-compact-split.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -2413,6 +2414,7 @@ async function drawings() {
   await studioDecisionPersistence();
   await studioComparisonSettings();
   await checkResponsive();
+  await checkCompactSplit();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
