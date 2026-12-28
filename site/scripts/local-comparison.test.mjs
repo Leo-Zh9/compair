@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel } from "../src/components/studio/localComparison.ts";
+import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel } from "../src/components/studio/localComparison.ts";
 
 const file = name => new File(["data"], name);
 const slot = (id, name, unit = "mm", customName = "") => ({ id, file: name === null ? null : file(name), unit, customName });
@@ -57,4 +57,28 @@ test("validation rejects an invalid later pair before returning a plan", () => {
   assert.throws(() => localComparison(base, "mm", Array.from({ length: 5 }, (_, i) => slot(i, "head.obj")), localDefaults), /four revisions/);
   assert.throws(() => localComparison(base, "mm", [slot(1, null)], localDefaults), /four revisions/);
   assert.equal(localComparison(base, "mm", Array.from({ length: 4 }, (_, i) => slot(i, "head.obj")), localDefaults).length, 4);
+});
+
+test("a refit changes the shared base or one installed head, without touching draft names", () => {
+  const batch = {
+    baseFile: file("base.obj"), baseUnit: "mm", options: { tolerance: 0.02, precision: "high" },
+    nameSlots: [
+      { id: 7, file: file("first.obj"), variantId: "v1", unit: "mm" },
+      { id: 13, file: file("third.brep"), variantId: "v2", unit: "cm" },
+      { id: 18, file: file("embedded.glb"), variantId: "v3", unit: "mm" },
+    ],
+  };
+  const head = refitLocalBatch(batch, "v2", { side: "head", unit: "m" });
+  assert.equal(head.baseFile, batch.baseFile);
+  assert.deepEqual(head.slots.map(s => [s.id, s.unit, s.customName]), [[7, "mm", null], [13, "m", null], [18, "mm", null]]);
+  assert.deepEqual(localComparison(head.baseFile, head.baseUnit, head.slots, head.options).map(p => p.settings.head), ["mm", "m", "mm"]);
+  const base = refitLocalBatch(batch, "v1", { side: "base", unit: "in" });
+  assert.deepEqual(localComparison(base.baseFile, base.baseUnit, base.slots, base.options).map(p => p.settings.base), ["in", "in", "in"]);
+  assert.deepEqual(batch.nameSlots.map(s => s.unit), ["mm", "cm", "mm"]);
+  assert.equal(batch.baseUnit, "mm");
+  assert.equal(refitLocalBatch(batch, "v1", { side: "head", unit: "mm" }), null);
+  assert.equal(refitLocalBatch(batch, "v3", { side: "head", unit: "m" }), null);
+  assert.equal(refitLocalBatch(batch, "missing", { side: "base", unit: "m" }), null);
+  assert.equal(refitLocalBatch(batch, "v1", { side: "base", unit: "invalid" }), null);
+  assert.equal(refitLocalBatch({ ...batch, baseFile: file("base.step") }, "v1", { side: "base", unit: "m" }), null);
 });
