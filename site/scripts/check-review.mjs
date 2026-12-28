@@ -1139,8 +1139,11 @@ async function drawings() {
     await open();
     await files(...["same-1.urdf", "same-2.urdf"].map((name) => ({ name, mimeType: "text/xml", buffer: Buffer.from(text) })));
     await compare().click();
-    await p.getByText(/No changes detected in compared data\./).waitFor();
-    await p.getByText(/not the contents of external meshes/).waitFor();
+    const robotScope = /Comparison covers supported robot properties only, not the contents of external meshes\./;
+    await p.locator(".report-title").getByText(robotScope).waitFor();
+    const emptyRobotReview = p.locator("#panel-changes").getByText(/No changes detected in compared data\./);
+    await emptyRobotReview.waitFor();
+    assert.match(await emptyRobotReview.textContent(), robotScope);
     assert.equal(await btn("Clear selection").count(), 0);
     await p.setViewportSize(desktop);
     // Every line of a drawing is a part, so the whole sheet is framed. One click goes to the line, the next one clears.
