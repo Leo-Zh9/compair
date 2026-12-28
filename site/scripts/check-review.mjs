@@ -2603,6 +2603,7 @@ async function drawings() {
   await studioVariantExport();
   await studioDecisionPersistence();
   await studioComparisonSettings();
+  await studioUnitRefit();
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
@@ -3460,6 +3461,247 @@ async function studioComparisonSettings() {
     assert.ok(cad.notes.some(note => note.startsWith("Requested CAD precision: high.")));
     assert.ok(cad.notes.every(note => !note.includes("unitless input")));
     assert.equal(cad.report.threshold_mm, 0.15);
+  } finally {
+    await browser.close();
+  }
+}
+
+// Suggested units rerun the installed local batch, not unsaved picker files.
+async function studioUnitRefit() {
+  // The full viewer suite exercises WebGL separately; this test covers the
+  // actual comparison worker, installed report and controls without GPU rendering.
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    const inputs = files.locator("input[type=file]");
+    const panel = p.getByRole("group", { name: "Compare revision" });
+    const revisions = panel.locator(".studio-panel-rev-btn");
+    const hint = p.getByRole("group", { name: "Suggested units" });
+    const progress = p.locator(".studio-progress-hud");
+    const action = hint.getByRole("button");
+    const openFiles = async () => {
+      await p.locator(".studio-files-trigger").click();
+      await files.waitFor();
+    };
+    const plate = (unit, name, height = 4) => ({ name, mimeType: "text/plain", buffer: Buffer.from("o plate\n" +
+      [0, 1, 2, 3, 4, 5, 6, 7].map(i => `v ${(i & 1) * 80 / unit} ${(i & 2) * 30 / unit} ${((i & 4) ? height : 0) / unit}\n`).join("") +
+      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 4 8 7", "1 5 7 3", "2 4 8 6"].map(f => `f ${f}\n`).join("")) });
+    const batch = async (base, first, second) => {
+      await p.goto("about:blank");
+      await p.goto(root + "studio/?files=1");
+      await files.waitFor();
+      await files.getByRole("button", { name: "Add version", exact: true }).click();
+      await inputs.nth(0).setInputFiles(base);
+      await inputs.nth(1).setInputFiles(first);
+      await inputs.nth(2).setInputFiles(second);
+      await files.getByRole("button", { name: "Compare 3 versions", exact: true }).click();
+      await files.waitFor({ state: "hidden" });
+      await panel.waitFor();
+      await progress.waitFor({ state: "hidden" });
+    };
+    const download = async () => {
+      await p.getByRole("button", { name: "Share link", exact: true }).click();
+      const dialog = p.getByRole("dialog", { name: "Share link" });
+      const saved = p.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Save JSON", exact: true }).click();
+      const result = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+      await dialog.getByRole("button", { name: "Close share dialog" }).click();
+      return result;
+    };
+    const waitRefit = async (moveFocus = false) => {
+      await action.focus();
+      await action.press("Enter");
+      if (moveFocus) {
+        await progress.waitFor();
+        await p.getByRole("button", { name: "Select assembly" }).focus();
+      }
+      await progress.waitFor({ state: "hidden" });
+      await hint.waitFor({ state: "hidden" });
+      await p.getByRole("status").filter({ hasText: "Comparison updated with suggested units." }).waitFor();
+    };
+    const worker = "**/parse-worker.js";
+    const holdReader = async () => {
+      await p.route(worker, route => route.fulfill({ contentType: "text/javascript", body: 'self.onmessage=()=>self.postMessage({progress:"Holding refit for cancellation"})'  }));
+    };
+
+    await batch(plate(1, "base.obj"), plate(1000, "meters.obj"), plate(1, "edited.obj", 5));
+    await hint.waitFor();
+    assert.match(await hint.textContent(), /Check the units/);
+    assert.equal(await action.textContent(), "Compare with meters.obj in meters");
+    const before = await download();
+    assert.ok(before.notes.includes("New file units (unitless input): mm."));
+    await revisions.nth(1).click();
+    await panel.getByRole("button", { name: "Rename v2", exact: true }).click();
+    const name = panel.getByRole("textbox", { name: "Rename v2", exact: true });
+    await name.fill("Kept revision");
+    await name.press("Enter");
+    await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+    await p.getByRole("button", { name: "Flag", exact: true }).click();
+    const unaffected = await download();
+    assert.ok(Object.values(unaffected.review).includes("investigate"));
+    await revisions.nth(0).click();
+
+    // Unsaved picker entries and settings are not the installed report.
+    await openFiles();
+    await inputs.nth(2).setInputFiles(plate(1, "uninstalled.obj", 8));
+    await files.getByLabel("v2 version name").fill("Unsaved name");
+    await files.locator(".studio-comparison-settings summary").click();
+    await files.getByLabel("Surface threshold (mm)").fill("0.25");
+    await files.getByRole("button", { name: "Close modal" }).click();
+
+    // Preserve a real selection, filter and hidden part on the installed
+    // comparison while the replacement is pending or does not install.
+    const category = p.getByRole("button", { name: "Filter changes by category" });
+    await p.getByRole("button", { name: /^Filter by / }).first().click();
+    const row = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first();
+    await row.click();
+    await p.getByRole("button", { name: "Hide selected", exact: true }).click();
+    await row.click();
+    const details = p.getByRole("region", { name: "Selected part details" });
+    await details.waitFor();
+    const originalContext = {
+      filter: await category.getAttribute("title"),
+      row: await row.getAttribute("data-review-change"),
+      hidden: await p.locator(".studio-hidden-strip").textContent(),
+      selected: await details.locator(".studio-inspector-title").textContent(),
+    };
+    const assertContext = async () => {
+      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await row.getAttribute("data-review-change"), originalContext.row);
+      assert.equal(await row.getAttribute("aria-pressed"), "true");
+      assert.equal(await p.locator(".studio-hidden-strip").textContent(), originalContext.hidden);
+      assert.equal(await details.locator(".studio-inspector-title").textContent(), originalContext.selected);
+    };
+    await assertContext();
+
+    // A cancelled or failed refit must leave the same report, context and suggestion.
+    await holdReader();
+    await action.focus();
+    await action.press("Enter");
+    await p.getByText(/Holding refit for cancellation/).waitFor();
+    assert.equal(await action.getAttribute("aria-disabled"), "true");
+    assert.equal(await action.evaluate(el => document.activeElement === el), true);
+    await assertContext();
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await p.unroute(worker);
+    await hint.waitFor();
+    await assertContext();
+    assert.deepEqual((await download()).report, before.report);
+    assert.equal((await download()).title, before.title);
+    await p.route(worker, route => route.fulfill({
+      contentType: "text/javascript", body: 'self.onmessage=()=>self.postMessage({error:"Reader refused this refit."})',
+    }));
+    await action.focus();
+    await action.press("Enter");
+    await p.getByText(/Could not compare with suggested units.*Reader refused this refit/).waitFor();
+    await p.unroute(worker);
+    await hint.waitFor();
+    assert.equal(await action.evaluate(el => document.activeElement === el), true, "failure does not discard keyboard focus");
+    await assertContext();
+    assert.deepEqual((await download()).report, before.report);
+
+    // A different request can supersede a running refit but fail without
+    // installing anything. The old selection and filter must still be intact.
+    await holdReader();
+    await action.click();
+    await p.getByText(/Holding refit for cancellation/).waitFor();
+    const missingPr = "https://api.github.com/repos/owner/unit-test/pulls/5";
+    await p.route(missingPr, route => route.fulfill({ status: 404, json: {} }));
+    await openFiles();
+    await files.getByRole("tab", { name: "Pull request" }).click();
+    const prUrl = files.getByRole("textbox", { name: "GitHub pull request URL" });
+    await prUrl.fill("https://github.com/owner/unit-test/pull/5");
+    await prUrl.press("Enter");
+    await files.locator(".studio-error-line").waitFor();
+    await p.unroute(worker);
+    await p.unroute(missingPr);
+    await files.getByRole("button", { name: "Close modal" }).click();
+    await assertContext();
+    assert.deepEqual((await download()).report, before.report);
+
+    await waitRefit();
+    assert.equal(await revisions.nth(0).evaluate(el => document.activeElement === el), true, "successful keyboard refit focuses the installed revision");
+    assert.equal(await p.locator(".studio-hidden-strip").count(), 0);
+    assert.equal(await details.count(), 0);
+    const fixed = await download();
+    assert.equal(fixed.title, "base.obj → meters.obj");
+    assert.equal(fixed.report.changes.length, 0);
+    assert.ok(fixed.notes.includes("New file units (unitless input): m."));
+    assert.ok(fixed.notes.includes("Surface threshold requested: 0.15 mm. Reported: 0.15 mm."));
+    await revisions.nth(1).click();
+    const after = await download();
+    assert.equal(after.title, unaffected.title);
+    assert.deepEqual(after.review, unaffected.review);
+    assert.deepEqual(after.report, unaffected.report);
+    assert.ok(after.notes.includes("Revision: Kept revision"));
+    assert.ok(after.notes.includes("New file units (unitless input): mm."));
+    await openFiles();
+    assert.ok(await files.getByText("uninstalled.obj", { exact: true }).isVisible());
+    assert.equal(await files.getByLabel("v2 version name").inputValue(), "Unsaved name");
+    await files.locator(".studio-comparison-settings summary").click();
+    assert.equal(await files.getByLabel("v1 file units").inputValue(), "m");
+    assert.equal(await files.getByLabel("Surface threshold (mm)").inputValue(), "0.25");
+    await files.getByRole("button", { name: "Close modal" }).click();
+
+    // A base hint changes every pair consistently. Superseding a pending
+    // refit with a sample cannot install that stale local report afterward.
+    const base = plate(1000, "base-meters.obj");
+    const first = plate(1, "first.obj");
+    const second = plate(1, "second.obj", 5);
+    await batch(base, first, second);
+    await hint.waitFor();
+    assert.equal(await action.textContent(), "Compare with base-meters.obj in meters");
+    await holdReader();
+    await action.click();
+    await p.getByText(/Holding refit for cancellation/).waitFor();
+    await p.getByRole("button", { name: "Select assembly" }).click();
+    await p.getByRole("option", { name: "Jubilee Extruder" }).click();
+    await p.unroute(worker);
+    await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
+    await hint.waitFor({ state: "hidden" });
+    assert.match((await download()).title, /Jubilee/);
+
+    await batch(base, first, second);
+    await revisions.nth(1).click();
+    await hint.waitFor();
+    await p.setViewportSize({ width: 568, height: 320 });
+    await action.scrollIntoViewIfNeeded();
+    assert.ok(await action.evaluate(el => {
+      const box = el.getBoundingClientRect(), pane = el.closest(".studio-panel").getBoundingClientRect();
+      return box.left >= pane.left && box.right <= innerWidth + 1 && box.top >= pane.top && box.bottom <= pane.bottom + 1 && box.height >= 40;
+    }), "short drawer keeps the explicit fit action reachable");
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await waitRefit(true);
+    assert.equal(await p.getByRole("button", { name: "Select assembly" }).evaluate(el => document.activeElement === el), true,
+      "successful refit does not steal focus after the user moves it");
+    const secondFixed = await download();
+    assert.equal(secondFixed.title, "base-meters.obj → second.obj", "refit keeps the selected revision");
+    assert.ok(secondFixed.notes.includes("Old file units (unitless input): m."));
+    await revisions.nth(0).click();
+    const firstFixed = await download();
+    assert.equal(firstFixed.report.changes.length, 0);
+    assert.ok(firstFixed.notes.includes("Old file units (unitless input): m."));
+    await openFiles();
+    await files.locator(".studio-comparison-settings summary").click();
+    assert.equal(await files.getByLabel("Base file units").inputValue(), "m");
+    await files.getByRole("button", { name: "Close modal" }).click();
+
+    // The public preview contract stays pinned; it never offers a local refit.
+    const [b, h] = ["a", "b"].map(c => c.repeat(40));
+    for (const [sha, entry] of [[b, plate(1, "old.obj")], [h, plate(1000, "new.obj")]]) {
+      await p.route(`https://raw.githubusercontent.com/owner/unit-test/${sha}/cad/${entry.name}`, route =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: entry.buffer }));
+    }
+    const preview = new URLSearchParams({ repo: "owner/unit-test", pr: "1", base: b, head: h, unit: "mm", t: "0.15", old: "cad/old.obj", new: "cad/new.obj" });
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?preview=1#" + preview);
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    await hint.waitFor({ state: "hidden" });
+    assert.ok((await download()).notes.includes("New file units (unitless input): mm."));
   } finally {
     await browser.close();
   }

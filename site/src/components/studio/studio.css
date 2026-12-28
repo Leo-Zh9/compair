@@ -1932,6 +1932,37 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   color: var(--studio-modified);
 }
 
+/* The engine's scale hint stays with its current review, not the file picker. */
+.studio-unit-fit {
+  display: grid;
+  gap: 4px;
+  margin: 4px 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-hairline-strong);
+  border-radius: var(--studio-radius-card);
+  background: var(--studio-surface-subtle);
+  color: var(--studio-ink-2);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.studio-unit-fit p {
+  margin: 0;
+}
+
+.studio-unit-fit button {
+  min-height: 40px;
+  text-align: left;
+  white-space: normal;
+  color: var(--studio-ink);
+}
+
+.studio-unit-fit button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .studio-panel-empty {
   padding: 20px 16px;
   font-size: 12.5px;

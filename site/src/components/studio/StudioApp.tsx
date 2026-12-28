@@ -2,10 +2,10 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
-import { defaults, ext, kind, SCALE_BRACKETS, units, type Unit } from "@/formats/settings";
+import { defaults, ext, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
@@ -16,8 +16,8 @@ import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, rev
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
-import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
+import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
@@ -476,7 +476,7 @@ function precisionMm(v: number | undefined): string {
 type SourceMeta =
   | { kind: "empty" }
   | { kind: "sample"; id: string; label: string }
-  | { kind: "local"; baseName: string; baseFile: File; nameSlots: { id: number; file: File; variantId: string }[] }
+  | ({ kind: "local"; baseName: string } & InstalledLocalBatch)
   | { kind: "pr"; preview: Preview };
 
 interface PendingUrlRestore {
@@ -559,6 +559,7 @@ export function StudioApp() {
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
   const decisionsRef = useRef<Record<string, Decisions>>({});
   const decisionBindings = useRef(new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>());
+  const pendingRefitFocus = useRef<{ variant: VariantRevision; trigger: HTMLButtonElement } | null>(null);
   const [isolated, setIsolated] = useState(false);
   const [fitKey, setFitKey] = useState(0);
   const [focusKey, setFocusKey] = useState(0);
@@ -579,7 +580,8 @@ export function StudioApp() {
 
   const [localBase, setLocalBase] = useState<File | null>(null);
   const [localBaseNameDraft, setLocalBaseNameDraft] = useState<{ value: string | null }>({ value: null });
-  const [localBaseUnit, setLocalBaseUnit] = useState<Unit>(defaults.base);
+  const [baseUnitDraft, setBaseUnitDraft] = useState<{ value: Unit }>({ value: defaults.base });
+  const localBaseUnit = baseUnitDraft.value;
   const [localOptions, setLocalOptions] = useState<LocalOptions>(localDefaults);
   const [localNewSlots, setLocalNewSlots] = useState<LocalSlot[]>([{ id: 1, file: null, customName: null, unit: defaults.head }]);
   const nextSlotIdRef = useRef(2);
@@ -619,16 +621,22 @@ export function StudioApp() {
 
   // Install source, comparison and restored decisions together, only for the
   // request that is still current. No persistence writes during restoration.
-  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[]) => {
+  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[], retainExactDecisions = false) => {
     if (request.signal.aborted || compareAbortRef.current !== request) return false;
     const storage = decisionStorage();
     const next: Record<string, Decisions> = {};
     const byKey = new Map<string, Decisions>();
     const bindings = new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>();
+    const previous = new Map<string, Decisions>();
+    if (retainExactDecisions) {
+      for (const [id, binding] of decisionBindings.current) {
+        if (binding.scope) previous.set(binding.scope.key, decisionsRef.current[id] ?? {});
+      }
+    }
     revisions.forEach((variant, index) => {
       const scope = scopes[index] ?? null;
       // Identical report-bound pairs share decisions, independent of slot or label.
-      const map = scope ? byKey.get(scope.key) ?? readReviewDecisions(scope, storage) : {};
+      const map = scope ? byKey.get(scope.key) ?? previous.get(scope.key) ?? readReviewDecisions(scope, storage) : {};
       if (scope) byKey.set(scope.key, map);
       next[variant.id] = map;
       bindings.set(variant.id, { variant, scope });
@@ -646,6 +654,18 @@ export function StudioApp() {
     () => variants.find((v) => v.id === activeVariantId) ?? variants[0] ?? null,
     [variants, activeVariantId],
   );
+
+  // A keyboard-invoked refit can remove its own button. Focus the stable
+  // active revision (or inspector tab) only if the user kept focus there.
+  useLayoutEffect(() => {
+    const pending = pendingRefitFocus.current;
+    pendingRefitFocus.current = null;
+    if (!pending || activeVariant !== pending.variant ||
+        (document.activeElement !== document.body && document.activeElement !== pending.trigger)) return;
+    const target = panelRef.current?.querySelector<HTMLButtonElement>('.studio-panel-rev-btn[aria-pressed="true"]')
+      ?? panelRef.current?.querySelector<HTMLButtonElement>('.studio-panel-tab[aria-selected="true"]');
+    target?.focus({ preventScroll: true });
+  }, [activeVariant]);
 
   const sourceKey = useMemo(() => {
     if (source.kind === "empty") return "empty";
@@ -1176,7 +1196,8 @@ export function StudioApp() {
 
   // Run one immutable base-to-revisions batch sequentially with explicit pair settings.
   const runLocalMultiCompare = useCallback(
-    async (baseFile: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions, baseNameDraft: { value: string | null }) => {
+    async (baseFile: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions, baseNameDraft: { value: string | null },
+      refit?: { variantId: string; updatePicker: () => void; keyboardTrigger?: HTMLButtonElement }) => {
       compareAbortRef.current?.abort();
       compareAbortRef.current = null;
       pendingRestoreRef.current = null;
@@ -1187,9 +1208,13 @@ export function StudioApp() {
         // Validate every filled pair before preparing or reading any file.
         pairs = localComparison(baseFile, baseUnit, slots, options);
       } catch (error) {
-        setCompareError(error instanceof Error ? error.message : "Unsupported file.");
-        setFilesTab("local");
-        setFilesOpen(true);
+        const message = error instanceof Error ? error.message : "Unsupported file.";
+        if (refit) showToast("Could not compare with suggested units. " + message);
+        else {
+          setCompareError(message);
+          setFilesTab("local");
+          setFilesOpen(true);
+        }
         return;
       }
       const abort = new AbortController();
@@ -1243,13 +1268,18 @@ export function StudioApp() {
             scene: out.scene,
             report: out.report,
             reviewSettings: settings,
+            ...(out.fits && { unitFit: out.fits }),
           });
         }
 
+        const shouldRestoreFocus = refit?.keyboardTrigger && document.activeElement === refit.keyboardTrigger;
         if (!installReview(abort, {
           kind: "local", baseName: baseFile.name, baseFile,
-          nameSlots: pairs.map((pair, i) => ({ id: pair.id, file: pair.file, variantId: results[i].id })),
-        }, results, scopes)) return;
+          baseUnit: pairs[0].settings.base, options: Object.freeze({ ...options }),
+          nameSlots: Object.freeze(pairs.map((pair, i) => Object.freeze({
+            id: pair.id, file: pair.file, variantId: results[i].id, unit: pair.settings.head,
+          }))),
+        }, results, scopes, !!refit)) return;
         setSelected(null);
         setHoverInfo(null);
         setHiddenKeys(new Set());
@@ -1287,17 +1317,26 @@ export function StudioApp() {
           slot.file && slot.customName !== null && slots.some(captured => captured === slot)
             ? { ...slot, customName: null } : slot));
 
-        if (results.length >= 2) {
-          setLayout("split");
-          setSynced(true);
-          setPanelOpen(window.innerWidth >= 1280);
+        if (refit) {
+          setActiveVariantId(refit.variantId);
+          const revised = results.find(variant => variant.id === refit.variantId);
+          if (shouldRestoreFocus && revised && refit.keyboardTrigger)
+            pendingRefitFocus.current = { variant: revised, trigger: refit.keyboardTrigger };
+          refit.updatePicker();
+          showToast("Comparison updated with suggested units.");
         } else {
-          setLayout("single");
-          setSingleMode("standard");
-          setFadeUnchanged(false);
-          setPanelOpen(window.innerWidth > 900);
+          if (results.length >= 2) {
+            setLayout("split");
+            setSynced(true);
+            setPanelOpen(window.innerWidth >= 1280);
+          } else {
+            setLayout("single");
+            setSingleMode("standard");
+            setFadeUnchanged(false);
+            setPanelOpen(window.innerWidth > 900);
+          }
+          setWipe(50);
         }
-        setWipe(50);
         setFitKey((k) => k + 1);
         setLoadError(null);
         setRecentLocal(null);
@@ -1308,9 +1347,13 @@ export function StudioApp() {
         window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
-          setCompareError(err instanceof Error ? err.message : "Comparison failed.");
-          setFilesTab("local");
-          setFilesOpen(true);
+          const message = err instanceof Error ? err.message : "Comparison failed.";
+          if (refit) showToast("Could not compare with suggested units. " + message);
+          else {
+            setCompareError(message);
+            setFilesTab("local");
+            setFilesOpen(true);
+          }
         }
       } finally {
         if (compareAbortRef.current === abort) {
@@ -1319,7 +1362,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, rememberReview, source],
+    [installReview, rememberReview, showToast, source],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -2080,7 +2123,7 @@ export function StudioApp() {
       const base = dropped[0];
       const slots = dropped.slice(1).map((file, i) => ({ id: i + 1, file, customName: null, unit: defaults.head }));
       setLocalBase(base);
-      setLocalBaseUnit(defaults.base);
+      setBaseUnitDraft({ value: defaults.base });
       const baseNameDraft = { value: null };
       setLocalBaseNameDraft(baseNameDraft);
       setLocalOptions(localDefaults);
@@ -2092,7 +2135,7 @@ export function StudioApp() {
       if (!localBase) {
         setLocalBase(dropped[0]);
         setLocalBaseNameDraft(prev => ({ ...prev }));
-        setLocalBaseUnit(defaults.base);
+        setBaseUnitDraft({ value: defaults.base });
       } else {
         const present = localNewSlots.filter(s => s.file);
         if (present.length >= 4) {
@@ -2210,6 +2253,36 @@ export function StudioApp() {
       draftError = err instanceof Error ? err.message : "Check comparison settings.";
     }
   }
+  const unitHint = activeVariant?.unitFit && source.kind === "local"
+    ? activeVariant.report.remarks?.find(remark => remark.kind === "check_files")
+    : undefined;
+  const unitRefit = activeVariant?.unitFit && unitHint && source.kind === "local"
+    ? refitLocalBatch(source, activeVariant.id, activeVariant.unitFit) : null;
+
+  const applyUnitRefit = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (!unitRefit || !activeVariant?.unitFit || source.kind !== "local" ||
+        loading || progress || compareAbortRef.current || decisionBindings.current.get(activeVariant.id)?.variant !== activeVariant) return;
+    const keyboardTrigger = event.detail === 0 && document.activeElement === event.currentTarget
+      ? event.currentTarget : undefined;
+    const hint = activeVariant.unitFit;
+    const target = source.nameSlots.find(slot => slot.variantId === activeVariant.id);
+    const baseSnapshot = source.baseFile === localBase && source.baseUnit === localBaseUnit ? baseUnitDraft : null;
+    const headSnapshot = localNewSlots.find(slot => target && slot.id === target.id && slot.file === target.file && slot.unit === target.unit);
+    void runLocalMultiCompare(unitRefit.baseFile, unitRefit.baseUnit, unitRefit.slots, unitRefit.options, { value: null }, {
+      variantId: activeVariant.id,
+      keyboardTrigger,
+      updatePicker: () => {
+        // Update matching untouched units only. Do not consume other drafts,
+        // replace picker files, or overwrite edits made during this request.
+        if (hint.side === "base" && baseSnapshot) {
+          setBaseUnitDraft(prev => prev === baseSnapshot ? { value: hint.unit } : prev);
+        } else if (hint.side === "head" && headSnapshot) {
+          setLocalNewSlots(prev => prev.map(slot => slot === headSnapshot ? { ...slot, unit: hint.unit } : slot));
+        }
+      },
+    });
+  };
+
   const paneCount = 1 + variants.length;
   const prPreview = source.kind === "pr" ? source.preview : null;
   const prPath = prPreview?.files[prPreview.index].next;
@@ -2980,6 +3053,15 @@ export function StudioApp() {
                   <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
                 )}
                 <div ref={reviewListRef} className="studio-list-scroll" role="group" aria-label="Detected changes" onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
+                  {unitRefit && unitHint && activeVariant.unitFit && (
+                    <div className="studio-unit-fit" role="group" aria-label="Suggested units">
+                      <p>{unitHint.text}</p>
+                      <button type="button" className="studio-source-link" aria-disabled={loading || !!progress} onClick={applyUnitRefit}>
+                        Compare with {activeVariant.unitFit.side === "base" ? source.kind === "local" && source.baseFile.name : activeVariant.fileName} in {unitNames[activeVariant.unitFit.unit]}
+                      </button>
+                      {variants.length > 1 && <p>{activeVariant.unitFit.side === "base" ? "The base unit changes for every pair." : "Only this revision’s unit changes."} All revisions are compared again.</p>}
+                    </div>
+                  )}
                   {groupedChanges.length === 0 ? (
                     <div className="studio-panel-empty">
                       {rows.length === 0 ? withoutChanges(activeVariant.report) : "No matching changes."}
@@ -3519,7 +3601,7 @@ export function StudioApp() {
                         onChange={(e) => {
                           setLocalBase(e.target.files?.[0] ?? null);
                           setLocalBaseNameDraft(prev => ({ ...prev }));
-                          setLocalBaseUnit(defaults.base);
+                          setBaseUnitDraft({ value: defaults.base });
                           setCompareError(null);
                         }}
                       />
@@ -3596,7 +3678,7 @@ export function StudioApp() {
                       <p className="studio-source-note">Applies to the next comparison. Choose the same files and settings to restore saved decisions. Units are only needed for files without declared units.</p>
                       {unitlessModel(localBase) && (
                         <label>Base file units
-                          <select value={localBaseUnit} onChange={e => { setLocalBaseUnit(e.target.value as Unit); setCompareError(null); }}>
+                          <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
                             {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
                           </select>
                         </label>
@@ -3638,7 +3720,7 @@ export function StudioApp() {
                       )}
                       <p className="studio-source-note">The threshold applies to surfaces; CAD precision controls tessellation, not guaranteed accuracy.</p>
                       <button type="button" className="studio-source-link" onClick={() => {
-                        setLocalBaseUnit(defaults.base);
+                        setBaseUnitDraft({ value: defaults.base });
                         setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));
                         setLocalOptions(localDefaults);
                         setCompareError(null);
@@ -3738,7 +3820,7 @@ export function StudioApp() {
                                 setRecentLocal(review);
                                 setLocalBase(null);
                                 setLocalBaseNameDraft({ value: null });
-                                setLocalBaseUnit(defaults.base);
+                                setBaseUnitDraft({ value: defaults.base });
                                 setLocalOptions(localDefaults);
                                 setCompareError(null);
                                 setLocalNewSlots(review.files.slice(0, 4).map(() => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head })));
