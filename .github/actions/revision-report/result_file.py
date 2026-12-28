@@ -7,6 +7,9 @@ import os
 import re
 import stat
 
+# Machine identifier kept byte-for-byte compatible with v1 report consumers.
+REPORT_TOOL_V1 = "Datum CAD Review"
+
 LARGEST = 20_000_000  # bytes. A pair with 1,600 parts needs far less.
 # What GitHub would turn into a link, a mention or a reference, also in plain text.
 LINK = re.compile(r"://|www\.|GH-\d", re.I)

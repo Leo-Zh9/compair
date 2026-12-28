@@ -143,23 +143,40 @@ func (r *Runner) extractionLock(version, sum string) (*os.File, error) {
 	}
 }
 
-func regularArtifact(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode().IsRegular() && info.Size() > 0
-}
-
 // Preserve the extraction parser's format contract. When the worker supplies
 // source provenance, it must agree with the cache key. This is structural
 // validation, not a checksum audit of every derived artifact.
 func loadExtraction(dir, sum string) (*extraction.Extraction, error) {
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return nil, errors.New("missing extraction directory")
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("invalid extraction directory")
 	}
 	manifest := filepath.Join(dir, "extraction.json")
-	if !regularArtifact(manifest) {
-		return nil, errors.New("missing extraction manifest")
+	info, err = os.Lstat(manifest)
+	if err != nil {
+		return nil, err
 	}
-	e, err := extraction.Load(manifest)
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxExtractionManifestBytes {
+		return nil, errors.New("invalid extraction manifest size or type")
+	}
+	f, err := os.Open(manifest)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	// Limit even if a file grows after the stat. Never ask the general parser
+	// to allocate from an unbounded cached manifest.
+	b, err := io.ReadAll(io.LimitReader(f, maxExtractionManifestBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxExtractionManifestBytes {
+		return nil, errors.New("extraction manifest exceeded size limit")
+	}
+	e, err := extraction.Parse(b)
 	if err != nil {
 		return nil, err
 	}
@@ -180,9 +197,12 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	v += artifactCacheVersion
 	dir := filepath.Join(r.CacheDir, "extract", v, sum)
-	if e, err := loadExtraction(dir, sum); err == nil {
+	if e, err := r.verifiedExtraction(dir, sum); err == nil {
 		return e, dir, nil
+	} else if unavailableCache(err) {
+		return nil, "", err
 	}
 	lock, err := r.extractionLock(v, sum)
 	if err != nil {
@@ -191,8 +211,10 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 	defer lock.Close()
 	// Another process may have published while we waited. Never remove a
 	// valid final directory, including when other comparisons are using it.
-	if e, err := loadExtraction(dir, sum); err == nil {
+	if e, err := r.verifiedExtraction(dir, sum); err == nil {
 		return e, dir, nil
+	} else if unavailableCache(err) {
+		return nil, "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return nil, "", err
@@ -219,10 +241,15 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("invalid extraction output: %w", err)
 	}
+	if err := r.writeArtifactEvidence(tmp, e); err != nil {
+		return nil, "", fmt.Errorf("invalid extraction artifacts: %w", err)
+	}
 	// Only a corrupt previous directory is eligible for replacement. Publish
 	// the entire verified directory with one same-filesystem rename.
-	if prior, err := loadExtraction(dir, sum); err == nil {
+	if prior, err := r.verifiedExtraction(dir, sum); err == nil {
 		return prior, dir, nil
+	} else if unavailableCache(err) {
+		return nil, "", err
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return nil, "", err
