@@ -2,7 +2,7 @@
 
 Compair shows what changed between two versions of a CAD file, in the browser or on a GitHub pull request.
 
-[Review workbench](https://compair-cad.vercel.app/studio/?files=1) · [Compare two files](https://compair-cad.vercel.app/compare/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/6#issuecomment-7835386209) · [Documentation](docs/README.md)
+[Review workbench](https://compair-cad.vercel.app/studio/?files=1) · [Compare two files](https://compair-cad.vercel.app/compare/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
 
 ![A changed Jubilee extruder in Compair](docs/screenshots/review.png)
 
