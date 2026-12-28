@@ -74,11 +74,11 @@ The Action compares the PR head with the commit where its branch left the target
 
 ## Keep builds independent
 
-The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the comment appears before GitHub stops the job. The review itself has no time limit unless you set one ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
+The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the comment appears before GitHub stops the job. Without a limit of its own a review ends after 220 seconds, because earlier versions of the workflow allowed five minutes ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
 
-Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub leaves no job summary and no JSON report. None of this prevents merging when the workflow is optional.
+Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Only `fail-on` can turn the check red: when a change matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job stopped by GitHub can leave no report. None of this prevents merging when the workflow is optional.
 
-On pull requests from the same repository, the comment appears with the first finished file and says how far the review is, such as **2 of 7 files compared**. Further files update the same comment, at most every 20 seconds. A newer push starts it again, and a run that is stopped or fails says which files were not compared. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff, or a run ends before it has selected the files, the earlier comment can stay in place.
+On pull requests from the same repository, the Action updates its existing comment on each run. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff or a run is cancelled, GitHub may leave the earlier comment in place.
 
 ### Files that cannot be read
 
@@ -94,22 +94,20 @@ A part that finishes in time gets the same result on a slow runner as on a fast 
 
 ### Give a review more time
 
-A review has no time limit of its own. The limits for [one part and one file](#when-something-takes-too-long) stay, and `timeout-minutes` ends the whole job. A workflow from an earlier version allows five minutes. Give it an hour:
+When the time was not enough, the comment and the job summary say so near the top, also when the check is green. A workflow from an earlier version has five minutes for the job and no limit of its own for the review. Give it both, because raising `timeout-minutes` alone changes nothing:
 
 ```yaml
     timeout-minutes: 60
 ```
-
-To end the review before GitHub stops the job, also set `time-limit`:
 
 ```yaml
         with:
           time-limit: 3300
 ```
 
-`time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0, the default, means no limit. When the time was not enough, the comment and the job summary say so near the top, also when the check is green.
+`time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing, and the review keeps its 220 seconds. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
 
-The current supplied workflow pins `5fae875`, which ends a review after 220 seconds without this input, so keep it there. Workflows that still pin the earlier `4b6ad50` commit must use the `DATUM_TIME_LIMIT` environment variable instead: that version ignores the input, and GitHub warns about it. The variable still works in newer commits when the input is empty:
+The current supplied workflow pins `5fae875` and uses the input directly. Workflows that still pin the earlier `4b6ad50` commit must use the `DATUM_TIME_LIMIT` environment variable instead: that version ignores the input, and GitHub warns about it. The variable still works in newer commits when the input is empty:
 
 ```yaml
     timeout-minutes: 60
@@ -140,7 +138,7 @@ Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid runnin
               fixtures/*.step
   ```
 
-- A file that moved to another folder and was exported again is compared with the old one when it kept its name, although Git lists it as deleted and added. When several changed files have that name, their folders have to show which one became which. For files stored with Git LFS, an equal size also counts, except for STL. The comment shows both paths. A large move can need more than five minutes, so see [more time](#give-a-review-more-time). When there is no clear match, the files stay listed as deleted and added, and the job summary says why.
+- A file that moved to another folder and was exported again is compared with the old one when it kept its name, although Git lists it as deleted and added. When several changed files have that name, their folders have to show which one became which. For files stored with Git LFS, an equal size also counts, except for STL. The comment shows both paths. For a large move, allow [more time](#give-a-review-more-time). When there is no clear match, the files stay listed as deleted and added, and the job summary says why.
 - Set `unit` for unitless files and `surface-threshold` for sampled comparisons. The defaults are millimetres and 0.15 mm. STL and OBJ files carry no unit, and robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold. When the surfaces of two meshes differ by less than the threshold and nothing else was found, the report says so and gives the size of the model as read. Exact STEP checks ignore the sampled threshold.
 - Leave `fail-on` empty for advisory use. A value such as `geometry_modified,removed` fails the check for those change categories. A difference in what was left out, such as a text in a drawing, or below the threshold is shown in the comment but matches no category. A successful run confirms the comparison completed. Engineering approval remains with the reviewer.
 
@@ -195,7 +193,7 @@ For workflows that pin `dbc9f4d` or an older commit. Existing inputs, their defa
 
 - **The repository is called `compair` now.** Write `Leo-Zh9/compair@` and the commit after `uses:`. GitHub does not forward the earlier name there, and the job fails with `repository not found`.
 - **The first comment.** List the path of the workflow itself under `on.pull_request.paths`, or the pull request that updates it gets no comment.
-- **Time.** A review has no time limit of its own. Raise `timeout-minutes` as the supplied workflow has it ([more time](#give-a-review-more-time)).
+- **Time.** A review stops after 220 seconds in total, and what was not finished is named. If your files are large or you raised `timeout-minutes`, set [both limits](#give-a-review-more-time) as the supplied workflow has them.
 - **The check is green without `fail-on`,** also when a file could not be compared. The comment says so at the top. If you rely on a red check for that, set `fail-on`.
 - **`fail-on`.** Some edits that were listed as `position_modified` are now `geometry_modified`, and a file with a single part now lists its move. If you name only one of the two, check whether you want both. A renamed joint of a robot is `metadata_changed` now, and no longer `removed` and `added`.
 - **`paths` with several lines.** Every line counts now. Before, only the first one did. Remove the lines that you do not want.
@@ -205,7 +203,7 @@ For workflows that pin `dbc9f4d` or an older commit. Existing inputs, their defa
 
 From `ee09b75`, existing inputs, outputs and categories are the same. These inputs and file names changed:
 
-- **New `time-limit` input.** Set the review limit under `with:` ([example](#give-a-review-more-time)). Without one, a review has no limit, where it had 220 seconds. The legacy `DATUM_TIME_LIMIT` variable still works when `time-limit` is empty.
+- **New `time-limit` input.** Set the review limit under `with:` ([example](#give-a-review-more-time)). The legacy `DATUM_TIME_LIMIT` variable still works when `time-limit` is empty.
 - **Artifact and JSON file names (breaking).** The uploaded artifact is renamed from `datum-cad-review-...` to `compair-cad-review-...`, and the JSON file from `$RUNNER_TEMP/datum-report.json` to `$RUNNER_TEMP/compair-report.json`. Callers that read `outputs.report-json` are unaffected.
 
 Some results are different:

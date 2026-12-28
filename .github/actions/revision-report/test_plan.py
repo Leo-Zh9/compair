@@ -632,7 +632,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.commit({name: f"{i} old\n" * 50 for i, name in enumerate(names) if i != 0})
         self.commit({name: f"{i} old\n" * 50 + "new" for i, name in enumerate(names) if i != 2})
         event = self.event(pull_request={"number": 5}, repository={"visibility": "public"})
-        run = self.run_script("*", DATUM=engine, GITHUB_EVENT_PATH=event, DATUM_TIME_LIMIT="220")
+        run = self.run_script("*", DATUM=engine, GITHUB_EVENT_PATH=event)
         table, details = (self.tmp / "summary").read_text().split("\n## Detailed report\n")
         for text, count in ((table, 8), (details, 4)):
             literal = re.compile(r"`[^`\n]*`")
@@ -685,11 +685,12 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.assertIn("failed=false", self.output.read_text())
         self.assertRegex(self.log("datum ")[0], r"-time-limit [12]\d{3}ms ")
         # A limit that was enough is not mentioned. Without one, a file has only the limit of its own.
-        for limit in ("", 0):
-            _, text, _ = self.compare(["a.step"], self.DONE, limit=limit)
+        for limit, default, own in (("", {}, r"1[89]\d{4}"), ("", {"DATUM_DEFAULT_LIMIT": "0"}, r"16[12]\d{4}"),
+                                    (0, {}, r"16[12]\d{4}")):
+            _, text, _ = self.compare(["a.step"], self.DONE, limit=limit, **default)
             self.assertNotIn("time limit", text)
             self.assertNotIn("time limit", self.stderr)
-            self.assertRegex(self.log("datum ")[0], r"-time-limit 16[12]\d{4}ms ")
+            self.assertRegex(self.log("datum ")[0], f"-time-limit {own}ms ")
 
     def test_prints_never_cost_a_comparison(self):
         """A Git LFS store that hangs makes every print check hang. The files are compared all the same."""
@@ -801,7 +802,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         # left, so each limit has a range that no slow machine leaves and that no other limit reaches.
         for given, limit, below in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220),
                                     (dict(TIME_LIMIT="0", DATUM_TIME_LIMIT="900"), 1800, 900),
-                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 1800, 900)):
+                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0)):
             with self.subTest(**given):
                 (self.tmp / "log").unlink(missing_ok=True)
                 self.run_script("*.step", DATUM=engine, DATUM_PLANNED="false", **given)
@@ -823,7 +824,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
             self.run_script("*.step", "--plan")
             clock = self.tmp / "datum-started"
             clock.write_text(str(int(clock.read_text()) - seconds))
-            self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true", DATUM_TIME_LIMIT="220")
+            self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true")
             file = json.loads((self.tmp / "compair-report.json").read_text())["files"][0]
             self.assertEqual((file["state"], file.get("reason")), (state, self.LATE if seconds else None))
         self.assertEqual(len(self.log("datum")), 1)
@@ -1270,7 +1271,7 @@ esac"""
   *pulls/6*) git rev-parse HEAD ;;
   *) echo 1 > "{self.tmp}/ids"; printf '%s %s\\0' "$3" "${{!#}}" >> "{self.tmp}/bodies" ;;
 esac""")
-        return dict(GITHUB_EVENT_PATH=str(event), GH_TOKEN="secret", PATH=self.tools(), GITHUB_REPOSITORY="owner/repo",
+        return dict(GITHUB_EVENT_PATH=str(event), DATUM_COMMENT_TOKEN="secret", PATH=self.tools(), GITHUB_REPOSITORY="owner/repo",
                     GITHUB_SERVER_URL="https://github.com", GITHUB_RUN_ID="7")
 
     def bodies(self):
@@ -1279,7 +1280,7 @@ esac""")
     def test_the_comment_follows_the_review(self):
         self.with_limits(INTERVAL="1")
         # The second file ends only after the comment has shown the first one.
-        engine = f"""if [[ -n "${{GH_TOKEN:-}}" ]]; then exit 2; fi
+        engine = f"""if [[ -n "${{DATUM_COMMENT_TOKEN:-}}" ]]; then exit 2; fi
 if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.tmp}/bodies" && break; sleep 0.1; done; fi
 """ + self.DONE
         names = {"a.step": "%s", "b.step": "%s" + " " * 50}
@@ -1298,8 +1299,8 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
                 self.assertIn(f"**{NAME}** · 1 of 2 files compared · no changes detected", shown)
                 self.assertIn("a.step", shown)
                 self.assertNotIn("b.step", shown)
-        # Without a token nothing is said.
-        env = dict(self.pull_request(), GH_TOKEN="")
+        # Without the token of the Action nothing is said, also when the job has one for gh.
+        env = dict(self.pull_request(), DATUM_COMMENT_TOKEN="", GH_TOKEN="secret")
         self.compare(names, self.DONE, **env)
         self.assertEqual(self.bodies(), [])
 

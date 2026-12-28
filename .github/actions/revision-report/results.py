@@ -19,7 +19,10 @@ import result_file
 FOLDER = Path(os.environ["RUNNER_TEMP"])
 RESULTS = FOLDER / "datum-json"
 RENDER = Path(__file__).with_name("render_comment.py")
-TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or 0)  # seconds for the whole review, 0 for no limit
+# Workflows can stop the job after five minutes, so the review ends before that unless they set another limit.
+DEFAULT = 220
+# An Action that says what a stopped review did not compare turns the default off with DATUM_DEFAULT_LIMIT=0.
+TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or os.environ.get("DATUM_DEFAULT_LIMIT") or DEFAULT)
 CHANGES = 50_000  # in all files together. Every one costs time after the comparisons, which have used up theirs.
 PREVIEW = 100 * 1024 * 1024  # bytes. The page does not open a larger file from GitHub.
 STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970

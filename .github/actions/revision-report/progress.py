@@ -39,4 +39,4 @@ def post(token, running=False):
 
 
 if __name__ == "__main__":
-    post(os.environ.get("GH_TOKEN", ""))
+    post(os.environ.get("DATUM_COMMENT_TOKEN", ""))

@@ -6,7 +6,7 @@ exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65
 66 for a damaged file, 124 when the time ran out and 137 when the memory did. The tool writes
 datum-json/NUMBER.ATTEMPT/report.json and no other result.
 A file that fails, never ends or needs too much memory does not stop the others.
-With a token in GH_TOKEN the comment on the pull request follows the results, see progress.py.
+With a token in DATUM_COMMENT_TOKEN the comment on the pull request follows the results, see progress.py.
 Only this program reads the repository. The tools get the two versions of a file in datum-work, and run there.
 """
 
@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import progress
 from result_file import load
-from results import FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, WHY, is_step, read_files, tells, timed_out
+from results import DEFAULT, FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, WHY, is_step, read_files, tells, timed_out
 
 WORK = FOLDER / "datum-work"
 SITE = Path(__file__).resolve().parents[3] / "site"
@@ -44,19 +44,18 @@ POINTER = re.compile(rb"version https://git-lfs\..*size (\d+)\s*", re.S)
 # long for it: a file gets this many seconds while others are left, and after so many no further file is tried.
 EXAMPLE_FILE = 40
 EXAMPLE_FILES = 90
-EXAMPLE_LIMIT = 220  # seconds for all of the example, also without a limit for the review
 # Git LFS counts what it sends, so all files that are tried may load this many bytes together.
 EXAMPLE_LFS = 100_000_000
 
 INTERVAL = 20  # seconds between two updates of the comment, at least
-TOKEN = os.environ.pop("GH_TOKEN", "")  # the tools do not get it
+TOKEN = os.environ.pop("DATUM_COMMENT_TOKEN", "")  # the tools do not get it
 news, over = threading.Event(), threading.Event()  # a file has a result, and all of them have one
 
 setup = (FOLDER / "datum-setup.json").read_text(encoding="utf-8")
 examples = json.loads(setup)["examples"] if setup else []
 BASE, HEAD = os.environ["BASE"], os.environ["HEAD"]
 FAIL_ON, STL_DIR = ("" if setup else os.environ.get(key, "") for key in ("FAIL_ON", "STL_DIR"))
-deadline = STARTED + (min(TIME_LIMIT or EXAMPLE_LIMIT, EXAMPLE_LIMIT) if setup else TIME_LIMIT or float("inf"))
+deadline = STARTED + (min(TIME_LIMIT or DEFAULT, DEFAULT) if setup else TIME_LIMIT or float("inf"))
 
 # How many files are compared at the same time. The largest mesh that is accepted can need 3 GB.
 MEMORY_KB = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 1024 * 4 // 5
