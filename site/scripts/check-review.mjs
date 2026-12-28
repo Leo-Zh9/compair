@@ -518,6 +518,23 @@ async function drawings() {
     await p.getByRole("tab", { name: /Changes/ }).waitFor();
     await p.getByRole("button", { name: "Share" }).waitFor();
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "studio overflow");
+    const originalViewport = p.viewportSize();
+    await p.locator(".studio-panel").getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await p.setViewportSize({ width: 320, height: 800 });
+    await p.getByRole("button", { name: "Side by side" }).click();
+    const displayControls = p.getByRole("navigation", { name: "Side-by-side display controls" });
+    await displayControls.getByRole("button", { name: "Sync views" }).waitFor();
+    assert.equal(await displayControls.getByRole("button").evaluateAll(
+      (buttons) => buttons.every((button) => {
+        const box = button.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth;
+      }),
+    ), true, "split-view controls fit on a small phone");
+    await p.keyboard.press("s");
+    assert.equal(await displayControls.getByRole("button", { name: "Sync views" }).getAttribute("aria-pressed"), "false");
+    await p.keyboard.press("s");
+    await p.getByRole("button", { name: "Single view" }).click();
+    await p.setViewportSize(originalViewport);
     await p.getByRole("link", { name: SITE_NAME + " home" }).click();
     const compareFilesLink = p.getByRole("link", { name: "Compare files" });
     assert.match(await compareFilesLink.getAttribute("href"), /studio\/\?files=1$/);
@@ -2101,7 +2118,7 @@ async function drawings() {
       assert.equal(sent.length, blocked ? 0 : views.length);
       assert.ok(referrers.every((address) => address === site), "the address is in a header");
       assert.deepEqual(await context.cookies(), []);
-      assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), []);
+      assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), ["compair:recent-reviews:v1"]);
       assert.deepEqual(errors, []);
       await context.close();
     }

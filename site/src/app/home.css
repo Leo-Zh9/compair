@@ -51,19 +51,19 @@ html[data-studio-theme="light"] .home,
 html[data-studio-theme="dark"] .home,
 .home[data-studio-theme="dark"] {
   color-scheme: dark;
-  --home-bg: #111317;
-  --home-topbar: #14171D;
-  --home-surface: #1A1E26;
+  --home-bg: #050505;
+  --home-topbar: #080808;
+  --home-surface: #141414;
   --home-surface-subtle: rgba(255, 255, 255, 0.055);
   --home-surface-hover: rgba(255, 255, 255, 0.09);
   --home-ink: #F2F4F8;
-  --home-ink-2: #B6BCC8;
-  --home-ink-3: #969DAB;
-  --home-ink-inv: #111317;
+  --home-ink-2: #c0c0c0;
+  --home-ink-3: #aaa;
+  --home-ink-inv: #080808;
   --home-line: rgba(255, 255, 255, 0.09);
   --home-line-strong: rgba(255, 255, 255, 0.16);
   --home-accent-blue: #6EA9F5;
-  --home-stage: radial-gradient(ellipse 88% 76% at 50% 42%, #20252E 0%, #161A22 60%, #111317 100%);
+  --home-stage: #090909;
   --home-pill-active: rgba(255, 255, 255, 0.14);
   --home-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   --home-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 14px 34px -16px rgba(0, 0, 0, 0.58);

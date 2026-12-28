@@ -12,14 +12,14 @@ import {
 } from "@/components/studio/studioPrefs";
 import { seen } from "@/lib/analytics";
 import { softwareData } from "@/lib/discovery";
-import { previewParams } from "@/lib/githubPreview";
+import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
 import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
 import "./home.css";
 
 const studio = asset("/studio/");
 const example = studio + "?sample=" + DEFAULT_SAMPLE;
-const preview = studio + "?preview=1#" + previewParams({
+const preview = asset(previewHref({
   repo: "Leo-Zh9/compair", pr: "6", run: "50407352971",
   base: "eafaae95b8683f4c4f6de52fd16fd4733c3cc0c1",
   head: "3bc2b97023d2e77eac808e07f5aa520f11a2f36c",
@@ -28,7 +28,7 @@ const preview = studio + "?preview=1#" + previewParams({
     return { old: path, next: path };
   }),
   settings: { base: "mm", head: "mm", tolerance: 0.15 }, index: 0,
-});
+}));
 
 const SUPPORTED_EXTENSIONS = [
   "STEP", "IGES", "BREP", "STL", "OBJ", "3MF", "GLB", "glTF", "DAE",
@@ -111,7 +111,7 @@ export default function Home() {
     if (!prefsReady) return;
     const html = document.documentElement;
     html.dataset.studioTheme = theme;
-    html.style.backgroundColor = theme === "dark" ? "#111317" : "#F4F3EE";
+    html.style.backgroundColor = theme === "dark" ? "#050505" : "#F4F3EE";
     html.style.colorScheme = theme;
   }, [prefsReady, theme]);
 
@@ -236,7 +236,7 @@ export default function Home() {
               </tbody>
             </table>
             <div className="pr-footer">
-              <a href={preview}>Open 3D review <Arrow diagonal /></a>
+              <a href={preview}>Open pull request review <Arrow diagonal /></a>
             </div>
           </div>
         </section>
