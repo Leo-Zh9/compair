@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
-import { defaults, kind, SCALE_BRACKETS, type Settings } from "@/formats/settings";
+import { defaults, ext, kind, SCALE_BRACKETS } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
@@ -13,6 +13,7 @@ import { asset } from "@/lib/paths";
 import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
+import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { sampleByName, short } from "@/lib/samples";
@@ -90,6 +91,10 @@ const SHORTCUT_GROUPS = [
   { title: "Selection", items: [studioActions.isolate, studioActions.hide, studioActions.clear] },
   { title: "Interface", items: [studioActions.theme, studioActions.shortcuts] },
 ];
+
+function decisionStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
 
 function roundWipe(v: number): number {
   return Math.round(Math.max(0, Math.min(100, v)) * 10) / 10;
@@ -556,6 +561,8 @@ export function StudioApp() {
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
+  const decisionsRef = useRef<Record<string, Decisions>>({});
+  const decisionBindings = useRef(new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>());
   const [isolated, setIsolated] = useState(false);
   const [fitKey, setFitKey] = useState(0);
   const [focusKey, setFocusKey] = useState(0);
@@ -610,6 +617,31 @@ export function StudioApp() {
     const entries = saveRecentReview(review, recentRef.current);
     recentRef.current = entries;
     setRecent(entries);
+  }, []);
+
+  // Install source, comparison and restored decisions together, only for the
+  // request that is still current. No persistence writes during restoration.
+  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[]) => {
+    if (request.signal.aborted || compareAbortRef.current !== request) return false;
+    const storage = decisionStorage();
+    const next: Record<string, Decisions> = {};
+    const byKey = new Map<string, Decisions>();
+    const bindings = new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>();
+    revisions.forEach((variant, index) => {
+      const scope = scopes[index] ?? null;
+      // Identical report-bound pairs share decisions, independent of slot or label.
+      const map = scope ? byKey.get(scope.key) ?? readReviewDecisions(scope, storage) : {};
+      if (scope) byKey.set(scope.key, map);
+      next[variant.id] = map;
+      bindings.set(variant.id, { variant, scope });
+    });
+    decisionsRef.current = next;
+    decisionBindings.current = bindings;
+    setDecisions(next);
+    setSource(nextSource);
+    setVariants(revisions);
+    setActiveVariantId(revisions[0]?.id ?? "v1");
+    return true;
   }, []);
 
   const activeVariant = useMemo(
@@ -838,7 +870,8 @@ export function StudioApp() {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
-    setProgress(null);
+    if (!opts) pendingRestoreRef.current = null;
+    setProgress("Loading assembly…");
     setCompareError(null);
     setPrError(null);
     setLoading(true);
@@ -851,32 +884,18 @@ export function StudioApp() {
     setPartSearch("");
     setExpandedGroups(new Set());
     setDetailsOpen(false);
-    setDecisions({});
     setCopied(false);
 
     const meta = STUDIO_SAMPLES.find((s) => s.id === id) ?? STUDIO_SAMPLES[0];
-    setSampleId(id);
-    setSource({ kind: "sample", id, label: meta.label });
-    if (typeof window !== "undefined") {
-      const nextUrl = new URL(window.location.href);
-      if (nextUrl.searchParams.has("preview") || nextUrl.searchParams.get("sample") !== id) {
-        if (nextUrl.searchParams.has("preview")) {
-          nextUrl.search = "";
-          nextUrl.hash = "";
-        }
-        nextUrl.searchParams.set("sample", id);
-        nextUrl.searchParams.delete("files");
-        window.history.replaceState(window.history.state, "", nextUrl.toString());
-      }
-    }
+    const nextSource: SourceMeta = { kind: "sample", id, label: meta.label };
 
     try {
       if (id === "gantry-3way") {
         const loaded = await loadSample("gantry-review");
         abort.signal.throwIfAborted();
         const built = buildGantry3WayVariants(loaded);
-        setVariants(built);
-        setActiveVariantId(built[0].id);
+        // Demo revisions have no complete artifact pin here. Keep them session-only.
+        if (!installReview(abort, nextSource, built, built.map(() => null))) return;
         if (!opts?.preserveViewPrefs) {
           setLayout("split");
           setSynced(true);
@@ -895,8 +914,10 @@ export function StudioApp() {
           scene: loaded.scene,
           report: loaded.report,
         };
-        setVariants([rev]);
-        setActiveVariantId("v1");
+        const scope = info.source === "demo" ? null : await decisionScope({
+          kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
+        }, rev.report, rev.scene);
+        if (!installReview(abort, nextSource, [rev], [scope])) return;
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
           setSingleMode("standard");
@@ -907,18 +928,33 @@ export function StudioApp() {
         setFitKey((k) => k + 1);
         applyPendingRestore([rev], `sample:${id}`);
       }
+      setSampleId(id);
+      if (typeof window !== "undefined") {
+        const nextUrl = new URL(window.location.href);
+        if (nextUrl.searchParams.has("preview") || nextUrl.searchParams.get("sample") !== id) {
+          if (nextUrl.searchParams.has("preview")) {
+            nextUrl.search = "";
+            nextUrl.hash = "";
+          }
+          nextUrl.searchParams.set("sample", id);
+          nextUrl.searchParams.delete("files");
+          window.history.replaceState(window.history.state, "", nextUrl.toString());
+        }
+      }
     } catch (err) {
-      if (!abort.signal.aborted) {
-        setVariants([]);
-        setLoadError(err instanceof Error ? err.message : "Could not load sample.");
+      if (!abort.signal.aborted && compareAbortRef.current === abort) {
+        const message = err instanceof Error ? err.message : "Could not load sample.";
+        setLoadError(message);
+        if (decisionBindings.current.size) showToast("Could not load sample. Previous review is unchanged.");
       }
     } finally {
       if (compareAbortRef.current === abort) {
         compareAbortRef.current = null;
+        setProgress(null);
         setLoading(false);
       }
     }
-  }, [applyPendingRestore]);
+  }, [applyPendingRestore, installReview, showToast]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
@@ -933,9 +969,6 @@ export function StudioApp() {
       compareAbortRef.current = abort;
       if (!opts) pendingRestoreRef.current = null;
 
-      setSource({ kind: "pr", preview });
-      setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
-      setVariants([]);
       setCompareError(null);
       setPrError(null);
       setLoadError(null);
@@ -947,7 +980,6 @@ export function StudioApp() {
       setPartSearch("");
       setExpandedGroups(new Set());
       setDetailsOpen(false);
-      setDecisions({});
       setCopied(false);
       setLoading(true);
       setProgress(`Loading PR #${preview.pr}…`);
@@ -962,10 +994,10 @@ export function StudioApp() {
 
         setProgress(`Reading PR #${preview.pr}…`);
         const pair = await readPair(oldFile, newFile, abort.signal);
-        const settings: Settings = { ...preview.settings, precision: "auto" };
+        const settings = { ...preview.settings, precision: "auto" as const };
         const out = await compareFiles(
           pair,
-          (msg) => setProgress(`Comparing PR #${preview.pr} · ${msg}`),
+          (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing PR #${preview.pr} · ${msg}`); },
           settings,
           abort.signal,
         );
@@ -980,8 +1012,13 @@ export function StudioApp() {
           report: out.report,
           reviewSettings: settings,
         };
-        setVariants([rev]);
-        setActiveVariantId("v1");
+        const scope = await decisionScope({
+          kind: "pr", repo: preview.repo, pr: preview.pr,
+          base: { commit: preview.base, path: pairMeta.old },
+          head: { commit: preview.head, path: pairMeta.next }, settings,
+        }, rev.report, rev.scene);
+        if (!installReview(abort, { kind: "pr", preview }, [rev], [scope])) return;
+        setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
           setSingleMode("standard");
@@ -1004,6 +1041,7 @@ export function StudioApp() {
             : err instanceof Error ? err.message : "Could not load pull request.";
           setPrError(msg);
           setLoadError(msg);
+          if (decisionBindings.current.size) showToast("Could not load pull request. Previous review is unchanged.");
         }
       } finally {
         if (compareAbortRef.current === abort) {
@@ -1013,7 +1051,7 @@ export function StudioApp() {
         }
       }
     },
-    [applyPendingRestore, rememberReview],
+    [applyPendingRestore, installReview, rememberReview, showToast],
   );
 
   // Hydrate saved preferences + URL share parameters on mount
@@ -1155,6 +1193,7 @@ export function StudioApp() {
       compareAbortRef.current?.abort();
       const abort = new AbortController();
       compareAbortRef.current = abort;
+      pendingRestoreRef.current = null;
 
       setCompareError(null);
       setPrError(null);
@@ -1169,7 +1208,6 @@ export function StudioApp() {
       setPartSearch("");
       setExpandedGroups(new Set());
       setDetailsOpen(false);
-      setDecisions({});
       setCopied(false);
 
       try {
@@ -1177,19 +1215,33 @@ export function StudioApp() {
         abort.signal.throwIfAborted();
 
         const results: VariantRevision[] = [];
+        const scopes: (DecisionScope | null)[] = [];
+        let baseDigest: string | null | undefined;
         for (let i = 0; i < newFiles.length; i++) {
           const nf = newFiles[i];
           const label = `v${i + 1}`;
           setProgress(`Comparing Base → ${label} · Reading files…`);
           const pair = await readPair(baseFile, nf, abort.signal);
-          const settings: Settings = { ...defaults, precision: "auto" };
+          // The worker may transfer these buffers, so digest the actual bytes first.
+          // Reuse the immutable base File's digest and hash one buffer at a time.
+          if (baseDigest === undefined) baseDigest = await decisionDigest(pair[0].bytes);
+          abort.signal.throwIfAborted();
+          const headDigest = baseDigest ? await decisionDigest(pair[1].bytes) : null;
+          abort.signal.throwIfAborted();
+          const settings = { ...defaults, precision: "auto" as const };
           const out = await compareFiles(
             pair,
-            (msg) => setProgress(`Comparing Base → ${label} · ${msg}`),
+            (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
             settings,
             abort.signal,
           );
           abort.signal.throwIfAborted();
+          const scope = baseDigest && headDigest ? await decisionScope({
+            kind: "local", base: { sha256: baseDigest, extension: ext(baseFile.name) },
+            head: { sha256: headDigest, extension: ext(nf.name) }, settings,
+          }, out.report, out.scene) : null;
+          abort.signal.throwIfAborted();
+          scopes.push(scope);
           results.push({
             id: label,
             label,
@@ -1201,6 +1253,7 @@ export function StudioApp() {
           });
         }
 
+        if (!installReview(abort, { kind: "local", baseName: baseFile.name }, results, scopes)) return;
         const localKey = `local:${baseFile.name}`;
         setVersionNames((prev) => {
           const next = { ...prev };
@@ -1216,9 +1269,6 @@ export function StudioApp() {
           return next;
         });
 
-        setVariants(results);
-        setActiveVariantId(results[0].id);
-        setSource({ kind: "local", baseName: baseFile.name });
         if (results.length >= 2) {
           setLayout("split");
           setSynced(true);
@@ -1241,6 +1291,7 @@ export function StudioApp() {
       } catch (err) {
         if (!abort.signal.aborted) {
           setCompareError(err instanceof Error ? err.message : "Comparison failed.");
+          setFilesTab("local");
           setFilesOpen(true);
         }
       } finally {
@@ -1250,7 +1301,7 @@ export function StudioApp() {
         }
       }
     },
-    [localBaseCustomName, rememberReview],
+    [installReview, localBaseCustomName, rememberReview],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -1259,7 +1310,9 @@ export function StudioApp() {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
+    pendingRestoreRef.current = null;
     setPrError(null);
+    setLoading(false);
     setProgress("Resolving GitHub PR…");
     try {
       const preview = await findPreview(trimmed, abort.signal);
@@ -1277,6 +1330,7 @@ export function StudioApp() {
   const cancelCompare = useCallback(() => {
     compareAbortRef.current?.abort();
     compareAbortRef.current = null;
+    pendingRestoreRef.current = null;
     setProgress(null);
     setLoading(false);
   }, []);
@@ -1587,15 +1641,29 @@ export function StudioApp() {
 
   const setRowDecision = useCallback(
     (rowIdx: number, next: Decision) => {
-      const vid = selected?.kind === "change" ? selected.variantId : activeVariant?.id ?? "v1";
-      setDecisions((prev) => {
-        const map = { ...(prev[vid] ?? {}) };
-        if (map[rowIdx] === next) delete map[rowIdx];
-        else map[rowIdx] = next;
-        return { ...prev, [vid]: map };
-      });
+      if (compareAbortRef.current || (next !== "accepted" && next !== "investigate")) return;
+      const vid = selected?.kind === "change" ? selected.variantId : activeVariant?.id;
+      const variant = variants.find(v => v.id === vid);
+      const binding = vid ? decisionBindings.current.get(vid) : undefined;
+      const change = variant?.report.changes[rowIdx];
+      // Do not let a stale render or an uncertain row write an approval.
+      if (!vid || !variant || binding?.variant !== variant || !Number.isSafeInteger(rowIdx) || rowIdx < 0 ||
+          !change || (next === "accepted" && ["geometry_inconclusive", "unresolved_identity"].includes(change.category))) return;
+      const map = { ...(decisionsRef.current[vid] ?? {}) };
+      if (map[rowIdx] === next) delete map[rowIdx];
+      else map[rowIdx] = next;
+      const updated = { ...decisionsRef.current, [vid]: map };
+      if (binding.scope) {
+        for (const [id, other] of decisionBindings.current) {
+          if (other.scope?.key === binding.scope.key) updated[id] = map;
+        }
+      }
+      decisionsRef.current = updated;
+      setDecisions(updated);
+      // Keep the in-memory decision even if storage or hashing was unavailable.
+      writeReviewDecisions(binding.scope, map, decisionStorage());
     },
-    [selected, activeVariant],
+    [selected, activeVariant, variants],
   );
 
   const fitView = useCallback(() => setFitKey((k) => k + 1), []);
@@ -3202,7 +3270,7 @@ export function StudioApp() {
                       type="button"
                       className="studio-action-btn"
                       data-decision="accepted"
-                      disabled={isUncertain(selectedRow)}
+                      disabled={isUncertain(selectedRow) || loading || !!progress}
                       aria-pressed={(decisions[selectedVariant.id]?.[selectedRow.i]) === "accepted"}
                       onClick={() => setRowDecision(selectedRow.i, "accepted")}
                     >
@@ -3213,6 +3281,7 @@ export function StudioApp() {
                       type="button"
                       className="studio-action-btn"
                       data-decision="investigate"
+                      disabled={loading || !!progress}
                       aria-pressed={(decisions[selectedVariant.id]?.[selectedRow.i]) === "investigate"}
                       onClick={() => setRowDecision(selectedRow.i, "investigate")}
                     >

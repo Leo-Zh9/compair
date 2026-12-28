@@ -952,6 +952,10 @@ html[data-studio-theme="dark"] .home,
 }
 
 @media (max-width: 520px) {
+  .home-bar-inner {
+    gap: 4px;
+  }
+
   .home-bar nav a {
     padding: 0 7px;
     font-size: 12.5px;
@@ -997,7 +1001,13 @@ html[data-studio-theme="dark"] .home,
   }
 
   .pr-example :is(th, td) {
+    padding-inline: 7px;
     font-size: 12px;
+  }
+
+  .pr-example tbody th {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .pr-example tbody td:first-of-type,

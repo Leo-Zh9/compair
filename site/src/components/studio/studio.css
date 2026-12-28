@@ -2309,10 +2309,18 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   cursor: not-allowed;
 }
 
+.studio-sample-popover,
+.studio-share-popover,
+.studio-shortcuts-popover {
+  max-height: calc(100dvh - var(--studio-topbar-h) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* ── Shortcuts Popover (flush top-right below top bar) ─────────────────── */
 .studio-shortcuts-popover {
   position: fixed;
-  top: 52px;
+  top: calc(var(--studio-topbar-h) + 4px);
   right: 12px;
   width: 296px;
   max-width: calc(100vw - 24px);
@@ -2777,6 +2785,9 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 
 /* ── Responsive Breakpoints ────────────────────────────────────────────── */
 @media (max-width: 1080px) {
+  .studio-files-trigger-text {
+    display: none;
+  }
   .studio-sample-label {
     max-width: 168px;
   }
@@ -2855,6 +2866,7 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
     top: var(--studio-topbar-h);
     right: 0;
     bottom: 0;
+    height: auto;
     width: min(360px, 100vw);
     z-index: 35;
     box-shadow: var(--studio-shadow-popover);
@@ -2867,6 +2879,29 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
     to {
       transform: translateX(0);
     }
+  }
+}
+
+/* A short drawer cannot reserve independent scrolling panes for the list
+ * and details. Let the whole review scroll, keeping the close control visible. */
+@media (max-width: 900px) and (max-height: 450px) {
+  .studio-panel {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .studio-panel-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--studio-surface-panel);
+  }
+  .studio-list-scroll {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .studio-inspector {
+    max-height: none;
+    overflow: visible;
   }
 }
 
@@ -3005,12 +3040,12 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
     width: max-content;
   }
   .studio-mode-group {
-    grid-template-columns: repeat(3, 52px);
-    width: 156px;
+    grid-template-columns: repeat(3, 54px);
+    width: 162px;
   }
   .studio-mode-indicator,
   .studio-mode-btn {
-    width: 52px;
+    width: 54px;
     font-size: 10.5px;
   }
   .studio-bar-btn {
