@@ -2815,6 +2815,15 @@ async function studioDecisionPersistence() {
   try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
+    await p.addInitScript(() => {
+      const read = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = async function() {
+        if (this instanceof File && this.name === "delayed.obj" && window.holdLocalRead) {
+          await new Promise(resolve => { window.releaseLocalRead = resolve; });
+        }
+        return read.call(this);
+      };
+    });
     const storeKey = "compair:studio-decisions:v1";
     const mesh = (height, name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(
       `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
@@ -2849,6 +2858,46 @@ async function studioDecisionPersistence() {
     assert.ok(stored);
     assert.doesNotMatch(stored, /base\.obj|revision\.obj|geometry_modified/);
     assert.equal(JSON.parse(stored).entries.length, 1);
+
+    // Starting a local batch is transactional: failed/cancelled new drafts
+    // leave the installed decision, selected row, category and hidden part intact.
+    const installedUrl = p.url();
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    const trigger = p.getByRole("button", { name: /^Files and versions/ });
+    const category = p.getByRole("button", { name: "Filter changes by category" });
+    const currentRow = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row[aria-pressed=true]");
+    await category.click();
+    await p.getByRole("option", { name: /Reshaped/ }).click();
+    await p.getByRole("button", { name: "Hide selected", exact: true }).click();
+    if (!await currentRow.count()) await chooseRow();
+    const context = { row: await currentRow.getAttribute("data-review-change"), hidden: await p.locator(".studio-hidden-strip").textContent(), filter: await category.getAttribute("title") };
+    const assertContext = async () => {
+      assert.equal(p.url(), installedUrl);
+      assert.equal(await pressed(), "true");
+      assert.equal(await currentRow.getAttribute("data-review-change"), context.row);
+      assert.equal(await p.locator(".studio-hidden-strip").textContent(), context.hidden);
+      assert.equal(await category.getAttribute("title"), context.filter);
+    };
+    await trigger.click();
+    await picker.getByLabel("Base version name").fill("Draft local label");
+    await picker.locator('input[type=file]').nth(1).setInputFiles(mesh(28, "delayed.obj"));
+    await p.evaluate(() => { window.holdLocalRead = true; });
+    await picker.getByRole("button", { name: "Compare", exact: true }).click();
+    await p.waitForFunction(() => typeof window.releaseLocalRead === "function");
+    await assertContext();
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await p.evaluate(() => { window.holdLocalRead = false; window.releaseLocalRead(); });
+    await assertContext();
+    await trigger.click();
+    assert.equal(await picker.getByLabel("Base version name").inputValue(), "Draft local label");
+    await picker.locator('input[type=file]').nth(1).setInputFiles({ name: "broken.obj", mimeType: "text/plain", buffer: Buffer.from("invalid model") });
+    await picker.getByRole("button", { name: "Compare", exact: true }).click();
+    await picker.locator(".studio-error-line").waitFor();
+    assert.equal(await picker.getByLabel("Base version name").inputValue(), "Draft local label");
+    await picker.getByRole("button", { name: "Close modal" }).click();
+    await assertContext();
+    await p.getByRole("button", { name: "Show all", exact: true }).click();
+    await p.getByRole("button", { name: "Clear category filter", exact: true }).click();
 
     // A pending sample must not relabel the reviewed local result. Supersede it
     // with a supported-extension but unreadable pair, then let the sample finish.

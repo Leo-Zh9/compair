@@ -17,6 +17,7 @@ import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecision
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
+import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
@@ -1200,15 +1201,6 @@ export function StudioApp() {
       setProgress("Preparing reader…");
       setLoading(false);
       setFilesOpen(false);
-      setSelected(null);
-      setHoverInfo(null);
-      setHiddenKeys(new Set());
-      setIsolated(false);
-      setFilterCat("all");
-      setPartSearch("");
-      setExpandedGroups(new Set());
-      setDetailsOpen(false);
-      setCopied(false);
 
       try {
         await prepareReader([baseFile.name, ...newFiles.map((f) => f.name)]);
@@ -1216,6 +1208,7 @@ export function StudioApp() {
 
         const results: VariantRevision[] = [];
         const scopes: (DecisionScope | null)[] = [];
+        const completedMeshes = new CompletedBatchMeshes();
         let baseDigest: string | null | undefined;
         for (let i = 0; i < newFiles.length; i++) {
           const { file: nf, settings } = pairs[i];
@@ -1235,6 +1228,7 @@ export function StudioApp() {
             abort.signal,
           );
           abort.signal.throwIfAborted();
+          out.scene = completedMeshes.reuse(out.scene, batchMeshScope(baseFile.name, nf.name, settings, out.report));
           const scope = baseDigest && headDigest ? await decisionScope({
             kind: "local", base: { sha256: baseDigest, extension: ext(baseFile.name) },
             head: { sha256: headDigest, extension: ext(nf.name) }, settings,
@@ -1256,6 +1250,15 @@ export function StudioApp() {
           kind: "local", baseName: baseFile.name, baseFile,
           nameSlots: pairs.map((pair, i) => ({ id: pair.id, file: pair.file, variantId: results[i].id })),
         }, results, scopes)) return;
+        setSelected(null);
+        setHoverInfo(null);
+        setHiddenKeys(new Set());
+        setIsolated(false);
+        setFilterCat("all");
+        setPartSearch("");
+        setExpandedGroups(new Set());
+        setDetailsOpen(false);
+        setCopied(false);
         const localKey = `local:${baseFile.name}`;
         setVersionNames((prev) => {
           const next = { ...prev };
