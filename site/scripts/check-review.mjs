@@ -2600,8 +2600,12 @@ async function drawings() {
   await memoryBudget();
   await reviewAppearance();
   await studioDepthPrecision();
+  await studioHoverCoalescing();
+  await studioNativeIntake();
+  await studioSampleAbort();
   await studioVariantExport();
   await studioDecisionPersistence();
+  await studioOccurrenceIdentity();
   await studioComparisonSettings();
   await studioUnitRefit();
   await checkResponsive();
@@ -2995,6 +2999,93 @@ async function studioVariantExport() {
   }
 }
 
+// Repeated identical OBJ names are not a single physical part.
+async function studioOccurrenceIdentity() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    // Count actual triangles rendered in each scissored Studio pane, not CSS
+    // flags alone. Each input occurrence is one triangle.
+    await p.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype;
+      const clear = proto.clear, arrays = proto.drawArrays, elements = proto.drawElements;
+      const own = gl => gl.canvas.closest?.(".studio-stage");
+      window.pinTriangles = {};
+      proto.clear = function(...args) {
+        if (own(this)) window.pinTriangles = {};
+        return clear.apply(this,args);
+      };
+      function count(gl, mode, n) {
+        if (own(gl) && mode === gl.TRIANGLES) {
+          const x = gl.getParameter(gl.VIEWPORT)[0];
+          window.pinTriangles[x] = (window.pinTriangles[x] || 0) + n / 3;
+        }
+      }
+      proto.drawArrays = function(mode, first, n) { count(this, mode, n); return arrays.call(this,mode,first,n); };
+      proto.drawElements = function(mode,n,type,offset) { count(this, mode, n); return elements.call(this,mode,n,type,offset); };
+    });
+    const pins = (move, name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(Array.from({ length: 12 }, (_, i) => {
+      const x = 4 * i + (i === 7 ? move : 0);
+      return `o pin\nv ${x} 0 0\nv ${x+1} 0 0\nv ${x} 1 0\nf -3 -2 -1\n`;
+    }).join("")) });
+    await p.goto(root + "studio/?files=1");
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    await files.waitFor();
+    await files.locator("input[type=file]").nth(0).setInputFiles(pins(0,"before.obj"));
+    await files.locator("input[type=file]").nth(1).setInputFiles(pins(2,"after.obj"));
+    await files.getByRole("button", { name: "Compare", exact: true }).click();
+    const changes = p.getByRole("group", { name: "Detected changes" });
+    const row = changes.locator(".studio-list-row");
+    await row.waitFor();
+    assert.equal(await row.count(),1);
+    assert.match(await row.textContent(), /Moved.*2 mm/);
+    const btn = name => p.getByRole("button", {name, exact:true});
+    await btn("Side by side").click();
+    const actual = async (each) => {
+      await p.waitForFunction(n => {
+        const counts = Object.values(window.pinTriangles);
+        return counts.length === 2 && counts.every(v => v === n);
+      },each);
+    };
+    await actual(12);
+    await row.click();
+    await btn("Flag").click();
+    assert.equal(await btn("Flag").getAttribute("aria-pressed"),"true");
+    await btn("Hide selected").click();
+    await p.locator(".studio-bottom-bar").getByRole("button",{name:"Reset view",exact:true}).click();
+    await actual(11);
+    await p.locator(".studio-hidden-strip").getByText("1 hidden").waitFor();
+    assert.equal(await row.locator("xpath=..").getAttribute("data-hidden"),"true");
+    await p.getByRole("tab",{name:/All parts/}).click();
+    const parts=p.getByRole("group",{name:"All parts in assembly"});
+    assert.equal(await parts.locator(".studio-list-row").count(),12);
+    assert.equal(await parts.locator("[data-hidden=true]").count(),1);
+    await parts.getByRole("button",{name:"Unhide Pin",exact:true}).click();
+    await actual(12);
+    assert.equal(await parts.locator("[data-hidden=true]").count(),0);
+    await p.getByRole("tab",{name:/Changes/}).click();
+    await row.click();
+    assert.equal(await btn("Flag").getAttribute("aria-pressed"),"true");
+    await btn("Isolate").click();
+    await actual(1);
+    await btn("Isolate").click();
+    await p.locator(".studio-bottom-bar").getByRole("button",{name:"Reset view",exact:true}).click();
+    await actual(12);
+    const share = btn("Share link");
+    await share.click();
+    const download = p.waitForEvent("download");
+    await btn("Save JSON").click();
+    const exported=JSON.parse(await readFile(await(await download).path(),"utf8"));
+    assert.deepEqual(exported.report.counts,{position_modified:1});
+    assert.deepEqual(exported.report.changes[0].occ,{base:[7],head:[7]});
+    assert.deepEqual(Object.values(exported.review),["investigate"]);
+    console.log("Studio repeated-name occurrence identity, rendered hide/isolate and decision scope passed");
+  } finally { await browser.close(); }
+}
+
 // Decisions belong to the exact report and pair, not a file name, slot, or URL.
 async function studioDecisionPersistence() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
@@ -3139,7 +3230,7 @@ async function studioDecisionPersistence() {
     let release, started;
     const gate = new Promise(resolve => { release = resolve; });
     const requested = new Promise(resolve => { started = resolve; });
-    await p.route(failedSample, async route => { started(); await gate; await route.fulfill({ status: 500, body: "" }); });
+    await p.route(failedSample, async () => { started(); await gate; });
     await intake.click();
     await samples.getByRole("button", { name: "Voron Tap" }).focus();
     await samples.getByRole("button", { name: "Voron Tap" }).press("Enter");
@@ -3147,11 +3238,11 @@ async function studioDecisionPersistence() {
     await intakeDialog.waitFor({ state: "hidden" });
     assert.equal(await intake.evaluate(el => document.activeElement === el), true);
     await unchanged();
+    const sampleResponse = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/voron-tap-r6-r8/report.json"));
     await p.getByRole("button", { name: "Cancel", exact: true }).click();
     await unchanged();
-    const sampleResponse = p.waitForResponse(response => response.url().endsWith("/samples/voron-tap-r6-r8/report.json"));
     release();
-    await sampleResponse;
+    assert.match((await sampleResponse).failure()?.errorText ?? "", /ABORTED/);
     await p.unroute(failedSample);
     await p.route(failedSample, route => route.fulfill({ status: 500, body: "" }));
     await intake.click();
@@ -3170,21 +3261,44 @@ async function studioDecisionPersistence() {
     // A pending sample must not relabel the reviewed local result. Supersede it
     // with a supported-extension but unreadable pair, then let the sample finish.
     const originalUrl = p.url();
+    const assembly = p.locator(".studio-files-trigger");
+    const originalAssembly = await assembly.innerText();
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    const sharePanel = p.getByRole("dialog", { name: "Share link" });
+    const downloadReport = async () => {
+      await share.click();
+      const saved = p.waitForEvent("download");
+      await sharePanel.getByRole("button", { name: "Save JSON", exact: true }).click();
+      const report = JSON.parse(await readFile(await (await saved).path(), "utf8"));
+      assert.equal(report.title, "base.obj → revision.obj");
+      assert.deepEqual(Object.values(report.review), ["investigate"]);
+      await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
+      return report;
+    };
+    const originalExport = await downloadReport();
+    const assertOriginalExport = async () => {
+      assert.deepEqual(await downloadReport(), originalExport);
+      assert.equal(await assembly.innerText(), originalAssembly);
+    };
+
+    // A pending sample must not relabel the reviewed local result. Superseding
+    // it with an unreadable local pair must abort its real request.
     let releaseSample, sampleRequested;
     const sampleGate = new Promise(resolve => { releaseSample = resolve; });
     const sampleStarted = new Promise(resolve => { sampleRequested = resolve; });
     const delayedSample = "**/samples/stealthburner-cw2/report.json";
-    await p.route(delayedSample, async route => {
+    await p.route(delayedSample, async () => {
       sampleRequested();
       await sampleGate;
-      await route.continue();
+      // The aborted intercepted request is never completed by this handler.
     });
-    const assembly = p.locator(".studio-files-trigger");
     await assembly.click();
     await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Stealthburner CW2" }).click();
     await sampleStarted;
     assert.equal(p.url(), originalUrl);
     assert.doesNotMatch(await assembly.innerText(), /Stealthburner/);
+    assert.equal(await assembly.innerText(), originalAssembly);
+    const sampleCancelled = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/stealthburner-cw2/report.json"));
     await p.evaluate(() => {
       const transfer = new DataTransfer();
       transfer.items.add(new File([""], "broken-base.obj"));
@@ -3193,25 +3307,13 @@ async function studioDecisionPersistence() {
     });
     const files = p.getByRole("dialog", { name: "Files and versions" });
     await files.locator(".studio-error-line").waitFor();
-    const sampleFinished = p.waitForResponse(response => response.url().endsWith("/samples/stealthburner-cw2/report.json"));
+    assert.match((await sampleCancelled).failure()?.errorText ?? "", /ERR_ABORTED/);
     releaseSample();
-    await sampleFinished;
     await p.unroute(delayedSample);
     await files.getByRole("button", { name: "Close modal" }).click();
     await chooseRow();
     assert.equal(await pressed(), "true");
     assert.equal(p.url(), originalUrl);
-    const share = p.getByRole("button", { name: "Share link", exact: true });
-    const sharePanel = p.getByRole("dialog", { name: "Share link" });
-    const assertOriginalExport = async () => {
-      await share.click();
-      const saved = p.waitForEvent("download");
-      await sharePanel.getByRole("button", { name: "Save JSON", exact: true }).click();
-      const report = JSON.parse(await readFile(await (await saved).path(), "utf8"));
-      assert.equal(report.title, "base.obj → revision.obj");
-      assert.deepEqual(Object.values(report.review), ["investigate"]);
-      await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
-    };
     await assertOriginalExport();
 
     // A cancelled PR resolution also leaves the last installed source intact.
@@ -3598,7 +3700,7 @@ async function studioUnitRefit() {
       await action.press("Enter");
       if (moveFocus) {
         await progress.waitFor();
-        await p.getByRole("button", { name: "Select assembly" }).focus();
+        await p.locator(".studio-files-trigger").focus();
       }
       await progress.waitFor({ state: "hidden" });
       await hint.waitFor({ state: "hidden" });
@@ -3739,8 +3841,8 @@ async function studioUnitRefit() {
     await holdReader();
     await action.click();
     await p.getByText(/Holding refit for cancellation/).waitFor();
-    await p.getByRole("button", { name: "Select assembly" }).click();
-    await p.getByRole("option", { name: "Jubilee Extruder" }).click();
+    await p.locator(".studio-files-trigger").click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Jubilee Extruder" }).click();
     await p.unroute(worker);
     await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
     await hint.waitFor({ state: "hidden" });
@@ -3757,7 +3859,7 @@ async function studioUnitRefit() {
     }), "short drawer keeps the explicit fit action reachable");
     await p.setViewportSize({ width: 1440, height: 900 });
     await waitRefit(true);
-    assert.equal(await p.getByRole("button", { name: "Select assembly" }).evaluate(el => document.activeElement === el), true,
+    assert.equal(await p.locator(".studio-files-trigger").evaluate(el => document.activeElement === el), true,
       "successful refit does not steal focus after the user moves it");
     const secondFixed = await download();
     assert.equal(secondFixed.title, "base-meters.obj → second.obj", "refit keeps the selected revision");
@@ -3786,4 +3888,190 @@ async function studioUnitRefit() {
   } finally {
     await browser.close();
   }
+}
+// Hover work follows the newest pointer position, but selecting is immediate.
+async function studioHoverCoalescing() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await p.addInitScript(() => {
+      const rect = HTMLElement.prototype.getBoundingClientRect;
+      window.studioCanvasBoundsReads = 0;
+      HTMLElement.prototype.getBoundingClientRect = function() {
+        if (this instanceof HTMLCanvasElement && this.closest(".studio-stage")) window.studioCanvasBoundsReads++;
+        return rect.call(this);
+      };
+    });
+    const btn = name => p.getByRole("button", { name, exact: true });
+    await p.goto(root + "studio/?sample=gantry-review");
+    const changes = p.getByRole("group", { name: "Detected changes" });
+    await changes.waitFor();
+    const canvas = p.locator(".studio-stage canvas");
+    await canvas.waitFor();
+    const tip = p.locator(".studio-hover-tip");
+    const point = await canvas.evaluate(async el => {
+      const r = el.getBoundingClientRect();
+      for (const y of [.38,.44,.5,.56,.62]) for (const x of [.35,.42,.49,.56,.63,.70]) {
+        const clientX = r.left + x * r.width, clientY = r.top + y * r.height;
+        el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX, clientY, buttons: 0 }));
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const status = document.querySelector(".studio-hover-tip-status")?.textContent || "";
+        if (/Moved|Added|Reshaped|Removed/.test(status)) return { x: clientX, y: clientY };
+      }
+      return null;
+    });
+    assert.ok(point, "a changed part is available for genuine 3D selection");
+    await tip.waitFor();
+    const expected = await tip.locator(".studio-hover-tip-name").textContent();
+    const reads = await canvas.evaluate(async (el, point) => {
+      window.studioCanvasBoundsReads = 0;
+      for (let i = 0; i < 30; i++) el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0, clientX: point.x + (i % 2), clientY: point.y }));
+      const synchronous = window.studioCanvasBoundsReads;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return { synchronous, total: window.studioCanvasBoundsReads };
+    }, point);
+    assert.equal(reads.synchronous, 0, "no synchronous hover raycast for each pointermove");
+    assert.ok(reads.total <= 4, `one coalesced hover lookup, got ${reads.total} bounds reads`);
+    assert.equal(await tip.locator(".studio-hover-tip-name").textContent(), expected);
+    await canvas.evaluate(async (el, point) => {
+      el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0, clientX: point.x, clientY: point.y }));
+      el.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false }));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }, point);
+    await tip.waitFor({ state: "hidden" });
+    await p.mouse.click(point.x, point.y);
+    const selected = changes.locator(".studio-list-row[aria-pressed=true], .studio-group-main-btn[aria-pressed=true]");
+    await selected.waitFor();
+    assert.match(await selected.textContent(), new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+    await btn("Hide selected").click();
+    await p.locator(".studio-hidden-strip").waitFor();
+    await btn("Show all").click();
+    const first = changes.locator(".studio-list-row, .studio-group-main-btn").first();
+    await first.focus();
+    await p.keyboard.press("Enter");
+    assert.equal(await first.getAttribute("aria-pressed"), "true");
+    await btn("Wipe").click();
+    await p.getByRole("textbox", { name: "Wipe percentage" }).fill("0");
+    await p.getByRole("textbox", { name: "Wipe percentage" }).press("Enter");
+    await p.mouse.move(point.x, point.y);
+    await p.mouse.move(5, 5);
+    await tip.waitFor({ state: "hidden" });
+    await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await btn("Side by side").click();
+    const pane = p.locator(".studio-pane-canvas").first();
+    await pane.waitFor();
+    const box = await pane.boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.move(5, 5);
+    await tip.waitFor({ state: "hidden" });
+    assert.equal(await p.getByText("WebGL could not be initialized or was lost", { exact: false }).count(), 0);
+    console.log("Studio hover coalescing, selection, hide, keyboard, wipe and narrow layout passed");
+  } finally {
+    await browser.close();
+  }
+}
+
+
+
+// Use the actual browser file picker: keyboard on desktop and a touch tap on
+// a coarse-pointer viewport. The selected local draft survives an empty event.
+async function studioNativeIntake() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const touch of [false,true]) {
+      const p = await browser.newPage({ viewport: {width:touch?390:1280,height:844}, isMobile:touch, hasTouch:touch });
+      await p.goto(root+"studio/?files=1");
+      const files = p.getByRole("dialog",{name:"Files and versions"});
+      const base = files.getByLabel("Base file",{exact:true});
+      const head = files.getByLabel("v1 file",{exact:true});
+      await base.waitFor({state:"attached"});
+      assert.equal(await base.evaluate(el=>el.accept.split(",").includes(".step")),!touch);
+      assert.equal(await head.evaluate(el=>el.accept.split(",").includes(".step")),!touch);
+      if (touch) {
+        assert.equal(await base.getAttribute("accept"),null);
+        assert.equal(await head.getAttribute("accept"),null);
+      }
+      const obj = name => ({name,mimeType:"text/plain",buffer:Buffer.from("o pin\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")});
+      const choose = async (input, version, filename) => {
+        const chooser = p.waitForEvent("filechooser");
+        if (touch) await input.locator("xpath=..").tap();
+        else {
+          await files.getByLabel(version,{exact:true}).focus();
+          await p.keyboard.press("Tab");
+          assert.ok(await input.evaluate(el=>el===document.activeElement));
+          assert.equal(await input.locator("xpath=..").evaluate(el=>getComputedStyle(el).outlineWidth),"2px");
+          await p.keyboard.press("Enter");
+        }
+        await (await chooser).setFiles(obj(filename));
+        await input.locator("xpath=..").getByText(filename,{exact:true}).waitFor();
+      };
+      await choose(base,"Base version name","base.obj");
+      await choose(head,"v1 version name","head.obj");
+      // A file change with no selection must not delete the existing draft.
+      await base.dispatchEvent("change");
+      await head.dispatchEvent("change");
+      await base.locator("xpath=..").getByText("base.obj",{exact:true}).waitFor();
+      await head.locator("xpath=..").getByText("head.obj",{exact:true}).waitFor();
+      assert.equal(await files.getByRole("button",{name:"Compare",exact:true}).isEnabled(),true);
+      await p.close();
+    }
+    console.log("Studio file slots open the actual native picker from keyboard and touch");
+  } finally { await browser.close(); }
+}
+
+// Hold the three public assets before any data can load. Observe every real
+// fetch signal and browser request failure for cancel, replacement and route exit.
+async function studioSampleAbort() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args:["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const action of ["cancel","replace","leave"]) {
+      const p = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:"reduce"});
+      await p.addInitScript(() => {
+        window.sampleFetches = [];
+        const fetch = window.fetch;
+        window.fetch = function(url, init) {
+          if (typeof url==="string" && url.includes("/samples/gantry-review/")) {
+            const signal=init?.signal;
+            const item={url,aborted:signal?.aborted??false,hasSignal:!!signal};
+            signal?.addEventListener("abort",()=>{item.aborted=true;},{once:true});
+            window.sampleFetches.push(item);
+          }
+          return fetch.call(this,url,init);
+        };
+      });
+      // Keep intercepted asset bodies pending until the browser cancels them.
+      await p.route("**/samples/gantry-review/**",()=>{});
+      await p.goto(root+"studio/?files=1");
+      await p.getByRole("dialog",{name:"Files and versions"}).waitFor();
+      await p.keyboard.press("Escape");
+      await p.locator(".studio-files-trigger").click();
+      await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Gantry Assembly",exact:true}).click();
+      await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.hasSignal&&!e.aborted));
+      const files=["scene.json","report.json","geometry.bin"];
+      const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/gantry-review/"+file)}));
+      if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
+      if(action==="replace"){
+        await p.locator(".studio-files-trigger").click();
+        await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Jubilee Extruder",exact:true}).click();
+      }
+      if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
+      await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.aborted));
+      for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
+      if(action==="replace") {
+        await p.getByRole("group",{name:"Detected changes"}).waitFor();
+        assert.match(await p.locator(".studio-files-trigger").innerText(), /Jubilee Extruder/);
+      }
+      if(action==="leave") await p.waitForURL(root);
+      await p.close();
+    }
+    console.log("Cancel, replacement and route exit abort all three actual sample requests");
+  } finally { await browser.close(); }
 }

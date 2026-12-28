@@ -2684,6 +2684,11 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   background: var(--studio-surface-hover);
 }
 
+.studio-file-slot:focus-within {
+  outline: 2px solid var(--studio-ink);
+  outline-offset: 2px;
+}
+
 .studio-file-slot[data-filled="true"] {
   border-style: solid;
 }
