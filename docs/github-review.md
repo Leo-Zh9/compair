@@ -103,13 +103,7 @@ When the time was not enough, the comment and the job summary say so near the to
 
 `time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing, and the review keeps its 220 seconds. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0 means no limit. When GitHub stops the job itself, there is no report at all. The limits for one part and one file stay.
 
-The input needs a commit of the Action that is newer than `4b6ad50`, which the supplied workflow pins. That commit ignores the input, and GitHub warns about an unexpected input. It reads the variable `DATUM_TIME_LIMIT` instead, as the supplied workflow sets it. The variable still works in newer commits when the input is not set:
-
-```yaml
-    timeout-minutes: 60
-    env:
-      DATUM_TIME_LIMIT: 3300
-```
+The supplied workflow pins `5fae875` and sets `time-limit: 3300` directly under `with:`. Older workflows pinned to `4b6ad50` read the legacy `DATUM_TIME_LIMIT` environment variable instead (which still works as a fallback when `time-limit` is empty).
 
 ## Custom author
 
