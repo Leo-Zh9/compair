@@ -244,7 +244,9 @@ async function drawings() {
   const [old, next] = ["a", "b"].map((c) => c.repeat(40));
   try {
     for (const deviceScaleFactor of [1, 2]) {
-      const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor, reducedMotion: "reduce",
+      // Give the fitted plate room vertically after a downward drag and zoom.
+      // The width check still exercises the full-width review viewport.
+      const p = await browser.newPage({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor, reducedMotion: "reduce",
         permissions: ["clipboard-write", "clipboard-read"] });
       p.setDefaultTimeout(18000);
       const btn = (name) => p.getByRole("button", { name, exact: true });
@@ -319,8 +321,12 @@ async function drawings() {
       const zoomed = await drawn();
       near(zoomed.left, moved.left, 3);
       near(zoomed.top, moved.top, 3);
-      assert.ok((await camera()).distance < 0.9 * whole.distance);
-      assert.ok(zoomed.line >= 1);
+      const zoomedCamera = await camera();
+      assert.ok(zoomedCamera.distance < 0.9 * whole.distance);
+      const expectedBottom = moved.top + (moved.bottom - moved.top) * whole.distance / zoomedCamera.distance;
+      assert.ok(expectedBottom < zoomed.place.y + zoomed.place.height - 5, "the lower side stays visible for measuring line width");
+      near(zoomed.bottom, expectedBottom, 5);
+      assert.ok(zoomed.line >= 1, "a zoomed line is " + zoomed.line + " pixels wide");
       await btn("Fit").click();
       near((await drawn()).left, start.left);
 
