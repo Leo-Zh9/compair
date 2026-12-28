@@ -1985,7 +1985,8 @@ export function StudioViewport(props: StudioViewportProps) {
           3D viewport unavailable
         </strong>
         <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>
-          WebGL could not be initialized or was lost. Reload the page or enable hardware acceleration.
+          WebGL could not be initialized or was lost. The change list and report download still work. Reload the
+          page or enable hardware acceleration.
         </span>
       </div>
     </div>

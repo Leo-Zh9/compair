@@ -2606,14 +2606,16 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 }
 
 /* Optional settings belong to the next comparison, not the displayed report. */
-.studio-comparison-settings {
+.studio-comparison-settings,
+.studio-comparison-limits {
   min-width: 0;
   border: 1px solid var(--studio-hairline);
   border-radius: var(--studio-radius-ctrl);
   background: var(--studio-surface-subtle);
 }
 
-.studio-comparison-settings summary {
+.studio-comparison-settings summary,
+.studio-comparison-limits summary {
   cursor: pointer;
   padding: 10px 12px;
   min-height: 40px;
@@ -2655,6 +2657,13 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 .studio-comparison-settings .studio-source-link {
   justify-self: start;
   min-height: 32px;
+}
+
+.studio-comparison-limits .prose-list {
+  margin: 0;
+  padding: 0 12px 10px 28px;
+  color: var(--studio-ink-2);
+  font-size: 12px;
 }
 
 .studio-pr-pane {
