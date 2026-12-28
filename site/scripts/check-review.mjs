@@ -1027,7 +1027,7 @@ async function drawings() {
     await p.locator(".report-title").getByText(/Comparison covers supported robot properties only, not the contents of external meshes/).waitFor();
     assert.doesNotMatch(await p.locator(".report-title").textContent(), /Approximate · on this device/);
     await p.locator(".change").filter({ hasText: "mass" }).click();
-    for (const action of ["X-ray", "Hide", "Isolate"]) assert.ok(await btn(action).isVisible());
+    for (const action of ["Fade others", "Hide", "Isolate"]) assert.ok(await btn(action).isVisible());
     const mass = p.locator(".change").filter({ hasText: "mass" });
     assert.match(await change().textContent(), /Before 0.60After 0.82/);
     await mass.click();
@@ -1035,7 +1035,7 @@ async function drawings() {
     await mass.click();
     await p.keyboard.press("Escape");
     assert.equal(await change().count(), 0);
-    for (const action of ["X-ray", "Hide", "Isolate"]) assert.ok(!await btn(action).isVisible());
+    for (const action of ["Fade others", "Hide", "Isolate"]) assert.ok(!await btn(action).isVisible());
     assert.ok(await btn("Fit").isVisible());
     await mass.click();
     await btn("Clear selection").click();
@@ -1325,7 +1325,7 @@ async function drawings() {
       return near;
     };
     const { distance: closest } = await closer(() => change().click());
-    assert.equal(await btn("X-ray").getAttribute("aria-pressed"), "true");
+    assert.equal(await btn("Fade others").getAttribute("aria-pressed"), "true");
     await p.keyboard.press("Escape");
     assert.equal(await change().count(), 0);
     await p.locator(".copy-view").click();
@@ -2433,7 +2433,7 @@ async function drawings() {
       const tabs = () => p.getByRole("tab").allTextContents();
       const absent = async (names) => { for (const name of names) assert.equal(await btn(name).count(), 0, name); };
       assert.deepEqual(await tabs(), ["Changes", "Report"]);
-      await absent(["X-ray", "Hide", "Isolate"]);
+      await absent(["Fade others", "Hide", "Isolate"]);
       for (const name of ["Fit", "Clear selection", "Filter"]) assert.ok(await btn(name).isVisible());
       // A link that was copied from the Parts tab with this part hidden.
       await p.locator(".copy-view").click();
