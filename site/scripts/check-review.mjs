@@ -7,6 +7,48 @@ import { fileURLToPath } from "node:url";
 import { SITE_NAME, SITE_TITLE } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+// Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
+async function homeFormats() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(18000);
+    await p.goto(root);
+    const section = p.locator('section[aria-label="Supported formats"]');
+    await section.waitFor();
+    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
+    assert.match(await section.locator(".formats-label").textContent(), /14 extensions/);
+    assert.deepEqual((await section.locator("dd").allTextContents()).join(" ").match(/\.[a-z0-9]+(?=[,)])/g), expected);
+    assert.deepEqual(await section.locator("dt").allTextContents(), ["CAD exports", "3D meshes", "Robots and drawings"]);
+    const description = await section.textContent();
+    assert.match(description, /self-contained exports/);
+    assert.match(description, /tessellated and sampled surfaces; exact STEP verification is available through the CLI and GitHub Action/);
+    assert.doesNotMatch(description, /native CAD support|\.(?:sldprt|sldasm|dwg|f3d|ipt|iam|fbx|blend|prt)\b/i);
+    assert.match(await section.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.equal(await section.getByRole("link", { name: "Format details and comparison limits" }).getAttribute("href"),
+      "https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md");
+    for (const theme of ["light", "dark"]) {
+      if (theme === "dark") await p.getByRole("button", { name: "Switch to dark theme" }).click();
+      await p.locator(`.home[data-studio-theme=${theme}]`).waitFor();
+      for (const width of [320, 390, 1280]) {
+        await p.setViewportSize({ width, height: 900 });
+        assert.ok(await section.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const groups = [...el.querySelectorAll("dt, dd")];
+          return box.left >= 0 && box.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
+            groups.length === 6 && groups.every(group => {
+              const rect = group.getBoundingClientRect();
+              return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth + 1;
+            });
+        }), `${theme} format section fits at ${width}px`);
+      }
+    }
+    console.log("all 14 format extensions visible in both themes");
+  } finally {
+    await browser.close();
+  }
+}
 // An iPhone cannot choose a STEP file while the file field names endings.
 async function touchFiles() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
@@ -433,6 +475,36 @@ async function drawings() {
     await p.waitForFunction(x => +document.querySelector(".leader circle").getAttribute("cx") > x, rotated);
     await p.keyboard.press("Escape");
     await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    await p.getByText("Drag or use arrow keys to rotate").waitFor();
+    const resetView = btn("Reset view");
+    await resetView.waitFor();
+    await model.focus();
+    await p.keyboard.press("ArrowLeft");
+    await p.locator(".drawing[data-active]").waitFor();
+    await resetView.focus();
+    await p.keyboard.press("Enter");
+    await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    assert.ok(await resetView.evaluate(el => el.getBoundingClientRect().height >= 40));
+    const sampleReview = p.getByRole("link", { name: "Open this review" });
+    assert.equal(await sampleReview.getAttribute("href"), await p.getByRole("link", {name: "Explore sample"}).getAttribute("href"));
+    assert.equal(await p.locator(".revision-toggle").evaluate(el => getComputedStyle(el, "::before").transitionDuration), "0s");
+    // No graphics context: both revision renders and their reviewer link remain usable.
+    const staticPreview = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await staticPreview.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type === "webgl" || type === "webgl2" ? null : get.call(this, type, ...args);
+      };
+    });
+    await staticPreview.goto(root);
+    await staticPreview.getByText("Static preview · Switch revisions above").waitFor();
+    assert.equal(await staticPreview.getByRole("button", { name: "Reset view" }).count(), 0);
+    await staticPreview.getByRole("button", { name: "Before", exact: true }).tap();
+    await staticPreview.getByText("Original position").waitFor();
+    await staticPreview.getByRole("button", { name: "After", exact: true }).tap();
+    await staticPreview.getByText("Moved 19.6 mm · 180°").waitFor();
+    assert.equal(await staticPreview.getByRole("link", { name: "Open this review" }).count(), 1);
+    await staticPreview.close();
     assert.equal(await p.locator("a[href=\"mailto:leo.zhang@outlook.com\"]").count(), 1);
     await btn("Before").click();
     await p.getByText("Original position").waitFor();
@@ -544,6 +616,60 @@ async function drawings() {
     await fan.waitFor();
     if (await fan.getAttribute("aria-selected") !== "true" && await fan.getAttribute("aria-pressed") !== "true") await fan.click();
     assert.match(await p.locator(".studio-inspector-metric").filter({ hasText: "Change" }).textContent(), /19\.6 mm · 180°/);
+    const reviewProgress = p.getByRole("region", { name: "Review progress" });
+    await reviewProgress.getByText(/^0 of \d+ approved/).waitFor();
+    const approve = p.getByRole("button", { name: "Approve", exact: true });
+    await approve.click();
+    await reviewProgress.getByText(/^1 of \d+ approved/).waitFor();
+    const nextUnresolved = reviewProgress.getByRole("button", { name: "Next unresolved change" });
+    const previousUnresolved = reviewProgress.getByRole("button", { name: "Previous unresolved change" });
+    const announced = reviewProgress.locator(".studio-review-selection");
+    assert.match(await announced.textContent(), /Selected Hotend fan.*Approved/i);
+    await p.getByRole("button", { name: "Wipe", exact: true }).click();
+    const wipePosition = p.getByRole("slider", { name: "Before and after wipe position" });
+    const wipePercentage = p.getByRole("textbox", { name: "Wipe percentage" });
+    await wipePercentage.fill("37");
+    await wipePercentage.press("Enter");
+    await p.waitForFunction(() => document.querySelector(".studio-ruler")?.getAttribute("aria-valuenow") === "37");
+    await nextUnresolved.focus();
+    await p.keyboard.press("Enter");
+    assert.equal(await fan.getAttribute("aria-pressed"), "false");
+    assert.equal(await p.getByRole("button", { name: "Wipe", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal(await wipePosition.getAttribute("aria-valuenow"), "37");
+    assert.match(await announced.textContent(), /Selected .+\. (Unreviewed|Flagged)/);
+    assert.doesNotMatch(await announced.textContent(), /Selected Hotend fan/i);
+    assert.equal(await nextUnresolved.evaluate(el => document.activeElement === el), true);
+    await reviewProgress.getByText(/^1 of \d+ approved/).waitFor();
+    await p.getByRole("button", { name: "Standard", exact: true }).click();
+    await fan.click();
+    await approve.click();
+    await reviewProgress.getByText(/^0 of \d+ approved/).waitFor();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    await reviewProgress.getByText("1 flagged", { exact: false }).waitFor();
+    assert.match(await announced.textContent(), /Selected Hotend fan.*Flagged/i);
+    await nextUnresolved.click();
+    await previousUnresolved.click();
+    assert.equal(await fan.getAttribute("aria-pressed"), "true", "flagged changes are still unresolved");
+    assert.match(await announced.textContent(), /Selected Hotend fan.*Flagged/i);
+    await p.getByRole("button", { name: "Share link", exact: true }).click();
+    const sharePanel = p.getByRole("dialog", { name: "Share link" });
+    const readExport = async (name) => {
+      const saved = p.waitForEvent("download");
+      await sharePanel.getByRole("button", { name, exact: true }).click();
+      const download = await saved;
+      return readFile(await download.path(), "utf8");
+    };
+    const studioReport = JSON.parse(await readExport("Save JSON"));
+    assert.match(studioReport.title, /Jubilee/);
+    assert.ok(studioReport.notes.some(note => note.startsWith("Sample source: ")));
+    assert.ok(studioReport.notes.some(note => note.startsWith("Base: ") && /@[ ]*[a-f0-9]+$/.test(note)));
+    assert.ok(studioReport.report.changes.length > 0);
+    assert.ok(Object.values(studioReport.review).includes("investigate"));
+    assert.equal(Object.hasOwn(studioReport, "scene"), false);
+    assert.match(await readExport("Save Markdown"), /investigate/);
+    await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
+    await flag.click();
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "studio overflow");
     const originalViewport = p.viewportSize();
     await p.locator(".studio-panel").getByRole("button", { name: "Collapse inspector", exact: true }).click();
@@ -568,6 +694,30 @@ async function drawings() {
     await metadataOption.click();
     const categoryTrigger = p.getByRole("button", { name: "Filter changes by category" });
     assert.equal(await categoryTrigger.getAttribute("title"), "Renamed, renumbered or recolored");
+    assert.equal(await reviewProgress.getByRole("button").evaluateAll(buttons => buttons.every(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.height >= 40;
+    })), true, "unresolved navigation fits the mobile inspector");
+    const filteredCount = (await categoryTrigger.locator(".studio-cat-trigger-count").textContent()).trim();
+    await reviewProgress.getByText(filteredCount + " unresolved in view", { exact: true }).waitFor();
+    await nextUnresolved.click();
+    assert.equal(await categoryTrigger.getAttribute("title"), "Renamed, renumbered or recolored");
+    assert.equal(await p.locator(".studio-list-scroll [data-review-change][aria-pressed=true]").count(), 1);
+    if (Number(filteredCount) === 1) {
+      assert.equal(await nextUnresolved.getAttribute("aria-disabled"), "true");
+      assert.equal(await nextUnresolved.evaluate(el => document.activeElement === el), true);
+      const selection = await announced.textContent();
+      await p.keyboard.press("Enter");
+      assert.equal(await announced.textContent(), selection, "unavailable navigation keeps the selection");
+    }
+    await reviewProgress.getByText(/^0 of \d+ approved/).waitFor();
+    await approve.click();
+    await reviewProgress.getByText((Number(filteredCount) - 1) + " unresolved in view", { exact: true }).waitFor();
+    await approve.click();
+    await flag.click();
+    await reviewProgress.getByText(filteredCount + " unresolved in view", { exact: true }).waitFor();
+    await flag.click();
+    await reviewProgress.getByText(/^0 of \d+ approved/).waitFor();
     await categoryTrigger.click();
     await categories.waitFor();
     const dropped = await p.evaluateHandle(() => {
@@ -629,6 +779,13 @@ async function drawings() {
     await localShare.click();
     assert.equal(await p.getByLabel("Shareable link").inputValue(), root + "studio/?files=1");
     await p.getByText("Opens the file picker. Files and review state are not included.").waitFor();
+    const localReport = JSON.parse(await readExport("Save JSON"));
+    assert.equal(localReport.title, "local-20.obj → local-24.obj");
+    assert.equal(localReport.source, "");
+    assert.ok(localReport.notes.includes("Report covers the base and revision 1 of 1."));
+    assert.ok(localReport.notes.includes("Old file units (unitless input): mm."));
+    assert.equal(Object.hasOwn(localReport, "scene"), false);
+    assert.match(await readExport("Save Markdown"), /local-20\.obj → local-24\.obj/);
     // Older links may contain names and selection; do not apply them to a later sample.
     const stale = new URLSearchParams({ files: "1", layout: "split", mode: "wipe", sel: "c:0", names: JSON.stringify({ v1: "Unrelated local label" }) });
     await p.goto(root + "studio/?" + stale);
@@ -2242,6 +2399,7 @@ async function drawings() {
   } finally {
     await browser.close();
   }
+  await homeFormats();
   await touchFiles();
   await previewNames();
   await endlessBrep();
@@ -2250,6 +2408,7 @@ async function drawings() {
   await drawings();
   await memoryBudget();
   await reviewAppearance();
+  await studioVariantExport();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
@@ -2460,6 +2619,86 @@ async function reviewAppearance() {
     await verify("light");
     await context.close();
     console.log("advanced report appearance persists and shares the workbench preference");
+  } finally {
+    await browser.close();
+  }
+}
+
+// Exports follow the selected revision rather than the full multi-view layout.
+async function studioVariantExport() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(18000);
+    await p.goto(root + "studio/?sample=gantry-3way");
+    const revisions = p.getByRole("group", { name: "Compare revision" });
+    await revisions.waitFor();
+    const buttons = revisions.locator(".studio-panel-rev-btn");
+    assert.equal(await buttons.count(), 2);
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    const panel = p.getByRole("dialog", { name: "Share link" });
+    const download = async (format = "json") => {
+      await share.click();
+      const saved = p.waitForEvent("download");
+      await panel.getByRole("button", { name: format === "json" ? "Save JSON" : "Save Markdown", exact: true }).click();
+      const raw = await readFile(await (await saved).path(), "utf8");
+      await panel.getByRole("button", { name: "Close share dialog" }).click();
+      return format === "json" ? JSON.parse(raw) : raw;
+    };
+    await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+    await p.getByRole("button", { name: "Flag", exact: true }).click();
+    const original = await download();
+    assert.ok(Object.values(original.review).includes("investigate"));
+    await buttons.nth(1).click();
+    assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
+    const derived = await download();
+    assert.notEqual(original.title, derived.title);
+    assert.ok(original.report.changes.length > 1);
+    assert.equal(derived.report.changes.length, 1);
+    assert.equal(derived.report.changes[0].category, "position_modified");
+    assert.ok(derived.notes.some(note => /Derived demonstration/.test(note)));
+    assert.equal(Object.hasOwn(derived, "scene"), false);
+    assert.deepEqual(derived.review, {});
+    await buttons.nth(0).click();
+    assert.deepEqual((await download()).review, original.review);
+
+    // A shared GitHub preview reports only the pinned pair, not the whole PR.
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const mesh = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
+    for (const [sha, side, name, height] of [[base, "base", "old.obj", 20], [head, "head", "new.obj", 24]]) {
+      await p.route(`https://raw.githubusercontent.com/owner/repo/${sha}/cad/${name}`, route =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: mesh(height) }));
+      const step = await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url));
+      await p.route(`https://raw.githubusercontent.com/owner/repo/${sha}/cad/plate.step`, route =>
+        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: step }));
+    }
+    const preview = new URLSearchParams({ repo: "owner/repo", pr: "12", base, head, unit: "cm", t: "0.4", index: "1", total: "3" });
+    preview.append("old", "cad/plate.step");
+    preview.append("new", "cad/plate.step");
+    preview.append("old", "cad/old.obj");
+    preview.append("new", "cad/new.obj");
+    await p.goto(root + "studio/?preview=1#" + preview);
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const publicReport = await download();
+    assert.equal(publicReport.title, "cad/old.obj → cad/new.obj");
+    assert.equal(publicReport.source, "https://github.com/owner/repo/pull/12");
+    assert.ok(publicReport.notes.includes("Base commit: " + base));
+    assert.ok(publicReport.notes.includes("Head commit: " + head));
+    assert.ok(publicReport.notes.includes("Report covers file pair 2 of 2 shown in this preview."));
+    assert.ok(publicReport.notes.some(note => note.includes("Showing 2 of 3 CAD files.") && note.includes("read in cm")));
+    assert.ok(publicReport.notes.some(note => note.includes("triangle can extend beyond the edit")));
+    const publicMarkdown = await download("md");
+    assert.match(publicMarkdown, /Showing 2 of 3 CAD files/);
+    preview.set("run", "123");
+    preview.set("index", "0");
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?preview=1#" + preview);
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const actionReport = await download();
+    assert.equal(actionReport.title, "cad/plate.step → cad/plate.step");
+    assert.ok(actionReport.notes.includes("See the GitHub report for exact STEP checks."));
+    assert.ok(actionReport.notes.includes("https://github.com/owner/repo/actions/runs/123"));
   } finally {
     await browser.close();
   }

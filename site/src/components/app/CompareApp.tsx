@@ -15,7 +15,7 @@ import { coverageText } from "@/lib/coverage";
 import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs, type PersistedTheme } from "../studio/studioPrefs";
 import "../studio/studio.css";
 import "./review-shell.css";
-import { markdown } from "@/lib/markdown";
+import { downloadReview, reviewExport } from "@/lib/reviewExport";
 import { seen, type Page } from "@/lib/analytics";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
 import { firstChange, githubLink, partName, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
@@ -24,7 +24,7 @@ import { asset, BASE_PATH } from "@/lib/paths";
 import { localReview, pullRequestReview, saveRecentReview } from "@/lib/recentReviews";
 import { changeRows } from "@/lib/rows";
 import { SAMPLES, sampleByName, short } from "@/lib/samples";
-import { DEFAULT_SAMPLE, SITE_NAME } from "@/lib/site";
+import { DEFAULT_SAMPLE } from "@/lib/site";
 import { ReviewColors, useReviewColors } from "./ReviewColors";
 import { LABEL } from "@/types";
 import type { Change, Report, SampleInfo, Scene, Side } from "@/types";
@@ -898,27 +898,7 @@ export function CompareApp() {
     const { report, title } = result;
     const notes = [...result.notes, ...(result.timing ? [result.timing] : [])];
     const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
-    let content = "";
-    let filename = "";
-    let mime = "";
-
-    if (format === "json") {
-      content = JSON.stringify({ title, notes, report, review: decisions, source: githubLink(issue) }, null, 2);
-      filename = SITE_NAME.toLowerCase() + "-review.json";
-      mime = "application/json";
-    } else {
-      content = markdown({ report, scene: result.scene, title, notes }, rows, decisions, githubLink(issue), stamp);
-      filename = SITE_NAME.toLowerCase() + "-review.md";
-      mime = "text/markdown";
-    }
-
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadReview(reviewExport(format, { report, scene: result.scene, title, notes }, rows, decisions, githubLink(issue), stamp));
   };
 
   const unavailable = noView
