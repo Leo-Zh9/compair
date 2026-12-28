@@ -525,13 +525,17 @@ async function drawings() {
     assert.equal((await downloaded).suggestedFilename(), "cad-review.yml");
     await p.getByText("View workflow", { exact: true }).click();
     assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compair@[a-f0-9]{40}/);
+    const documentedPin = readFileSync(new URL("../../README.md", import.meta.url), "utf8").match(/Leo-Zh9\/compair@[a-f0-9]{40}/)?.[0];
+    assert.ok(documentedPin, "README has an immutable Action pin");
     assert.deepEqual(await hrefs(p.locator(".setup .workflow-note a")), [repo + "/blob/main/docs/github-review.md", repo]);
     const detail = p.getByLabel("PR comment", { exact: false });
     assert.equal(await detail.inputValue(), "standard");
     for (const mode of ["quiet", "brief", "full", "standard"]) {
       await detail.selectOption(mode);
       const yaml = await p.locator("pre code").textContent();
-      assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 60\n    env:\n      DATUM_TIME_LIMIT: 3300\n"));
+      assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 60\n"));
+      assert.ok(yaml.includes(`uses: ${documentedPin}\n        with:\n          time-limit: 3300\n`));
+      assert.doesNotMatch(yaml, /DATUM_TIME_LIMIT:/);
       assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
       assert.equal(await p.getByText("uses it only for this comment.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
