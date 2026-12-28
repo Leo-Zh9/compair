@@ -1018,7 +1018,7 @@ export function CompareApp() {
                 value={mode}
                 onChange={(e) => changeMode(e.target.value as ViewMode)}
               >
-                <option value="wipe">Swipe</option>
+                <option value="wipe">Wipe</option>
                 <option value="overlay">Overlay</option>
                 <option value="split">Side by side</option>
               </select>
@@ -1150,7 +1150,7 @@ export function CompareApp() {
                   <circle cx="6" cy="8" r="4.5" />
                   <circle cx="10" cy="8" r="4.5" />
                 </svg>
-                X-ray
+                Fade unchanged
               </button>}
               {targets.length > 0 && !only && <button onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
