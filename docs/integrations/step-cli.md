@@ -55,7 +55,7 @@ datum git -time-limit 90s -format json BASE HEAD CAD/frame.step
 datum git -time-limit 90s -format json BASE HEAD CAD/old.step CAD/new.step
 ```
 
-Replace BASE and HEAD with the intended revisions. The second form supplies an old and new path for a rename. Put options before the positional arguments.
+Replace BASE and HEAD with the intended revisions. The second form supplies an old and new path for a rename. Put options before the positional arguments. Git comparisons may download missing Git LFS objects from the repository’s remote; for strictly offline comparisons use materialized local STEP files.
 
 ## Read the result
 
@@ -67,13 +67,13 @@ Replace BASE and HEAD with the intended revisions. The second form supplies an o
 | 66 | Damaged STEP input. |
 | 124 | Time ran out before both files could be read. Checks that time out after successful extraction can instead appear as inconclusive in a report. |
 
-Without `-fail-on`, changes do not cause exit 1. For example:
+Without `-fail-on`, changes do not cause exit 1. Use exact category names: the CLI does not reject an unrecognized category, so a typo can leave a gate green. For example:
 
 ```sh
 datum diff -time-limit 90s -format json -fail-on geometry_modified,removed old.step new.step
 ```
 
-Read `counts`, `changes` (including the category, before/after values and evidence available for each finding), `matches`, and any `remarks` or `undrawn` entries. An empty change list alone is not a certificate that all geometry is equivalent. Keep uncertain matches, incomplete checks and `geometry_inconclusive` distinct from confirmed edits. A missing measurement is not a zero.
+Read `counts`, `changes` (including the category, before/after values and evidence available for each finding), `matches`, and any `remarks` or `undrawn` entries. An empty change list alone is not a certificate that all geometry is equivalent. Keep uncertain matches, incomplete checks and `geometry_inconclusive` distinct from confirmed edits. A missing measurement is not a zero. Treat output-write errors as failures and discard any partial report. A failed command may emit a diagnostic instead of a report on stdout. The current native JSON has no public schema version; pin the CLI and its geometry worker to a known checkout before integrating, and validate reports rather than assuming compatibility with browser reports.
 
 For automated PR review across multiple files and formats, follow the [GitHub review guide](../github-review.md), including its per-file states, base/head semantics, permissions and time limits. Without a gate, even a failed file comparison may leave the Action green. Do not share reports or cache contents without reviewing them: they can contain proprietary part names, coordinates and dimensions.
 

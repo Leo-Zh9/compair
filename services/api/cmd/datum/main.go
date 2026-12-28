@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/json"
@@ -72,6 +73,11 @@ func diffCmd(command string, args []string) {
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
+	switch *format {
+	case "md", "json", "csv":
+	default:
+		fail(fmt.Errorf("unsupported output format %q; use md, json or csv", *format))
+	}
 	until := deadline(*limit)
 	var r *diff.Report
 	var err error
@@ -102,9 +108,13 @@ func diffCmd(command string, args []string) {
 	case "json":
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", " ")
-		enc.Encode(r)
+		if err := enc.Encode(r); err != nil {
+			fail(err)
+		}
 	case "csv":
-		report.CSV(os.Stdout, r)
+		if err := report.CSV(os.Stdout, r); err != nil {
+			fail(err)
+		}
 	default:
 		side := func(path, rev string) string {
 			if rev != "" {
@@ -112,7 +122,13 @@ func diffCmd(command string, args []string) {
 			}
 			return report.Code(filepath.Base(path)) + rev
 		}
-		report.Markdown(os.Stdout, cmp.Or(*title, side(base, r1)+" → "+side(head, r2)), r)
+		// The Markdown renderer writes incrementally. A buffer retains the first
+		// write error, even if rendering continues, so check it before gating.
+		out := bufio.NewWriter(os.Stdout)
+		report.Markdown(out, cmp.Or(*title, side(base, r1)+" → "+side(head, r2)), r)
+		if err := out.Flush(); err != nil {
+			fail(err)
+		}
 	}
 	checkChanges(r, *failOn)
 }
