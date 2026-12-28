@@ -830,8 +830,8 @@ async function drawings() {
     await wipePercentage.fill("37");
     await wipePercentage.press("Enter");
     await p.waitForFunction(() => document.querySelector(".studio-ruler")?.getAttribute("aria-valuenow") === "37");
-    await nextUnresolved.focus();
-    await p.keyboard.press("Enter");
+    await nextUnresolved.press("Enter");
+    await announced.filter({ hasText: /Selected .+\. (Unreviewed|Flagged)/ }).waitFor({ state: "attached" });
     assert.equal(await fan.getAttribute("aria-pressed"), "false");
     assert.equal(await p.getByRole("button", { name: "Wipe", exact: true }).getAttribute("aria-pressed"), "true");
     assert.equal(await wipePosition.getAttribute("aria-valuenow"), "37");
