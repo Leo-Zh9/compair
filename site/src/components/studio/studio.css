@@ -3060,6 +3060,74 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   }
 }
 
+/* Compact split layout keeps all panes mounted. Only the reference and chosen
+ * revision are visible until the actual stage can fit every pane. */
+.studio-split-grid[data-multi="true"] {
+  bottom: 64px;
+}
+.studio-split-grid[data-multi="true"][data-arrangement="all"] {
+  grid-template-columns: repeat(var(--pane-count), minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+.studio-split-grid[data-multi="true"][data-arrangement="all"] .studio-split-pane[data-variant="true"] {
+  border-top: 0;
+  border-left: 1px solid var(--studio-hairline-strong);
+}
+.studio-split-grid[data-arrangement^="paired"] {
+  top: 36px;
+}
+.studio-split-grid[data-arrangement="paired-columns"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+.studio-split-grid[data-arrangement="paired-rows"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.studio-split-pane[hidden] {
+  display: none;
+}
+.studio-split-grid[data-arrangement="paired-columns"] .studio-split-pane[data-variant="true"] {
+  border-top: 0;
+  border-left: 1px solid var(--studio-hairline-strong);
+}
+.studio-split-grid[data-arrangement="paired-rows"] .studio-split-pane[data-variant="true"] {
+  border-left: 0;
+  border-top: 1px solid var(--studio-hairline-strong);
+}
+.studio-split-revisions {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  color: var(--studio-ink-2);
+  background: var(--studio-surface-panel);
+  border-bottom: 1px solid var(--studio-hairline-strong);
+  font-size: 11.5px;
+}
+.studio-split-revisions > span {
+  flex-shrink: 0;
+}
+.studio-split-revisions label {
+  min-width: 0;
+  max-width: 50%;
+}
+.studio-split-revisions select {
+  width: 100%;
+  min-height: 32px;
+  max-width: 100%;
+  background: var(--studio-surface-subtle);
+  color: var(--studio-ink);
+  border: 1px solid var(--studio-hairline-strong);
+  border-radius: var(--studio-radius-ctrl);
+  padding: 0 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .studio-root,
   .studio-root * {
