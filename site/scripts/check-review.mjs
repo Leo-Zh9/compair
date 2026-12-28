@@ -3143,6 +3143,29 @@ async function studioClippedPicking() {
   try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
+    // A visible canvas or a changed slider value does not establish that
+    // the demand-rendered scene has actually drawn its new state.
+    await p.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype;
+      const clear = proto.clear, arrays = proto.drawArrays, elements = proto.drawElements;
+      const studio = gl => gl.canvas.closest?.(".studio-stage");
+      window.pickFrame = { sequence: 0, cubes: 0 };
+      proto.clear = function(...args) {
+        if (studio(this)) window.pickFrame = { sequence: window.pickFrame.sequence + 1, cubes: 0 };
+        return clear.apply(this,args);
+      };
+      const count = (gl, mode, n) => {
+        if (studio(gl) && mode === gl.TRIANGLES && n === 36) window.pickFrame.cubes++;
+      };
+      proto.drawArrays = function(mode, first, n) {
+        count(this, mode, n);
+        return arrays.call(this,mode,first,n);
+      };
+      proto.drawElements = function(mode,n,type,offset) {
+        count(this, mode, n);
+        return elements.call(this,mode,n,type,offset);
+      };
+    });
     const cube = (name, [x,y,z], r) => {
       const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
       const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
@@ -3172,20 +3195,33 @@ async function studioClippedPicking() {
       const b = await canvas.boundingBox();
       return {x:b.x+b.width/2,y:b.y+b.height/2};
     };
+    const rendered = async (cubes, previous = -1) => {
+      await p.waitForFunction(({cubes,previous}) => window.pickFrame.sequence > previous &&
+        window.pickFrame.cubes === cubes, {cubes,previous});
+    };
+    // The cube draw calls contain 36 triangle indices each. Count them
+    // separately from the reticle. A wipe draws four cubes, pure head three.
+    await rendered(4);
+    const midFrame = await p.evaluate(() => window.pickFrame.sequence);
     await slider.press("End");
     await p.waitForFunction(() => document.querySelector('[aria-label="Before and after wipe position"]').getAttribute("aria-valuenow")==="100");
+    await rendered(3, midFrame);
     const a = await center();
+    await p.mouse.move(a.x-2,a.y);
     await p.mouse.move(a.x,a.y);
     await p.locator(".studio-hover-tip-name").filter({hasText:/^Front$/}).waitFor();
     await p.mouse.click(a.x,a.y);
     await p.waitForFunction(() => [...document.querySelectorAll(".studio-list-row[aria-pressed=true]")].some(el=>el.textContent.includes("Front")));
     await p.keyboard.press("Escape");
     await btn("Reset view").click();
+    const frontFrame = await p.evaluate(() => window.pickFrame.sequence);
     await slider.press("Home");
     for (let i=0;i<10;i++) await slider.press("Shift+ArrowRight");
     await p.waitForFunction(() => document.querySelector('[aria-label="Before and after wipe position"]').getAttribute("aria-valuenow")==="50");
+    await rendered(4, frontFrame);
     const b = await center();
     assert.deepEqual(b,a);
+    await p.mouse.move(b.x-2,b.y);
     await p.mouse.move(b.x,b.y);
     await p.locator(".studio-hover-tip-name").filter({hasText:/^Rear$/}).waitFor();
     await p.mouse.click(b.x,b.y);
