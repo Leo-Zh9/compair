@@ -17,33 +17,65 @@ async function homeFormats() {
     const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(18000);
     await p.goto(root);
+    const proof = p.getByRole("list", { name: "Local comparison features" });
+    assert.deepEqual(await proof.getByRole("listitem").allTextContents(), ["Free and open source", "No account", "Local files stay on your device"]);
+    assert.equal(await p.locator(".pitch-links .home-btn-primary").count(), 1);
+    assert.match(await p.getByRole("link", { name: "Compare files", exact: true }).getAttribute("href"), /studio\/\?files=1$/);
+    assert.equal(await p.locator(".assembly-title").textContent(), "Jubilee extruder");
+    assert.match(await p.locator(".assembly figcaption").textContent(), /Jubilee by Machine Agency.*CC BY 4.0.*Adapted/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
     const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
-    assert.match(await section.locator(".formats-label").textContent(), /14 extensions/);
-    assert.deepEqual((await section.locator("dd").allTextContents()).join(" ").match(/\.[a-z0-9]+(?=[,)])/g), expected);
-    assert.deepEqual(await section.locator("dt").allTextContents(), ["CAD exports", "3D meshes", "Robots and drawings"]);
-    const description = await section.textContent();
-    assert.match(description, /self-contained exports/);
-    assert.match(description, /tessellated and sampled surfaces; exact STEP verification is available through the CLI and GitHub Action/);
-    assert.doesNotMatch(description, /native CAD support|\.(?:sldprt|sldasm|dwg|f3d|ipt|iam|fbx|blend|prt)\b/i);
-    assert.match(await section.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
-    assert.equal(await section.getByRole("link", { name: "Format details and comparison limits" }).getAttribute("href"),
-      "https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md");
+    const suffixes = section.getByRole("list");
+    assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
+    assert.equal(await section.textContent(), expected.join(""));
+    assert.equal(await p.getByRole("link", { name: "Formats", exact: true }).getAttribute("href"), "https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md");
+    assert.match(await p.getByRole("link", { name: "Two-file review" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.doesNotMatch(await p.locator(".home-main").textContent(), /Moved 19.6|Original position|Mount surface area|Forearm mass/);
     for (const theme of ["light", "dark"]) {
       if (theme === "dark") await p.getByRole("button", { name: "Switch to dark theme" }).click();
       await p.locator(`.home[data-studio-theme=${theme}]`).waitFor();
       for (const width of [320, 390, 1280]) {
         await p.setViewportSize({ width, height: 900 });
+        assert.ok(await p.locator(".assembly").evaluate(el => {
+          const frame = el.getBoundingClientRect();
+          const elements = [...el.querySelectorAll(".assembly-title, .assembly-title span, .revision-toggle, .assembly-controls, .assembly figcaption, .assembly figcaption small")];
+          return elements.every(item => {
+            const rect = item.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && rect.left >= frame.left - 1 && rect.right <= frame.right + 1;
+          });
+        }), `${theme} comparison frame fits at ${width}px`);
+        assert.ok(await proof.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${theme} proof fits at ${width}px`);
+        const contrast = await p.evaluate(() => {
+          const rgb = value => value.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number);
+          const luminance = value => rgb(value).map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+          return [[".pitch-proof", ".home"], [".assembly-title", ".assembly"], [".format-suffixes", ".home"], [".assembly figcaption small", ".assembly"]].map(([ink, surface]) => {
+            const a = luminance(getComputedStyle(document.querySelector(ink)).color);
+            const b = luminance(getComputedStyle(document.querySelector(surface)).backgroundColor);
+            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+          });
+        });
+        assert.ok(contrast.every(ratio => ratio >= 4.5), `${theme} proof and sample credit text contrast: ${contrast}`);
+        if (width === 320) assert.ok(await p.locator(".pitch-links .home-btn").evaluateAll(buttons => {
+          const boxes = buttons.map(button => button.getBoundingClientRect());
+          return boxes.length === 2 && boxes.every(box => box.height >= 40) && boxes[0].top === boxes[1].top;
+        }), `${theme} 320px actions fit on one row without reducing height`);
         assert.ok(await section.evaluate(el => {
-          const box = el.getBoundingClientRect();
-          const groups = [...el.querySelectorAll("dt, dd")];
-          return box.left >= 0 && box.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
-            groups.length === 6 && groups.every(group => {
-              const rect = group.getBoundingClientRect();
-              return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth + 1;
-            });
-        }), `${theme} format section fits at ${width}px`);
+          const frame = el.getBoundingClientRect();
+          const strip = el.querySelector("ul");
+          const rows = [...strip.querySelectorAll("li")].map(item => item.getBoundingClientRect());
+          return frame.left >= 0 && frame.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
+            rows.length === 14 && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
+            parseFloat(getComputedStyle(strip).fontSize) >= 14 && getComputedStyle(strip).overflowX === "auto";
+        }), `${theme} all suffixes share a readable scrollable row at ${width}px`);
+        if (width === 320) {
+          await suffixes.evaluate(el => { el.scrollLeft = 0; });
+          await suffixes.focus();
+          await p.keyboard.press("ArrowRight");
+          await p.waitForFunction(() => document.querySelector(".format-suffixes").scrollLeft > 0);
+          await suffixes.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+          assert.ok(await suffixes.evaluate(el => el.lastElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1));
+        }
       }
     }
     console.log("all 14 format extensions visible in both themes");
@@ -51,6 +83,158 @@ async function homeFormats() {
     await browser.close();
   }
 }
+// Observe the real renderer calls, including the shared projection and exact split.
+async function observeAssembly(p) {
+  await p.addInitScript(() => {
+    const proto = WebGL2RenderingContext.prototype;
+    const ids = new WeakMap();
+    let nextId = 0, frame = 0;
+    const draws = window.__assemblyDraws = [];
+    window.__assemblyDrawCount = 0;
+    const belongs = gl => gl.canvas.closest?.(".drawing") && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) === null;
+    const clear = proto.clear;
+    proto.clear = function(...args) {
+      if (belongs(this)) frame++;
+      return clear.apply(this, args);
+    };
+    const draw = proto.drawElements;
+    proto.drawElements = function(...args) {
+      const value = draw.apply(this, args);
+      if (belongs(this)) {
+        const program = this.getParameter(this.CURRENT_PROGRAM);
+        const vao = this.getParameter(this.VERTEX_ARRAY_BINDING);
+        if (!ids.has(vao)) ids.set(vao, ++nextId);
+        window.__assemblyDrawCount++;
+        draws.push({ frame, vao: ids.get(vao), width: this.canvas.width,
+          rotation: [...this.getUniform(program, this.getUniformLocation(program, "rotation"))],
+          zoom: this.getUniform(program, this.getUniformLocation(program, "zoom")),
+          split: this.isEnabled(this.SCISSOR_TEST) ? [...this.getParameter(this.SCISSOR_BOX)] : null,
+          reveal: parseFloat(this.canvas.parentElement.style.getPropertyValue("--wipe")) / 100 });
+        if (draws.length > 256) draws.shift();
+      }
+      return value;
+    };
+  });
+}
+
+async function homeWipe() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference" });
+    await observeAssembly(p);
+    await p.goto(root);
+    const canvas = p.locator(".drawing[data-ready] canvas");
+    await canvas.waitFor();
+    const figure = p.getByRole("figure", { name: "Jubilee extruder" });
+    const description = await figure.getAttribute("aria-describedby");
+    assert.equal(await canvas.getAttribute("aria-describedby"), description);
+    assert.match(await p.locator(`#${description}`).textContent(), /hotend fan changes position and orientation/);
+    assert.ok(await p.locator(`#${description}`).evaluate(el => el.getBoundingClientRect().width === 1 && getComputedStyle(el).clipPath === "inset(50%)"));
+    assert.equal(await figure.getByRole("img", { name: /Jubilee extruder with the fan/ }).count(), 0, "interactive canvas owns the description");
+    const before = p.getByRole("button", { name: "Before", exact: true });
+    const after = p.getByRole("button", { name: "After", exact: true });
+    // At the original camera the transition still draws the two actual meshes.
+    await before.click();
+    await p.waitForFunction(() => window.__assemblyDraws.some((a, i, frames) => {
+      const b = frames[i + 1];
+      return a.split && b?.split && a.frame === b.frame && a.vao !== b.vao && a.zoom === 1 &&
+        a.rotation.every((value, index) => value === [1,0,0,0,1,0,0,0,1][index]) &&
+        a.rotation.every((value, index) => value === b.rotation[index]);
+    }));
+    await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
+    await after.click();
+    await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
+    await canvas.focus();
+    await p.keyboard.press("ArrowRight");
+    await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.rotation[6] > .07);
+    await p.keyboard.press("=");
+    await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.zoom > 1.04);
+    await before.focus();
+    await p.keyboard.press("Enter");
+    await p.waitForFunction(() => {
+      const drawing = document.querySelector(".drawing");
+      const seam = drawing.querySelector(".revision-wipe");
+      const fraction = parseFloat(drawing.style.getPropertyValue("--wipe")) / 100;
+      const bounds = drawing.getBoundingClientRect(), line = seam.getBoundingClientRect();
+      return fraction > .1 && fraction < .9 && getComputedStyle(seam).opacity === "1" && Math.abs(line.left + line.width / 2 - (bounds.left + bounds.width * fraction)) < 1.5;
+    });
+    await p.waitForFunction(() => {
+      const frames = window.__assemblyDraws;
+      return frames.some((a, i) => {
+        const b = frames[i + 1];
+        return a.split && b?.split && a.frame === b.frame && a.vao !== b.vao && a.reveal === b.reveal &&
+          a.split[0] === 0 && a.split[2] === b.split[0] && a.split[2] + b.split[2] === a.width &&
+          Math.abs(a.split[2] - a.width * a.reveal) <= 1 && a.split[3] === b.split[3] &&
+          a.rotation.every((value, index) => value === b.rotation[index]) && a.zoom === b.zoom && a.zoom > 1.04;
+      });
+    });
+    // Reverse mid-wipe, leaving the current camera intact; no leaked scissor state.
+    await after.click();
+    await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
+    assert.equal(await after.getAttribute("aria-pressed"), "true");
+    assert.ok(await p.evaluate(() => {
+      const last = window.__assemblyDraws.at(-1);
+      const gl = document.querySelector(".drawing canvas").getContext("webgl2");
+      return last.reveal === 1 && last.split === null && last.zoom > 1.04 && !gl.isEnabled(gl.SCISSOR_TEST);
+    }));
+    const count = await p.evaluate(() => window.__assemblyDrawCount);
+    await p.waitForTimeout(200);
+    assert.equal(await p.evaluate(() => window.__assemblyDrawCount), count, "no idle renders");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await before.click();
+    await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
+    assert.equal(await p.locator(".drawing[data-wiping]").count(), 0);
+    assert.ok(await p.evaluate(() => window.__assemblyDraws.at(-1).split === null));
+    await p.close();
+
+    const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "no-preference" });
+    await touch.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type === "webgl" || type === "webgl2" ? null : get.call(this, type, ...args);
+      };
+    });
+    await touch.goto(root);
+    await touch.getByText("Static preview", { exact: true }).waitFor();
+    const fallbackFigure = touch.getByRole("figure", { name: "Jubilee extruder" });
+    assert.equal(await fallbackFigure.getAttribute("aria-describedby"), description);
+    assert.equal(await fallbackFigure.getByRole("img", { name: /After: Jubilee extruder with the fan relocated and turned/ }).count(), 1);
+    assert.equal(await fallbackFigure.getByRole("img", { name: /Before: Jubilee extruder/ }).count(), 0);
+    await touch.getByRole("button", { name: "Before", exact: true }).tap();
+    assert.equal(await fallbackFigure.getByRole("img", { name: /Before: Jubilee extruder with the fan in its original position/ }).count(), 1);
+    assert.equal(await fallbackFigure.getByRole("img", { name: /After: Jubilee extruder/ }).count(), 0);
+    await touch.waitForFunction(() => {
+      const drawing = document.querySelector(".drawing[data-wiping]");
+      if (!drawing) return false;
+      const base = getComputedStyle(drawing.querySelector("img:first-child")).clipPath;
+      const head = getComputedStyle(drawing.querySelector("img:nth-child(2)")).clipPath;
+      const a = parseFloat(base.slice(base.lastIndexOf(" ") + 1));
+      const b = parseFloat(head.split(" ")[1]);
+      return a > 0 && a < 100 && Math.abs(a + b - 100) < .05;
+    });
+    await touch.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
+    await touch.getByRole("button", { name: "After", exact: true }).tap();
+    await touch.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
+    assert.equal(await touch.getByRole("button", { name: "Reset view" }).count(), 0);
+    assert.equal(await touch.getByRole("link", { name: "Open this review" }).count(), 1);
+    const list = touch.locator(".format-suffixes");
+    await list.scrollIntoViewIfNeeded();
+    const box = await list.boundingBox();
+    const session = await touch.context().newCDPSession(touch);
+    const y = Math.round(box.y + box.height / 2);
+    for (const [type, x] of [["touchStart", box.x + box.width - 30], ["touchMove", box.x + box.width / 2], ["touchMove", box.x + 24], ["touchEnd", 0]]) {
+      await session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await touch.waitForTimeout(30);
+    }
+    await touch.waitForFunction(() => document.querySelector(".format-suffixes").scrollLeft > 0);
+    await touch.close();
+    console.log("home wipe: real complementary meshes, keyboard/reversal, reduced motion and static touch passed");
+  } finally {
+    await browser.close();
+  }
+}
+
 // An iPhone cannot choose a STEP file while the file field names endings.
 async function touchFiles() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
@@ -462,19 +646,18 @@ async function drawings() {
     }
     const base = fixture("arm-v1.urdf"),
       head = fixture("arm-v2.urdf");
+    await observeAssembly(p);
     await p.goto(root);
     await p.getByRole("heading", { level: 1 }).waitFor();
     assert.equal(await p.title(), SITE_TITLE);
     assert.equal(await p.locator(".studio").count(), 0);
     const model = p.locator(".drawing[data-ready] canvas");
     await model.waitFor();
-    const marker = p.locator(".leader circle");
     await model.focus();
     await p.keyboard.press("ArrowRight");
-    await p.waitForFunction(() => +document.querySelector(".leader circle").getAttribute("cx") > 68);
-    const rotated = +(await marker.getAttribute("cx"));
+    await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.rotation[6] > .07);
     await p.keyboard.press("=");
-    await p.waitForFunction(x => +document.querySelector(".leader circle").getAttribute("cx") > x, rotated);
+    await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.zoom > 1.04);
     await p.keyboard.press("Escape");
     await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
     await p.getByText("Drag or use arrow keys to rotate").waitFor();
@@ -499,19 +682,20 @@ async function drawings() {
       };
     });
     await staticPreview.goto(root);
-    await staticPreview.getByText("Static preview · Switch revisions above").waitFor();
+    await staticPreview.getByText("Static preview", { exact: true }).waitFor();
     assert.equal(await staticPreview.getByRole("button", { name: "Reset view" }).count(), 0);
     await staticPreview.getByRole("button", { name: "Before", exact: true }).tap();
-    await staticPreview.getByText("Original position").waitFor();
+    await staticPreview.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
     await staticPreview.getByRole("button", { name: "After", exact: true }).tap();
-    await staticPreview.getByText("Moved 19.6 mm · 180°").waitFor();
+    await staticPreview.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
     assert.equal(await staticPreview.getByRole("link", { name: "Open this review" }).count(), 1);
     await staticPreview.close();
-    assert.equal(await p.locator("a[href=\"mailto:leo.zhang@outlook.com\"]").count(), 1);
+    assert.equal(await p.locator("a[href^=\"mailto:\"]").count(), 0);
+    assert.equal(await p.getByRole("link", { name: "GitHub issues", exact: true }).getAttribute("href"), "https://github.com/Leo-Zh9/compair/issues");
     await btn("Before").click();
-    await p.getByText("Original position").waitFor();
+    await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
     await btn("After").click();
-    await p.getByText("Moved 19.6 mm · 180°").waitFor();
+    await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
     assert.ok(await p.locator(".drawing img").evaluateAll(images => images.every(img => img.naturalWidth > 0)));
     for (const width of [320, 390, 800, 1024, 1440]) {
       await p.setViewportSize({ width, height: 900 });
@@ -2406,6 +2590,7 @@ async function drawings() {
     await browser.close();
   }
   await homeFormats();
+  await homeWipe();
   await touchFiles();
   await previewNames();
   await endlessBrep();

@@ -58,8 +58,9 @@ export async function checkResponsive() {
         for (const size of sizes) {
           await resize(size, theme, "Home");
           await fits(".home-bar a, .home-theme-btn");
-          await fits(".home-main, .assembly-stage, .formats-band, .pr-example, .home-footer a", false);
-          await contained(".pr-example");
+          await fits(".home-main, .assembly-stage, .formats-band, .pr-actions, .home-footer a", false);
+          await contained(".pr-actions");
+          assert.ok(await p.locator(".format-suffixes").evaluate(el => el.scrollWidth <= el.clientWidth || getComputedStyle(el).overflowX === "auto"), `${context}: format strip must remain scrollable`);
         }
       }
       // Use a real sample so the comparison controls, report download, and
