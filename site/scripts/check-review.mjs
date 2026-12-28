@@ -2614,6 +2614,8 @@ async function drawings() {
   await studioNativeIntake();
   await studioSampleAbort();
   await studioVariantExport();
+  await studioLazyPrPairs();
+  await studioMixedPrPairs();
   await studioDecisionPersistence();
   await studioOccurrenceIdentity();
   await studioComparisonSettings();
@@ -2956,6 +2958,7 @@ async function studioVariantExport() {
     await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
     await p.getByRole("button", { name: "Flag", exact: true }).click();
     const original = await download();
+    assert.equal(await p.locator(".studio-pr-scope").count(), 0);
     assert.ok(Object.values(original.review).includes("investigate"));
     await buttons.nth(1).click();
     assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
@@ -2987,6 +2990,41 @@ async function studioVariantExport() {
     preview.append("new", "cad/new.obj");
     await p.goto(root + "studio/?preview=1#" + preview);
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    const scopeLink = scope.getByRole("link", { name: "All changed files on GitHub" });
+    const checkScope = async (file, count) => {
+      await scope.waitFor();
+      assert.equal(await scope.locator(".studio-pr-scope-file").textContent(), file);
+      assert.equal(await scope.getByRole("status").textContent(), count);
+      assert.equal(await scopeLink.getAttribute("href"), "https://github.com/owner/repo/pull/12/files");
+      assert.ok(await scope.evaluate(el => {
+        const box = el.getBoundingClientRect(), status = el.querySelector("[role=status]"), link = el.querySelector("a");
+        const text = status.getBoundingClientRect(), target = link.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth + 1 && text.bottom <= box.bottom + 1 && text.right <= box.right + 1 && target.height >= 24 && target.right <= box.right + 1;
+      }));
+      await scopeLink.focus();
+      assert.ok(await scopeLink.evaluate(el => document.activeElement === el));
+    };
+    const closeMobileInspector = async () => {
+      await p.waitForFunction(() => !document.querySelector(".studio-panel") || document.querySelector('.studio-panel[aria-modal="true"]'));
+      const drawer = p.getByRole("dialog", { name: "Inspector" });
+      if (await drawer.count()) {
+        await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+        await drawer.waitFor({ state: "detached" });
+        await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Open inspector panel"));
+      }
+    };
+    await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    // The label remains available without the dismissible inspector on a phone.
+    for (const width of [390, 320]) {
+      await p.setViewportSize({ width, height: 844 });
+      await closeMobileInspector();
+      await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    }
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await checkScope("new.obj", "Pair 2 of 2 listed · 3 CAD files · 1 not listed");
+    await p.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await p.setViewportSize({ width: 1440, height: 900 });
     const publicReport = await download();
     assert.equal(publicReport.title, "cad/old.obj → cad/new.obj");
     assert.equal(publicReport.source, "https://github.com/owner/repo/pull/12");
@@ -2999,9 +3037,17 @@ async function studioVariantExport() {
     assert.match(publicMarkdown, /Showing 2 of 3 CAD files/);
     preview.set("run", "123");
     preview.set("index", "0");
+    preview.set("total", "300+");
     await p.goto("about:blank");
-    await p.goto(root + "studio/?preview=1#" + preview);
+    // Old Action links still open their original report, then the existing workbench link.
+    await p.goto(root + "compare/?preview=1#" + preview);
+    await p.getByRole("link", { name: "Open workbench", exact: true }).click();
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    await checkScope("plate.step", "Pair 1 of 2 listed · at least 300 CAD files · at least 298 not listed");
+    await p.setViewportSize({ width: 320, height: 844 });
+    await closeMobileInspector();
+    await checkScope("plate.step", "Pair 1 of 2 listed · at least 300 CAD files · at least 298 not listed");
+    await p.setViewportSize({ width: 1440, height: 900 });
     const actionReport = await download();
     assert.equal(actionReport.title, "cad/plate.step → cad/plate.step");
     assert.ok(actionReport.notes.includes("See the GitHub report for exact STEP checks."));
@@ -4130,5 +4176,182 @@ async function studioLocalHistory() {
     await flag.waitFor();
     assert.equal(await flag.getAttribute("aria-pressed"), "true");
     assert.equal(await list.innerText(), original);
+  } finally { await browser.close(); }
+}
+
+// A directly resolved public PR lists all known pairs, but links retain only
+// the selected pair and the original commits when the list is large.
+async function studioLazyPrPairs() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const repo = "owner/four-pairs", api = [], raw = [], names = ["one", "two", "three", "four"].map(name => `cad/${name}.obj`);
+    await p.route("https://api.github.com/repos/**", route => {
+      const url = route.request().url(); api.push(url);
+      const body = url.includes("/pulls/7") ? { base: { sha: base }, head: { sha: head } }
+        : { merge_base_commit: { sha: base }, files: names.map(filename => ({ filename, status: "modified" })) };
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: body });
+    });
+    const model = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
+    await p.route(`https://raw.githubusercontent.com/${repo}/**`, route => {
+      const url = route.request().url(); raw.push(url);
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: model(url.includes(base) ? 20 : 24) });
+    });
+    const pairUrls = name => [base, head].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
+    const waitPair = async name => {
+      await p.waitForURL(url => new URLSearchParams(url.hash.slice(1)).get("new") === name);
+      await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    };
+    await p.goto(root + "studio/?files=1");
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    await picker.getByRole("tab", { name: "Pull request" }).click();
+    await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(`https://github.com/${repo}/pull/7`);
+    await picker.getByRole("button", { name: "Open pull request" }).click();
+    await waitPair(names[0]);
+    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    const checkScope = async (file, count) => {
+      await scope.locator(".studio-pr-scope-file").filter({ hasText: file.split("/").at(-1) }).waitFor();
+      assert.equal(await scope.getByRole("status").textContent(), count);
+    };
+    await checkScope(names[0], "Pair 1 of 4 listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[0]));
+    const trigger = p.getByRole("button", { name: "Pull request files" });
+    await trigger.click();
+    const select = picker.locator("#studio-pr-file");
+    assert.deepEqual(await select.locator("option").allTextContents(), names);
+    await picker.getByText("Files load one pair at a time. The shared link includes only the selected pair at these commits.").waitFor();
+    await select.selectOption("3");
+    await waitPair(names[3]);
+    await checkScope(names[3], "Pair 4 of 4 listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice(2).sort(), pairUrls(names[3]));
+    const group = p.getByRole("group", { name: "Detected changes" });
+    await group.locator(".studio-list-row").first().click();
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    await flag.click();
+    const share = p.getByRole("button", { name: "Share link", exact: true });
+    const panel = p.getByRole("dialog", { name: "Share link" });
+    const save = async () => {
+      const downloaded = p.waitForEvent("download");
+      await panel.getByRole("button", { name: "Save JSON", exact: true }).click();
+      return JSON.parse(await readFile(await (await downloaded).path(), "utf8"));
+    };
+    await share.click();
+    await panel.getByText("This link includes only the current file pair, pinned to these two commits.").waitFor();
+    const link = await panel.getByRole("textbox", { name: "Shareable link" }).inputValue();
+    const pin = new URLSearchParams(new URL(link).hash.slice(1));
+    assert.deepEqual(pin.getAll("old"), [names[3]]);
+    assert.deepEqual(pin.getAll("new"), [names[3]]);
+    assert.equal(pin.get("index"), "0");
+    assert.equal(pin.get("total"), "4");
+    assert.equal(pin.get("base"), base);
+    assert.equal(pin.get("head"), head);
+    const before = await save();
+    assert.equal(before.title, `${names[3]} → ${names[3]}`);
+    assert.ok(before.notes.includes("Report covers file pair 4 of 4 shown in this preview."));
+    assert.deepEqual(Object.values(before.review), ["investigate"]);
+    await p.goto("about:blank");
+    await p.goto(link);
+    await waitPair(names[3]);
+    await checkScope(names[3], "Pair 1 of 1 listed · 4 CAD files · 3 not listed");
+    assert.equal(api.length, 2); // no resolution of the current PR head on reload
+    assert.deepEqual(raw.slice(4).sort(), pairUrls(names[3]));
+    await flag.waitFor();
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    await trigger.click();
+    assert.equal(await select.locator("option").count(), 1);
+    assert.equal(await select.locator("option").first().textContent(), names[3]);
+    await picker.getByText(/Showing 1 of 4 CAD files/).waitFor();
+    await picker.getByRole("button", { name: "Close modal" }).click();
+    await share.click();
+    const after = await save();
+    assert.equal(after.title, before.title);
+    assert.deepEqual(after.report, before.report);
+    assert.deepEqual(after.review, before.review);
+    assert.ok(after.notes.includes("Report covers file pair 1 of 1 shown in this preview."));
+    assert.ok(after.notes.some(note => note.includes("Showing 1 of 4 CAD files.")));
+    console.log("direct public PR fourth pair, exact pinned reload and review decision passed");
+  } finally { await browser.close(); }
+}
+
+
+// Switching from a large mixed listing into the separate report viewer
+// preserves the selected pins, but the browser history holds a one-pair link.
+async function studioMixedPrPairs() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    p.setDefaultTimeout(30000);
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const repo = "owner/mixed", api = [], raw = [];
+    const names = ["robot.urdf", "drawing.dxf", "a.obj", "b.obj", "c.obj"];
+    const pairUrls = name => [base, head].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
+    await p.context().route("https://api.github.com/repos/**", route => {
+      const url = route.request().url(); api.push(url);
+      const body = url.includes("/pulls/1") ? { base: { sha: base }, head: { sha: head } }
+        : { merge_base_commit: { sha: base }, files: names.map(filename => ({ filename, status: "modified" })) };
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: body });
+    });
+    const model = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
+    await p.context().route(`https://raw.githubusercontent.com/${repo}/**`, route => {
+      const url = route.request().url(); raw.push(url);
+      const old = url.includes(base);
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" },
+        body: url.endsWith("robot.urdf") ? readFileSync(fixture(old ? "arm-v1.urdf" : "arm-v2.urdf")) : model(old ? 20 : 24) });
+    });
+    await p.goto(root + "studio/?files=1");
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    await picker.getByRole("tab", { name: "Pull request" }).click();
+    await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(`https://github.com/${repo}/pull/1`);
+    await picker.getByRole("button", { name: "Open pull request" }).click();
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
+    const trigger = p.getByRole("button", { name: "Pull request files" });
+    await trigger.click();
+    const select = picker.locator("#studio-pr-file");
+    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
+    assert.equal(await select.inputValue(), "2");
+    await picker.getByText("Open a robot or drawing in a new tab to keep this list available.", { exact: true }).waitFor();
+    assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
+    await select.selectOption("0");
+    const [reader] = await Promise.all([
+      p.context().waitForEvent("page"),
+      picker.getByRole("link", { name: /Open review in Studio/ }).click(),
+    ]);
+    await reader.waitForURL(url => url.pathname.endsWith("/studio/") && url.searchParams.get("review") === "pair");
+    const pin = new URLSearchParams(new URL(reader.url()).hash.slice(1));
+    assert.deepEqual(pin.getAll("old"), [names[0]]);
+    assert.deepEqual(pin.getAll("new"), [names[0]]);
+    assert.equal(pin.get("index"), "0");
+    assert.equal(pin.get("total"), "5");
+    assert.equal(pin.get("base"), base);
+    assert.equal(pin.get("head"), head);
+    await reader.getByText("Showing 1 of 5 CAD files.", { exact: true }).waitFor();
+    await reader.locator(".pr-preview .change").first().waitFor();
+    assert.equal(await reader.locator(".report-title h2").textContent(), names[0]);
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice(2).sort(), pairUrls(names[0]));
+    const modelRequests = raw.length;
+    await reader.close();
+    assert.equal(await select.locator("option").count(), 5);
+    assert.equal(await select.inputValue(), "2");
+    await p.reload({ waitUntil: "domcontentloaded" });
+    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 1 of 1 listed · 5 CAD files · 4 not listed");
+    assert.equal(api.length, 2);
+    assert.deepEqual(raw.slice(modelRequests).sort(), pairUrls(names[2]));
+    await trigger.click();
+    assert.deepEqual(await select.locator("option").allTextContents(), [names[2]]);
+    await picker.getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
+    assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
+    console.log("mixed PR robot route retains exact pins, honest coverage and reload listing guidance");
   } finally { await browser.close(); }
 }

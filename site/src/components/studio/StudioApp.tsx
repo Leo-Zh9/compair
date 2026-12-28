@@ -12,7 +12,7 @@ import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, previewScope, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
@@ -1046,7 +1046,7 @@ export function StudioApp() {
     async (preview: Preview, opts?: { preserveViewPrefs?: boolean }) => {
       compareAbortRef.current?.abort();
       const pairMeta = preview.files[preview.index];
-      if (kind(pairMeta.next) !== "model" || (!opts && pairPreview(preview))) {
+      if (kind(pairMeta.next) !== "model" || (!opts && preview.files.length <= 3 && pairPreview(preview))) {
         const href = asset(studioPreviewHref(preview));
         compareAbortRef.current = null;
         pendingRestoreRef.current = null;
@@ -1460,7 +1460,7 @@ export function StudioApp() {
     setLoading(false);
     setProgress("Resolving GitHub PR…");
     try {
-      const preview = await findPreview(trimmed, abort.signal);
+      const preview = await findPreview(trimmed, abort.signal, { allPairs: true });
       abort.signal.throwIfAborted();
       await loadPrPreview(preview);
     } catch (err) {
@@ -2353,6 +2353,10 @@ export function StudioApp() {
   const paneCount = 1 + variants.length;
   const prPreview = source.kind === "pr" ? source.preview : null;
   const prPath = prPreview?.files[prPreview.index].next;
+  const mixedPrListing = !!prPreview && prPreview.files.length > 3 &&
+    prPreview.files.some(file => kind(file.next) !== "model");
+  const pinnedPrListing = !!prPreview && !prPreview.run && prPreview.files.length === 1 &&
+    !!prPreview.total && parseInt(prPreview.total, 10) > 3;
   const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : "v1";
   const intakeName = source.kind === "sample" ? source.label
     : source.kind === "pr" ? source.preview.repo.split("/").at(-1) || source.preview.repo
@@ -2407,6 +2411,7 @@ export function StudioApp() {
     <div
       className="studio-root"
       data-studio-theme={prefsReady ? theme : undefined}
+      data-pr-scope={!!prPreview}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -2558,6 +2563,9 @@ export function StudioApp() {
                 {source.kind === "local" && (
                   <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
                 )}
+                {source.kind === "pr" && source.preview.files.length > 3 && (
+                  <div className="studio-share-caption">This link includes only the current file pair, pinned to these two commits.</div>
+                )}
                 <div className="studio-export-options">
                   <p>Download report · {activeDisplayLabel}</p>
                   <p className="studio-share-caption">Includes file names, active revision changes and review decisions. Saved locally.</p>
@@ -2637,6 +2645,16 @@ export function StudioApp() {
           </button>
         </div>
       </header>
+
+      {prPreview && prPath && (
+        <section className="studio-pr-scope" aria-label="Pull request review scope">
+          <span className="studio-pr-scope-file" title={prPath}>{prPath.split("/").at(-1)}</span>
+          <span className="studio-pr-scope-count" role="status">{previewScope(prPreview)}</span>
+          <a href={`https://github.com/${prPreview.repo}/pull/${prPreview.pr}/files`} target="_blank" rel="noopener noreferrer" aria-label="All changed files on GitHub">
+            All files <IconExternal />
+          </a>
+        </section>
+      )}
 
       {/* ── Row 2: Docked Workspace ── */}
       <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
@@ -3786,7 +3804,7 @@ export function StudioApp() {
                   }}
                 />
 
-                <p className="studio-source-note">Open a public pull request with up to three supported old/new file pairs. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
+                <p className="studio-source-note">Open a public pull request to choose a supported old/new file pair. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
 
                 {prPreview && (
                   <div className="studio-pr-files">
@@ -3795,7 +3813,7 @@ export function StudioApp() {
                       id="studio-pr-file"
                       value={prPreview.index}
                       disabled={!!progress}
-                      aria-describedby="studio-pr-file-note"
+                      aria-describedby={`studio-pr-file-note${mixedPrListing || pinnedPrListing ? " studio-pr-route-note" : ""}`}
                       onChange={(event) => void loadPrPreview({ ...prPreview, index: Number(event.target.value) })}
                     >
                       {prPreview.files.map((file, index) => (
@@ -3805,6 +3823,9 @@ export function StudioApp() {
                     <p id="studio-pr-file-note" className="studio-source-note">
                       {previewNote(prPreview) || `${prPreview.files.length} comparable ${prPreview.files.length === 1 ? "file" : "files"}.`}
                     </p>
+                    {prPreview.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
+                    {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Open a robot or drawing in a new tab to keep this list available.</p>}
+                    {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
                     {refLink && <a className="studio-source-link" href={refLink.href + "/files"}>See all changed files on GitHub <IconExternal /></a>}
                   </div>
                 )}

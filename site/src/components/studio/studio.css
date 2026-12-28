@@ -478,6 +478,72 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   color: var(--studio-ink);
 }
 
+/* Keep the selected public pair and its listing coverage visible even while
+ * the inspector and Files dialog are closed. The strip is not a PR-wide result. */
+.studio-root[data-pr-scope="true"] {
+  --studio-pr-scope-h: 36px;
+  grid-template-rows: var(--studio-topbar-h) var(--studio-pr-scope-h) minmax(0, 1fr);
+}
+.studio-root[data-pr-scope="true"] .studio-workspace {
+  grid-row: 3;
+}
+.studio-pr-scope {
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto;
+  align-items: center;
+  gap: 2px 14px;
+  padding: 0 12px;
+  background: var(--studio-surface-pane-head);
+  border-bottom: 1px solid var(--studio-hairline-strong);
+  min-width: 0;
+  font-size: 12px;
+  color: var(--studio-ink-2);
+}
+.studio-pr-scope-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--studio-ink);
+  font-weight: 550;
+}
+.studio-pr-scope-count {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studio-pr-scope a {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-self: end;
+  min-height: 24px;
+  padding: 3px 2px;
+  color: var(--studio-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.studio-pr-scope a:hover { color: var(--studio-link-hover); }
+.studio-pr-scope a svg { width: 12px; height: 12px; }
+
+@media (max-width: 700px) {
+  .studio-root[data-pr-scope="true"] { --studio-pr-scope-h: 56px; }
+  .studio-pr-scope {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 24px minmax(0, 1fr);
+    gap: 0 8px;
+    align-content: start;
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .studio-pr-scope-file { grid-column: 1; grid-row: 1; }
+  .studio-pr-scope a { grid-column: 2; grid-row: 1; }
+  .studio-pr-scope-count { grid-column: 1 / -1; grid-row: 2; align-self: start; line-height: 1.15; }
+}
+@media (max-width: 900px) {
+  .studio-root[data-pr-scope="true"] .studio-panel { top: calc(var(--studio-topbar-h) + var(--studio-pr-scope-h)); }
+}
+
 /* ── Row 2: Docked Workspace Grid ──────────────────────────────────────── */
 .studio-workspace {
   grid-row: 2;

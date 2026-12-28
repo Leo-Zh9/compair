@@ -75,7 +75,8 @@ export default function DocsPage() {
           </section>
           <section id="github-review" aria-labelledby="github-title">
             <h2 id="github-title">GitHub reviews</h2>
-            <p>Open Files and versions, choose Pull request, and paste a public pull request URL to compare up to three supported modified or renamed file pairs. Added and deleted files do not have two revisions to compare. Preview links pin the source commits and file paths. Public files are fetched from GitHub; private repositories are not available in the public browser reviewer.</p>
+            <p>In Files and versions, choose Pull request and paste a public GitHub PR link. Studio lists modified and renamed pairs from the first 300 changed files. If the PR contains only drawings or robots, the list shows up to three pairs.</p>
+            <p>Studio fetches the selected pair from GitHub. A shared preview pins the paths and commits. For lists longer than three pairs, the link opens just the selected pair. Use local files for private repositories.</p>
             <p>The optional GitHub Action runs on a workflow runner. It writes a summary and a JSON artifact, and can update its review comment where permissions allow. Private repositories may consume Actions minutes.</p>
             <p><a href={asset("/studio/?files=1")}>Open the workbench</a> · <a href={DOCS_URL + "github-review.md"}>Configure the GitHub Action</a></p>
           </section>
