@@ -28,6 +28,7 @@ import {
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
+import { cameraDepthRange } from "./cameraDepth";
 import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
 import { partName } from "@/lib/review";
@@ -746,6 +747,7 @@ function StudioEngine({
   onContextRestored,
 }: EngineProps) {
   const { camera, gl, scene: threeScene, size, invalidate } = useThree();
+  const depthScratch = useMemo(() => new Vector3(), []);
   const singleControlsRef = useRef<ThreeOrbitControls | null>(null);
   const cutPlaneGroupRef = useRef<Group | null>(null);
 
@@ -1143,6 +1145,18 @@ function StudioEngine({
     }
     invalidate();
   }, [isWipe, pureOld, pureNew, cutCoord, axisPlan, basePlane, headPlane, baseBank, headBank, scrubbing, cutFillMat, cutLineMat, invalidate]);
+
+  // Refit only the depth interval for the actual current camera pose. A fixed
+  // tiny near plane makes polygon offset represent millimetres at far zoom,
+  // allowing a changed surface to appear in front of unrelated solid parts.
+  const fitCameraDepth = (cam: PerspectiveCamera) => {
+    cam.updateMatrixWorld();
+    const centerDepth = -depthScratch.copy(axisPlan.center).applyMatrix4(cam.matrixWorldInverse).z;
+    const { near, far } = cameraDepthRange(centerDepth, axisPlan.radius);
+    cam.near = near;
+    cam.far = far;
+    cam.updateProjectionMatrix();
+  };
 
   // Clean perspective projection (no setViewOffset hack)
   useEffect(() => {
@@ -1770,7 +1784,7 @@ function StudioEngine({
         const h = paneRect.height;
 
         pCam.aspect = w / h;
-        pCam.updateProjectionMatrix();
+        fitCameraDepth(pCam);
 
         hideAll();
         if (i === 0) {
@@ -1816,6 +1830,7 @@ function StudioEngine({
 
     gl.setScissorTest(false);
     gl.setViewport(0, 0, size.width, size.height);
+    fitCameraDepth(camera as PerspectiveCamera);
     gl.render(threeScene, camera);
   }, 1);
 
