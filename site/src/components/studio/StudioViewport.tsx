@@ -34,6 +34,7 @@ import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
 import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
+import type { UnitFit } from "./localComparison";
 import { partName } from "@/lib/review";
 import { changeRows } from "@/lib/rows";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene, type Side } from "@/types";
@@ -53,6 +54,7 @@ export interface VariantRevision {
   report: Report;
   isDerivedPreview?: boolean;
   reviewSettings?: Settings;
+  unitFit?: UnitFit;
 }
 
 export type SelectedTarget =
