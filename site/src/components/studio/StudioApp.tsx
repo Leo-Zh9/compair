@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { STUDIO_SAMPLES } from "./studioSamples";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
@@ -16,7 +17,6 @@ import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, rev
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
-import { STUDIO_SAMPLES } from "./studioSamples";
 import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { sampleByName, short } from "@/lib/samples";
@@ -1390,7 +1390,7 @@ export function StudioApp() {
     const order: string[] = [];
     for (const row of visibleRows) {
       const name = cleanDisplayName(partName(row));
-      const metric = fmtDelta(row, activeVariant.report);
+      const metric = instanceMetric(row, activeVariant.report);
       const key = `${row.cat}::${name}::${metric}`;
       const existing = map.get(key);
       if (existing) {
@@ -2020,11 +2020,9 @@ export function StudioApp() {
         e.preventDefault();
         return void flipRevision();
       }
-      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && target?.getAttribute("role") !== "slider") {
+      if (layout === "single" && singleMode === "wipe" && (e.key === "ArrowLeft" || e.key === "ArrowRight") && target?.getAttribute("role") !== "slider") {
         const step = e.shiftKey ? 5 : 1;
         e.preventDefault();
-        setLayout("single");
-        setSingleMode("wipe");
         setWipe((prev) => roundWipe(prev + (e.key === "ArrowRight" ? step : -step)));
       }
     };
@@ -2981,6 +2979,11 @@ export function StudioApp() {
                   </section>
                 )}
 
+                {activeVariant.report.symmetric_spins > 0 && (
+                  <p className="studio-coverage-note">
+                    Excluded rotations with fixed centres: {activeVariant.report.symmetric_spins}. Symmetry was not checked.
+                  </p>
+                )}
                 {rows.length > 0 && activeVariant.report.coverage && (
                   <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
                 )}
@@ -3059,7 +3062,7 @@ export function StudioApp() {
 
                       return (
                         <div key={group.key} className="studio-group-wrap">
-                          <div className="studio-group-row" data-selected={groupHasSelection || undefined}>
+                          <div className="studio-group-row" data-selected={groupHasSelection || undefined} data-collapsed={!isExpanded || undefined}>
                             <button
                               type="button"
                               className="studio-group-main-btn"
@@ -3499,7 +3502,7 @@ export function StudioApp() {
 
             {filesTab === "local" ? (
               <>
-                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/compare/?files=1")}>Advanced compare</a>.</p>
+                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/studio/?review=pair&files=1")}>Advanced compare</a>.</p>
                 {recentLocal && (
                   <p className="studio-source-note" role="status">
                     Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
@@ -3744,7 +3747,7 @@ export function StudioApp() {
                               if (review.kind === "pr") {
                                 void loadPrPreview(parsePreview(new URLSearchParams(review.params)));
                               } else if (kind(review.title) !== "model") {
-                                window.location.assign(asset("/compare/?files=1"));
+                                window.location.assign(asset("/studio/?review=pair&files=1"));
                               } else {
                                 setRecentLocal(review);
                                 setLocalBase(null);

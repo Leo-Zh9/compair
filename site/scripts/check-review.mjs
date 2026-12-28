@@ -950,7 +950,7 @@ async function drawings() {
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText(/Files stay on this device/).waitFor();
-    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
