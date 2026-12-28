@@ -17,6 +17,8 @@ export async function checkReviewEntry() {
     const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", permissions: ["clipboard-write", "clipboard-read"] });
     p.setDefaultTimeout(30000);
     const requests = [], errors = [];
+    let releaseRobot;
+    let robotGate = new Promise(resolve => { releaseRobot = resolve; });
     p.on("pageerror", e => errors.push(e.message));
     p.on("request", r => { if (r.url().includes("raw.githubusercontent.com") || r.url().includes("/samples/") || r.url().includes("private.obj")) requests.push(r.url()); });
     for (const [i, commit] of [base, head].entries()) {
@@ -24,7 +26,10 @@ export async function checkReviewEntry() {
         .replace('<link name="forearm">', '<link name="forearm"><visual><geometry><mesh filename="private.obj"/></geometry></visual>');
       const body = [mesh(20 + i * 4), robot, plate(10 + i * 5)];
       for (const [j, paths] of pairs.entries()) {
-        await p.route(`https://raw.githubusercontent.com/owner/review-entry/${commit}/${paths[i]}`, route => route.fulfill({ body: body[j], headers: { "access-control-allow-origin": "*" } }));
+        await p.route(`https://raw.githubusercontent.com/owner/review-entry/${commit}/${paths[i]}`, async route => {
+          if (j === 1) await robotGate;
+          await route.fulfill({ body: body[j], headers: { "access-control-allow-origin": "*" } });
+        });
       }
     }
     const entry = p.locator(".review-shell[data-canonical-review]");
@@ -34,6 +39,9 @@ export async function checkReviewEntry() {
     const verifyPair = async (index, label) => {
       await entry.waitFor();
       await entry.getByText(label, { exact: true }).waitFor();
+      // The header reflects the selected file before its comparison installs.
+      // Only the result title attribute is bound to the installed report.
+      await entry.locator(`#result h2[title="${pairs[index][1].split("/").at(-1)}"]`).waitFor();
       await row.waitFor();
       assert.equal(await nav.getByRole("button").nth(index).getAttribute("aria-pressed"), "true");
       assert.ok(source(index));
@@ -80,15 +88,37 @@ export async function checkReviewEntry() {
     await p.goto(share.href);
     await verifyPair(2, "Drawing review");
     await nav.getByRole("button").nth(1).click();
+    await entry.getByText("Robot review", { exact: true }).waitFor();
+    assert.equal(await row.count(), 0, "the old drawing report must not be shown for the loading robot pair");
+    assert.equal(await entry.locator('#result h2[title="new.dxf"]').count(), 0);
+    releaseRobot();
     await verifyPair(1, "Robot review");
     console.log("robot selected");
     await p.getByRole("tab", { name: "Report", exact: true }).click();
-    await p.getByText(/Schematic view. External mesh paths and scales are compared/).first().waitFor();
+    await p.getByRole("tabpanel", { name: "Report" }).getByText("Schematic view. External mesh paths and scales are compared. Referenced files stay unopened.", { exact: true }).waitFor();
+    assert.deepEqual(requests.filter(url => url.includes("/robot/arm.urdf")).sort(), [
+      `https://raw.githubusercontent.com/owner/review-entry/${base}/robot/arm.urdf`,
+      `https://raw.githubusercontent.com/owner/review-entry/${head}/robot/arm.urdf`,
+    ].sort(), "only the pinned robot revisions are fetched");
     assert.ok(!requests.some(url => url.includes("private.obj")), "referenced mesh is not fetched");
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
     await nav.getByRole("button").nth(0).click();
     await verifyPair(0, "Model review");
     console.log("model selected in pair reader");
+    // Hold an older pair in flight, choose another file, then let the older
+    // replies arrive. Neither its report nor its limitation note may install.
+    robotGate = new Promise(resolve => { releaseRobot = resolve; });
+    const pendingRobot = Promise.all([base, head].map(commit => p.waitForRequest(
+      `https://raw.githubusercontent.com/owner/review-entry/${commit}/robot/arm.urdf`)));
+    await nav.getByRole("button").nth(1).click();
+    await pendingRobot;
+    await nav.getByRole("button").nth(0).click();
+    releaseRobot();
+    await verifyPair(0, "Model review");
+    await p.getByRole("tab", { name: "Report", exact: true }).click();
+    assert.equal(await p.getByRole("tabpanel", { name: "Report" }).getByText(/Schematic view/).count(), 0);
+    assert.equal(await entry.locator('#result h2[title="arm.urdf"]').count(), 0);
+    await p.getByRole("tab", { name: "Changes", exact: true }).click();
     await p.reload();
     await verifyPair(0, "Model review");
     await p.getByRole("button", { name: "Switch to dark theme" }).click();

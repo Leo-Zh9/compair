@@ -538,6 +538,10 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
   }, [preview, show]);
 
   const openPreview = (next: Preview) => {
+    // Invalidate the previous request before the new effect starts.
+    ++loadToken.current;
+    // The selected file changes now; its report must not describe the previous pair.
+    setResult(null);
     setUrl(`?preview=1#${previewParams(next)}`);
     setPreview(next);
   };
