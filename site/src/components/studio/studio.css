@@ -776,6 +776,59 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   color: var(--studio-ink-2);
 }
 
+.studio-stage-empty-card {
+  max-width: 420px;
+  padding: 20px 22px;
+  gap: 10px;
+}
+
+.studio-stage-empty-card strong {
+  font-size: 14px;
+  color: var(--studio-ink-1);
+}
+
+.studio-empty-copy {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--studio-ink-2);
+}
+
+.studio-empty-formats {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--studio-ink-3);
+}
+
+.studio-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.studio-root .studio-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--studio-radius-ctrl);
+  border: 1px solid var(--studio-border);
+  background: transparent;
+  color: var(--studio-ink-1);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 140ms var(--studio-ease), border-color 140ms var(--studio-ease);
+}
+
+.studio-secondary-btn:hover:not(:disabled) {
+  background: var(--studio-hover);
+  border-color: var(--studio-border-strong, var(--studio-border));
+}
+
 .studio-loading-pill {
   display: inline-flex;
   align-items: center;
