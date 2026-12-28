@@ -2611,6 +2611,7 @@ async function drawings() {
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
+  await import("./check-portable-review.mjs");
   await checkReviewEntry();
 })().catch((e) => {
   console.error(e);
