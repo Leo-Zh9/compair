@@ -1,6 +1,7 @@
 import "./check-discovery.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
+import { checkReviewEntry } from "./check-review-entry.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -949,7 +950,7 @@ async function drawings() {
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText(/Files stay on this device/).waitFor();
-    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
+    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
@@ -2611,6 +2612,7 @@ async function drawings() {
   await checkResponsive();
   await checkCompactSplit();
   await import("./check-local-review-vault.mjs");
+  await checkReviewEntry();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

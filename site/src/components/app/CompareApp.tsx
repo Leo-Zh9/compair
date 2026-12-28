@@ -8,7 +8,7 @@ import { Brand } from "@/components/Brand";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remark } from "@/formats/remarks";
 import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } from "@/formats/settings";
-import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, pairPreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
@@ -23,7 +23,7 @@ import type { CameraStore } from "./Viewer3D";
 import { asset, BASE_PATH } from "@/lib/paths";
 import { localReview, pullRequestReview, saveRecentReview } from "@/lib/recentReviews";
 import { changeRows } from "@/lib/rows";
-import { SAMPLES, sampleByName, short } from "@/lib/samples";
+import { SAMPLES, exactSample, sampleByName, short } from "@/lib/samples";
 import { DEFAULT_SAMPLE } from "@/lib/site";
 import { ReviewColors, useReviewColors } from "./ReviewColors";
 import { LABEL } from "@/types";
@@ -79,7 +79,11 @@ function revisionUrl(preview: Preview, side: Side) {
 }
 
 function setUrl(url: string) {
-  history.replaceState(history.state, "", url);
+  const next = new URL(url, location.href);
+  if (new URLSearchParams(location.search).get("review") === "pair" && /\/studio\/?$/.test(location.pathname)) {
+    next.searchParams.set("review", "pair");
+  }
+  history.replaceState(history.state, "", next);
 }
 
 async function fingerprint(file: Uint8Array<ArrayBuffer>) {
@@ -109,7 +113,7 @@ const discussion: Record<string, string> = {
 };
 const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
 
-export function CompareApp() {
+export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) {
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
@@ -392,9 +396,15 @@ export function CompareApp() {
   }, [introduce, result, setWipe]);
 
   const openSample = useCallback(
-    async (name: string, view?: URLSearchParams) => {
-      const s = sampleByName(name);
+    async (name: string | null, view?: URLSearchParams) => {
+      const s = name === null ? sampleByName(null) : exactSample(name);
       const token = ++loadToken.current;
+      if (!s) {
+        setSampleName(null);
+        setResult(null);
+        setMessage("This sample does not exist. Choose a sample or compare files.");
+        return;
+      }
       setSampleName(s.name);
       setPreviewError(false);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
@@ -449,7 +459,7 @@ export function CompareApp() {
     if (!q.has("files")) {
       const source = githubLink(new URLSearchParams(location.hash.slice(1)).get("source") ?? "");
       if (source) q.set("source", source);
-      openSample(q.get("sample") ?? "", q);
+      openSample(q.get("sample"), q);
     } else {
       setSampleName(null);
       setMessage("Choose two files to compare.");
@@ -462,7 +472,7 @@ export function CompareApp() {
   useEffect(() => {
     const follow = () => {
       const q = new URLSearchParams(location.search), name = q.get("sample");
-      if (name && sampleName && sampleByName(name).name !== sampleName) openSample(name, q);
+      if (q.has("sample") && name !== sampleName) openSample(name, q);
     };
     window.addEventListener("popstate", follow);
     return () => window.removeEventListener("popstate", follow);
@@ -528,6 +538,10 @@ export function CompareApp() {
   }, [preview, show]);
 
   const openPreview = (next: Preview) => {
+    // Invalidate the previous request before the new effect starts.
+    ++loadToken.current;
+    // The selected file changes now; its report must not describe the previous pair.
+    setResult(null);
     setUrl(`?preview=1#${previewParams(next)}`);
     setPreview(next);
   };
@@ -869,7 +883,7 @@ export function CompareApp() {
     if (!dim) params.set("solid", "1");
     // Only public previews include repository paths. Local file contents and decisions stay private.
     const sourceFragment = sampleName && githubLink(issue) ? "#" + new URLSearchParams({ source: issue }) : "";
-    const url = `${location.origin}${BASE_PATH}/compare/?${sampleName ? "" : preview ? "preview=1#" : "files=1#"}${params}${sourceFragment}`;
+    const url = `${location.origin}${BASE_PATH}/${canonical ? "studio/?review=pair&" : "compare/?"}${sampleName ? "" : preview ? "preview=1#" : "files=1#"}${params}${sourceFragment}`;
     let ok = false;
     try {
       await navigator.clipboard.writeText(url);
@@ -936,16 +950,20 @@ export function CompareApp() {
     document.getElementById(`tab-${tabs[next].id}`)?.focus();
   };
 
-  const workbenchIndex = preview?.files.findIndex(file => kind(file.next) === "model") ?? -1;
+  const workbenchLink = preview && !pairPreview(preview);
+  const canonicalPairLink = preview && !canonical && !workbenchLink
+    ? asset("/studio/?preview=1&review=pair" + location.hash) : null;
   const structured = result?.report.coverage?.method === "robot" || result?.report.coverage?.method === "drawing";
+  const family = preview ? kind(preview.files[preview.index].next) : result?.report.coverage?.method;
+  const modeLabel = family === "drawing" ? "Drawing review" : family === "robot" ? "Robot review" : "Model review";
   return (
-    <div className={"studio review-shell" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")} data-studio-theme={prefsReady ? theme : undefined}>
+    <div data-canonical-review={canonical || undefined} className={"studio review-shell" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")} data-studio-theme={prefsReady ? theme : undefined}>
       <a href="#result" className="sr-only focus:not-sr-only">
         Skip to review
       </a>
       <header className="mast">
         <Brand />
-        <span className="review-mode-label">{structured ? "Property review" : "Advanced compare"}</span>
+        <span className="review-mode-label" role={canonical ? "status" : undefined}>{canonical ? modeLabel : structured ? "Property review" : "Advanced compare"}</span>
         {preview ? (
           <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
             <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
@@ -957,8 +975,11 @@ export function CompareApp() {
         ) : (
           <button onClick={() => openSetup(setup)}>GitHub setup</button>
         )}
-        {preview && workbenchIndex >= 0 && (
-          <a className="btn btn-secondary review-workbench-link" href={asset(previewHref({ ...preview, index: kind(preview.files[preview.index].next) === "model" ? preview.index : workbenchIndex }))}>Open workbench</a>
+        {!canonical && workbenchLink && preview && (
+          <a className="btn btn-secondary review-workbench-link" href={asset(previewHref(preview))}>Open workbench</a>
+        )}
+        {canonicalPairLink && (
+          <a className="btn btn-secondary review-workbench-link" href={canonicalPairLink}>Open review in Studio</a>
         )}
         <button type="button" className="review-theme-button" onClick={toggleReviewTheme}
           aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
@@ -975,7 +996,7 @@ export function CompareApp() {
         </button>
       </header>
       <main className="workspace">
-        <section className="stage" aria-label="3D view">
+        <section className="stage" aria-label={canonical && family === "drawing" ? "Drawing view" : canonical && family === "robot" ? "Robot schematic" : "3D view"}>
           <div className="stage-head">
             <nav className={preview ? "models preview-files" : "models"} aria-label={preview ? "Changed files" : keepLocalReview ? "Samples (open in a new tab)" : "Samples"}>
               {preview ? preview.files.map(({ next }, i) => {
@@ -987,7 +1008,7 @@ export function CompareApp() {
                   </button>
                 );
               }) : SAMPLES.map((s) => keepLocalReview ? (
-                <a key={s.name} href={`${BASE_PATH}/compare/?sample=${encodeURIComponent(s.name)}`}
+                <a key={s.name} href={`${BASE_PATH}/${canonical ? "studio/?review=pair&" : "compare/?"}sample=${encodeURIComponent(s.name)}`}
                   target="_blank" rel="noopener noreferrer" aria-label={`${s.label} (opens in a new tab)`}>
                   {s.label} <span aria-hidden>↗</span>
                 </a>

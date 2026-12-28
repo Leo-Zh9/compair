@@ -417,6 +417,20 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 }
 
 /* Right cluster buttons */
+.studio-root .studio-share-btn {
+  color: var(--review-inverse);
+  background: var(--review-ink);
+}
+
+.studio-root .studio-share-btn:is(:hover, [aria-expanded="true"]) {
+  background: var(--review-action-hover);
+}
+
+.studio-group-row[data-selected="true"][data-collapsed] {
+  background: var(--studio-surface-active);
+  box-shadow: inset 2px 0 var(--studio-ink-2);
+}
+
 .studio-top-btn {
   display: inline-flex;
   align-items: center;
