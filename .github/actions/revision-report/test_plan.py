@@ -11,9 +11,11 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from render_comment import NAME, render
+from added_copies import existing_copies
 from result_file import CATEGORIES, check, plain, sentence
 
 
@@ -552,6 +554,68 @@ fi"""
         text = (self.tmp / "summary").read_text()
         self.assertIn("0 files · no CAD files changed", text)
         self.assertIn("Skipped 1 changed file ", text)
+
+    def test_added_copy_inspection_fails_open_on_missing_or_slow_objects(self):
+        self.commit({"original.txt": "same", "symlink-base.txt": "original.txt"})
+        (self.root / "symlink-base.txt").unlink()
+        (self.root / "symlink-base.txt").symlink_to("original.txt")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "Base with link")
+        (self.root / "copy.step").write_text("same")
+        (self.root / "link-copy.step").symlink_to("original.txt")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "Head")
+        base = subprocess.check_output(["git", "rev-parse", "HEAD~"], cwd=self.root, text=True).strip()
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+        old = Path.cwd()
+        try:
+            os.chdir(self.root)
+            candidates = ["copy.step", "link-copy.step"]
+            self.assertEqual(existing_copies(base, head, candidates), {"copy.step"})
+            self.assertEqual(existing_copies(base, head, candidates, 0), set())
+            self.assertEqual(existing_copies("--help", head, candidates), set())
+            self.assertEqual(existing_copies("0" * 40, head, candidates), set())
+            with patch("added_copies.TREE_LIMIT", 1):
+                self.assertEqual(existing_copies(base, head, candidates), set())
+            with patch("added_copies.tree", side_effect=subprocess.TimeoutExpired("git", 1)):
+                self.assertEqual(existing_copies(base, head, candidates), set())
+            self.git("replace", base, head)
+            self.assertEqual(existing_copies(base, head, candidates), {"copy.step"})
+        finally:
+            os.chdir(old)
+
+    def test_added_blob_identity_is_optional_local_evidence(self):
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "a" * 64 + "\nsize 8000\n"
+        unchanged = {"hidden-original.txt": "same", "pointer.txt": pointer,
+                     "modified.txt": "old", "gone.txt": "gone"}
+        self.commit(unchanged)
+        after = {**unchanged, "modified.txt": "new", "copy.step": "same",
+                 "pointer-copy.step": pointer, "modified-copy.step": "new",
+                 "deleted-copy.step": "gone", "new1.step": "new duplicate", "new2.step": "new duplicate"}
+        del after["gone.txt"]
+        self.commit(after)
+        self.run_script("*.step", FAIL_ON="geometry_modified")
+        report = json.loads((self.tmp / "compair-report.json").read_text())
+        files = {f["headPath"]: f for f in report["files"]}
+        self.assertEqual(set(files), {name for name in after if name.endswith(".step")})
+        self.assertTrue(files["copy.step"]["exactExistingBlob"])
+        self.assertEqual([f["state"] for f in files.values()], ["added"] * len(files))
+        self.assertTrue(all(f["basePath"] is None for f in files.values()))
+        self.assertEqual([f["headPath"] for f in files.values() if f.get("exactExistingBlob")], ["copy.step"])
+        summary = (self.tmp / "summary").read_text()
+        self.assertEqual(summary.count("exact Git blob match with an unchanged file"), 2)
+        for text in (summary, json.dumps(report)):
+            self.assertNotIn("hidden-original.txt", text)
+        self.assertIn("failed=false", self.output.read_text())
+        # Optional inspection is bounded and does not affect the original results or policy.
+        (self.tmp / "summary").unlink()
+        self.with_limits("added_copies.py", CANDIDATES="0")
+        self.run_script("*.step", FAIL_ON="geometry_modified")
+        fallback = json.loads((self.tmp / "compair-report.json").read_text())
+        files["copy.step"].pop("exactExistingBlob")
+        self.assertEqual(fallback["files"], list(files.values()))
+        self.assertIn("failed=false", self.output.read_text())
+        self.assertNotIn("exact Git blob", (self.tmp / "summary").read_text())
 
     def test_names_from_a_fork_stay_text(self):
         bad = "\n\n![x](x)<img src=x>`[x](x)`|\n::error::x\n"

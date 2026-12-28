@@ -22,6 +22,19 @@ def report(*items):
 
 
 class CommentTest(unittest.TestCase):
+    def test_added_blob_evidence_has_no_geometry_or_source_path_claim(self):
+        copied = {"state": "added", "fileStatus": "A", "headPath": "copy.step",
+                  "basePath": None, "exactExistingBlob": True}
+        plain = dict(copied, headPath="plain.step", exactExistingBlob="true")
+        deleted = {"state": "deleted", "fileStatus": "D", "basePath": "gone.step",
+                   "headPath": None, "exactExistingBlob": True}
+        for mode in ("standard", "full"):
+            body = render(report(copied, plain, deleted), mode, None)
+            self.assertEqual(body.count("exact Git blob match with an unchanged file"), 1)
+            self.assertIn("3 added or deleted without comparison", body)
+            self.assertNotIn("No changes detected", body)
+            self.assertNotIn("Preview in browser", body)
+
     def test_public_preview(self):
         data = report(dict(file(), basePath="arm v1.step", headPath="arm#2.step", fileStatus="R90"))
         data.update(baseCommit="a" * 40, headCommit="b" * 40)

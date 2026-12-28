@@ -559,6 +559,8 @@ def other_rows(file):
     if not items and not turned and not remarks(file) and (whole or not shift):
         state = {"added": "Added", "deleted": "Deleted"}.get(
             file["state"], "No other changes detected" if texts else "No changes detected within supported checks")
+        if file["state"] == "added" and file.get("exactExistingBlob") is True:
+            state += " (exact Git blob match with an unchanged file)"
         if file["state"] in MISSING:
             reason = file.get("reason", "the comparison failed")
             state = f"**Not compared.** {reason}" if reason.endswith(".") else f"**Not compared**, {reason}"

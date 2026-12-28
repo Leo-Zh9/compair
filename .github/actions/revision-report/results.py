@@ -8,9 +8,11 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import added_copies
 import render_comment
 import result_file
 
@@ -55,7 +57,7 @@ def read_files():
     return files
 
 
-def collect(files, policy, prints, example=False):
+def collect(files, policy, prints, example=False, copies=()):
     """Return the record of each file, given with its number, the detailed report, and whether the check fails."""
     records, text, failed = [], [], False
     room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
@@ -74,7 +76,11 @@ def collect(files, policy, prints, example=False):
         record = {"fileStatus": status, "basePath": old, "headPath": new, "state": "analyzed"}
         if status in ("A", "D"):
             word, gone = ("Added", "basePath") if status == "A" else ("Deleted", "headPath")
-            text.append(f"- {word} {name(new)}\n")
+            evidence = status == "A" and new in copies
+            note = " (exact Git blob match with an unchanged file)" if evidence else ""
+            text.append(f"- {word} {name(new)}{note}\n")
+            if evidence:
+                record["exactExistingBlob"] = True
             records.append({**record, gone: None, "state": word.lower()})
             continue
         code, _, attempt = read(RESULTS / f"{i}.done").partition(" ")
@@ -201,7 +207,9 @@ def main():
             details = f"## Detailed report of the example\n\nCompared `{shown['base'][:10]}` → `{shown['head'][:10]}`\n\n" + details
         files, records = [], []
     else:
-        records, details, failed = collect(enumerate(files), policy, prints)
+        seconds = min(added_copies.TIMEOUT, STARTED + TIME_LIMIT - time.time()) if TIME_LIMIT else added_copies.TIMEOUT
+        copies = added_copies.existing_copies(base, head, [new for status, _, new in files if status == "A"], seconds)
+        records, details, failed = collect(enumerate(files), policy, prints, copies=copies)
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
     write_report(FOLDER / "compair-report.json", base, head, records)
 
