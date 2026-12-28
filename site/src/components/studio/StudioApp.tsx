@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
-import { defaults, ext, kind, SCALE_BRACKETS } from "@/formats/settings";
+import { defaults, ext, kind, SCALE_BRACKETS, units, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
@@ -16,6 +16,7 @@ import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, rev
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
+import { localComparison, localDefaults, needsCadPrecision, replaceLocalFile, unitlessModel, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
@@ -474,14 +475,8 @@ function precisionMm(v: number | undefined): string {
 type SourceMeta =
   | { kind: "empty" }
   | { kind: "sample"; id: string; label: string }
-  | { kind: "local"; baseName: string }
+  | { kind: "local"; baseName: string; baseFile: File; nameSlots: { id: number; file: File; variantId: string }[] }
   | { kind: "pr"; preview: Preview };
-
-interface LocalSlot {
-  id: number;
-  file: File | null;
-  customName: string;
-}
 
 interface PendingUrlRestore {
   variantId?: string;
@@ -582,8 +577,10 @@ export function StudioApp() {
   const [revDraftName, setRevDraftName] = useState("");
 
   const [localBase, setLocalBase] = useState<File | null>(null);
-  const [localBaseCustomName, setLocalBaseCustomName] = useState("");
-  const [localNewSlots, setLocalNewSlots] = useState<LocalSlot[]>([{ id: 1, file: null, customName: "" }]);
+  const [localBaseNameDraft, setLocalBaseNameDraft] = useState<{ value: string | null }>({ value: null });
+  const [localBaseUnit, setLocalBaseUnit] = useState<Unit>(defaults.base);
+  const [localOptions, setLocalOptions] = useState<LocalOptions>(localDefaults);
+  const [localNewSlots, setLocalNewSlots] = useState<LocalSlot[]>([{ id: 1, file: null, customName: null, unit: defaults.head }]);
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
@@ -1176,24 +1173,27 @@ export function StudioApp() {
     void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample) });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Run real local comparison for 1 Base + N New files sequentially (precision: "auto")
+  // Run one immutable base-to-revisions batch sequentially with explicit pair settings.
   const runLocalMultiCompare = useCallback(
-    async (baseFile: File, newFiles: File[], customSlotNames?: string[]) => {
-      if (!newFiles.length) return;
+    async (baseFile: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions, baseNameDraft: { value: string | null }) => {
+      compareAbortRef.current?.abort();
+      compareAbortRef.current = null;
+      pendingRestoreRef.current = null;
+      setProgress(null);
+      setLoading(false);
+      let pairs: ReturnType<typeof localComparison>;
       try {
-        if ([baseFile, ...newFiles].some((file) => kind(file.name) !== "model")) {
-          throw new Error("Use Advanced compare for URDF, expanded Xacro or DXF files.");
-        }
+        // Validate every filled pair before preparing or reading any file.
+        pairs = localComparison(baseFile, baseUnit, slots, options);
       } catch (error) {
         setCompareError(error instanceof Error ? error.message : "Unsupported file.");
         setFilesTab("local");
         setFilesOpen(true);
         return;
       }
-      compareAbortRef.current?.abort();
       const abort = new AbortController();
       compareAbortRef.current = abort;
-      pendingRestoreRef.current = null;
+      const newFiles = pairs.map(pair => pair.file);
 
       setCompareError(null);
       setPrError(null);
@@ -1218,7 +1218,7 @@ export function StudioApp() {
         const scopes: (DecisionScope | null)[] = [];
         let baseDigest: string | null | undefined;
         for (let i = 0; i < newFiles.length; i++) {
-          const nf = newFiles[i];
+          const { file: nf, settings } = pairs[i];
           const label = `v${i + 1}`;
           setProgress(`Comparing Base → ${label} · Reading files…`);
           const pair = await readPair(baseFile, nf, abort.signal);
@@ -1228,7 +1228,6 @@ export function StudioApp() {
           abort.signal.throwIfAborted();
           const headDigest = baseDigest ? await decisionDigest(pair[1].bytes) : null;
           abort.signal.throwIfAborted();
-          const settings = { ...defaults, precision: "auto" as const };
           const out = await compareFiles(
             pair,
             (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
@@ -1253,21 +1252,37 @@ export function StudioApp() {
           });
         }
 
-        if (!installReview(abort, { kind: "local", baseName: baseFile.name }, results, scopes)) return;
+        if (!installReview(abort, {
+          kind: "local", baseName: baseFile.name, baseFile,
+          nameSlots: pairs.map((pair, i) => ({ id: pair.id, file: pair.file, variantId: results[i].id })),
+        }, results, scopes)) return;
         const localKey = `local:${baseFile.name}`;
         setVersionNames((prev) => {
           const next = { ...prev };
-          if (localBaseCustomName.trim()) {
-            next[`${localKey}:__base__`] = localBaseCustomName.trim().slice(0, 48);
-          }
-          if (customSlotNames) {
-            customSlotNames.forEach((cn, i) => {
-              if (cn.trim()) next[`${localKey}:v${i + 1}`] = cn.trim().slice(0, 48);
-            });
-          }
+          const applyDraftName = (key: string, value: string | null) => {
+            if (value === null) return; // no draft edit; preserve explicit pane renames
+            const name = value.trim().slice(0, 48);
+            if (name) next[key] = name;
+            else delete next[key];
+          };
+          applyDraftName(`${localKey}:__base__`, baseNameDraft.value);
+          const previousLocal = source.kind === "local" && source.baseFile === baseFile ? source : null;
+          pairs.forEach(({ id, file, customName }, i) => {
+            const binding = previousLocal?.nameSlots.find(item => item.id === id && item.file === file);
+            // Removing a slot can change displayed revision numbers. An
+            // untouched name follows its exact file/slot, not its old index.
+            const name = customName ?? (previousLocal ? (binding ? prev[`${localKey}:${binding.variantId}`] ?? "" : "") : null);
+            applyDraftName(`${localKey}:v${i + 1}`, name);
+          });
           if (prefsHydratedRef.current) writeStudioPrefs({ versionNames: next });
           return next;
         });
+        // Consume only the aliases this request installed. A file or name edit
+        // during loading has a new draft object and must survive this completion.
+        setLocalBaseNameDraft(prev => prev === baseNameDraft && prev.value !== null ? { value: null } : prev);
+        setLocalNewSlots(prev => prev.map(slot =>
+          slot.file && slot.customName !== null && slots.some(captured => captured === slot)
+            ? { ...slot, customName: null } : slot));
 
         if (results.length >= 2) {
           setLayout("split");
@@ -1301,7 +1316,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, localBaseCustomName, rememberReview],
+    [installReview, rememberReview, source],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -2060,14 +2075,29 @@ export function StudioApp() {
     }
     if (dropped.length >= 2) {
       const base = dropped[0];
-      const news = dropped.slice(1);
+      const slots = dropped.slice(1).map((file, i) => ({ id: i + 1, file, customName: null, unit: defaults.head }));
       setLocalBase(base);
-      setLocalNewSlots(news.map((f, i) => ({ id: i + 1, file: f, customName: "" })));
-      nextSlotIdRef.current = news.length + 1;
-      void runLocalMultiCompare(base, news);
+      setLocalBaseUnit(defaults.base);
+      const baseNameDraft = { value: null };
+      setLocalBaseNameDraft(baseNameDraft);
+      setLocalOptions(localDefaults);
+      setLocalNewSlots(slots);
+      nextSlotIdRef.current = slots.length + 1;
+      void runLocalMultiCompare(base, defaults.base, slots, localDefaults, baseNameDraft);
     } else if (dropped.length === 1) {
-      if (!localBase) setLocalBase(dropped[0]);
-      else setLocalNewSlots((prev) => [...prev.filter((s) => s.file), { id: nextSlotIdRef.current++, file: dropped[0], customName: "" }]);
+      setCompareError(null);
+      if (!localBase) {
+        setLocalBase(dropped[0]);
+        setLocalBaseNameDraft(prev => ({ ...prev }));
+        setLocalBaseUnit(defaults.base);
+      } else {
+        const present = localNewSlots.filter(s => s.file);
+        if (present.length >= 4) {
+          showToast("Choose one base and up to four revisions.");
+          return;
+        }
+        setLocalNewSlots([...present, { id: nextSlotIdRef.current++, file: dropped[0], customName: null, unit: defaults.head }]);
+      }
       setFilesTab("local");
       setFilesOpen(true);
     }
@@ -2158,6 +2188,25 @@ export function StudioApp() {
 
   const filledNewSlots = localNewSlots.filter((s): s is LocalSlot & { file: File } => !!s.file);
   const filledNewFiles = filledNewSlots.map((s) => s.file);
+  const installedLocal = source.kind === "local" && source.baseFile === localBase ? source : null;
+  const basePickerName = localBaseNameDraft.value ?? (installedLocal ? versionNames[`${sourceKey}:__base__`] ?? "" : "");
+  const slotPickerName = (slot: LocalSlot) => {
+    if (slot.customName !== null) return slot.customName;
+    const binding = installedLocal?.nameSlots.find(item => item.id === slot.id && item.file === slot.file);
+    return binding ? versionNames[`${sourceKey}:${binding.variantId}`] ?? "" : "";
+  };
+  const customSettings = localOptions.tolerance !== localDefaults.tolerance ||
+    ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
+    (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
+    filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
+  let draftError = "";
+  if (localBase && filledNewFiles.length) {
+    try {
+      localComparison(localBase, localBaseUnit, localNewSlots, localOptions);
+    } catch (err) {
+      draftError = err instanceof Error ? err.message : "Check comparison settings.";
+    }
+  }
   const paneCount = 1 + variants.length;
   const prPreview = source.kind === "pr" ? source.preview : null;
   const prPath = prPreview?.files[prPreview.index].next;
@@ -3442,7 +3491,7 @@ export function StudioApp() {
 
             {filesTab === "local" ? (
               <>
-                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro, DXF or custom settings, use <a href={asset("/compare/?files=1")}>Advanced compare</a>.</p>
+                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/compare/?files=1")}>Advanced compare</a>.</p>
                 {recentLocal && (
                   <p className="studio-source-note" role="status">
                     Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
@@ -3456,20 +3505,20 @@ export function StudioApp() {
                       aria-label="Base version name"
                       placeholder="Original"
                       maxLength={48}
-                      value={localBaseCustomName}
-                      onChange={(e) => {
-                        setLocalBaseCustomName(e.target.value);
-                        if (source.kind === "local") {
-                          setCustomVersionName(`${sourceKey}:__base__`, e.target.value);
-                        }
-                      }}
+                      value={basePickerName}
+                      onChange={(e) => setLocalBaseNameDraft({ value: e.target.value })}
                     />
                     <label className="studio-file-slot" data-filled={!!localBase}>
                       <input
                         type="file"
                         accept=".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.glb,.gltf,.dae"
                         style={{ display: "none" }}
-                        onChange={(e) => setLocalBase(e.target.files?.[0] ?? null)}
+                        onChange={(e) => {
+                          setLocalBase(e.target.files?.[0] ?? null);
+                          setLocalBaseNameDraft(prev => ({ ...prev }));
+                          setLocalBaseUnit(defaults.base);
+                          setCompareError(null);
+                        }}
                       />
                       <span className="studio-file-slot-name">
                         {localBase ? localBase.name : "Base file"}
@@ -3488,13 +3537,10 @@ export function StudioApp() {
                         aria-label={`v${idx + 1} version name`}
                         placeholder={`v${idx + 1}`}
                         maxLength={48}
-                        value={slot.customName}
+                        value={slotPickerName(slot)}
                         onChange={(e) => {
                           const val = e.target.value;
                           setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? { ...s, customName: val } : s)));
-                          if (source.kind === "local") {
-                            setCustomVersionName(`${sourceKey}:v${idx + 1}`, val);
-                          }
                         }}
                       />
                       <label className="studio-file-slot" data-filled={!!slot.file}>
@@ -3504,7 +3550,8 @@ export function StudioApp() {
                           style={{ display: "none" }}
                           onChange={(e) => {
                             const f = e.target.files?.[0] ?? null;
-                            setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? { ...s, file: f } : s)));
+                            setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? replaceLocalFile(s, f) : s)));
+                            setCompareError(null);
                           }}
                         />
                         <span className="studio-file-slot-name">
@@ -3516,7 +3563,10 @@ export function StudioApp() {
                           type="button"
                           className="studio-file-remove"
                           aria-label={`Remove v${idx + 1}`}
-                          onClick={() => setLocalNewSlots((prev) => prev.filter((s) => s.id !== slot.id))}
+                          onClick={() => {
+                            setLocalNewSlots((prev) => prev.filter((s) => s.id !== slot.id));
+                            setCompareError(null);
+                          }}
                         >
                           <IconX />
                         </button>
@@ -3528,7 +3578,7 @@ export function StudioApp() {
                     <button
                       type="button"
                       className="studio-add-ver-btn"
-                      onClick={() => setLocalNewSlots((prev) => [...prev, { id: nextSlotIdRef.current++, file: null, customName: "" }])}
+                      onClick={() => setLocalNewSlots((prev) => [...prev, { id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head }])}
                     >
                       <IconPlus />
                       <span>Add version</span>
@@ -3536,19 +3586,73 @@ export function StudioApp() {
                   )}
                 </div>
 
-                {compareError && <div className="studio-error-line">{compareError}</div>}
+                {(localBase || filledNewFiles.length > 0) && (
+                  <details className="studio-comparison-settings">
+                    <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
+                    <fieldset disabled={!!progress}>
+                      <p className="studio-source-note">Applies to the next comparison. Choose the same files and settings to restore saved decisions. Units are only needed for files without declared units.</p>
+                      {unitlessModel(localBase) && (
+                        <label>Base file units
+                          <select value={localBaseUnit} onChange={e => { setLocalBaseUnit(e.target.value as Unit); setCompareError(null); }}>
+                            {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
+                          </select>
+                        </label>
+                      )}
+                      {localNewSlots.map((slot, index) => unitlessModel(slot.file) && (
+                        <label key={slot.id}>v{index + 1} file units
+                          <select value={slot.unit} onChange={e => {
+                            const unit = e.target.value as Unit;
+                            setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));
+                            setCompareError(null);
+                          }}>
+                            {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
+                          </select>
+                        </label>
+                      ))}
+                      <label>Surface threshold (mm)
+                        <input type="number" min="0.001" max="100" step="any"
+                          value={Number.isFinite(localOptions.tolerance) ? localOptions.tolerance : ""}
+                          onChange={e => {
+                            const tolerance = e.target.valueAsNumber;
+                            setLocalOptions(prev => ({ ...prev, tolerance }));
+                            setCompareError(null);
+                          }} />
+                      </label>
+                      {(needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && (
+                        <label>CAD precision
+                          <select value={localOptions.precision} onChange={e => {
+                            const precision = e.target.value as LocalOptions["precision"];
+                            setLocalOptions(prev => ({ ...prev, precision }));
+                            setCompareError(null);
+                          }}>
+                            <option value="auto">Auto (recommended)</option>
+                            <option value="ultra">Ultra (0.01 mm)</option>
+                            <option value="high">High (0.02 mm)</option>
+                            <option value="standard">Standard (0.1 mm)</option>
+                            <option value="coarse">Coarse (0.25 mm)</option>
+                          </select>
+                        </label>
+                      )}
+                      <p className="studio-source-note">The threshold applies to surfaces; CAD precision controls tessellation, not guaranteed accuracy.</p>
+                      <button type="button" className="studio-source-link" onClick={() => {
+                        setLocalBaseUnit(defaults.base);
+                        setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));
+                        setLocalOptions(localDefaults);
+                        setCompareError(null);
+                      }}>Reset comparison settings</button>
+                    </fieldset>
+                  </details>
+                )}
+
+                {(compareError || draftError) && <div className="studio-error-line" role="alert">{compareError || draftError}</div>}
 
                 <button
                   type="button"
                   className="studio-primary-btn"
-                  disabled={!localBase || filledNewFiles.length === 0 || !!progress}
+                  disabled={!localBase || filledNewFiles.length === 0 || !!progress || !!draftError}
                   onClick={() => {
                     if (localBase && filledNewFiles.length > 0) {
-                      void runLocalMultiCompare(
-                        localBase,
-                        filledNewFiles,
-                        filledNewSlots.map((s) => s.customName),
-                      );
+                      void runLocalMultiCompare(localBase, localBaseUnit, localNewSlots, localOptions, localBaseNameDraft);
                     }
                   }}
                 >
@@ -3630,8 +3734,11 @@ export function StudioApp() {
                               } else {
                                 setRecentLocal(review);
                                 setLocalBase(null);
-                                setLocalBaseCustomName("");
-                                setLocalNewSlots(review.files.map(() => ({ id: nextSlotIdRef.current++, file: null, customName: "" })));
+                                setLocalBaseNameDraft({ value: null });
+                                setLocalBaseUnit(defaults.base);
+                                setLocalOptions(localDefaults);
+                                setCompareError(null);
+                                setLocalNewSlots(review.files.slice(0, 4).map(() => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head })));
                                 setFilesTab("local");
                               }
                             }}
