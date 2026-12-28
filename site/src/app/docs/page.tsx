@@ -75,7 +75,7 @@ export default function DocsPage() {
           </section>
           <section id="github-review" aria-labelledby="github-title">
             <h2 id="github-title">GitHub reviews</h2>
-            <p>In Files and versions, choose Pull request and paste a public GitHub PR link. Studio lists modified and renamed pairs from the first 300 changed files. If the PR contains only drawings or robots, the list shows up to three pairs.</p>
+            <p>In Files and versions, choose Pull request and paste a public GitHub PR link. Studio lists modified and renamed pairs from the first 300 changed files. If the PR contains only drawings or robots, each pair opens in the two-file reviewer.</p>
             <p>Studio fetches the selected pair from GitHub. A shared preview pins the paths and commits. For lists longer than three pairs, the link opens just the selected pair. Use local files for private repositories.</p>
             <p>The optional GitHub Action runs on a workflow runner. It writes a summary and a JSON artifact, and can update its review comment where permissions allow. Private repositories may consume Actions minutes.</p>
             <p><a href={asset("/studio/?files=1")}>Open the workbench</a> · <a href={DOCS_URL + "github-review.md"}>Configure the GitHub Action</a></p>

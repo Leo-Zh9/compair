@@ -82,4 +82,33 @@ export function saveRecentReview(review: RecentReview, current: RecentReview[] =
 
 export function clearRecentReviews() {
   try { localStorage.removeItem(storageKey); } catch { /* Storage can be disabled. */ }
+  keepListing([]);
+}
+
+// Links carry no names of unpaired files. Those of the last such list stay in
+// this browser, also for a reader in another tab.
+const omittedKey = "compair:pr-omitted:v1";
+const listingKey = ({ repo, pr, base, head }: Preview) => JSON.stringify([repo, pr, base, head]);
+
+function keepListing(listing: unknown[]): boolean {
+  try {
+    localStorage.setItem(omittedKey, JSON.stringify(listing));
+    return true;
+  } catch {
+    return false; // the reader then counts these files without naming them
+  }
+}
+
+export function keepOmitted(preview: Preview): boolean {
+  return !preview.omitted || keepListing([listingKey(preview), preview.omitted]);
+}
+
+export function withOmitted(preview: Preview): Preview {
+  try {
+    const [key, omitted] = JSON.parse(localStorage.getItem(omittedKey) ?? "[]");
+    const named = Array.isArray(omitted) && omitted.every((f) => typeof f?.path === "string" && typeof f?.reason === "string");
+    return key === listingKey(preview) && preview.total && named ? { ...preview, omitted } : preview;
+  } catch {
+    return preview;
+  }
 }
