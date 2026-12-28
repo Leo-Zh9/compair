@@ -2410,6 +2410,7 @@ async function drawings() {
   await drawings();
   await memoryBudget();
   await reviewAppearance();
+  await studioHoverCoalescing();
   await studioVariantExport();
   await studioDecisionPersistence();
   await studioComparisonSettings();
@@ -2625,6 +2626,93 @@ async function reviewAppearance() {
     await verify("light");
     await context.close();
     console.log("advanced report appearance persists and shares the workbench preference");
+  } finally {
+    await browser.close();
+  }
+}
+
+// Hover work follows the newest pointer position, but selecting is immediate.
+async function studioHoverCoalescing() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await p.addInitScript(() => {
+      const rect = HTMLElement.prototype.getBoundingClientRect;
+      window.studioCanvasBoundsReads = 0;
+      HTMLElement.prototype.getBoundingClientRect = function() {
+        if (this instanceof HTMLCanvasElement && this.closest(".studio-stage")) window.studioCanvasBoundsReads++;
+        return rect.call(this);
+      };
+    });
+    const btn = name => p.getByRole("button", { name, exact: true });
+    await p.goto(root + "studio/?sample=gantry-review");
+    const changes = p.getByRole("group", { name: "Detected changes" });
+    await changes.waitFor();
+    const canvas = p.locator(".studio-stage canvas");
+    await canvas.waitFor();
+    const tip = p.locator(".studio-hover-tip");
+    const point = await canvas.evaluate(async el => {
+      const r = el.getBoundingClientRect();
+      for (const y of [.38,.44,.5,.56,.62]) for (const x of [.35,.42,.49,.56,.63,.70]) {
+        const clientX = r.left + x * r.width, clientY = r.top + y * r.height;
+        el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX, clientY, buttons: 0 }));
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const status = document.querySelector(".studio-hover-tip-status")?.textContent || "";
+        if (/Moved|Added|Reshaped|Removed/.test(status)) return { x: clientX, y: clientY };
+      }
+      return null;
+    });
+    assert.ok(point, "a changed part is available for genuine 3D selection");
+    await tip.waitFor();
+    const expected = await tip.locator(".studio-hover-tip-name").textContent();
+    const reads = await canvas.evaluate(async (el, point) => {
+      window.studioCanvasBoundsReads = 0;
+      for (let i = 0; i < 30; i++) el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0, clientX: point.x + (i % 2), clientY: point.y }));
+      const synchronous = window.studioCanvasBoundsReads;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return { synchronous, total: window.studioCanvasBoundsReads };
+    }, point);
+    assert.equal(reads.synchronous, 0, "no synchronous hover raycast for each pointermove");
+    assert.ok(reads.total <= 4, `one coalesced hover lookup, got ${reads.total} bounds reads`);
+    assert.equal(await tip.locator(".studio-hover-tip-name").textContent(), expected);
+    await canvas.evaluate(async (el, point) => {
+      el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0, clientX: point.x, clientY: point.y }));
+      el.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false }));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }, point);
+    await tip.waitFor({ state: "hidden" });
+    await p.mouse.click(point.x, point.y);
+    const selected = changes.locator(".studio-list-row[aria-pressed=true], .studio-group-main-btn[aria-pressed=true]");
+    await selected.waitFor();
+    assert.match(await selected.textContent(), new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+    await btn("Hide selected").click();
+    await p.locator(".studio-hidden-strip").waitFor();
+    await btn("Show all").click();
+    const first = changes.locator(".studio-list-row, .studio-group-main-btn").first();
+    await first.focus();
+    await p.keyboard.press("Enter");
+    assert.equal(await first.getAttribute("aria-pressed"), "true");
+    await btn("Wipe").click();
+    await p.getByRole("textbox", { name: "Wipe percentage" }).fill("0");
+    await p.getByRole("textbox", { name: "Wipe percentage" }).press("Enter");
+    await p.mouse.move(point.x, point.y);
+    await p.mouse.move(5, 5);
+    await tip.waitFor({ state: "hidden" });
+    await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await btn("Side by side").click();
+    const pane = p.locator(".studio-pane-canvas").first();
+    await pane.waitFor();
+    const box = await pane.boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.move(5, 5);
+    await tip.waitFor({ state: "hidden" });
+    assert.equal(await p.getByText("WebGL could not be initialized or was lost", { exact: false }).count(), 0);
+    console.log("Studio hover coalescing, selection, hide, keyboard, wipe and narrow layout passed");
   } finally {
     await browser.close();
   }

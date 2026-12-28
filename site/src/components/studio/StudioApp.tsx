@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import logo from "@/components/logo.json";
+import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
 import { defaults, ext, kind, SCALE_BRACKETS, units, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
@@ -553,7 +554,8 @@ export function StudioApp() {
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
-  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const hoverTipRef = useRef<HoverTipHandle>(null);
+  const setHoverInfo = useCallback((info: HoverInfo | null) => hoverTipRef.current?.show(info), []);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
   const decisionsRef = useRef<Record<string, Decisions>>({});
@@ -2257,22 +2259,6 @@ export function StudioApp() {
       changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
   };
 
-  // Clamp hover tooltip inside hovered pane bounds (or viewport bounds)
-  const tooltipStyle = useMemo(() => {
-    if (!hoverInfo) return undefined;
-    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-    const b = hoverInfo.bounds;
-    const maxW = b ? Math.max(110, Math.min(256, b.right - b.left - 16)) : 256;
-    const minX = b ? b.left + 8 : 12;
-    const maxX = b ? Math.max(minX, b.right - maxW - 8) : vw - 270;
-    const minY = b ? b.top + 8 : 56;
-    const maxY = b ? Math.max(minY, b.bottom - 38) : vh - 44;
-    const left = Math.max(minX, Math.min(maxX, hoverInfo.x + 14));
-    const top = Math.max(minY, Math.min(maxY, hoverInfo.y + 14));
-    return { left, top, maxWidth: maxW };
-  }, [hoverInfo]);
-
   return (
     <div
       className="studio-root"
@@ -3416,17 +3402,7 @@ export function StudioApp() {
         )}
       </div>
 
-      {/* Cursor-adjacent hover tooltip (clamped within viewport bounds) */}
-      {hoverInfo && tooltipStyle && (
-        <div
-          className="studio-hover-tip studio-popover-surface"
-          style={tooltipStyle}
-          aria-hidden="true"
-        >
-          <span className="studio-hover-tip-name">{hoverInfo.name}</span>
-          <span className="studio-hover-tip-status">· {hoverInfo.statusLabel}</span>
-        </div>
-      )}
+      <StudioHoverTip ref={hoverTipRef} />
 
       {/* ── Centered Files & Versions Modal ── */}
       {filesOpen && (
