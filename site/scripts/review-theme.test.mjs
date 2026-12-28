@@ -11,9 +11,9 @@ assert.match(source, /dangerouslySetInnerHTML=\{\{ __html: THEME_INIT_SCRIPT \}\
 const script = themeInitScript("");
 assert.ok(script);
 
-function initialTheme(pathname, value) {
+function initialTheme(pathname, value, basePath = "") {
   const root = { dataset: {}, style: {} }, tags = [];
-  runInNewContext(script, {
+  runInNewContext(themeInitScript(basePath), {
     location: { pathname },
     localStorage: {
       getItem(key) {
@@ -39,7 +39,7 @@ function initialTheme(pathname, value) {
 }
 
 test("advanced and studio direct links apply saved appearance before hydration", () => {
-  for (const path of ["/", "/compare", "/compare/", "/studio", "/studio/"]) {
+  for (const path of ["/", "/compare", "/compare/", "/studio", "/studio/", "/docs", "/docs/"]) {
     const { root, tags } = initialTheme(path, '{"theme":"dark"}');
     assert.equal(root.dataset.studioTheme, "dark");
     assert.equal(root.style.colorScheme, "dark");
@@ -65,10 +65,20 @@ test("missing, malformed or unavailable storage defaults to light", () => {
 });
 
 test("theme initialization does not affect unrelated routes", () => {
-  for (const path of ["/compare-other", "/studio-old", "/unknown/"]) {
+  for (const path of ["/compare-other", "/studio-old", "/unknown/", "/docs-other", "/docs/unknown"]) {
     const { root, tags } = initialTheme(path, '{"theme":"dark"}');
     assert.deepEqual(root.dataset, {});
     assert.deepEqual(root.style, {});
     assert.deepEqual(tags, []);
+  }
+});
+
+
+test("Pages documentation applies the saved appearance at its configured path", () => {
+  for (const path of ["/compair", "/compair/", "/compair/docs", "/compair/docs/", "/compair/studio/", "/compair/compare/"]) {
+    assert.equal(initialTheme(path, '{"theme":"dark"}', "/compair").root.dataset.studioTheme, "dark");
+  }
+  for (const path of ["/docs/", "/compair-other/docs/", "/compair/docs/unknown"]) {
+    assert.deepEqual(initialTheme(path, '{"theme":"dark"}', "/compair").root.dataset, {});
   }
 });

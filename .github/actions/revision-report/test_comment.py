@@ -3,11 +3,12 @@ import math
 import os
 import re
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 import subprocess
 import tempfile
 import unittest
 
-from render_comment import NAME, code, describe, render, render_setup
+from render_comment import NAME, code, describe, preview_links, render, render_setup
 import result_file
 
 
@@ -232,15 +233,23 @@ class CommentTest(unittest.TestCase):
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
         links = re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", body)
-        self.assertEqual(len(links), 4)
-        for i, link in enumerate(links[1:]):
+        self.assertEqual(len(links), 7)
+        for i, link in enumerate(links[1:4]):
             self.assertEqual(link, links[0] + f"&index={i}")
+            self.assertIn(f'[`{i}.stp`]({link} "Open 3D review")', body)
+        for i, link in enumerate(links[4:], 3):
+            pin = parse_qs(urlparse(link).fragment)
+            self.assertEqual(pin["old"], ["x.stp"])
+            self.assertEqual(pin["new"], [f"{i}.stp"])
+            self.assertEqual(pin["index"], ["0"])
+            self.assertEqual(pin["base"], [data["baseCommit"]])
+            self.assertEqual(pin["head"], [data["headCommit"]])
             self.assertIn(f'[`{i}.stp`]({link} "Open 3D review")', body)
         private = render(data, "standard", "url", **{**args, "public": False})
         self.assertNotIn("preview=1", private)
         self.assertIn("/blob/", private)
-        for link in links:
-            self.assertEqual(link.count("&old="), 3)
+        for i, link in enumerate(links):
+            self.assertEqual(link.count("&old="), 3 if i < 4 else 1)
             self.assertEqual(link.count("&total=6"), 1)
             self.assertLessEqual(len(link), 1800)
         whole = render({**data, "files": data["files"][:3]}, "standard", "url", **args)
@@ -258,6 +267,65 @@ class CommentTest(unittest.TestCase):
         for item in data["files"]:
             item["state"] = "comparison_failed"
         self.assertNotIn("preview=1", render(data, "standard", "url", **args))
+
+    def test_individual_preview_links_keep_real_paths_and_rename_provenance(self):
+        # Exact public PR path/commit metadata; comparison states are fixtures,
+        # not a claim that the Action ran on the external repository.
+        repo = "https://github.com/VoronDesign/Voron-Trident"
+        old, new = "f90d36c22cb0469e89bbd69173d075cab69a0870", "8141a0222c88ddad89f5bb03cead7c05070244b0"
+        paths = [f"STLs/Gantry/X_Axis/XY_Joints/xy_joint_{side}_{part}_MGN12.stl"
+                 for side in ("left", "right") for part in ("lower", "upper")]
+        files = [dict(file(), basePath=path, headPath=path) for path in paths]
+        data = dict(report(*files), baseCommit=old, headCommit=new)
+        primary, direct = preview_links(data, files, repo, True, "141", "1", "mm", "0.15")
+        top = re.search(r"https://[^ )]+", primary).group()
+        self.assertEqual(parse_qs(urlparse(top).fragment)["new"], paths[:3])
+        for i, path in enumerate(paths[:3]):
+            self.assertEqual(direct[path, path], f"{top}&index={i}")
+        fourth = direct[paths[3], paths[3]]
+        self.assertEqual(parse_qs(urlparse(fourth).fragment), dict(repo=["VoronDesign/Voron-Trident"], pr=["141"], run=["1"],
+            base=[old], head=[new], unit=["mm"], t=["0.15"], old=[paths[3]], new=[paths[3]], total=["4"], index=["0"]))
+        self.assertLessEqual(len(fourth), 1800)
+        body = render(data, "standard", "url", repo=repo, public=True, pr="141", run="1")
+        self.assertIn(f'[{code(paths[3].rsplit("/", 1)[-1])}]({fourth} "Open 3D review")', body)
+
+        renamed = dict(file(), fileStatus="R90", basePath="old folder/part #1.stl", headPath="new folder/part #2.stl")
+        data["files"].append(renamed)
+        body = render(data, "full", "url", repo=repo, public=True, pr="141", run="1")
+        self.assertIn(f"/blob/{old}/old%20folder/part%20%231.stl", body)
+        self.assertIn(f"/blob/{new}/new%20folder/part%20%232.stl", body)
+        _, renamed_links = preview_links(data, data["files"], repo, True, "141", "1", "mm", "0.15")
+        renamed_link = renamed_links[renamed["basePath"], renamed["headPath"]]
+        self.assertIn(f'<br>[Open review]({renamed_link} "Open 3D review")', body)
+        self.assertIn("old=old+folder%2Fpart+%231.stl&new=new+folder%2Fpart+%232.stl", body)
+
+    def test_individual_previews_remain_bounded_and_exclude_ineligible_files(self):
+        repo = "https://github.com/owner/repo"
+        old, new = "a" * 40, "b" * 40
+        good = [dict(file(), basePath=f"{i}.step", headPath=f"{i}.step") for i in range(15)]
+        long = dict(file(), basePath="x" * 1000 + ".step", headPath="x" * 1000 + ".step")
+        bad = [dict(file(), basePath="bad\\path.step", headPath="bad\\path.step"),
+               dict(file(), basePath="no.step", headPath="no.step", previewable=False),
+               dict(file(state="comparison_failed"), basePath="failed.step", headPath="failed.step"),
+               dict(file(state="added"), headPath="added.step"), long]
+        data = dict(report(*good, *bad), baseCommit=old, headCommit=new)
+        _, direct = preview_links(data, data["files"], repo, True, "1", "2", "mm", "0.15")
+        self.assertEqual(set(direct), {(f["basePath"], f["headPath"]) for f in good})
+        self.assertTrue(all(len(link) <= 1800 for link in direct.values()))
+        self.assertEqual(preview_links(data, data["files"], repo, False, "1", "2", "mm", "0.15"), (None, {}))
+        # All ordinary overflow rows in the job summary retain GitHub provenance
+        # and get their own pinned viewer links, within the existing budgets.
+        summary = render(dict(report(*good), baseCommit=old, headCommit=new), "standard", None, repo=repo, public=True, pr="1", run="2")
+        listed = summary.split("<details>")[1]
+        for i in (12, 13, 14):
+            self.assertIn(f"/blob/{new}/{i}.step", listed)
+            self.assertIn(f"old={i}.step&new={i}.step&total=15&index=0", listed)
+        many = [dict(file(), basePath=f"{'x' * 80}{i}.step", headPath=f"{'x' * 80}{i}.step") for i in range(900)]
+        many_data = dict(report(*many), baseCommit=old, headCommit=new)
+        for detail in ("standard", "full"):
+            comment = render(many_data, detail, "url", repo=repo, public=True, pr="1", run="2")
+            self.assertLess(len(comment.encode()), 65000)
+        self.assertLess(len(render(many_data, "standard", None, repo=repo, public=True, pr="1", run="2").encode()), 110000)
 
     def test_modes(self):
         data = report(file())
