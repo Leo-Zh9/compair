@@ -2891,17 +2891,21 @@ async function studioDepthPrecision() {
     await btn("Side by side").click();
     const panes = p.locator(".studio-pane-canvas");
     await panes.nth(1).waitFor();
-    const capture = async action => {
-      await p.evaluate(() => { window.studioDepthViews = {}; });
-      await action();
-      await p.waitForFunction(() => Object.keys(window.studioDepthViews).length >= 2);
+    // The pane elements can appear before their cameras and controls have
+    // drawn. Use the two actual scissored projections as the readiness gate.
+    await p.waitForFunction(() => Object.keys(window.studioDepthViews).length === 2);
+    const capture = async (index, steps, deltaY) => {
+      // Clear and dispatch in a single browser task. A frame after a separate
+      // clear command could repopulate the map with pre-gesture projections.
+      await panes.nth(index).evaluate((el, { steps, deltaY }) => {
+        window.studioDepthViews = {};
+        for (let i = 0; i < steps; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+      }, { steps, deltaY });
+      await p.waitForFunction(() => Object.keys(window.studioDepthViews).length === 2);
       return p.evaluate(() => Object.values(window.studioDepthViews));
     };
-    const wheel = (index, steps, deltaY) => panes.nth(index).evaluate((el, { steps, deltaY }) => {
-      for (let i = 0; i < steps; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-    }, { steps, deltaY });
-    const fit = await capture(() => wheel(0, 1, 100));
-    const far = await capture(() => wheel(0, 40, 100));
+    const fit = await capture(0, 1, 100);
+    const far = await capture(0, 40, 100);
     assert.equal(far.length, 2);
     for (const [i, depth] of far.entries()) {
       assert.ok(depth.near > fit[i].near && depth.near > 1000 && depth.far < 10000 && depth.far / depth.near < 2, "far camera must not retain the original tiny near plane");
@@ -2912,11 +2916,15 @@ async function studioDepthPrecision() {
     assert.ok(Math.abs(far[0].near - far[1].near) < 0.05, "synced panes preserve the same depth interval");
     assert.equal(await changes.innerText(), report);
     await btn("Sync views").click();
-    const independent = await capture(() => wheel(0, 32, -100));
+    await p.waitForFunction(() => document.querySelector(".studio-sync-btn")?.getAttribute("aria-pressed") === "false"
+      && document.querySelectorAll(".studio-pane-reset").length === 2);
+    const independent = await capture(0, 32, -100);
     assert.ok(independent[0].near < far[0].near * 0.5, "left pane zoomed closer");
     assert.ok(Math.abs(independent[1].near - far[1].near) < 0.05, "right pane kept its own camera");
     await btn("Sync views").click();
-    const close = await capture(() => wheel(0, 40, -100));
+    await p.waitForFunction(() => document.querySelector(".studio-sync-btn")?.getAttribute("aria-pressed") === "true"
+      && document.querySelectorAll(".studio-pane-reset").length === 0);
+    const close = await capture(0, 40, -100);
     assert.ok(close.every(d => d.near > 0 && d.far > d.near && d.far < far[0].far));
     assert.ok(Math.abs(close[0].near - close[1].near) < 0.05);
     await btn("Reset view").click();
@@ -3717,6 +3725,16 @@ async function studioUnitRefit() {
   try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
+    await p.addInitScript(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function() {
+        if (this.name === "base-meters.obj" && window.holdRefitRead) {
+          window.holdRefitRead = false;
+          await new Promise(resolve => { window.releaseRefitRead = resolve; });
+        }
+        return read.call(this);
+      };
+    });
     const files = p.getByRole("dialog", { name: "Files and versions" });
     const inputs = files.locator("input[type=file]");
     const panel = p.getByRole("group", { name: "Compare revision" });
@@ -3755,10 +3773,16 @@ async function studioUnitRefit() {
     };
     const waitRefit = async (moveFocus = false) => {
       await action.focus();
+      // The tiny OBJ may finish before a separate HUD locator observes it.
+      // Pause one real file read so focus moves during, not after, the refit.
+      if (moveFocus) await p.evaluate(() => { window.holdRefitRead = true; });
       await action.press("Enter");
       if (moveFocus) {
+        await p.waitForFunction(() => typeof window.releaseRefitRead === "function");
         await progress.waitFor();
         await p.locator(".studio-files-trigger").focus();
+        assert.equal(await p.locator(".studio-files-trigger").evaluate(el => document.activeElement === el), true);
+        await p.evaluate(() => { window.releaseRefitRead(); delete window.releaseRefitRead; });
       }
       await progress.waitFor({ state: "hidden" });
       await hint.waitFor({ state: "hidden" });
@@ -4163,19 +4187,52 @@ async function studioLocalHistory() {
     const samples = files.getByRole("region", { name: "Try a sample" }).getByRole("button");
     await samples.first().press("ArrowDown");
     assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
+    let releaseReport;
+    const held = new Promise(resolve => { releaseReport = resolve; });
+    const requestStarted = p.waitForRequest(url => url.url().endsWith("/samples/jubilee-groovemount/report.json"));
+    await p.route("**/samples/jubilee-groovemount/report.json", async route => {
+      await held;
+      await route.continue();
+    });
     await samples.first().click();
+    await requestStarted;
+    // Old review is still installed, and permitted layout/selection edits
+    // must be restored from the successful sample-install boundary.
+    assert.equal(p.url(), root + "studio/?files=1");
+    const wipe = p.getByRole("button", { name: "Wipe", exact: true });
+    const row = list.locator(".studio-list-row").first();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    await wipe.click();
+    await row.click();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "true");
+    assert.equal(await row.getAttribute("aria-pressed"), "false");
+    releaseReport();
     await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
     await list.getByText("19.6 mm · 180°").waitFor();
     await p.goBack();
+    await row.waitFor();
+    assert.equal(await wipe.getAttribute("aria-pressed"), "true");
+    assert.equal(await row.getAttribute("aria-pressed"), "false");
+    assert.equal(await list.innerText(), original);
+    await row.click();
     await flag.waitFor();
     assert.equal(await flag.getAttribute("aria-pressed"), "true");
-    assert.equal(await list.innerText(), original);
+    await flag.click();
+    assert.equal(await flag.getAttribute("aria-pressed"), "false");
+    await p.getByRole("button", { name: "Standard", exact: true }).click();
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    const edited = await list.innerText();
     await p.goForward();
     await list.getByText("19.6 mm · 180°").waitFor();
     await p.goBack();
     await flag.waitFor();
-    assert.equal(await flag.getAttribute("aria-pressed"), "true");
-    assert.equal(await list.innerText(), original);
+    assert.equal(await flag.getAttribute("aria-pressed"), "false");
+    assert.equal(await list.innerText(), edited);
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+    console.log("Local review restores selection/layout edits during sample loading and later Back/Forward selection/layout/decision edits");
   } finally { await browser.close(); }
 }
 
@@ -4319,12 +4376,22 @@ async function studioMixedPrPairs() {
     const select = picker.locator("#studio-pr-file");
     assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
-    await picker.getByText("Open a robot or drawing in a new tab to keep this list available.", { exact: true }).waitFor();
+    await picker.getByText("Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     await select.selectOption("0");
+    await picker.getByText("robot.urdf uses the two-file reviewer. Your current comparison stays open.", { exact: true }).waitFor();
+    const separate = picker.getByRole("link", { name: /Open review in Studio/ });
+    await separate.waitFor();
+    const href = new URL(await separate.getAttribute("href"), root);
+    assert.ok(href.pathname.endsWith("/studio/"));
+    assert.equal(href.searchParams.get("review"), "pair");
+    assert.equal(await separate.getAttribute("target"), "_blank");
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.equal(await select.inputValue(), "2");
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
     const [reader] = await Promise.all([
       p.context().waitForEvent("page"),
-      picker.getByRole("link", { name: /Open review in Studio/ }).click(),
+      separate.press("Enter"),
     ]);
     await reader.waitForURL(url => url.pathname.endsWith("/studio/") && url.searchParams.get("review") === "pair");
     const pin = new URLSearchParams(new URL(reader.url()).hash.slice(1));
@@ -4341,7 +4408,8 @@ async function studioMixedPrPairs() {
     assert.deepEqual(raw.slice(2).sort(), pairUrls(names[0]));
     const modelRequests = raw.length;
     await reader.close();
-    assert.equal(await select.locator("option").count(), 5);
+    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
+    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
     await p.reload({ waitUntil: "domcontentloaded" });
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
