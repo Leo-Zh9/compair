@@ -2608,9 +2608,18 @@ export function StudioApp() {
                   <span>{progress ?? "Loading assembly…"}</span>
                 </div>
               ) : (
-                <div className="studio-stage-fallback-card studio-surface-bar">
+                <div className="studio-stage-fallback-card studio-stage-empty-card studio-surface-bar">
                   <strong>Choose files to compare</strong>
-                  <button type="button" className="studio-primary-btn" onClick={() => { setFilesTab("local"); setFilesOpen(true); }}>Choose files</button>
+                  <p className="studio-empty-copy">
+                    Drop two CAD or mesh revisions anywhere here, or pick them below. Files stay in your browser—nothing is uploaded.
+                  </p>
+                  <p className="studio-empty-formats">
+                    STEP · IGES · BREP · STL · OBJ · 3MF · GLB · glTF · DAE
+                  </p>
+                  <div className="studio-empty-actions">
+                    <button type="button" className="studio-primary-btn" onClick={() => { setFilesTab("local"); setFilesOpen(true); }}>Choose files</button>
+                    <button type="button" className="studio-secondary-btn" onClick={() => void fetchSample(DEFAULT_SAMPLE)}>Explore sample</button>
+                  </div>
                 </div>
               )}
             </div>
