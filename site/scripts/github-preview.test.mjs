@@ -212,7 +212,7 @@ test("names the files of a pull request that are not shown", async (t) => {
   const other = { status: "renamed", previous_filename: "a.urdf", filename: "a.stl" };
   const note = async (...files) => previewNote((await find(t, json(pull), json(diff(...files)))).preview);
   assert.equal(await note(edit("a.stl"), edit("b.stl"), edit("c.stl"), edit("d.stl"), added),
-    "Showing 3 of 5 CAD files. Not shown: d.stl, new.step (added). STL, OBJ and BREP are read in mm.");
+    "Showing 4 of 5 CAD files. Not shown: new.step (added). STL, OBJ and BREP are read in mm.");
   assert.equal(await note(edit("a.step"), other, edit("bad\\path.stl"), edit("bad\ud800.stl"), removed, added),
     "Showing 1 of 6 CAD files. Not shown: a.stl, bad\\path.stl, bad\ud800.stl and 2 more.");
   assert.equal(await note({ status: "renamed", previous_filename: "a.txt", filename: "a.stl" }, edit("b.step")),
@@ -272,24 +272,11 @@ test("active pair scope distinguishes the listing, omitted CAD and lower-bound t
   assert.equal(previewScope(parsePreview(params)), "Pair 3 of 3 listed");
 });
 
-async function findAll(t, files) {
-  const urls = [], answers = [json(pull), json(diff(...files))];
-  const mock = t.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.equal(init.credentials, "omit");
-    assert.equal(init.referrerPolicy, "no-referrer");
-    urls.push(url);
-    return answers.shift()();
-  });
-  try {
-    return { preview: await findPreview("github.com/owner/repo/pull/6", new AbortController().signal, { allPairs: true }), urls };
-  } finally { mock.mock.restore(); }
-}
-
 test("Studio discovers every valid pair lazily but a large PR link pins only the active pair", async (t) => {
   const files = [edit("a.stl"), edit("b.stl"), edit("c.stl"), {status:"renamed",previous_filename:"old/d.stl",filename:"new/d.stl"},
     {status:"added",filename:"new/e.step"},{status:"removed",filename:"old/e.step"},edit("../bad.stl"),
     {status:"renamed",previous_filename:"robot.urdf",filename:"bad.stl"}];
-  const { preview, urls } = await findAll(t, files);
+  const { preview, urls } = await find(t, json(pull), json(diff(...files)));
   assert.equal(urls.length, 2); // only PR and pinned compare metadata
   assert.deepEqual(preview.files.map(f => f.next), ["a.stl","b.stl","c.stl","new/d.stl"]);
   assert.equal(preview.total, "8");
@@ -306,18 +293,18 @@ test("Studio discovers every valid pair lazily but a large PR link pins only the
   try { await fetchPreview(fourth, new AbortController().signal); }
   finally { mock.mock.restore(); }
   assert.deepEqual(calls, [`https://raw.githubusercontent.com/owner/repo/${fork}/old/d.stl`, `https://raw.githubusercontent.com/owner/repo/${tip}/new/d.stl`]);
-  const old = (await find(t, json(pull), json(diff(...files)))).preview;
-  assert.equal(old.files.length, 3); // default/legacy listing remains bounded
-  assert.deepEqual(parsePreview(previewParams(old)).files, old.files);
-  const small = [edit("a.stl"), edit("b.stl"), edit("c.stl")];
-  assert.deepEqual((await findAll(t, small)).preview, (await find(t, json(pull), json(diff(...small)))).preview);
-  const allFour = (await findAll(t, [edit("a.stl"),edit("b.stl"),edit("c.stl"), edit("d.stl")])).preview;
+  const old = parsePreview(previewParams({ ...preview, files: preview.files.slice(0, 3) }));
+  assert.equal(old.files.length, 3); // a link that names three pairs keeps them
+  assert.deepEqual(old.files, preview.files.slice(0, 3));
+  const small = (await find(t, json(pull), json(diff(edit("a.stl"), edit("b.stl"), edit("c.stl"))))).preview;
+  assert.equal(previewParams(small).getAll("old").length, 3);
+  const allFour = (await find(t, json(pull), json(diff(edit("a.stl"),edit("b.stl"),edit("c.stl"), edit("d.stl"))))).preview;
   assert.equal(allFour.total, undefined);
   assert.equal(previewParams({ ...allFour,index:3 }).get("total"), "4");
 });
 
-test("Studio handles mixed large lists and the existing GitHub 300-file cutoff without changing drawing-only links", async t => {
-  const mixed = (await findAll(t, [edit("a.urdf"),edit("b.dxf"),edit("c.obj"),edit("d.stl"),edit("e.step")])).preview;
+test("mixed, drawing-only and cut off lists keep every pair and pin the selected one", async t => {
+  const mixed = (await find(t, json(pull), json(diff(edit("a.urdf"),edit("b.dxf"),edit("c.obj"),edit("d.stl"),edit("e.step"))))).preview;
   assert.equal(mixed.index,2); assert.equal(mixed.files.length,5);
   assert.equal(new URL(previewHref(mixed),"https://compair.test").pathname,"/studio/");
   assert.equal(new URL(previewHref({...mixed,index:0}),"https://compair.test").pathname,"/compare/");
@@ -330,14 +317,25 @@ test("Studio handles mixed large lists and the existing GitHub 300-file cutoff w
   assert.equal(robotLink.pathname,"/studio/");
   assert.equal(robotLink.searchParams.get("review"),"pair");
   assert.deepEqual(parsePreview(new URLSearchParams(robotLink.hash.slice(1))).files,[{old:"a.urdf",next:"a.urdf"}]);
-  const smallMixed=(await findAll(t,[edit("a.obj"),edit("b.urdf"),edit("c.dxf")])).preview;
+  const smallMixed=(await find(t, json(pull), json(diff(edit("a.obj"),edit("b.urdf"),edit("c.dxf"))))).preview;
   assert.equal(pairPreview(smallMixed),true);
   const smallLink=new URL(studioPreviewHref(smallMixed),"https://compair.test");
   assert.equal(smallLink.searchParams.get("review"),"pair");
   assert.equal(parsePreview(new URLSearchParams(smallLink.hash.slice(1))).files.length,3);
   const drawings = [edit("a.urdf"),edit("b.dxf"),edit("c.urdf"),edit("d.dxf")];
-  assert.deepEqual((await findAll(t,drawings)).preview,(await find(t,json(pull),json(diff(...drawings)))).preview);
-  const many = (await findAll(t,Array.from({length:301},(_,i)=>edit(`part-${i}.stl`)))).preview;
+  const drawn = (await find(t, json(pull), json(diff(...drawings)))).preview;
+  assert.deepEqual(drawn.files.map(f => f.next), ["a.urdf", "b.dxf", "c.urdf", "d.dxf"]);
+  assert.equal(drawn.index, 0);
+  assert.equal(drawn.total, undefined);
+  const fourth = { ...drawn, index: 3 }, fourthLink = new URL(studioPreviewHref(fourth), "https://compair.test");
+  assert.equal(fourthLink.searchParams.get("review"), "pair");
+  assert.deepEqual(parsePreview(new URLSearchParams(fourthLink.hash.slice(1))).files, [{ old: "d.dxf", next: "d.dxf" }]);
+  const calls = [];
+  const mock = t.mock.method(globalThis, "fetch", async url => { calls.push(url); return new Response("0"); });
+  try { await fetchPreview(fourth, new AbortController().signal); }
+  finally { mock.mock.restore(); }
+  assert.deepEqual(calls, [fork, tip].map(sha => `https://raw.githubusercontent.com/owner/repo/${sha}/d.dxf`));
+  const many = (await find(t, json(pull), json(diff(...Array.from({length:301},(_,i)=>edit(`part-${i}.stl`)))))).preview;
   assert.equal(many.files.length,300); assert.equal(many.total,"300+");
   assert.match(many.note,/GitHub lists only the first 300 changed files/);
   const pin=parsePreview(previewParams({...many,index:299}));

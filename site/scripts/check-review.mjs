@@ -2629,6 +2629,7 @@ async function drawings() {
   await studioVariantExport();
   await studioLazyPrPairs();
   await studioMixedPrPairs();
+  await robotPrPairs();
   await studioWholeFitResize();
   await studioDecisionPersistence();
   await studioBatchMemoryReservation();
@@ -4446,6 +4447,54 @@ async function studioMixedPrPairs() {
     await picker.getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     console.log("mixed PR robot route retains exact pins, honest coverage and reload listing guidance");
+  } finally { await browser.close(); }
+}
+
+// Every pair of a list without a model can be picked, and only the picked one is fetched.
+async function robotPrPairs() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    p.setDefaultTimeout(30000);
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const repo = "owner/robots", raw = [], names = ["one", "two", "three", "four"].map(name => `${name}.urdf`);
+    const pairUrls = name => [base, head].map(sha => `https://raw.githubusercontent.com/${repo}/${sha}/${name}`).sort();
+    const headers = { "access-control-allow-origin": "*" };
+    await p.context().route("https://api.github.com/repos/**", route => route.fulfill({ headers, json: route.request().url().includes("/pulls/1")
+      ? { base: { sha: base }, head: { sha: head } }
+      : { merge_base_commit: { sha: base }, files: names.map(filename => ({ filename, status: "modified" })) } }));
+    await p.context().route(`https://raw.githubusercontent.com/${repo}/**`, route => {
+      const url = route.request().url(); raw.push(url);
+      return route.fulfill({ headers, body: readFileSync(fixture(url.includes(base) ? "arm-v1.urdf" : "arm-v2.urdf")) });
+    });
+    await p.goto(root + "compare/?files=1");
+    await p.getByLabel(/public pull request/).fill(`https://github.com/${repo}/pull/1`);
+    await p.getByLabel(/public pull request/).press("Enter");
+    const files = p.getByRole("navigation", { name: "Changed files" }).getByRole("button");
+    await p.locator(".change").first().waitFor();
+    assert.deepEqual(await files.allTextContents(), names);
+    assert.deepEqual(raw.slice().sort(), pairUrls(names[0]));
+    await files.nth(3).click();
+    await p.locator(`#result h2[title="${names[3]}"]`).waitFor();
+    await p.locator(".change").first().waitFor();
+    assert.deepEqual(raw.slice(2).sort(), pairUrls(names[3]));
+    assert.equal(await p.getByRole("region", { name: "Pull request review scope" }).getByRole("status").textContent(), "Pair 4 of 4 listed");
+    assert.deepEqual(new URLSearchParams(new URL(p.url()).hash.slice(1)).getAll("new"), [names[3]]);
+
+    await p.goto(root + "studio/?files=1");
+    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    await picker.getByRole("tab", { name: "Pull request" }).click();
+    await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(`https://github.com/${repo}/pull/1`);
+    await picker.getByRole("button", { name: "Open pull request" }).click();
+    const select = picker.locator("#studio-pr-file");
+    await select.selectOption("3");
+    await picker.getByText("This pull request uses the two-file reviewer.", { exact: true }).waitFor();
+    const link = new URL(await picker.getByRole("link", { name: /Open review in Studio/ }).getAttribute("href"), root);
+    assert.deepEqual(new URLSearchParams(link.hash.slice(1)).getAll("new"), [names[3]]);
+    assert.equal(await select.locator("option").count(), 4);
+    assert.equal(raw.length, 4, "listing a pair does not fetch it");
+    console.log("every pair of a robot pull request can be picked in both readers");
   } finally { await browser.close(); }
 }
 

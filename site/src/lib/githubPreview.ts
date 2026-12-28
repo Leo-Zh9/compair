@@ -190,7 +190,7 @@ export function previewNote({ note, run, files, settings, index }: Preview) {
   return [note, unitless && `STL, OBJ and BREP are read in ${settings.base === "in" ? "inches" : settings.base}.`].filter(Boolean).join(" ");
 }
 
-export async function findPreview(text: string, signal: AbortSignal, options?: { allPairs?: boolean }): Promise<Preview> {
+export async function findPreview(text: string, signal: AbortSignal): Promise<Preview> {
   const { repo, pr } = pullLink(text);
   const request = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
   const pull = await ask(`${repo}/pulls/${pr}`, request, "This pull request is private or does not exist. Choose its files instead.");
@@ -202,24 +202,15 @@ export async function findPreview(text: string, signal: AbortSignal, options?: {
   if (!isSha(base) || !Array.isArray(diff.files)) throw new Error(unreadable);
 
   const files: Preview["files"] = [], others: string[] = [];
-  const available = options?.allPairs ? diff.files.slice(0, 300) : diff.files;
-  const entries: { pair?: Preview["files"][number]; omitted: string }[] = [];
-  for (const file of available) {
+  for (const file of diff.files.slice(0, 300)) {
     const next = file?.filename, old = file?.status === "renamed" ? file.previous_filename : next;
     if (typeof next !== "string" || typeof old !== "string") throw new Error(unreadable);
     const [before, after] = [old, next].map((path) => extensions.includes(ext(path)));
     if (!before && !after) continue;
     const added = !before || file.status === "added", removed = !after || file.status === "removed";
     const paired = file.status === "modified" || file.status === "renamed" || file.status === "changed";
-    const pair = paired && !added && !removed && validPath(old) && validPath(next) && kind(old) === kind(next) ? { old, next } : undefined;
-    entries.push({ pair, omitted: (after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (deleted)" : "") });
-  }
-  // Studio can choose all known pairs when the PR includes a model. A purely
-  // drawing/robot PR continues to open the existing bounded report viewer.
-  const allPairs = options?.allPairs && entries.some(({ pair }) => pair && kind(pair.next) === "model");
-  for (const { pair, omitted } of entries) {
-    if (pair && (allPairs || files.length < 3)) files.push(pair);
-    else others.push(omitted);
+    if (paired && !added && !removed && validPath(old) && validPath(next) && kind(old) === kind(next)) files.push({ old, next });
+    else others.push((after ? next : old).split("/").at(-1) + (added ? " (added)" : removed ? " (deleted)" : ""));
   }
   const cut = diff.files.length < 300 ? "" : "GitHub lists only the first 300 changed files.";
   const say = (...sentences: string[]) => sentences.filter(Boolean).join(" ");
@@ -234,6 +225,6 @@ export async function findPreview(text: string, signal: AbortSignal, options?: {
   );
   // A large mixed listing opens a model in Studio instead of immediately
   // leaving the workbench for the separate drawing/robot report route.
-  const index = allPairs && files.length > 3 ? files.findIndex(file => kind(file.next) === "model") : 0;
+  const index = files.length > 3 ? Math.max(0, files.findIndex(file => kind(file.next) === "model")) : 0;
   return { repo, pr, run: "", base, head, files, settings: defaults, index, note, ...((others.length || cut) && { total }) };
 }
