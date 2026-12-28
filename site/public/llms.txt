@@ -4,6 +4,7 @@
 
 ## Usage
 
+- [Documentation](https://compair-cad.vercel.app/docs/): browser workflow, supported file types, units and coverage, report sharing and GitHub reviews.
 - [Review workbench](https://compair-cad.vercel.app/studio/): compare a base CAD or mesh model with up to four revisions.
 - [Compare two files](https://compair-cad.vercel.app/compare/): open two revisions; supports URDF, DXF, per-file units and custom comparison settings.
 - [Home](https://compair-cad.vercel.app/): overview, supported formats and sample comparison.

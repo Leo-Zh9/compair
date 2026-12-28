@@ -414,6 +414,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     total = f"&total={len(files)}"
     pairs = []
     indices = {}
+    eligible = {}
     for f in files:
         if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")) or not f.get("previewable", True):
             continue
@@ -421,11 +422,10 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
         if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff\ufffd]", path) for path in paths):
             continue
         pair = "&" + urlencode({"old": paths[0], "new": paths[1]})
-        if len(prefix) + sum(map(len, pairs)) + len(pair) + len(total) + len("&index=2") <= 1800:
+        eligible[paths] = pair
+        if len(pairs) < 3 and len(prefix) + sum(map(len, pairs)) + len(pair) + len(total) + len("&index=2") <= 1800:
             indices[paths] = len(pairs)
             pairs.append(pair)
-        if len(pairs) == 3:
-            break
     if not pairs:
         return None, {}
     link = prefix + "".join(pairs)
@@ -433,8 +433,14 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     if len(files) > len(pairs):
         link += total  # so that the page also says that files are missing
         suffix = f" · {len(pairs)} of {count(len(files), 'file')}"
-    # Preserve GitHub source links when the primary preview already opens the only pair.
+    # Preserve the primary preview and its existing direct links. An omitted
+    # file can still have its own pinned link when that link fits on its own.
     direct = {paths: f"{link}&index={i}" for paths, i in indices.items()} if len(pairs) > 1 else {}
+    for paths, pair in eligible.items():
+        if paths not in indices:
+            single = prefix + pair + total + "&index=0"
+            if len(single) <= 1800:
+                direct[paths] = single
     return f"**[🔗 Preview in browser]({link})**{suffix}", direct
 
 
@@ -611,6 +617,8 @@ def change_table(report, ordered, detail, repo, direct):
             title = f'[{code(name if compact else file["headPath"])}]({link} "Open 3D review")'
         else:
             title = source(file, report, repo, compact)
+            if link:  # keep both GitHub paths for a rename
+                title += f'<br>[Open review]({link} "Open 3D review")'
         if links := other_revisions(file, report, repo, named=not link):
             title += "<br>" + links
         rows = [*((cells, []) for cells in other_rows(file)), *selected]
@@ -632,11 +640,13 @@ def change_table(report, ordered, detail, repo, direct):
     return ["", *lines], hidden, ordered[listed:]
 
 
-def file_links(files, report, repo):
+def file_links(files, report, repo, direct):
     """The files that the table of the job summary leaves out, within a size that leaves room for the full report."""
     lines, size = [], 0
     for file in files:
-        line = "- " + " · ".join(filter(None, (source(file, report, repo), other_revisions(file, report, repo, named=True))))
+        link = direct.get((file.get("basePath"), file.get("headPath")))
+        review = f"[Open review]({link})" if link else ""
+        line = "- " + " · ".join(filter(None, (source(file, report, repo), other_revisions(file, report, repo, named=True), review)))
         size += 1 + len(line.encode())
         if size > 50000:
             lines.append(f"- and {len(files) - len(lines)} more")
@@ -722,7 +732,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
             where = "in the full report" if url else "in the detailed report below"
             lines.extend(["", " and ".join(more) + f" {where}{kinds and ': ' + kinds}."])
         if other and not url:
-            lines.extend(["", *file_links(other, report, repo)])
+            lines.extend(["", *file_links(other, report, repo, direct)])
     if url:
         lines.extend(["", " · ".join([*links, " → ".join(commits)])])
     return "\n".join(lines)

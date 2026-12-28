@@ -1,4 +1,5 @@
 import "./check-discovery.mjs";
+import { checkDocs } from "./check-docs.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
 import { checkReviewEntry } from "./check-review-entry.mjs";
@@ -7,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { SITE_NAME, SITE_TITLE } from "../src/lib/site.ts";
+import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
 // Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
@@ -30,8 +31,9 @@ async function homeFormats() {
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
     assert.equal(await section.textContent(), expected.join(""));
-    assert.equal(await p.getByRole("link", { name: "Formats", exact: true }).getAttribute("href"), "https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md");
-    assert.match(await p.getByRole("link", { name: "Two-file review" }).getAttribute("href"), /compare\/\?files=1$/);
+    const docs = p.getByRole("link", { name: "Formats", exact: true });
+    assert.equal(new URL(await docs.getAttribute("href"), root).href, root + "docs/#formats");
+    assert.match(await p.getByRole("link", { name: "Two-file review" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
     assert.doesNotMatch(await p.locator(".home-main").textContent(), /Moved 19.6|Original position|Mount surface area|Forearm mass/);
     for (const theme of ["light", "dark"]) {
       if (theme === "dark") await p.getByRole("button", { name: "Switch to dark theme" }).click();
@@ -79,7 +81,13 @@ async function homeFormats() {
         }
       }
     }
-    console.log("all 14 format extensions visible in both themes");
+    await docs.click();
+    await p.waitForURL(root + "docs/#formats");
+    const formatsTitle = p.getByRole("heading", { name: "Supported formats", exact: true });
+    await formatsTitle.waitFor();
+    assert.ok(await formatsTitle.evaluate(el => el.getBoundingClientRect().top >= 48 &&
+      el.getBoundingClientRect().top < innerHeight), "format details anchor is visible below the mast");
+    console.log("all 14 format extensions visible in both themes, with local format details");
   } finally {
     await browser.close();
   }
@@ -822,8 +830,8 @@ async function drawings() {
     await wipePercentage.fill("37");
     await wipePercentage.press("Enter");
     await p.waitForFunction(() => document.querySelector(".studio-ruler")?.getAttribute("aria-valuenow") === "37");
-    await nextUnresolved.focus();
-    await p.keyboard.press("Enter");
+    await nextUnresolved.press("Enter");
+    await announced.filter({ hasText: /Selected .+\. (Unreviewed|Flagged)/ }).waitFor({ state: "attached" });
     assert.equal(await fan.getAttribute("aria-pressed"), "false");
     assert.equal(await p.getByRole("button", { name: "Wipe", exact: true }).getAttribute("aria-pressed"), "true");
     assert.equal(await wipePosition.getAttribute("aria-valuenow"), "37");
@@ -2590,6 +2598,7 @@ async function drawings() {
   } finally {
     await browser.close();
   }
+  await checkDocs();
   await homeFormats();
   await homeWipe();
   await touchFiles();
