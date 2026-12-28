@@ -29,8 +29,8 @@ async function homeFormats() {
     assert.match(description, /tessellated and sampled surfaces; exact STEP verification is available through the CLI and GitHub Action/);
     assert.doesNotMatch(description, /native CAD support|\.(?:sldprt|sldasm|dwg|f3d|ipt|iam|fbx|blend|prt)\b/i);
     assert.match(await section.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /compare\/\?files=1$/);
-    assert.equal(await section.getByRole("link", { name: "Format details and comparison limits" }).getAttribute("href"),
-      "https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md");
+    const docs = section.getByRole("link", { name: "Format details and comparison limits" });
+    assert.equal(new URL(await docs.getAttribute("href"), root).href, root + "docs/#formats");
     for (const theme of ["light", "dark"]) {
       if (theme === "dark") await p.getByRole("button", { name: "Switch to dark theme" }).click();
       await p.locator(`.home[data-studio-theme=${theme}]`).waitFor();
@@ -47,7 +47,13 @@ async function homeFormats() {
         }), `${theme} format section fits at ${width}px`);
       }
     }
-    console.log("all 14 format extensions visible in both themes");
+    await docs.click();
+    await p.waitForURL(root + "docs/#formats");
+    const formatsTitle = p.getByRole("heading", { name: "Supported formats", exact: true });
+    await formatsTitle.waitFor();
+    assert.ok(await formatsTitle.evaluate(el => el.getBoundingClientRect().top >= 48 &&
+      el.getBoundingClientRect().top < innerHeight), "format details anchor is visible below the mast");
+    console.log("all 14 format extensions visible in both themes, with local format details");
   } finally {
     await browser.close();
   }
