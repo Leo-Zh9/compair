@@ -34,16 +34,15 @@ jobs:
   cad-review:
     if: github.event.pull_request.draft == false
     timeout-minutes: 60
-    env:
-      DATUM_TIME_LIMIT: 3300
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@4b6ad50d81c44a55578da7f9ff1c473b8c7dd954
+      - uses: Leo-Zh9/compair@5fae875ff22c1e30a1cc376bcf7a59f480346a70
         with:
+          time-limit: 3300
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}
       - name: Link the 3D viewer
         if: always()
