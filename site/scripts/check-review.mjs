@@ -676,7 +676,7 @@ async function drawings() {
     const originalViewport = p.viewportSize();
     await p.locator(".studio-panel").getByRole("button", { name: "Collapse inspector", exact: true }).click();
     await p.setViewportSize({ width: 320, height: 800 });
-    const sourceControls = p.locator(".studio-topbar-left .studio-files-trigger, .studio-topbar-left .studio-sample-trigger, .studio-topbar-left .studio-pr-chip");
+    const sourceControls = p.locator(".studio-topbar-left .studio-files-trigger, .studio-topbar-left .studio-pr-chip");
     assert.equal(await sourceControls.evaluateAll(elements => elements.every(el => {
       const box = el.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
@@ -794,8 +794,8 @@ async function drawings() {
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
-    await p.getByRole("button", { name: "Select assembly" }).click();
-    await p.getByRole("option", { name: "Jubilee Extruder" }).click();
+    await p.locator(".studio-files-trigger").click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Jubilee Extruder" }).click();
     await p.getByRole("group", { name: "Detected changes" }).waitFor();
     assert.equal(p.url(), root + "studio/?sample=jubilee-groovemount");
     assert.equal(await p.getByText("Unrelated local label", { exact: true }).count(), 0);
@@ -2726,7 +2726,8 @@ async function studioDecisionPersistence() {
     };
     const flag = p.getByRole("button", { name: "Flag", exact: true });
     const chooseRow = async () => {
-      await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first().click();
+      const first = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first();
+      if (await first.getAttribute("aria-pressed") !== "true") await first.click();
       await flag.waitFor();
     };
     const runLocal = async (heights) => {
@@ -2752,6 +2753,84 @@ async function studioDecisionPersistence() {
     assert.doesNotMatch(stored, /base\.obj|revision\.obj|geometry_modified/);
     assert.equal(JSON.parse(stored).entries.length, 1);
 
+    // Both local files and prepared samples are accessible in the same dialog.
+    const intake = p.locator(".studio-files-trigger");
+    const intakeDialog = p.getByRole("dialog", { name: "Files and versions" });
+    const samples = intakeDialog.getByRole("region", { name: "Try a sample" });
+    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Gantry Assembly", "Stealthburner CW2", "Voron Tap"];
+    const installedUrl = p.url();
+    let sampleRequests = 0;
+    const onSampleRequest = request => { if (request.url().includes("/samples/")) sampleRequests++; };
+    p.on("request", onSampleRequest);
+    assert.equal(await p.locator(".studio-topbar-left .studio-files-trigger").count(), 1);
+    assert.equal(await p.locator(".studio-sample-trigger").count(), 0);
+    await intake.focus();
+    await intake.press("Enter");
+    await intakeDialog.waitFor();
+    assert.equal(await intakeDialog.getByRole("tab", { name: "Local files" }).evaluate(el => document.activeElement === el), true);
+    assert.deepEqual(await samples.getByRole("button").allTextContents(), sampleNames);
+    assert.equal(await intakeDialog.locator('input[type="file"]').count(), 2);
+    await intakeDialog.getByLabel("Base version name").fill("Draft base");
+    await intakeDialog.getByRole("tab", { name: "Local files" }).press("ArrowRight");
+    assert.equal(await intakeDialog.getByRole("tab", { name: "Pull request" }).getAttribute("aria-selected"), "true");
+    await intakeDialog.getByRole("tab", { name: "Pull request" }).press("ArrowLeft");
+    await samples.waitFor();
+    assert.equal(await intakeDialog.getByLabel("Base version name").inputValue(), "Draft base");
+    await p.keyboard.press("Escape");
+    await intakeDialog.waitFor({ state: "hidden" });
+    assert.equal(await intake.evaluate(el => document.activeElement === el), true);
+    assert.equal(sampleRequests, 0, "opening intake does not load any sample");
+    assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    assert.equal(p.url(), installedUrl);
+
+    // Explicit sample cancellation/failure leaves selection, filter, hidden
+    // parts, decision, installed URL and unsaved picker drafts intact.
+    const category = p.getByRole("button", { name: "Filter changes by category" });
+    const hidden = p.locator(".studio-hidden-strip");
+    const selectedRow = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row[aria-pressed=true]");
+    await p.getByRole("button", { name: "Hide selected", exact: true }).click();
+    await chooseRow();
+    const originalContext = { filter: await category.getAttribute("title"),
+      hidden: await hidden.textContent(), row: await selectedRow.getAttribute("data-review-change") };
+    const unchanged = async () => {
+      assert.equal(p.url(), installedUrl);
+      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await hidden.textContent(), originalContext.hidden);
+      assert.equal(await selectedRow.getAttribute("data-review-change"), originalContext.row);
+      assert.equal(await flag.getAttribute("aria-pressed"), "true");
+    };
+    const failedSample = "**/samples/voron-tap-r6-r8/report.json";
+    let release, started;
+    const gate = new Promise(resolve => { release = resolve; });
+    const requested = new Promise(resolve => { started = resolve; });
+    await p.route(failedSample, async route => { started(); await gate; await route.fulfill({ status: 500, body: "" }); });
+    await intake.click();
+    await samples.getByRole("button", { name: "Voron Tap" }).focus();
+    await samples.getByRole("button", { name: "Voron Tap" }).press("Enter");
+    await requested;
+    await intakeDialog.waitFor({ state: "hidden" });
+    assert.equal(await intake.evaluate(el => document.activeElement === el), true);
+    await unchanged();
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await unchanged();
+    const sampleResponse = p.waitForResponse(response => response.url().endsWith("/samples/voron-tap-r6-r8/report.json"));
+    release();
+    await sampleResponse;
+    await p.unroute(failedSample);
+    await p.route(failedSample, route => route.fulfill({ status: 500, body: "" }));
+    await intake.click();
+    await samples.getByRole("button", { name: "Voron Tap" }).click();
+    await p.getByText("Could not load sample. Previous review is unchanged.").waitFor();
+    await unchanged();
+    await p.unroute(failedSample);
+    await intake.click();
+    assert.equal(await intakeDialog.getByLabel("Base version name").inputValue(), "Draft base");
+    assert.ok(await intakeDialog.getByText("base.obj", { exact: true }).isVisible());
+    assert.ok(await intakeDialog.getByText("revision.obj", { exact: true }).isVisible());
+    await intakeDialog.getByRole("button", { name: "Close modal" }).click();
+    await p.getByRole("button", { name: "Show all", exact: true }).click();
+    p.off("request", onSampleRequest);
+
     // A pending sample must not relabel the reviewed local result. Supersede it
     // with a supported-extension but unreadable pair, then let the sample finish.
     const originalUrl = p.url();
@@ -2764,9 +2843,9 @@ async function studioDecisionPersistence() {
       await sampleGate;
       await route.continue();
     });
-    const assembly = p.getByRole("button", { name: "Select assembly" });
+    const assembly = p.locator(".studio-files-trigger");
     await assembly.click();
-    await p.getByRole("option", { name: "Stealthburner CW2" }).click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Stealthburner CW2" }).click();
     await sampleStarted;
     assert.equal(p.url(), originalUrl);
     assert.doesNotMatch(await assembly.innerText(), /Stealthburner/);

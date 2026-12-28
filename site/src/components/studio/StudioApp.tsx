@@ -563,7 +563,6 @@ export function StudioApp() {
   const [focusKey, setFocusKey] = useState(0);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [samplesOpen, setSamplesOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -593,7 +592,6 @@ export function StudioApp() {
 
   const compareAbortRef = useRef<AbortController | null>(null);
   const dragDepthRef = useRef(0);
-  const sampleMenuRef = useRef<HTMLDivElement | null>(null);
   const shortcutsRef = useRef<HTMLDivElement | null>(null);
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
   const catMenuRef = useRef<HTMLDivElement | null>(null);
@@ -694,12 +692,9 @@ export function StudioApp() {
 
   // Close popovers on outside click
   useEffect(() => {
-    if (!samplesOpen && !shortcutsOpen && !shareOpen && !catMenuOpen) return;
+    if (!shortcutsOpen && !shareOpen && !catMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (samplesOpen && sampleMenuRef.current && !sampleMenuRef.current.contains(target)) {
-        setSamplesOpen(false);
-      }
       if (shortcutsOpen && shortcutsRef.current && !shortcutsRef.current.contains(target)) {
         setShortcutsOpen(false);
       }
@@ -712,7 +707,7 @@ export function StudioApp() {
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [samplesOpen, shortcutsOpen, shareOpen, catMenuOpen]);
+  }, [shortcutsOpen, shareOpen, catMenuOpen]);
 
   // Capture initial <html> styling once on mount; restore only if navigating away from / or /studio*
   useEffect(() => {
@@ -873,15 +868,17 @@ export function StudioApp() {
     setPrError(null);
     setLoading(true);
     setLoadError(null);
-    setSelected(null);
-    setHoverInfo(null);
-    setHiddenKeys(new Set());
-    setIsolated(false);
-    setFilterCat("all");
-    setPartSearch("");
-    setExpandedGroups(new Set());
-    setDetailsOpen(false);
-    setCopied(false);
+    const resetReviewContext = () => {
+      setSelected(null);
+      setHoverInfo(null);
+      setHiddenKeys(new Set());
+      setIsolated(false);
+      setFilterCat("all");
+      setPartSearch("");
+      setExpandedGroups(new Set());
+      setDetailsOpen(false);
+      setCopied(false);
+    };
 
     const meta = STUDIO_SAMPLES.find((s) => s.id === id) ?? STUDIO_SAMPLES[0];
     const nextSource: SourceMeta = { kind: "sample", id, label: meta.label };
@@ -893,6 +890,7 @@ export function StudioApp() {
         const built = buildGantry3WayVariants(loaded);
         // Demo revisions have no complete artifact pin here. Keep them session-only.
         if (!installReview(abort, nextSource, built, built.map(() => null))) return;
+        resetReviewContext();
         if (!opts?.preserveViewPrefs) {
           setLayout("split");
           setSynced(true);
@@ -915,6 +913,7 @@ export function StudioApp() {
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
         if (!installReview(abort, nextSource, [rev], [scope])) return;
+        resetReviewContext();
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
           setSingleMode("standard");
@@ -1833,7 +1832,6 @@ export function StudioApp() {
     // Do not leave an underlying popup active while the dialog owns focus.
     setCatMenuOpen(false);
     setShareOpen(false);
-    setSamplesOpen(false);
     setShortcutsOpen(false);
     const modal = filesModalRef.current;
     if (!modal) return;
@@ -1863,13 +1861,6 @@ export function StudioApp() {
   }, [filesOpen]);
 
   // Open popup choices with focus on the current selection (or first item).
-  useEffect(() => {
-    if (samplesOpen) {
-      const menu = sampleMenuRef.current;
-      (menu?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
-        ?? menu?.querySelector<HTMLElement>('[role="option"]'))?.focus();
-    }
-  }, [samplesOpen]);
   useEffect(() => {
     if (catMenuOpen) {
       const menu = catMenuRef.current;
@@ -1931,11 +1922,6 @@ export function StudioApp() {
           return;
         }
         if (shareOpen) return void setShareOpen(false);
-        if (samplesOpen) {
-          setSamplesOpen(false);
-          sampleMenuRef.current?.querySelector<HTMLButtonElement>(".studio-sample-trigger")?.focus();
-          return;
-        }
         if (shortcutsOpen) return void setShortcutsOpen(false);
         if (drawerOpen) return void setPanelOpen(false);
         if (selected || isolated) return void clearSelection();
@@ -1951,7 +1937,6 @@ export function StudioApp() {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
         setFilesOpen(false);
-        setSamplesOpen(false);
         setShareOpen(false);
         setCatMenuOpen(false);
         return;
@@ -2026,7 +2011,6 @@ export function StudioApp() {
   }, [
     catMenuOpen,
     shareOpen,
-    samplesOpen,
     shortcutsOpen,
     filesOpen,
     drawerOpen,
@@ -2211,6 +2195,9 @@ export function StudioApp() {
   const prPreview = source.kind === "pr" ? source.preview : null;
   const prPath = prPreview?.files[prPreview.index].next;
   const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : "v1";
+  const intakeName = source.kind === "sample" ? source.label
+    : source.kind === "pr" ? source.preview.repo.split("/").at(-1) || source.preview.repo
+    : source.kind === "local" ? cleanDisplayName(source.baseName) : "Choose files";
   const activeDisplayLabel = activeVariant ? getVariantLabel(activeVariant) : "v1";
 
   const refLink: RefLink | null = useMemo(() => {
@@ -2292,82 +2279,28 @@ export function StudioApp() {
 
           <span className="studio-divider-v" aria-hidden="true" />
 
-          <div className="studio-sample-menu" ref={sampleMenuRef}>
-            <button
-              type="button"
-              className="studio-sample-trigger"
-              aria-haspopup="listbox"
-              aria-expanded={samplesOpen}
-              aria-label="Select assembly"
-              onClick={() => {
-                setSamplesOpen((v) => !v);
-                setShortcutsOpen(false);
-                setShareOpen(false);
-                setCatMenuOpen(false);
-                setFilesOpen(false);
-              }}
-            >
-              <span className="studio-sample-label">
-                {source.kind === "sample"
-                  ? source.label
-                  : source.kind === "pr"
-                    ? source.preview.repo.split("/").at(-1) || source.preview.repo
-                    : source.kind === "local" ? cleanDisplayName(source.baseName) : "Choose a sample"}
-              </span>
-              <span className="studio-chevron" aria-hidden="true">
-                <IconChevronDown />
-              </span>
-            </button>
-
-            {samplesOpen && (
-              <div className="studio-sample-popover studio-popover-surface" role="listbox" aria-label="Assemblies" onKeyDown={e => moveRowFocus(e, '[role="option"]')}>
-                {STUDIO_SAMPLES.map((s) => {
-                  const active = source.kind === "sample" && source.id === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      className="studio-sample-option"
-                      onClick={() => {
-                        setSamplesOpen(false);
-                        sampleMenuRef.current?.querySelector<HTMLButtonElement>(".studio-sample-trigger")?.focus();
-                        void fetchSample(s.id);
-                      }}
-                    >
-                      <span>{s.label}</span>
-                      {active && <IconCheck />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <span className="studio-divider-v" aria-hidden="true" />
-
           <button
             type="button"
             className="studio-files-trigger"
             ref={filesTriggerRef}
+            aria-haspopup="dialog"
             aria-expanded={filesOpen}
-            aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${versionSummary})` : "Files and versions"}
-            title={prPath || "Compare local files and revisions"}
+            aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${intakeName}, ${versionSummary})` : "Files and versions"}
+            title={prPath || "Open files, samples or pull requests"}
             onClick={() => {
               if (!filesOpen) setFilesTab(prPreview ? "pr" : "local");
               setFilesOpen((v) => !v);
               setShortcutsOpen(false);
               setShareOpen(false);
               setCatMenuOpen(false);
-              setSamplesOpen(false);
             }}
           >
             <IconFolder />
             <span className="studio-files-trigger-text">
-              <span>{prPath ? "PR files" : activeVariant ? `${baseDisplayName} →` : "Choose files"}</span>
-              {(prPath || activeVariant) && <span className="studio-files-trigger-ver">{prPath ? prPath.split("/").at(-1) : versionSummary}</span>}
+              <span className="studio-files-trigger-name">{intakeName}</span>
+              {activeVariant && <span className="studio-files-trigger-ver">{prPath ? prPath.split("/").at(-1) : `${baseDisplayName} → ${versionSummary}`}</span>}
             </span>
+            <span className="studio-chevron" aria-hidden="true"><IconChevronDown /></span>
           </button>
 
           {refLink && (
@@ -2430,7 +2363,6 @@ export function StudioApp() {
                 setShareOpen((v) => !v);
                 setShareCopied(false);
                 setShortcutsOpen(false);
-                setSamplesOpen(false);
                 setFilesOpen(false);
                 setCatMenuOpen(false);
               }}
@@ -2517,7 +2449,6 @@ export function StudioApp() {
                 setShortcutsOpen((v) => !v);
                 setShareOpen(false);
                 setFilesOpen(false);
-                setSamplesOpen(false);
                 setCatMenuOpen(false);
               }}
             >
@@ -2823,7 +2754,6 @@ export function StudioApp() {
                             setCatMenuOpen((v) => !v);
                             setShareOpen(false);
                             setShortcutsOpen(false);
-                            setSamplesOpen(false);
                             setFilesOpen(false);
                           }}
                         >
@@ -3662,6 +3592,28 @@ export function StudioApp() {
                       ? `Compare ${filledNewFiles.length + 1} versions`
                       : "Compare"}
                 </button>
+                <section className="studio-intake-samples" aria-label="Try a sample">
+                  <h4>Try a sample</h4>
+                  <p className="studio-source-note">Open a prepared review without choosing files.</p>
+                  <ul>
+                    {STUDIO_SAMPLES.map(sample => {
+                      const active = source.kind === "sample" && source.id === sample.id;
+                      return (
+                        <li key={sample.id}>
+                          <button type="button" className="studio-intake-sample"
+                            aria-current={active || undefined}
+                            onClick={() => {
+                              setFilesOpen(false);
+                              void fetchSample(sample.id);
+                            }}>
+                            <span>{sample.label}</span>
+                            {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               </>
             ) : filesTab === "pr" ? (
               <div className="studio-pr-pane">
