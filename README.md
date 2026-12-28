@@ -48,28 +48,27 @@ jobs:
   cad-review:
     if: github.event.pull_request.draft == false
     timeout-minutes: 60
-    env:
-      DATUM_TIME_LIMIT: 3300
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@4b6ad50d81c44a55578da7f9ff1c473b8c7dd954
+      - uses: Leo-Zh9/compair@5fae875ff22c1e30a1cc376bcf7a59f480346a70
+        with:
+          time-limit: 3300
 ```
 
 </details>
 
-Settings go below the last line:
+Additional settings go under `with:`:
 
 ```yaml
-        with:
           unit: mm
           stl-dir: prints
 ```
 
-STL and OBJ files are read as millimetres, unless you set `unit` to `cm`, `m` or `in`. With `stl-dir`, the job summary lists candidate prints by volume and surface area. Compare their surfaces to verify changes such as a moved hole. Pull requests from forks get only the job summary. In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `DATUM_TIME_LIMIT` to cap them. The [review guide](docs/github-review.md) has every setting.
+STL and OBJ files are read as millimetres, unless you set `unit` to `cm`, `m` or `in`. With `stl-dir`, the job summary lists candidate prints by volume and surface area. Compare their surfaces to verify changes such as a moved hole. Pull requests from forks get only the job summary. In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `time-limit` to cap them. The [review guide](docs/github-review.md) has every setting.
 
 ## Formats
 
