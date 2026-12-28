@@ -20,7 +20,7 @@ Select a row or part to inspect it. Select it again, choose **Clear**, click emp
 
 Large comparisons group shape and property edits, placements, and part counts. **Needs verification** separates uncertain matches from confirmed changes. **File details** contains metadata and assembly hierarchy edits. The report retains individual records for each placement and definition.
 
-The Action’s main preview includes up to three successfully compared public GitHub.com pairs that fit in the link, starting with files whose shape changed. Other eligible files have their own pinned preview links in the report where those links fit. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. When files are left out, it also carries how many there are, and the page says so. The browser fetches only the selected pair from GitHub without credentials, also when a revision is in Git LFS. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
+The Action’s main preview includes up to three successfully compared public GitHub.com pairs that fit in the link, starting with files whose shape changed. Other files keep their GitHub source links. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. When files are left out, it also carries how many there are, and the page says so. The browser fetches only the selected pair from GitHub without credentials, also when a revision is in Git LFS. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
 
 Private repositories use **Compare local files** instead. In the comment, open the filename and **before**, choose **Download raw file** on both pages, and drop the files on the compare page. This needs only your own access to the repository, and works for files in Git LFS. If GitHub cannot provide a file in Git LFS or the revisions are no longer public, download both files with your own access. File additions and deletions have one revision and appear in the report.
 
@@ -151,11 +151,11 @@ Many projects keep STL files for printing beside the STEP design. Set `stl-dir` 
           stl-dir: prints
 ```
 
-The summary lists candidate STL files for each changed STEP part. It separates changed prints, unchanged prints to verify, and prints whose size fits only the old revision.
+The summary lists candidate STL files for each changed or new STEP part. It sorts changed prints into matches, not proven, mirrored and not checked, and also lists unchanged prints to verify and prints whose size fits only the old revision.
 
 - **When it runs.** Only for STEP files that the pull request modified or renamed. A pull request that changes nothing but STL files gets no print check.
 - **Where it shows.** In the job summary. The comment only points to it.
-- The check lists every STL within 2% of a part’s volume and 3% of its surface area. Use STL files in millimetres. A moved hole or a mirrored part can keep both measurements. Open the STL and revised STEP together in Compare files to inspect the surfaces before printing.
+- A candidate is within 2% of a part’s volume and 3% of its surface area. A changed candidate is also sampled against the revised STEP surface, One that is clearly different is left out, and a mirror image is listed as not matching. An unchanged one is listed by size only, and a moved hole or a mirrored part can keep both measurements. Use STL files in millimetres. Open the STL and revised STEP together in Compare files to inspect the surfaces before printing.
 
 - **Time.** Prints are checked after every file was compared. A slow Git LFS store never stops a comparison.
 

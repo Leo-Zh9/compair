@@ -49,7 +49,7 @@ jobs:
         env:
           PR: \${{ github.event.pull_request.html_url }}
         run: |
-          echo "[Compare local files](https://compair-cad.vercel.app/compare/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
+          echo "[Compare local files](https://compair-cad.vercel.app/studio/?review=pair&files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
 }
 
 function Integration() {
@@ -110,7 +110,7 @@ function Integration() {
         {detail === "quiet"
           ? "Read-only access. The report is in the Actions tab, and private repositories work too."
           : "One comment per pull request. It needs write access to pull requests and uses it only for this comment. Pull requests from forks get the report in the Actions tab. Private repositories work too, without the link to the 3D view. For that, compare the files on this site."}{" "}
-        Read the <a className="link" href={DOCS_URL + "github-review.md"} target="_blank" rel="noopener noreferrer">guide</a>{" "}
+        In a private repository, runs use your Actions minutes. Read the <a className="link" href={DOCS_URL + "github-review.md"} target="_blank" rel="noopener noreferrer">guide</a>{" "}
         or the <a className="link" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">source</a>.
       </p>
     </section>
