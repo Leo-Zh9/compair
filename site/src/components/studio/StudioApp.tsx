@@ -69,7 +69,11 @@ const StudioViewport = dynamic(
   },
 );
 
+const AboutPanel = dynamic(() => import("../app/AboutPanel").then(mod => mod.AboutPanel));
+const BomPanel = dynamic(() => import("../app/BomPanel").then(mod => mod.BomPanel));
 const DrawingStage = dynamic(() => import("./DrawingStage").then(mod => mod.DrawingStage), { ssr: false });
+
+type PanelTab = "changes" | "parts" | "bom" | "about";
 
 const NO_DECISIONS: Decisions = {};
 const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
@@ -508,7 +512,7 @@ export function StudioApp({ away, onPair, linkedPull }:
   const panelTriggerRef = useRef<HTMLButtonElement>(null);
   const filesTriggerRef = useRef<HTMLButtonElement>(null);
   const filesModalRef = useRef<HTMLDivElement>(null);
-  const [panelTab, setPanelTab] = useState<"changes" | "parts">("changes");
+  const [panelTab, setPanelTab] = useState<PanelTab>("changes");
   const [partSearch, setPartSearch] = useState("");
   const [filterCat, setFilterCat] = useState<Category | "all">("all");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
@@ -2206,6 +2210,20 @@ export function StudioApp({ away, onPair, linkedPull }:
     }
   };
 
+  const panelTabs: { id: PanelTab; label: string; count?: number }[] = [
+    { id: "changes", label: "Changes", count: rows.length },
+    { id: "parts", label: "All parts", count: totalPartsList.length },
+    // The derived demo revisions have no result of their own to report.
+    ...(!activeVariant || activeVariant.isDerivedPreview ? [] : [
+      ...(activeVariant.report.bom.length && totalPartsList.length > 1 ? [{ id: "bom" as const, label: "BOM" }] : []),
+      { id: "about" as const, label: "Report" },
+    ]),
+  ];
+  const shownTab = panelTabs.some(tab => tab.id === panelTab) ? panelTab : "changes";
+  const reportSample = source.kind === "sample" ? sampleByName(source.id === "gantry-3way" ? "gantry-review" : source.id) : undefined;
+  const reportFormats = source.kind === "local" ? [ext(source.baseName), ext(activeVariant?.fileName ?? "")]
+    : source.kind === "pr" ? Object.values(source.preview.files[source.preview.index]).map(ext) : ["step"];
+
   const heroAngle: [number, number, number] =
     STUDIO_SAMPLES.find((s) => s.id === sampleId)?.angle ?? [1, -1.4, 0.9];
   const palette = STUDIO_PALETTES[theme];
@@ -2842,28 +2860,20 @@ export function StudioApp({ away, onPair, linkedPull }:
             {/* Region 1: Panel Header */}
             <div className="studio-panel-header">
               <div className="studio-panel-tabs" role="tablist" aria-label="Inspector view" onKeyDown={moveTabFocus}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={panelTab === "changes"}
-                  tabIndex={panelTab === "changes" ? 0 : -1}
-                  className="studio-panel-tab"
-                  onClick={() => setPanelTab("changes")}
-                >
-                  <span>Changes</span>
-                  <span className="studio-panel-tab-count">{rows.length}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={panelTab === "parts"}
-                  tabIndex={panelTab === "parts" ? 0 : -1}
-                  className="studio-panel-tab"
-                  onClick={() => setPanelTab("parts")}
-                >
-                  <span>All parts</span>
-                  <span className="studio-panel-tab-count">{totalPartsList.length}</span>
-                </button>
+                {panelTabs.map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={shownTab === tab.id}
+                    tabIndex={shownTab === tab.id ? 0 : -1}
+                    className="studio-panel-tab"
+                    onClick={() => setPanelTab(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== undefined && <span className="studio-panel-tab-count">{tab.count}</span>}
+                  </button>
+                ))}
               </div>
               <button
                 type="button"
@@ -2964,7 +2974,7 @@ export function StudioApp({ away, onPair, linkedPull }:
             )}
 
             {/* Region 2 & 3: Changes Tab OR All Parts Tab */}
-            {panelTab === "changes" ? (
+            {shownTab === "changes" ? (
               <>
                 {categoryCounts.length > 0 && (
                   <div className="studio-filter-area">
@@ -3349,6 +3359,13 @@ export function StudioApp({ away, onPair, linkedPull }:
                   )}
                 </div>
               </>
+            ) : shownTab === "bom" ? (
+              <div className="studio-report-panel"><BomPanel report={activeVariant.report} /></div>
+            ) : shownTab === "about" ? (
+              <div className="studio-report-panel px-4">
+                <AboutPanel report={activeVariant.report} sample={reportSample} formats={reportFormats}
+                  several={totalPartsList.length > 1} notes={[...new Set(reportNotes(activeVariant.report))]} />
+              </div>
             ) : (
               <>
                 <div className="studio-search-wrap">

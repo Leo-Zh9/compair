@@ -1788,6 +1788,21 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   scrollbar-color: var(--studio-hairline-strong) transparent;
 }
 
+/* The report and quantities use the site's text styles. */
+.studio-report-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-hairline-strong) transparent;
+  --color-fg: var(--studio-ink);
+  --color-muted: var(--studio-ink-2);
+  --color-faint: var(--studio-ink-3);
+  --color-line: var(--studio-hairline);
+  --color-line-strong: var(--studio-ink-3);
+  --color-white: var(--studio-ink);
+}
+
 .studio-group-wrap {
   margin: 0;
 }
