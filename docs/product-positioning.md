@@ -6,7 +6,7 @@ Review CAD changes before merge.
 
 Compair helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
 
-Start with small hardware teams that already put STEP exports in GitHub and review design changes in pull requests. The user is a mechanical engineer or hardware lead checking whether an assembly change is ready to build or order. The browser and Action also accept neutral CAD, common meshes, robot descriptions and basic DXF. The Go CLI and workbench provide exact STEP checks. Native CAD requires exports. See the [format guide](formats.md) for supported subsets. Direct vendor and PDM/PLM integrations require further work.
+Start with small hardware teams that already put STEP exports in GitHub and review design changes in pull requests. The user is a mechanical engineer or hardware lead checking whether an assembly change is ready to build or order. The browser and Action also accept neutral CAD, common meshes, robot descriptions and basic DXF. The `compair` command and the Action provide exact STEP checks. Native CAD requires exports. See the [format guide](formats.md) for supported subsets. Direct vendor and PDM/PLM integrations require further work.
 
 Public examples show STEP, OpenSCAD and CadQuery files moving through GitHub PRs. Job postings describe design release, ECO/BOM work and engineering-change coordination. See [public workflow evidence](workflow-evidence.md). These are workflow signals, not evidence that teams commonly run automated CAD diffs in PRs or that the market is validated.
 
@@ -37,7 +37,7 @@ The browser and Action support neutral CAD, manufacturing meshes, static scene f
 | Drawings | Basic DXF entity properties | Demand for specific drawing entities and stable entity identity |
 | Native CAD and PDM | Export-based workflow | Repeated export friction before building a vendor connector |
 
-Choose extensions around recurring review tasks. Preserve one comparison report and one review workflow as input coverage grows. The [GitHub review guide](github-review.md) ranks the next integrations.
+Choose extensions around recurring review tasks. Preserve one comparison report and one review workflow as input coverage grows.
 
 ## Adoption
 
@@ -47,30 +47,10 @@ Choose extensions around recurring review tasks. Preserve one comparison report 
 
 The GitHub Action installs the exact STEP dependencies and builds the CLI on a runner. Non-STEP files also use the Node comparison engine. Measure repeated clean runs before advertising setup or execution times. A cold run still has dependency setup time; cache or prebuilt binaries can reduce it after usage data shows this matters.
 
-The full workbench is a separate self-hosted stack with PostgreSQL, Kafka, storage and workers. Its deployment and operational requirements make it a later path. A production hosted team service, native CAD plugins and enterprise controls are outside the current release claim.
+There is no server to run. A hosted team service, native CAD plugins and enterprise controls are outside the current release claim.
 
-The public sample view link preserves selection, visibility and view settings. It does not share private local files, annotations, approvals or the complete workbench review history. Browser Markdown and JSON downloads support local reviews; the Action JSON artifact supports PR-based teams.
-
-## Proposed social film
-
-This sequence is a brief for a future film. The existing film shows an earlier interface. Keep social films for X/Twitter. The landing page should show the interactive product directly. Use one engineering decision as the thread: can this revision be merged?
-
-- 0–4 seconds establishes a hardware revision awaiting review and the new frame crossbars.
-- 4–11 seconds compares old and new assembly views at the same scale and selects an added extrusion.
-- 11–18 seconds shows a placement change, removed fasteners and resulting quantity changes. Each shot answers a review question.
-- 18–26 seconds shows how a team adopts the check: CAD path, workflow, job summary and same-repository PR comment. Record a real successful Action run before this sequence is published.
-- 26–32 seconds ends with a concrete next action to compare files or add the check.
-
-Bulk visibility supports the review. It does not need its own chapter. Use only public sample geometry with its source and licence visible. Interference, STL reprint analysis and performance benchmarks belong in deeper demonstrations unless customer evidence makes one the primary buying reason.
-
-## Camera and sound
-
-Keep the old and new geometry at the same scale, angle and lighting. Frame the new feature so it is visible before any rotation. Use camera movement inside the 3D scene. Move in response to selection, retain assembly context, and allow a deliberate reading hold. Avoid zooming into a screen crop that hides the relationship between the selected row and part. Keep controls and captions away from the viewport edge.
-
-Use an original, sparse electronic track around 116 BPM, with a deep bass line, dry percussion and restrained texture. Put transitions on musical phrases and interaction sounds on actual actions. Music supports the review sequence. It should leave room for optional narration and readable captions.
+The public sample view link preserves selection, visibility and view settings. It does not share private local files, annotations, approvals or review history. Browser Markdown and JSON downloads support local reviews; the Action JSON artifact supports PR-based teams.
 
 ## Release state
-
-No current film exists. A new one should follow one review decision using current captures and a clearly visible geometry change.
 
 The site is deployed at https://compair-cad.vercel.app/. The earlier v0.4.0 release covers STEP review, Git LFS and JSON artifacts. Main contains the multi-format implementation and the README pins a tested commit. A multi-format release and its Marketplace listing require separate publication. The v0.4.0 clean-run evidence remains at https://github.com/Leo-Zh9/compair/actions/runs/49982393396.

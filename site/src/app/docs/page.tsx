@@ -90,7 +90,7 @@ export default function DocsPage() {
             <h2 id="integration-title">Integrations</h2>
             <p>When browser review is not enough, compare in a terminal or on every pull request.</p>
             <ul className="docs-links">
-              <li><a href={DOCS_URL + "development.md"}>Command line and self-hosting</a></li>
+              <li><a href={DOCS_URL + "integrations/step-cli.md"}>Command line tool</a></li>
               <li><a href={DOCS_URL + "github-review.md"}>GitHub Action setup and outputs</a></li>
               <li><a href={SOURCE_URL}>Source code and contributions</a></li>
             </ul>
