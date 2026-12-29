@@ -113,16 +113,20 @@ export function verifySurface(
         const orientation = cross(flat[0], flat[1], flat[2]);
         if (Math.abs(orientation) <= pad * Math.max(1, longest(triangle))) continue;
         if (orientation < 0) flat.reverse();
-        const next: Ring[] = [];
+        const next: Ring[] = [], target = new Triangle(...triangle), near = new Vector3();
         for (const ring of rings) {
           if (!spend()) return { lower, upper: fallback, complete: false };
           let rest = ring;
           for (let i = 0; i < 3 && rest.length; i++) {
-            // Inset instead of expanding the projected target. A narrow
-            // residual along an edge gets an ordinary distance bound below.
+            // Inset instead of expanding the projected target.
             const [inside, outside] = split(rest, flat[i], flat[(i + 1) % 3], pad);
-            if (outside.length) next.push(outside);
             rest = inside;
+            if (!outside.length) continue;
+            // The inset leaves a sliver along each shared edge, and many triangles leave too many to keep. The
+            // distance to a triangle is convex, so a piece is covered when its corners are close to this one.
+            const far = Math.max(...outside.map((p) => lift(p).distanceTo(target.closestPointToPoint(lift(p), near))));
+            if (far + pad > tolerance / 8) next.push(outside);
+            else upper = Math.max(upper, far + pad);
           }
           if (rest.length) upper = Math.max(upper, height + 2 * pad);
           if (next.length > 256) return { lower, upper: fallback, complete: false };

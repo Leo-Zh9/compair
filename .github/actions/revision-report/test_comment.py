@@ -771,7 +771,7 @@ class CommentTest(unittest.TestCase):
         text = "On surfaces this large, a hole of up to 5 mm could be missed."
         floor = dict(file(), report={"changes": [], "remarks": [{"kind": "large_surface", "text": text, "differs": True}]})
         body = render(report(floor), "standard", "url")
-        self.assertIn("1 file · surfaces too large to check closely in 1 file\n", body)
+        self.assertIn("1 file · surfaces that could not be checked closely in 1 file\n", body)
         self.assertIn(text, body)
         self.assertNotIn("no changes", body.lower())
 
