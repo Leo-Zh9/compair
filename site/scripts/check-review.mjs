@@ -2702,6 +2702,7 @@ const groups = [
     studioNativeIntake,
     studioSampleAbort,
     studioClippedPicking,
+    () => import("./check-guided-review.mjs"),
     studioVariantExport,
     studioLazyPrPairs,
     studioMixedPrPairs,

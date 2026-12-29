@@ -1739,8 +1739,20 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   cursor: default;
 }
 
+.studio-guided-review {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  color: var(--studio-ink);
+  cursor: pointer;
+}
+
+.studio-guided-review input { width: 16px; height: 16px; flex-shrink: 0; }
+.studio-guided-review:has(input:disabled) { cursor: default; }
+
 @media (max-width: 900px) {
-  .studio-review-nav button { min-height: 40px; }
+  .studio-review-nav button, .studio-guided-review { min-height: 40px; }
 }
 
 /* Scrollable List */

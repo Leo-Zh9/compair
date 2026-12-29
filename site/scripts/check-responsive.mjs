@@ -7,6 +7,64 @@ import { checkThemeFoundation } from "./check-theme-foundation.mjs";
 const touchSizes = [[320, 568], [360, 640], [390, 844], [430, 932], [568, 320], [844, 390], [768, 1024], [834, 1194], [1024, 768]];
 const desktopSizes = [[1280, 800], [1440, 900], [1920, 1080], [2560, 1080], [640, 400], [720, 450]];
 
+// A mobile inspector becomes a normal panel rather than closing on desktop.
+export async function checkDrawerFocus(browser, root) {
+  const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(30000);
+  try {
+    const plate = (unit, name, height = 4) => ({ name, mimeType: "text/plain", buffer: Buffer.from("o plate\n" +
+      [0, 1, 2, 3, 4, 5, 6, 7].map(i => `v ${(i & 1) * 80 / unit} ${(i & 2) * 30 / unit} ${((i & 4) ? height : 0) / unit}\n`).join("") +
+      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 4 8 7", "1 5 7 3", "2 4 8 6"].map(f => `f ${f}\n`).join("")) });
+    await p.goto(root + "studio/?files=1");
+    const files = p.getByRole("dialog", { name: "Files and versions" });
+    const inputs = files.locator("input[type=file]");
+    await files.getByRole("button", { name: "Add version", exact: true }).click();
+    await inputs.nth(0).setInputFiles(plate(1000, "base-meters.obj"));
+    await inputs.nth(1).setInputFiles(plate(1, "first.obj"));
+    await inputs.nth(2).setInputFiles(plate(1, "second.obj", 5));
+    await files.getByRole("button", { name: "Compare 3 versions", exact: true }).click();
+    await files.waitFor({ state: "hidden" });
+    const revisions = p.getByRole("group", { name: "Compare revision" }).locator(".studio-panel-rev-btn");
+    await revisions.nth(1).click();
+    const action = p.getByRole("group", { name: "Suggested units" }).getByRole("button");
+    await action.waitFor();
+    const panel = p.locator(".studio-panel");
+    const trigger = p.getByRole("button", { name: /inspector panel/i });
+    await p.setViewportSize({ width: 568, height: 320 });
+    await p.getByRole("dialog", { name: "Inspector", exact: true }).waitFor();
+    await action.scrollIntoViewIfNeeded();
+    await action.focus();
+    assert.equal(await action.evaluate(el => document.activeElement === el), true);
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.waitForFunction(() => document.querySelector(".studio-panel")?.getAttribute("aria-modal") === null);
+    // Let the drawer cleanup finish, not just the breakpoint layout.
+    await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await action.evaluate(el => document.activeElement === el), true,
+      "visible unit action retains keyboard focus as drawer becomes a desktop panel");
+    // Genuine dismissal still restores focus. The drawer also keeps keyboard
+    // focus inside while it is modal.
+    await p.setViewportSize({ width: 568, height: 320 });
+    await p.getByRole("dialog", { name: "Inspector", exact: true }).waitFor();
+    await action.focus();
+    await p.locator(".studio-files-trigger").focus();
+    assert.equal(await panel.evaluate(el => el.contains(document.activeElement)), true);
+    await action.focus();
+    await p.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    assert.equal(await trigger.evaluate(el => document.activeElement === el), true,
+      "Escape restores focus to the inspector trigger");
+    await trigger.click();
+    await p.getByRole("dialog", { name: "Inspector", exact: true }).waitFor();
+    await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await panel.waitFor({ state: "hidden" });
+    assert.equal(await trigger.evaluate(el => document.activeElement === el), true,
+      "close still restores focus to the inspector trigger");
+    console.log("inspector focus survives desktop resize and returns on dismissal");
+  } finally {
+    await p.close();
+  }
+}
+
 export async function checkResponsive() {
   // The full review suite separately exercises the 3D renderer. Disable it here
   // so this layout matrix does not allocate a GPU-sized canvas for every resize.
@@ -16,6 +74,7 @@ export async function checkResponsive() {
   });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   try {
+    await checkDrawerFocus(browser, root);
     for (const [sizes, touch] of [[touchSizes, true], [desktopSizes, false]]) {
       const p = await browser.newPage({ viewport: { width: sizes[0][0], height: sizes[0][1] }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
       p.setDefaultTimeout(18000);
