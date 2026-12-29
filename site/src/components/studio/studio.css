@@ -279,7 +279,8 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   flex-shrink: 0;
 }
 
-/* Unified Files & versions button in top bar */
+/* Files & versions button in top bar, after the menu of samples while one is open */
+.studio-sample-trigger,
 .studio-files-trigger {
   display: inline-flex;
   align-items: center;
@@ -297,6 +298,8 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   transition: background-color 140ms var(--studio-ease), color 140ms var(--studio-ease), border-color 140ms var(--studio-ease);
 }
 
+.studio-sample-trigger:hover,
+.studio-sample-trigger[aria-expanded="true"],
 .studio-files-trigger:hover,
 .studio-files-trigger[aria-expanded="true"] {
   background: var(--studio-surface-hover);
@@ -317,6 +320,46 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--studio-ink);
+}
+
+.studio-sample-menu {
+  min-width: 0;
+}
+
+.studio-sample-trigger {
+  max-width: 100%;
+}
+
+.studio-sample-trigger .studio-files-trigger-name {
+  max-width: none;
+}
+
+/* The name of the sample is the last to give way. */
+.studio-sample-menu + .studio-files-trigger {
+  flex-shrink: 1000;
+  min-width: 30px;
+  justify-content: center;
+}
+
+.studio-sample-menu + .studio-files-trigger .studio-files-trigger-name {
+  flex-shrink: 0;
+}
+
+.studio-sample-menu + .studio-files-trigger .studio-chevron {
+  display: none;
+}
+
+/* Fixed, because the top bar clips what leaves it. */
+.studio-sample-menu .studio-cat-popover {
+  position: fixed;
+  inset: auto;
+  margin-top: 6px;
+  width: 216px;
+}
+
+.studio-sample-menu .studio-cat-option {
+  grid-template-columns: minmax(0, 1fr) 14px;
+  min-height: 40px;
 }
 
 .studio-files-trigger-ver {
@@ -2579,9 +2622,8 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 .studio-intake-sample {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 3px 6px;
+  gap: 6px;
   width: 100%;
   min-height: 40px;
   padding: 7px 9px;
@@ -2603,10 +2645,6 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 
 .studio-intake-selected {
   display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 10px;
-  color: var(--studio-ink-2);
 }
 
 .studio-file-list {
@@ -2699,11 +2737,16 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   min-height: 32px;
 }
 
+.studio-comparison-limits p,
 .studio-comparison-limits .prose-list {
   margin: 0;
   padding: 0 12px 10px 28px;
   color: var(--studio-ink-2);
   font-size: 12px;
+}
+
+.studio-comparison-limits p {
+  padding-left: 12px;
 }
 
 .studio-pr-pane {
@@ -2992,6 +3035,29 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 }
 
 /* ── Responsive Breakpoints ────────────────────────────────────────────── */
+@media (max-width: 1399px) {
+  .studio-sample-menu + .studio-files-trigger .studio-files-trigger-ver {
+    display: none;
+  }
+}
+
+@media (max-width: 1239px) {
+  .studio-sample-menu ~ .studio-pr-chip > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 699px), (min-width: 961px) and (max-width: 1023px) {
+  .studio-sample-menu + .studio-files-trigger .studio-files-trigger-text {
+    display: none;
+  }
+}
+
 @media (max-width: 1080px) {
   .studio-files-trigger-ver {
     display: none;
