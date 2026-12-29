@@ -241,7 +241,7 @@ export async function checkReviewEntry() {
     });
     await p.goto(root + "studio/?preview=1#" + q);
     await verifyPair(2, "Drawing review");
-    await p.getByText("3D view is not available in this browser. The list of changes works without it.").waitFor();
+    await p.getByText("3D view is not available in this browser. The change list still works.").waitFor();
     await p.getByRole("tab", { name: "Report", exact: true }).click();
     const saved = p.waitForEvent("download");
     await p.getByRole("button", { name: "Save JSON ↓", exact: true }).click();

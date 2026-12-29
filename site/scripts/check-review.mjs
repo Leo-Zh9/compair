@@ -597,7 +597,7 @@ async function withoutWebGL() {
       if (!await selected.count()) await p.locator(".change").first().click();
       await selected.waitFor();
       const sentence = p.locator(".viewport [role=status]");
-      assert.equal((await sentence.innerText()).trim(), "3D view is not available in this browser. The list of changes works without it.");
+      assert.equal((await sentence.innerText()).trim(), "3D view is not available in this browser. The change list still works.");
       await p.locator(".review-state select").selectOption("investigate");
       await btn("Filter").click();
       await p.getByLabel("Review status").selectOption("investigate");
@@ -988,7 +988,7 @@ async function mainReview() {
     assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compair@[a-f0-9]{40}/);
     const documentedPin = readFileSync(new URL("../../README.md", import.meta.url), "utf8").match(/Leo-Zh9\/compair@[a-f0-9]{40}/)?.[0];
     assert.ok(documentedPin, "README has an immutable Action pin");
-    assert.deepEqual(await hrefs(p.locator(".setup .workflow-note a")), [repo + "/blob/main/docs/github-review.md", repo]);
+    assert.deepEqual(await hrefs(p.locator(".setup .workflow-links a")), [repo + "/blob/main/docs/github-review.md", repo]);
     const detail = p.getByLabel("PR comment", { exact: false });
     assert.equal(await detail.inputValue(), "standard");
     for (const mode of ["quiet", "brief", "full", "standard"]) {
@@ -998,7 +998,7 @@ async function mainReview() {
       assert.ok(yaml.includes(`uses: ${documentedPin}\n        with:\n          time-limit: 3300\n`));
       assert.doesNotMatch(yaml, /_TIME_LIMIT:/);
       assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
-      assert.equal(await p.getByText("uses it only for this comment.").count(), mode === "quiet" ? 0 : 1);
+      assert.equal(await p.getByText("Write access: one comment per pull request.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
       assert.equal(
         decodeURIComponent((await p.getByRole("link", { name: "Download file ↓" }).getAttribute("href")).split(",").slice(1).join(",")),
@@ -2656,7 +2656,7 @@ async function mainReview() {
       await show();
       await verdict.selectOption("investigate");
       await p.reload();
-      await p.getByText("Your files are no longer open. Choose the same revisions and settings to restore saved review decisions on this device.").waitFor();
+      await p.getByText("Choose the same revisions and settings to restore saved decisions.").waitFor();
       assert.equal(await p.locator("canvas").count(), 0);
       assert.equal(await p.locator(".report-title h2").textContent(), "Local files");
       await files(old, next);
@@ -4634,7 +4634,7 @@ async function studioLazyPrPairs() {
     await trigger.click();
     const select = picker.locator("#studio-pr-file");
     assert.deepEqual(await select.locator("option").allTextContents(), names);
-    await picker.getByText("Files load one pair at a time. The shared link includes only the selected pair at these commits.").waitFor();
+    await picker.getByText("A shared link includes only the selected pair at these commits.").waitFor();
     await select.selectOption("3");
     await waitPair(names[3]);
     await checkScope(names[3], "Pair 4 of 4 listed");
@@ -4730,7 +4730,7 @@ async function studioMixedPrPairs() {
     const select = picker.locator("#studio-pr-file");
     assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
-    await picker.getByText("Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.", { exact: true }).waitFor();
+    await picker.getByText("Robot and drawing pairs open in a new tab.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     await select.selectOption("0");
     await picker.getByText("robot.urdf uses the two-file reviewer. Your current comparison stays open.", { exact: true }).waitFor();
@@ -4772,7 +4772,7 @@ async function studioMixedPrPairs() {
     assert.deepEqual(raw.slice(modelRequests).sort(), pairUrls(names[2]));
     await trigger.click();
     assert.deepEqual(await select.locator("option").allTextContents(), [names[2]]);
-    await picker.getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
+    await picker.getByText("Only this pinned pair is listed. Reopen the PR to see the others.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     console.log("mixed PR robot route retains exact pins, honest coverage and reload listing guidance");
   } finally { await browser.close(); }

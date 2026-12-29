@@ -70,9 +70,7 @@ function Integration() {
   return (
     <section id="github-action">
       <h2>Review CAD in GitHub</h2>
-      <p>
-        Add this workflow file in a pull request, at the path below. {detail === "quiet" ? "The first report appears in the Actions tab." : "The first comment appears there."}
-      </p>
+      <p>Add this file to your repository in a pull request.</p>
       <label className="workflow-detail">
         PR comment
         <select
@@ -107,12 +105,18 @@ function Integration() {
           <code>{workflow}</code>
         </pre>
       </details>
-      <p className="workflow-note">
+      <ul className="workflow-note">
         {detail === "quiet"
-          ? "Read-only access. The report is in the Actions tab, and private repositories work too."
-          : "One comment per pull request. It needs write access to pull requests and uses it only for this comment. Pull requests from forks get the report in the Actions tab. Private repositories work too, without the link to the 3D view. For that, compare the files on this site."}{" "}
-        In a private repository, runs use your Actions minutes. Read the <a className="link" href={DOCS_URL + "github-review.md"} target="_blank" rel="noopener noreferrer">guide</a>{" "}
-        or the <a className="link" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">source</a>.
+          ? <li>Read-only. The report is in the Actions tab.</li>
+          : <>
+              <li>Write access: one comment per pull request.</li>
+              <li>Forks get the report in the Actions tab.</li>
+            </>}
+        <li>In a private repository, runs use your Actions minutes.</li>
+      </ul>
+      <p className="workflow-links">
+        <a className="link" href={DOCS_URL + "github-review.md"} target="_blank" rel="noopener noreferrer">Guide</a>
+        <a className="link" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Source</a>
       </p>
     </section>
   );

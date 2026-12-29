@@ -465,7 +465,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
         }
       }
       if (incoming.current.has("pair")) setStatus("Choose the same two revisions to restore this view.");
-      else if (incoming.current.has("units")) setStatus("Your files are no longer open. Choose the same revisions and settings to restore saved review decisions on this device.");
+      else if (incoming.current.has("units")) setStatus("Choose the same revisions and settings to restore saved decisions.");
     }
     if (!q.has("files")) {
       const source = githubLink(new URLSearchParams(location.hash.slice(1)).get("source") ?? "");
@@ -945,9 +945,9 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
   };
 
   const unavailable = noView
-    ? "3D view is not available in this browser. The list of changes works without it."
+    ? "3D view is not available in this browser. The change list still works."
     : stopped
-      ? "The 3D view has stopped. The list of changes works without it."
+      ? "The 3D view has stopped. The change list still works."
       : "";
   const sample = result?.sample ?? (sampleName ? sampleByName(sampleName) : undefined);
   const keepLocalReview = sampleName === null && !!(result || files.base || files.head || busy);
@@ -1285,7 +1285,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
                 title={
                   sample || preview
                     ? "Share this view"
-                    : "The link does not hold the two files, so send them too. It shares only view settings, file hashes and the linked issue."
+                    : "The link holds view settings, file hashes and the linked issue. Send both files too."
                 }
                 className="copy-view"
                 aria-label={copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy link"}
@@ -1423,8 +1423,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
                 </div>
                 {!sample && !preview && (
                   <p className="mb-4 text-sm text-muted">
-                    A view link includes file fingerprints, settings and any linked issue. Teammates need both files.
-                    Share decisions with an export.
+                    View links include file fingerprints, settings and any linked issue, not the files or your decisions.
                   </p>
                 )}
                 {!preview && <label className="source">
