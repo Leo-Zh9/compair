@@ -85,16 +85,6 @@ function DropSlot({ side, file, add, accept }: { side: Side; file?: File; add: A
   );
 }
 
-// The arm pair is authored for this site. Studio offers it among its samples too.
-export class ExampleFile extends File {} // counted as a sample, not as the reader's own files
-export const armExample = (signal?: AbortSignal) => Promise.all(
-  ["arm-v1.urdf", "arm-v2.urdf"].map(async (name) => {
-    const r = await fetch(asset("/examples/" + name), { signal });
-    if (!r.ok) throw new Error();
-    return new ExampleFile([await r.blob()], name);
-  }),
-);
-
 export function FilesDialog({
   open,
   onClose,
@@ -123,56 +113,24 @@ export function FilesDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
   const hintId = useId();
-  const [exampleError, setExampleError] = useState("");
-  const [loading, setLoading] = useState(false);
   const [link, setLink] = useState("");
-  const exampleToken = useRef(0);
-  const exampleAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    exampleAbort.current?.abort();
-    exampleAbort.current = null;
-  }, []);
   useEffect(() => glideHeight(ref.current!), []);
   useEffect(() => {
     const d = ref.current;
     if (open && d && !d.open) d.showModal();
     if (!open) {
       d?.close();
-      exampleToken.current++;
-      exampleAbort.current?.abort();
-      exampleAbort.current = null;
-      setLoading(false);
-      setExampleError("");
     }
   }, [open]);
-  async function example() {
-    const token = ++exampleToken.current;
-    exampleAbort.current?.abort();
-    const abort = exampleAbort.current = new AbortController();
-    setLoading(true);
-    setExampleError("");
-    try {
-      const pair = await armExample(abort.signal);
-      if (!abort.signal.aborted && exampleToken.current === token) pair.forEach((file, i) => add([file], i ? "head" : "base"));
-    } catch {
-      if (!abort.signal.aborted && exampleToken.current === token) setExampleError("Could not load the example. Try again.");
-    } finally {
-      abort.abort();
-      if (exampleAbort.current === abort) {
-        exampleAbort.current = null;
-        setLoading(false);
-      }
-    }
-  }
   const { base, head } = files;
   const model = ![base, head].some((f) => f && /\.(urdf|xacro|dxf)$/i.test(f.name));
   const cadPair = !!(base && head && [base, head].some((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)));
   const error = pairError(files, settings);
-  const message = error || status || exampleError;
+  const message = error || status;
   const empty = !base && !head;
   const accept = open ? filter() : undefined;
   const pull = empty && !!link.trim();
-  const ready = (pull || (base && head && !error)) && !busy && !loading;
+  const ready = (pull || (base && head && !error)) && !busy;
   return (
     <dialog
       ref={ref}
@@ -312,11 +270,6 @@ export function FilesDialog({
                   : "Compare in this browser"}
         </button>
         <div className="file-help">
-          {empty && (
-            <button type="button" disabled={loading} onClick={example}>
-              {loading ? "Loading example…" : "Try a robot arm comparison"}
-            </button>
-          )}
           <details>
             <summary>Comparison limits</summary>
             <BrowserLimits />
