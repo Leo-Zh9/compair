@@ -286,6 +286,50 @@ export async function checkReviewEntry() {
     await local.getByRole("button", { name: "Compare", exact: true }).click();
     await entry.getByText("Drawing review", { exact: true }).waitFor();
     assert.equal(await entry.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    // The reader lies over Studio, whose review is there again after closing a failed pair and after Back.
+    const s = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    s.setDefaultTimeout(30000);
+    s.on("pageerror", e => errors.push(e.message));
+    const samples = [];
+    s.on("request", r => { if (r.url().includes("/samples/")) samples.push(r.url()); });
+    const files = s.getByRole("dialog", { name: "Files and versions" });
+    const flagged = s.getByRole("button", { name: "Flag", exact: true });
+    const obj = i => ({ name: `local-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(mesh(20 + i * 4)) });
+    const dxf = (i, text = plate(10 + i * 5)) => ({ name: `plan-${i}.dxf`, mimeType: "image/vnd.dxf", buffer: Buffer.from(text) });
+    const compare = async pair => {
+      for (const [i, file] of pair.entries()) await files.locator("input[type=file]").nth(i).setInputFiles(file);
+      await files.getByRole("button", { name: "Compare", exact: true }).click();
+    };
+    const intact = async () => {
+      await files.getByRole("button", { name: "Close modal" }).click();
+      assert.equal(await flagged.getAttribute("aria-pressed"), "true");
+      assert.equal(await s.locator(".review-shell").count(), 0);
+      assert.equal(new URL(s.url()).search, "?files=1");
+      await s.locator(".studio-files-trigger").click();
+    };
+    await s.goto(root + "studio/?files=1");
+    await compare([obj(0), obj(1)]);
+    await s.locator(".studio-list-row").first().click();
+    await flagged.click();
+    samples.length = 0;
+    await s.locator(".studio-files-trigger").click();
+    await compare([dxf(0), dxf(1, "not a drawing")]);
+    await s.locator(".file-dialog").getByText(/Could not compare/).waitFor();
+    await s.keyboard.press("Escape");
+    await intact();
+    await compare([dxf(0), dxf(1)]);
+    const result = s.locator('.review-shell #result h2[title="plan-0.dxf → plan-1.dxf"]');
+    await result.waitFor();
+    await s.getByRole("button", { name: "Dark mode" }).click();
+    await s.goBack();
+    await intact();
+    assert.equal(await s.locator(".studio-root").getAttribute("data-studio-theme"), "dark");
+    await s.goForward();
+    await result.waitFor();
+    await s.goBack();
+    await result.waitFor({ state: "detached" });
+    await intact();
+    assert.deepEqual(samples, [], "leaving the reader never opens a sample");
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
   } finally {

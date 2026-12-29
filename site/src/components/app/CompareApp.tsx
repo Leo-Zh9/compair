@@ -472,6 +472,7 @@ export function CompareApp({ canonical = false, initialFiles }: { canonical?: bo
 
   // Forward opens the setup window again. The sample behind it is the one in that address.
   useEffect(() => {
+    if (initialFiles) return; // the history behind a handed-on pair is Studio's
     const follow = () => {
       const q = new URLSearchParams(location.search), name = q.get("sample");
       if (q.has("sample") && name !== sampleName) openSample(name, q);
@@ -1449,7 +1450,9 @@ export function CompareApp({ canonical = false, initialFiles }: { canonical?: bo
           incoming.current = null;
           setDialog(false);
           setStatus("");
-          if (!result && !preview) openSample(DEFAULT_SAMPLE);
+          if (result || preview) return;
+          if (initialFiles) history.back(); // to Studio, which still has its review
+          else openSample(DEFAULT_SAMPLE);
         }}
         files={files}
         add={add}

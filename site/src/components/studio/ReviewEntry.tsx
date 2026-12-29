@@ -16,14 +16,17 @@ const Pair = dynamic(() => import("../app/CompareApp").then(m => m.CompareApp));
 export function ReviewEntry() {
   const [entry, setEntry] = useState<Entry | null>(null);
   const [theme, setTheme] = useState<PersistedTheme>("light");
-  const [files, setFiles] = useState<{ base: File; head: File }>();
-  // Studio passes on the files that only the two-file reader can read.
+  // Studio passes on the files that only the two-file reader can read, and waits underneath it.
+  const [passed, setPassed] = useState<{ base: File; head: File }>();
+  const [away, setAway] = useState(false);
+  const left = useRef(""); // the Studio address to go back to
   const pull = useRef(""); // the pull request that a job summary linked from
   const openPair = useCallback((pair: { base: File; head: File }) => {
     const source = pull.current && "#" + new URLSearchParams({ source: pull.current });
-    window.history.replaceState(window.history.state, "", "?review=pair&files=1" + source);
-    setFiles(pair);
-    setEntry({ mode: "pair" });
+    left.current = window.location.href;
+    window.history.pushState(null, "", "?review=pair&files=1" + source);
+    setPassed(pair);
+    setAway(true);
   }, []);
   useEffect(() => {
     setTheme(readStudioPrefs().theme);
@@ -38,11 +41,25 @@ export function ReviewEntry() {
   }, []);
 
   useEffect(() => {
+    // Back and Forward move between Studio and the reader above it.
+    const follow = () => {
+      const reader = new URLSearchParams(location.search).get("review") === "pair";
+      // After a reload only the address of the other one is left, so load it.
+      if (entry?.mode === "studio" ? reader && !passed : entry?.mode === "pair" && !reader) location.reload();
+      else setAway(reader);
+    };
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, [entry?.mode, passed]);
+
+  useEffect(() => {
     if (entry?.mode !== "studio" && entry?.mode !== "error") return;
     // A different pinned fragment in this tab is a new public review. Local
     // fragments do not identify files and must never reload an installed pair.
     const follow = () => {
-      if (!new URLSearchParams(location.search).has("preview")) return;
+      const q = new URLSearchParams(location.search);
+      // Going back to where Studio was left changes the fragment too.
+      if (!q.has("preview") || q.get("review") === "pair" || location.href === left.current) return;
       const next = resolveReviewEntry(location.search, location.hash, name => !!exactSample(name));
       if (next.mode === "error") setEntry(next);
       else location.reload();
@@ -51,8 +68,13 @@ export function ReviewEntry() {
     return () => window.removeEventListener("hashchange", follow);
   }, [entry?.mode]);
 
-  if (entry?.mode === "studio") return <Studio onPair={openPair} linkedPull={pull.current} />;
-  if (entry?.mode === "pair") return <Pair canonical initialFiles={files} />;
+  if (entry?.mode === "studio") return (
+    <>
+      <Studio away={away} onPair={openPair} linkedPull={pull.current} />
+      {away && <Pair canonical initialFiles={passed} />}
+    </>
+  );
+  if (entry?.mode === "pair") return <Pair canonical />;
   return (
     <div className="studio-root studio-entry" data-studio-theme={theme}>
       <header className="studio-topbar"><Brand /></header>

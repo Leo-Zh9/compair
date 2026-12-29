@@ -474,7 +474,8 @@ function selectedDimensions(variant: VariantRevision, index: number) {
   return null;
 }
 
-export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File; head: File }) => void; linkedPull: string }) {
+// While away, the two-file reader is on top and Studio keeps its review but takes no input.
+export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair: (pair: { base: File; head: File }) => void; linkedPull: string }) {
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
   const [singleMode, setSingleMode] = useState<SingleMode>("standard");
@@ -719,12 +720,12 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
 
   // Sync theme to <html> immediately after hydration
   useEffect(() => {
-    if (!prefsReady) return;
+    if (!prefsReady || away) return;
     const html = document.documentElement;
     html.dataset.studioTheme = theme;
     html.style.backgroundColor = theme === "dark" ? "#050505" : "#F4F3EE";
     html.style.colorScheme = theme;
-  }, [prefsReady, theme]);
+  }, [prefsReady, theme, away]);
 
   // Smooth exponential wipe animation (snaps instantly while dragging or with reduced motion)
   useEffect(() => {
@@ -762,12 +763,17 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
   // Subscribe to cross-tab theme updates
   useEffect(() => subscribeStudioTheme((t) => setTheme(t)), []);
 
+  // The reader has a theme button too.
+  useEffect(() => {
+    if (!away && prefsHydratedRef.current) setTheme(readStudioPrefs().theme);
+  }, [away]);
+
   // Persist user preferences once hydrated (gated on prefsReady state so React batches
   // hydrated values before the writer runs, avoiding overwriting saved dark theme/layout)
   useEffect(() => {
-    if (!prefsReady) return;
+    if (!prefsReady || away) return;
     writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen });
-  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
+  }, [prefsReady, away, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
 
   // Clean up timers on unmount
   useEffect(() => () => {
@@ -1011,6 +1017,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
   }, [fetchSample, showToast]);
 
   useEffect(() => {
+    if (away) return;
     const navigate = (event: PopStateEvent) => {
       const saved = localReturn.current;
       if (saved && event.state?.localToken === saved.token) {
@@ -1024,7 +1031,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [openExample]);
+  }, [away, openExample]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
@@ -1923,7 +1930,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
     setPrUrlInput(`https://github.com/${source.preview.repo}/pull/${source.preview.pr}`);
   }, [filesOpen, pairReview, source]);
 
-  const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen;
+  const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen && !away;
   useEffect(() => {
     if (drawerViewport && filesOpen) setPanelOpen(false);
   }, [drawerViewport, filesOpen]);
@@ -1960,7 +1967,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
   }, [drawerOpen]);
 
   useEffect(() => {
-    if (!filesOpen) return;
+    if (!filesOpen || away) return;
     // Drag-and-drop and restored links can open Files without using its trigger.
     // Do not leave an underlying popup active while the dialog owns focus.
     setCatMenuOpen(false);
@@ -1991,7 +1998,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
       modal.removeEventListener("keydown", trapTab);
       filesTriggerRef.current?.focus();
     };
-  }, [filesOpen]);
+  }, [filesOpen, away]);
 
   // Open popup choices with focus on the current selection (or first item).
   useEffect(() => {
@@ -2036,6 +2043,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
 
   // Global keyboard shortcuts
   useEffect(() => {
+    if (away) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() ?? "";
@@ -2140,6 +2148,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    away,
     catMenuOpen,
     shareOpen,
     shortcutsOpen,
@@ -2452,6 +2461,7 @@ export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File;
       className="studio-root"
       data-studio-theme={prefsReady ? theme : undefined}
       data-pr-scope={!!prPreview}
+      style={away ? { visibility: "hidden" } : undefined}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
