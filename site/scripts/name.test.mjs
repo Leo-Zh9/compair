@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { OLD_SITE_URLS, SITE_NAME, SITE_URL } from "../src/lib/site.ts";
+import { SITE_NAME, SITE_URL } from "../src/lib/site.ts";
 
 // Every name and address that the product has had.
 const names = /\b(?:Dat[ua]m|Apart|Compear|Compair)\b|(?:\/\/|%2F)(?:datum-diff|compear)|Leo-Zh9\/(?:datum|compear)/g;
@@ -30,10 +30,10 @@ test("no page or guide has an earlier name", () => {
 
 test("code takes the name from one place for each language", () => {
   const constants = {
-    "site/src/lib/site.ts": [`SITE_NAME = "${SITE_NAME}";`, `OLD_SITE_URLS = ${JSON.stringify(OLD_SITE_URLS).replace(",", ", ")};`],
+    "site/src/lib/site.ts": [`SITE_NAME = "${SITE_NAME}";`],
     ".github/actions/revision-report/render_comment.py": [`NAME = "${SITE_NAME}"`],
     // Programs that read the JSON report may look for this one.
-    ".github/actions/revision-report/result_file.py": ['REPORT_TOOL_V1 = "Compair CAD Review"', 'EARLIER_REPORT_TOOL = "Datum CAD Review"'],
+    ".github/actions/revision-report/result_file.py": ['REPORT_TOOL_V1 = "Compair CAD Review"'],
   };
   const code = ["site/src", "site/scripts/review.mjs", "site/scripts/samples.json", "site/scripts/build_index.py", ".github/actions/revision-report",
     "services/api/cmd", "services/api/internal"].flatMap(files).filter((path) => /\.(tsx?|mjs|json|css|svg|py|sh|go)$/.test(path));
@@ -56,41 +56,22 @@ test("the pictures with the logo are up to date", () => {
   assert.ok(read("site/src/app/icon.svg").includes(logo.markup));
 });
 
-// The only places where Datum may stay, and what each may say there. results/ holds recorded measurements.
+// The only places where an earlier name may stay, and what each may say there.
 const kept = {
-  // Older links and comments use this address.
-  "site/src/lib/site.ts": ["datum-diff.vercel.app"],
-  "site/README.md": ["datum-diff.vercel.app"],
-  "site/scripts/analytics.test.mjs": ["datum-diff.vercel.app"],
-  // Comments and reports that are already there.
-  ".github/actions/revision-report/comment.sh": ["<!-- datum-revision-report -->", "datum-run", "(compair|datum)"],
-  ".github/actions/revision-report/result_file.py": ['"Datum CAD Review"'],
-  ".github/actions/revision-report/test_comment.py": ['"datum"', "datum: comments", "DATUM_TIME_LIMIT"],
-  // Settings that people already made, also for workflows that pin an earlier commit.
-  "action.yml": ["env.DATUM_TIME_LIMIT"],
-  ".github/actions/revision-report/report.sh": ["DATUM_TIME_LIMIT"],
-  ".github/actions/revision-report/test_plan.py": ["DATUM_TIME_LIMIT"],
-  "site/scripts/review.mjs": ['"DATUM_"'],
-  "site/scripts/review-env.test.mjs": ['"DATUM_"'],
+  // The settings of the repository, until they have the present name.
   ".github/workflows/cad-report.yml": ["DATUM_APP_CLIENT_ID", "DATUM_APP_PRIVATE_KEY"],
-  "docs/github-review.md": ["DATUM_TIME_LIMIT", "datum-cad-review-", "datum-report.json"],
-  // What people saved in their browser.
-  "site/src/lib/review.ts": ['"datum:"'],
-  "site/scripts/visibility.test.mjs": ["datum:sample:"],
-  "site/scripts/review-decision-store.test.mjs": ["datum:sample:", "datum:check:"],
-  "site/scripts/check-review.mjs": ['"datum:"'],
   // The engineering term, in the names of STEP entities.
   "site/src/formats/damagedStep.ts": ["|DATUM|"],
   "workers/geometry/compair_geom/damaged.py": ["|DATUM|"],
 };
 
-test("no tracked file says Datum", () => {
+test("no tracked file has an earlier name", () => {
   const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
   assert.ok(tracked.length > 300);
   const found = tracked.filter((path) => {
-    if (path.startsWith("results/") || path === "site/scripts/name.test.mjs") return false;
+    if (path === "site/scripts/name.test.mjs") return false;
     const text = (kept[path] ?? []).reduce((rest, allowed) => rest.replaceAll(allowed, ""), read(path));
-    return /dat[ua]m(?![a-z])/i.test(path + "\n" + text);
+    return /dat[ua]m(?![a-z])|compear|misprint/i.test(path + "\n" + text);
   });
   assert.deepEqual(found, []);
 });

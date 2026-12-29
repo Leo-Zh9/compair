@@ -230,9 +230,8 @@ class CommentTest(unittest.TestCase):
             body = render(dict(report(file()), timeLimitSeconds=90), detail, url)
             self.assertRegex(body, r"\n\*\*The time limit of 90 seconds was not .*`timeout-minutes` and set the input `time-limit`\. \[Example\]\(https://\S+#give-a-review-more-time\)\n")
         guide = (Path(__file__).parents[3] / "docs/github-review.md").read_text()
-        # The linked section shows both the input example and the legacy env variable.
         example = guide.split("\n### Give a review more time\n")[1].split("\n## ")[0]
-        for pattern in (r"\btimeout-minutes:\s*60\b", r"\bwith:\s*\n\s*time-limit:\s*3300\b", r"\benv:\s*\n\s*DATUM_TIME_LIMIT:\s*3300\b"):
+        for pattern in (r"\btimeout-minutes:\s*60\b", r"\bwith:\s*\n\s*time-limit:\s*3300\b"):
             self.assertRegex(example, pattern)
 
     def test_rounded_files(self):
@@ -1193,18 +1192,17 @@ esac
             env = dict(PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false",
                        REPORT_HEAD="abc123", CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo",
                        PR="5", GITHUB_RUN_ID="10", GITHUB_RUN_ATTEMPT="2")
-            for brand in ("compair", "datum"):  # datum: comments from before the rename
-                for theirs, written in (("11.1", False), ("10.3", False), ("10.2", True), ("10.1", True), ("9.5", True), (None, True)):
-                    with self.subTest(brand=brand, theirs=theirs):
-                        line = f"<!-- {brand}-run {theirs} -->\n" if theirs else ""
-                        for name in ("posted", "compair-comment"):
-                            (root / name).unlink(missing_ok=True)
-                        subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True,
-                                       env={**env, "THEIRS": f"<!-- {brand}-revision-report -->\n{line}**{NAME}**"})
-                        self.assertEqual((root / "posted").exists(), written)
+            for theirs, written in (("11.1", False), ("10.3", False), ("10.2", True), ("10.1", True), ("9.5", True), (None, True)):
+                with self.subTest(theirs=theirs):
+                    line = f"<!-- compair-run {theirs} -->\n" if theirs else ""
+                    for name in ("posted", "compair-comment"):
+                        (root / name).unlink(missing_ok=True)
+                    subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True,
+                                   env={**env, "THEIRS": f"{marker}\n{line}**{NAME}**"})
+                    self.assertEqual((root / "posted").exists(), written)
             self.assertTrue((root / "body").read_text().startswith(f"{marker}\n<!-- compair-run 10.2 -->\n<img "))
 
-    def test_comment_with_an_earlier_name_is_updated(self):
+    def test_only_our_own_comment_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "compair-report.json").write_text(json.dumps(report(file())))
@@ -1220,17 +1218,15 @@ esac
             gh.chmod(0o700)
             def said(number, body, login="github-actions[bot]"):
                 return {"id": number, "user": {"login": login}, "body": body}
-            for old, brand in (("An earlier name", "datum"), (NAME, "compair")):
-                marker = f"<!-- {brand}-revision-report -->"
-                (root / "comments").write_text(json.dumps([said(1, f"**{old}** without the marker"), said(2, f"> {marker} quoted"),
-                    said(3, marker + "\nby somebody else", "somebody"), said(4, f"{marker}\n<img src=x> **{old}** · 1 file"), said(5, "Later.")]))
-                (root / "posted").unlink(missing_ok=True)
-                subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True, env=dict(
-                    PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false", REPORT_HEAD="abc123",
-                    CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo", PR="5", GITHUB_RUN_ID="1"))
-                self.assertEqual((root / "posted").read_text(), "PATCH repos/owner/repo/issues/comments/4\n", old)
-                body = (root / "body").read_text()
-                self.assertTrue(body.startswith("<!-- compair-revision-report -->\n") and f"**{NAME}** · 1 file" in body)
+            marker = "<!-- compair-revision-report -->"
+            (root / "comments").write_text(json.dumps([said(1, f"**{NAME}** without the marker"), said(2, f"> {marker} quoted"),
+                said(3, marker + "\nby somebody else", "somebody"), said(4, f"{marker}\n<img src=x> **{NAME}** · 1 file"), said(5, "Later.")]))
+            subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True, env=dict(
+                PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false", REPORT_HEAD="abc123",
+                CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo", PR="5", GITHUB_RUN_ID="1"))
+            self.assertEqual((root / "posted").read_text(), "PATCH repos/owner/repo/issues/comments/4\n")
+            body = (root / "body").read_text()
+            self.assertTrue(body.startswith("<!-- compair-revision-report -->\n") and f"**{NAME}** · 1 file" in body)
 
 
 if __name__ == "__main__":

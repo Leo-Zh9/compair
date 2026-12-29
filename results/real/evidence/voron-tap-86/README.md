@@ -30,7 +30,7 @@ Overlap per screw, 7.49 mm³ as placed in the assembly, split at the floor plane
 
 The sloped side is the counterbore's support-free roof, so it has a purpose: the fix is to start the slope above the head, not to remove it. The head has to stand about 2.3 mm proud of the floor before it clears the slope; at that point the screw only just engages the heat-set insert in Tap_Upper (overlap with the insert 0.058 mm³, down from 1.414 as placed).
 
-## Reproduce without datum (FreeCAD, free)
+## Reproduce without compair (FreeCAD, free)
 
 1. Download `VORON_Tap_R8.step` from the link above.
 2. In FreeCAD 1.x: File → Import, choose the file. In the tree, under X_Carriage → X Carriage Front, find `Tap_Front` (the largest of the three bodies with that name, about 13,979 mm³) and `M3x20 SHCS v3 (1)` (two of them, the diagonal screws).
@@ -41,10 +41,10 @@ The sloped side is the counterbore's support-free roof, so it has a purpose: the
 
 I ran steps 2–4 with FreeCAD 26.3 from a script (same import, same boolean): 7.4937 and 7.4939 mm³ for the two screws, and the screw centre in step 5 comes from that run. The wall distances in the table come from my section script (below) on both the STEP and the STL, and match a second, separate measurement script (`results/real/voron-tap-front-checks.txt`); I did not measure them in FreeCAD's GUI.
 
-## Reproduce with datum
+## Reproduce with compair
 
 ```bash
-datum analyze VORON_Tap_R8.step
+compair analyze VORON_Tap_R8.step
 ```
 
 lists `Tap_Front` × `M3x20 SHCS v3 (1):1` and `:2` as interference, 7.494 mm³ each. The images and the measurements in `measurements.json` come from:

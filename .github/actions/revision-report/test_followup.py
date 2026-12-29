@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from result_file import EARLIER_REPORT_TOOL, REPORT_TOOL_V1
+from result_file import REPORT_TOOL_V1
 
 
 SCRIPT = Path(__file__).with_name("followup.py").resolve()
@@ -147,13 +147,6 @@ class FollowupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["baseCommit"], self.previous)
         self.assertEqual(self.current.read_bytes(), overall)
-
-    def test_report_from_before_the_rename(self):
-        self.old_report.write_text(self.old_report.read_text().replace(REPORT_TOOL_V1, EARLIER_REPORT_TOOL))
-        pin = json.loads(self.old_sidecar.read_text())
-        self.old_sidecar.write_text(json.dumps({**pin, "reportSha256": self.sha(self.old_report)}))
-        result = self.invoke("plan")
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_same_head_stays_nonapproval(self):
         self.event_at(self.previous)

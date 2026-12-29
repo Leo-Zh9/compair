@@ -8,7 +8,7 @@ How the STL checks work: `scripts/stl_vs_step.py` pairs each STL with the STEP p
 
 Confidence: high that the geometry is as described; medium that it is unintended.
 
-- `datum analyze` on R8: `Tap_Front` × `M3x20 SHCS v3 (1):1` and `:2`, 7.494 mm³ each. Same in r6 (7.494) and r1 (7.493).
+- `compair analyze` on R8: `Tap_Front` × `M3x20 SHCS v3 (1):1` and `:2`, 7.494 mm³ each. Same in r6 (7.494) and r1 (7.493).
 - The overlap is on the head, not the thread: all of it is 1.70–2.75 mm from the screw axis, inside the 3 mm head. Split at the floor plane (`evidence/voron-tap-86/`): 5.38 mm³ is the sloped wall cutting into the head, 2.12 mm³ is a 0.16 mm band where the assembly places the head into the floor all round (likely just placement). With the head on the floor, 5.19 mm³, all wedge. The section images, repro steps and the revised comment are in `evidence/voron-tap-86/README.md`, which supersedes the comment below.
 - Tap_Front has a Ø3.4 through hole and a Ø6.0 counterbore with a flat floor. On one half the bore wall is a sloped B-spline surface (the support-free roof), and the slope starts inside the seated head: 2.10 mm from the axis 1 mm above the floor, 1.70 mm at the floor. The head needs 2.75 mm.
 - Backing the screw out along its axis: still 0.044 mm³ at 2.0 mm out, clear at 2.5 mm (0.10 mm gap). At 2.5 mm out its engagement with the Upper's heat-set insert falls from 1.414 to 0.058 mm³; at 3 mm it no longer reaches the insert.
@@ -80,10 +80,10 @@ Proposed comment on #95:
 - New interferences in the 2022 CW2 head (guidler_a × nylon washer 38.3 mm³, latch × M3x25 3.3 mm³): that design was replaced later.
 - Screws threading into plastic and overlapping part variants: modelled on purpose.
 
-## What this exposed in datum
+## What this exposed in compair
 
 1. Parts with no geometry (0 faces) came out as inconclusive interference instead of being skipped. Fixed: they are skipped now.
 2. Alternative variants of one part (three Tap Uppers) overlap each other and swamp the list; there is no way to mark them as alternatives.
 3. The interference report gives a volume but not where the overlap is; `scripts/overlap_detail.py` fills that gap.
-4. `datum analyze` is slow on real parts: 484–605 s for 58 part occurrences on CW2.
+4. `compair analyze` is slow on real parts: 484–605 s for 58 part occurrences on CW2.
 5. A part renamed and reshaped in one revision (Front_Body → Tap_Front, r6 → R8) is reported as removed plus added, with 5 unresolved identities.

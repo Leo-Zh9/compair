@@ -4,7 +4,7 @@
       "Node Type": "Subquery Scan",
       "Parallel Aware": false,
       "Async Capable": false,
-      "Alias": "datum_bom",
+      "Alias": "compair_bom",
       "Startup Cost": 404.28,
       "Total Cost": 409.96,
       "Plan Rows": 227,

@@ -2,8 +2,6 @@
 set -euo pipefail
 # Only update our own report. A quoted marker in a reviewer's comment is unrelated.
 mark='<!-- compair-revision-report -->'
-# Comments from before the rename have this mark, and name their run with datum-run.
-earlier='<!-- datum-revision-report -->'
 case "$COMMENT_DETAIL" in
   brief|standard|full) ;;
   *) echo "::warning::Unknown comment-detail. Using standard."; export COMMENT_DETAIL=standard ;;
@@ -40,7 +38,7 @@ call() {
 send() {
   local id=$own ids current found
   if [[ -z "$id" ]]; then
-    ids=$(gh api "$comments" --paginate --jq ".[] | select(.user.login == \"${slug}[bot]\" and (.body | startswith(\"$mark\") or startswith(\"$earlier\"))) | .id") || return 1
+    ids=$(gh api "$comments" --paginate --jq ".[] | select(.user.login == \"${slug}[bot]\" and (.body | startswith(\"$mark\"))) | .id") || return 1
     id=${ids%%$'\n'*}
   fi
   # An earlier run may finish after another push or after the PR closed.
@@ -51,8 +49,8 @@ send() {
     call "repos/$REPO/issues/comments/$id" --jq '"\(.updated_at)\n\(.body)"' || return 1
     found=$(<"$kept.new")
     # Never over the comment of a newer run. A comment without this line is from an earlier version.
-    if [[ "$found" =~ $'\n'("$mark"|"$earlier")$'\n'"<!-- "(compair|datum)"-run "([0-9]+)\.([0-9]+)" -->" ]]; then
-      if (( BASH_REMATCH[3] > GITHUB_RUN_ID || BASH_REMATCH[3] == GITHUB_RUN_ID && BASH_REMATCH[4] > ours )); then return 0; fi
+    if [[ "$found" =~ $'\n'"$mark"$'\n'"<!-- compair-run "([0-9]+)\.([0-9]+)" -->" ]]; then
+      if (( BASH_REMATCH[1] > GITHUB_RUN_ID || BASH_REMATCH[1] == GITHUB_RUN_ID && BASH_REMATCH[2] > ours )); then return 0; fi
     fi
     # After a push, only while no other run wrote to it since.
     if [[ "$current" != "$REPORT_HEAD" && "${found%%$'\n'*}" != "$written" ]]; then return 0; fi
