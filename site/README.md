@@ -6,7 +6,7 @@ The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is th
 
 The two homepage renders and interactive meshes use the same [Jubilee extruder](https://github.com/machineagency/jubilee) revisions as the sample, with custom materials and the hotend fan highlighted. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-The homepage loads simplified display meshes for rotation and zoom. Run `python3 scripts/build-hero.py` with NumPy and fast-simplification installed to rebuild them from the public sample. The reviewer uses the original sample meshes and report.
+The homepage draws the sample’s two revisions from one display mesh. Run `node scripts/build-hero.mjs` to rebuild it from the public sample. The two still images shown while it loads are captures of the viewer: with the site running, `node scripts/capture-hero.mjs` saves them again. The reviewer uses the original sample meshes and report.
 
 ## Development
 
