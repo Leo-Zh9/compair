@@ -18,6 +18,7 @@ export interface Region {
   min: number[];
   max: number[];
   area?: number; // of the marked surface in mm², without any slivers left out of the patch
+  facing?: number[]; // the sum of its normals, each as long as its area
 }
 
 // Why the regions may not show all of a change. Marks are sampled, and prove nothing about the rest of the surface.
@@ -147,16 +148,19 @@ function patches(mesh: MeshData, triangles: Float64Array) {
   return { largest, rest: found.length - largest.length, marks: triangles.length / 9 };
 }
 
-// The bounds and the area of a patch where `world` puts it.
+// The bounds, the area and the facing of a patch where `world` puts it.
 function measure(coordinates: Float64Array, world: Matrix4) {
   const box = new Box3(), triangle = new Triangle(), corners = [triangle.a, triangle.b, triangle.c];
+  const facing = new Vector3(), normal = new Vector3(), out = Math.sign(world.determinant()) || 1;
   let area = 0;
   for (let at = 0; at < coordinates.length; at += 9) {
     read(triangle, coordinates, at);
     for (const corner of corners) box.expandByPoint(corner.applyMatrix4(world));
-    area += triangle.getArea();
+    const size = triangle.getArea();
+    area += size;
+    facing.addScaledVector(triangle.getNormal(normal), out * size);
   }
-  return { box, area };
+  return { box, area, facing: facing.toArray() };
 }
 
 const matrix = (rows: number[]) => new Matrix4().fromArray([...rows, 0, 0, 0, 1]).transpose();
@@ -183,10 +187,10 @@ export function changeRegions(scene: Scene, report: Report, change: number): Reg
       }
       const world = matrix(m);
       if (side === "head" && scene.registration) world.premultiply(matrix(scene.registration).invert());
-      const add = (box: Box3, patch?: number, area?: number) => regions.push({
+      const add = (box: Box3, patch?: number, area?: number, facing?: number[]) => regions.push({
         id: [REGION_VERSION, change, side, occurrence, patch].filter((part) => part !== undefined).join("."),
         change, side, occurrence, evidence: patch === undefined ? "occurrence" : "marked",
-        min: box.min.toArray(), max: box.max.toArray(), ...(area !== undefined && { area }),
+        min: box.min.toArray(), max: box.max.toArray(), ...(area !== undefined && { area, facing }),
       });
       // The viewers paint a whole part whose shape is inconclusive.
       if (category === "geometry_modified" && mesh.changedFaces) {
@@ -221,8 +225,8 @@ export function changeRegions(scene: Scene, report: Report, change: number): Reg
               return;
             }
             points -= corners;
-            const { box, area } = measure(coordinates, world);
-            add(box, patch, area);
+            const { box, area, facing } = measure(coordinates, world);
+            add(box, patch, area, facing);
           });
           continue;
         }
@@ -241,4 +245,44 @@ export function changeRegions(scene: Scene, report: Report, change: number): Reg
   regions.sort((a, b) => (b.area ?? Number.MAX_VALUE) - (a.area ?? Number.MAX_VALUE));
   omitted += Math.max(0, regions.length - MOST);
   return { regions: regions.slice(0, MOST), omitted, limits: [...limits] };
+}
+
+export interface Spot {
+  min: number[];
+  max: number[];
+  facing: number[]; // where its marks can be seen from, or zero when they face all ways
+}
+
+// Whether two patches are marks of one place: they touch, and are about as long along two axes or more.
+// The outline of a plate reaches around its holes, but is not where they are.
+type Bounds = Pick<Spot, "min" | "max">;
+function together(a: Bounds, b: Bounds) {
+  const size = (box: Bounds, k: number) => box.max[k] - box.min[k];
+  const near = [0, 1, 2].reduce((sum, k) => sum + size(a, k) + size(b, k), 0) / 1000;
+  const touch = [0, 1, 2].every((k) => a.min[k] <= b.max[k] + near && b.min[k] <= a.max[k] + near);
+  const alike = [0, 1, 2].filter((k) => Math.max(size(a, k), size(b, k)) <= 2 * Math.min(size(a, k), size(b, k)) + near);
+  return touch && alike.length > 1;
+}
+
+// The places to look at on a reshaped part, with the most marked surface first. Patches are only put together by
+// where they are, so a spot is not a feature either, and a hole that moved has two.
+export function changeSpots(scene: Scene, report: Report, change: number): { spots: Spot[]; omitted: number } {
+  const { regions, omitted } = changeRegions(scene, report, change);
+  const spots: (Spot & { area: number })[] = [];
+  for (const { min, max, area, facing } of regions) {
+    if (area === undefined || !facing) continue;
+    const spot = spots.find((s) => together(s, { min, max }));
+    if (!spot) {
+      spots.push({ min: [...min], max: [...max], facing: [...facing], area });
+      continue;
+    }
+    spot.area += area;
+    for (let k = 0; k < 3; k++) {
+      spot.min[k] = Math.min(spot.min[k], min[k]);
+      spot.max[k] = Math.max(spot.max[k], max[k]);
+      spot.facing[k] += facing[k];
+    }
+  }
+  return { spots: spots.map(({ min, max, facing, area }) =>
+    ({ min, max, facing: Math.hypot(...facing) > area / 4 ? facing : [0, 0, 0] })), omitted };
 }

@@ -2218,6 +2218,23 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   gap: 2px;
 }
 
+.studio-spots {
+  display: grid;
+  gap: 6px;
+}
+
+.studio-spots-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 102px;
+  overflow-y: auto;
+}
+
+.studio-spots-list .studio-action-btn {
+  min-width: 34px;
+}
+
 .studio-action-grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

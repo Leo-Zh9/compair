@@ -80,6 +80,14 @@ try {
   await next.click();
   await p.getByText("Unhide the affected parts to frame this change.", { exact: true }).waitFor();
   await checkProgress(p);
+  await p.getByRole("button", { name: "Unhide selected" }).click();
+  const spot = p.getByRole("button", { name: "Show changed spot 1", exact: true }), far = await view();
+  await spot.click();
+  await p.waitForFunction(before => window.guidedProof.view.some((v, i) => Math.abs(v - before[i]) > 0.1), far);
+  assert.equal(await spot.getAttribute("aria-pressed"), "true");
+  await spot.click();
+  assert.equal(await spot.getAttribute("aria-pressed"), "false");
+  await checkProgress(p);
   await p.close();
 
   const noGL = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -95,7 +103,7 @@ try {
   await noGL.getByRole("button", { name: "Next unresolved change" }).click();
   assert.match(await noGL.locator(".studio-review-selection").textContent(), /Unreviewed/);
   await checkProgress(noGL);
-  console.log("guided review: free camera, explicit frame, hidden evidence and no-WebGL report path verified");
+  console.log("guided review: free camera, explicit frame, hidden evidence, changed spot and no-WebGL report path verified");
 } finally {
   await browser.close();
 }
