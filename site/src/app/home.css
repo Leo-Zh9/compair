@@ -645,7 +645,7 @@ html[data-studio-theme="dark"] .home,
   overflow: hidden;
   padding-inline: 0;
   cursor: grab;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
 }
 

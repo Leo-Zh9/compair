@@ -96,17 +96,21 @@ async function homeFormats() {
     await browser.close();
   }
 }
-// A last frame can land after what should end all motion, so two readings must agree before the check.
+// A last frame can land after what should end all motion, so two readings must agree before the check. Two frames of
+// the page pass before each one, so a loop that still runs shows, however slow the machine is.
 async function staysStill(p, read, why) {
-  let last = await read();
-  for (let i = 0; i < 40; i++) {
+  const after = async () => {
     await p.waitForTimeout(250);
-    const next = await read();
+    await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return read();
+  };
+  let last = await after();
+  for (let i = 0; i < 40; i++) {
+    const next = await after();
     if (next === last) break;
     last = next;
   }
-  await p.waitForTimeout(500);
-  assert.equal(await read(), last, why);
+  assert.equal(await after(), last, why);
 }
 // Observe the real renderer calls, including the shared projection and exact split.
 async function observeAssembly(p) {
