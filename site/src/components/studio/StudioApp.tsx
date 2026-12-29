@@ -1485,6 +1485,11 @@ export function StudioApp({ away, onPair, linkedPull }:
     setLoading(false);
   }, []);
 
+  // Work still running under the reader would finish there and rewrite the reader's address, or leave it.
+  useEffect(() => {
+    if (away) cancelCompare();
+  }, [away, cancelCompare]);
+
   // Precompute rows per variant for accurate revision switcher counts
   const rowsByVariant = useMemo(() => {
     const map = new Map<string, ChangeRow[]>();

@@ -373,6 +373,24 @@ export async function checkReviewEntry() {
     assert.equal(new URLSearchParams(new URL(s.url()).hash.slice(1)).get("units"), "mm,mm,0.5");
     await s.goBack();
     await s.locator(".review-shell").waitFor({ state: "detached" });
+    // What Studio is still loading stops when the reader comes back over it.
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const slow = "**/samples/voron-tap-r6-r8/report.json";
+    await s.route(slow, async route => { await held; await route.continue(); });
+    await s.locator(".studio-files-trigger").click();
+    const asked = s.waitForRequest(slow);
+    await files.getByRole("button", { name: "Voron Tap" }).click();
+    await asked;
+    await s.goForward();
+    await pairResult.waitFor();
+    const address = s.url();
+    release();
+    await s.waitForTimeout(2000);
+    assert.equal(s.url(), address, "Studio leaves the reader's address alone");
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    assert.equal(await flagged.getAttribute("aria-pressed"), "true");
     assert.deepEqual(errors, []);
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
