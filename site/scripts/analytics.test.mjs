@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { onlyPage, pages, seen } from "../src/lib/analytics.ts";
 import { OLD_SITE_URLS } from "../src/lib/site.ts";
+import { STUDIO_SAMPLES } from "../src/components/studio/studioSamples.ts";
 
 const read = (path) => readFileSync(new URL("../src/" + path, import.meta.url), "utf8");
 const site = "https://compair-cad.vercel.app";
@@ -40,6 +41,7 @@ test("an address that is not a page of the site is not sent", () => {
     "/acme/secret-robot", "/compare/secret.step", "/compare/own-files/secret.step", "/compare/sample/secret",
     "/compare/%2e%2e/secret", "/compare/;secret", "/compare//secret", "/COMPARE/", "/%23repo=acme",
     "/compare/%3Frepo=acme", "/compare/", "/compare/error/too-large", "/docs/private.step", "/docs/secret", "/_next/static/x.js",
+    "/studio", "/studio/", "/studio/secret.step", "/studio/own-files/secret.step", "/studio/sample/secret",
   ]) assert.equal(send(site + url), undefined, url);
   for (const url of ["", "secret", "/compare/", "javascript:secret", "data:text/plain,secret", "file:///home/leo/secret.step", "https://"])
     assert.equal(send(url), undefined, url);
@@ -53,8 +55,12 @@ test("only the type and the address of a page view are kept", () => {
 });
 
 test("every sample has a page", () => {
-  const names = JSON.parse(read("sample-index.json")).map((s) => "/compare/sample/" + s.name);
-  assert.deepEqual(pages.filter((page) => page.startsWith("/compare/sample/")).sort(), names.sort());
+  const names = JSON.parse(read("sample-index.json")).map((s) => s.name);
+  const under = (prefix) => pages.filter((page) => page.startsWith(prefix)).sort();
+  assert.deepEqual(under("/compare/sample/"), [...names, "robot-arm"].map((name) => "/compare/sample/" + name).sort());
+  // The workbench lists samples of its own and the robot arm, and its reader opens all of the others.
+  const studio = new Set([...names, ...STUDIO_SAMPLES.map((s) => s.id), "robot-arm"]);
+  assert.deepEqual(under("/studio/sample/"), [...studio].map((name) => "/studio/sample/" + name).sort());
 });
 
 test("a page view leaves only from the real site, once for each state", () => {

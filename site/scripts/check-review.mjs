@@ -2817,6 +2817,67 @@ async function mainReview() {
       assert.deepEqual(await context.cookies(), []);
       assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), ["compair:recent-reviews:v1"]);
       assert.deepEqual(errors, []);
+
+      // The workbench has names of its own, also for what it opens in the two-file reader.
+      const files = p.getByRole("dialog", { name: "Files and versions" });
+      const sample = async (name) => {
+        await p.locator(".studio-files-trigger").click();
+        await files.getByRole("region", { name: "Try a sample" }).getByRole("button", { name, exact: true }).click();
+      };
+      const reader = p.locator(".review-shell[data-canonical-review]");
+      const changes = p.getByRole("group", { name: "Detected changes" });
+      await p.goto("about:blank");
+      await p.goto(site + "studio/?files=1#source=https://github.com/acme/secret-robot/pull/4821", { referer: from });
+      await expect("studio/files", "https://github.com/");
+      const mesh = (height) => ({ name: `secret-${height}.obj`, mimeType: "text/plain",
+        buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+      for (const [i, height] of [20, 24].entries()) await files.locator("input[type=file]").nth(i).setInputFiles(mesh(height));
+      await files.getByRole("button", { name: "Compare", exact: true }).click();
+      await changes.waitFor();
+      await expect("studio/own-files");
+      await sample("Voron Tap");
+      await p.waitForURL(site + "studio/?sample=voron-tap-r6-r8");
+      await expect("studio/sample/voron-tap-r6-r8");
+      await p.goBack();
+      await p.waitForURL(/files=1/);
+      await sample("Robot Arm · URDF");
+      await reader.locator(".change").first().waitFor();
+      await expect("studio/sample/robot-arm");
+      await p.goto(site + "studio/");
+      await changes.waitFor();
+      await expect("studio/sample/jubilee-groovemount", "");
+      await p.locator(".studio-files-trigger").click();
+      for (const [i, file] of [base, head].entries()) await files.locator("input[type=file]").nth(i).setInputFiles(file);
+      await files.getByRole("button", { name: "Compare", exact: true }).click();
+      await reader.locator(".change").first().waitFor();
+      await expect("studio/own-files");
+      await p.goto(site + "studio/?sample=doomcube-frame");
+      await reader.locator(".change").first().waitFor();
+      await expect("studio/sample/doomcube-frame", "");
+      await btn("GitHub setup").click();
+      await expect("setup");
+      await btn("Close").click();
+      await p.waitForURL((url) => !url.searchParams.has("setup"));
+      await p.goto(site + "studio/?preview=1" + details, { referer: from });
+      await p.getByText(/Could not (load|download)/).first().waitFor();
+      await expect("studio/pull-request", "https://github.com/");
+      await p.goto(site + "studio/?sample=gantry-3way");
+      await changes.waitFor();
+      await expect("studio/sample/gantry-3way", "");
+      await p.goto(site + "studio/?preview=1" + details.replaceAll("secret.stl", "secret.dxf"), { referer: from });
+      await btn("Retry preview").waitFor();
+      await expect("studio/pull-request", "https://github.com/");
+      await p.goto(site + "docs/");
+      await expect("docs", "");
+      for (const [address, text] of [["studio/?sample=secret", "This sample does not exist."], ["secret.step", "404"]]) {
+        await p.goto(site + address);
+        await p.getByText(text).waitFor();
+      }
+      await p.waitForTimeout(300);
+      assert.equal(sent.length, blocked ? 0 : views.length);
+      assert.ok(referrers.every((address) => address === site), "the address is in a header");
+      assert.deepEqual(await context.cookies(), []);
+      assert.deepEqual(errors, []);
       await context.close();
     }
     console.log("page views hold only page names, and the site works without the script");

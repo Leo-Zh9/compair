@@ -38,7 +38,7 @@ import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
 import { ChangeList, type Expanded } from "./ChangeList";
 import { ViewerGuard } from "./ViewerGuard";
-import { FilesDialog } from "./FilesDialog";
+import { ExampleFile, FilesDialog } from "./FilesDialog";
 import { addFiles, placed, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
 import type { Place } from "@/lib/clearView";
@@ -120,6 +120,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
   canonical?: boolean; initialFiles?: Required<Files>; initialSettings?: Settings;
   onCompared?: (files: Required<Files>, settings: Settings) => void;
 } = {}) {
+  const area = canonical ? "/studio" : "/compare"; // for page views
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
@@ -417,7 +418,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       setPreviewError(false);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
         setUrl("?sample=" + encodeURIComponent(s.name) + (setupInAddress() ? "&setup=1" : ""));
-      if (!setupInAddress()) seen(`/compare/sample/${s.name}` as Page);
+      if (!setupInAddress()) seen(`${area}/sample/${s.name}` as Page);
       setResult(null);
       setMessage("Loading the sample…");
       try {
@@ -472,7 +473,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     } else {
       setSampleName(null);
       setMessage("Choose two files to compare.");
-      seen("/compare/files");
+      if (!initialFiles) seen(`${area}/files`);
     }
     if (q.has("files")) setDialog(true);
   }, [intro, openSample]);
@@ -518,7 +519,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     keepOmitted(preview);
     setNotice(previewNote(preview));
     setMessage("Loading revisions from GitHub…");
-    if (!setupInAddress()) seen("/compare/pull-request");
+    if (!setupInAddress()) seen(`${area}/pull-request`);
     void (async () => {
       try {
         const download = fetchPreview(preview, signal);
@@ -650,7 +651,8 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       const source = githubLink(view?.get("source") ?? "");
       if (source) address.set("source", source);
       setUrl("?files=1#" + address);
-      seen("/compare/own-files");
+      const example = base instanceof ExampleFile && head instanceof ExampleFile;
+      seen(example ? (`${area}/sample/robot-arm` as Page) : `${area}/own-files`);
       saveRecentReview(localReview(base, [head]));
       show(
         {
