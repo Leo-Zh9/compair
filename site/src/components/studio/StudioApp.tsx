@@ -474,7 +474,7 @@ function selectedDimensions(variant: VariantRevision, index: number) {
   return null;
 }
 
-export function StudioApp({ onPair }: { onPair: (pair: { base: File; head: File }) => void }) {
+export function StudioApp({ onPair, linkedPull }: { onPair: (pair: { base: File; head: File }) => void; linkedPull: string }) {
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
   const [singleMode, setSingleMode] = useState<SingleMode>("standard");
@@ -2385,8 +2385,8 @@ export function StudioApp({ onPair }: { onPair: (pair: { base: File; head: File 
     if (source.kind === "sample") {
       return sampleRefLink(source.id);
     }
-    return null;
-  }, [source]);
+    return linkedPull ? { label: "Open pull request", href: linkedPull, title: linkedPull } : null;
+  }, [linkedPull, source]);
 
   const exportActiveReview = (format: ReviewExportFormat) => {
     if (!activeVariant || loading || progress || source.kind === "empty") return;
@@ -3865,8 +3865,6 @@ export function StudioApp({ onPair }: { onPair: (pair: { base: File; head: File 
                             onClick={() => {
                               if (review.kind === "pr") {
                                 void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
-                              } else if (kind(review.title) !== "model") {
-                                window.location.assign(asset("/studio/?review=pair&files=1"));
                               } else {
                                 setRecentLocal(review);
                                 setLocalBase(null);

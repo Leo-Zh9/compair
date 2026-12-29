@@ -1,6 +1,6 @@
 # Public reviewer
 
-The [Compair homepage](https://compair-cad.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://compair-cad.vercel.app/compare/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
+The [Compair homepage](https://compair-cad.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://compair-cad.vercel.app/studio/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
 
 The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is the default. The file picker also includes an authored URDF arm pair. See the [format guide](../docs/formats.md) for supported inputs and limits.
 

@@ -6,7 +6,7 @@ export type ReviewEntry = { mode: "studio" | "pair" } | { mode: "error"; message
 
 // The two viewers have distinct public view-state schemas. Old camera, part,
 // and file-pair links must be interpreted by the reviewer that wrote them.
-const pairState = ["view", "tab", "change", "part", "only", "held", "pos", "solid", "unlinked", "baseCam", "headCam", "wipeCam", "overlayCam", "rev", "pair", "units", "source", "setup"];
+const pairState = ["view", "tab", "change", "part", "only", "held", "pos", "solid", "unlinked", "baseCam", "headCam", "wipeCam", "overlayCam", "rev", "pair", "units", "setup"];
 const nativeState = ["layout", "mode", "fade", "sync", "v", "sel", "names"];
 
 /** Resolve the Studio URL without downloading files or selecting a different pair. */

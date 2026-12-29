@@ -65,9 +65,9 @@ for (const [path, canonical] of pages) {
     assert.equal(data.description, description);
     assert.match(document.body.textContent, /Compare CAD and mesh revisions locally in your browser/);
     assert.match(document.body.textContent, /Free and open source/);
-    const pairLink = [...document.querySelectorAll("a")].find(a => a.textContent.includes("Two-file review"));
-    assert.ok(pairLink, "homepage must link to the two-file reviewer for other formats");
-    assert.match(pairLink.getAttribute("href"), /studio\/\?review=pair&files=1$/);
+    const reviewLinks = [...document.querySelectorAll("a[href*='studio/'], a[href*='compare/']")].map(a => a.getAttribute("href"));
+    assert.ok(reviewLinks.some(href => /studio\/\?files=1$/.test(href)), "homepage must link to the file picker");
+    assert.deepEqual(reviewLinks.filter(href => /compare\/|review=pair/.test(href)), [], "one entry point");
     const nav = document.querySelector('nav[aria-label="Main navigation"]');
     const navLink = label => [...nav.querySelectorAll("a")].find(a => a.textContent.trim() === label)?.getAttribute("href");
     assert.match(navLink("Docs"), /\/docs\/$/);
@@ -136,7 +136,8 @@ assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => matc
 
 const guide = await get("llms.txt", /text\/plain/);
 assert.ok(guide.startsWith("# " + SITE_NAME + "\n"));
-for (const url of [SITE_URL, compare, studio, docs, SOURCE_URL + "/blob/main/docs/formats.md", SOURCE_URL + "/blob/main/docs/github-review.md", SOURCE_URL + "/blob/main/docs/browser-evaluation.md"]) {
+assert.ok(!guide.includes(`(${compare})`), "one entry point");
+for (const url of [SITE_URL, studio, docs, SOURCE_URL + "/blob/main/docs/formats.md", SOURCE_URL + "/blob/main/docs/github-review.md", SOURCE_URL + "/blob/main/docs/browser-evaluation.md"]) {
   assert.ok(guide.includes(`(${url})`), url);
 }
 assert.match(guide, /can miss small edits/);

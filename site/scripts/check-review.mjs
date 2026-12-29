@@ -33,7 +33,7 @@ async function homeFormats() {
     assert.equal(await section.textContent(), expected.join(""));
     const docs = p.getByRole("link", { name: "Formats", exact: true });
     assert.equal(new URL(await docs.getAttribute("href"), root).href, root + "docs/#formats");
-    assert.match(await p.getByRole("link", { name: "Two-file review" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
+    assert.equal(await p.getByRole("link", { name: /Two-file|Advanced compare/ }).count(), 0, "one entry point");
     assert.doesNotMatch(await p.locator(".home-main").textContent(), /Moved 19.6|Original position|Mount surface area|Forearm mass/);
     for (const theme of ["light", "dark"]) {
       if (theme === "dark") await p.getByRole("button", { name: "Switch to dark theme" }).click();

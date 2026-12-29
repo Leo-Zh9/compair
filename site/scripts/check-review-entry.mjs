@@ -269,6 +269,23 @@ export async function checkReviewEntry() {
     await p.locator(".studio-root").dispatchEvent("drop", { dataTransfer: drawings });
     await entry.locator('#result h2[title="plan-0.dxf → plan-1.dxf"]').waitFor();
     await entry.getByText("Drawing review", { exact: true }).waitFor();
+    // The pull request that a job summary links from stays with the files, whichever view reads them.
+    const pull = "https://github.com/owner/review-entry/pull/12";
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?files=1#source=" + pull);
+    for (const [i, height] of [20, 24].entries()) await local.locator("input[type=file]").nth(i).setInputFiles({
+      name: `local-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(mesh(height)),
+    });
+    await local.getByRole("button", { name: "Compare", exact: true }).click();
+    assert.equal(await p.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?files=1#source=" + pull);
+    for (const [i, radius] of [10, 15].entries()) await local.locator("input[type=file]").nth(i).setInputFiles({
+      name: `plan-${i}.dxf`, mimeType: "image/vnd.dxf", buffer: Buffer.from(plate(radius)),
+    });
+    await local.getByRole("button", { name: "Compare", exact: true }).click();
+    await entry.getByText("Drawing review", { exact: true }).waitFor();
+    assert.equal(await entry.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
   } finally {
