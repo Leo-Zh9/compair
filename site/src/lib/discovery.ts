@@ -11,7 +11,7 @@ const pages = {
   compare: {
     url: new URL("compare/", SITE_URL).href,
     title: "Compare STEP, STL and CAD files online | " + SITE_NAME,
-    description: "Compare two CAD, mesh, robot or drawing revisions in your browser. Inspect changed parts and measurements without uploading local files or creating an account.",
+    description: "Compare two CAD, mesh, robot or drawing revisions in your browser. Inspect changed parts and measurements without uploading the files or signing up.",
   },
   studio: {
     url: new URL("studio/", SITE_URL).href,
