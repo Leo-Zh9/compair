@@ -415,13 +415,13 @@ html[data-studio-theme="dark"] .home,
 .revision-wipe {
   position: absolute;
   z-index: 1;
-  top: 10%;
-  bottom: 10%;
+  /* Past both ends of the frame, which clips it. */
+  inset-block: -100vmax;
   left: var(--wipe);
   width: 2px;
   transform: translateX(-50%);
-  background: #fff;
-  box-shadow: 0 0 8px rgba(0, 0, 0, 0.35);
+  background: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.16);
   opacity: 0;
   pointer-events: none;
 }
