@@ -49,6 +49,7 @@ import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { armExample } from "../app/FilesDialog";
+import { seen, type Page } from "@/lib/analytics";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -868,6 +869,7 @@ export function StudioApp({ away, onPair, linkedPull }:
     const abort = new AbortController();
     compareAbortRef.current = abort;
     if (!opts || opts.onInstall) pendingRestoreRef.current = null;
+    seen(`/studio/sample/${id}` as Page);
     setProgress("Loading assembly…");
     setCompareError(null);
     setPrError(null);
@@ -1085,6 +1087,7 @@ export function StudioApp({ away, onPair, linkedPull }:
       setCopied(false);
       setLoading(true);
       setProgress(`Loading PR #${preview.pr}…`);
+      seen("/studio/pull-request");
 
       try {
         const fileName = pairMeta.next.split("/").at(-1) || pairMeta.next;
@@ -1267,6 +1270,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         url.hash = pullFragment;
         window.history.replaceState(window.history.state, "", url);
         setLoading(false);
+        seen("/studio/files");
         return;
       }
     }
@@ -1433,6 +1437,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         setLoadError(null);
         setRecentLocal(null);
         rememberReview(localReview(baseFile, newFiles));
+        seen("/studio/own-files");
         const url = new URL(window.location.href);
         url.search = "?files=1";
         url.hash = pullFragment;

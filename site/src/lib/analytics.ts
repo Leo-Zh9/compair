@@ -1,9 +1,9 @@
 import { inject, pageview, type BeforeSendEvent } from "@vercel/analytics";
 import { OLD_SITE_URLS, SITE_URL } from "./site.ts";
 
-// Every page name that can leave the browser. Only a state with its own address in the address bar
-// is a page. A click, a window or an error that leaves the address alone is not: the plan has no
-// custom events, and page views must not stand in for them.
+// Every page name that can leave the browser. Only a sample, or a state with its own address in the
+// address bar, is a page. A click, a window or an error that leaves the address alone is not: the plan
+// has no custom events, and page views must not stand in for them.
 export const pages = [
   "/",
   "/setup",
@@ -17,6 +17,17 @@ export const pages = [
   "/compare/sample/stealthburner-cw2",
   "/compare/sample/stealthchanger-sb-backplate",
   "/compare/sample/voron-tap-r6-r8",
+  "/studio/files",
+  "/studio/own-files",
+  "/studio/pull-request",
+  "/studio/sample/doomcube-frame",
+  "/studio/sample/gantry-3way",
+  "/studio/sample/gantry-review",
+  "/studio/sample/jubilee-groovemount",
+  "/studio/sample/robot-arm",
+  "/studio/sample/stealthburner-cw2",
+  "/studio/sample/stealthchanger-sb-backplate",
+  "/studio/sample/voron-tap-r6-r8",
 ] as const;
 export type Page = (typeof pages)[number];
 
