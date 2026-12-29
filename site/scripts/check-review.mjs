@@ -29,7 +29,8 @@ async function homeFormats() {
     const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
-    assert.equal(await section.textContent(), expected.join(""));
+    assert.equal(await suffixes.textContent(), expected.join(""));
+    assert.equal(await section.locator("ul[aria-hidden]").isVisible(), false, "no copy with reduced motion");
     const docs = p.getByRole("link", { name: "Formats", exact: true });
     assert.equal(new URL(await docs.getAttribute("href"), root).href, root + "docs/#formats");
     assert.equal(await p.getByRole("link", { name: /Two-file|Advanced compare/ }).count(), 0, "one entry point");
@@ -64,19 +65,20 @@ async function homeFormats() {
         }), `${theme} 320px actions fit on one row without reducing height`);
         assert.ok(await section.evaluate(el => {
           const frame = el.getBoundingClientRect();
-          const strip = el.querySelector("ul");
-          const rows = [...strip.querySelectorAll("li")].map(item => item.getBoundingClientRect());
+          const strip = el.querySelector(".format-suffixes");
+          const rows = [...strip.querySelectorAll("ul:not([aria-hidden]) li")].map(item => item.getBoundingClientRect());
           return frame.left >= 0 && frame.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
             rows.length === 14 && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
             parseFloat(getComputedStyle(strip).fontSize) >= 14 && getComputedStyle(strip).overflowX === "auto";
         }), `${theme} all suffixes share a readable scrollable row at ${width}px`);
         if (width === 320) {
-          await suffixes.evaluate(el => { el.scrollLeft = 0; });
-          await suffixes.focus();
+          const strip = section.locator(".format-suffixes");
+          await strip.evaluate(el => { el.scrollLeft = 0; });
+          await strip.focus();
           await p.keyboard.press("ArrowRight");
           await p.waitForFunction(() => document.querySelector(".format-suffixes").scrollLeft > 0);
-          await suffixes.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-          assert.ok(await suffixes.evaluate(el => el.lastElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1));
+          await strip.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+          assert.ok(await strip.evaluate(el => el.querySelector("li:last-child").getBoundingClientRect().right <= el.getBoundingClientRect().right + 1));
         }
       }
     }
@@ -90,6 +92,18 @@ async function homeFormats() {
   } finally {
     await browser.close();
   }
+}
+// A last frame can land after what should end all motion, so two readings must agree before the check.
+async function staysStill(p, read, why) {
+  let last = await read();
+  for (let i = 0; i < 40; i++) {
+    await p.waitForTimeout(250);
+    const next = await read();
+    if (next === last) break;
+    last = next;
+  }
+  await p.waitForTimeout(500);
+  assert.equal(await read(), last, why);
 }
 // Observe the real renderer calls, including the shared projection and exact split.
 async function observeAssembly(p) {
@@ -157,36 +171,29 @@ async function homeWipe() {
     assert.equal(await figure.getByRole("img", { name: /Jubilee extruder with the fan/ }).count(), 0, "interactive canvas owns the description");
     const before = p.getByRole("button", { name: "Before", exact: true });
     const after = p.getByRole("button", { name: "After", exact: true });
-    // The turntable turns by itself, at half that speed under the pointer, and follows a drag.
+    // The model stands still until it is moved, with the pointer over it too, and follows a drag.
     const yaw = () => p.evaluate(() => {
       const { rotation } = window.__assemblyDraws.at(-1);
       return Math.atan2(rotation[6], rotation[0]);
     });
     const since = async (from) => (await yaw() - from + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
-    const turned = async () => {
-      const from = await yaw();
-      await p.waitForTimeout(1500);
-      return since(from);
-    };
+    const idle = (why) => staysStill(p, () => p.evaluate(() => window.__assemblyDrawCount), why);
     await p.mouse.move(0, 0);
-    const free = await turned();
-    assert.ok(free > .05, `the model turns by itself: ${free}`);
+    await idle("no renders at rest");
+    assert.equal(await yaw(), 0, "the model does not turn by itself");
     await canvas.hover();
-    await p.waitForTimeout(1000);
-    const slow = await turned();
-    assert.ok(slow > 0 && slow < free * .75, `the model turns slower under the pointer: ${slow} of ${free}`);
+    await idle("no renders under a resting pointer");
+    assert.equal(await yaw(), 0, "the model does not turn under the pointer");
     const stage = await canvas.boundingBox();
     const [middle, height] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
     await p.mouse.move(middle, height);
     await p.mouse.down();
-    await p.waitForTimeout(300);
-    const held = await yaw();
     await p.mouse.move(middle + 100, height, { steps: 5 });
-    await p.waitForTimeout(300);
-    const dragged = await since(held);
-    assert.ok(Math.abs(dragged - .8) < .05, `the model follows a drag: ${dragged}`);
     await p.mouse.up();
     await p.mouse.move(0, 0);
+    await idle("a dragged model stays where it is left");
+    const dragged = await since(0);
+    assert.ok(Math.abs(dragged - .8) < .05, `the model follows a drag: ${dragged}`);
     // Both sides of a wipe are drawn from the two actual meshes under one camera.
     await before.click();
     await p.waitForFunction(() => {
@@ -197,14 +204,13 @@ async function homeWipe() {
     await after.click();
     await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
     await canvas.focus();
-    const still = await yaw();
+    const from = await yaw();
     await p.keyboard.press("ArrowRight");
-    await p.waitForTimeout(600);
-    assert.ok(await since(still) > .15, "an arrow key turns the model");
+    await idle("the model rests after an arrow key");
+    assert.ok(await since(from) > .15, "an arrow key turns the model");
     await p.keyboard.press("=");
     await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.zoom > 1.04);
-    const rested = await turned();
-    assert.ok(Math.abs(rested) < .01, `the keyboard holds the model still: ${rested}`);
+    await idle("the model rests after zooming");
     await before.focus();
     await p.keyboard.press("Enter");
     // Reverse in the middle of the wipe, in the same task that sees it there.
@@ -232,18 +238,7 @@ async function homeWipe() {
       const gl = document.querySelector(".drawing canvas").getContext("webgl2");
       return last.reveal === 1 && last.split === null && last.zoom > 1.04 && !gl.isEnabled(gl.SCISSOR_TEST);
     }));
-    // Nothing is drawn while the card is out of sight, or at rest for a reader who wants less motion.
-    const idle = async (why) => {
-      await p.waitForTimeout(500);
-      const count = await p.evaluate(() => window.__assemblyDrawCount);
-      await p.waitForTimeout(400);
-      assert.equal(await p.evaluate(() => window.__assemblyDrawCount), count, why);
-    };
-    await p.setViewportSize({ width: 1280, height: 240 });
-    await p.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
-    await idle("no renders out of sight");
-    await p.setViewportSize({ width: 1280, height: 800 });
-    await p.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await idle("no renders after a wipe");
     await p.emulateMedia({ reducedMotion: "reduce" });
     await before.click();
     await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
@@ -282,18 +277,150 @@ async function homeWipe() {
     await touch.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
     assert.equal(await touch.getByRole("button", { name: "Reset view" }).count(), 0);
     assert.equal(await touch.getByRole("link", { name: "Open this review" }).count(), 1);
-    const list = touch.locator(".format-suffixes");
-    await list.scrollIntoViewIfNeeded();
-    const box = await list.boundingBox();
-    const session = await touch.context().newCDPSession(touch);
-    const y = Math.round(box.y + box.height / 2);
-    for (const [type, x] of [["touchStart", box.x + box.width - 30], ["touchMove", box.x + box.width / 2], ["touchMove", box.x + 24], ["touchEnd", 0]]) {
-      await session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-      await touch.waitForTimeout(30);
-    }
-    await touch.waitForFunction(() => document.querySelector(".format-suffixes").scrollLeft > 0);
     await touch.close();
     console.log("home wipe: real complementary meshes, keyboard/reversal, reduced motion and static touch passed");
+  } finally {
+    await browser.close();
+  }
+}
+// The row of suffixes moves by itself, is half as fast under a mouse pointer, follows a hand and never runs out.
+async function homeFormatRow() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  const offset = (p) => p.locator(".format-track").evaluate(el => -new DOMMatrix(getComputedStyle(el).transform).m41);
+  const width = (p) => p.locator(".format-suffixes ul").first().evaluate(el => el.getBoundingClientRect().width);
+  // How far the row has moved since, the short way round its loop.
+  const since = async (p, from) => {
+    const length = await width(p);
+    return (await offset(p) - from + 1.5 * length) % length - length / 2;
+  };
+  // Pixels a second, by the clock of the animation.
+  const speed = (p) => p.locator(".format-track").evaluate(el => new Promise(done => {
+    const read = () => [-new DOMMatrix(getComputedStyle(el).transform).m41, document.timeline.currentTime];
+    const length = el.firstElementChild.getBoundingClientRect().width;
+    requestAnimationFrame(() => {
+      const [from, start] = read();
+      setTimeout(() => requestAnimationFrame(() => {
+        const [to, end] = read();
+        done((to - from + length) % length / (end - start) * 1000);
+      }), 1000);
+    });
+  }));
+  const moves = async (p, why) => {
+    await p.waitForTimeout(300);
+    const value = await speed(p);
+    assert.ok(value > 34 && value < 46, `${why}: ${value} px/s`);
+  };
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference" });
+    p.setDefaultTimeout(18000);
+    await p.goto(root);
+    const row = p.locator(".format-suffixes");
+    await p.locator(".format-suffixes[data-looping]").waitFor();
+    await row.scrollIntoViewIfNeeded();
+    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), 14, "the copy is hidden from screen readers");
+    await p.mouse.move(0, 0);
+    await moves(p, "the row moves by itself");
+    await row.hover();
+    await p.waitForTimeout(300);
+    const slow = await speed(p);
+    assert.ok(slow > 17 && slow < 23, `the row is half as fast under the pointer: ${slow} px/s`);
+    const box = await row.boundingBox();
+    const [middle, height] = [box.x + box.width / 2, box.y + box.height / 2];
+    await p.mouse.move(middle, height);
+    await p.mouse.down();
+    await staysStill(p, () => offset(p), "a held row stands still");
+    const held = await offset(p);
+    await p.mouse.move(middle - 200, height, { steps: 5 });
+    assert.ok(Math.abs(await since(p, held) - 200) < 1, "the row follows a drag to the left");
+    await p.mouse.move(middle + 100, height, { steps: 5 });
+    assert.ok(Math.abs(await since(p, held) + 100) < 1, "the row follows a drag to the right");
+    // Dragged to just before the end of the list, the copy follows at the same spacing and the row goes round.
+    const length = await width(p);
+    const rest = ((length - 30 - await offset(p)) % length + length) % length;
+    await p.mouse.move(middle + 100 - (rest > length / 2 ? rest - length : rest), height, { steps: 5 });
+    assert.ok(await row.evaluate(el => {
+      const [list, copy] = el.querySelectorAll("ul");
+      const items = [...el.querySelectorAll("li")].map(item => item.getBoundingClientRect());
+      const gaps = items.slice(1).map((item, i) => item.left - items[i].right);
+      const frame = el.getBoundingClientRect();
+      return Math.max(...gaps) - Math.min(...gaps) < 1 && list.getBoundingClientRect().left <= frame.left &&
+        copy.getBoundingClientRect().right >= frame.right;
+    }), "no break where the list starts again");
+    await p.mouse.up();
+    await p.mouse.move(0, 0);
+    await p.waitForFunction(() => -new DOMMatrix(getComputedStyle(document.querySelector(".format-track")).transform).m41 < 200);
+    await moves(p, "the row carries on after release, round to the start");
+    await row.hover();
+    const wheeled = await offset(p);
+    await p.mouse.wheel(150, 0);
+    await p.waitForFunction(([from, length]) => {
+      const now = -new DOMMatrix(getComputedStyle(document.querySelector(".format-track")).transform).m41;
+      return (now - from + length) % length > 140;
+    }, [wheeled, length]);
+    await p.mouse.move(0, 0);
+    // Keyboard focus holds it, in full view, and the arrows look through it.
+    await p.locator(".assembly small a").last().focus();
+    await p.keyboard.press("Tab");
+    assert.ok(await row.evaluate(el => el.matches(":focus-visible")), "the row takes keyboard focus");
+    await staysStill(p, () => offset(p), "the focused row holds still");
+    assert.ok(await row.evaluate(el => {
+      const b = el.getBoundingClientRect();
+      return b.left >= 0 && b.right <= innerWidth && b.top >= 48 && b.bottom <= innerHeight;
+    }), "the focused row is in full view");
+    const kept = await offset(p);
+    await p.keyboard.press("ArrowRight");
+    assert.ok(Math.abs(await since(p, kept) - 40) < 1, "the right arrow moves the row on");
+    await p.keyboard.press("ArrowLeft");
+    assert.ok(Math.abs(await since(p, kept)) < 1, "the left arrow moves it back");
+    await p.keyboard.press("Tab");
+    assert.equal(await row.evaluate(el => el.contains(document.activeElement)), false, "one tab stop, none in the copy");
+    await row.scrollIntoViewIfNeeded();
+    await moves(p, "the row moves on when focus leaves");
+    await p.setViewportSize({ width: 1280, height: 240 });
+    await p.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await staysStill(p, () => offset(p), "no movement off screen");
+    await p.setViewportSize({ width: 320, height: 700 });
+    await row.scrollIntoViewIfNeeded();
+    assert.ok(await p.evaluate(() => document.querySelector(".home").scrollWidth <= innerWidth + 1), "no page overflow at 320px");
+    await moves(p, "the row moves at 320px");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await p.locator(".format-suffixes:not([data-looping])").waitFor();
+    assert.equal(await row.locator("ul[aria-hidden]").isVisible(), false, "no copy with reduced motion");
+    await staysStill(p, () => row.evaluate(el => `${el.scrollLeft} ${el.querySelector("li").getBoundingClientRect().left}`), "no movement with reduced motion");
+    await p.close();
+
+    const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "no-preference" });
+    touch.setDefaultTimeout(18000);
+    await touch.goto(root);
+    const list = touch.locator(".format-suffixes");
+    await touch.locator(".format-suffixes[data-looping]").waitFor();
+    await list.scrollIntoViewIfNeeded();
+    const session = await touch.context().newCDPSession(touch);
+    const finger = async (type, x, y) => {
+      await session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await touch.waitForTimeout(50);
+    };
+    const place = await list.boundingBox();
+    const [right, level] = [place.x + place.width - 30, Math.round(place.y + place.height / 2)];
+    await finger("touchStart", right, level);
+    await staysStill(touch, () => offset(touch), "a row under a finger stands still");
+    const before = await offset(touch);
+    for (const x of [right - 70, right - 140, right - 200]) await finger("touchMove", x, level);
+    const swiped = await since(touch, before);
+    assert.ok(swiped > 150 && swiped < 210, `the row follows a finger: ${swiped}`);
+    await finger("touchEnd");
+    await moves(touch, "the row carries on after a touch");
+    // A vertical swipe that starts on the row scrolls the page.
+    const scrolled = await touch.evaluate(() => scrollY);
+    await finger("touchStart", right, level);
+    for (const y of [level + 60, level + 130, level + 200]) await finger("touchMove", right, y);
+    await finger("touchEnd");
+    await touch.waitForFunction((y) => scrollY < y - 50, scrolled);
+    await list.scrollIntoViewIfNeeded();
+    await moves(touch, "the row carries on after a vertical swipe");
+    await touch.close();
+    console.log("format row: endless loop, hover, drag, wheel, keyboard, off screen, reduced motion and touch passed");
   } finally {
     await browser.close();
   }
@@ -2689,6 +2816,7 @@ const groups = [
     checkDocs,
     homeFormats,
     homeWipe,
+    homeFormatRow,
     touchFiles,
     previewNames,
     endlessBrep,

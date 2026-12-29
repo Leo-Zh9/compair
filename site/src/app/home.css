@@ -605,14 +605,9 @@ html[data-studio-theme="dark"] .home,
 }
 
 .format-suffixes {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(18px, 3vw, 28px);
+  --format-gap: clamp(18px, 3vw, 28px);
   overflow-x: auto;
-  margin: 0;
   padding: 12px 3px;
-  list-style: none;
   color: var(--home-ink-2);
   font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 14px;
@@ -621,9 +616,50 @@ html[data-studio-theme="dark"] .home,
   overscroll-behavior-x: contain;
 }
 
+.format-track {
+  display: flex;
+}
+
+.format-suffixes ul {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--format-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.format-suffixes ul[aria-hidden] {
+  display: none;
+}
+
 .format-suffixes li {
   flex: 0 0 auto;
   white-space: nowrap;
+}
+
+/* The loop: the list and its copy move left by the width of one, then start again. Each is at least as wide as
+   the row, and half a gap at each end keeps the spacing across the seam. */
+.format-suffixes[data-looping] {
+  overflow: hidden;
+  padding-inline: 0;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.format-suffixes[data-looping]:active {
+  cursor: grabbing;
+}
+
+.format-suffixes[data-looping] ul {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 100%;
+  justify-content: space-around;
+  padding-inline: calc(var(--format-gap) / 2);
 }
 
 /* ── GitHub PR Spread ──────────────────────────────────────────────────── */

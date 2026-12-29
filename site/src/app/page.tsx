@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
+import { FormatRow } from "@/components/FormatRow";
 import { openSetup, SetupDialog } from "@/components/Integration";
 import { Revision } from "@/components/Revision";
 import {
@@ -11,7 +12,6 @@ import {
   type PersistedTheme,
 } from "@/components/studio/studioPrefs";
 import { seen } from "@/lib/analytics";
-import { extensions } from "@/formats/registry";
 import { softwareData } from "@/lib/discovery";
 import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
@@ -179,9 +179,7 @@ export default function Home() {
         </section>
 
         <section className="formats-band" aria-label="Supported formats">
-          <ul className="format-suffixes" role="list" tabIndex={0} aria-label="Supported file extensions, scroll horizontally for more">
-            {extensions.map(extension => <li key={extension}>.{extension}</li>)}
-          </ul>
+          <FormatRow />
         </section>
 
         <section className="spread" id="github" aria-labelledby="git-title">

@@ -9,8 +9,7 @@ const sample = sampleByName(DEFAULT_SAMPLE);
 const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
 // Yaw, pitch and zoom of the camera of the still renders.
 const rest = [0, 0, 1];
-// Radians per millisecond of the turntable, one turn in 30 seconds, and the length of a wipe.
-const TURN = 2 * Math.PI / 30000;
+// The length of a wipe in milliseconds.
 const WIPE = 360;
 
 export function Revision() {
@@ -29,24 +28,17 @@ export function Revision() {
     const abort = new AbortController();
     const { signal } = abort;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    // Where the camera is and where it is heading. The turntable moves both, so a nudge still arrives.
+    // Where the camera is and where it is heading.
     const pose = [...rest];
     let target = [...rest];
-    let frame = 0, previous = 0, speed = 0;
+    let frame = 0, previous = 0;
     let progress = root.dataset.after === "true" ? 1 : 0;
-    let hovered = false, visible = true;
     const touches = new Map<number, [number, number]>();
     let draw: Awaited<ReturnType<typeof import("@/lib/assembly").prepareAssembly>>;
     function update(now: number) {
       frame = 0;
       const elapsed = Math.max(0, Math.min(90, now - previous));
       previous = now;
-      // A hand or the keyboard holds the model still.
-      const held = touches.size > 0 || canvas.matches(":focus-visible");
-      const cruise = !draw || held || reduced.matches ? 0 : hovered ? TURN / 2 : TURN;
-      speed = held || reduced.matches ? 0 : speed + (cruise - speed) * (1 - Math.exp(-elapsed / 200));
-      pose[0] += speed * elapsed;
-      target[0] += speed * elapsed;
       const ease = reduced.matches ? 1 : 1 - Math.exp(-elapsed / 54);
       for (let i = 0; i < 3; i++) {
         const d = target[i] - pose[i];
@@ -61,7 +53,7 @@ export function Revision() {
       root.toggleAttribute("data-wiping", progress > 0 && progress < 1);
       const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch);
       draw?.(reveal, [c,b*s,-a*s, 0,a,b, s,-b*c,a*c], zoom);
-      if (visible && (cruise || progress !== revision || pose.some((n,i) => n !== target[i]))) {
+      if (progress !== revision || pose.some((n,i) => n !== target[i])) {
         frame = requestAnimationFrame(update);
       }
     }
@@ -92,9 +84,8 @@ export function Revision() {
       canvas.setPointerCapture(e.pointerId);
       touches.set(e.pointerId, [e.clientX, e.clientY]);
       target = [...pose];
-      invalidate();
     }, {signal});
-    canvas.addEventListener("lostpointercapture", e => { touches.delete(e.pointerId); invalidate(); }, {signal});
+    canvas.addEventListener("lostpointercapture", e => touches.delete(e.pointerId), {signal});
     canvas.addEventListener("pointermove", e => {
       const last = touches.get(e.pointerId);
       if (!last) return;
@@ -129,18 +120,6 @@ export function Revision() {
       }
       e.preventDefault();
     }, {signal});
-    canvas.addEventListener("focus", invalidate, {signal});
-    canvas.addEventListener("blur", invalidate, {signal});
-    const stage = root.parentElement!;
-    // The whole card, with the caption that lies over the stage.
-    const card = root.closest(".assembly") as HTMLElement;
-    card.addEventListener("pointerenter", e => { hovered = e.pointerType === "mouse"; }, {signal});
-    card.addEventListener("pointerleave", () => { hovered = false; }, {signal});
-    const sight = new IntersectionObserver(entries => {
-      visible = entries[entries.length - 1].isIntersecting;
-      if (visible) invalidate();
-    });
-    sight.observe(stage);
     const size = new ResizeObserver(() => {
       const n = Math.min(1600, Math.round(canvas.clientWidth * devicePixelRatio));
       if (canvas.width !== n) { canvas.width = canvas.height = n; invalidate(); }
@@ -179,7 +158,6 @@ export function Revision() {
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       size.disconnect();
-      sight.disconnect();
     };
   }, []);
 
@@ -211,7 +189,7 @@ export function Revision() {
             aria-hidden={mode !== "interactive" ? true : undefined}
             aria-describedby="jubilee-preview-description"
             title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
-            aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset. It turns on its own and holds still while focused from the keyboard."
+            aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
           />
           <div className="revision-wipe" aria-hidden="true" />
         </div>
