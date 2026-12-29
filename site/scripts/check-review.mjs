@@ -4820,8 +4820,10 @@ async function studioBatchMemoryReservation() {
       const NativeWorker = window.Worker;
       window.Worker = class extends NativeWorker { constructor(...args) { super(...args); workers++; } };
       window.readerWorkers = () => workers;
+      window.preflightReads = [];
       const read = Blob.prototype.arrayBuffer;
       Blob.prototype.arrayBuffer = async function () {
+        if (this.name?.startsWith("preflight-")) window.preflightReads.push(this.name);
         if (this.name === "delayed.step") await new Promise(resolve => { window.releaseBatchRead = resolve; });
         return read.call(this);
       };
@@ -4864,6 +4866,27 @@ async function studioBatchMemoryReservation() {
     await picker.getByText(/batch and the current review may exceed this device's estimated 450 MB comparison memory budget/).waitFor();
     await picker.getByRole("button", { name: "Close modal" }).click();
     await unchanged();
+    // 12 MiB each cannot fit the existing 450 MB policy even with no CAD faces:
+    // page 300 + input allowance (6 × 24 MiB) + minimum reader 30.
+    // Construct these preflight-only files in the browser, without reading them.
+    // Also refuse a later impossible pair before reading an earlier one.
+    for (const sizes of [[12, 12, 1], [1, 1, 24]]) {
+      await trigger.click();
+      const input = picker.locator("input[type=file]");
+      for (let i = 0; i < sizes.length; i++) {
+        await input.nth(i).evaluate((el, { i, mb }) => {
+          const transfer = new DataTransfer();
+          transfer.items.add(new File([new Uint8Array(mb * 1024 * 1024)], "preflight-" + i + ".step"));
+          el.files = transfer.files;
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }, { i, mb: sizes[i] });
+      }
+      await picker.getByRole("button", { name: "Compare 3 versions", exact: true }).click();
+      await picker.getByText(/batch and the current review may exceed this device's estimated 450 MB comparison memory budget/).waitFor();
+      assert.deepEqual(await p.evaluate(() => window.preflightReads), []);
+      await picker.getByRole("button", { name: "Close modal" }).click();
+      await unchanged();
+    }
     const share = p.getByRole("button", { name: "Share link", exact: true });
     await share.click();
     const saved = p.waitForEvent("download");
