@@ -3,7 +3,7 @@ import { Box3, Vector3 } from "three";
 import { numericNoise, type Coordinates } from "../approx/precision.ts";
 import { maxParts, maxTriangles, sizeError } from "./limits.ts";
 import { recolored } from "./colors.ts";
-import { compareHelpers } from "./helpers.ts";
+import { compareHelpers, compareUnmeasured } from "./helpers.ts";
 import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
@@ -191,7 +191,11 @@ export async function compare(
       setCoverage(result.report, family);
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => records(a, matchShapes(a, matchJoints(a, b))));
+    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => {
+      const result = records(a, matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
+      if (other) remark(result.report, other);
+      return result;
+    });
     return run(
       (bytes, side) => {
         refuseBinary(bytes);
@@ -454,6 +458,8 @@ export async function compare(
   }
   const helpers = compareHelpers(a.helpers, b.helpers);
   if (helpers) remark(result.report, helpers);
+  const unmeasured = compareUnmeasured(a.unmeasured, b.unmeasured);
+  if (unmeasured) remark(result.report, unmeasured);
   for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });
   if (a.gltfScenes || b.gltfScenes) {
     const selections = [a, b].flatMap((p, i) => p.gltfScenes ?

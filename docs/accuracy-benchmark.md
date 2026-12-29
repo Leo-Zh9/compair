@@ -293,3 +293,48 @@ occurrences, multi-plate 3MF and omitted/unsupported data so both detection
 and honest coverage can be measured. For real revisions, use independent
 design intent or manual/kernel corroboration for each asserted fact, and mark
 the unlabelled rest rather than treating an existing comparator report as truth.
+
+## Curved, topology, assembly, conversion and adverse cases
+
+The suite has 68 qualified cases and, scored apart, 29 pairs that cannot be answered in full.
+The truth of each comes from how `cases.mjs` builds it.
+
+- Curved: a cylinder and a sphere whose corners all lie on the true surface grow in radius, so the
+  surfaces move apart by exactly that much. STEP solids of revolution come from `turned.mjs`, and a
+  DXF arc grows. Other triangles for the same cylinder are no change.
+- Topology: a square hole of 2 mm through the 10 mm cube and a cavity of 2 mm are both 4 mm from
+  the cube. A removed face is 5 mm, and a split into two bodies 4.5 mm.
+- Assemblies: a bracket and three equal pins. A part is added or removed, one pin moves, one grows,
+  and the same parts in another order are no change. An added or removed part is listed together
+  with its count.
+- Conversion: the same cube across OBJ, 3MF, STL, GLB, DAE and STEP, and with an edit of 0.02 mm.
+  A plain 3MF beside another format is partial, because its colors and settings are not compared.
+
+The pairs that cannot be answered in full are never counted as detections or as correct absence:
+
+- 16 damaged, unexpanded or external inputs, which have to be refused. A damaged file is compared
+  with itself, so equal bytes cannot pass as unchanged.
+- 10 pairs with a limit that has to be said: moved or removed OBJ lines, points and curves, glTF and
+  DAE lines, a 3MF beam lattice, a URDF transmission, another glTF scene and an open mesh. The first
+  8 read as "No changes detected" before these cases were added.
+- 3 changes that are found, but whose number is not certified. The split cube and the STEP solid
+  against an edited STL have the sampled distance right to 0.001 mm, with an upper bound above
+  17 mm. A STEP rounding that grows from 2 to 3 mm moves 0.4142 mm and is reported as 0.4605 mm:
+  the browser measures its own triangles, which may be off by the stated deflection of 0.1 mm
+  (0.4242 mm at `high` precision, 0.4187 mm at `ultra`). No report says that this one number is
+  less exact than the others.
+
+With Node 24.24.0, all 68 cases and all 29 pairs passed at the prescribed threshold. At 0.15 mm,
+62/68 and 28/29 did: three edits below the threshold are inconclusive, three numbers have wide
+bounds, and the sampled distance of the removed face is off by more than 0.001 mm.
+
+```sh
+cd site
+node scripts/accuracy/run.mjs --gate --json /tmp/accuracy.json
+node scripts/accuracy/run.mjs --tolerance 0.15 --json /tmp/accuracy-default.json
+```
+
+Not covered: free-form and trimmed CAD surfaces, STEP, IGES or BREP assemblies and wireframe curves,
+3MF plates and build transforms of nested components, skins and morphs, native STEP results, and
+rendering in a real browser. No real revision pair is added. Those need licensed pairs, frozen with
+their source, licence and expected changes before they are compared.

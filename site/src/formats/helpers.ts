@@ -30,3 +30,22 @@ export function compareHelpers(base: Helpers = new Map(), head: Helpers = new Ma
   }
   return counts.length ? leftOut(counts, differing.length ? differing.join(", ") + "." : "") : undefined;
 }
+
+// What has no surface and is not measured, such as lines, by what it is: each piece as written, so that a file
+// whose pieces differ is not called the same.
+export type Unmeasured = Map<string, string[]>;
+
+export function addPiece(all: Unmeasured, noun: string, piece: string) {
+  if (!all.get(noun)?.push(piece)) all.set(noun, [piece]);
+}
+
+// A line or a point by its places in mm. The direction of a line says nothing.
+export const placed = (points: number[][]) => points.map((p) => p.map((v) => +v.toFixed(4)).join(" ")).sort().join(",");
+
+export function compareUnmeasured(base: Unmeasured = new Map(), head: Unmeasured = new Map()) {
+  const nouns = [...new Set([...base.keys(), ...head.keys()])].sort();
+  const text = (all: Unmeasured, noun: string) => [...(all.get(noun) ?? [])].sort().join("\n");
+  const differing = nouns.filter((noun) => text(base, noun) !== text(head, noun)).map((noun) => `The ${noun}s differ.`);
+  const counts = nouns.map((noun): [string, number] => [noun, Math.max(base.get(noun)?.length ?? 0, head.get(noun)?.length ?? 0)]);
+  return nouns.length ? leftOut(counts, differing.join(" ")) : undefined;
+}

@@ -1,10 +1,11 @@
 import { maxParts } from "./limits.ts";
-import { BufferAttribute, BufferGeometry, Matrix4, Mesh, Object3D, SkinnedMesh, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Line, LineLoop, LineSegments, Matrix4, Mesh, Object3D, Points, SkinnedMesh, Vector3 } from "three";
 import { compact } from "../approx/precision.ts";
 import type { ParsedPart } from "../approx/diff.ts";
 import type { Painted } from "./colors.ts";
 import type { Look } from "./look.ts";
 import { atRest } from "./bones.ts";
+import { addPiece, placed, type Unmeasured } from "./helpers.ts";
 import { instanceId } from "./shapes.ts";
 import { Unsupported } from "./unsupported.ts";
 import { unsupportedMorph } from "./unfold.ts";
@@ -85,13 +86,26 @@ function morphed(mesh: Mesh, cache: WeakMap<BufferGeometry, Map<string, BufferGe
   return posed;
 }
 
+function addWires(all: Unmeasured, o: Line | Points, scale: number) {
+  const at = o.geometry.getAttribute("position"), index = o.geometry.index;
+  const point = (i: number) => new Vector3().fromBufferAttribute(at, index ? index.getX(i) : i).applyMatrix4(o.matrixWorld).multiplyScalar(scale).toArray();
+  const count = index?.count ?? at.count;
+  if (o instanceof Points) for (let i = 0; i < count; i++) addPiece(all, "point", placed([point(i)]));
+  else {
+    for (let i = 0; i + 1 < count; i += o instanceof LineSegments ? 2 : 1) addPiece(all, "line segment", placed([point(i), point(i + 1)]));
+    if (o instanceof LineLoop && count > 1) addPiece(all, "line segment", placed([point(count - 1), point(0)]));
+  }
+}
+
 // Meshes with the same owner make one part, which takes its name and place in the tree.
 export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D) => mesh, look?: (mesh: Mesh) => Look, painted?: (mesh: Mesh) => Painted) {
   const parts = new Map<Object3D, ParsedPart[]>();
   root.updateMatrixWorld(true);
   let vertices = 0;
   const poses = new WeakMap<BufferGeometry, Map<string, BufferGeometry>>();
+  const unmeasured: Unmeasured = new Map();
   root.traverse((o) => {
+    if (o instanceof Line || o instanceof Points) addWires(unmeasured, o, scale);
     if (!(o instanceof Mesh)) return;
     if ("isInstancedMesh" in o)
       throw new Unsupported("Export the model without morph targets.");
@@ -107,7 +121,7 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
     if (painted) mesh.painted = painted(o);
     if (!parts.get(top)?.push(mesh)) parts.set(top, [mesh]);
   });
-  return { parts: [...parts.values()].map(join) };
+  return { parts: [...parts.values()].map(join), unmeasured };
 }
 
 export function numbers(value: string | undefined, n: number) {

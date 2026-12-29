@@ -1,6 +1,7 @@
 // Ground truth is defined by construction, not by Compair, the renderer or a CAD kernel.
 import { readFileSync } from "node:fs";
 import { zipSync, strToU8 } from "fflate";
+import { turnedStepPart } from "./turned.mjs";
 
 const input = (name, bytes) => ({ name, bytes: typeof bytes === "string" ? strToU8(bytes) : new Uint8Array(bytes) });
 const mesh = (vertices, triangles) => ({ vertices, triangles });
@@ -26,6 +27,74 @@ export function plate(hole = 0) {
   return mesh(vertices, triangles);
 }
 
+// Curved surfaces as polygon meshes. Every corner is on the circle or sphere, so growing the radius by d moves
+// the surfaces apart by exactly d (a corner of the larger one is d from the smaller one, and no point is farther).
+export function cylinder(radius, sides = 48, apex = 0, turn = 0) {
+  const ring = (z) => Array.from({ length: sides }, (_, i) => {
+    const angle = 2 * Math.PI * (i + turn) / sides;
+    return [radius * Math.cos(angle), radius * Math.sin(angle), z];
+  });
+  const triangles = [];
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    triangles.push([i, j, sides + j], [i, sides + j, sides + i]);
+  }
+  for (let i = 1; i < sides - 1; i++) {
+    const [a, b, c] = [apex, (apex + i) % sides, (apex + i + 1) % sides];
+    triangles.push([a, c, b], [sides + a, sides + b, sides + c]);
+  }
+  return mesh([...ring(0), ...ring(10)], triangles);
+}
+export function sphere(radius, sides = 24, rings = 12) {
+  const vertices = [[0, 0, -radius], [0, 0, radius]], triangles = [];
+  for (let k = 1; k < rings; k++) for (let i = 0; i < sides; i++) {
+    const lat = Math.PI * (k / rings - 0.5), lon = 2 * Math.PI * i / sides;
+    vertices.push([radius * Math.cos(lat) * Math.cos(lon), radius * Math.cos(lat) * Math.sin(lon), radius * Math.sin(lat)]);
+  }
+  const at = (k, i) => 2 + (k - 1) * sides + i % sides;
+  for (let i = 0; i < sides; i++) {
+    triangles.push([0, at(1, i + 1), at(1, i)], [1, at(rings - 1, i), at(rings - 1, i + 1)]);
+    for (let k = 1; k < rings - 1; k++) triangles.push([at(k, i), at(k, i + 1), at(k + 1, i + 1)], [at(k, i), at(k + 1, i + 1), at(k + 1, i)]);
+  }
+  return mesh(vertices, triangles);
+}
+
+// Several shells as one mesh.
+const joined = (...meshes) => {
+  const vertices = [], triangles = [];
+  for (const m of meshes) {
+    triangles.push(...m.triangles.map((t) => t.map((i) => i + vertices.length)));
+    vertices.push(...m.vertices);
+  }
+  return mesh(vertices, triangles);
+};
+// A cuboid from corner to corner, inside out for the wall of a cavity.
+function cuboid([x0, y0, z0], [x1, y1, z1], inward = false) {
+  const unit = box();
+  return mesh(unit.vertices.map(([x, y, z]) => [x ? x1 : x0, y ? y1 : y0, z ? z1 : z0]),
+    inward ? unit.triangles.map(([a, b, c]) => [a, c, b]) : unit.triangles);
+}
+// The 10 mm cube with a square hole of width w through it.
+function frame(w) {
+  const a = 5 - w / 2, b = 5 + w / 2;
+  const vertices = [0, 10].flatMap((z) => [[0, 0, z], [10, 0, z], [10, 10, z], [0, 10, z], [a, a, z], [b, a, z], [b, b, z], [a, b, z]]);
+  const quads = [0, 1, 2, 3].flatMap((i) => {
+    const j = (i + 1) % 4;
+    return [[i, i + 4, j + 4, j], [8 + i, 8 + j, 12 + j, 12 + i], [i, j, 8 + j, 8 + i], [4 + i, 12 + i, 12 + j, 4 + j]];
+  });
+  return mesh(vertices, quads.flatMap(([p, q, r, t]) => [[p, q, r], [p, r, t]]));
+}
+
+// Named OBJ objects, in this order.
+const objects = (parts) => {
+  let offset = 0;
+  return input("assembly.obj", parts.map(([name, { vertices, triangles }]) => {
+    const text = "o " + name + "\n" + vertices.map((p) => "v " + p.join(" ")).join("\n")
+      + "\n" + triangles.map((t) => "f " + t.map((i) => i + 1 + offset).join(" ")).join("\n") + "\n";
+    offset += vertices.length;
+    return text;
+  }).join(""));
+};
 const obj = ({ vertices, triangles }, k = 1) => input("part.obj", "o part\n"
   + vertices.map((p) => "v " + p.map((v) => v * k).join(" ")).join("\n")
   + "\n" + triangles.map((t) => "f " + t.map((i) => i + 1).join(" ")).join("\n") + "\n");
@@ -48,15 +117,15 @@ const binaryStl = ({ vertices, triangles }) => {
   });
   return input("part.stl", bytes);
 };
-const threeMF = ({ vertices, triangles }, unit = "millimeter", k = 1) => input("part.3mf", zipSync({
+const threeMF = ({ vertices, triangles }, unit = "millimeter", k = 1, { model = "", inMesh = "" } = {}) => input("part.3mf", zipSync({
   "[Content_Types].xml": strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
   "_rels/.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
-  "3D/3dmodel.model": strToU8('<model unit="' + unit + '" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" name="part" type="model"><mesh><vertices>'
+  "3D/3dmodel.model": strToU8('<model unit="' + unit + '" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"' + model + '><resources><object id="1" name="part" type="model"><mesh><vertices>'
     + vertices.map(([x,y,z]) => '<vertex x="' + x*k + '" y="' + y*k + '" z="' + z*k + '"/>').join("")
     + '</vertices><triangles>' + triangles.map(([a,b,c]) => '<triangle v1="' + a + '" v2="' + b + '" v3="' + c + '"/>').join("")
-    + '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>'),
+    + '</triangles>' + inMesh + '</mesh></object></resources><build><item objectid="1"/></build></model>'),
 }));
-const gltf = ({ vertices, triangles }, binary = false, shift = 0) => {
+const gltf = ({ vertices, triangles }, binary = false, shift = 0, edit = () => {}) => {
   // glTF positions use meters and FLOAT accessors. The node offset is separate JSON data.
   const v = triangles.flatMap((t) => t.map((i) => vertices[i].map((x) => Math.fround(x / 1000))));
   const bin = Buffer.alloc(v.length * 12);
@@ -70,6 +139,7 @@ const gltf = ({ vertices, triangles }, binary = false, shift = 0) => {
     buffers: [{ byteLength: bin.length }], bufferViews: [{ buffer: 0, byteLength: bin.length }],
     accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: v.length, min, max }],
   };
+  edit(doc);
   if (!binary) {
     doc.buffers[0].uri = "data:application/octet-stream;base64," + bin.toString("base64");
     return input("part.gltf", JSON.stringify(doc));
@@ -101,6 +171,12 @@ const dxf = (radius, x = 3, y = 2) => input("drawing.dxf", [
   0, "SECTION", 2, "ENTITIES", 0, "CIRCLE", 5, "A", 10, x, 20, y, 40, radius, 0, "ENDSEC", 0, "EOF",
 ].join("\n"));
 const urdf = (mass, limit = "1", name = "robot.urdf") => input(name, '<robot name="r"><link name="base"><inertial><mass value="' + mass + '"/></inertial></link><link name="tip"/><joint name="joint" type="revolute"><parent link="base"/><child link="tip"/><limit lower="0" upper="' + limit + '" effort="1" velocity="1"/></joint></robot>');
+const step = (profile) => input("part.step", turnedStepPart(profile));
+const cylinderStep = (radius, rounding) => step([[0, 0], [radius, 0],
+  ...(rounding ? [[radius, 10 - rounding], [radius - rounding, 10, rounding]] : [[radius, 10]]), [0, 10]]);
+const arc = (radius, end) => input("drawing.dxf", [
+  0, "SECTION", 2, "ENTITIES", 0, "ARC", 5, "B", 10, 0, 20, 0, 40, radius, 50, 0, 51, end, 0, "ENDSEC", 0, "EOF",
+].join("\n"));
 const cad = (ext, name) => input("part." + ext, readFileSync(new URL("../../../fixtures/accuracy/" + name + "." + ext, import.meta.url)));
 
 const surface = (value) => ({ kind: "surface", unit: "mm", value, errorLimit: 0.001 });
@@ -160,9 +236,49 @@ export function cases() {
   add("URDF/Xacro", "expanded-limit-0.001", urdf("1"), urdf("1", "1.001", "robot.xacro"),
     "property_changed", property("limit upper (rad)", 0.001, "rad"));
   add("URDF/Xacro", "expanded-numeric-spelling", urdf("1"), urdf("1.0000", "1.0000", "robot.xacro"));
+  // Curved surfaces.
+  add("OBJ", "cylinder-radius-0.02", obj(cylinder(10)), obj(cylinder(10.02)), "geometry_modified", surface(0.02));
+  add("OBJ", "cylinder-caps-retriangulated", obj(cylinder(10)), obj(cylinder(10, 48, 7)));
+  add("OBJ", "cylinder-turned-one-side", obj(cylinder(10)), obj(cylinder(10, 48, 0, 1)));
+  add("STL-ASCII", "sphere-radius-0.05", stl(sphere(10)), stl(sphere(10.05)), "geometry_modified", surface(0.05));
+  add("STEP", "cylinder-radius-0.02", cylinderStep(10), cylinderStep(10.02), "geometry_modified", surface(0.02));
+  add("STEP", "cylinder-same", cylinderStep(10), cylinderStep(10));
+  add("DXF", "arc-radius-0.02", arc(5, 90), arc(5.02, 90), "property_changed", property("radius (mm)", 0.02, "mm"));
+
+  // Changed topology. The truth is the farthest point of either surface from the other one.
+  add("OBJ", "through-hole-2", obj(box()), obj(frame(2)), "geometry_modified", surface(4));
+  add("OBJ", "cavity-2", obj(box()), obj(joined(box(), cuboid([4, 4, 4], [6, 6, 6], true))), "geometry_modified", surface(4));
+
+  // Assemblies of named parts. A bracket and pins of one size, which only their places tell apart.
+  const bracket = ["bracket", cuboid([0, 0, 0], [40, 20, 4])], pin = (x, height = 10) => ["pin", cuboid([x, 0, 4], [x + 3, 3, 4 + height])];
+  const pins = [bracket, pin(2), pin(12), pin(22)];
+  add("OBJ", "assembly-part-added", objects(pins), objects([...pins, ["stop", cuboid([32, 10, 4], [38, 16, 8])]]), "added");
+  add("OBJ", "assembly-part-removed", objects([...pins, ["stop", cuboid([32, 10, 4], [38, 16, 8])]]), objects(pins), "removed");
+  add("OBJ", "assembly-one-of-three-moved-0.5", objects(pins), objects([bracket, pin(2), pin(12.5), pin(22)]),
+    "position_modified", moved(0.5));
+  add("OBJ", "assembly-reordered", objects(pins), objects([pin(22), bracket, pin(2), pin(12)]));
+  add("OBJ", "assembly-one-part-longer", objects([bracket, pin(2)]), objects([bracket, pin(2, 10.02)]),
+    "geometry_modified", surface(0.02));
+
+  // Another format for the same model, and an edit that comes with the change of format.
+  add("OBJ/3MF", "conversion", obj(box()), threeMF(box()));
+  add("STL-binary/GLB", "conversion", binaryStl(box()), gltf(box(), true));
+  add("DAE/OBJ", "conversion", dae(box()), obj(box()));
+  add("STEP/STL", "conversion", cad("step", "box"), stl(box()));
+  add("3MF/OBJ", "inch-conversion", threeMF(box(), "inch", 1/25.4), obj(box()));
+  add("OBJ/STL", "conversion-grow-0.02", obj(box()), stl(box(10.02)), "geometry_modified", surface(0.02));
   // Named source entities and before/after values below are prescribed by
   // the constructors, not derived from any comparator output.
   const expectedDetails = {
+    // The part and its count are the same fact.
+    "OBJ/assembly-part-added": { identity: "stop", also: "quantity_changed" },
+    "OBJ/assembly-part-removed": { identity: "stop", also: "quantity_changed" },
+    // A plain 3MF beside another format still says that its colors and settings were not compared.
+    "OBJ/3MF/conversion": { coverageState: "partial" },
+    "3MF/OBJ/inch-conversion": { coverageState: "partial" },
+    "OBJ/assembly-one-of-three-moved-0.5": { identity: "pin", direction: { before: [13.5, 1.5, 9], after: [14, 1.5, 9] } },
+    "OBJ/assembly-one-part-longer": { identity: "pin" },
+    "DXF/arc-radius-0.02": { identity: "ARC B", direction: { before: 5, after: 5.02 } },
     "DAE/grow-0.02-at-1000000": { identity: "target" },
     "DAE/nested-shared-instance-move-0.5": { identity: "target", direction: { before: [35, 5, 5], after: [35.5, 5, 5] } },
     "URDF/Xacro/expanded-limit-0.001": { identity: "joint", direction: { before: 1, after: 1.001 } },
@@ -177,5 +293,78 @@ export function cases() {
     "URDF/limit-0.001": { identity: "joint", direction: { before: 1, after: 1.001 } },
   };
   for (const test of all) Object.assign(test.expected, expectedDetails[test.id] ?? {});
+  return all;
+}
+
+// Pairs that cannot be answered in full. The right answer to each is a refusal, a limit that is said, or a change
+// with a number that is not certified. None of them may read as unchanged.
+export function limits() {
+  const all = [];
+  const add = (id, base, head, expected) => all.push({ id, format: id.split("/")[0], base, head,
+    settings: { base: "mm", head: "mm", tolerance: 0.001 }, expected });
+  // A damaged file beside itself has equal bytes, and still must not pass as unchanged.
+  const refused = (id, file, message) => add(id, file, file, { result: "refused", message });
+  const cut = ({ name, bytes }, share = 0.5) => input(name, bytes.slice(0, Math.floor(bytes.length * share)));
+  const edited = ({ name, bytes }, from, to) => input(name, new TextDecoder().decode(bytes).replace(from, to));
+  const cube = box();
+  refused("OBJ/cut-off", edited(obj(cube), / \d+\n$/, " "), /cut off/);
+  refused("OBJ/not-a-number", edited(obj(cube), "v 0 0 0", "v nan 0 0"), /Invalid vertices/);
+  refused("OBJ/git-lfs-pointer", input("part.obj", "version https://git-lfs.github.com/spec/v1\n"), /Git LFS/);
+  refused("STL-binary/cut-off", cut(binaryStl(cube)), /triangle count/);
+  refused("STL-ASCII/cut-off", cut(stl(cube)), /cut off/);
+  refused("3MF/cut-off", cut(threeMF(cube)), /damaged/);
+  refused("3MF/required-extension", threeMF(cube, "millimeter", 1, { model: ' xmlns:x="urn:x" requiredextensions="x"' }), /extension/);
+  refused("GLB/cut-off", cut(gltf(cube, true), 0.9), /Incomplete/);
+  refused("glTF/external-buffer", edited(gltf(cube), /data:[^"]+/, "part.bin"), /External assets/);
+  refused("DAE/cut-off", cut(dae(cube), 0.6), /cannot be read/);
+  for (const ext of ["step", "iges", "brep"]) refused(ext.toUpperCase() + "/cut-off", cut(cad(ext, "box")), /cut off/);
+  refused("DXF/cut-off", cut(dxf(5), 0.7), /Incomplete/);
+  refused("URDF/cut-off", cut(urdf("1")), /cannot be read/);
+  refused("URDF/Xacro/unexpanded-macro", urdf("${mass}", "1", "robot.xacro"), /Expand Xacro/);
+
+  // Geometry and data that are not measured. A difference in them has to be said.
+  const disclosed = (id, base, head, expected) => add(id, base, head, { result: "disclosed", changes: [], ...expected });
+  const wired = (records) => input("part.obj", new TextDecoder().decode(obj(cube).bytes) + records);
+  disclosed("OBJ/line-moved", wired("v 0 0 20\nv 10 0 20\nl 9 10\n"), wired("v 0 0 20\nv 50 0 20\nl 9 10\n"));
+  disclosed("OBJ/line-removed", wired("v 0 0 20\nv 10 0 20\nl 9 10\n"), obj(cube));
+  disclosed("OBJ/point-moved", wired("v 0 0 20\np 9\n"), wired("v 0 0 30\np 9\n"));
+  disclosed("OBJ/curve-moved", wired("v 0 0 20\nv 10 0 20\ncurv 0 1 9 10\n"), wired("v 0 0 20\nv 50 0 20\ncurv 0 1 9 10\n"));
+  const line = (z) => gltf(cube, false, 0, (doc) => {
+    const data = Buffer.from(new Float32Array([0, 0, z, 0.01, 0, z]).buffer);
+    doc.buffers.push({ byteLength: 24, uri: "data:application/octet-stream;base64," + data.toString("base64") });
+    doc.bufferViews.push({ buffer: 1, byteLength: 24 });
+    doc.accessors.push({ bufferView: 1, type: "VEC3", componentType: 5126, count: 2, min: [0, 0, z], max: [0.01, 0, z] });
+    doc.meshes[0].primitives.push({ attributes: { POSITION: 1 }, mode: 1 });
+  });
+  disclosed("glTF/line-moved", line(0.02), line(0.05));
+  const edges = (z) => edited(dae(cube), "</mesh></geometry></library_geometries>", '</mesh></geometry><geometry id="w"><mesh>'
+    + '<source id="wp"><float_array id="wa" count="6">0 0 ' + z + " 10 0 " + z + '</float_array><technique_common><accessor source="#wa" count="2" stride="3">'
+    + '<param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>'
+    + '<vertices id="wv"><input semantic="POSITION" source="#wp"/></vertices><lines count="1"><input semantic="VERTEX" source="#wv" offset="0"/><p>0 1</p></lines>'
+    + "</mesh></geometry></library_geometries>");
+  const wireNode = (file) => edited(file, "</visual_scene>", '<node id="w-node"><instance_geometry url="#w"/></node></visual_scene>');
+  disclosed("DAE/line-moved", wireNode(edges(20)), wireNode(edges(50)));
+  const lattice = (radius) => threeMF(cube, "millimeter", 1, { model: ' xmlns:b="http://schemas.microsoft.com/3dmanufacturing/beamlattice/2017/02"',
+    inMesh: '<b:beamlattice radius="' + radius + '" minlength="0.1"><b:beams><b:beam v1="0" v2="6"/></b:beams></b:beamlattice>' });
+  disclosed("3MF/beam-lattice-radius", lattice(1), lattice(3));
+  const gear = (ratio) => edited(urdf("1"), "</robot>", '<transmission name="t"><mechanicalReduction>' + ratio + "</mechanicalReduction></transmission></robot>");
+  disclosed("URDF/transmission-ratio", gear(1), gear(50));
+  const scenes = (x) => gltf(cube, false, 0, (doc) => {
+    doc.nodes.push({ mesh: 0, translation: [x, 0, 0] });
+    doc.scenes.push({ nodes: [1] });
+  });
+  disclosed("glTF/unselected-scene-moved", scenes(0), scenes(1));
+  // Without its top the mesh is open. The center of the missing face is 5 mm from what is left.
+  disclosed("OBJ/face-removed", obj(cube), obj(mesh(cube.vertices, cube.triangles.filter((t) => !t.every((i) => i > 3)))),
+    { changes: ["geometry_modified"], truth: 5, within: 0.001 });
+
+  // Found and measured, but without bounds that certify the number.
+  const uncertified = (id, base, head, truth, within) =>
+    add(id, base, head, { result: "uncertified", changes: ["geometry_modified"], truth, within });
+  uncertified("OBJ/split-in-two", obj(cube), obj(joined(cuboid([0, 0, 0], [4.5, 10, 10]), cuboid([5.5, 0, 0], [10, 10, 10]))), 4.5, 0.001);
+  uncertified("STEP/STL/conversion-grow-0.02", cad("step", "box"), stl(box(10.02)), 0.02, 0.001);
+  // A quarter circle of radius r stays r (sqrt 2 - 1) from the sharp corner that it replaces. The browser measures
+  // the triangles of the two faces, which may be off by the deflection that the report states.
+  uncertified("STEP/rounding-2-to-3", cylinderStep(10, 2), cylinderStep(10, 3), Math.SQRT2 - 1);
   return all;
 }

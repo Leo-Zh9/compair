@@ -12,6 +12,7 @@ import { compact } from "../approx/precision.ts";
 import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
+import { addPiece, placed, type Unmeasured } from "./helpers.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
@@ -169,6 +170,22 @@ export async function readStepDef(
   return { meshes: r.meshes, full };
 }
 
+// The lines, points and curves of an OBJ file, which are taken out before the loader reads it.
+function objWires(text: string, scale: number) {
+  const all: Unmeasured = new Map(), vertices: number[][] = [];
+  if (!/^[ \t]*(?:l|p|curv|curv2)[ \t]/m.test(text)) return all;
+  for (const [, kind, rest] of text.matchAll(/^[ \t]*(v|l|p|curv|curv2|cstype|deg|bmat|step|parm)[ \t]+([^#\r\n]*)/gm)) {
+    const values = rest.trim().split(/\s+/);
+    const at = (from: string[]) => from.map((v) => vertices[parseInt(v) < 0 ? vertices.length + parseInt(v) : parseInt(v) - 1] ?? []);
+    if (kind === "v") vertices.push(values.slice(0, 3).map((v) => +v * scale));
+    else if (kind === "p") for (const point of at(values)) addPiece(all, "point", placed([point]));
+    else if (kind === "l") at(values).forEach((point, i, line) => i && addPiece(all, "line segment", placed([line[i - 1], point])));
+    else if (kind === "curv") addPiece(all, "curve record", [...values.slice(0, 2), ...at(values.slice(2)).map((p) => placed([p]))].join());
+    else addPiece(all, "curve record", kind + " " + values.join(" "));
+  }
+  return all;
+}
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
@@ -199,7 +216,7 @@ export async function model(
       const used = text.match(/^[ \t]*usemtl\s.*/gm)?.map((line) => line.trim()).join("\n");
       const { parts } = fromScene(scene, scale);
       if (!parts.length) say(noShape(type, bytes, text));
-      return { parts, warning, besides, unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
+      return { parts, warning, besides, unmeasured: objWires(text, scale), unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
@@ -255,9 +272,9 @@ export async function model(
         textured && "At least one DAE file has textures. Its colors and textures were not compared.",
         /<(?:skin|animation)\b/.test(text) && atRest,
       ].filter(Boolean).join(" ") || undefined;
-      const { parts } = fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, textured ? undefined : materials);
+      const { parts, unmeasured } = fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, textured ? undefined : materials);
       if (!parts.length) say(noShape(type, bytes, text));
-      return { parts, warning };
+      return { parts, warning, unmeasured };
     }
     case "gltf":
     case "glb": {
@@ -325,9 +342,9 @@ export async function model(
         (json.skins?.length || json.animations?.length) && atRest,
         hasMorphs && "Only the stored initial morph pose was compared. Alternate poses, inactive target shapes and morph animations were not evaluated.",
       ].filter(Boolean).join(" ") || undefined;
-      const { parts } = fromScene(scene, 1000, owner, look);
+      const { parts, unmeasured } = fromScene(scene, 1000, owner, look);
       if (!parts.length) say(noMesh(type === "glb" ? "GLB" : "glTF", json.meshes));
-      return { parts, images: [...used], warning, ...(json.scenes?.length > 1 && { gltfScenes: { selected, total: json.scenes.length } }) };
+      return { parts, unmeasured, images: [...used], warning, ...(json.scenes?.length > 1 && { gltfScenes: { selected, total: json.scenes.length } }) };
     }
     default: {
       const step = /^ste?p$/.test(type), damaged = step ? damagedStep(bytes) : undefined;
