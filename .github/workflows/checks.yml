@@ -11,9 +11,13 @@ concurrency:
   group: checks-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
-  site:
+  site-shard:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2] # one for each group in site/scripts/check-review.mjs
     defaults:
       run:
         working-directory: site
@@ -27,14 +31,27 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: npm run typecheck
-      - run: npm test
+      # Shard 2 has the shorter browser review, so it also runs these.
+      - if: matrix.shard == 2
+        run: npm run typecheck
+      - if: matrix.shard == 2
+        run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Browser review
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           python3 -m http.server 3000 --bind 127.0.0.1 --directory out > /dev/null 2>&1 &
           npm run test:browser
+  site:
+    # The required check. A skipped job would count as passed, so this one always runs.
+    needs: site-shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.site-shard.result }}" = success
   quality:
     # Anything main answers correctly must stay correct. The scorer comes from main.
     # A revert gives up what the reverted change gained. The guard proves it is an exact revert.
