@@ -70,6 +70,8 @@ const kept = {
   "action.yml": ["env.DATUM_TIME_LIMIT"],
   ".github/actions/revision-report/report.sh": ["DATUM_TIME_LIMIT"],
   ".github/actions/revision-report/test_plan.py": ["DATUM_TIME_LIMIT"],
+  "site/scripts/review.mjs": ['"DATUM_"'],
+  "site/scripts/review-env.test.mjs": ['"DATUM_"'],
   ".github/workflows/cad-report.yml": ["DATUM_APP_CLIENT_ID", "DATUM_APP_PRIVATE_KEY"],
   "docs/github-review.md": ["DATUM_TIME_LIMIT", "datum-cad-review-", "datum-report.json"],
   // What people saved in their browser.

@@ -132,6 +132,28 @@ export function batchMemoryMessage(device: Device) {
   return `This batch and the current review may exceed this device's estimated ${size(deviceBudget(device).limit)} comparison memory budget. Compare fewer revisions at a time or try a larger device.`;
 }
 
+// The batch reader can refuse a pair even before inspecting its CAD records
+// when the existing budget cannot fit the files and the minimum possible reader.
+// Do not estimate STEP face counts from file size or change the later budget.
+export function assertCadBatchInputMemory(base: { name: string; size: number }, head: { name: string; size: number },
+    device: Device, residentBytes: number) {
+  if (![base.size, head.size].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      !Number.isFinite(residentBytes) || residentBytes < 0) return;
+  const low = (file: { name: string; size: number }) => {
+    const type = ext(file.name);
+    if (/^ste?p$/.test(type)) return START;
+    return Object.hasOwn(FOR_MB, type) ? START + LEAST_FOR_MB * (file.size / MB) : 0;
+  };
+  const least = Math.max(low(base), low(head));
+  if (!least) return;
+  const { page, forKernel, forMb, limit } = deviceBudget(device);
+  if (!Number.isFinite(limit)) return;
+  const mb = base.size / MB + head.size / MB;
+  const available = (limit - page - forMb * mb - residentBytes / MB) / forKernel;
+  if (page + forKernel * least + forMb * mb > limit || (residentBytes > 0 && available < least))
+    throw new Error(batchMemoryMessage(device));
+}
+
 // Reserve known resident payloads outside the one-pair reader's existing page/file allowance.
 // The caller chooses the original precision first; this only limits reader memory/concurrency.
 export function reserveCadBudget(old: Counted, now: Counted, device: Device, plan: Plan | undefined, bytes: number): Plan | undefined {
