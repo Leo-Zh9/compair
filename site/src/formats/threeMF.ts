@@ -4,7 +4,7 @@ import { Matrix4 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import { damaged } from "./damaged.ts";
 import { numbers, part } from "./parts.ts";
-import type { Helpers } from "./helpers.ts";
+import { addPiece, type Helpers, type Unmeasured } from "./helpers.ts";
 import { nameCounter } from "./unfold.ts";
 import { Unsupported } from "./unsupported.ts";
 
@@ -95,6 +95,7 @@ function besides(bytes: Uint8Array) {
 function read(model: Uint8Array) {
   const objects = new Map<string, Object3MF>(),
     build: Ref[] = [];
+  const unmeasured: Unmeasured = new Map();
   let current: Object3MF | undefined,
     scale = 0,
     refused = "",
@@ -133,6 +134,17 @@ function read(model: Uint8Array) {
           current!.index.push(id);
         }
         break;
+      // A beam lattice has no triangles. Its beams and balls are kept, in mm, by where they are.
+      case "beamlattice":
+      case "beam":
+      case "ball": {
+        const written = Object.entries(a).sort().map(([key, value]) => {
+          if (/^(v1|v2|vindex)$/.test(key)) return key + " " + current?.p.slice(3 * +value, 3 * +value + 3).map((v) => v * scale).join(" ");
+          return key + " " + (/^(radius|r|r1|r2|minlength|ballradius)$/.test(key) ? +value * scale : value);
+        });
+        addPiece(unmeasured, "beam lattice element", element + " " + written.join(","));
+        break;
+      }
       case "component":
       case "item": {
         const printable = element === "item" ? a.printable?.trim() : undefined;
@@ -153,7 +165,7 @@ function read(model: Uint8Array) {
     if (tag.name.split(":").pop() === "object") current = undefined;
   });
   parser.write(new TextDecoder().decode(model)).close();
-  return { objects, build, scale, refused };
+  return { objects, build, scale, refused, unmeasured };
 }
 
 // Which of several models is the one to print.
@@ -302,5 +314,8 @@ export function threeMF(bytes: Uint8Array) {
     else visit(item, root, new Matrix4(), [], copy);
   }
   const text = besides(bytes);
-  return { parts, helpers, disabledItems, warning, besides: text, unread: { what: "Colors, materials and slicer settings", text } };
+  const unmeasured: Unmeasured = new Map();
+  for (const model of models.values())
+    for (const [noun, pieces] of model.unmeasured) for (const piece of pieces) addPiece(unmeasured, noun, piece);
+  return { parts, helpers, unmeasured, disabledItems, warning, besides: text, unread: { what: "Colors, materials and slicer settings", text } };
 }

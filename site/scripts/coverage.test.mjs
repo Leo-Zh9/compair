@@ -98,3 +98,22 @@ test("empty limited comparisons report what was not checked", () => {
     assert.doesNotMatch(message, /No changes found/);
   }
 });
+test("lines, points and elements that are not measured are never called the same when they differ", async () => {
+  const run = async (name, a, b) => (await compare(file(name, a), file(name, b), noCad)).report;
+  const wires = triangle + "v 0 0 5\nv 1 0 5\n";
+  const same = await run("a.obj", wires + "l 4 5\n", wires + "l -1 -2\n");
+  assert.deepEqual(same.remarks.map((r) => [r.text, r.differs]), [["Left out: 1 line segment. The same in both files.", false]]);
+  assert.equal(same.coverage.state, "partial");
+  for (const other of [wires.replace("v 1 0 5", "v 2 0 5") + "l 4 5\n", triangle]) {
+    const report = await run("a.obj", wires + "l 4 5\n", other);
+    assert.deepEqual(report.changes, []);
+    assert.equal(report.remarks.find((r) => r.kind === "left_out").differs, true);
+    assert.doesNotMatch(withoutChanges(report), /No changes/);
+  }
+  const robot = (extra) => `<robot name="r"><link name="base">${extra}</link></robot>`;
+  const contact = '<contact><friction value="1" note="a"/></contact>';
+  assert.equal((await run("a.urdf", robot(contact), robot('<contact>\n <friction note="a" value="1"/></contact>'))).remarks[0].differs, false);
+  assert.equal((await run("a.urdf", robot(contact), robot(contact.replace('"1"', '"9"')))).remarks[0].differs, true);
+  const colored = '<robot name="r"><material name="red"/><link name="base"/></robot>';
+  assert.equal((await run("a.urdf", colored, robot(""))).remarks, undefined);
+});

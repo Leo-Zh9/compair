@@ -8,7 +8,7 @@ import { areaOf, ownTriangles, spread } from "../formats/spread.ts";
 import type { Painted } from "../formats/colors.ts";
 import { angleOf, apply, eigenSym3, layer, place, sameMesh, type Body, type Pose, type Triple } from "./lay.ts";
 import type { Look } from "../formats/look.ts";
-import type { Helpers } from "../formats/helpers.ts";
+import type { Helpers, Unmeasured } from "../formats/helpers.ts";
 import { renderCoordinates, type Coordinates } from "./precision.ts";
 import { bodiesOf, cornerNumbers, mix } from "./corners.ts";
 import type { BOMLine, Change, Category, Impact, Marks, MeshData, Occurrence, Report, Scene } from "../types.ts";
@@ -44,6 +44,7 @@ export interface Parsed {
   short?: boolean; // the reader got less memory than it asked for, so parts or triangles can be missing
   unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
+  unmeasured?: Unmeasured;
   loose?: "sorted" | "apart"; // an IGES file without solids: its surfaces were sorted into parts, or they do not meet
 }
 
