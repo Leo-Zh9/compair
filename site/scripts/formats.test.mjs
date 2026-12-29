@@ -1621,10 +1621,10 @@ test("tells a file outside the supported formats from a damaged one", async () =
   const zip = (...models) => zipSync(Object.fromEntries(models.map((text, i) => [`3D/${i}.model`, strToU8(text)])), { level: 0 });
   const extended = xml('requiredextensions="p"'), external = xml("", '<item objectid="1" p:path="/3D/a.model"/>');
   const binary = new Uint8Array([...strToU8("AutoCAD Binary DXF\r\n"), 26, 0, 0, 0, 255, 254, 0, ...strToU8("EOF"), 0]);
-  // Normal-only morph targets remain outside the supported POSITION-only subset.
+  // Color morph targets remain outside the supported targets.
   const morph = gltf({
     scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ NORMAL: 0 }] }] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ COLOR_0: 0 }] }] }],
     buffers: [{ byteLength: 36, uri: "data:application/octet-stream;base64," + Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64") }],
     bufferViews: [{ buffer: 0, byteLength: 36 }],
     accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: 3, min: [0, 0, 0], max: [1, 1, 0] }],

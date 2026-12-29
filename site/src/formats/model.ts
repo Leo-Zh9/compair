@@ -29,7 +29,7 @@ import { joinFaces, type CadMesh } from "./shells.ts";
 import { partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
-import { checkGltf, checkGroups } from "./unfold.ts";
+import { checkGltf, checkGroups, checkSparse, positionTargets } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
@@ -303,10 +303,12 @@ export async function model(
         file.scene = 0;
         // Only the shape is needed. Without materials no image is decoded or fetched.
         for (const mesh of file.meshes ?? []) for (const primitive of mesh.primitives) delete primitive.material;
+        positionTargets(file);
         return { name: "one scene" };
       });
       loader.setMeshoptDecoder(MeshoptDecoder);
       const { scene, parser } = await loader.parseAsync(data, "");
+      await checkSparse(json.accessors ?? [], (view) => parser.getDependency("bufferView", view));
       // The loader numbers equal names, removes characters from them and makes one mesh per material.
       // Take the names from the file, and make one part of each node.
       const node = (o: Object3D) => json.nodes?.[parser.associations.get(o)?.nodes ?? -1];

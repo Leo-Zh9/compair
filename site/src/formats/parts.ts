@@ -7,6 +7,7 @@ import type { Look } from "./look.ts";
 import { atRest } from "./bones.ts";
 import { instanceId } from "./shapes.ts";
 import { Unsupported } from "./unsupported.ts";
+import { unsupportedMorph } from "./unfold.ts";
 
 export function part(
   name: string,
@@ -50,16 +51,22 @@ export function join(parts: ParsedPart[]): ParsedPart {
   return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
 }
 
-// glTF POSITION deltas were checked against the source before loading. Keep their initial pose in double
-// precision, with a separate geometry identity for each weight vector; shared base meshes remain unchanged.
+// glTF targets were checked against the source before loading. Keep their initial pose in double precision, with a
+// separate geometry identity for each weight vector; shared base meshes remain unchanged. Bones move it after that.
 function morphed(mesh: Mesh, cache: WeakMap<BufferGeometry, Map<string, BufferGeometry>>) {
   const g = mesh.geometry, weights = mesh.morphTargetInfluences;
   if (!weights?.length) return atRest(mesh);
   const deltas = g.morphAttributes.position, base = g.getAttribute("position");
-  if (mesh instanceof SkinnedMesh || !g.morphTargetsRelative || !base || !deltas ||
+  if (!g.morphTargetsRelative || !base || !deltas ||
       Object.keys(g.morphAttributes).some((key) => key !== "position") || deltas.length !== weights.length ||
       !weights.every(Number.isFinite) || deltas.some((a) => a.count !== base.count || a.itemSize !== 3))
-    throw new Unsupported("Export the model without morph targets. Only unskinned triangle meshes with non-sparse POSITION-only targets are supported.");
+    throw unsupportedMorph();
+  for (const a of deltas)
+    for (let i = 0; i < a.count; i++) if (!Number.isFinite(a.getX(i) + a.getY(i) + a.getZ(i))) throw new Error("Invalid glTF morph vertex.");
+  if (g.index && (g.index.count % 3 || g.index.array.some((i) => !Number.isInteger(i) || i < 0 || i >= base.count)))
+    throw new Error("Invalid glTF morph triangle.");
+  if (!g.index && base.count % 3) throw new Error("Invalid glTF morph triangle.");
+  if (mesh instanceof SkinnedMesh && mesh.skeleton) return atRest(mesh);
   const key = JSON.stringify(weights), poses = cache.get(g) ?? new Map<string, BufferGeometry>();
   cache.set(g, poses);
   const existing = poses.get(key);
@@ -68,18 +75,11 @@ function morphed(mesh: Mesh, cache: WeakMap<BufferGeometry, Map<string, BufferGe
   for (let i = 0; i < base.count; i++) {
     for (let k = 0; k < 3; k++) {
       let value = base.getComponent(i, k);
-      for (let t = 0; t < deltas.length; t++) {
-        const delta = deltas[t].getComponent(i, k);
-        if (!Number.isFinite(delta)) throw new Error("Invalid glTF morph vertex.");
-        value += delta * weights[t];
-      }
+      for (let t = 0; t < deltas.length; t++) value += deltas[t].getComponent(i, k) * weights[t];
       if (!Number.isFinite(value)) throw new Error("Invalid glTF morph vertex.");
       positions[i * 3 + k] = value;
     }
   }
-  if (g.index && (g.index.count % 3 || g.index.array.some((i) => !Number.isInteger(i) || i < 0 || i >= base.count)))
-    throw new Error("Invalid glTF morph triangle.");
-  if (!g.index && base.count % 3) throw new Error("Invalid glTF morph triangle.");
   const posed = new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3)).setIndex(g.index);
   poses.set(key, posed);
   return posed;
