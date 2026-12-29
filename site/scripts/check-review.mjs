@@ -1225,13 +1225,14 @@ async function mainReview() {
     await filesDialog.waitFor();
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
-    await filesDialog.getByText(/Files stay on this device/).waitFor();
+    await filesDialog.getByText("Files stay on this device.", { exact: true }).waitFor();
+    await filesDialog.getByText("Comparison limits", { exact: true }).click();
     await filesDialog.getByText(/URDF, expanded Xacro and basic DXF\./).waitFor();
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
     const emptyStage = p.locator(".studio-stage-empty");
-    await emptyStage.getByText(/drop them on this page\. Files stay on this device\..* STEP, IGES/).waitFor();
+    await emptyStage.getByText("Files stay on this device.", { exact: true }).waitFor();
     assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 4);
     await p.getByRole("button", { name: "Choose files", exact: true }).click();
     await filesDialog.waitFor();
@@ -2958,6 +2959,7 @@ const groups = [
     studioComparisonSettings,
     studioUnitRefit,
     studioLocalHistory,
+    studioSampleMenu,
     earlierSaves,
     checkResponsive,
     checkCompactSplit,
@@ -3880,7 +3882,7 @@ async function studioComparisonSettings() {
     const limits = files.locator(".studio-comparison-limits");
     await limits.locator("summary").click();
     assert.match(await limits.innerText(), /Surface samples can miss small changes/);
-    assert.doesNotMatch(await limits.innerText(), /URDF|DXF/);
+    assert.doesNotMatch(await limits.locator(".prose-list").innerText(), /URDF|DXF/);
     await limits.locator("summary").click();
     assert.equal(await settings.evaluate(el => el.open), false);
     await expandSettings();
@@ -4510,7 +4512,7 @@ async function studioSampleAbort() {
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
-        assert.match(await p.locator(".studio-files-trigger").innerText(), /Jubilee Extruder/);
+        assert.match(await p.locator(".studio-sample-trigger").innerText(), /Jubilee Extruder/);
       }
       if(action==="leave") await p.waitForURL(root);
       await p.close();
@@ -4587,6 +4589,111 @@ async function studioLocalHistory() {
     assert.equal(await row.getAttribute("aria-pressed"), "true");
     assert.equal(await wipe.getAttribute("aria-pressed"), "false");
     console.log("Local review restores selection/layout edits during sample loading and later Back/Forward selection/layout/decision edits");
+  } finally { await browser.close(); }
+}
+
+// While a sample is open, the top bar has a menu of the samples.
+async function studioSampleMenu() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const [width, height, touch] of [[1280, 800, false], [820, 1180, true], [390, 844, true], [320, 568, true]]) {
+      const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
+      p.setDefaultTimeout(18000);
+      const press = locator => touch ? locator.tap() : locator.click();
+      const trigger = p.locator(".studio-sample-trigger");
+      const menu = p.getByRole("listbox", { name: "Samples" });
+      const opened = async (id, label) => {
+        await trigger.getByText(label, { exact: true }).waitFor();
+        await p.waitForURL(root + "studio/?sample=" + id);
+      };
+      const choose = async label => {
+        await press(trigger);
+        await press(menu.getByRole("option", { name: label, exact: true }));
+        assert.equal(await menu.count(), 0);
+      };
+      await p.goto(root + "studio/");
+      await opened("jubilee-groovemount", "Jubilee Extruder");
+      await press(trigger);
+      assert.deepEqual(await menu.getByRole("option").allTextContents(),
+        ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"]);
+      assert.equal(await menu.locator("[aria-selected=true]").textContent(), "Jubilee Extruder");
+      assert.ok(await menu.evaluate(el => {
+        const box = el.getBoundingClientRect(), last = el.lastElementChild.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && last.height >= 40 &&
+          el.contains(document.elementFromPoint(last.x + last.width / 2, last.y + last.height / 2));
+      }), `the menu is clipped or covered at ${width}px`);
+      await press(p.locator(".studio-files-trigger"));
+      await p.getByRole("dialog", { name: "Files and versions" }).waitFor();
+      assert.equal(await menu.count(), 0, "the menu stays open under the files window");
+      await p.keyboard.press("Escape");
+
+      const entries = await p.evaluate(() => history.length);
+      await choose("Voron Tap");
+      await opened("voron-tap-r6-r8", "Voron Tap");
+      await choose("Gantry · 3 Versions");
+      await opened("gantry-3way", "Gantry · 3 Versions");
+      assert.equal(await p.evaluate(() => history.length), entries, "switching samples adds no history entry");
+      if (touch) {
+        await p.close();
+        continue;
+      }
+
+      await trigger.focus();
+      for (const key of ["Enter", "Home", "ArrowDown", "ArrowDown", "Enter"]) await p.keyboard.press(key);
+      await opened("stealthburner-cw2", "Stealthburner CW2");
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+      await p.keyboard.press("Enter");
+      await menu.waitFor();
+      await p.keyboard.press("Escape");
+      assert.equal(await menu.count(), 0);
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+
+      // The current sample, chosen while another one loads, stays.
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      const slow = "**/samples/voron-tap-r6-r8/report.json";
+      await p.route(slow, async route => { await held; await route.continue(); });
+      const asked = p.waitForRequest(slow);
+      await choose("Voron Tap");
+      await asked;
+      await choose("Stealthburner CW2");
+      release();
+      await p.waitForTimeout(2000);
+      await opened("stealthburner-cw2", "Stealthburner CW2");
+      await p.unroute(slow);
+
+      // The inspector stays closed here, so its count takes room in the top bar too.
+      await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+      for (const label of ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"]) {
+        await p.setViewportSize({ width: 700, height });
+        await choose(label);
+        await trigger.getByText(label, { exact: true }).waitFor();
+        await p.locator(".studio-badge-count").waitFor();
+        for (const wide of [700, 820, 1024, 1100, 1180, 1280, 1440]) {
+          await p.setViewportSize({ width: wide, height });
+          assert.deepEqual(await trigger.locator(".studio-files-trigger-name").evaluate(el => {
+            const left = el.closest(".studio-topbar-left"), center = document.querySelector(".studio-topbar-center");
+            return {
+              cut: el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > left.getBoundingClientRect().right,
+              clipped: left.scrollWidth > left.clientWidth,
+              overlaps: left.getBoundingClientRect().right > center.getBoundingClientRect().left,
+              scrolls: document.documentElement.scrollWidth > innerWidth,
+            };
+          }), { cut: false, clipped: false, overlaps: false, scrolls: false }, `${label} at ${wide}px`);
+        }
+      }
+
+      // An earlier link opens a sample that the menu names but does not list.
+      await p.goto(root + "studio/?sample=gantry-review");
+      await trigger.getByText("Gantry Assembly", { exact: true }).waitFor();
+      await trigger.click();
+      assert.equal(await menu.getByRole("option").count(), 4);
+      assert.equal(await menu.locator("[aria-selected=true]").count(), 0);
+      await p.close();
+    }
+    console.log("the menu of samples names the sample at every width and switches by mouse, touch and keyboard");
   } finally { await browser.close(); }
 }
 
