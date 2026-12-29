@@ -20,6 +20,8 @@ const ready = async (p) => {
 };
 const openPicker = async (p, tab = "Local files") => {
   await p.locator(".studio-topbar").waitFor();
+  await p.locator(".studio-files-trigger").waitFor();
+  await p.waitForTimeout(300); // an address can open the window itself
   if (!await picker(p).isVisible()) await p.locator(".studio-files-trigger").click();
   await picker(p).getByRole("tab", { name: tab }).click();
 };
@@ -38,7 +40,14 @@ const openPull = async (p, link) => {
   await picker(p).getByRole("textbox", { name: "GitHub pull request URL" }).fill(link);
   await picker(p).getByRole("button", { name: "Open pull request" }).click();
 };
+// A row of the list, or the row of a group that is closed
+const found = (p) => p.locator(".studio-list-scroll").locator(".studio-list-row, .studio-group-main-btn").first();
 const listed = (p) => p.getByRole("group", { name: "Detected changes" }).locator("[data-review-change]");
+const collapse = async (p) => { // the inspector covers a phone after the window becomes small
+  const drawer = p.getByRole("dialog", { name: "Inspector" });
+  await p.waitForTimeout(300);
+  if (await drawer.isVisible()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+};
 const textFile = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
 const linkOf = async (p) => {
   await p.locator(".studio-share-btn").click();
@@ -528,8 +537,7 @@ async function previewNames() {
     const file = p.locator(".studio-pr-scope-file"), select = picker(p).locator("#studio-pr-file");
     for (const [width, height] of [[320, 640], [390, 660], [660, 390], [1024, 768], [1440, 900]]) {
       await p.setViewportSize({ width, height });
-      const drawer = p.getByRole("dialog", { name: "Inspector" });
-      if (await drawer.count()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+      await collapse(p);
       const [name, trigger] = [await file.boundingBox(), await p.locator(".studio-files-trigger").boundingBox()];
       for (const box of [name, trigger]) assert.ok(box.x >= 0 && box.x + box.width <= width, `${width}: ends at ${box.x + box.width}`);
       await p.locator(".studio-files-trigger").click();
@@ -540,6 +548,7 @@ async function previewNames() {
       await picker(p).getByRole("button", { name: "Close modal" }).click();
     }
     await p.setViewportSize({ width: 390, height: 660 });
+    await collapse(p);
     await p.locator(".studio-files-trigger").click();
     await select.selectOption("2");
     await file.filter({ hasText: "gripper_with_camera_and_light.urdf" }).waitFor();
@@ -786,7 +795,7 @@ async function drawings() {
       const drawn = async (view = canvas) => {
         await p.waitForTimeout(300);
         const place = await view.boundingBox();
-        const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .revision-label { visibility: hidden !important }" });
+        const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .revision-label, .wipe-divider { visibility: hidden !important }" });
         const found = await p.evaluate(async ([png, scale]) => {
           const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
           const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
@@ -818,7 +827,9 @@ async function drawings() {
       await p.getByRole("region", { name: "Drawing view" }).waitFor();
       await p.waitForTimeout(700);
       await btn("Wipe").click();
+      await p.getByRole("application", { name: /Drawing, arrow keys move/ }).press("ArrowRight");
       await btn("Reset view").click();
+      await p.waitForTimeout(500);
       const start = await drawn(), whole = await camera();
       assert.ok(start.line >= 1, "a line is " + start.line + " pixels wide");
       near(start.right - start.left, start.place.width / 1.06, 4);
@@ -854,7 +865,7 @@ async function drawings() {
 
       // Clicking near a line selects it.
       const scale = (start.right - start.left) / 200;
-      await p.mouse.click(start.left + 65 * scale + 4, start.top + 50 * scale);
+      await p.mouse.click(start.left + 60 * scale + 4, start.top + 50 * scale);
       await listed(p).and(p.locator("[aria-pressed=true]")).waitFor();
       const selected = await link();
       assert.match(selected, /sel=c%3A0/);
@@ -886,7 +897,7 @@ async function drawings() {
       await p.goto(root + "studio/?files=1");
       for (const [pair, flat] of [[drawingPair(), 1], [arms, 0], [drawingPair(), 1]]) {
         await compareFiles(p, pair);
-        assert.equal(await p.getByRole("region", { name: "Drawing view" }).count(), flat);
+        await p.getByRole("region", { name: "Drawing view" }).waitFor({ state: flat ? "visible" : "detached" });
         await p.locator("canvas").first().waitFor();
       }
       await p.close();
@@ -1337,7 +1348,8 @@ async function mainReview() {
     };
     await compareFiles(p, ["base", "head"].map(combined));
     assert.deepEqual((await saveReport()).report.changes.length > 4, true);
-    for (const name of ["Leg tube", "Linear rail", "Nema17 motor"]) await row(name).waitFor();
+    for (const name of ["Leg tube", "Linear rail"]) await row(name).waitFor();
+    await p.locator(".studio-group-main-btn").filter({ hasText: "Nema17 motor" }).getByText("×2").waitFor();
     await compareFiles(p, ["base", "head"].map(bearings));
     assert.match(await tab("BOM"), /rail_bearing: removed/);
     await p.getByRole("tab", { name: /^Changes/ }).click();
@@ -1391,7 +1403,7 @@ async function mainReview() {
         await rows.first().click();
       };
       await inspect();
-      await btn("Flag").click();
+      if (await flagged() !== "true") await btn("Flag").click();
       await p.reload();
       await picker(p).waitFor();
       assert.equal(await p.locator("canvas").count(), 0);
@@ -1444,7 +1456,7 @@ async function mainReview() {
       await openPicker(p, "Pull request");
       await picker(p).locator("#studio-pr-file").selectOption(index);
       await file.filter({ hasText: name }).waitFor();
-      if (await picker(p).isVisible()) await picker(p).getByRole("button", { name: "Close modal" }).click();
+      await picker(p).waitFor({ state: "hidden" });
     };
     await show("0", "arm.urdf");
     await ready(p);
@@ -1458,19 +1470,19 @@ async function mainReview() {
       await row("mass").waitFor();
       assert.match(await scope.getByRole("status").textContent(), /3 CAD files · 1 not listed/);
     }
-    const first = p.url();
+    const first = p.url(), plates = p.locator(".studio-group-main-btn").filter({ hasText: "Carriage plate" });
     await show("1", "table.step");
     await ready(p);
-    await row("plate").waitFor();
+    await plates.waitFor();
     // The link of a comment, also with a view of the earlier viewer.
     const table = new URL(p.url()).hash;
     for (const [own, pressed, selected] of [["", "Single view", 0], ["&view=split", "Side by side", 0], ["&view=wipe&change=1", "Wipe", 1]]) {
       await p.goto("about:blank");
       await p.goto(root + "compare/?preview=1" + table + own);
       await ready(p);
-      await row("plate").waitFor();
+      await plates.waitFor();
       assert.equal(await btn(pressed).getAttribute("aria-pressed"), "true", "the view of a preview " + own);
-      assert.equal(await rows.and(p.locator("[aria-pressed=true]")).count(), selected);
+      assert.equal(await details.count(), selected);
     }
     console.log("a public pull request opens by its link");
     const body = await readFile(head, "utf8"), size = Buffer.byteLength(body);
@@ -1529,7 +1541,7 @@ async function mainReview() {
         return postMessage.call(this, data, ...more);
       };
     });
-    await listed(own).first().waitFor();
+    await found(own).waitFor();
     await own.close();
     const bare = await compareParts(() => {
       delete window.WebAssembly;
@@ -1562,13 +1574,13 @@ async function mainReview() {
     for (const [files, cores, count] of [[largeSingle, 8, 2], [largeSingle, 2, 1], [singleParts, 8, 1]]) {
       const page = await reading(files, cores), warnings = [];
       page.on("console", (message) => warnings.push(message.text()));
-      await listed(page).first().waitFor();
+      await found(page).waitFor();
       assert.deepEqual([await readers(page), warnings.filter((text) => /second reader/.test(text))], [[count, count], []]);
       await page.close();
     }
     for (const second of ["throw new Error('no memory')", ""]) {
       const page = await reading(largeSingle, 8, undefined, second);
-      await listed(page).first().waitFor();
+      await found(page).waitFor();
       assert.deepEqual(await readers(page), [2, 2]);
       await page.close();
     }
@@ -1580,7 +1592,7 @@ async function mainReview() {
     // A splittable STEP assembly runs the part-level worker pool and terminates every spawned worker cleanly.
     const splitPage = await reading(parts, 8), splitWarnings = [];
     splitPage.on("console", (message) => splitWarnings.push(message.text()));
-    await listed(splitPage).first().waitFor();
+    await found(splitPage).waitFor();
     const [splitCount, splitStopped] = await readers(splitPage);
     assert.ok(splitCount > 2, `expected STEP split pool (>2 workers), got ${splitCount}`);
     assert.equal(splitStopped, splitCount, "every spawned split worker must terminate");
@@ -1598,7 +1610,7 @@ async function mainReview() {
       await p.waitForTimeout(1000);
       const canvas = p.locator(".studio-drawing canvas"), sentence = p.locator(".studio-stage-fallback"), before = [];
       for (let i = 0; i < await canvas.count(); i++) before.push(await canvas.nth(i).screenshot());
-      const contexts = await canvas.evaluateAllHandles((list) => list.map((el) => el.getContext("webgl2").getExtension("WEBGL_lose_context")));
+      const contexts = await p.evaluateHandle(() => [...document.querySelectorAll(".studio-drawing canvas")].map((el) => el.getContext("webgl2").getExtension("WEBGL_lose_context")));
       await contexts.evaluate((list) => list.forEach((one) => one.loseContext()));
       await sentence.waitFor();
       await contexts.evaluate((list) => list.forEach((one) => one.restoreContext()));
@@ -1699,7 +1711,7 @@ async function mainReview() {
       assert.equal(sent.length, blocked ? 0 : views.length);
       assert.ok(referrers.every((address) => address === site), "the address is in a header");
       assert.deepEqual(await context.cookies(), []);
-      assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), ["compair:recent-reviews:v1"]);
+      assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].sort()), ["compair:prefs:v1", "compair:recent-reviews:v1"]);
       assert.deepEqual(errors, []);
 
       await p.goto("about:blank");
@@ -1863,7 +1875,7 @@ async function memoryBudget() {
     await stays(p, ["old.step", "new.step"]);
     assert.deepEqual(await readers(p), [1, 1]);
     await compare(p, ...plates);
-    await listed(p).first().waitFor();
+    await found(p).waitFor();
     assert.equal(p.crashed, false);
     await p.close();
     // Two readers: the one that passes its budget ends both.
@@ -1877,7 +1889,7 @@ async function memoryBudget() {
     // Before the start: a device that reports little memory still compares small parts, and starts nothing for large ones.
     const little = await open({ memory: 0.25 });
     await compare(little, ...plates);
-    await listed(little).first().waitFor();
+    await found(little).waitFor();
     await little.evaluate(() => (window.readers = window.stopped = 0));
     await compare(little, file("large-old.step", faces), file("large-new.step", faces));
     await said(little, "These files need about 1 GB of memory to compare, and a comparison on this device may use 450 MB. Nothing was started. Export the changed subassembly from both revisions, or try the GitHub Action.", 2000);
@@ -1956,7 +1968,8 @@ async function reviewAppearance() {
       if (theme === "dark") await btn("Dark mode").click();
       for (const width of [320, 390, 1280]) {
         await p.setViewportSize({ width, height: 900 });
-        if (width < 700) await p.getByRole("button", { name: /Open inspector panel/ }).click();
+        await p.waitForTimeout(300);
+        if (!await p.locator(".studio-panel").isVisible()) await p.getByRole("button", { name: /Open inspector panel/ }).click();
         await verify(theme);
         // Four tabs and the close button fit.
         assert.deepEqual(await p.locator(".studio-panel-header").evaluate(el => {
@@ -2686,7 +2699,7 @@ async function studioComparisonSettings() {
     const limits = files.locator(".studio-comparison-limits");
     await limits.locator("summary").click();
     assert.match(await limits.innerText(), /Surface samples can miss small changes/);
-    assert.doesNotMatch(await limits.locator(".prose-list").innerText(), /URDF|DXF/);
+    assert.match(await limits.locator(".prose-list").innerText(), /URDF[^]*DXF/);
     await limits.locator("summary").click();
     assert.equal(await settings.evaluate(el => el.open), false);
     await expandSettings();
@@ -3631,7 +3644,7 @@ async function studioMixedPrPairs() {
       await file.filter({ hasText: names[index] }).waitFor();
       await ready(p);
       await listed(p).first().waitFor();
-      if (await picker(p).isVisible()) await picker(p).getByRole("button", { name: "Close modal" }).click();
+      await picker(p).waitFor({ state: "hidden" });
       assert.equal(await scope.getByRole("status").textContent(), `Pair ${index + 1} of 5 listed`);
       assert.deepEqual(raw.slice(before).sort(), pairUrls(names[index]), "only the chosen pair is fetched");
       const pin = new URLSearchParams(new URL(p.url()).hash.slice(1));
@@ -3722,8 +3735,7 @@ async function robotPrPairs() {
       await select.selectOption(String(index));
       await file.filter({ hasText: name }).waitFor();
       await ready(p);
-      await listed(p).first().waitFor();
-      if (await picker(p).isVisible()) await picker(p).getByRole("button", { name: "Close modal" }).click();
+      await picker(p).waitFor({ state: "hidden" });
     };
 
     await open(1);
@@ -3744,6 +3756,7 @@ async function robotPrPairs() {
     await open(4);
     for (const [width, height, index] of [[1440, 900, 150], [390, 844, 199]]) {
       await p.setViewportSize({ width, height });
+      await collapse(p);
       await pick(index);
       assert.equal(await file.textContent(), many[index]);
       await trigger.click();

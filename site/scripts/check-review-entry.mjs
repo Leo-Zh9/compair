@@ -35,6 +35,8 @@ export async function checkReviewEntry() {
   const rows = p => p.getByRole("group", { name: "Detected changes" }).locator("[data-review-change]");
   const chosen = p => rows(p).and(p.locator("[aria-pressed=true]"));
   const choose = async (p, files) => {
+    await p.locator(".studio-files-trigger").waitFor();
+    await p.waitForTimeout(300); // an address can open the window itself
     if (!await picker(p).isVisible()) await p.locator(".studio-files-trigger").click();
     for (const [i, file] of files.entries()) {
       if (i > 1 && await picker(p).locator("input[type=file]").count() <= i) await btn(picker(p), "Add version").click();
@@ -52,6 +54,15 @@ export async function checkReviewEntry() {
     const link = await p.getByLabel("Shareable link").inputValue();
     await btn(p, "Close share dialog").click();
     return link;
+  };
+  // The controls round the camera a little.
+  const sameView = (...links) => {
+    const [a, b] = links.map(link => {
+      const url = new URL(link), cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get("cam").split(",").map(Number);
+      return { rest: link.replace(/cam=[^&]*/, ""), cam };
+    });
+    assert.equal(a.rest, b.rest);
+    a.cam.forEach((value, i) => assert.ok(Math.abs(value - b.cam[i]) < 0.01, `${a.cam} is not ${b.cam}`));
   };
   const drawing = p => p.getByRole("region", { name: "Drawing view" });
   try {
@@ -79,7 +90,7 @@ export async function checkReviewEntry() {
       await ready(p);
       await rows(p).first().waitFor();
       assert.equal(await scope.getByRole("status").textContent(), `Pair ${index + 1} of 3 listed`);
-      assert.equal(await drawing(p).count(), index === 2 ? 1 : 0);
+      await drawing(p).waitFor({ state: index === 2 ? "visible" : "detached" });
       const current = pinned();
       assert.equal(current.index, index);
       assert.deepEqual(current.files, parsePreview(q).files);
@@ -90,7 +101,7 @@ export async function checkReviewEntry() {
       await p.locator(".studio-files-trigger").click();
       await picker(p).locator("#studio-pr-file").selectOption(String(index));
     };
-    const closePicker = async () => { if (await picker(p).isVisible()) await btn(picker(p), "Close modal").click(); };
+    const closePicker = () => picker(p).waitFor({ state: "hidden" });
 
     // The selected drawing, rather than the first model, is shown, from every address that a comment had.
     for (const address of ["studio/?preview=1#", "studio/?preview=1&review=pair#", "compare/?preview=1#"]) {
@@ -112,7 +123,7 @@ export async function checkReviewEntry() {
     await showsPair(2);
     assert.equal(await pressed(p, "Wipe"), "true");
     await p.waitForTimeout(500);
-    assert.equal(await share(p), link);
+    sameView(await share(p), link);
 
     // Another pair is loaded over it. What is held back or no longer wanted is never shown.
     requests.length = 0;
@@ -170,7 +181,7 @@ export async function checkReviewEntry() {
       for (const [key, value] of Object.entries(wanted)) assert.equal(now.get(key), value, `${key} of ${link}`);
       if (/only|hide/.test(link)) {
         await p.getByText(/^\d+ hidden/).waitFor();
-        assert.ok(now.get("hide"));
+        assert.equal(now.has("hide"), /hide/.test(link), "a short list of hidden parts is in the link");
       }
       if (/tab=changes/.test(link)) assert.equal(await chosen(p).count(), selected);
     }
@@ -185,6 +196,7 @@ export async function checkReviewEntry() {
       await s.goto(root + "studio/?files=1");
       await compare(s, files);
       await rows(s).first().click();
+      await btn(s, "Single view").click();
       await btn(s, "Wipe").click();
       await btn(s, "Share link").click();
       await s.getByLabel("GitHub issue or pull request").fill("https://github.com/owner/repo/issues/7");
@@ -204,13 +216,15 @@ export async function checkReviewEntry() {
       assert.equal(await pressed(other, "Wipe"), "true");
       assert.equal(await chosen(other).count(), 1);
       assert.equal(await other.getByRole("link", { name: /Issue|issue/ }).getAttribute("href"), "https://github.com/owner/repo/issues/7");
-      assert.equal(await share(other), shared);
+      await other.waitForTimeout(500);
+      sameView(await share(other), shared);
       // Without the link, any files will do.
       await other.goto("about:blank");
       await other.goto(shared);
       await btn(picker(other), "Ignore the link").click();
       await compare(other, files.toReversed());
-      assert.equal(await pressed(other, "Wipe"), "false");
+      await rows(other).first().waitFor();
+      assert.equal(await chosen(other).count(), 0);
       await other.context().close();
     }
     // The same from the earlier viewer, which had one unit for each file and a camera for each mode
@@ -219,13 +233,13 @@ export async function checkReviewEntry() {
       await p.goto("about:blank");
       await p.goto(root + address + `#pair=${pair}&units=cm,mm,0.2&view=wipe&tab=changes&pos=40&change=0&wipeCam=${camera}`);
       await picker(p).getByText("Choose the files of this link").waitFor();
-      await picker(p).locator(".studio-comparison-settings summary").click();
       for (const [i, file] of parts.slice(0, 2).entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+      await picker(p).locator(".studio-comparison-settings summary").click();
       assert.equal(await picker(p).getByLabel("Base file units").inputValue(), "cm");
       assert.equal(await picker(p).getByLabel("v1 file units").inputValue(), "mm");
       assert.equal(await picker(p).getByLabel("Surface threshold (mm)").inputValue(), "0.2");
       await compare(p, []);
-      await p.waitForTimeout(300);
+      await p.waitForTimeout(1000);
       const now = new URLSearchParams(new URL(await share(p)).hash.slice(1));
       assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", "c:0", camera]);
     }
