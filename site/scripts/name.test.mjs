@@ -82,12 +82,37 @@ const kept = {
   "workers/geometry/compair_geom/damaged.py": ["|DATUM|"],
 };
 
+// Compatibility names are public machine interfaces, not a product spelling.
+// Match only the exact token in explicitly listed files, never a prefix of an
+// otherwise unknown old identifier.
+const unitAliases = ["DATUM_UNIT", "DATUM_BASE_UNIT", "DATUM_HEAD_UNIT", "DATUM_THRESHOLD"];
+const supportedAliases = {
+  "site/scripts/review.mjs": unitAliases,
+  "site/scripts/review-env.test.mjs": unitAliases,
+  "docs/formats.md": unitAliases,
+};
+function stripSupportedAliases(path, text) {
+  for (const alias of supportedAliases[path] ?? []) {
+    text = text.replace(new RegExp(`(?<![A-Za-z0-9_-])${alias}(?![A-Za-z0-9_-])`, "g"), "");
+  }
+  return text;
+}
+
+test("only the exact supported aliases in their own files are allowed", () => {
+  const legacy = /dat[ua]m(?![a-z])/i;
+  assert.doesNotMatch(stripSupportedAliases("site/scripts/review.mjs", "process.env.DATUM_UNIT"), legacy);
+  for (const invalid of ["DATUM_UNIT_EXTRA", "X_DATUM_UNIT", "DATUM_UNKNOWN", "Datum"]) {
+    assert.match(stripSupportedAliases("site/scripts/review.mjs", invalid), legacy);
+  }
+  assert.match(stripSupportedAliases("site/src/other.ts", "DATUM_UNIT"), legacy);
+});
+
 test("no tracked file says Datum", () => {
   const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
   assert.ok(tracked.length > 300);
   const found = tracked.filter((path) => {
     if (path.startsWith("results/") || path === "site/scripts/name.test.mjs") return false;
-    const text = (kept[path] ?? []).reduce((rest, allowed) => rest.replaceAll(allowed, ""), read(path));
+    const text = stripSupportedAliases(path, (kept[path] ?? []).reduce((rest, allowed) => rest.replaceAll(allowed, ""), read(path)));
     return /dat[ua]m(?![a-z])/i.test(path + "\n" + text);
   });
   assert.deepEqual(found, []);
