@@ -922,18 +922,9 @@ export function StudioApp() {
       }
       opts?.onInstall?.();
       setSampleId(id);
-      if (typeof window !== "undefined") {
-        const nextUrl = new URL(window.location.href);
-        if (nextUrl.searchParams.has("preview") || nextUrl.searchParams.get("sample") !== id) {
-          if (nextUrl.searchParams.has("preview")) {
-            nextUrl.search = "";
-            nextUrl.hash = "";
-          }
-          nextUrl.searchParams.set("sample", id);
-          nextUrl.searchParams.delete("files");
-          window.history.replaceState(window.history.state, "", nextUrl.toString());
-        }
-      }
+      // The view in a link belongs to the review that it opened.
+      if (new URLSearchParams(location.search).get("sample") !== id)
+        history.replaceState(history.state, "", "?sample=" + encodeURIComponent(id) + (setupInAddress() ? "&setup=1" : ""));
     } catch (err) {
       if (!abort.signal.aborted && compareAbortRef.current === abort) {
         const message = err instanceof Error ? err.message : "Could not load sample.";

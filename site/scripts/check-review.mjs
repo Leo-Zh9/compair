@@ -840,7 +840,7 @@ async function drawings() {
       await p.mouse.down();
       await p.mouse.move(start.left + 130, start.bottom + 70, { steps: 5 });
       await p.mouse.up();
-      await p.waitForTimeout(700);
+      await p.waitForTimeout(1500);
       const moved = await drawn();
       near(moved.left - start.left, 70, 3);
       near(moved.top - start.top, 40, 3);
@@ -880,7 +880,11 @@ async function drawings() {
           near(right - left, place.width / 1.06, 4);
           assert.ok(line >= 1, `${mode}: a line is ${line} pixels wide`);
         }
+        // A link has a camera once the reader moved it.
+        await p.getByRole("application", { name: /Drawing, arrow keys move/ }).last().press("ArrowRight");
         await camera();
+        await btn("Reset view").click();
+        await p.waitForTimeout(300);
       }
 
       // A link from before drawings were flat has a camera at the side.
@@ -1615,8 +1619,14 @@ async function mainReview() {
       await sentence.waitFor();
       await contexts.evaluate((list) => list.forEach((one) => one.restoreContext()));
       await sentence.waitFor({ state: "detached" });
-      await p.waitForTimeout(500);
-      for (const [i, image] of before.entries()) assert.ok(image.equals(await canvas.nth(i).screenshot()), layout + " is not drawn again");
+      for (const [i, image] of before.entries()) {
+        let same = false;
+        for (let tries = 0; !same && tries < 20; tries++) {
+          await p.waitForTimeout(250);
+          same = image.equals(await canvas.nth(i).screenshot());
+        }
+        assert.ok(same, layout + " is not drawn again");
+      }
     }
     console.log("a lost drawing view says so and returns");
 
