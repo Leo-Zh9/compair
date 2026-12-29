@@ -1084,7 +1084,7 @@ test("runTwoPhaseSplitCompare preserves Pass-1 on timeout and rethrows user abor
     },
   });
   assert.equal(preserved.phase, "pass1-preserved");
-  assert.ok(preserved.report.notes.some((n) => n.includes(PASS2_FALLBACK_MARKER) && n.includes("datum diff")));
+  assert.ok(preserved.report.notes.some((n) => n.includes(PASS2_FALLBACK_MARKER) && n.includes("compair diff")));
 
   const ac = new AbortController();
   await assert.rejects(

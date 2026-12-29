@@ -399,7 +399,7 @@ export function selectRefinementDefs(
 }
 
 export function appendPass2FallbackNote<T extends Report>(report: T, reason: string): T {
-  const note = `${PASS2_FALLBACK_MARKER} (${reason}). Completed Pass-1 results are preserved. Run the exact STEP CLI (datum diff) or GitHub Action for exact verification.`;
+  const note = `${PASS2_FALLBACK_MARKER} (${reason}). Completed Pass-1 results are preserved. Run the exact STEP CLI (compair diff) or GitHub Action for exact verification.`;
   const notes = report.notes ? [...report.notes] : [];
   if (!notes.some((n) => n.includes(PASS2_FALLBACK_MARKER))) notes.push(note);
   return { ...report, notes };

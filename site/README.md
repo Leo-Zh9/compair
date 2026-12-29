@@ -99,6 +99,6 @@ Publish only samples whose licenses allow redistribution. Public hardware sample
 
 ## Media and licenses
 
-`social/review.mp4` and `social/review.vtt` document an earlier interface and are excluded from the build. Production sources are in `scripts/demo/`. New social films should capture the current reviewer.
+Production sources for social films are in `scripts/demo/`. New films should capture the current reviewer.
 
 Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.

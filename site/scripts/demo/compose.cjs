@@ -45,14 +45,14 @@ function screen(scene){
 }
 async function hero(){
  let im=await loadImage('cut/rmain/'+Math.min(245,frame)+'.png'),sz=1020+8*t;
- g.drawImage(im,1400-sz/2,559-sz/2,sz,sz);g.save();g.translate(125-4*t,0);mark(0,100,53);text('datum',73,148,63,W,'strong');text('One revision.',0,435,133,W,'strong');rise(t-.28,45,()=>text('Four changes.',0,580,120,A,'strong'));rise(t-1.2,24,()=>text('Review every one in 3D.',0,713,51,W));text('GANTRY   /   DESIGNED SAMPLE',4,951,26,G,'numbers','left',.035);g.restore()
+ g.drawImage(im,1400-sz/2,559-sz/2,sz,sz);g.save();g.translate(125-4*t,0);mark(0,100,53);text('Compair',73,148,63,W,'strong');text('One revision.',0,435,133,W,'strong');rise(t-.28,45,()=>text('Four changes.',0,580,120,A,'strong'));rise(t-1.2,24,()=>text('Review every one in 3D.',0,713,51,W));text('GANTRY   /   DESIGNED SAMPLE',4,951,26,G,'numbers','left',.035);g.restore()
 }
 async function plates(){
  const idx=Math.min(245,Math.max(0,frame-240)),ims=await Promise.all([99,9].map(id=>loadImage('cut/r'+id+'/'+idx+'.png'))),sz=827+13*(t-4);
  text('A new 26 mm opening.',960,119,72,W,'strong','center');
  for(let k=0;k<2;k++){let x=500+k*920;g.drawImage(ims[k],x-sz/2,580-sz/2,sz,sz);text(k?'NEW REVISION':'OLD REVISION',x,968,29,k?A:G,'numbers','center',.035)}rect(959,300,2,580,'#303033');text('One shape change · two carriage plates',960,181,36,G,'sans','center');
 }
-function closing(){let dt=t-35.2;g.save();g.translate(960,513);g.scale(1.05-.015*dt,1.05-.015*dt);mark(-346,-111,151,(1-e(dt/.8))*10);text('datum',-152,27,185,W,'strong','left',-.064);rise(dt-.17,25,()=>text('Review STEP changes in 3D.',0,151,55,W,'sans','center'));rise(dt-.52,18,()=>text('datum-diff.vercel.app',0,250,38,A,'numbers','center',-.02));g.restore()}
+function closing(){let dt=t-35.2;g.save();g.translate(960,513);g.scale(1.05-.015*dt,1.05-.015*dt);mark(-437,-111,151,(1-e(dt/.8))*10);text('Compair',-243,27,185,W,'strong','left',-.064);rise(dt-.17,25,()=>text('Review STEP changes in 3D.',0,151,55,W,'sans','center'));rise(dt-.52,18,()=>text('compair-cad.vercel.app',0,250,38,A,'numbers','center',-.02));g.restore()}
 async function draw(i){frame=i;t=i/60;rect(0,0,1920,1080,B);
  if(t<4.15){g.save();g.globalAlpha=1-r(3.8,4.15);await hero();g.restore()}
  if(t>=3.9&&t<8.16){g.save();g.globalAlpha=r(3.9,4.18)*(1-r(7.86,8.16));await plates();g.restore()}

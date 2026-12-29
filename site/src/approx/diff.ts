@@ -415,7 +415,7 @@ const AGREE = 0.05; // mm between the shifts of parts that moved together
 const TRIES = 50;
 
 // The exporter may move the whole model. Take the shift that most parts of unchanged shape agree
-// on, by the rules of `datum diff` (docs/revisions.md): held by at least 3 parts and twice the
+// on, by the rules of `compair diff` (docs/revisions.md): held by at least 3 parts and twice the
 // next group, and by more than twice as many kinds of part as stayed where they were. Copies
 // count as far as one shift explains them. If none does, those that stayed count against it. Copies of
 // one part alone are no model.
@@ -1199,7 +1199,7 @@ export function approximateDiff(
     if (l.delta !== 0) changes.push({ category: "quantity_changed", level: "name", name: l.name, before: l.base_qty, after: l.head_qty, occ: { base: [], head: [] } });
   }
   // BOM by identical mesh: parts grouped by shape. A changed part counts in the
-  // group of its head counterpart, as in `datum diff`, so a reshaped part is not
+  // group of its head counterpart, as in `compair diff`, so a reshaped part is not
   // listed as one shape gone and another arrived.
   // A part with several bodies is one piece.
   type Cluster = { rep: Desc[]; names: Map<string, number>; base: number; head: number };

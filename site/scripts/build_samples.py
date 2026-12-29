@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Builds site/public/samples/<name>/ from a datum diff report and the extraction cache.
+"""Builds site/public/samples/<name>/ from a compair diff report and the extraction cache.
 
 Inputs per sample:
-  - the JSON report of `datum diff -format json BASE HEAD`
+  - the JSON report of `compair diff -format json BASE HEAD`
   - <cache>/extract/<version>/<sha256 of file>/extraction.json and mesh/<geometry>.glb
     for both sides (written by the same run)
 

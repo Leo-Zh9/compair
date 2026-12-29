@@ -8,11 +8,11 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 
 - Capability: given two STEP exports of an assembly, reports added, removed, reshaped, moved, re-parented and renamed components, BOM changes (per definition and per identical geometry) and the assemblies that contain each change.
 - Mechanism: assembly-aware STEP import (Open CASCADE XDE) separating definitions from placements; three-stage matching (exact evidence, scored candidates, Hungarian assignment with ambiguity detection); a layered geometric equivalence check (mass-property screen, aligned boolean symmetric difference, sampled surface deviation with Kabsch refinement for coincident solids); world-space position comparison with revision registration.
-- Code: `workers/geometry/datum_geom/{step_import,equivalence}.py`, `services/api/internal/{match,diff}`. Commits `ace80a7`, `8ffc483`.
+- Code: `workers/geometry/compair_geom/{step_import,equivalence}.py`, `services/api/internal/{match,diff}`. Commits `ace80a7`, `8ffc483`.
 - Baseline: matching by STEP product ids only, and by names plus assembly path.
 - Result, controlled: 16 FreeCAD revision pairs with ground truth. Combined matcher: 224/224 definitions, 494/494 instances, change precision and recall 1.000. Product ids only: 209/224, 455/494, change precision 0.153, recall 0.579. Names and path: 212/224, 460/494, 0.258, 0.658.
 - Result, real: 6 public revision pairs. On Voron Stealthburner Clockwork2 it reports the latch change a user found by diffing the STEP files in Voron-Stealthburner#24 (and `reprint` shows the released STL already had it), and reduces 53 apparent moves (a model-wide coordinate shift, re-framed sub-assemblies, renumbered screws) to 15 sub-millimetre ones. The other five reports agree with their upstream commit messages (`results/real/README.md`).
-- Reproduce: `make bench-a`; `make datasets && services/api/bin/datum diff .data/datasets/stealthburner-cw2/{base,head}.step`.
+- Reproduce: `make bench-a`; `make datasets && services/api/bin/compair diff .data/datasets/stealthburner-cw2/{base,head}.step`.
 - Limits: the controlled set is too clean to separate the geometry-based matchers; real pairs have no ground truth except CW2; identical anonymous parts that swap places are indistinguishable (3 of 61 wrong on the difficult pairs); the surface check is sampled and time-boxed; colour changes are noisy.
 
 ## 2. Incremental geometry analysis
@@ -30,7 +30,7 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 ## 3. Dependency queries in PostgreSQL
 
 - Capability: BOM, where-used, impacted-assembly and revision-comparison queries over revision-specific assembly graphs with shared sub-assemblies.
-- Mechanism: recursive CTEs (`datum_occurrences`, `datum_bom`, `datum_where_used`, `datum_impacted`) and a PL/pgSQL topological roll-up (`datum_bom_dag`) that visits each placement edge once instead of every path; composite foreign keys that keep both ends of an edge in one revision; a cycle-rejecting trigger; partial unique indexes enforcing one-to-one matching and a linear, append-only review history.
+- Mechanism: recursive CTEs (`compair_occurrences`, `compair_bom`, `compair_where_used`, `compair_impacted`) and a PL/pgSQL topological roll-up (`compair_bom_dag`) that visits each placement edge once instead of every path; composite foreign keys that keep both ends of an edge in one revision; a cycle-rejecting trigger; partial unique indexes enforcing one-to-one matching and a linear, append-only review history.
 - Code: `db/migrations/0001_functions.sql`, `0005`, `0006`, `db/src/schema.ts`. Commit `4daab43`.
 - Baseline: the path-expanding recursive CTE.
 - Result: on 531,433 occurrences (147 definitions, 861 edges), the roll-up returns identical rows in 11.9 ms vs 485 ms, and a two-revision BOM comparison takes 11.8 ms vs 817 ms. On 421 occurrences the roll-up is slower (2.3 ms vs 0.2 ms). An extra composite index sped up only large where-used (74 → 54 ms) and was not added.
@@ -41,7 +41,7 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 
 - Capability: uploads flow through extraction, persistence, comparison and analysis jobs across Go and Python workers, with live progress in the browser.
 - Mechanism: job queue in PostgreSQL (`SKIP LOCKED` claims, leases, owner tokens, bounded retries with backoff, dead jobs, a reaper); completion, follow-up job and outbox event in one transaction; outbox relay to Kafka keyed by revision; consumers idempotent by event id; SSE that sends a full snapshot on every connect.
-- Code: `db/migrations/0001_functions.sql` (job functions), `workers/geometry/datum_geom/worker.py`, `services/api/internal/{jobs,events,api}`. Commit `de6e6a2`.
+- Code: `db/migrations/0001_functions.sql` (job functions), `workers/geometry/compair_geom/worker.py`, `services/api/internal/{jobs,events,api}`. Commit `de6e6a2`.
 - Result: `scripts/recovery.sh` against the Compose stack: a worker frozen mid-extraction loses its lease, the other worker redoes the job (attempt 2), and the frozen worker's late completion is refused; one persist, revision ready, 71 placements as in the file (`results/recovery/`). `scripts/smoke.sh` pushes a controlled pair through upload, Kafka and the report, and matches ground truth.
 - Kubernetes (local k3d, one node): the same smoke test passed; the worker autoscaler scaled to 4 pods under load; a force-killed worker pod's job was redone by another pod after its lease expired, 75 s (`results/k8s/run-20261216.md`).
 - Limits: one Kafka broker; at-least-once delivery, no exactly-once claim; Kubernetes only on a local single-node cluster.
