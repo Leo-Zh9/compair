@@ -10,6 +10,7 @@ import {
   writeStudioPrefs,
   type PersistedTheme,
 } from "@/components/studio/studioPrefs";
+import { fadeTheme } from "@/lib/themeFade";
 import { seen } from "@/lib/analytics";
 import { extensions } from "@/formats/registry";
 import { softwareData } from "@/lib/discovery";
@@ -61,11 +62,11 @@ export default function Home() {
   const prevHtmlRef = useRef<{ bg: string; colorScheme: string; studioTheme: string | undefined } | null>(null);
 
   const toggleTheme = useCallback(() => {
-    setTheme((current) => {
+    fadeTheme(() => setTheme((current) => {
       const next: PersistedTheme = current === "light" ? "dark" : "light";
       writeStudioPrefs({ theme: next });
       return next;
-    });
+    }));
   }, []);
 
   useEffect(() => {

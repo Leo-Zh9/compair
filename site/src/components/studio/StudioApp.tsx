@@ -44,6 +44,7 @@ import {
   type VariantRevision,
 } from "./StudioViewport";
 import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs } from "./studioPrefs";
+import { fadeTheme } from "@/lib/themeFade";
 import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRecentReviews, saveRecentReview, withOmitted, type RecentReview } from "@/lib/recentReviews";
 import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
@@ -1826,7 +1827,7 @@ export function StudioApp({ away, onPair, linkedPull }:
   );
 
   const fitView = useCallback(() => setFitKey((k) => k + 1), []);
-  const toggleTheme = useCallback(() => setTheme((prev) => (prev === "light" ? "dark" : "light")), []);
+  const toggleTheme = useCallback(() => fadeTheme(() => setTheme((prev) => (prev === "light" ? "dark" : "light"))), []);
   const toggleLayout = useCallback(() => setLayout((prev) => (prev === "single" ? "split" : "single")), []);
   const toggleFade = useCallback(() => setFadeUnchanged((prev) => !prev), []);
   const toggleSync = useCallback(() => setSynced((prev) => !prev), []);
