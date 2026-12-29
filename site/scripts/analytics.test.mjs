@@ -57,8 +57,7 @@ test("only the type and the address of a page view are kept", () => {
 test("every sample has a page", () => {
   const names = JSON.parse(read("sample-index.json")).map((s) => s.name);
   const under = (prefix) => pages.filter((page) => page.startsWith(prefix)).sort();
-  assert.deepEqual(under("/compare/sample/"), names.map((name) => "/compare/sample/" + name).sort());
-  // The workbench has one sample of its own.
+  // One sample is Studio's alone.
   const studio = new Set([...names, ...STUDIO_SAMPLES.map((s) => s.id)]);
   assert.deepEqual(under("/studio/sample/"), [...studio].map((name) => "/studio/sample/" + name).sort());
 });
@@ -91,17 +90,17 @@ test("a page view leaves only from the real site, once for each state", () => {
     for (const page of ["/", "/", "/setup", "/setup", "/docs", "/docs", "/"]) seen(page);
     // Links that people already have open the same site at an earlier address.
     globalThis.location = new URL(OLD_SITE_URLS[0]);
-    seen("/compare/files");
+    seen("/studio/files");
     for (const earlier of OLD_SITE_URLS) {
       globalThis.location = new URL(earlier);
-      assert.equal(send(earlier + "compare/files"), site + "/compare/files");
+      assert.equal(send(earlier + "studio/files"), site + "/studio/files");
     }
     assert.deepEqual(scripts.map((script) => script.src), ["/_vercel/insights/script.js"]);
     assert.equal(scripts[0].dataset.disableAutoTrack, "1");
     assert.equal(document.referrer, "https://github.com/");
     const [first, ...views] = window.vaq;
     assert.deepEqual(first, ["beforeSend", onlyPage]);
-    assert.deepEqual(views, ["/", "/setup", "/docs", "/", "/compare/files"].map((page) => ["pageview", { route: page, path: page }]));
+    assert.deepEqual(views, ["/", "/setup", "/docs", "/", "/studio/files"].map((page) => ["pageview", { route: page, path: page }]));
   } finally {
     for (const name of ["window", "document", "location", "va", "vaq", "vam"]) delete globalThis[name];
   }

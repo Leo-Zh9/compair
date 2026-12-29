@@ -1,6 +1,6 @@
 import { extensions, kind, validate, type Settings } from "../formats/settings.ts";
 import { PRIORITY, type Category, type Occurrence, type Report, type Scene } from "../types.ts";
-import type { Decision, Decisions } from "./review.ts";
+import { saved, savedNames, type Decision, type Decisions } from "./review.ts";
 
 type RequestedSettings = Settings & { precision: NonNullable<Settings["precision"]> };
 type FilePin = { sha256: string; extension: string };
@@ -240,18 +240,15 @@ export function readReviewDecisions(scope: DecisionScope | null, storage?: Store
   }
 }
 
-// The earlier viewer kept each comparison under a key of its own, first with the product's earlier name.
-const earlierNames = (key: string) => [key, key.replace(/^compair:/, "datum:")];
-
-/** Move the decisions of the earlier viewer here, unless this comparison already has some. */
+/** Move the decisions that the earlier viewer kept under this key here, unless this comparison already has some. */
 export function moveEarlierDecisions(scope: DecisionScope | null, key: string, storage?: (Store & Pick<Storage, "removeItem">) | null) {
   if (!scope || !storage || Object.keys(readReviewDecisions(scope, storage)).length) return;
   try {
-    const found: unknown = JSON.parse(earlierNames(key).map(name => storage.getItem(name)).find(value => value !== null) ?? "{}");
+    const found: unknown = JSON.parse(saved(storage, key) ?? "{}");
     if (!object(found)) return;
     const valid = Object.fromEntries(Object.entries(found).filter(([row, decision]) => validatedDecisions({ [row]: decision }, scope)));
     if (!Object.keys(valid).length || !writeReviewDecisions(scope, valid as Decisions, storage)) return;
-    for (const name of earlierNames(key)) storage.removeItem(name);
+    for (const name of savedNames(key)) storage.removeItem(name);
   } catch {
     return; // unreadable, so it stays where it is
   }
@@ -270,7 +267,7 @@ export function writeFlags(sha: string, names: string[], storage?: Store | null)
 
 export function readFlags(sha: string, storage?: Store | null): string[] {
   try {
-    const found: unknown = JSON.parse(earlierNames(flagKey(sha)).map(name => storage?.getItem(name)).find(Boolean) ?? "[]");
+    const found: unknown = JSON.parse((storage && saved(storage, flagKey(sha))) ?? "[]");
     return Array.isArray(found) ? found.filter(name => typeof name === "string") : [];
   } catch {
     return [];

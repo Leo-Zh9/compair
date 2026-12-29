@@ -22,7 +22,6 @@ const inks: Record<StudioTheme, ViewerColors> = {
   light: { ...STUDIO_PALETTES.light, neutral: "#77756C", selected: STUDIO_PALETTES.light.cutFrame },
   dark: { ...STUDIO_PALETTES.dark, selected: STUDIO_PALETTES.dark.cutFrame },
 };
-const ANGLE: [number, number, number] = [0, 0, 1];
 
 export interface DrawingStageProps {
   variant: VariantRevision;
@@ -64,7 +63,9 @@ export function DrawingStage({
     pair.current = { variant, count: pair.current.count + 1, cameras };
   }
   const pointer = useRef({ x: 0, y: 0 });
+  const stage = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const mode: ViewMode = layout === "split" ? "split" : singleMode === "wipe" ? "wipe" : "overlay";
   const standard = layout === "single" && singleMode === "standard";
   const change = selected?.kind === "change" ? report.changes[selected.changeIndex] : undefined;
@@ -84,23 +85,33 @@ export function DrawingStage({
 
   useImperativeHandle(cameraRef, () => () => pair.current.cameras[mode === "split" ? "head" : mode]?.slice(0, 6) ?? null, [mode]);
 
+  // The browser can take the graphics context away, and give it back. Another layout or drawing has canvases of its own.
+  useEffect(() => {
+    const root = stage.current!, lost = new Set<EventTarget | null>(), listening = new AbortController();
+    const listen = (type: string, change: (canvas: EventTarget | null) => void) =>
+      root.addEventListener(type, e => { change(e.target); setStopped(lost.size > 0); }, { capture: true, signal: listening.signal });
+    listen("webglcontextlost", canvas => lost.add(canvas));
+    listen("webglcontextrestored", canvas => lost.delete(canvas));
+    return () => { listening.abort(); setStopped(false); };
+  }, [layout, variant]);
+
   useEffect(() => {
     onReady(!failed);
     return () => { onReady(false); onHover(null); };
   }, [failed, onReady, onHover]);
 
   return (
-    <div className="studio-stage studio-drawing" role="region" aria-label="Drawing view"
+    <div ref={stage} className="studio-stage studio-drawing" role="region" aria-label="Drawing view"
       onPointerMoveCapture={e => { pointer.current = { x: e.clientX, y: e.clientY }; }}>
-      {failed && (
+      {(failed || stopped) && (
         <div className="studio-stage-fallback">
           <div className="studio-stage-fallback-card studio-surface-bar">
-            <strong>Drawing view unavailable</strong>
-            <span>This browser has no WebGL. The change list and report download still work.</span>
+            <strong>{failed ? "Drawing view unavailable" : "The drawing view has stopped"}</strong>
+            <span>{failed && "This browser has no WebGL. "}The change list and report download still work.</span>
           </div>
         </div>
       )}
-      <ViewerGuard retry={mode} onFail={setFailed}>
+      <ViewerGuard retry={mode + pair.current.count} onFail={setFailed}>
         <Viewer3D
           key={pair.current.count}
           colors={inks[theme]}
@@ -111,10 +122,7 @@ export function DrawingStage({
           labels={labels}
           linked={synced}
           dim={!!selected || fadeUnchanged}
-          cutaway={false}
           active={change?.category}
-          framing={1}
-          angle={ANGLE}
           wipe={wipe}
           onWipe={onWipe}
           cameras={pair.current.cameras}
@@ -122,12 +130,6 @@ export function DrawingStage({
           hidden={hidden}
           frameKey={focusKey}
           fitKey={fitKey}
-          peak={0}
-          place={null}
-          onPlaces={() => {}}
-          openOnPart={false}
-          whole={false}
-          onOpen={() => {}}
           onPick={(side, i) => onPickTarget(i === null ? null : targetAt(variant, side, i, identities.key(variant.id, side, i)))}
           onHover={(side, i) => {
             if (i === null) return onHover(null);

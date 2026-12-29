@@ -1,5 +1,4 @@
 // Browser import families; only files from the same family can be compared.
-// The Studio workbench accepts the model family; the two-file reviewer accepts all three.
 type Family = "model" | "robot" | "drawing";
 type Group = "cad" | "mesh" | "structured";
 

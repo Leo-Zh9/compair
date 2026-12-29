@@ -8,12 +8,11 @@ import { FilesTrigger, IconChevronDown, StudioBrand, ThemeButton } from "../TopB
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
-import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Settings, type Unit } from "@/formats/settings";
+import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
-import { asset } from "@/lib/paths";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, revision, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
@@ -1891,7 +1890,7 @@ export function StudioApp() {
     }
   }, [shareUrl, showToast]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (shareOpen) setSharedCamera(cameraRef.current?.() ?? null);
   }, [shareOpen]);
 

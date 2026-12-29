@@ -75,7 +75,7 @@ const kept = {
   // What people saved in their browser.
   "site/src/lib/review.ts": ['"datum:"'],
   "site/scripts/visibility.test.mjs": ["datum:sample:"],
-  "site/src/components/app/ReviewColors.tsx": ["datam:review-colors:v1"],
+  "site/scripts/review-decision-store.test.mjs": ["datum:sample:", "datum:check:"],
   "site/scripts/check-review.mjs": ['"datum:"'],
   "apps/web/lib/hooks.ts": ['"datum."'],
   // The engineering term, in the names of STEP entities.

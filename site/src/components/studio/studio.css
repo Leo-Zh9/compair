@@ -41,9 +41,7 @@
 .studio-root,
 html[data-studio-theme="light"] .studio-root,
 .studio-setup,
-.studio-root[data-studio-theme="light"],
-.review-shell,
-.review-shell[data-studio-theme="light"] {
+.studio-root[data-studio-theme="light"] {
   color-scheme: light;
   --studio-bg: #F1EFE9;
   --studio-bg-stage: radial-gradient(ellipse 88% 76% at 50% 42%, #FAF9F4 0%, #F1EFE8 58%, #E4E1D7 100%);
@@ -95,9 +93,7 @@ html[data-studio-theme="light"] .studio-root,
 
 /* ── Optical Darkroom (Dark) ────────────────────────────────────────────── */
 html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
-.studio-root[data-studio-theme="dark"],
-html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
-.review-shell[data-studio-theme="dark"] {
+.studio-root[data-studio-theme="dark"] {
   color-scheme: dark;
   --studio-bg: #050505;
   --studio-bg-stage: #090909;
@@ -607,7 +603,6 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
 
 /* A drawing has its own view. It takes the stage's paper and ink. */
 .studio-drawing {
-  --color-bg: transparent;
   --color-line: var(--studio-hairline-strong);
 }
 .studio-drawing canvas {
@@ -1327,7 +1322,7 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   scrollbar-width: none;
 }
 .studio-panel-header .studio-panel-tab {
-  padding-inline: 7px;
+  padding-inline: 5px;
 }
 
 .studio-panel-tab:hover {
