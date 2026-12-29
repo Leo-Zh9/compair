@@ -1,6 +1,6 @@
 import { extensions, kind, validate, type Settings } from "../formats/settings.ts";
 import { PRIORITY, type Category, type Occurrence, type Report, type Scene } from "../types.ts";
-import { saved, savedNames, type Decision, type Decisions } from "./review.ts";
+import { saved, type Decision, type Decisions } from "./review.ts";
 
 type RequestedSettings = Settings & { precision: NonNullable<Settings["precision"]> };
 type FilePin = { sha256: string; extension: string };
@@ -240,17 +240,17 @@ export function readReviewDecisions(scope: DecisionScope | null, storage?: Store
   }
 }
 
-/** Move the decisions that the earlier viewer kept under this key here, unless this comparison already has some. */
-export function moveEarlierDecisions(scope: DecisionScope | null, key: string, storage?: (Store & Pick<Storage, "removeItem">) | null) {
-  if (!scope || !storage || Object.keys(readReviewDecisions(scope, storage)).length) return;
+/** The earlier viewer saved bare row numbers, not report identity. Never transfer them. */
+export function hasEarlierDecisions(key: string, storage?: Pick<Store, "getItem"> | null): boolean {
+  if (!storage) return false;
   try {
-    const found: unknown = JSON.parse(saved(storage, key) ?? "{}");
-    if (!object(found)) return;
-    const valid = Object.fromEntries(Object.entries(found).filter(([row, decision]) => validatedDecisions({ [row]: decision }, scope)));
-    if (!Object.keys(valid).length || !writeReviewDecisions(scope, valid as Decisions, storage)) return;
-    for (const name of savedNames(key)) storage.removeItem(name);
+    const raw = saved(storage, key);
+    if (!raw || raw.length > MAX_STORE_CHARS) return false;
+    const found: unknown = JSON.parse(raw);
+    return object(found) && Object.entries(found).some(([row, decision]) =>
+      rowKey.test(row) && (decision === "accepted" || decision === "investigate"));
   } catch {
-    return; // unreadable, so it stays where it is
+    return false; // unreadable storage stays untouched
   }
 }
 

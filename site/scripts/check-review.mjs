@@ -702,7 +702,7 @@ async function withoutWebGL() {
     await browser.close();
   }
 }
-// Decisions and flags that the earlier viewer saved are still there, and a cleared one stays cleared.
+// Earlier row numbers do not identify this report. Keep them in storage, and restore only new report-bound decisions.
 async function earlierSaves() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   try {
@@ -717,6 +717,7 @@ async function earlierSaves() {
       await listed(p).first().click();
       return await flag.getAttribute("aria-pressed") === "true";
     };
+    const legacyNotice = () => p.getByText("Earlier review decisions remain saved on this device, but cannot be matched to this report. Review the changes again.", { exact: true });
     const stored = () => p.evaluate(() => Object.keys(localStorage).filter((key) => /^\w+:(sample|local|github|check):/.test(key)).sort());
     const sample = JSON.parse(readFileSync(new URL("../src/sample-index.json", import.meta.url), "utf8")).find(({ name }) => name === "voron-tap-r6-r8");
     const revision = [sample.base, sample.head].map(({ commit }) => commit.slice(0, 12)).join("-");
@@ -730,25 +731,32 @@ async function earlierSaves() {
         for (const [key, value] of keys) localStorage.setItem(key.replace("compair:", product), value);
       }, [product, [[`compair:sample:voron-tap-r6-r8:${revision}`, '{"0":"investigate"}'], [`compair:local:${base}:${head}:mm,mm,0.15:v2`, '{"0":"investigate"}'],
         [github, '{"0":"investigate"}'], [`compair:check:${head}`, '["tip.obj"]']]]);
+      const original = await stored();
       await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=0");
       await ready(p);
       await flag.waitFor();
-      assert.equal(await flag.getAttribute("aria-pressed"), "true");
+      assert.equal(await flag.getAttribute("aria-pressed"), "false");
+      await legacyNotice().waitFor();
       await p.goto(root + "studio/?files=1");
       await compareFiles(p, pair);
-      assert.equal(await flagged(), true);
+      assert.equal(await flagged(), false);
+      await legacyNotice().waitFor();
       await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" },
         body: pair[route.request().url().includes(old) ? 0 : 1].buffer }));
       const preview = new URLSearchParams({ repo: "owner/tip", pr: "1", base: old, head: next, unit: "mm", t: "0.15", index: "0", old: files.old, new: files.next });
       await p.goto(root + "compare/?preview=1#" + preview);
       await ready(p);
-      assert.equal(await flagged(), true);
-      assert.deepEqual(await stored(), [`${product}check:${head}`], "a moved entry is gone");
+      assert.equal(await flagged(), false);
+      await legacyNotice().waitFor();
+      assert.deepEqual(await stored(), original, "old rows remain untouched");
       // What was flagged in a file is said when it is the old one of the next pair.
       await p.goto(root + "studio/?files=1");
       await compareFiles(p, [tip(2), tip(3)]);
       await p.getByText("Flagged on the previous revision: tip.obj.").waitFor();
       // A cleared decision stays cleared.
+      await compareFiles(p, pair);
+      assert.equal(await flagged(), false);
+      await flag.click();
       await compareFiles(p, pair);
       assert.equal(await flagged(), true);
       await flag.click();
@@ -757,7 +765,7 @@ async function earlierSaves() {
       await compareFiles(p, [tip(2), tip(3)]);
       assert.equal(await p.getByText("Flagged on the previous revision").count(), 0);
     }
-    console.log("reviews saved by the earlier viewer are still there");
+    console.log("old row numbers remain in storage without becoming decisions; new decisions restore safely");
   } finally {
     await browser.close();
   }

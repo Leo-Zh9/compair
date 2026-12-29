@@ -10,6 +10,7 @@ export type LocalOptions = { tolerance: number; precision: Precision };
 export const localDefaults: Readonly<LocalOptions> = Object.freeze({ tolerance: defaults.tolerance, precision: "auto" });
 
 export const unitlessModel = (file: File | null) => !!file && /^(stl|obj|brep)$/.test(ext(file.name));
+export const usesFallbackUnits = (file: File | null) => unitlessModel(file) || (!!file && ext(file.name) === "dxf");
 export const needsCadPrecision = (file: File | null) => !!file && formatForExtension(ext(file.name))?.group === "cad";
 
 export const isModel = (file: File | null) => !!file && formatForExtension(ext(file.name))?.family === "model";
@@ -28,8 +29,8 @@ export function localComparison(base: File, baseUnit: Unit, slots: readonly Loca
   const model = isModel(base);
   return filled.map(slot => {
     const settings: RequestedSettings = {
-      base: unitlessModel(base) ? baseUnit : defaults.base,
-      head: unitlessModel(slot.file) ? slot.unit : defaults.head,
+      base: usesFallbackUnits(base) ? baseUnit : defaults.base,
+      head: usesFallbackUnits(slot.file) ? slot.unit : defaults.head,
       tolerance: model ? options.tolerance : defaults.tolerance,
       precision: needsCadPrecision(base) || needsCadPrecision(slot.file) ? options.precision : "auto",
     };

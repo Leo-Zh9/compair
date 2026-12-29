@@ -83,7 +83,7 @@ export default function DocsPage() {
             <h2 id="sharing-title">Share and export</h2>
             <p>Export a Markdown or JSON report from Share. In the workbench it covers the base and the active revision, not all revisions. Reports can contain file names and other source details, so check what you share.</p>
             <p>View links do not include the contents of local files, so teammates need their own copies. Links to local files contain file fingerprints, units, the view and an issue or pull request you linked. Public PR links include the repository and revisions. Studio links to samples and public pull requests also include version names you typed, which our host receives when the link is opened.</p>
-            <p>Review decisions stay on your device. The same files and settings can restore them. A changed comparison may need a new review.</p>
+            <p>Review decisions stay on your device. The same files, settings and report can restore them. Decisions from the earlier viewer remain saved but cannot be matched to this report; review the changes again.</p>
             <p>This site counts page views with Vercel Web Analytics, without cookies. It records the page, the site you came from, browser and device type, and approximate location, never file contents or names.</p>
           </section>
           <section id="integration" aria-labelledby="integration-title">

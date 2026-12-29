@@ -17,14 +17,14 @@ import { withoutChanges } from "@/lib/remarks";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, revision, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
-import { decisionDigest, decisionScope, moveEarlierDecisions, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
+import { decisionDigest, decisionScope, hasEarlierDecisions, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedReview";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, usesFallbackUnits, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
 import { linkedFiles, linkView, pairUnits, type LinkedFiles, type LinkView } from "./studioLink";
@@ -508,6 +508,7 @@ export function StudioApp() {
   const setHoverInfo = useCallback((info: HoverInfo | null) => hoverTipRef.current?.show(info), []);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
+  const [earlierDecisions, setEarlierDecisions] = useState(false);
   const decisionsRef = useRef<Record<string, Decisions>>({});
   const decisionBindings = useRef(new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>());
   const pendingRefitFocus = useRef<{ variant: VariantRevision; trigger: HTMLButtonElement } | null>(null);
@@ -587,7 +588,7 @@ export function StudioApp() {
 
   // Install source, comparison and restored decisions together, only for the
   // request that is still current. No persistence writes during restoration.
-  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[], retainExactDecisions = false) => {
+  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[], retainExactDecisions = false, earlierKeys: readonly string[] = []) => {
     if (request.signal.aborted || compareAbortRef.current !== request) return false;
     const storage = decisionStorage();
     const next: Record<string, Decisions> = {};
@@ -611,6 +612,7 @@ export function StudioApp() {
     decisionsRef.current = next;
     decisionBindings.current = bindings;
     setDecisions(next);
+    setEarlierDecisions(earlierKeys.some(key => hasEarlierDecisions(key, storage)));
     setSource(nextSource);
     setVariants(revisions);
     setStartCamera(null);
@@ -901,9 +903,9 @@ export function StudioApp() {
         const scope = info.source === "demo" ? null : await decisionScope({
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
-        moveEarlierDecisions(scope, `compair:sample:${info.name}:${revision(info)}`, decisionStorage());
+        const earlierKey = `compair:sample:${info.name}:${revision(info)}`;
         opts?.beforeInstall?.();
-        if (!installReview(abort, nextSource, [rev], [scope])) return;
+        if (!installReview(abort, nextSource, [rev], [scope], false, [earlierKey])) return;
         resetReviewContext();
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
@@ -956,6 +958,7 @@ export function StudioApp() {
         decisionBindings.current = bindings;
         decisionsRef.current = savedDecisions;
         setDecisions(savedDecisions);
+        setEarlierDecisions(earlierDecisions);
         setVariants(variants);
         setStartCamera(null);
         setSource(source);
@@ -1082,10 +1085,8 @@ export function StudioApp() {
           base: { commit: preview.base, path: pairMeta.old },
           head: { commit: preview.head, path: pairMeta.next }, settings,
         }, rev.report, rev.scene);
-        // The earlier viewer read CAD files less finely, so its rows there can be other changes.
-        if (![oldFile, newFile].some(needsCadPrecision)) moveEarlierDecisions(scope, "compair:github:" +
-          JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]), decisionStorage());
-        if (!installReview(abort, { kind: "pr", preview }, [rev], [scope])) return;
+        const earlierKey = "compair:github:" + JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]);
+        if (!installReview(abort, { kind: "pr", preview }, [rev], [scope], false, [earlierKey])) return;
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
@@ -1255,6 +1256,7 @@ export function StudioApp() {
         const scopes: (DecisionScope | null)[] = [];
         const completedMeshes = new CompletedBatchMeshes();
         const digests: (string | null)[] = [];
+        const earlierKeys: string[] = [];
         for (let i = 0; i < newFiles.length; i++) {
           const { file: nf, settings } = pairs[i];
           const label = `v${i + 1}`;
@@ -1285,8 +1287,8 @@ export function StudioApp() {
           }, out.report, out.scene) : null;
           abort.signal.throwIfAborted();
           const cad = [baseFile, nf].some(needsCadPrecision);
-          moveEarlierDecisions(scope, ["compair:local", baseDigest, headDigest,
-            [settings.base, settings.head, settings.tolerance, ...(cad ? [settings.precision] : [])], "v2"].join(":"), decisionStorage());
+          if (baseDigest && headDigest) earlierKeys.push(["compair:local", baseDigest, headDigest,
+            [settings.base, settings.head, settings.tolerance, ...(cad ? [settings.precision] : [])], "v2"].join(":"));
           scopes.push(scope);
           results.push({
             id: label,
@@ -1309,7 +1311,7 @@ export function StudioApp() {
           }))),
         };
         const pinned = digests.every(digest => digest !== null) ? digests as string[] : null;
-        if (!installReview(abort, { kind: "local", baseName: baseFile.name, digests: pinned, ...batch }, results, scopes, !!refit)) return;
+        if (!installReview(abort, { kind: "local", baseName: baseFile.name, digests: pinned, ...batch }, results, scopes, !!refit, earlierKeys)) return;
         setSelected(null);
         setHoverInfo(null);
         setHiddenKeys(new Set());
@@ -2319,11 +2321,12 @@ export function StudioApp() {
     const binding = installedLocal?.nameSlots.find(item => item.id === slot.id && item.file === slot.file);
     return binding ? versionNames[`${sourceKey}:${binding.variantId}`] ?? "" : "";
   };
-  const customSettings = localOptions.tolerance !== localDefaults.tolerance ||
-    ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
-    (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
-    filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
   const pickedModel = [localBase, ...filledNewFiles].some(isModel);
+  const pickedFallbackUnits = [localBase, ...filledNewFiles].some(usesFallbackUnits);
+  const customSettings = (pickedModel && localOptions.tolerance !== localDefaults.tolerance) ||
+    ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
+    (usesFallbackUnits(localBase) && localBaseUnit !== defaults.base) ||
+    filledNewSlots.some(slot => usesFallbackUnits(slot.file) && slot.unit !== defaults.head);
   let draftError = "";
   if (localBase && filledNewFiles.length) {
     try {
@@ -3141,6 +3144,9 @@ export function StudioApp() {
                   </section>
                 )}
 
+                {earlierDecisions && (
+                  <p className="studio-coverage-note" role="status">Earlier review decisions remain saved on this device, but cannot be matched to this report. Review the changes again.</p>
+                )}
                 {flaggedBefore.length > 0 && (
                   <p className="studio-coverage-note">Flagged on the previous revision: {flaggedBefore.join(", ")}.</p>
                 )}
@@ -3785,20 +3791,20 @@ export function StudioApp() {
                     )}
                   </div>
 
-                  {pickedModel && (
+                  {(pickedModel || pickedFallbackUnits) && (
                     <details className="studio-comparison-settings">
                       <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                       <fieldset disabled={!!progress}>
                         <p className="studio-source-note">Choose the same files and settings to restore saved decisions.</p>
-                        {unitlessModel(localBase) && (
-                          <label>Base file units
+                        {usesFallbackUnits(localBase) && (
+                          <label>Base file units {localBase && ext(localBase.name) === "dxf" && "(if unspecified)"}
                             <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
                               {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
                             </select>
                           </label>
                         )}
-                        {localNewSlots.map((slot, index) => unitlessModel(slot.file) && (
-                          <label key={slot.id}>v{index + 1} file units
+                        {localNewSlots.map((slot, index) => usesFallbackUnits(slot.file) && (
+                          <label key={slot.id}>v{index + 1} file units {slot.file && ext(slot.file.name) === "dxf" && "(if unspecified)"}
                             <select value={slot.unit} onChange={e => {
                               const unit = e.target.value as Unit;
                               setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));
@@ -3808,7 +3814,7 @@ export function StudioApp() {
                             </select>
                           </label>
                         ))}
-                        <label>Surface threshold (mm)
+                        {pickedModel && <label>Surface threshold (mm)
                           <input type="number" min="0.001" max="100" step="any"
                             value={Number.isFinite(localOptions.tolerance) ? localOptions.tolerance : ""}
                             onChange={e => {
@@ -3816,7 +3822,7 @@ export function StudioApp() {
                               setLocalOptions(prev => ({ ...prev, tolerance }));
                               setCompareError(null);
                             }} />
-                        </label>
+                        </label>}
                         {(needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && (
                           <label>CAD precision
                             <select value={localOptions.precision} onChange={e => {
@@ -3832,7 +3838,7 @@ export function StudioApp() {
                             </select>
                           </label>
                         )}
-                        <p className="studio-source-note">Precision controls tessellation and does not guarantee accuracy.</p>
+                        {pickedModel && <p className="studio-source-note">Precision controls tessellation and does not guarantee accuracy.</p>}
                         <button type="button" className="studio-source-link" onClick={() => {
                           setBaseUnitDraft({ value: defaults.base });
                           setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));

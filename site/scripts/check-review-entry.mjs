@@ -243,6 +243,24 @@ export async function checkReviewEntry() {
       const now = new URLSearchParams(new URL(await share(p)).hash.slice(1));
       assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", "c:0", camera]);
     }
+    // Unitless DXF drawings use the chosen fallback units, including an earlier viewer's link.
+    const circle = radius => text("circle.dxf", [0, "SECTION", 2, "ENTITIES", 0, "CIRCLE", 8, "Outline",
+      10, 0, 20, 0, 40, radius, 0, "ENDSEC", 0, "EOF"].join("\n"));
+    const drawings = [circle(1), circle(25.4)];
+    const drawingPair = drawings.map(digest).join("-");
+    await p.goto("about:blank");
+    await p.goto(root + "compare/?files=1#pair=" + drawingPair + "&units=in,mm,0.15&view=wipe");
+    await picker(p).getByText("Choose the files of this link").waitFor();
+    for (const [i, file] of drawings.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+    await picker(p).locator(".studio-comparison-settings summary").click();
+    assert.equal(await picker(p).getByLabel("Base file units (if unspecified)").inputValue(), "in");
+    assert.equal(await picker(p).getByLabel("v1 file units (if unspecified)").inputValue(), "mm");
+    assert.equal(await picker(p).getByLabel("Surface threshold (mm)").count(), 0);
+    await compare(p, []);
+    assert.equal(await rows(p).count(), 0);
+    const drawingLink = new URLSearchParams(new URL(await share(p)).hash.slice(1));
+    assert.equal(drawingLink.get("units"), "in,mm,0.15,auto");
+    assert.equal(drawingLink.get("pair"), drawingPair);
     console.log("links for local files hold the view and need the same files");
 
     // The pull request that a job summary links from stays with the files, also over a reload.
