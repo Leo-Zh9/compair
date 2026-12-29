@@ -426,9 +426,7 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
                 base=report["baseCommit"], head=report["headCommit"], unit=unit, t=tolerance)
     prefix = SITE + "studio/?preview=1#" + urlencode(args)
     total = f"&total={len(files)}"
-    pairs = []
-    indices = {}
-    eligible = {}
+    pairs, direct = [], {}
     for f in files:
         if f["state"] not in ("analyzed", "review_required") or not (f.get("basePath") and f.get("headPath")) or not f.get("previewable", True):
             continue
@@ -436,10 +434,12 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
         if any(re.search(r"[\x00-\x1f\x7f\\\ud800-\udfff\ufffd]", path) for path in paths):
             continue
         pair = "&" + urlencode({"old": paths[0], "new": paths[1]})
-        eligible[paths] = pair
         if len(pairs) < 3 and len(prefix) + sum(map(len, pairs)) + len(pair) + len(total) + len("&index=2") <= 1800:
-            indices[paths] = len(pairs)
             pairs.append(pair)
+        # A file's own link has only its pair, so the other files do not decide whether it fits.
+        single = prefix + pair + total + "&index=0"
+        if len(single) <= 1800:
+            direct[paths] = single
     if not pairs:
         return None, {}
     link = prefix + "".join(pairs)
@@ -447,15 +447,8 @@ def preview_links(report, files, repo, public, pr, run, unit, tolerance):
     if len(files) > len(pairs):
         link += total  # so that the page also says that files are missing
         suffix = f" · {len(pairs)} of {count(len(files), 'file')}"
-    # Preserve the primary preview and its existing direct links. An omitted
-    # file can still have its own pinned link when that link fits on its own.
-    direct = {paths: f"{link}&index={i}" for paths, i in indices.items()} if len(pairs) > 1 else {}
-    for paths, pair in eligible.items():
-        if paths not in indices:
-            single = prefix + pair + total + "&index=0"
-            if len(single) <= 1800:
-                direct[paths] = single
-    return f"**[🔗 Preview in browser]({link})**{suffix}", direct
+    # When the button opens the only preview, the file's name keeps its link to the source.
+    return f"**[🔗 Preview in browser]({link})**{suffix}", direct if len(direct) > 1 else {}
 
 
 COLUMNS = (("File", "---"), ("Change", "---"), ("Before", "---:"), ("After", "---:"))
@@ -615,13 +608,13 @@ def table_files(ordered, limit):
     return files, room, joined
 
 
-def change_table(report, ordered, detail, repo, direct):
+def change_table(report, ordered, detail, repo, direct, space):
     # Reserve space for the preview and report links. Share the row budget across files.
     files, room, joined = (ordered, None, False) if detail == "full" else table_files(ordered, 12)
     names = [(f.get("headPath") or f["basePath"]).rsplit("/", 1)[-1] for f in files]
     frequencies = Counter(names)
     table = []
-    budget = 52000
+    budget = min(52000, space)
     listed = 0
     hidden = Counter(kind(c) for f in ordered for c in changes(f))
     for file, name, selected in zip(files, names, select_rows(files, room)):
@@ -751,7 +744,8 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     lines.extend(print_list(files, detail))
     lines.extend(unchecked_prints(files))
     if detail != "brief" and ordered:
-        table, hidden, other = change_table(report, ordered, detail, repo, direct)
+        # GitHub takes 65,536 characters. Long lists above the table come off its share.
+        table, hidden, other = change_table(report, ordered, detail, repo, direct, 62000 - len("\n".join(lines).encode()))
         lines.extend(table)
         more = [count(n, unit) for n, unit in ((sum(hidden.values()), "more change"), (len(other), "more file")) if n]
         if more:

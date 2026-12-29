@@ -249,10 +249,8 @@ class CommentTest(unittest.TestCase):
         body = render(data, "standard", "url", **args)
         links = re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", body)
         self.assertEqual(len(links), 7)
-        for i, link in enumerate(links[1:4]):
-            self.assertEqual(link, links[0] + f"&index={i}")
-            self.assertIn(f'[`{i}.stp`]({link} "Open 3D review")', body)
-        for i, link in enumerate(links[4:], 3):
+        self.assertEqual(parse_qs(urlparse(links[0]).fragment)["new"], ["0.stp", "1.stp", "2.stp"])
+        for i, link in enumerate(links[1:]):
             pin = parse_qs(urlparse(link).fragment)
             self.assertEqual(pin["old"], ["x.stp"])
             self.assertEqual(pin["new"], [f"{i}.stp"])
@@ -264,12 +262,13 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("preview=1", private)
         self.assertIn("/blob/", private)
         for i, link in enumerate(links):
-            self.assertEqual(link.count("&old="), 3 if i < 4 else 1)
+            self.assertEqual(link.count("&old="), 3 if i == 0 else 1)
             self.assertEqual(link.count("&total=6"), 1)
             self.assertLessEqual(len(link), 1800)
         whole = render({**data, "files": data["files"][:3]}, "standard", "url", **args)
         self.assertIn("&old=", whole)
-        self.assertNotIn("&total=", whole)
+        self.assertNotIn("&total=", re.search(r"Preview in browser\]\((.*?)\)", whole)[1])
+        self.assertEqual(whole.count("&total=3&index=0"), 3)
         # One more character in each path, until the third and then the second file no longer fits.
         for length in range(200, 420):
             long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
@@ -295,12 +294,12 @@ class CommentTest(unittest.TestCase):
         primary, direct = preview_links(data, files, repo, True, "141", "1", "mm", "0.15")
         top = re.search(r"https://[^ )]+", primary).group()
         self.assertEqual(parse_qs(urlparse(top).fragment)["new"], paths[:3])
-        for i, path in enumerate(paths[:3]):
-            self.assertEqual(direct[path, path], f"{top}&index={i}")
+        for path in paths:
+            self.assertEqual(parse_qs(urlparse(direct[path, path]).fragment), dict(repo=["VoronDesign/Voron-Trident"],
+                pr=["141"], run=["1"], base=[old], head=[new], unit=["mm"], t=["0.15"], old=[path], new=[path],
+                total=["4"], index=["0"]))
+            self.assertLessEqual(len(direct[path, path]), 1800)
         fourth = direct[paths[3], paths[3]]
-        self.assertEqual(parse_qs(urlparse(fourth).fragment), dict(repo=["VoronDesign/Voron-Trident"], pr=["141"], run=["1"],
-            base=[old], head=[new], unit=["mm"], t=["0.15"], old=[paths[3]], new=[paths[3]], total=["4"], index=["0"]))
-        self.assertLessEqual(len(fourth), 1800)
         body = render(data, "standard", "url", repo=repo, public=True, pr="141", run="1")
         self.assertIn(f'[{code(paths[3].rsplit("/", 1)[-1])}]({fourth} "Open 3D review")', body)
 
@@ -341,6 +340,45 @@ class CommentTest(unittest.TestCase):
             comment = render(many_data, detail, "url", repo=repo, public=True, pr="1", run="2")
             self.assertLess(len(comment.encode()), 65000)
         self.assertLess(len(render(many_data, "standard", None, repo=repo, public=True, pr="1", run="2").encode()), 110000)
+
+    def test_long_paths_do_not_take_the_link_from_a_file(self):
+        repo = "https://github.com/owner/repo"
+        old, new = "a" * 40, "b" * 40
+        # Only one of these pairs fits in the combined link.
+        paths = [f"{'long folder/' * 40}{i}.step" for i in range(5)]
+        files = [dict(file(), basePath=path, headPath=path) for path in paths]
+        data = dict(report(*files), baseCommit=old, headCommit=new)
+        primary, direct = preview_links(data, files, repo, True, "1", "2", "mm", "0.15")
+        self.assertIn("1 of 5 files", primary)
+        self.assertEqual(list(direct), [(path, path) for path in paths])
+        for (path, _), link in direct.items():
+            pin = parse_qs(urlparse(link).fragment)
+            self.assertEqual((pin["old"], pin["new"], pin["total"], pin["index"]), ([path], [path], ["5"], ["0"]))
+            self.assertLessEqual(len(link), 1800)
+        # A file that is not in the combined link gets its name linked to the review, with both sources under it.
+        body = render(data, "standard", "url", repo=repo, public=True, pr="1", run="2")
+        self.assertIn(f'[`4.step`]({direct[paths[4], paths[4]]} "Open 3D review")', body)
+        self.assertEqual((body.count("[before]"), body.count("[after]")), (5, 5))
+        # The longest links that are written still leave the comment within GitHub's limit.
+        many = [dict(file(), basePath=f"{'x' * 750}{i}.step", headPath=f"{'x' * 750}{i}.step") for i in range(100)]
+        data = dict(report(*many), baseCommit=old, headCommit=new)
+        self.assertEqual(len(preview_links(data, many, repo, True, "1", "2", "mm", "0.15")[1]), 100)
+        for detail in ("brief", "standard", "full"):
+            body = render(data, detail, "url", repo=repo, public=True, pr="1", run="2")
+            self.assertLess(len(body), 65536)
+            self.assertNotIn("preview=1", render(data, detail, "url", repo=repo, pr="1", run="2"))
+        # A stopped review of many print files writes long lists above the table, which then takes less.
+        prints = []
+        for i in range(900):
+            path = f"{'d' * 200}/{i}{'n' * 100}.stl"
+            state = ("analyzed", "analyzed", "not_finished", "added")[i % 4]
+            changes = [{"category": "geometry_modified", "name": "p" * 100}] if i % 4 == 0 else []
+            prints.append(dict(file(state), basePath=None if state == "added" else path, headPath=path,
+                               report={"changes": changes}, **({"printCheck": "not finished"} if i < 8 else {})))
+        data = dict(report(*prints), baseCommit=old, headCommit=new, timeLimitSeconds=3300)
+        body = render(data, "full", "url", prints=True, repo=repo, public=True, pr="1", run="2")
+        self.assertIn("Preview in browser", body)
+        self.assertLess(len(body), 65536)
 
     def test_modes(self):
         data = report(file())
