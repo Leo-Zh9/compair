@@ -1114,6 +1114,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
             )}
             {!canonical && !prefsReady ? (
               <div className="absolute inset-0 overflow-auto p-4 text-center text-muted">
+                <p className="noscript:hidden" role="status">{message}</p>
                 <WorkbenchIntro pair />
               </div>
             ) : (message || unavailable) && (
