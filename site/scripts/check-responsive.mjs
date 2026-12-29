@@ -140,15 +140,25 @@ export async function checkResponsive() {
         await p.locator(`.studio-root[data-studio-theme=${theme}]`).waitFor();
         for (const size of sizes) {
           await resize(size, theme, "Studio");
-          await fits(".studio-topbar-left button, .studio-topbar-right button, .studio-layout-btn, .studio-bottom-bar button");
+          await fits(".studio-topbar-left button, .studio-topbar-right button:visible, .studio-layout-btn, .studio-bottom-bar button");
           await contained(".studio-topbar-left");
           await contained(".studio-mode-group");
           assert.ok(await p.locator(".studio-files-trigger").evaluate(el => el.clientWidth >= 28), `${context}: file intake collapsed`);
-          await btn("Keyboard shortcuts").click();
-          await fits(".studio-shortcuts-popover");
-          await p.locator(".studio-shortcut-row").last().scrollIntoViewIfNeeded();
-          await fits(".studio-shortcut-row:last-child", false);
-          await btn("Keyboard shortcuts").click();
+          if (size[0] < 640) assert.equal(await btn("Keyboard shortcuts").count(), 0, `${context}: a phone has no keyboard shortcuts`);
+          else {
+            await btn("Keyboard shortcuts").click();
+            await fits(".studio-shortcuts-popover");
+            await p.locator(".studio-shortcut-row").last().scrollIntoViewIfNeeded();
+            await fits(".studio-shortcut-row:last-child", false);
+            await btn("Keyboard shortcuts").click();
+          }
+          if (touch || size[0] <= 900) {
+            const small = await p.locator(".studio-topbar :is(a, button):visible, .studio-bottom-bar button").evaluateAll(nodes => nodes.flatMap(el => {
+              const b = el.getBoundingClientRect();
+              return Math.min(b.width, b.height) < 43.5 ? [`${el.getAttribute("aria-label") || el.textContent}: ${b.width}x${b.height}`] : [];
+            }));
+            assert.deepEqual(small, [], `${context}: controls for a finger`);
+          }
           await btn("Share link").click();
           await fits(".studio-share-popover");
           await btn("Save JSON").scrollIntoViewIfNeeded();

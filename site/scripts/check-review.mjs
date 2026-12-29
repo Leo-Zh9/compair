@@ -681,6 +681,7 @@ async function withoutWebGL() {
     await review(["All parts", "BOM", "Report"]);
     assert.equal(await p.locator(".studio-result-origin").count(), 0, "the origin is a note of the list");
     await p.getByRole("tab", { name: /^Changes/ }).click();
+    await p.locator(".studio-result-notes summary").click();
     assert.equal(await p.locator(".studio-result-origin").innerText(), "Prepared sample result from an exact STEP comparison.");
     for (const files of [["arm-v1.urdf", "arm-v2.urdf"].map(fixture), drawingPair()]) {
       await compareFiles(p, files);
@@ -2172,12 +2173,14 @@ async function studioVariantExport() {
     await p.getByRole("button", { name: "Flag", exact: true }).click();
     const original = await download();
     const origin = p.locator(".studio-result-origin");
+    await p.locator(".studio-result-notes summary").click();
     assert.match(await origin.innerText(), /^Generated demo assembly\. .*exact STEP/);
     assert.equal(await p.locator(".studio-pr-scope").count(), 0);
     assert.ok(Object.values(original.review).includes("investigate"));
     await buttons.nth(1).click();
     assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
     const derived = await download();
+    assert.ok(await origin.isVisible(), "a derived revision says so above the changes");
     assert.match(await origin.innerText(), /derived in your browser.*No file was compared/);
     assert.notEqual(original.title, derived.title);
     assert.ok(original.report.changes.length > 1);

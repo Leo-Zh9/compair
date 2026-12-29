@@ -2064,10 +2064,10 @@ export function StudioViewport(props: StudioViewportProps) {
   const fallback = (
     <div className="studio-stage-fallback">
       <div className="studio-stage-fallback-card studio-surface-bar">
-        <strong style={{ fontSize: 13.5, color: "var(--studio-ink)" }}>
+        <strong style={{ fontSize: "var(--ui-text-md)", color: "var(--studio-ink)" }}>
           3D viewport unavailable
         </strong>
-        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+        <span style={{ fontSize: "var(--ui-text-md)", lineHeight: 1.45 }}>
           WebGL could not be initialized or was lost. The change list and report download still work. Reload the
           page or enable hardware acceleration.
         </span>
