@@ -50,6 +50,7 @@ import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { armExample } from "../app/FilesDialog";
+import { glideHeight } from "../glideHeight";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -2016,7 +2017,9 @@ export function StudioApp({ away, onPair, linkedPull }:
     };
     document.addEventListener("focusin", containFocus);
     modal.addEventListener("keydown", trapTab);
+    const stopGlide = glideHeight(modal);
     return () => {
+      stopGlide();
       document.removeEventListener("focusin", containFocus);
       modal.removeEventListener("keydown", trapTab);
       filesTriggerRef.current?.focus();
@@ -3722,296 +3725,299 @@ export function StudioApp({ away, onPair, linkedPull }:
               </button>
             </div>
 
-            {filesTab === "local" ? (
-              <>
-                {intakeNote}
-                {recentLocal && (
-                  <p className="studio-source-note" role="status">
-                    Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
-                  </p>
-                )}
-                <div className="studio-file-list">
-                  <div className="studio-file-row is-with-name">
-                    <input
-                      type="text"
-                      className="studio-slot-name-input"
-                      aria-label="Base version name"
-                      placeholder="Original"
-                      maxLength={48}
-                      value={basePickerName}
-                      onChange={(e) => setLocalBaseNameDraft({ value: e.target.value })}
-                    />
-                    <label className="studio-file-slot" data-filled={!!localBase}>
-                      <input
-                        type="file"
-                        accept={localFileAccept}
-                        className="sr-only"
-                        aria-label="Base file"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          setLocalBase(file);
-                          e.target.value = "";
-                          setLocalBaseNameDraft(prev => ({ ...prev }));
-                          setBaseUnitDraft({ value: defaults.base });
-                          setCompareError(null);
-                        }}
-                      />
-                      <span className="studio-file-slot-name">
-                        {localBase ? localBase.name : "Base file"}
-                      </span>
-                    </label>
-                  </div>
-
-                  {localNewSlots.map((slot, idx) => (
-                    <div
-                      key={slot.id}
-                      className={`studio-file-row is-with-name${localNewSlots.length > 1 ? " is-removable" : ""}`}
-                    >
+            {/* The head and tabs stay while this part changes. A new tab starts new: at the top, faded in. */}
+            <div className="studio-files-body" key={filesTab}>
+              {filesTab === "local" ? (
+                <>
+                  {intakeNote}
+                  {recentLocal && (
+                    <p className="studio-source-note" role="status">
+                      Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
+                    </p>
+                  )}
+                  <div className="studio-file-list">
+                    <div className="studio-file-row is-with-name">
                       <input
                         type="text"
                         className="studio-slot-name-input"
-                        aria-label={`v${idx + 1} version name`}
-                        placeholder={`v${idx + 1}`}
+                        aria-label="Base version name"
+                        placeholder="Original"
                         maxLength={48}
-                        value={slotPickerName(slot)}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? { ...s, customName: val } : s)));
-                        }}
+                        value={basePickerName}
+                        onChange={(e) => setLocalBaseNameDraft({ value: e.target.value })}
                       />
-                      <label className="studio-file-slot" data-filled={!!slot.file}>
+                      <label className="studio-file-slot" data-filled={!!localBase}>
                         <input
                           type="file"
                           accept={localFileAccept}
                           className="sr-only"
-                          aria-label={`v${idx + 1} file`}
+                          aria-label="Base file"
                           onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setLocalBase(file);
                             e.target.value = "";
-                            setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? replaceLocalFile(s, f) : s)));
+                            setLocalBaseNameDraft(prev => ({ ...prev }));
+                            setBaseUnitDraft({ value: defaults.base });
                             setCompareError(null);
                           }}
                         />
                         <span className="studio-file-slot-name">
-                          {slot.file ? slot.file.name : `v${idx + 1} file`}
+                          {localBase ? localBase.name : "Base file"}
                         </span>
                       </label>
-                      {localNewSlots.length > 1 && (
-                        <button
-                          type="button"
-                          className="studio-file-remove"
-                          aria-label={`Remove v${idx + 1}`}
-                          onClick={() => {
-                            setLocalNewSlots((prev) => prev.filter((s) => s.id !== slot.id));
-                            setCompareError(null);
-                          }}
-                        >
-                          <IconX />
-                        </button>
-                      )}
                     </div>
-                  ))}
 
-                  {localNewSlots.length < 4 && (
-                    <button
-                      type="button"
-                      className="studio-add-ver-btn"
-                      onClick={() => setLocalNewSlots((prev) => [...prev, { id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head }])}
-                    >
-                      <IconPlus />
-                      <span>Add version</span>
-                    </button>
-                  )}
-                </div>
-
-                {(localBase || filledNewFiles.length > 0) && !forReader && (
-                  <details className="studio-comparison-settings">
-                    <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
-                    <fieldset disabled={!!progress}>
-                      <p className="studio-source-note">Applies to the next comparison. Choose the same files and settings to restore saved decisions. Units are only needed for files without declared units.</p>
-                      {unitlessModel(localBase) && (
-                        <label>Base file units
-                          <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
-                            {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
-                          </select>
+                    {localNewSlots.map((slot, idx) => (
+                      <div
+                        key={slot.id}
+                        className={`studio-file-row is-with-name${localNewSlots.length > 1 ? " is-removable" : ""}`}
+                      >
+                        <input
+                          type="text"
+                          className="studio-slot-name-input"
+                          aria-label={`v${idx + 1} version name`}
+                          placeholder={`v${idx + 1}`}
+                          maxLength={48}
+                          value={slotPickerName(slot)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? { ...s, customName: val } : s)));
+                          }}
+                        />
+                        <label className="studio-file-slot" data-filled={!!slot.file}>
+                          <input
+                            type="file"
+                            accept={localFileAccept}
+                            className="sr-only"
+                            aria-label={`v${idx + 1} file`}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              e.target.value = "";
+                              setLocalNewSlots((prev) => prev.map((s) => (s.id === slot.id ? replaceLocalFile(s, f) : s)));
+                              setCompareError(null);
+                            }}
+                          />
+                          <span className="studio-file-slot-name">
+                            {slot.file ? slot.file.name : `v${idx + 1} file`}
+                          </span>
                         </label>
-                      )}
-                      {localNewSlots.map((slot, index) => unitlessModel(slot.file) && (
-                        <label key={slot.id}>v{index + 1} file units
-                          <select value={slot.unit} onChange={e => {
-                            const unit = e.target.value as Unit;
-                            setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));
-                            setCompareError(null);
-                          }}>
-                            {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
-                          </select>
-                        </label>
-                      ))}
-                      <label>Surface threshold (mm)
-                        <input type="number" min="0.001" max="100" step="any"
-                          value={Number.isFinite(localOptions.tolerance) ? localOptions.tolerance : ""}
-                          onChange={e => {
-                            const tolerance = e.target.valueAsNumber;
-                            setLocalOptions(prev => ({ ...prev, tolerance }));
-                            setCompareError(null);
-                          }} />
-                      </label>
-                      {(needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && (
-                        <label>CAD precision
-                          <select value={localOptions.precision} onChange={e => {
-                            const precision = e.target.value as LocalOptions["precision"];
-                            setLocalOptions(prev => ({ ...prev, precision }));
-                            setCompareError(null);
-                          }}>
-                            <option value="auto">Auto (recommended)</option>
-                            <option value="ultra">Ultra (0.01 mm)</option>
-                            <option value="high">High (0.02 mm)</option>
-                            <option value="standard">Standard (0.1 mm)</option>
-                            <option value="coarse">Coarse (0.25 mm)</option>
-                          </select>
-                        </label>
-                      )}
-                      <p className="studio-source-note">The threshold applies to surfaces; CAD precision controls tessellation, not guaranteed accuracy.</p>
-                      <button type="button" className="studio-source-link" onClick={() => {
-                        setBaseUnitDraft({ value: defaults.base });
-                        setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));
-                        setLocalOptions(localDefaults);
-                        setCompareError(null);
-                      }}>Reset comparison settings</button>
-                    </fieldset>
-                  </details>
-                )}
-
-                {(compareError || draftError) && <div className="studio-error-line" role="alert">{compareError || draftError}</div>}
-
-                <button
-                  type="button"
-                  className="studio-primary-btn"
-                  disabled={!localBase || filledNewFiles.length === 0 || !!progress || !!draftError}
-                  onClick={() => {
-                    if (localBase && filledNewFiles.length > 0) {
-                      void runLocalMultiCompare(localBase, localBaseUnit, localNewSlots, localOptions, localBaseNameDraft);
-                    }
-                  }}
-                >
-                  {progress
-                    ? "Comparing…"
-                    : filledNewFiles.length > 1
-                      ? `Compare ${filledNewFiles.length + 1} versions`
-                      : "Compare"}
-                </button>
-                <details className="studio-comparison-limits">
-                  <summary>Comparison limits</summary>
-                  <BrowserLimits formats={LOCAL_FORMATS} />
-                </details>
-                {intakeSamples}
-              </>
-            ) : filesTab === "pr" ? (
-              <div className="studio-pr-pane">
-                <input
-                  type="url"
-                  className="studio-search-input"
-                  placeholder="https://github.com/owner/repo/pull/123"
-                  aria-label="GitHub pull request URL"
-                  value={prUrlInput}
-                  onChange={(e) => { setPrUrlInput(e.target.value); setPairReview(null); }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void handleLoadPrUrl();
-                    }
-                  }}
-                />
-
-                <p className="studio-source-note">Open a public pull request to choose a supported old/new file pair. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
-
-                {listing && (
-                  <div className="studio-pr-files">
-                    <label htmlFor="studio-pr-file">File to compare</label>
-                    <select
-                      id="studio-pr-file"
-                      value={listing.index}
-                      disabled={!!progress}
-                      aria-describedby={`studio-pr-file-note${mixedPrListing || pinnedPrListing ? " studio-pr-route-note" : ""}`}
-                      onChange={(event) => void loadPrPreview({ ...listing, index: Number(event.target.value) })}
-                    >
-                      {listing.files.map((file, index) => (
-                        <option key={file.next} value={index}>{file.next}{kind(file.next) === "model" ? "" : " (report viewer)"}</option>
-                      ))}
-                    </select>
-                    <p id="studio-pr-file-note" className="studio-source-note">
-                      {previewNote(listing) || `${listing.files.length} comparable ${listing.files.length === 1 ? "file" : "files"}.`}
-                    </p>
-                    {listing.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
-                    {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.</p>}
-                    {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
-                    <a className="studio-source-link" href={`https://github.com/${listing.repo}/pull/${listing.pr}/files`}>See all changed files on GitHub <IconExternal /></a>
-                  </div>
-                )}
-
-                {prError && <div className="studio-error-line">{prError}</div>}
-                {pairReview && (
-                  <div className="studio-source-note" role="status">
-                    <p>{mixedPrListing ? pairReview.files[pairReview.index].next + " uses the two-file reviewer." : "This pull request uses the two-file reviewer."}{activeVariant && " Your current comparison stays open."}</p>
-                    <a className="studio-source-link" href={asset(studioPreviewHref(pairReview))} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="studio-primary-btn"
-                  disabled={!prUrlInput.trim() || !!progress}
-                  onClick={() => void handleLoadPrUrl()}
-                >
-                  {progress ? "Loading…" : "Open pull request"}
-                </button>
-              </div>
-            ) : (
-              <section className="studio-recent" aria-label="Recent comparisons">
-                <p className="studio-source-note">Saved in this browser. To compare local files again, select the original files.</p>
-                {recent.length ? (
-                  <>
-                    <ul>
-                      {recent.map((review) => (
-                        <li key={review.key}>
+                        {localNewSlots.length > 1 && (
                           <button
                             type="button"
-                            className="studio-recent-review"
-                            title={review.files.join("\n")}
+                            className="studio-file-remove"
+                            aria-label={`Remove v${idx + 1}`}
                             onClick={() => {
-                              if (review.kind === "pr") {
-                                void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
-                              } else {
-                                setRecentLocal(review);
-                                setLocalBase(null);
-                                setLocalBaseNameDraft({ value: null });
-                                setBaseUnitDraft({ value: defaults.base });
-                                setLocalOptions(localDefaults);
-                                setCompareError(null);
-                                setLocalNewSlots(review.files.slice(0, 4).map(() => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head })));
-                                setFilesTab("local");
-                              }
+                              setLocalNewSlots((prev) => prev.filter((s) => s.id !== slot.id));
+                              setCompareError(null);
                             }}
                           >
-                            <span>{review.title}</span>
-                            <time dateTime={new Date(review.viewedAt).toISOString()}>{new Date(review.viewedAt).toLocaleDateString()}</time>
-                            <small>{review.files.map((path) => path.split("/").at(-1)).join(", ")}</small>
+                            <IconX />
                           </button>
-                        </li>
-                      ))}
-                    </ul>
-                    <button type="button" className="studio-source-link" onClick={() => {
-                      clearRecentReviews();
-                      recentRef.current = [];
-                      setRecent([]);
-                      setRecentLocal(null);
-                    }}>Clear recent comparisons</button>
-                  </>
-                ) : <p className="studio-source-note">No recent comparisons.</p>}
-              </section>
-            )}
+                        )}
+                      </div>
+                    ))}
+
+                    {localNewSlots.length < 4 && (
+                      <button
+                        type="button"
+                        className="studio-add-ver-btn"
+                        onClick={() => setLocalNewSlots((prev) => [...prev, { id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head }])}
+                      >
+                        <IconPlus />
+                        <span>Add version</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {(localBase || filledNewFiles.length > 0) && !forReader && (
+                    <details className="studio-comparison-settings">
+                      <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
+                      <fieldset disabled={!!progress}>
+                        <p className="studio-source-note">Applies to the next comparison. Choose the same files and settings to restore saved decisions. Units are only needed for files without declared units.</p>
+                        {unitlessModel(localBase) && (
+                          <label>Base file units
+                            <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
+                              {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
+                            </select>
+                          </label>
+                        )}
+                        {localNewSlots.map((slot, index) => unitlessModel(slot.file) && (
+                          <label key={slot.id}>v{index + 1} file units
+                            <select value={slot.unit} onChange={e => {
+                              const unit = e.target.value as Unit;
+                              setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));
+                              setCompareError(null);
+                            }}>
+                              {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
+                            </select>
+                          </label>
+                        ))}
+                        <label>Surface threshold (mm)
+                          <input type="number" min="0.001" max="100" step="any"
+                            value={Number.isFinite(localOptions.tolerance) ? localOptions.tolerance : ""}
+                            onChange={e => {
+                              const tolerance = e.target.valueAsNumber;
+                              setLocalOptions(prev => ({ ...prev, tolerance }));
+                              setCompareError(null);
+                            }} />
+                        </label>
+                        {(needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && (
+                          <label>CAD precision
+                            <select value={localOptions.precision} onChange={e => {
+                              const precision = e.target.value as LocalOptions["precision"];
+                              setLocalOptions(prev => ({ ...prev, precision }));
+                              setCompareError(null);
+                            }}>
+                              <option value="auto">Auto (recommended)</option>
+                              <option value="ultra">Ultra (0.01 mm)</option>
+                              <option value="high">High (0.02 mm)</option>
+                              <option value="standard">Standard (0.1 mm)</option>
+                              <option value="coarse">Coarse (0.25 mm)</option>
+                            </select>
+                          </label>
+                        )}
+                        <p className="studio-source-note">The threshold applies to surfaces; CAD precision controls tessellation, not guaranteed accuracy.</p>
+                        <button type="button" className="studio-source-link" onClick={() => {
+                          setBaseUnitDraft({ value: defaults.base });
+                          setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));
+                          setLocalOptions(localDefaults);
+                          setCompareError(null);
+                        }}>Reset comparison settings</button>
+                      </fieldset>
+                    </details>
+                  )}
+
+                  {(compareError || draftError) && <div className="studio-error-line" role="alert">{compareError || draftError}</div>}
+
+                  <button
+                    type="button"
+                    className="studio-primary-btn"
+                    disabled={!localBase || filledNewFiles.length === 0 || !!progress || !!draftError}
+                    onClick={() => {
+                      if (localBase && filledNewFiles.length > 0) {
+                        void runLocalMultiCompare(localBase, localBaseUnit, localNewSlots, localOptions, localBaseNameDraft);
+                      }
+                    }}
+                  >
+                    {progress
+                      ? "Comparing…"
+                      : filledNewFiles.length > 1
+                        ? `Compare ${filledNewFiles.length + 1} versions`
+                        : "Compare"}
+                  </button>
+                  <details className="studio-comparison-limits">
+                    <summary>Comparison limits</summary>
+                    <BrowserLimits formats={LOCAL_FORMATS} />
+                  </details>
+                  {intakeSamples}
+                </>
+              ) : filesTab === "pr" ? (
+                <div className="studio-pr-pane">
+                  <input
+                    type="url"
+                    className="studio-search-input"
+                    placeholder="https://github.com/owner/repo/pull/123"
+                    aria-label="GitHub pull request URL"
+                    value={prUrlInput}
+                    onChange={(e) => { setPrUrlInput(e.target.value); setPairReview(null); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleLoadPrUrl();
+                      }
+                    }}
+                  />
+
+                  <p className="studio-source-note">Open a public pull request to choose a supported old/new file pair. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
+
+                  {listing && (
+                    <div className="studio-pr-files">
+                      <label htmlFor="studio-pr-file">File to compare</label>
+                      <select
+                        id="studio-pr-file"
+                        value={listing.index}
+                        disabled={!!progress}
+                        aria-describedby={`studio-pr-file-note${mixedPrListing || pinnedPrListing ? " studio-pr-route-note" : ""}`}
+                        onChange={(event) => void loadPrPreview({ ...listing, index: Number(event.target.value) })}
+                      >
+                        {listing.files.map((file, index) => (
+                          <option key={file.next} value={index}>{file.next}{kind(file.next) === "model" ? "" : " (report viewer)"}</option>
+                        ))}
+                      </select>
+                      <p id="studio-pr-file-note" className="studio-source-note">
+                        {previewNote(listing) || `${listing.files.length} comparable ${listing.files.length === 1 ? "file" : "files"}.`}
+                      </p>
+                      {listing.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
+                      {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.</p>}
+                      {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
+                      <a className="studio-source-link" href={`https://github.com/${listing.repo}/pull/${listing.pr}/files`}>See all changed files on GitHub <IconExternal /></a>
+                    </div>
+                  )}
+
+                  {prError && <div className="studio-error-line">{prError}</div>}
+                  {pairReview && (
+                    <div className="studio-source-note" role="status">
+                      <p>{mixedPrListing ? pairReview.files[pairReview.index].next + " uses the two-file reviewer." : "This pull request uses the two-file reviewer."}{activeVariant && " Your current comparison stays open."}</p>
+                      <a className="studio-source-link" href={asset(studioPreviewHref(pairReview))} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="studio-primary-btn"
+                    disabled={!prUrlInput.trim() || !!progress}
+                    onClick={() => void handleLoadPrUrl()}
+                  >
+                    {progress ? "Loading…" : "Open pull request"}
+                  </button>
+                </div>
+              ) : (
+                <section className="studio-recent" aria-label="Recent comparisons">
+                  <p className="studio-source-note">Saved in this browser. To compare local files again, select the original files.</p>
+                  {recent.length ? (
+                    <>
+                      <ul>
+                        {recent.map((review) => (
+                          <li key={review.key}>
+                            <button
+                              type="button"
+                              className="studio-recent-review"
+                              title={review.files.join("\n")}
+                              onClick={() => {
+                                if (review.kind === "pr") {
+                                  void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
+                                } else {
+                                  setRecentLocal(review);
+                                  setLocalBase(null);
+                                  setLocalBaseNameDraft({ value: null });
+                                  setBaseUnitDraft({ value: defaults.base });
+                                  setLocalOptions(localDefaults);
+                                  setCompareError(null);
+                                  setLocalNewSlots(review.files.slice(0, 4).map(() => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head })));
+                                  setFilesTab("local");
+                                }
+                              }}
+                            >
+                              <span>{review.title}</span>
+                              <time dateTime={new Date(review.viewedAt).toISOString()}>{new Date(review.viewedAt).toLocaleDateString()}</time>
+                              <small>{review.files.map((path) => path.split("/").at(-1)).join(", ")}</small>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      <button type="button" className="studio-source-link" onClick={() => {
+                        clearRecentReviews();
+                        recentRef.current = [];
+                        setRecent([]);
+                        setRecentLocal(null);
+                      }}>Clear recent comparisons</button>
+                    </>
+                  ) : <p className="studio-source-note">No recent comparisons.</p>}
+                </section>
+              )}
+            </div>
           </div>
         </div>
       )}

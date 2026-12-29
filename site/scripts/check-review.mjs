@@ -1,4 +1,5 @@
 import { checkDocs } from "./check-docs.mjs";
+import { checkDialog } from "./check-dialog.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
 import { checkReviewEntry } from "./check-review-entry.mjs";
@@ -2832,6 +2833,7 @@ const groups = [
   ],
   [
     checkDocs,
+    checkDialog,
     homeFormats,
     homeWipe,
     homeFormatRow,
