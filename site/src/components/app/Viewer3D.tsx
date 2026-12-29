@@ -911,7 +911,7 @@ function View({
           filter: (hits) =>
             hits
               .filter((hit) => {
-                // Overlay and Swipe share this canvas, which keeps the first filter it gets. So ask each time.
+                // Overlay and Wipe share this canvas, which keeps the first filter it gets. So ask each time.
                 if (!shared.panes.has("wipe")) return true;
                 const side = (state.getState().pointer.x + 1) / 2 < shared.model.wipe.value ? "base" : "head";
                 return hit.object.userData.item?.side === side;

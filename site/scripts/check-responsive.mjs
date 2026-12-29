@@ -135,7 +135,7 @@ export async function checkResponsive() {
           await p.getByRole("dialog", { name: "Files and versions" }).waitFor();
           await fits(".studio-files-modal");
           const sampleButtons = p.getByRole("region", { name: "Try a sample" }).getByRole("button");
-          assert.equal(await sampleButtons.count(), 5);
+          assert.equal(await sampleButtons.count(), 6);
           for (const sample of await sampleButtons.all()) {
             await sample.scrollIntoViewIfNeeded();
             assert.ok(await sample.evaluate(el => {
@@ -152,7 +152,7 @@ export async function checkResponsive() {
       for (const theme of ["light", "dark"]) {
         if (theme === "dark") {
           await p.locator(".file-dialog").getByRole("button", { name: "Close", exact: true }).click();
-          await btn("Switch to dark theme").click();
+          await btn("Dark mode").click();
           await p.getByRole("button", { name: /Compare files/ }).click();
           await p.locator(".file-dialog").waitFor();
         }

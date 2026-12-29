@@ -122,17 +122,17 @@ export async function checkReviewEntry() {
     await p.getByRole("tab", { name: "Changes", exact: true }).click();
     await p.reload();
     await verifyPair(0, "Model review");
-    await p.getByRole("button", { name: "Switch to dark theme" }).click();
+    await p.getByRole("button", { name: "Dark mode" }).click();
     await entry.locator("xpath=.").waitFor();
     assert.equal(await entry.getAttribute("data-studio-theme"), "dark");
     for (const [width, height, view] of [[320, 568, 90], [375, 667, 100], [390, 844, 200], [568, 320, 100], [834, 1194, 450]]) {
       await p.setViewportSize({ width, height });
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${width}x${height} page fits`);
-      const bad = await entry.locator(".mast").evaluate(el => [...el.querySelectorAll(":scope > a, :scope > button")].flatMap(control => {
+      const bad = await entry.locator(".studio-topbar").evaluate(el => [...el.querySelectorAll(":scope > div > a, :scope > div > button")].flatMap(control => {
         const b = control.getBoundingClientRect();
         return b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 ? [] : [[control.textContent, control.getAttribute("aria-label"), b.x, b.width, b.y, b.height, getComputedStyle(control).display]];
       }));
-      assert.deepEqual(bad, [], `${width}x${height} mast controls fit`);
+      assert.deepEqual(bad, [], `${width}x${height} top bar controls fit`);
       const strip = await entry.locator(".studio-pr-scope").evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, el.getBoundingClientRect().height]);
       assert.ok(strip[0] <= 0 && strip[1] <= 0 && strip[2] >= 30, `${width}x${height} scope strip fits ${strip}`);
       const tall = await entry.locator(".viewport").evaluate(el => el.getBoundingClientRect().height);
@@ -248,6 +248,150 @@ export async function checkReviewEntry() {
     const exported = JSON.parse(await readFile(await (await saved).path(), "utf8"));
     assert.equal(exported.source, "https://github.com/owner/review-entry/pull/12");
     assert.ok(exported.report.changes.length > 0);
+    // Studio passes robot descriptions and drawings on, with the files already chosen.
+    await p.goto(root + "studio/?files=1");
+    for (const i of [1, 2]) await local.locator("input[type=file]").nth(i - 1).setInputFiles({
+      name: `arm-v${i}.urdf`, mimeType: "text/xml", buffer: await readFile(new URL(`../public/examples/arm-v${i}.urdf`, import.meta.url)),
+    });
+    await local.getByRole("button", { name: "Compare", exact: true }).click();
+    await entry.locator('#result h2[title="arm-v1.urdf → arm-v2.urdf"]').waitFor();
+    await entry.getByText("Robot review", { exact: true }).waitFor();
+    assert.equal(new URL(p.url()).searchParams.get("review"), "pair");
+    await p.getByRole("button", { name: /Compare files/ }).click();
+    assert.deepEqual(await p.locator(".file-dialog .file-name").allTextContents(), ["arm-v1.urdf", "arm-v2.urdf"]);
+    await p.goto(root + "studio/?files=1");
+    await local.getByRole("button", { name: "Close modal" }).click();
+    const drawings = await p.evaluateHandle(texts => {
+      const transfer = new DataTransfer();
+      texts.forEach((text, i) => transfer.items.add(new File([text], `plan-${i}.dxf`)));
+      return transfer;
+    }, [plate(10), plate(15)]);
+    await p.locator(".studio-root").dispatchEvent("drop", { dataTransfer: drawings });
+    await entry.locator('#result h2[title="plan-0.dxf → plan-1.dxf"]').waitFor();
+    await entry.getByText("Drawing review", { exact: true }).waitFor();
+    // The pull request that a job summary links from stays with the files, whichever view reads them.
+    const pull = "https://github.com/owner/review-entry/pull/12";
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?files=1#source=" + pull);
+    for (const [i, height] of [20, 24].entries()) await local.locator("input[type=file]").nth(i).setInputFiles({
+      name: `local-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(mesh(height)),
+    });
+    await local.getByRole("button", { name: "Compare", exact: true }).click();
+    await p.locator(".studio-root .studio-share-btn:enabled").waitFor();
+    assert.equal(await p.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    // It stays in the address too, so a reload keeps it, both on the empty picker and after comparing.
+    await p.reload();
+    assert.equal(await p.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    await p.reload();
+    await local.waitFor();
+    assert.equal(await p.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    await p.goto("about:blank");
+    await p.goto(root + "studio/?files=1#source=" + pull);
+    for (const [i, radius] of [10, 15].entries()) await local.locator("input[type=file]").nth(i).setInputFiles({
+      name: `plan-${i}.dxf`, mimeType: "image/vnd.dxf", buffer: Buffer.from(plate(radius)),
+    });
+    await local.getByRole("button", { name: "Compare", exact: true }).click();
+    await entry.getByText("Drawing review", { exact: true }).waitFor();
+    assert.equal(await entry.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    // The reader lies over Studio, whose review is there again after closing a failed pair and after Back.
+    const s = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", permissions: ["clipboard-write", "clipboard-read"] });
+    s.setDefaultTimeout(30000);
+    s.on("pageerror", e => errors.push(e.message));
+    const samples = [];
+    s.on("request", r => { if (r.url().includes("/samples/")) samples.push(r.url()); });
+    const files = s.getByRole("dialog", { name: "Files and versions" });
+    const flagged = s.getByRole("button", { name: "Flag", exact: true });
+    const obj = i => ({ name: `local-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(mesh(20 + i * 4)) });
+    const dxf = (i, text = plate(10 + i * 5)) => ({ name: `plan-${i}.dxf`, mimeType: "image/vnd.dxf", buffer: Buffer.from(text) });
+    const compare = async pair => {
+      for (const [i, file] of pair.entries()) await files.locator("input[type=file]").nth(i).setInputFiles(file);
+      await files.getByRole("button", { name: "Compare", exact: true }).click();
+    };
+    const intact = async () => {
+      await files.getByRole("button", { name: "Close modal" }).click();
+      assert.equal(await flagged.getAttribute("aria-pressed"), "true");
+      assert.equal(await s.locator(".review-shell").count(), 0);
+      assert.equal(new URL(s.url()).search, "?files=1");
+      await s.locator(".studio-files-trigger").click();
+    };
+    await s.goto(root + "studio/?files=1");
+    await files.locator("input[type=file]").first().setInputFiles(obj(0));
+    await files.locator(".studio-comparison-settings summary").click();
+    await files.getByLabel("Surface threshold (mm)").fill("0.2");
+    await compare([obj(0), obj(1)]);
+    await s.locator(".studio-list-row").first().click();
+    await flagged.click();
+    samples.length = 0;
+    await s.locator(".studio-files-trigger").click();
+    await compare([dxf(0), dxf(1, "not a drawing")]);
+    await s.locator(".file-dialog").getByText(/Could not compare/).waitFor();
+    await s.keyboard.press("Escape");
+    await intact();
+    await compare([dxf(0), dxf(1)]);
+    const result = s.locator('.review-shell #result h2[title="plan-0.dxf → plan-1.dxf"]');
+    await result.waitFor();
+    await s.getByRole("button", { name: "Dark mode" }).click();
+    await s.goBack();
+    await intact();
+    assert.equal(await s.locator(".studio-root").getAttribute("data-studio-theme"), "dark");
+    await s.goForward();
+    await result.waitFor();
+    await s.goBack();
+    await result.waitFor({ state: "detached" });
+    await intact();
+    assert.deepEqual(samples, [], "leaving the reader never opens a sample");
+    // The arm pair, which only the reader reads, is one of Studio's samples.
+    await files.getByRole("button", { name: "Robot Arm · URDF" }).click();
+    await s.locator('.review-shell #result h2[title="arm-v1.urdf → arm-v2.urdf"]').waitFor();
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    // A chosen 3D pair goes on, with its settings, for the view link and the linked issue.
+    await s.getByRole("button", { name: "Share link", exact: true }).click();
+    await s.getByRole("button", { name: "Open for view link" }).click();
+    await s.locator('.review-shell #result h2[title="local-0.obj → local-1.obj"]').waitFor();
+    await s.locator(".copy-view").click();
+    const shared = new URLSearchParams(new URL(await s.evaluate(() => navigator.clipboard.readText())).hash.slice(1));
+    assert.match(shared.get("pair"), /^[0-9a-f]{64}-[0-9a-f]{64}$/);
+    assert.equal(shared.get("units"), "mm,mm,0.2");
+    await s.getByRole("tab", { name: "Report", exact: true }).click();
+    await s.getByLabel("Link a GitHub issue or pull request").waitFor();
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    assert.equal(await flagged.getAttribute("aria-pressed"), "true");
+    // Forward shows what the reader compared last, not what Studio first passed on.
+    const picker = s.locator(".file-dialog"), pairResult = s.locator('.review-shell #result h2[title="local-0.obj → local-1.obj"]');
+    await s.goForward();
+    await pairResult.waitFor();
+    await s.locator(".review-shell").getByRole("button", { name: /Compare files/ }).click();
+    await picker.getByLabel("Surface threshold (mm)").fill("0.5");
+    await picker.getByRole("button", { name: "Compare in this browser" }).click();
+    await picker.waitFor({ state: "hidden" });
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    await s.goForward();
+    await pairResult.waitFor();
+    assert.equal(new URLSearchParams(new URL(s.url()).hash.slice(1)).get("units"), "mm,mm,0.5");
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    // What Studio is still loading stops when the reader comes back over it.
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const slow = "**/samples/voron-tap-r6-r8/report.json";
+    await s.route(slow, async route => { await held; await route.continue(); });
+    await s.locator(".studio-files-trigger").click();
+    const asked = s.waitForRequest(slow);
+    await files.getByRole("button", { name: "Voron Tap" }).click();
+    await asked;
+    await s.goForward();
+    await pairResult.waitFor();
+    const address = s.url();
+    release();
+    await s.waitForTimeout(2000);
+    assert.equal(s.url(), address, "Studio leaves the reader's address alone");
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    assert.equal(await flagged.getAttribute("aria-pressed"), "true");
+    assert.deepEqual(errors, []);
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
   } finally {

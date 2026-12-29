@@ -24,7 +24,7 @@ test("the README and the setup window have the same workflow", () => {
   assert.ok(shown.slice(readme.length).startsWith("\n          ${detail === \"quiet\" ? 'comment: \"false\"' : \"comment-detail: \" + detail}"));
 });
 
-test("the job summary opens the local pair review and passes only the pull request", () => {
+test("the job summary opens the local file picker and passes only the pull request", () => {
   const workflow = makeWorkflow("standard");
   assert.match(workflow, /\n          PR: \$\{\{ github\.event\.pull_request\.html_url \}\}\n/);
   const link = workflow.match(/echo "\[Compare local files\]\((\S+)\)"/)?.[1] ?? assert.fail("no link");
@@ -33,10 +33,10 @@ test("the job summary opens the local pair review and passes only the pull reque
   const pull = "https://github.com/owner/repo/pull/7";
   const url = new URL(link.replace("$PR", pull));
   assert.equal(url.pathname, "/studio/");
-  assert.equal(url.search, "?review=pair&files=1");
+  assert.equal(url.search, "?files=1");
   assert.equal(githubLink(new URLSearchParams(url.hash.slice(1)).get("source")), pull);
   assert.equal(githubLink("https://example.com/owner/repo/pull/7"), "");
-  assert.equal(resolveReviewEntry(url.search, url.hash, () => false).mode, "pair");
+  assert.equal(resolveReviewEntry(url.search, url.hash, () => false).mode, "studio");
 });
 
 test("the setup window says for every comment style that private repositories use Actions minutes", () => {

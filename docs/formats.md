@@ -1,6 +1,6 @@
 # Compare engineering files
 
-Open [Compare files](https://compair-cad.vercel.app/compare/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then swipe between revisions. The browser reads files locally. Share a view link with teammates who have both files, or export the report as Markdown or JSON. The link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
+Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then wipe between revisions. The browser reads files locally. Export the report as Markdown or JSON. A drawing or robot pair also has a view link for teammates who have both files, and a 3D pair gets one through **Share** and **Open for view link**. That link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
 
 ## Choose the comparison
 
@@ -30,7 +30,7 @@ A DAE, glTF or GLB file that holds less than it announces is refused too, and so
 
 ## Read the evidence
 
-Orange patches mark sampled surface differences. Select the record to see the largest sampled distance in millimeters. Swipe to inspect the other side. The default threshold is 0.15 mm. Separate shape checks compare volume, area and moments. A part can therefore be flagged as reshaped without a localized patch. A small move beside an edit is not listed, and the distance is then measured from where the part was. A smaller difference is not listed, but the result says how large it is, also beside other changes. Very small ones are left out as rounding: up to a hundred-thousandth of the distance from the origin to the far end of the model, which is 0.001 mm at 100 mm, 0.01 mm at 1 m and 0.1 mm at 10 m. A threshold of 0.001 mm, the smallest one, shows where a difference of a flat face is. For a curved face or an unverified native CAD gap, the result says that whether the source exceeds the threshold is unverified (`cad_threshold_unverified`) and marks coverage as `inconclusive`. Use the threshold to screen for changes. Manufacturing tolerances require separate verification.
+Orange patches mark sampled surface differences. Select the record to see the largest sampled distance in millimeters. Wipe to inspect the other side. The default threshold is 0.15 mm. Separate shape checks compare volume, area and moments. A part can therefore be flagged as reshaped without a localized patch. A small move beside an edit is not listed, and the distance is then measured from where the part was. A smaller difference is not listed, but the result says how large it is, also beside other changes. Very small ones are left out as rounding: up to a hundred-thousandth of the distance from the origin to the far end of the model, which is 0.001 mm at 100 mm, 0.01 mm at 1 m and 0.1 mm at 10 m. A threshold of 0.001 mm, the smallest one, shows where a difference of a flat face is. For a curved face or an unverified native CAD gap, the result says that whether the source exceeds the threshold is unverified (`cad_threshold_unverified`) and marks coverage as `inconclusive`. Use the threshold to screen for changes. Manufacturing tolerances require separate verification.
 
 The distance of a part that moved is the distance of its centre of mass, not of the origin of its coordinate system. When the part also turned, some of its points moved further.
 
@@ -82,7 +82,7 @@ A drawing can have up to 5,000 entities and 325,000 preview points. A circle tak
 
 ## Robotics
 
-Choose **Try a robot arm comparison** in the empty file picker. Select the forearm mass or elbow limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded.
+Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose **Robot Arm · URDF** under **Try a sample**. Select the forearm mass or elbow limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded.
 
 Expand macros in a trusted ROS workspace before review. Xacro, includes and expressions from a pull request are never executed.
 

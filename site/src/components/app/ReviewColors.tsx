@@ -51,7 +51,7 @@ export function ReviewColors({ colors, save }: ReturnType<typeof useReviewColors
   const [draft, setDraft] = useState(colors);
   const invalid = groups.find(([, key]) => !readable(draft[key]!));
   return <>
-    <button type="button" className="palette-trigger" aria-label="Change colors" title="Change colors"
+    <button type="button" className="palette-trigger studio-top-btn" aria-label="Change colors" title="Change colors"
       aria-haspopup="dialog" onClick={() => { setDraft(colors); dialog.current?.showModal(); }}>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
         <path d="M12 21a9 9 0 1 1 9-9c0 3-2 4-4 4h-2a2 2 0 0 0-2 2c0 1 1 3-1 3Z"/>

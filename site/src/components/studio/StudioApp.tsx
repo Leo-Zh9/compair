@@ -1,15 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { STUDIO_SAMPLES } from "./studioSamples";
-import logo from "@/components/logo.json";
 import { IconExternal, PrScope } from "@/components/PrScope";
+import { FilesTrigger, IconChevronDown, StudioBrand, ThemeButton } from "../TopBar";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
-import { defaults, ext, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
+import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Settings, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
@@ -23,9 +22,8 @@ import { reviewProgress } from "./reviewProgress";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { localComparison, localDefaults, needsCadPrecision, readerPair, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
-import { SITE_NAME } from "@/lib/site";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
 import {
   cleanAssemblyPath,
@@ -49,6 +47,7 @@ import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRe
 import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
+import { armExample } from "../app/FilesDialog";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -255,43 +254,10 @@ function buildGantry3WayVariants(loaded: { scene: Scene; report: Report }): Vari
 
 // ------------------------------------------------------------------ inline icons (strokeWidth 1.6)
 
-function IconChevronDown() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4.2 6.2 8 10l3.8-3.8" />
-    </svg>
-  );
-}
-
 function IconPlus() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
       <path d="M8 3v10M3 8h10" />
-    </svg>
-  );
-}
-
-function IconFolder() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
-    </svg>
-  );
-}
-
-function IconSun() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="8" cy="8" r="3" />
-      <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
-    </svg>
-  );
-}
-
-function IconMoon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z" />
     </svg>
   );
 }
@@ -509,7 +475,10 @@ function selectedDimensions(variant: VariantRevision, index: number) {
   return null;
 }
 
-export function StudioApp() {
+// While away, the two-file reader is on top and Studio keeps its review but takes no input.
+export function StudioApp({ away, onPair, linkedPull }:
+  { away: boolean; onPair: (pair: { base: File; head: File }, settings?: Settings) => void; linkedPull: string }) {
+  const pullFragment = linkedPull && new URLSearchParams({ source: linkedPull }).toString();
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
   const [singleMode, setSingleMode] = useState<SingleMode>("standard");
@@ -599,7 +568,7 @@ export function StudioApp() {
   const prefsHydratedRef = useRef(false);
   const [prefsReady, setPrefsReady] = useState(false);
   const localFileAccept = prefsReady && matchMedia("(pointer: fine)").matches
-    ? LOCAL_FORMATS.map((x) => "." + x).join(",") : undefined;
+    ? extensions.map((x) => "." + x).join(",") : undefined;
   const pendingRestoreRef = useRef<PendingUrlRestore | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -754,12 +723,12 @@ export function StudioApp() {
 
   // Sync theme to <html> immediately after hydration
   useEffect(() => {
-    if (!prefsReady) return;
+    if (!prefsReady || away) return;
     const html = document.documentElement;
     html.dataset.studioTheme = theme;
     html.style.backgroundColor = theme === "dark" ? "#050505" : "#F4F3EE";
     html.style.colorScheme = theme;
-  }, [prefsReady, theme]);
+  }, [prefsReady, theme, away]);
 
   // Smooth exponential wipe animation (snaps instantly while dragging or with reduced motion)
   useEffect(() => {
@@ -797,12 +766,17 @@ export function StudioApp() {
   // Subscribe to cross-tab theme updates
   useEffect(() => subscribeStudioTheme((t) => setTheme(t)), []);
 
+  // The reader has a theme button too.
+  useEffect(() => {
+    if (!away && prefsHydratedRef.current) setTheme(readStudioPrefs().theme);
+  }, [away]);
+
   // Persist user preferences once hydrated (gated on prefsReady state so React batches
   // hydrated values before the writer runs, avoiding overwriting saved dark theme/layout)
   useEffect(() => {
-    if (!prefsReady) return;
+    if (!prefsReady || away) return;
     writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen });
-  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
+  }, [prefsReady, away, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
 
   // Clean up timers on unmount
   useEffect(() => () => {
@@ -1046,6 +1020,7 @@ export function StudioApp() {
   }, [fetchSample, showToast]);
 
   useEffect(() => {
+    if (away) return;
     const navigate = (event: PopStateEvent) => {
       const saved = localReturn.current;
       if (saved && event.state?.localToken === saved.token) {
@@ -1059,7 +1034,7 @@ export function StudioApp() {
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [openExample]);
+  }, [away, openExample]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
@@ -1285,7 +1260,7 @@ export function StudioApp() {
         // Local files are not included or verified by a link. Drop old view parameters.
         const url = new URL(window.location.href);
         url.search = "?files=1";
-        url.hash = "";
+        url.hash = pullFragment;
         window.history.replaceState(window.history.state, "", url);
         setLoading(false);
         return;
@@ -1308,6 +1283,8 @@ export function StudioApp() {
       pendingRestoreRef.current = null;
       setProgress(null);
       setLoading(false);
+      const pair = readerPair(baseFile, slots);
+      if (pair) return onPair(pair);
       let pairs: ReturnType<typeof localComparison>;
       try {
         // Validate every filled pair before preparing or reading any file.
@@ -1454,7 +1431,7 @@ export function StudioApp() {
         rememberReview(localReview(baseFile, newFiles));
         const url = new URL(window.location.href);
         url.search = "?files=1";
-        url.hash = "";
+        url.hash = pullFragment;
         window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
@@ -1473,7 +1450,7 @@ export function StudioApp() {
         }
       }
     },
-    [installReview, rememberReview, showToast, source, variants],
+    [installReview, onPair, pullFragment, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -1507,6 +1484,11 @@ export function StudioApp() {
     setProgress(null);
     setLoading(false);
   }, []);
+
+  // Work still running under the reader would finish there and rewrite the reader's address, or leave it.
+  useEffect(() => {
+    if (away) cancelCompare();
+  }, [away, cancelCompare]);
 
   // Precompute rows per variant for accurate revision switcher counts
   const rowsByVariant = useMemo(() => {
@@ -1956,7 +1938,7 @@ export function StudioApp() {
     setPrUrlInput(`https://github.com/${source.preview.repo}/pull/${source.preview.pr}`);
   }, [filesOpen, pairReview, source]);
 
-  const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen;
+  const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen && !away;
   useEffect(() => {
     if (drawerViewport && filesOpen) setPanelOpen(false);
   }, [drawerViewport, filesOpen]);
@@ -1993,7 +1975,7 @@ export function StudioApp() {
   }, [drawerOpen]);
 
   useEffect(() => {
-    if (!filesOpen) return;
+    if (!filesOpen || away) return;
     // Drag-and-drop and restored links can open Files without using its trigger.
     // Do not leave an underlying popup active while the dialog owns focus.
     setCatMenuOpen(false);
@@ -2024,7 +2006,7 @@ export function StudioApp() {
       modal.removeEventListener("keydown", trapTab);
       filesTriggerRef.current?.focus();
     };
-  }, [filesOpen]);
+  }, [filesOpen, away]);
 
   // Open popup choices with focus on the current selection (or first item).
   useEffect(() => {
@@ -2069,6 +2051,7 @@ export function StudioApp() {
 
   // Global keyboard shortcuts
   useEffect(() => {
+    if (away) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() ?? "";
@@ -2173,6 +2156,7 @@ export function StudioApp() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    away,
     catMenuOpen,
     shareOpen,
     shortcutsOpen,
@@ -2347,8 +2331,9 @@ export function StudioApp() {
     ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
     (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
     filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
+  const forReader = !!localBase && !!readerPair(localBase, localNewSlots);
   let draftError = "";
-  if (localBase && filledNewFiles.length) {
+  if (localBase && filledNewFiles.length && !forReader) {
     try {
       localComparison(localBase, localBaseUnit, localNewSlots, localOptions);
     } catch (err) {
@@ -2417,8 +2402,8 @@ export function StudioApp() {
     if (source.kind === "sample") {
       return sampleRefLink(source.id);
     }
-    return null;
-  }, [source]);
+    return linkedPull ? { label: "Open pull request", href: linkedPull, title: linkedPull } : null;
+  }, [linkedPull, source]);
 
   const exportActiveReview = (format: ReviewExportFormat) => {
     if (!activeVariant || loading || progress || source.kind === "empty") return;
@@ -2450,11 +2435,76 @@ export function StudioApp() {
       changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
   };
 
+  // Only the two-file reader makes a view link for local files and keeps a linked issue with it.
+  const openViewLink = () => {
+    if (source.kind !== "local") return;
+    const slot = source.nameSlots.find(slot => slot.variantId === activeVariant?.id);
+    if (!slot) return;
+    const [{ settings }] = localComparison(source.baseFile, source.baseUnit, [{ ...slot, customName: null }], source.options);
+    setShareOpen(false);
+    onPair({ base: source.baseFile, head: slot.file }, settings);
+  };
+
+  // The two-file reader reads robot descriptions, so the arm example goes to it like chosen files.
+  const openArmExample = async () => {
+    setFilesOpen(false);
+    compareAbortRef.current?.abort();
+    const abort = compareAbortRef.current = new AbortController();
+    setLoading(false);
+    setProgress("Loading example…");
+    try {
+      const [base, head] = await armExample();
+      if (!abort.signal.aborted) onPair({ base, head });
+    } catch {
+      if (!abort.signal.aborted) showToast("Could not load the example. Try again.");
+    } finally {
+      if (compareAbortRef.current === abort) {
+        compareAbortRef.current = null;
+        setProgress(null);
+      }
+    }
+  };
+
+  // The files window and the empty stage say the same.
+  const intakeNote = (
+    <p className="studio-files-note">Choose files or drop them on this page. Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.</p>
+  );
+  const intakeSamples = (
+    <section className="studio-intake-samples" aria-label="Try a sample">
+      <h4>Try a sample</h4>
+      <p className="studio-source-note">Open a prepared review without choosing files.</p>
+      <ul onKeyDown={e => moveRowFocus(e, "button")}>
+        {STUDIO_SAMPLES.map(sample => {
+          const active = source.kind === "sample" && source.id === sample.id;
+          return (
+            <li key={sample.id}>
+              <button type="button" className="studio-intake-sample"
+                aria-current={active || undefined}
+                onClick={() => {
+                  setFilesOpen(false);
+                  openExample(sample.id);
+                }}>
+                <span>{sample.label}</span>
+                {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}
+              </button>
+            </li>
+          );
+        })}
+        <li>
+          <button type="button" className="studio-intake-sample" onClick={() => void openArmExample()}>
+            <span>Robot Arm · URDF</span>
+          </button>
+        </li>
+      </ul>
+    </section>
+  );
+
   return (
     <div
       className="studio-root"
       data-studio-theme={prefsReady ? theme : undefined}
       data-pr-scope={!!prPreview}
+      style={away ? { visibility: "hidden" } : undefined}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -2463,18 +2513,14 @@ export function StudioApp() {
       {/* ── Row 1: Flush Docked Top Bar (48px) ── */}
       <header className="studio-topbar">
         <div className="studio-topbar-left">
-          <Link href="/" prefetch={false} className="studio-brand" aria-label={`${SITE_NAME} home`}>
-            <svg viewBox={logo.viewBox} aria-hidden="true" dangerouslySetInnerHTML={{ __html: logo.markup }} />
-            <span className="studio-brand-text">{SITE_NAME}</span>
-          </Link>
+          <StudioBrand />
 
           <span className="studio-divider-v" aria-hidden="true" />
 
-          <button
-            type="button"
-            className="studio-files-trigger"
+          <FilesTrigger
             ref={filesTriggerRef}
-            aria-haspopup="dialog"
+            name={intakeName}
+            detail={activeVariant && (prPath ? prPath.split("/").at(-1) : `${baseDisplayName} → ${versionSummary}`)}
             aria-expanded={filesOpen}
             aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${intakeName}, ${versionSummary})` : "Files and versions"}
             title={prPath || "Open files, samples or pull requests"}
@@ -2485,14 +2531,7 @@ export function StudioApp() {
               setShareOpen(false);
               setCatMenuOpen(false);
             }}
-          >
-            <IconFolder />
-            <span className="studio-files-trigger-text">
-              <span className="studio-files-trigger-name">{intakeName}</span>
-              {activeVariant && <span className="studio-files-trigger-ver">{prPath ? prPath.split("/").at(-1) : `${baseDisplayName} → ${versionSummary}`}</span>}
-            </span>
-            <span className="studio-chevron" aria-hidden="true"><IconChevronDown /></span>
-          </button>
+          />
 
           {refLink && (
             <a
@@ -2604,7 +2643,16 @@ export function StudioApp() {
                   </button>
                 </div>
                 {source.kind === "local" && (
-                  <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
+                  <>
+                    <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
+                    <div className="studio-export-options">
+                      <p>View link and issue · {activeDisplayLabel}</p>
+                      <p className="studio-share-caption">Compares this pair again in the two-file view. Its link holds file fingerprints and can name a GitHub issue. Decisions stay in Studio.</p>
+                      <div className="studio-export-actions">
+                        <button type="button" disabled={loading || !!progress} onClick={openViewLink}>Open for view link</button>
+                      </div>
+                    </div>
+                  </>
                 )}
                 {source.kind === "pr" && source.preview.files.length > 3 && (
                   <div className="studio-share-caption">This link includes only the current file pair, pinned to these two commits.</div>
@@ -2621,16 +2669,12 @@ export function StudioApp() {
             )}
           </div>
 
-          <button
-            type="button"
-            className="studio-top-btn is-icon-only"
+          <ThemeButton
+            dark={theme === "dark"}
             onClick={toggleTheme}
             title={studioHint(studioActions.theme)}
             aria-label={studioActions.theme.label}
-            aria-pressed={theme === "dark"}
-          >
-            {theme === "light" ? <IconMoon /> : <IconSun />}
-          </button>
+          />
 
           <div ref={shortcutsRef} className="studio-hide-mobile">
             <button
@@ -2734,10 +2778,12 @@ export function StudioApp() {
                   <span className="studio-spinner" aria-hidden="true" />
                   <span>{progress ?? "Loading assembly…"}</span>
                 </div>
-              ) : (
-                <div className="studio-stage-fallback-card studio-surface-bar">
+              ) : !filesOpen && (
+                <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
                   <strong>Choose files to compare</strong>
+                  {intakeNote}
                   <button type="button" className="studio-primary-btn" onClick={() => { setFilesTab("local"); setFilesOpen(true); }}>Choose files</button>
+                  {intakeSamples}
                 </div>
               )}
             </div>
@@ -3622,7 +3668,7 @@ export function StudioApp() {
 
             {filesTab === "local" ? (
               <>
-                <p className="studio-files-note">Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF and DAE. For URDF, expanded Xacro or DXF, use <a href={asset("/studio/?review=pair&files=1")}>Advanced compare</a>.</p>
+                {intakeNote}
                 {recentLocal && (
                   <p className="studio-source-note" role="status">
                     Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
@@ -3724,7 +3770,7 @@ export function StudioApp() {
                   )}
                 </div>
 
-                {(localBase || filledNewFiles.length > 0) && (
+                {(localBase || filledNewFiles.length > 0) && !forReader && (
                   <details className="studio-comparison-settings">
                     <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                     <fieldset disabled={!!progress}>
@@ -3804,28 +3850,7 @@ export function StudioApp() {
                   <summary>Comparison limits</summary>
                   <BrowserLimits formats={LOCAL_FORMATS} />
                 </details>
-                <section className="studio-intake-samples" aria-label="Try a sample">
-                  <h4>Try a sample</h4>
-                  <p className="studio-source-note">Open a prepared review without choosing files.</p>
-                  <ul onKeyDown={e => moveRowFocus(e, "button")}>
-                    {STUDIO_SAMPLES.map(sample => {
-                      const active = source.kind === "sample" && source.id === sample.id;
-                      return (
-                        <li key={sample.id}>
-                          <button type="button" className="studio-intake-sample"
-                            aria-current={active || undefined}
-                            onClick={() => {
-                              setFilesOpen(false);
-                              openExample(sample.id);
-                            }}>
-                            <span>{sample.label}</span>
-                            {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
+                {intakeSamples}
               </>
             ) : filesTab === "pr" ? (
               <div className="studio-pr-pane">
@@ -3902,8 +3927,6 @@ export function StudioApp() {
                             onClick={() => {
                               if (review.kind === "pr") {
                                 void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
-                              } else if (kind(review.title) !== "model") {
-                                window.location.assign(asset("/studio/?review=pair&files=1"));
                               } else {
                                 setRecentLocal(review);
                                 setLocalBase(null);

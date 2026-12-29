@@ -1,8 +1,8 @@
 # Public reviewer
 
-The [Compair homepage](https://compair-cad.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://compair-cad.vercel.app/compare/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
+The [Compair homepage](https://compair-cad.vercel.app/) introduces the product with a before-and-after example, file guide and GitHub setup. The [reviewer](https://compair-cad.vercel.app/studio/) handles samples, shared reviews and local files. Local files stay on the device. Public examples are precomputed from licensed hardware revisions.
 
-The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is the default. The file picker also includes an authored URDF arm pair. See the [format guide](../docs/formats.md) for supported inputs and limits.
+The sample switcher features Jubilee, Stealthburner and Voron Tap. Jubilee is the default. Studio's samples also include an authored URDF arm pair, which opens in the two-file reader. See the [format guide](../docs/formats.md) for supported inputs and limits.
 
 The two homepage renders and interactive meshes use the same [Jubilee extruder](https://github.com/machineagency/jubilee) revisions as the sample, with custom materials and the hotend fan highlighted. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -40,7 +40,7 @@ The [browser evaluation](../docs/browser-evaluation.md) covers controlled fixtur
 
 ## Interface
 
-`CompareApp.tsx` owns files, selections, review state, visibility and view links. `Viewer3D.tsx` renders the revisions and supports orbit, swipe, overlay and side-by-side modes. The Changes, Parts, BOM and Report tabs share the selected occurrences. BOM appears when quantity data is available.
+`CompareApp.tsx` owns files, selections, review state, visibility and view links. `Viewer3D.tsx` renders the revisions and supports orbit, wipe, overlay and side-by-side modes. The Changes, Parts, BOM and Report tabs share the selected occurrences. BOM appears when quantity data is available.
 
 Hide, Show and Isolate affect the view. Undo restores up to 30 views. Reports, quantities and review decisions remain independent of visibility.
 

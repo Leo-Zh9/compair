@@ -15,7 +15,7 @@ export async function checkThemeFoundation() {
   const routes = [
     ["", ".home", ".home-bar", ".home-bar nav a"],
     ["studio/?sample=jubilee-groovemount", ".studio-root", ".studio-topbar", ".studio-brand"],
-    ["compare/?sample=jubilee-groovemount", ".review-shell", ".mast", ".mast > a:first-child"],
+    ["compare/?sample=jubilee-groovemount", ".review-shell", ".studio-topbar", ".studio-brand"],
   ];
   const check = async (page, theme) => {
     assert.deepEqual(await page.evaluate(() => ({

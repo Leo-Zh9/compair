@@ -202,7 +202,6 @@ export default function Home() {
           <nav aria-label="Footer links">
             <a href={asset("/docs/")}>Documentation</a>
             <a href={asset("/docs/#formats")}>Formats</a>
-            <a href={studio + "?review=pair&files=1"}>Two-file review</a>
             <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href={SOURCE_URL + "/blob/main/LICENSE"} target="_blank" rel="noopener noreferrer">MIT License</a>
           </nav>
