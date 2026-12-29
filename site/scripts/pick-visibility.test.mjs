@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
-import { isRenderedHit } from "../src/components/studio/pickVisibility.ts";
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+import { isRenderedHit, shownMeshes } from "../src/components/studio/pickVisibility.ts";
 
 const cam = new PerspectiveCamera(60, 1, 1, 20);
 cam.updateMatrixWorld();
@@ -56,4 +56,22 @@ test("hidden meshes and the actual face material are respected", () => {
   assert.equal(isRenderedHit(h, cam, true), true);
   mesh.visible = false;
   assert.equal(isRenderedHit(h, cam, true), false);
+});
+
+test("hidden meshes are not raycast, and the other hits keep their order", () => {
+  // Coincident parts tie on distance, so the order they are cast in decides the pick.
+  const parts = [-5, -5, -10, -5].map((z) => {
+    const mesh = new Mesh(new BoxGeometry(2, 2, 2), new MeshBasicMaterial());
+    mesh.position.z = z;
+    return new Group().add(mesh);
+  });
+  const targets = [new Group().add(parts[0], parts[1]), new Group().add(parts[2], parts[3])];
+  targets.forEach((g) => g.updateMatrixWorld(true));
+  const hidden = parts[1].children[0];
+  hidden.visible = false;
+  const all = ray.intersectObjects(targets, true).filter((h) => h.object.visible);
+  hidden.raycast = () => assert.fail("a hidden mesh was raycast");
+  const cast = ray.intersectObjects(shownMeshes(targets), false);
+  assert.ok(cast.length > 3);
+  assert.deepEqual(cast.map((h) => [h.object.id, h.distance]), all.map((h) => [h.object.id, h.distance]));
 });
