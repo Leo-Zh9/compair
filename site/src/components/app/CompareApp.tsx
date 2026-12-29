@@ -1424,7 +1424,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
                 </div>
                 {!sample && !preview && (
                   <p className="mb-4 text-sm text-muted">
-                    A view link includes file fingerprints, viewing settings and any linked issue. Teammates need both original files.
+                    A view link includes file fingerprints, settings and any linked issue. Teammates need both files.
                     Share decisions with an export.
                   </p>
                 )}
