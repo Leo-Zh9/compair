@@ -106,8 +106,9 @@ if [[ "${1:-}" == --plan ]]; then
   while IFS= read -r -d '' status && IFS= read -r -d '' old; do
     new=$old
     if [[ "$status" == R* ]]; then IFS= read -r -d '' new; fi
-    if [[ "$status" == [AD] ]]; then continue; fi
-    if step_pair "$old" "$new"; then exact=true; else reader=true; fi
+    if [[ "$status" == D ]]; then continue; fi
+    # The reader also says what is in an added file.
+    if [[ "$status" != A ]] && step_pair "$old" "$new"; then exact=true; else reader=true; fi
   done < "$files"
   printf 'base=%s\nhead=%s\nexact=%s\nreader=%s\n' "$BASE" "$HEAD" "$exact" "$reader" >> "$GITHUB_OUTPUT"
   exit 0

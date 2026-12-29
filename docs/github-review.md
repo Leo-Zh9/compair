@@ -70,7 +70,7 @@ The summary of the workflow run starts with the Standard table and the preview l
 - **Names.** File names, part names and properties appear as plain text. They cannot add links, images or table cells.
 - **Long reports.** GitHub shows at most 1 MiB. The detailed report is cut before that and says so. The JSON artifact has everything.
 
-The Action compares the PR head with the commit where its branch left the target branch, including detected renames. This needs `fetch-depth: 0`. Set `base` to compare with another commit instead. It lists added and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
+The Action compares the PR head with the commit where its branch left the target branch, including detected renames. This needs `fetch-depth: 0`. Set `base` to compare with another commit instead. It lists [added](#files-that-are-added) and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
 
 ## Keep builds independent
 
@@ -81,6 +81,15 @@ Leave the workflow out of required status checks and deployment dependencies. Gi
 Keep the `concurrency` block of the workflow. It cancels the older run when a newer one starts, so that they do not write the comment side by side. A run also leaves the comment of a newer run as it is, so to repeat a review, re-run the newest run. Workflows that pin an older commit than `5fca067` do not check this. The check cannot be complete: GitHub has no way to update a comment only if it is unchanged. An older run that writes at the same moment as a newer one can still win, and two runs that find no comment can each post one.
 
 On pull requests from the same repository, the comment appears with the first finished file and says how far the review is, such as **2 of 7 files compared**. Further files update the same comment, at most every 20 seconds. A newer push starts it again, and a run that is stopped or fails says which files were not compared. The comment can stay unfinished, such as at **2 of 7 files compared**, when nothing is left to write it: GitHub killed the job at `timeout-minutes`, the runner was lost, or GitHub did not accept the comment after several attempts. Workflows that pin `5fae875` or an older commit post the comment once, at the end. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff, or a run ends before it has selected the files, the earlier comment can stay in place.
+
+### Files that are added
+
+An added file has nothing to be compared with. One line says how large it is and how many parts it has, such as **Added · 120 × 80 × 40 mm · 12 parts**. For an exact copy of an unchanged file the line also says that. The filename opens the file on GitHub.
+
+- **Size.** The width along X, Y and Z in millimetres, or along X and Y for a drawing. For STEP, IGES and BREP files it is accurate to about 0.02 mm. A file without a unit is read in the unit of the `unit` input, and the line says so: **no unit in the file, read as mm**.
+- **Parts.** Every placement of a part counts. STL files and drawings have no parts, and neither have IGES files with loose surfaces.
+- **Only "Added".** The line has no size when the file could not be read, or not all of it, such as a STEP file with lines beside its solids, a 3MF with items that are not printed, a drawing with texts or splines, or a robot description, whose meshes are in other files. This is no failure and never changes the check.
+- **Time.** Added files are read after everything else, the smallest first. All of them together get at most a minute of the time that is left, and at most 100 MB from Git LFS.
 
 ### Files that cannot be read
 
@@ -172,7 +181,7 @@ Each changed file has an entry under `files` with its `state`:
 | `comparison_failed` | The comparison failed, or needed too much time or memory. `reason` says which, and why it failed where that is known. |
 | `not_finished` | The run was stopped before this file. |
 
-`reviewRequired` is `true` for an added or deleted file that `fail-on` matches. Its `state` stays `added` or `deleted`, and `basePath` or `headPath` is `null` for the revision that does not exist. Lists in a `report` are never `null`. `printCheck` is there when the check of the prints was not finished, and says why. `previewable` is `false` for a file above 100 MB, which the preview page does not open. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that the Action found itself. `baseCommit` is the commit where the branch left its target.
+`reviewRequired` is `true` for an added or deleted file that `fail-on` matches. Its `state` stays `added` or `deleted`, and `basePath` or `headPath` is `null` for the revision that does not exist. Lists in a `report` are never `null`. `contents` is there for an added file that was read: `dimensionsMm`, the number of `parts` where the format has them, and `assumedUnit` when the file has no unit. `printCheck` is there when the check of the prints was not finished, and says why. `previewable` is `false` for a file above 100 MB, which the preview page does not open. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that the Action found itself. `baseCommit` is the commit where the branch left its target.
 
 ## Replace a script of your own
 

@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from render_comment import NAME, render
 from added_copies import existing_copies
-from result_file import CATEGORIES, check, plain, sentence
+from result_file import CATEGORIES, check, load_contents, plain, sentence
 from test_followup import FollowupTest
 
 
@@ -52,7 +52,8 @@ class PlanTest(unittest.TestCase):
                 ("*.STp", "true", "false"),
                 ("*.urdf", "false", "true"),
                 ("original.step renamed.step", "true", "false"),
-                ("added.step old.obj", "false", "false"),
+                ("added.step old.obj", "false", "true"),
+                ("old.obj", "false", "false"),
                 ("*.txt", "false", "false"),
                 ("*", "true", "true"),
             ):
@@ -788,6 +789,83 @@ cp "{self.tmp}/hostile.json" "$5" """)
             self.assertNotIn("time limit", text)
             self.assertNotIn("time limit", self.stderr)
             self.assertRegex(self.log("compair ")[0], f"-time-limit {own}ms ")
+
+    # What added.mjs says, by the name of the file. One is damaged, one is not read in full and one result has other types.
+    HOLDS = """if [[ $1 != */added.mjs ]]; then echo "{}" > "${!#}"; exit; fi
+case "$3" in
+  new.step|copy.step) echo '{"dimensionsMm": [120, 80, 40], "parts": 12}' ;;
+  new.stl) echo '{"dimensionsMm": [25.4, 0.05, 1e2], "assumedUnit": "in"}' ;;
+  damaged.step) echo '{"dimensionsMm": [1, 1, 1]}'; echo "The file is damaged." >&2; exit 1 ;;
+  odd.stl) echo '{"dimensionsMm": [1, "1", 1]}' ;;
+  slow.stl) hang ;;
+esac"""
+
+    def added(self, *names, limit=0, **env):
+        """Review a pull request that changes two files, deletes one and adds these. Return the seconds, the files and the summary."""
+        kept = {"kept.step": "kept"}
+        self.commit({**kept, "a.step": "1", "b.stl": "1", "gone.step": "gone"})
+        self.commit({**kept, "a.step": "2", "b.stl": "2", **{name: "kept" if name == "copy.step" else name for name in names}})
+        for name in ("log", "summary"):
+            (self.tmp / name).unlink(missing_ok=True)
+        self.fake("node", self.HOLDS)
+        start = time.monotonic()
+        self.stderr = self.run_script("*", COMPAIR=self.fake("compair", self.DONE), COMPAIR_TIME_LIMIT=str(limit), PATH=self.tools(), **env).stderr
+        seconds = time.monotonic() - start
+        for line in self.log("pid "):
+            self.assertFalse(running(int(line.split()[1])))
+        files = json.loads((self.tmp / "compair-report.json").read_text())["files"]
+        return seconds, {f["headPath"] or f["basePath"]: f for f in files}, (self.tmp / "summary").read_text()
+
+    def test_what_an_added_file_holds(self):
+        names = ["new.step", "new.stl", "copy.step", "damaged.step", "odd.stl", "cut.step"]
+        for policy, failed in (("", "false"), ("removed", "true"), ("added", "true")):
+            with self.subTest(policy=policy):
+                _, files, text = self.added(*names, FAIL_ON=policy)
+                table, details = text.split("## Detailed report")
+                same = " (exact Git blob match with an unchanged file)"
+                for name, line in (("new.step", " · 120 × 80 × 40 mm · 12 parts"), ("copy.step", " · 120 × 80 × 40 mm · 12 parts" + same),
+                                   ("new.stl", " · 25.4 × 0.05 × 100 mm · no unit in the file, read as in"),
+                                   ("damaged.step", ""), ("odd.stl", ""), ("cut.step", "")):
+                    self.assertRegex(table, rf"\| \[`{re.escape(name)}`\]\(\S+/blob/\S+\) \| Added{re.escape(line)} \|")
+                    self.assertIn(f"- Added `{name}`{line}\n", details)
+                    self.assertEqual((files[name]["state"], "contents" in files[name]), ("added", " mm" in line))
+                self.assertRegex(table, r"\| \[`gone\.step`\]\(\S+\) \| Deleted \|")
+                self.assertIn("- Deleted `gone.step`\n", details)
+                self.assertEqual(files["new.step"]["contents"], {"dimensionsMm": [120, 80, 40], "parts": 12})
+                self.assertEqual([files[name]["state"] for name in ("a.step", "b.stl")], ["analyzed"] * 2)
+                self.assertNotIn("not compared**", text)
+                self.assertNotIn("The file is damaged", self.stderr)
+                self.assertIn(f"failed={failed}\n", self.output.read_text())
+                # They wait for every comparison.
+                tools = [line for line in (self.tmp / "log").read_text().splitlines() if "review.mjs" in line or "added.mjs" in line or "compair diff" in line]
+                self.assertEqual([("added.mjs" in line) for line in tools], [False] * 2 + [True] * len(names))
+
+    def test_added_files_never_need_much_time(self):
+        self.with_limits(ADDED_FILES="3", SLOTS="2")
+        seconds, files, text = self.added("new.step", "slow.stl")
+        self.assertLess(seconds, 12)
+        self.assertEqual([("contents" in files[name]) for name in ("new.step", "slow.stl")], [True, False])
+        self.assertRegex(text, r"\| \[`slow\.stl`\]\(\S+\) \| Added \|")
+        self.assertNotIn("time limit", text + self.stderr)
+        self.assertIn("failed=false", self.output.read_text())
+        # When the limit of the review leaves nothing, nobody looks at them, and an exact copy is still found.
+        _, files, text = self.added("new.step", "copy.step", limit=5)
+        self.assertEqual([line for line in self.log("node ") if "added.mjs" in line], [])
+        self.assertEqual({f["state"] for f in files.values()}, {"analyzed", "added", "deleted"})
+        self.assertIn("- Added `new.step`\n", text)
+        self.assertIn("- Added `copy.step` (exact Git blob match with an unchanged file)\n", text)
+        self.assertNotIn("time limit", text + self.stderr)
+
+    def test_added_files_in_git_lfs(self):
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "%s" * 64 + "\nsize %s\n"
+        self.fake("git-lfs", 'echo "loaded $(grep size)" >> "$log"; echo solid')
+        self.fake("node", """echo '{"dimensionsMm": [1, 2, 3]}'""")
+        self.commit({"notes.txt": "1"})
+        self.commit({f"{n}.stl": pointer % (*str(n) * 64, size) for n, size in enumerate((90_000_000, 60_000_000, 30_000_000))})
+        self.run_script("*", PATH=self.tools())
+        files = json.loads((self.tmp / "compair-report.json").read_text())["files"]
+        self.assertEqual([("contents" in f) for f in files], [False, True, True])
+        self.assertEqual(sorted(self.log("loaded ")), ["loaded size 30000000", "loaded size 60000000"])
 
     def test_prints_never_cost_a_comparison(self):
         """A Git LFS store that hangs makes every print check hang. The files are compared all the same."""
@@ -1632,6 +1710,21 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
 
 class ResultTest(unittest.TestCase):
     """What a report has to be before the comment shows it."""
+
+    def test_what_an_added_file_can_hold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "0.added.json"
+            self.assertIsNone(load_contents(path))
+            good = {"dimensionsMm": [1, 2.5, 0], "parts": 3, "assumedUnit": "cm"}
+            for found, usable in ((good, True), ({"dimensionsMm": [1, 2]}, True), ({}, False), ([], False), (None, False),
+                                  ({"dimensionsMm": [1]}, False), ({"dimensionsMm": [1, 2, -3]}, False), ({"dimensionsMm": [1, 2, True]}, False),
+                                  ({"dimensionsMm": [1, 2, float("inf")]}, False), ({**good, "parts": 0}, False), ({**good, "parts": "3"}, False),
+                                  ({**good, "assumedUnit": "@me"}, False), ({**good, "name": "x"}, False)):
+                with self.subTest(found=found):
+                    path.write_text(json.dumps(found))
+                    self.assertEqual(load_contents(path), found if usable else None)
+            path.write_text("")
+            self.assertIsNone(load_contents(path))
 
     GOOD = {
         "changes": [

@@ -36,6 +36,7 @@ export interface ParsedPart {
 
 export interface Parsed {
   parts: ParsedPart[];
+  empty?: number; // bodies that the CAD kernel could not make any triangle for, which are not among the parts
   images?: string[]; // the images on the parts of a glTF file
   disabledItems?: number; // 3MF build items excluded from printing
   helpers?: Helpers; // the volumes of a slicer project that are no bodies
