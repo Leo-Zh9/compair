@@ -723,49 +723,46 @@ async function earlierSaves() {
     const revision = [sample.base, sample.head].map(({ commit }) => commit.slice(0, 12)).join("-");
     const [old, next] = ["a", "b"].map((c) => c.repeat(40)), files = { old: "tip.obj", next: "tip.obj" };
     const github = "compair:github:" + JSON.stringify(["owner/tip", old, next, files, { base: "mm", head: "mm", tolerance: 0.15 }]);
-    // The names that the earlier viewer used, and those from before the product had its present name.
-    for (const product of ["compair:", "datum:"]) {
-      await p.goto(root + "docs/");
-      await p.evaluate(([product, keys]) => {
-        localStorage.clear();
-        for (const [key, value] of keys) localStorage.setItem(key.replace("compair:", product), value);
-      }, [product, [[`compair:sample:voron-tap-r6-r8:${revision}`, '{"0":"investigate"}'], [`compair:local:${base}:${head}:mm,mm,0.15:v2`, '{"0":"investigate"}'],
-        [github, '{"0":"investigate"}'], [`compair:check:${head}`, '["tip.obj"]']]]);
-      const original = await stored();
-      await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=0");
-      await ready(p);
-      await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
-      assert.equal(await flagged(), false);
-      await legacyNotice().waitFor();
-      await p.goto(root + "studio/?files=1");
-      await compareFiles(p, pair);
-      assert.equal(await flagged(), false);
-      await legacyNotice().waitFor();
-      await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" },
-        body: pair[route.request().url().includes(old) ? 0 : 1].buffer }));
-      const preview = new URLSearchParams({ repo: "owner/tip", pr: "1", base: old, head: next, unit: "mm", t: "0.15", index: "0", old: files.old, new: files.next });
-      await p.goto(root + "compare/?preview=1#" + preview);
-      await ready(p);
-      assert.equal(await flagged(), false);
-      await legacyNotice().waitFor();
-      assert.deepEqual(await stored(), original, "old rows remain untouched");
-      // What was flagged in a file is said when it is the old one of the next pair.
-      await p.goto(root + "studio/?files=1");
-      await compareFiles(p, [tip(2), tip(3)]);
-      await p.getByText("Earlier flags on the previous revision may be unreliable and are not shown. Review the changes again.").waitFor();
-      assert.equal(await p.getByText("Flagged on the previous revision: tip.obj.").count(), 0);
-      // A cleared decision stays cleared.
-      await compareFiles(p, pair);
-      assert.equal(await flagged(), false);
-      await flag.click();
-      await compareFiles(p, pair);
-      assert.equal(await flagged(), true);
-      await flag.click();
-      await compareFiles(p, pair);
-      assert.equal(await flagged(), false);
-      await compareFiles(p, [tip(2), tip(3)]);
-      assert.equal(await p.getByText("Flagged on the previous revision").count(), 0);
-    }
+    await p.goto(root + "docs/");
+    await p.evaluate((keys) => {
+      localStorage.clear();
+      for (const [key, value] of keys) localStorage.setItem(key, value);
+    }, [[`compair:sample:voron-tap-r6-r8:${revision}`, '{"0":"investigate"}'], [`compair:local:${base}:${head}:mm,mm,0.15:v2`, '{"0":"investigate"}'],
+      [github, '{"0":"investigate"}'], [`compair:check:${head}`, '["tip.obj"]']]);
+    const original = await stored();
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=0");
+    await ready(p);
+    await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+    assert.equal(await flagged(), false);
+    await legacyNotice().waitFor();
+    await p.goto(root + "studio/?files=1");
+    await compareFiles(p, pair);
+    assert.equal(await flagged(), false);
+    await legacyNotice().waitFor();
+    await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" },
+      body: pair[route.request().url().includes(old) ? 0 : 1].buffer }));
+    const preview = new URLSearchParams({ repo: "owner/tip", pr: "1", base: old, head: next, unit: "mm", t: "0.15", index: "0", old: files.old, new: files.next });
+    await p.goto(root + "compare/?preview=1#" + preview);
+    await ready(p);
+    assert.equal(await flagged(), false);
+    await legacyNotice().waitFor();
+    assert.deepEqual(await stored(), original, "old rows remain untouched");
+    // What was flagged in a file is said when it is the old one of the next pair.
+    await p.goto(root + "studio/?files=1");
+    await compareFiles(p, [tip(2), tip(3)]);
+    await p.getByText("Earlier flags on the previous revision may be unreliable and are not shown. Review the changes again.").waitFor();
+    assert.equal(await p.getByText("Flagged on the previous revision: tip.obj.").count(), 0);
+    // A cleared decision stays cleared.
+    await compareFiles(p, pair);
+    assert.equal(await flagged(), false);
+    await flag.click();
+    await compareFiles(p, pair);
+    assert.equal(await flagged(), true);
+    await flag.click();
+    await compareFiles(p, pair);
+    assert.equal(await flagged(), false);
+    await compareFiles(p, [tip(2), tip(3)]);
+    assert.equal(await p.getByText("Flagged on the previous revision").count(), 0);
     console.log("old row numbers remain in storage without becoming decisions; new decisions restore safely");
   } finally {
     await browser.close();

@@ -1,4 +1,4 @@
-name: Compair CAD Review
+name: Compair Review
 description: Review CAD assemblies, meshes, robot descriptions and drawings in pull requests.
 author: Leo Zhang
 branding:
@@ -150,7 +150,7 @@ runs:
         HEAD: ${{ steps.plan.outputs.head }}
         FAIL_ON: ${{ inputs.fail-on }}
         STL_DIR: ${{ inputs.stl-dir }}
-        COMPAIR_TIME_LIMIT: ${{ inputs.time-limit || env.COMPAIR_TIME_LIMIT || env.DATUM_TIME_LIMIT }}
+        COMPAIR_TIME_LIMIT: ${{ inputs.time-limit || env.COMPAIR_TIME_LIMIT }}
         COMPAIR_DEFAULT_LIMIT: "0"
       run: python3 -I "${{ github.action_path }}/.github/actions/revision-report/progress.py"
     - name: Check review policy

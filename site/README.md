@@ -41,7 +41,7 @@ The [browser evaluation](../docs/browser-evaluation.md) covers controlled fixtur
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
 
-[Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair-cad.vercel.app/. The earlier address, datum-diff.vercel.app, shows the same site, because older links and comments use it.
+[Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair-cad.vercel.app/.
 
 ## Change the logo
 

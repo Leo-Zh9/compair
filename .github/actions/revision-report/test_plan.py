@@ -876,8 +876,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         for limit in ("90s", "2.5", "090", "00", "-5", "abc", " 60", "   ", "9999999"):
             for planned, name, given in (("false", "COMPAIR_TIME_LIMIT", {"COMPAIR_TIME_LIMIT": limit}),
                                          ("true", "COMPAIR_TIME_LIMIT", {"COMPAIR_TIME_LIMIT": limit, "TIME_LIMIT": ""}),
-                                         ("true", "time-limit", {"COMPAIR_TIME_LIMIT": "60", "TIME_LIMIT": limit}),
-                                         ("false", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit})):
+                                         ("true", "time-limit", {"COMPAIR_TIME_LIMIT": "60", "TIME_LIMIT": limit})):
                 with self.subTest(limit=limit, planned=planned, name=name):
                     with self.assertRaises(subprocess.CalledProcessError) as stopped:
                         self.run_script("*.step", COMPAIR=self.fake("compair", self.DONE), COMPAIR_PLANNED=planned, **given)
@@ -900,9 +899,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         # left, so each limit has a range that no slow machine leaves and that no other limit reaches.
         for given, limit, below in ((dict(TIME_LIMIT="", COMPAIR_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", COMPAIR_TIME_LIMIT="900"), 600, 220),
                                     (dict(TIME_LIMIT="0", COMPAIR_TIME_LIMIT="900"), 1800, 900),
-                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0),
-                                    (dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600),
-                                    (dict(TIME_LIMIT="", COMPAIR_TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220)):
+                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0)):
             with self.subTest(**given):
                 (self.tmp / "log").unlink(missing_ok=True)
                 self.run_script("*.step", COMPAIR=engine, COMPAIR_PLANNED="false", **given)
@@ -913,7 +910,7 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         action = (Path(__file__).resolve().parents[3] / "action.yml").read_text()
         steps = [step for step in action.split("\n    - ") if "/report.sh" in step]
         self.assertEqual([step.count("TIME_LIMIT: ${{ inputs.time-limit }}") for step in steps], [1, 1])
-        self.assertIn("inputs.time-limit || env.COMPAIR_TIME_LIMIT || env.DATUM_TIME_LIMIT }}", action)
+        self.assertIn("inputs.time-limit || env.COMPAIR_TIME_LIMIT }}", action)
         self.assertIn("/compair-report.json", action)
         self.assertIn("name: compair-cad-review-", action)
 

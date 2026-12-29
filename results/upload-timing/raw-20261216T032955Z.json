@@ -1,6 +1,6 @@
 {
  "what": "time from clicking Compare (both STEP files already set on the two file inputs) to the second animation frame after the result is in the DOM, on the live site",
- "site": "https://datum-diff.vercel.app/",
+ "site": "https://compair-cad.vercel.app/",
  "site_bundle": "assets/index-D1SEjFQu.js (the deployed build at measurement time)",
  "utc": "20261216T032955Z",
  "machine": "Apple M5, 10 cores reported to the page, macOS 26.6 (25G72)",
@@ -466,7 +466,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3069.899999856949,
      "dur": -2.5999999046325684,
      "transfer": 932,
@@ -474,7 +474,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3105.2999999523163,
      "dur": -1.7999999523162842,
      "transfer": 300,
@@ -485,7 +485,7 @@
    "trace": "jubilee-cold-1.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -514,7 +514,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -541,7 +541,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -568,7 +568,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -597,7 +597,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -626,7 +626,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -780,7 +780,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2634.9000000953674,
      "dur": -4.400000095367432,
      "transfer": 932,
@@ -788,7 +788,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2661.7000000476837,
      "dur": -1.3999998569488525,
      "transfer": 300,
@@ -798,7 +798,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -827,7 +827,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -854,7 +854,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -883,7 +883,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -910,7 +910,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -937,7 +937,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1056,7 +1056,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2198.600000143051,
      "dur": -4.200000047683716,
      "transfer": 932,
@@ -1064,7 +1064,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2242.600000143051,
      "dur": -1.4000000953674316,
      "transfer": 300,
@@ -1074,7 +1074,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1103,7 +1103,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1130,7 +1130,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1159,7 +1159,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1186,7 +1186,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1213,7 +1213,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1332,7 +1332,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3945.4000000953674,
      "dur": -2.4000000953674316,
      "transfer": 932,
@@ -1340,7 +1340,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3981.600000143051,
      "dur": -1.8000001907348633,
      "transfer": 300,
@@ -1350,7 +1350,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1379,7 +1379,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1406,7 +1406,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1435,7 +1435,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1462,7 +1462,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1489,7 +1489,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1608,7 +1608,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2556.699999809265,
      "dur": -1.8999998569488525,
      "transfer": 300,
@@ -1616,7 +1616,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2591.7999999523163,
      "dur": -8.400000095367432,
      "transfer": 300,
@@ -1627,7 +1627,7 @@
    "trace": "jubilee-warm-1.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1654,7 +1654,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1681,7 +1681,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1708,7 +1708,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1735,7 +1735,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1762,7 +1762,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1918,7 +1918,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1821.3999998569489,
      "dur": -3.299999952316284,
      "transfer": 300,
@@ -1926,7 +1926,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1938.5,
      "dur": -3.4000000953674316,
      "transfer": 300,
@@ -1936,7 +1936,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1963,7 +1963,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -1990,7 +1990,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2017,7 +2017,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2044,7 +2044,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2071,7 +2071,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2186,7 +2186,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1932,
      "dur": -1.8999998569488525,
      "transfer": 300,
@@ -2194,7 +2194,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1964.7000000476837,
      "dur": -1.5,
      "transfer": 300,
@@ -2204,7 +2204,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2231,7 +2231,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2258,7 +2258,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2285,7 +2285,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2312,7 +2312,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2339,7 +2339,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2454,7 +2454,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3162.300000190735,
      "dur": -4.200000047683716,
      "transfer": 300,
@@ -2462,7 +2462,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3188.4000000953674,
      "dur": -1.5999999046325684,
      "transfer": 300,
@@ -2472,7 +2472,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2499,7 +2499,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2526,7 +2526,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2553,7 +2553,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2580,7 +2580,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2607,7 +2607,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2722,7 +2722,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2040.7000000476837,
      "dur": -9.700000047683716,
      "transfer": 932,
@@ -2730,7 +2730,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2065.9000000953674,
      "dur": -1.7999999523162842,
      "transfer": 300,
@@ -2741,7 +2741,7 @@
    "trace": "large-cold-1.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2770,7 +2770,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2797,7 +2797,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2826,7 +2826,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2853,7 +2853,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -2882,7 +2882,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3036,7 +3036,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2261.5,
      "dur": -1.5999999046325684,
      "transfer": 932,
@@ -3044,7 +3044,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2365.5999999046326,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -3054,7 +3054,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3083,7 +3083,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3110,7 +3110,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3139,7 +3139,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3166,7 +3166,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3195,7 +3195,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3312,7 +3312,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2143,
      "dur": -2,
      "transfer": 932,
@@ -3320,7 +3320,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2339.5999999046326,
      "dur": -5.799999952316284,
      "transfer": 300,
@@ -3331,7 +3331,7 @@
    "trace": "large-cold-2.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3360,7 +3360,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3389,7 +3389,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3416,7 +3416,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3443,7 +3443,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3472,7 +3472,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3626,7 +3626,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2228.9000000953674,
      "dur": -1.6000001430511475,
      "transfer": 932,
@@ -3634,7 +3634,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2257.9000000953674,
      "dur": -1.3000001907348633,
      "transfer": 300,
@@ -3644,7 +3644,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3673,7 +3673,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3700,7 +3700,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3729,7 +3729,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3756,7 +3756,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3785,7 +3785,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3902,7 +3902,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2203.5,
      "dur": -2.3999998569488525,
      "transfer": 932,
@@ -3910,7 +3910,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2231.300000190735,
      "dur": -1.5,
      "transfer": 300,
@@ -3921,7 +3921,7 @@
    "trace": "large-cold-3.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3950,7 +3950,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -3977,7 +3977,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4006,7 +4006,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4033,7 +4033,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4062,7 +4062,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4216,7 +4216,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2291.2000000476837,
      "dur": -1,
      "transfer": 932,
@@ -4224,7 +4224,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2320.7000000476837,
      "dur": -1.4000000953674316,
      "transfer": 300,
@@ -4234,7 +4234,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4263,7 +4263,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4290,7 +4290,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4317,7 +4317,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4346,7 +4346,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4375,7 +4375,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4492,7 +4492,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2349.0999999046326,
      "dur": -3.299999952316284,
      "transfer": 300,
@@ -4500,7 +4500,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2508.7999999523163,
      "dur": -5.3999998569488525,
      "transfer": 300,
@@ -4511,7 +4511,7 @@
    "trace": "large-warm-1.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4538,7 +4538,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4565,7 +4565,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4592,7 +4592,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4619,7 +4619,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4646,7 +4646,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4802,7 +4802,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1827.2000000476837,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -4810,7 +4810,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1854.7999999523163,
      "dur": -1.5,
      "transfer": 300,
@@ -4820,7 +4820,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4847,7 +4847,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4874,7 +4874,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4901,7 +4901,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4928,7 +4928,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -4955,7 +4955,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5070,7 +5070,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1863.5999999046326,
      "dur": -2,
      "transfer": 300,
@@ -5078,7 +5078,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1906.4000000953674,
      "dur": -1.5,
      "transfer": 300,
@@ -5089,7 +5089,7 @@
    "trace": "large-warm-2.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5116,7 +5116,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5143,7 +5143,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5170,7 +5170,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5197,7 +5197,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5224,7 +5224,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5380,7 +5380,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1879.0999999046326,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -5388,7 +5388,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1938.5,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -5398,7 +5398,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5425,7 +5425,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5452,7 +5452,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5479,7 +5479,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5506,7 +5506,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5533,7 +5533,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5648,7 +5648,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1822,
      "dur": -2.1000001430511475,
      "transfer": 300,
@@ -5656,7 +5656,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1852.3999998569489,
      "dur": -1.3999998569488525,
      "transfer": 300,
@@ -5667,7 +5667,7 @@
    "trace": "large-warm-3.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5694,7 +5694,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5721,7 +5721,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5748,7 +5748,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5775,7 +5775,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5802,7 +5802,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -5958,7 +5958,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1961.2000000476837,
      "dur": -2,
      "transfer": 300,
@@ -5966,7 +5966,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1989.5,
      "dur": -1.4000000953674316,
      "transfer": 300,
@@ -5976,7 +5976,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6003,7 +6003,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6030,7 +6030,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6057,7 +6057,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6084,7 +6084,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6111,7 +6111,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6226,7 +6226,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2954.100000143051,
      "dur": -1.7000000476837158,
      "transfer": 932,
@@ -6234,7 +6234,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2982.5,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -6245,7 +6245,7 @@
    "trace": "small-cold-1.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6274,7 +6274,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6301,7 +6301,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6330,7 +6330,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6357,7 +6357,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6386,7 +6386,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6540,7 +6540,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2073.0999999046326,
      "dur": 2.200000047683716,
      "transfer": 932,
@@ -6548,7 +6548,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2102.2999999523163,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -6558,7 +6558,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6587,7 +6587,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6614,7 +6614,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6643,7 +6643,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6670,7 +6670,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6699,7 +6699,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6816,7 +6816,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2287.2000000476837,
      "dur": -7.299999952316284,
      "transfer": 932,
@@ -6824,7 +6824,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2322.9000000953674,
      "dur": -6.5,
      "transfer": 300,
@@ -6835,7 +6835,7 @@
    "trace": "small-cold-2.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6864,7 +6864,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6891,7 +6891,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6918,7 +6918,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6947,7 +6947,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -6976,7 +6976,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7130,7 +7130,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2113.4000000953674,
      "dur": -0.20000004768371582,
      "transfer": 932,
@@ -7138,7 +7138,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2140.9000000953674,
      "dur": -1.5,
      "transfer": 300,
@@ -7148,7 +7148,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7177,7 +7177,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7204,7 +7204,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7233,7 +7233,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7260,7 +7260,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7289,7 +7289,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7406,7 +7406,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2253.2999999523163,
      "dur": -1.9000000953674316,
      "transfer": 932,
@@ -7414,7 +7414,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2284.0999999046326,
      "dur": -1.5999999046325684,
      "transfer": 300,
@@ -7425,7 +7425,7 @@
    "trace": "small-cold-3.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7454,7 +7454,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7481,7 +7481,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7508,7 +7508,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7537,7 +7537,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7564,7 +7564,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7720,7 +7720,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2047.7999999523163,
      "dur": -1.2999999523162842,
      "transfer": 932,
@@ -7728,7 +7728,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2105.5,
      "dur": -2.200000047683716,
      "transfer": 300,
@@ -7738,7 +7738,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7767,7 +7767,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7794,7 +7794,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7823,7 +7823,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7850,7 +7850,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7879,7 +7879,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -7996,7 +7996,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2344,
      "dur": -1.9000000953674316,
      "transfer": 300,
@@ -8004,7 +8004,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2378.7000000476837,
      "dur": -1.7000000476837158,
      "transfer": 300,
@@ -8015,7 +8015,7 @@
    "trace": "small-warm-1.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8042,7 +8042,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8069,7 +8069,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8096,7 +8096,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8123,7 +8123,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8150,7 +8150,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8306,7 +8306,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1983,
      "dur": -1.3999998569488525,
      "transfer": 300,
@@ -8314,7 +8314,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2016.8000001907349,
      "dur": -1.2000000476837158,
      "transfer": 300,
@@ -8324,7 +8324,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8351,7 +8351,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8378,7 +8378,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8405,7 +8405,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8432,7 +8432,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8459,7 +8459,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8574,7 +8574,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2202.7000000476837,
      "dur": -1.7999999523162842,
      "transfer": 300,
@@ -8582,7 +8582,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2238.600000143051,
      "dur": -2.4000000953674316,
      "transfer": 300,
@@ -8593,7 +8593,7 @@
    "trace": "small-warm-2.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8620,7 +8620,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8647,7 +8647,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8674,7 +8674,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8701,7 +8701,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8728,7 +8728,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8884,7 +8884,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2119.2000000476837,
      "dur": -1.7000000476837158,
      "transfer": 300,
@@ -8892,7 +8892,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2261.9000000953674,
      "dur": -1.5,
      "transfer": 300,
@@ -8902,7 +8902,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8929,7 +8929,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8956,7 +8956,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -8983,7 +8983,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9010,7 +9010,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9037,7 +9037,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9152,7 +9152,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2104,
      "dur": -2.200000047683716,
      "transfer": 300,
@@ -9160,7 +9160,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2134.4000000953674,
      "dur": -1.7000000476837158,
      "transfer": 300,
@@ -9171,7 +9171,7 @@
    "trace": "small-warm-3.json (not kept)",
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9198,7 +9198,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9225,7 +9225,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9252,7 +9252,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9279,7 +9279,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9306,7 +9306,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9462,7 +9462,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2290.2999999523163,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -9470,7 +9470,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2321.0999999046326,
      "dur": -1.2999999523162842,
      "transfer": 300,
@@ -9480,7 +9480,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9507,7 +9507,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9534,7 +9534,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9561,7 +9561,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9588,7 +9588,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9615,7 +9615,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9730,7 +9730,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2323.9000000953674,
      "dur": -1.7000000476837158,
      "transfer": 932,
@@ -9738,7 +9738,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2494,
      "dur": -1.5,
      "transfer": 300,
@@ -9748,7 +9748,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9777,7 +9777,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9804,7 +9804,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9833,7 +9833,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9860,7 +9860,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -9887,7 +9887,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10006,7 +10006,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2460.2000000476837,
      "dur": -1.7000000476837158,
      "transfer": 932,
@@ -10014,7 +10014,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2630.2000000476837,
      "dur": -1.4000000953674316,
      "transfer": 300,
@@ -10024,7 +10024,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10053,7 +10053,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10080,7 +10080,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10109,7 +10109,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10136,7 +10136,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10163,7 +10163,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10282,7 +10282,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2246.300000190735,
      "dur": -2.8000001907348633,
      "transfer": 932,
@@ -10290,7 +10290,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2413.9000000953674,
      "dur": -1.7000000476837158,
      "transfer": 300,
@@ -10300,7 +10300,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10329,7 +10329,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10356,7 +10356,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10385,7 +10385,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10412,7 +10412,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10441,7 +10441,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10558,7 +10558,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2615,
      "dur": -2.4000000953674316,
      "transfer": 300,
@@ -10566,7 +10566,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2785.0999999046326,
      "dur": -2,
      "transfer": 300,
@@ -10576,7 +10576,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10603,7 +10603,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10630,7 +10630,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10657,7 +10657,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10684,7 +10684,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10711,7 +10711,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10826,7 +10826,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2844.5,
      "dur": -1.6000001430511475,
      "transfer": 300,
@@ -10834,7 +10834,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3202,
      "dur": -2.1000001430511475,
      "transfer": 300,
@@ -10844,7 +10844,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10871,7 +10871,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10898,7 +10898,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10925,7 +10925,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10952,7 +10952,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -10979,7 +10979,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11094,7 +11094,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2089,
      "dur": -2,
      "transfer": 300,
@@ -11102,7 +11102,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2259.199999809265,
      "dur": -1.7999999523162842,
      "transfer": 300,
@@ -11112,7 +11112,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11139,7 +11139,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11166,7 +11166,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11193,7 +11193,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11220,7 +11220,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11247,7 +11247,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11362,7 +11362,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2880.2999999523163,
      "dur": -1.7000000476837158,
      "transfer": 932,
@@ -11370,7 +11370,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3050.399999856949,
      "dur": -1.5999999046325684,
      "transfer": 300,
@@ -11380,7 +11380,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11409,7 +11409,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11436,7 +11436,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11465,7 +11465,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11492,7 +11492,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11521,7 +11521,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11638,7 +11638,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3735.899999856949,
      "dur": -3.1999998092651367,
      "transfer": 932,
@@ -11646,7 +11646,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 3906,
      "dur": -1.5,
      "transfer": 300,
@@ -11656,7 +11656,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11685,7 +11685,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11712,7 +11712,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11741,7 +11741,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11768,7 +11768,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11797,7 +11797,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11914,7 +11914,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2469.5,
      "dur": -2.299999952316284,
      "transfer": 932,
@@ -11922,7 +11922,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2639,
      "dur": -1.5,
      "transfer": 300,
@@ -11932,7 +11932,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11961,7 +11961,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -11988,7 +11988,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12017,7 +12017,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12044,7 +12044,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12071,7 +12071,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12190,7 +12190,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1940.3000001907349,
      "dur": -1.7000000476837158,
      "transfer": 300,
@@ -12198,7 +12198,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2113.5,
      "dur": -1.5999999046325684,
      "transfer": 300,
@@ -12208,7 +12208,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12235,7 +12235,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12262,7 +12262,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12289,7 +12289,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12316,7 +12316,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12343,7 +12343,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12458,7 +12458,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2622.7999999523163,
      "dur": -1.5,
      "transfer": 300,
@@ -12466,7 +12466,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2795.399999856949,
      "dur": -2.299999952316284,
      "transfer": 300,
@@ -12476,7 +12476,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12503,7 +12503,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12530,7 +12530,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12557,7 +12557,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12584,7 +12584,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12611,7 +12611,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12726,7 +12726,7 @@
    },
    "pageResources": [
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 1939.4000000953674,
      "dur": -2.3000001907348633,
      "transfer": 300,
@@ -12734,7 +12734,7 @@
      "dec": 1220
     },
     {
-     "name": "https://datum-diff.vercel.app/parse-worker.js",
+     "name": "https://compair-cad.vercel.app/parse-worker.js",
      "start": 2110.7000000476837,
      "dur": -3.299999952316284,
      "transfer": 300,
@@ -12744,7 +12744,7 @@
    ],
    "pwRequests": [
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12771,7 +12771,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/parse-worker.js",
+     "url": "https://compair-cad.vercel.app/parse-worker.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12798,7 +12798,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12825,7 +12825,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.js",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.js",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12852,7 +12852,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12879,7 +12879,7 @@
      }
     },
     {
-     "url": "https://datum-diff.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
+     "url": "https://compair-cad.vercel.app/vendor/occt-import-js/occt-import-js.wasm",
      "status": 200,
      "fromServiceWorker": false,
      "timing": {
@@ -12941,7 +12941,7 @@
  },
  "method_sources": {
   "hooks.js": "// Measurement hooks injected before the page's own scripts. They only observe:\n// timestamps on the Compare click, worker creation/messages, and when the result\n// is in the DOM and the next two animation frames have run.\n(() => {\n  const T = (window.__t = { marks: {}, workers: [], status: [], note: null, gl: null });\n  const now = () => performance.now();\n  document.addEventListener(\n    \"click\",\n    (e) => {\n      if (e.target && e.target.closest && e.target.closest(\"#compare\")) { T.marks.click = now(); performance.mark(\"m-click\"); }\n    },\n    true,\n  );\n  const W = window.Worker;\n  window.Worker = class extends W {\n    constructor(url, opts) {\n      super(url, opts);\n      const rec = { url: String(url), created: now() };\n      T.workers.push(rec);\n      this.addEventListener(\"message\", () => (rec.message = now()));\n      const pm = this.postMessage.bind(this);\n      this.postMessage = (...a) => {\n        rec.posted = now();\n        return pm(...a);\n      };\n    }\n  };\n  const watch = () => {\n    const status = document.querySelector(\"#drop-status\");\n    if (status)\n      new MutationObserver(() => T.status.push([now(), status.textContent])).observe(status, {\n        childList: true,\n        characterData: true,\n        subtree: true,\n      });\n    const notes = document.querySelector(\"#result-notes\");\n    if (notes)\n      new MutationObserver(() => {\n        if (T.marks.shown) return;\n        const n = [...notes.querySelectorAll(\"p\")].find((p) => p.textContent.startsWith(\"Read both files in\"));\n        if (!n) return;\n        // MutationObserver runs after the page's synchronous show() returns,\n        // so the change table and the viewer's scene are already set up.\n        T.marks.shown = now(); performance.mark(\"m-shown\");\n        T.note = n.textContent;\n        T.rows = document.querySelectorAll(\"#changes tbody tr\").length;\n        T.counts = document.querySelector(\"#result-counts\")?.textContent;\n        requestAnimationFrame(() => {\n          T.marks.raf1 = now();\n          requestAnimationFrame(() => {\n            T.marks.raf2 = now(); performance.mark(\"m-raf2\");\n            T.done = true;\n          });\n        });\n      }).observe(notes, { childList: true, subtree: true });\n  };\n  if (document.readyState === \"loading\") document.addEventListener(\"DOMContentLoaded\", watch);\n  else watch();\n})();\n",
-  "run.mjs": "// One measured comparison on the live site.\n// usage: node run.mjs <profileDir> <pair> <out.json> [--trace trace.json] [--throttle down_kbps,up_kbps,rtt_ms]\nimport { chromium } from \"playwright-core\";\nimport fs from \"node:fs\";\n\nconst [profile, pair, out, ...rest] = process.argv.slice(2);\nconst opt = (k) => (rest.includes(k) ? rest[rest.indexOf(k) + 1] : null);\nconst tracePath = opt(\"--trace\");\nconst throttle = opt(\"--throttle\");\nconst URL_ = process.env.SITE || \"https://datum-diff.vercel.app/\";\nconst PAIRS = {\n  small: \"../fixtures/controlled/c13_combined\",\n  large: \"../.data/datasets/stealthburner-cw2\",\n  jubilee: \"../.data/datasets/jubilee-groovemount\",\n};\nconst dir = PAIRS[pair];\n\nconst ctx = await chromium.launchPersistentContext(profile, {\n  channel: \"chrome\",\n  headless: true,\n  viewport: { width: 1440, height: 900 },\n});\nconst result = { pair, profile, throttle, startedAt: new Date().toISOString(), requests: [] };\ntry {\n  const page = ctx.pages()[0] ?? (await ctx.newPage());\n  await page.addInitScript({ path: new URL(\"./hooks.js\", import.meta.url).pathname });\n  const cdp = await ctx.newCDPSession(page);\n  await cdp.send(\"Network.enable\");\n  const reqs = new Map();\n  cdp.on(\"Network.requestWillBeSent\", (e) => reqs.set(e.requestId, { url: e.request.url, sent: e.timestamp }));\n  cdp.on(\"Network.responseReceived\", (e) => {\n    const r = reqs.get(e.requestId);\n    if (r) Object.assign(r, { status: e.response.status, fromDiskCache: e.response.fromDiskCache, encoding: e.response.headers[\"content-encoding\"], timing: e.response.timing });\n  });\n  cdp.on(\"Network.requestServedFromCache\", (e) => {\n    const r = reqs.get(e.requestId);\n    if (r) r.servedFromCache = true;\n  });\n  cdp.on(\"Network.loadingFinished\", (e) => {\n    const r = reqs.get(e.requestId);\n    if (r) Object.assign(r, { finished: e.timestamp, encodedDataLength: e.encodedDataLength });\n  });\n  // Worker requests do not show on the page's CDP session; Playwright reports\n  // them on the context, with timings relative to their own start.\n  const pwReqs = [];\n  ctx.on(\"requestfinished\", async (req) => {\n    if (!/occt-import-js|parse-worker/.test(req.url())) return;\n    const resp = await req.response();\n    let sizes = null;\n    try {\n      sizes = await req.sizes();\n    } catch {}\n    pwReqs.push({ url: req.url(), status: resp?.status(), fromServiceWorker: resp?.fromServiceWorker(), headers: resp ? await resp.allHeaders() : null, timing: req.timing(), sizes, worker: !!req.serviceWorker() || req.frame === undefined });\n  });\n\n  await page.goto(URL_, { waitUntil: \"load\" });\n  // let the default sample finish so it does not compete with the measured run\n  await page.waitForFunction(() => document.querySelector(\"#changes tbody tr\") && document.querySelector(\"#viewer-msg\")?.hidden, null, { timeout: 120000 });\n  await page.waitForLoadState(\"networkidle\");\n  await page.waitForTimeout(1000);\n  result.env = await page.evaluate(() => {\n    const c = document.createElement(\"canvas\").getContext(\"webgl2\");\n    const d = c && c.getExtension(\"WEBGL_debug_renderer_info\");\n    return { ua: navigator.userAgent, gl: d ? c.getParameter(d.UNMASKED_RENDERER_WEBGL) : null, hc: navigator.hardwareConcurrency };\n  });\n  result.version = await ctx.browser()?.version?.();\n\n  if (throttle) {\n    const [down, up, rtt] = throttle.split(\",\").map(Number);\n    await cdp.send(\"Network.emulateNetworkConditions\", { offline: false, latency: rtt, downloadThroughput: (down * 1000) / 8, uploadThroughput: (up * 1000) / 8 });\n  }\n  if (tracePath) {\n    await cdp.send(\"Tracing.start\", {\n      transferMode: \"ReturnAsStream\",\n      traceConfig: {\n        includedCategories: [\"devtools.timeline\", \"v8.wasm\", \"v8\", \"blink.user_timing\", \"loading\", \"toplevel\", \"disabled-by-default-devtools.timeline\", \"__metadata\"],\n        recordMode: \"recordAsMuchAsPossible\",\n      },\n    });\n  }\n  result.navStart = await page.evaluate(() => performance.timeOrigin);\n\n  await page.locator(\"#own\").scrollIntoViewIfNeeded();\n  await page.locator('#own input[data-side=\"base\"]').setInputFiles(`${dir}/base.step`);\n  await page.locator('#own input[data-side=\"head\"]').setInputFiles(`${dir}/head.step`);\n  await page.waitForFunction(() => !document.querySelector(\"#compare\").disabled);\n  const wallClick = Date.now();\n  await page.locator(\"#compare\").click();\n  await page.waitForFunction(() => window.__t.done || /Could not compare/.test(document.querySelector(\"#drop-status\")?.textContent || \"\"), null, { timeout: 600000, polling: 100 });\n  result.wallMs = Date.now() - wallClick;\n  result.t = await page.evaluate(() => window.__t);\n  // resource timing of anything the page itself fetched after the click\n  result.pageResources = await page.evaluate((t0) => performance.getEntriesByType(\"resource\").filter((e) => e.startTime >= t0 - 5).map((e) => ({ name: e.name, start: e.startTime, dur: e.duration, transfer: e.transferSize, enc: e.encodedBodySize, dec: e.decodedBodySize })), result.t.marks.click ?? 0);\n  if (tracePath) {\n    const done = new Promise((res) => cdp.once(\"Tracing.tracingComplete\", res));\n    await cdp.send(\"Tracing.end\");\n    const { stream } = await done;\n    const chunks = [];\n    for (;;) {\n      const r = await cdp.send(\"IO.read\", { handle: stream, size: 1 << 20 });\n      chunks.push(r.base64Encoded ? Buffer.from(r.data, \"base64\") : Buffer.from(r.data));\n      if (r.eof) break;\n    }\n    await cdp.send(\"IO.close\", { handle: stream });\n    fs.writeFileSync(tracePath, Buffer.concat(chunks));\n    result.trace = tracePath;\n  }\n  await page.waitForTimeout(500);\n  result.cdpRequests = [...reqs.values()].filter((r) => /occt-import-js|parse-worker/.test(r.url));\n  result.pwRequests = pwReqs;\n} finally {\n  await ctx.close();\n}\nfs.writeFileSync(out, JSON.stringify(result, null, 2));\nconst m = result.t?.marks ?? {};\nconsole.log(pair, \"click->raf2\", m.raf2 && (m.raf2 - m.click).toFixed(0), \"ms |\", result.t?.note, \"| rows\", result.t?.rows);\n",
+  "run.mjs": "// One measured comparison on the live site.\n// usage: node run.mjs <profileDir> <pair> <out.json> [--trace trace.json] [--throttle down_kbps,up_kbps,rtt_ms]\nimport { chromium } from \"playwright-core\";\nimport fs from \"node:fs\";\n\nconst [profile, pair, out, ...rest] = process.argv.slice(2);\nconst opt = (k) => (rest.includes(k) ? rest[rest.indexOf(k) + 1] : null);\nconst tracePath = opt(\"--trace\");\nconst throttle = opt(\"--throttle\");\nconst URL_ = process.env.SITE || \"https://compair-cad.vercel.app/\";\nconst PAIRS = {\n  small: \"../fixtures/controlled/c13_combined\",\n  large: \"../.data/datasets/stealthburner-cw2\",\n  jubilee: \"../.data/datasets/jubilee-groovemount\",\n};\nconst dir = PAIRS[pair];\n\nconst ctx = await chromium.launchPersistentContext(profile, {\n  channel: \"chrome\",\n  headless: true,\n  viewport: { width: 1440, height: 900 },\n});\nconst result = { pair, profile, throttle, startedAt: new Date().toISOString(), requests: [] };\ntry {\n  const page = ctx.pages()[0] ?? (await ctx.newPage());\n  await page.addInitScript({ path: new URL(\"./hooks.js\", import.meta.url).pathname });\n  const cdp = await ctx.newCDPSession(page);\n  await cdp.send(\"Network.enable\");\n  const reqs = new Map();\n  cdp.on(\"Network.requestWillBeSent\", (e) => reqs.set(e.requestId, { url: e.request.url, sent: e.timestamp }));\n  cdp.on(\"Network.responseReceived\", (e) => {\n    const r = reqs.get(e.requestId);\n    if (r) Object.assign(r, { status: e.response.status, fromDiskCache: e.response.fromDiskCache, encoding: e.response.headers[\"content-encoding\"], timing: e.response.timing });\n  });\n  cdp.on(\"Network.requestServedFromCache\", (e) => {\n    const r = reqs.get(e.requestId);\n    if (r) r.servedFromCache = true;\n  });\n  cdp.on(\"Network.loadingFinished\", (e) => {\n    const r = reqs.get(e.requestId);\n    if (r) Object.assign(r, { finished: e.timestamp, encodedDataLength: e.encodedDataLength });\n  });\n  // Worker requests do not show on the page's CDP session; Playwright reports\n  // them on the context, with timings relative to their own start.\n  const pwReqs = [];\n  ctx.on(\"requestfinished\", async (req) => {\n    if (!/occt-import-js|parse-worker/.test(req.url())) return;\n    const resp = await req.response();\n    let sizes = null;\n    try {\n      sizes = await req.sizes();\n    } catch {}\n    pwReqs.push({ url: req.url(), status: resp?.status(), fromServiceWorker: resp?.fromServiceWorker(), headers: resp ? await resp.allHeaders() : null, timing: req.timing(), sizes, worker: !!req.serviceWorker() || req.frame === undefined });\n  });\n\n  await page.goto(URL_, { waitUntil: \"load\" });\n  // let the default sample finish so it does not compete with the measured run\n  await page.waitForFunction(() => document.querySelector(\"#changes tbody tr\") && document.querySelector(\"#viewer-msg\")?.hidden, null, { timeout: 120000 });\n  await page.waitForLoadState(\"networkidle\");\n  await page.waitForTimeout(1000);\n  result.env = await page.evaluate(() => {\n    const c = document.createElement(\"canvas\").getContext(\"webgl2\");\n    const d = c && c.getExtension(\"WEBGL_debug_renderer_info\");\n    return { ua: navigator.userAgent, gl: d ? c.getParameter(d.UNMASKED_RENDERER_WEBGL) : null, hc: navigator.hardwareConcurrency };\n  });\n  result.version = await ctx.browser()?.version?.();\n\n  if (throttle) {\n    const [down, up, rtt] = throttle.split(\",\").map(Number);\n    await cdp.send(\"Network.emulateNetworkConditions\", { offline: false, latency: rtt, downloadThroughput: (down * 1000) / 8, uploadThroughput: (up * 1000) / 8 });\n  }\n  if (tracePath) {\n    await cdp.send(\"Tracing.start\", {\n      transferMode: \"ReturnAsStream\",\n      traceConfig: {\n        includedCategories: [\"devtools.timeline\", \"v8.wasm\", \"v8\", \"blink.user_timing\", \"loading\", \"toplevel\", \"disabled-by-default-devtools.timeline\", \"__metadata\"],\n        recordMode: \"recordAsMuchAsPossible\",\n      },\n    });\n  }\n  result.navStart = await page.evaluate(() => performance.timeOrigin);\n\n  await page.locator(\"#own\").scrollIntoViewIfNeeded();\n  await page.locator('#own input[data-side=\"base\"]').setInputFiles(`${dir}/base.step`);\n  await page.locator('#own input[data-side=\"head\"]').setInputFiles(`${dir}/head.step`);\n  await page.waitForFunction(() => !document.querySelector(\"#compare\").disabled);\n  const wallClick = Date.now();\n  await page.locator(\"#compare\").click();\n  await page.waitForFunction(() => window.__t.done || /Could not compare/.test(document.querySelector(\"#drop-status\")?.textContent || \"\"), null, { timeout: 600000, polling: 100 });\n  result.wallMs = Date.now() - wallClick;\n  result.t = await page.evaluate(() => window.__t);\n  // resource timing of anything the page itself fetched after the click\n  result.pageResources = await page.evaluate((t0) => performance.getEntriesByType(\"resource\").filter((e) => e.startTime >= t0 - 5).map((e) => ({ name: e.name, start: e.startTime, dur: e.duration, transfer: e.transferSize, enc: e.encodedBodySize, dec: e.decodedBodySize })), result.t.marks.click ?? 0);\n  if (tracePath) {\n    const done = new Promise((res) => cdp.once(\"Tracing.tracingComplete\", res));\n    await cdp.send(\"Tracing.end\");\n    const { stream } = await done;\n    const chunks = [];\n    for (;;) {\n      const r = await cdp.send(\"IO.read\", { handle: stream, size: 1 << 20 });\n      chunks.push(r.base64Encoded ? Buffer.from(r.data, \"base64\") : Buffer.from(r.data));\n      if (r.eof) break;\n    }\n    await cdp.send(\"IO.close\", { handle: stream });\n    fs.writeFileSync(tracePath, Buffer.concat(chunks));\n    result.trace = tracePath;\n  }\n  await page.waitForTimeout(500);\n  result.cdpRequests = [...reqs.values()].filter((r) => /occt-import-js|parse-worker/.test(r.url));\n  result.pwRequests = pwReqs;\n} finally {\n  await ctx.close();\n}\nfs.writeFileSync(out, JSON.stringify(result, null, 2));\nconst m = result.t?.marks ?? {};\nconsole.log(pair, \"click->raf2\", m.raf2 && (m.raf2 - m.click).toFixed(0), \"ms |\", result.t?.note, \"| rows\", result.t?.rows);\n",
   "analyze.py": "\"\"\"Per-run breakdown from the page hooks (out/*.json) and, when present, the CDP trace.\nusage: python3 -I analyze.py out/run.json [...]  (adds a \"breakdown\" key in place)\"\"\"\nimport json\nimport sys\n\n\ndef worker_phases(trace_path, marks):\n    d = json.load(open(trace_path))\n    ev = d[\"traceEvents\"] if isinstance(d, dict) else d\n    tn = {(e[\"pid\"], e[\"tid\"]): e[\"args\"][\"name\"] for e in ev if e.get(\"ph\") == \"M\" and e.get(\"name\") == \"thread_name\"}\n    # trace clock -> page clock, from the user-timing mark set at the click\n    click = [e for e in ev if e.get(\"name\") == \"m-click\" and e.get(\"ph\") in (\"R\", \"I\", \"n\", \"b\", \"i\")]\n    if not click:\n        return None\n    off = click[0][\"ts\"] / 1000 - marks[\"click\"]\n    pg = lambda ts: round(ts / 1000 - off - marks[\"click\"], 1)  # ms after the click\n    out = []\n    for k, name in tn.items():\n        if name != \"DedicatedWorker thread\":\n            continue\n        th = sorted((e for e in ev if (e.get(\"pid\"), e.get(\"tid\")) == k and e.get(\"ph\") in (\"X\", \"I\", \"i\")), key=lambda e: e[\"ts\"])\n        by = lambda n: [e for e in th if e[\"name\"] == n]\n        hpm = by(\"HandlePostMessage\")\n        if not hpm:\n            continue\n        hpm = hpm[0]\n        sync = by(\"URLLoader::loadSynchronously\")\n        res = lambda n, url: [e for e in by(n) if url in str(e.get(\"args\", {}).get(\"data\", {}).get(\"url\", \"\"))]\n        ws = [e for e in th if e[\"name\"] == \"ResourceSendRequest\" and \"occt-import-js.wasm\" in e[\"args\"][\"data\"][\"url\"]]\n        # ResourceFinish/ReceiveResponse carry requestId, not url; match by requestId\n        rid = ws[0][\"args\"][\"data\"][\"requestId\"] if ws else None\n        wr = [e for e in th if e[\"name\"] == \"ResourceReceiveResponse\" and e[\"args\"][\"data\"].get(\"requestId\") == rid]\n        wf = [e for e in th if e[\"name\"] == \"ResourceFinish\" and e[\"args\"][\"data\"].get(\"requestId\") == rid]\n        # all instant events too (ResourceSendRequest etc. are ph \"I\"/\"i\")\n        inst = by(\"wasm.AsyncInstantiate\")\n        if not inst:\n            continue\n        inst = inst[0]\n        task = [e for e in th if e[\"name\"] == \"RunTask\" and e.get(\"ph\") == \"X\" and e[\"ts\"] <= inst[\"ts\"] <= e[\"ts\"] + e.get(\"dur\", 0)]\n        task = task[0] if task else None\n        lazy = sum(e[\"dur\"] for e in by(\"wasm.CompileLazy\") if task and task[\"ts\"] <= e[\"ts\"] <= task[\"ts\"] + task[\"dur\"]) / 1000\n        lazy_all = sum(e[\"dur\"] for e in by(\"wasm.CompileLazy\")) / 1000\n        cache = [e[\"name\"] for e in th if e[\"name\"] in (\"v8.wasm.cachedModule\", \"wasm.GetNativeModuleFromCache\", \"v8.wasm.compileDigestForCreate\")]\n        rec = {\n            \"message_in_worker\": pg(hpm[\"ts\"]),\n            \"importScripts_ms\": round(sync[0][\"dur\"] / 1000, 1) if sync else None,\n            \"wasm_request\": pg(ws[0][\"ts\"]) if ws else None,\n            \"wasm_response_headers\": pg(wr[0][\"ts\"]) if wr else None,\n            \"wasm_finished\": pg(wf[0][\"ts\"]) if wf else None,\n            \"wasm_encoded_bytes\": wf[0][\"args\"][\"data\"].get(\"encodedDataLength\") if wf else None,\n            \"wasm_decoded_bytes\": wf[0][\"args\"][\"data\"].get(\"decodedBodyLength\") if wf else None,\n            \"instantiate_start\": pg(inst[\"ts\"]),\n            \"instantiate_ms\": round(inst[\"dur\"] / 1000, 1),\n            \"read_step_ms\": round((task[\"dur\"] - inst[\"dur\"]) / 1000, 1) if task else None,\n            \"read_step_end\": pg(task[\"ts\"] + task[\"dur\"]) if task else None,\n            \"lazy_wasm_compile_in_read_ms\": round(lazy, 1),\n            \"lazy_wasm_compile_total_ms\": round(lazy_all, 1),\n            \"code_cache_events\": sorted(set(cache)),\n        }\n        out.append(rec)\n    out.sort(key=lambda r: r[\"message_in_worker\"])\n    # background (top-tier) wasm compile on pool threads, CPU time, overlapping the rest\n    top = sum(e.get(\"dur\", 0) for e in ev if e.get(\"name\") == \"wasm.TopTierCompilation\") / 1000\n    return {\"workers\": out, \"toptier_compile_cpu_ms\": round(top, 1)}\n\n\ndef breakdown(r):\n    m = r[\"t\"][\"marks\"]\n    c = m[\"click\"]\n    comparing = next((t for t, s in r[\"t\"][\"status\"] if s.startswith(\"Comparing\")), None)\n    import re\n\n    note = r[\"t\"][\"note\"] or \"\"\n    diff = re.search(r\"compared them in (\\d+) ms\", note)\n    ws = r[\"t\"][\"workers\"]\n    b = {\n        \"total_click_to_frame_ms\": round(m[\"raf2\"] - c, 1),\n        \"click_to_result_in_dom_ms\": round(m[\"shown\"] - c, 1),\n        \"files_to_workers_ms\": round(max(w[\"posted\"] for w in ws) - c, 1),\n        \"read_both_files_ms\": round(comparing - c, 1) if comparing else None,\n        \"worker_message_back_ms\": [round(w[\"message\"] - c, 1) for w in ws],\n        \"diff_ms_site\": int(diff.group(1)) if diff else None,\n        \"diff_and_build_page_ms\": round(m[\"shown\"] - comparing, 1) if comparing else None,\n        \"first_frames_ms\": round(m[\"raf2\"] - m[\"shown\"], 1),\n        \"rows\": r[\"t\"][\"rows\"],\n        \"counts\": r[\"t\"][\"counts\"],\n    }\n    # the WASM download as the network saw it (the first, non-revalidation fetch)\n    wasm = [q for q in r.get(\"pwRequests\", []) if q[\"url\"].endswith(\".wasm\")]\n    if wasm:\n        big = max(wasm, key=lambda q: (q[\"sizes\"] or {}).get(\"responseBodySize\", 0))\n        t = big[\"timing\"]\n        body = (big[\"sizes\"] or {}).get(\"responseBodySize\", 0)\n        b[\"wasm_fetches\"] = [\n            {\"status\": q[\"status\"], \"body_bytes\": (q[\"sizes\"] or {}).get(\"responseBodySize\"), \"ttfb_ms\": round(q[\"timing\"][\"responseStart\"], 1), \"total_ms\": round(q[\"timing\"][\"responseEnd\"], 1), \"cdn\": q[\"headers\"].get(\"x-vercel-cache\")}\n            for q in wasm\n        ]\n        if body > 100000:\n            dl = t[\"responseEnd\"] - t[\"responseStart\"]\n            b[\"wasm_download_body_ms\"] = round(dl, 1)\n            b[\"wasm_download_mbps\"] = round(body * 8 / dl / 1000, 1)\n    if r.get(\"trace\"):\n        b[\"trace\"] = worker_phases(r[\"trace\"], m)\n    return b\n\n\nfor p in sys.argv[1:]:\n    r = json.load(open(p))\n    r[\"breakdown\"] = breakdown(r)\n    json.dump(r, open(p, \"w\"), indent=1)\n    print(p, json.dumps(r[\"breakdown\"])[:1500])\n",
   "summarize.py": "import json,glob,statistics as st,re,sys\nruns={p[4:-5]:json.load(open(p)) for p in sorted(glob.glob('out/*.json'))}\nmed=lambda v:round(st.median(v),1) if v else None\ndef phases(r):\n    b=r['breakdown']; w=b['trace']['workers']\n    last=max(w,key=lambda x:x['read_step_end'])\n    first_bytes=min(x['wasm_request'] for x in w)\n    return {\n      'file_to_arraybuffer_and_post': b['files_to_workers_ms'],\n      'worker_start_and_reader_js (click->wasm request)': round(min(x['wasm_request'] for x in w),1),\n      'wasm_fetch (request->finished, max worker)': round(max(x['wasm_finished'] for x in w)-first_bytes,1),\n      'instantiate (max)': max(x['instantiate_ms'] for x in w),\n      'read_step (slower worker)': last['read_step_ms'],\n      '  of which lazy wasm compile': last['lazy_wasm_compile_in_read_ms'],\n      'worker->page transfer': round(max(b['worker_message_back_ms'])-last['read_step_end'],1),\n      'compare (site diffMs)': b['diff_ms_site'],\n      'build page after compare': round(b['diff_and_build_page_ms']-b['diff_ms_site'],1),\n      'first frames (dom->2nd rAF)': b['first_frames_ms'],\n      'total': b['total_click_to_frame_ms'],\n      'toptier_bg_cpu': b['trace']['toptier_compile_cpu_ms'],\n    }\nout={}\nfor cell in ['small-cold','small-warm','large-cold','large-warm','jubilee-cold','jubilee-warm']:\n    ks=[k for k in runs if re.fullmatch(cell+r'-\\d-trace',k)]\n    ph=[phases(runs[k]) for k in ks]\n    out[cell]={k:med([p[k] for p in ph]) for k in ph[0]}\n    out[cell]['n']=len(ph)\nfor k in out['small-cold']:\n    print(f\"{k:48s}\", ' '.join(f\"{str(out[c].get(k)):>9s}\" for c in out))\nprint('cells', list(out))\nfor k,r in runs.items():\n    b=r['breakdown']\n    if 'cold' in k: print(k, b.get('wasm_download_mbps'), b.get('wasm_download_body_ms'), [ (f['ttfb_ms'],f['total_ms'],f['body_bytes'],f['cdn']) for f in b.get('wasm_fetches',[])])\njson.dump(out,open('phase_medians.json','w'),indent=1)\n",
   "batch.sh": "#!/bin/bash\n# usage: batch.sh \"<pairs>\" <reps> [trace]\n# Each rep uses a brand-new profile directory (never reused across reps): the\n# cold run creates it, the warm run relaunches Chrome on it.\nD=./timing\ncd \"$D\"\nstamp=$(date +%s)\nfor i in $(seq 1 $2); do\n  for pair in $1; do\n    tag=\"\"; tr=()\n    [ \"$3\" = trace ] && tag=\"-trace\"\n    prof=\"$D/profiles/$pair-$i$tag-$stamp\"\n    [ \"$3\" = trace ] && tr=(--trace \"traces/$pair-cold-$i.json\")\n    node run.mjs \"$prof\" \"$pair\" \"out/$pair-cold-$i$tag.json\" \"${tr[@]}\" || echo FAIL cold $pair $i\n    [ \"$3\" = trace ] && tr=(--trace \"traces/$pair-warm-$i.json\")\n    node run.mjs \"$prof\" \"$pair\" \"out/$pair-warm-$i$tag.json\" \"${tr[@]}\" || echo FAIL warm $pair $i\n  done\ndone\n"

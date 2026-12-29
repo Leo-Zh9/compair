@@ -1,8 +1,8 @@
 # Real revision pairs
 
-`datum diff` on seven revision pairs from public hardware repositories (`datasets/manifest.json`), run with the final code. One report per pair; `run.log` has the time each took on the M5. There is no ground truth for these except the Stealthburner and StealthChanger pairs, so the reading below is mine, checked against each upstream commit message.
+`compair diff` on seven revision pairs from public hardware repositories (`datasets/manifest.json`), run with the final code. One report per pair; `run.log` has the time each took on the M5. There is no ground truth for these except the Stealthburner and StealthChanger pairs, so the reading below is mine, checked against each upstream commit message.
 
-| Pair | Upstream label | datum, in short | My reading |
+| Pair | Upstream label | compair, in short | My reading |
 |---|---|---|---|
 | stealthburner-cw2 | Addressed a number of RC1 issues | the whole model moved by (−126.9, −130.9, −60.8) mm; 6 parts with changed geometry, including **Latch** (2,920.3 → 2,951.1 mm³); 15 small moves (0.07–1 mm, sub-degree) | The latch change is the one a user found by hand in Voron-Stealthburner#24. The model-wide shift (31 of 52 matched parts agree on it), 37 re-framed placements and 1 spin are reported once and not listed as moves. `stealthburner-cw2-reprint.md` adds the STL side: the latch STL already had the new shape at RC1, and the guidler STLs still had the old shape after the STEP changed. |
 | voron-tap-r1-r2 | reducing chamfer on Tap_center | 4 parts changed (Center optical 14,480 → 14,288 mm³, Front_Body, Belt, Center-right), 32 removals (optical switch and PCB models), a magnet added, 4 inconclusive threaded inserts | No part in either export is named Tap_Center; the changed centre body is `Center optical v1`, which is my reading of the label, not confirmed. The removals are real: r2's export leaves out the switch and PCB models. |

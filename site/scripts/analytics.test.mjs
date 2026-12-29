@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { onlyPage, pages, seen } from "../src/lib/analytics.ts";
-import { OLD_SITE_URLS } from "../src/lib/site.ts";
 import { STUDIO_SAMPLES } from "../src/components/studio/studioSamples.ts";
 
 const read = (path) => readFileSync(new URL("../src/" + path, import.meta.url), "utf8");
@@ -72,7 +71,7 @@ test("a page view leaves only from the real site, once for each state", () => {
   };
   try {
     for (const href of ["http://localhost:3000/", "http://127.0.0.1:3000/", "https://leo-zh9.github.io/compair/",
-      "https://compair-git-main-leo.vercel.app/", "http://compair-cad.vercel.app/", "https://compair-cad.vercel.app.evil.com/", "https://datum-diff.vercel.app.evil.com/"]) {
+      "https://compair-git-main-leo.vercel.app/", "http://compair-cad.vercel.app/", "https://compair-cad.vercel.app.evil.com/", "https://compair-cad.vercel.app:8443/"]) {
       globalThis.location = new URL(href);
       seen("/");
     }
@@ -88,13 +87,7 @@ test("a page view leaves only from the real site, once for each state", () => {
     assert.equal(window.vaq, undefined);
     globalThis.document = { referrer: "https://github.com/acme/secret-robot/pull/4821", head, createElement };
     for (const page of ["/", "/", "/setup", "/setup", "/docs", "/docs", "/"]) seen(page);
-    // Links that people already have open the same site at an earlier address.
-    globalThis.location = new URL(OLD_SITE_URLS[0]);
     seen("/studio/files");
-    for (const earlier of OLD_SITE_URLS) {
-      globalThis.location = new URL(earlier);
-      assert.equal(send(earlier + "studio/files"), site + "/studio/files");
-    }
     assert.deepEqual(scripts.map((script) => script.src), ["/_vercel/insights/script.js"]);
     assert.equal(scripts[0].dataset.disableAutoTrack, "1");
     assert.equal(document.referrer, "https://github.com/");

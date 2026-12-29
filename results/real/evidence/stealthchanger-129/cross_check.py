@@ -1,11 +1,11 @@
-"""Backplate (from one STEP) against the shuttle (from another STEP) with datum's own narrow phase.
+"""Backplate (from one STEP) against the shuttle (from another STEP) with compair's own narrow phase.
 
 Usage: workers/geometry/.venv/bin/python results/real/evidence/stealthchanger-129/cross_check.py \
            XDIR_BACKPLATE XDIR_SHUTTLE
 
-Each XDIR is a `datum-geom extract STEP XDIR` of one file. Both files are Fusion 360 exports
+Each XDIR is a `compair-geom extract STEP XDIR` of one file. Both files are Fusion 360 exports
 that share an origin, so each occurrence keeps its own world placement.
-For the backplate and the shuttle body (`3DP:1 / COMPOUND`) it prints datum_geom.interference.check
+For the backplate and the shuttle body (`3DP:1 / COMPOUND`) it prints compair_geom.interference.check
 (minimum distance, then the boolean common volume) and, where they overlap, each overlapping piece
 in world coordinates.
 """
@@ -26,9 +26,9 @@ from OCP.GProp import GProp_GProps  # noqa: E402
 from OCP.TopAbs import TopAbs_SOLID  # noqa: E402
 from OCP.TopExp import TopExp_Explorer  # noqa: E402
 
-from datum_geom.equivalence import _moved  # noqa: E402
-from datum_geom.extract import load_brep  # noqa: E402
-from datum_geom.interference import check  # noqa: E402
+from compair_geom.equivalence import _moved  # noqa: E402
+from compair_geom.extract import load_brep  # noqa: E402
+from compair_geom.interference import check  # noqa: E402
 from pair_check import occurrences  # noqa: E402
 
 

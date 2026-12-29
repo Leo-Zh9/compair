@@ -99,7 +99,7 @@ def report_pin(path, base, head, time_limit):
     required = {"schemaVersion", "tool", "baseCommit", "headCommit", "files"}
     need(required <= report.keys() <= required | {"timeLimitSeconds"}
          and type(report["schemaVersion"]) is int and report["schemaVersion"] == 1
-         and report["tool"] in (result_file.REPORT_TOOL_V1, result_file.EARLIER_REPORT_TOOL)
+         and report["tool"] == result_file.REPORT_TOOL_V1
          and report["baseCommit"] == base and report["headCommit"] == head
          and type(report["files"]) is list, "report identity or schema mismatch")
     if "timeLimitSeconds" in report:

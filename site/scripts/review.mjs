@@ -24,13 +24,11 @@ try {
   if (!base || !head) throw new Error("Expected two files.");
   // Libraries may log input strings. Keep diagnostics out of Markdown and workflow commands.
   console.log = console.info = console.warn = console.error = () => {};
-  // Settings from before the rename still count. Ignoring a unit would give wrong sizes.
-  const setting = (name) => process.env[name] || process.env[name.replace("COMPAIR_", "DATUM_")];
-  const unit = setting("COMPAIR_UNIT") || "mm";
+  const unit = process.env.COMPAIR_UNIT || "mm";
   const settings = {
-    base: setting("COMPAIR_BASE_UNIT") || unit,
-    head: setting("COMPAIR_HEAD_UNIT") || unit,
-    tolerance: Number(setting("COMPAIR_THRESHOLD") || 0.15),
+    base: process.env.COMPAIR_BASE_UNIT || unit,
+    head: process.env.COMPAIR_HEAD_UNIT || unit,
+    tolerance: Number(process.env.COMPAIR_THRESHOLD || 0.15),
   };
   const cad = freshWhenFull(occt);
   const run = (a, b) => compare(a, b, cad, settings);

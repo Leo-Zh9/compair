@@ -254,11 +254,6 @@ test("earlier accepted row numbers cannot approve different changes", async () =
   assert.equal(hasEarlierDecisions(old, store), true);
   assert.deepEqual(readReviewDecisions(s, store), { 0: "investigate" });
   assert.equal(store.getItem(old), original);
-  const earliest = memory();
-  earliest.setItem("datum:sample:x:1-2", '{"1":"investigate"}');
-  assert.equal(hasEarlierDecisions("compair:sample:x:1-2", earliest), true);
-  assert.deepEqual(readReviewDecisions(s, earliest), {});
-  assert.equal(earliest.getItem("datum:sample:x:1-2"), '{"1":"investigate"}');
   for (const value of ["{", "[]", '{"0":"maybe"}', "{}"]) {
     const kept = memory();
     kept.setItem(old, value);
@@ -294,10 +289,10 @@ test("what was flagged in a file is known when it is the base of the next review
   assert.deepEqual(readFlags("abc", store), []);
   writeFlags("abc", ["Arm", "Base"], store);
   assert.deepEqual(readFlags("abc", store), ["Arm", "Base"]);
-  store.setItem("datum:check:def", '["Leg",3]');
+  store.setItem("compair:check:def", '["Leg",3]');
   assert.equal(hasEarlierFlags("def", store), true);
   assert.deepEqual(readFlags("def", store), []);
-  assert.equal(store.getItem("datum:check:def"), '["Leg",3]');
+  assert.equal(store.getItem("compair:check:def"), '["Leg",3]');
   store.setItem("compair:check:abc", '["Wrong prior row"]');
   assert.equal(hasEarlierFlags("abc", store), true);
   assert.deepEqual(readFlags("abc", store), ["Arm", "Base"]);

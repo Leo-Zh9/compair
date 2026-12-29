@@ -1,6 +1,6 @@
 # Results
 
-Every run is kept, including the ones that exposed a bug. Each `raw-*.json` records the Go and OS versions, CPU count and timestamp; the worker's algorithm versions and tolerances are in Benchmarks B and C. Machine for all runs: Apple M5, 24 GB, macOS 26.6, Go 1.27.5, Python 3.12, Open CASCADE 8.0.1 (OCP), PostgreSQL 16.16 (Homebrew), FreeCAD 26.3.
+Every run is kept, including the ones that exposed a bug. Each `raw-*.json` records the Go and OS versions, CPU count and timestamp; the worker's algorithm versions and tolerances are in Benchmarks B and C. Machine for all runs: Apple M5, 24 GB, macOS 26.6, Go 1.27.5, Python 3.12, Open CASCADE 8.0.1 (OCP), PostgreSQL 16.16 (Homebrew), FreeCAD 26.3. Records from before the project was called Compair have the present name and address in them; no measured value was changed.
 
 ## Benchmark A: matching (`benchmark-a/`)
 
@@ -31,11 +31,11 @@ Every run is kept, including the ones that exposed a bug. Each `raw-*.json` reco
 
 ## Benchmark D: database (`benchmark-d/`)
 
-`20261215T220717Z`, with the `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` plan of every query in `plans-20261215T220717Z/`. Earlier attempts failed while building the workload, because `datum_bom_dag` left a temporary table behind and could not run twice in one transaction (fixed in migration `0006`).
+`20261215T220717Z`, with the `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` plan of every query in `plans-20261215T220717Z/`. Earlier attempts failed while building the workload, because `compair_bom_dag` left a temporary table behind and could not run twice in one transaction (fixed in migration `0006`).
 
 ## Real revision pairs (`real/`)
 
-One Markdown report per pair from `datum diff`, and my reading of each in `real/README.md`.
+One Markdown report per pair from `compair diff`, and my reading of each in `real/README.md`.
 
 ## Recovery (`recovery/`)
 

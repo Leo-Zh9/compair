@@ -1,5 +1,5 @@
 # Voron-Tap R8 (CAD/VORON_Tap_R8.step at 9f64de1, unchanged at main 29e9000): targeted checks
-# extraction: workers/geometry/.venv/bin/datum-geom extract head.step XDIR --no-meshes
+# extraction: workers/geometry/.venv/bin/compair-geom extract head.step XDIR --no-meshes
 
 ## M3x20 diagonal screw vs Tap_Front, stepping the screw out of its seat
 part: Tap RC 8 v3 / X_Carriage:1 / X Carriage Front:1 / Tap_Front:1

@@ -1,6 +1,6 @@
 import { extensions, kind, validate, type Settings } from "../formats/settings.ts";
 import { PRIORITY, type Category, type Occurrence, type Report, type Scene } from "../types.ts";
-import { saved, type Decision, type Decisions } from "./review.ts";
+import { type Decision, type Decisions } from "./review.ts";
 
 type RequestedSettings = Settings & { precision: NonNullable<Settings["precision"]> };
 type FilePin = { sha256: string; extension: string };
@@ -258,7 +258,7 @@ export function hasQuarantinedDecisions(scope: DecisionScope | null, storage?: P
 export function hasEarlierDecisions(key: string, storage?: Pick<Store, "getItem"> | null): boolean {
   if (!storage) return false;
   try {
-    const raw = saved(storage, key);
+    const raw = storage.getItem(key);
     if (!raw || raw.length > MAX_STORE_CHARS) return false;
     const found: unknown = JSON.parse(raw);
     return object(found) && Object.entries(found).some(([row, decision]) =>
@@ -276,7 +276,7 @@ const flagKey = (sha: string) => "compair:check:v2:" + sha;
 export function hasEarlierFlags(sha: string, storage?: Pick<Store, "getItem"> | null): boolean {
   if (!storage) return false;
   try {
-    const old: unknown = JSON.parse(saved(storage, priorFlagKey(sha)) ?? "[]");
+    const old: unknown = JSON.parse(storage.getItem(priorFlagKey(sha)) ?? "[]");
     return Array.isArray(old) && old.some(name => typeof name === "string");
   } catch {
     return false;
