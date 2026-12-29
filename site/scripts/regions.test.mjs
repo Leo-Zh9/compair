@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import occt from "occt-import-js";
-import { BoxGeometry, ExtrudeGeometry, Path, Shape, Vector2 } from "three";
+import { BoxGeometry, ExtrudeGeometry, Path, Shape, Vector2, Vector3 } from "three";
 import { compare } from "../src/formats/compare.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import { freshWhenFull } from "../src/formats/model.ts";
@@ -143,6 +143,35 @@ test("marks join where they touch and stay apart where they do not, at any scale
   }
 });
 
+test("a finite distant plane finds the same connected patches as one near zero", () => {
+  const plane = [
+    [[0, 0, 0], [0, 1, 0], [0, 0, 1]],
+    [[0, 0, 1], [0, 1, 0], [0, 1, 1]],
+    [[0, 3, 0], [0, 4, 0], [0, 3, 1]],
+  ];
+  for (const offset of [0, 1e15, -1e15]) {
+    const mesh = patch(...plane.map((triangle) => triangle.map(([x, y, z]) => [x + offset, y, z])));
+    const x = mesh.positions[0];
+    const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
+    assert.deepEqual(found.regions.map((r) => [r.min, r.max, r.area]),
+      [[[x, 0, 0], [x, 1, 1], 1], [[x, 3, 0], [x, 4, 1], 0.5]]);
+    assert.deepEqual(found.regions.map((r) => r.id),
+      [0, 1].map((n) => `${REGION_VERSION}.0.base.0.${n}`));
+  }
+});
+
+test("cut coordinates on a distant plane stay on the plane", () => {
+  const mesh = patch([[1e15, 0, 0], [1e15, 1, 0], [1e15, 0, 1]]);
+  const x = mesh.positions[0];
+  mesh.changedCuts = new Float32Array([0, 1, 0.83, 0.1, 0.17, 0.71, 0.13, 0.24]);
+  const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
+  assert.equal(found.regions.length, 1);
+  assert.equal(found.regions[0].min[0], x);
+  assert.equal(found.regions[0].max[0], x);
+  assert.ok(found.regions[0].area > 0);
+  assert.deepEqual(found.limits, ["sampled"]);
+});
+
 test("a sliver that reaches from one patch to another does not join them", () => {
   const mesh = patch(corner(0), [[1, 0, 0], [100, 0, 0], [50, 1e-5, 0]], corner(100));
   const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
@@ -186,6 +215,12 @@ test("a side whose marks cover nothing has no region", () => {
   assert.deepEqual(changeRegions(made, report("geometry_modified"), 0).regions.map((r) => r.side), ["head"]);
 });
 
+test("empty marked evidence still declares sampled coverage", () => {
+  const mesh = { ...patch(corner(0)), changedFaces: new Uint8Array(1) };
+  assert.deepEqual(changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0),
+    { regions: [], omitted: 0, limits: ["sampled"] });
+});
+
 test("lists the largest regions of many and counts the rest", () => {
   const mesh = patch(...Array.from({ length: 500 }, (_, i) => corner(3 * i, 0, i === 321 ? 2 : 1)));
   const occurrences = (n) => Array.from({ length: n }, () => ({ g: 0, m: AT }));
@@ -224,6 +259,55 @@ test("stops placing large occurrences, on both sides alike, and counts the rest"
   const found = changeRegions(scene([mesh], ten, ten), report("position_modified", [...ten.keys()], [...ten.keys()]), 0);
   assert.deepEqual(found.regions.map((r) => r.side + r.occurrence), ["base0", "head0", "base1", "head1"]);
   assert.equal(found.omitted, 16);
+});
+
+test("an oversized occurrence is omitted before reading vertices; a small one still fits", () => {
+  const mesh = { positions: new Float32Array(3 * 4_000_001), index: new Uint32Array(3) };
+  const small = patch(corner(0));
+  const read = Vector3.prototype.fromArray;
+  let reads = 0;
+  Vector3.prototype.fromArray = function (...args) {
+    reads++;
+    return read.apply(this, args);
+  };
+  try {
+    const found = changeRegions(scene([mesh, small]), report("position_modified"), 0);
+    assert.deepEqual(found.regions.map((r) => r.side), ["head"]);
+    assert.equal(found.omitted, 1);
+    assert.equal(reads, 3);
+  } finally {
+    Vector3.prototype.fromArray = read;
+  }
+});
+
+test("cuts and masks stop acquisition before overflowing the region budget", () => {
+  const bounded = (length, value, limit) => {
+    let reads = 0;
+    return new Proxy({ length }, { get(target, key) {
+      if (key === "length") return target.length;
+      assert.ok(++reads <= limit, "read beyond the acquisition cap");
+      return value(Number(key));
+    } });
+  };
+  const base = stacked(1);
+  const tooManyFaces = { ...base, changedFaces: bounded(100_002, () => 1, 100_001) };
+  const tooManyCuts = { ...base, changedCuts: bounded(100_002 * CUT, (i) => i % CUT === 1 ? 1 : 0, 2 * 100_001) };
+  const oversizedSparse = { ...base, changedFaces: bounded(4_000_001, () => 0, 0) };
+  for (const mesh of [tooManyFaces, tooManyCuts, oversizedSparse]) {
+    const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
+    assert.deepEqual(found.limits, ["too_many_marks"]);
+    assert.deepEqual(found.regions.map((r) => r.evidence), ["occurrence"]);
+  }
+});
+
+test("the budget includes the scale scan and leaves out unfitted patches", () => {
+  const source = patch(corner(0), corner(100));
+  const mesh = { ...source, positions: new Float32Array(3 * 3_999_995) };
+  mesh.positions.set(source.positions);
+  const found = changeRegions(scene([mesh]), report("geometry_modified", [0], []), 0);
+  assert.deepEqual(found.limits, ["sampled"]);
+  assert.equal(found.regions.length, 1);
+  assert.equal(found.omitted, 1);
 });
 
 test("a compared pair gives the same regions again and from a shared review, and stays as it was", async () => {
