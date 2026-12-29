@@ -43,6 +43,12 @@ export function currentGuidedRequest(request: GuidedRequest, variants: readonly 
     variants.find(v => v.id === activeVariantId) === request.variant;
 }
 
+// How much further back a camera must stand to show across a tall view what a wide one shows from top to bottom.
+export function narrowness(aspect: number, verticalFov = (35 * Math.PI) / 180): number {
+  const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.min(aspect, 1));
+  return Math.sin(verticalFov / 2) / Math.sin(horizontalFov / 2);
+}
+
 // Fit the sphere in both viewport dimensions without asking OrbitControls
 // to silently clamp it to a cropped or otherwise impossible view.
 export function guidedDistance(radius: number, verticalFov: number, aspect: number,

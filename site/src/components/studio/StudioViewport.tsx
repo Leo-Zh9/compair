@@ -30,7 +30,7 @@ import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { isRenderedHit, shownMeshes } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
-import { currentGuidedRequest, guidedDistance, type GuidedRequest } from "./guidedReview";
+import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
@@ -1533,16 +1533,18 @@ function StudioEngine({
     const dir = refCam.position.clone().sub(refTgt);
     if (dir.lengthSq() < 1e-4) dir.set(angle[0], angle[1], angle[2]);
     dir.normalize();
-    const autoDist = Math.max(radius * 3.6, axisPlan.radius * 0.52);
     const perspective = camera as PerspectiveCamera;
+    const { aspect } = refCam as PerspectiveCamera;
+    const autoDist = Math.max(radius * 3.6 * narrowness(aspect), axisPlan.radius * 0.52);
     const guidedFit = guided ? guidedDistance(boxRadius, perspective.getEffectiveFOV() * Math.PI / 180,
       size.width / size.height, Math.max(axisPlan.radius * 0.2, 1), Math.max(axisPlan.radius * 16, 100), perspective.near) : null;
     if (guided && (guidedFit === null || !singleControlsRef.current)) {
       onGuidedUnavailable?.();
       return;
     }
+    // A tall view shows little across, so a distance kept from before must still fit the whole selection.
     const dist = guidedFit ?? (userZoomedRef.current || hadSelectionRef.current
-      ? Math.max(currentDist, radius * 1.4) : autoDist);
+      ? Math.max(currentDist, aspect < 1 ? autoDist : radius * 1.4) : autoDist);
     wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     hadSelectionRef.current = true;
     const pos = target.clone().addScaledVector(dir, dist);
