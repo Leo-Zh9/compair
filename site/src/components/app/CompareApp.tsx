@@ -651,8 +651,8 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       const source = githubLink(view?.get("source") ?? "");
       if (source) address.set("source", source);
       setUrl("?files=1#" + address);
-      const example = canonical && base instanceof ExampleFile && head instanceof ExampleFile;
-      seen(example ? "/studio/sample/robot-arm" : `${area}/own-files`);
+      const example = base instanceof ExampleFile && head instanceof ExampleFile;
+      seen(example ? (`${area}/sample/robot-arm` as Page) : `${area}/own-files`);
       saveRecentReview(localReview(base, [head]));
       show(
         {

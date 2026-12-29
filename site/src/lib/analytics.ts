@@ -14,6 +14,7 @@ export const pages = [
   "/compare/sample/doomcube-frame",
   "/compare/sample/gantry-review",
   "/compare/sample/jubilee-groovemount",
+  "/compare/sample/robot-arm",
   "/compare/sample/stealthburner-cw2",
   "/compare/sample/stealthchanger-sb-backplate",
   "/compare/sample/voron-tap-r6-r8",
