@@ -4592,7 +4592,7 @@ async function studioLocalHistory() {
   } finally { await browser.close(); }
 }
 
-// While a sample is open, the top bar has a menu of the samples. Back and Forward follow it.
+// While a sample is open, the top bar has a menu of the samples.
 async function studioSampleMenu() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
@@ -4629,16 +4629,12 @@ async function studioSampleMenu() {
       assert.equal(await menu.count(), 0, "the menu stays open under the files window");
       await p.keyboard.press("Escape");
 
+      const entries = await p.evaluate(() => history.length);
       await choose("Voron Tap");
       await opened("voron-tap-r6-r8", "Voron Tap");
       await choose("Gantry · 3 Versions");
       await opened("gantry-3way", "Gantry · 3 Versions");
-      await p.goBack();
-      await opened("voron-tap-r6-r8", "Voron Tap");
-      await p.goBack();
-      await opened("jubilee-groovemount", "Jubilee Extruder");
-      await p.goForward();
-      await opened("voron-tap-r6-r8", "Voron Tap");
+      assert.equal(await p.evaluate(() => history.length), entries, "switching samples adds no history entry");
       if (touch) {
         await p.close();
         continue;
@@ -4654,22 +4650,40 @@ async function studioSampleMenu() {
       assert.equal(await menu.count(), 0);
       assert.ok(await trigger.evaluate(el => el === document.activeElement));
 
-      // Own files have no menu. Back leaves them for the sample before, and Forward returns to them.
-      const files = p.getByRole("dialog", { name: "Files and versions" });
-      const mesh = h => ({ name: `own-${h}.obj`, mimeType: "text/plain",
-        buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${h}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
-      await p.locator(".studio-files-trigger").click();
-      for (const i of [0, 1]) await files.locator("input[type=file]").nth(i).setInputFiles(mesh(20 + i * 4));
-      await files.getByRole("button", { name: "Compare", exact: true }).click();
-      const own = p.locator(".studio-files-trigger").getByText("own-20.obj");
-      await own.waitFor();
-      assert.equal(await trigger.count(), 0);
-      await p.waitForURL(root + "studio/?files=1");
-      await p.goBack();
-      await opened("voron-tap-r6-r8", "Voron Tap");
-      await p.goForward();
-      await own.waitFor();
-      assert.equal(await trigger.count(), 0);
+      // The current sample, chosen while another one loads, stays.
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      const slow = "**/samples/voron-tap-r6-r8/report.json";
+      await p.route(slow, async route => { await held; await route.continue(); });
+      const asked = p.waitForRequest(slow);
+      await choose("Voron Tap");
+      await asked;
+      await choose("Stealthburner CW2");
+      release();
+      await p.waitForTimeout(2000);
+      await opened("stealthburner-cw2", "Stealthburner CW2");
+      await p.unroute(slow);
+
+      // The inspector stays closed here, so its count takes room in the top bar too.
+      await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+      for (const label of ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"]) {
+        await p.setViewportSize({ width: 700, height });
+        await choose(label);
+        await trigger.getByText(label, { exact: true }).waitFor();
+        await p.locator(".studio-badge-count").waitFor();
+        for (const wide of [700, 820, 1024, 1100, 1180, 1280, 1440]) {
+          await p.setViewportSize({ width: wide, height });
+          assert.deepEqual(await trigger.locator(".studio-files-trigger-name").evaluate(el => {
+            const left = el.closest(".studio-topbar-left"), center = document.querySelector(".studio-topbar-center");
+            return {
+              cut: el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > left.getBoundingClientRect().right,
+              clipped: left.scrollWidth > left.clientWidth,
+              overlaps: left.getBoundingClientRect().right > center.getBoundingClientRect().left,
+              scrolls: document.documentElement.scrollWidth > innerWidth,
+            };
+          }), { cut: false, clipped: false, overlaps: false, scrolls: false }, `${label} at ${wide}px`);
+        }
+      }
 
       // An earlier link opens a sample that the menu names but does not list.
       await p.goto(root + "studio/?sample=gantry-review");
@@ -4679,7 +4693,7 @@ async function studioSampleMenu() {
       assert.equal(await menu.locator("[aria-selected=true]").count(), 0);
       await p.close();
     }
-    console.log("the menu of samples switches by mouse, touch, keyboard and browser history");
+    console.log("the menu of samples names the sample at every width and switches by mouse, touch and keyboard");
   } finally { await browser.close(); }
 }
 
