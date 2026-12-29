@@ -39,7 +39,7 @@ import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
 import { ChangeList, type Expanded } from "./ChangeList";
 import { ViewerGuard } from "./ViewerGuard";
-import { ExampleFile, FilesDialog } from "./FilesDialog";
+import { FilesDialog } from "./FilesDialog";
 import { addFiles, placed, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
 import type { Place } from "@/lib/clearView";
@@ -652,8 +652,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       const source = githubLink(view?.get("source") ?? "");
       if (source) address.set("source", source);
       setUrl("?files=1#" + address);
-      const example = base instanceof ExampleFile && head instanceof ExampleFile;
-      seen(example ? (`${area}/sample/robot-arm` as Page) : `${area}/own-files`);
+      seen(`${area}/own-files`);
       saveRecentReview(localReview(base, [head]));
       show(
         {

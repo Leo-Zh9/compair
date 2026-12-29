@@ -1232,7 +1232,7 @@ async function mainReview() {
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
     const emptyStage = p.locator(".studio-stage-empty");
     await emptyStage.getByText(/drop them on this page\. Files stay on this device\..* STEP, IGES/).waitFor();
-    assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 6);
+    assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 4);
     await p.getByRole("button", { name: "Choose files", exact: true }).click();
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
@@ -1362,17 +1362,6 @@ async function mainReview() {
     }
     await btn("Cancel comparison").click();
     await p.unroute("**/parse-worker.js");
-    await open();
-    await btn("Remove old revision").click();
-    await btn("Remove new revision").click();
-    await p.route("**/examples/*", () => {}); // never answers
-    await btn("Try a robot arm comparison").click();
-    await btn("Loading example…").waitFor();
-    await beside();
-    await p.waitForTimeout(200);
-    assert.ok(await picker().isVisible(), "a click beside the window stops the example");
-    await btn("Close").click();
-    await p.unroute("**/examples/*");
     await open();
     await beside();
     await picker().waitFor({ state: "hidden" });
@@ -2889,11 +2878,6 @@ async function mainReview() {
       await sample("Voron Tap");
       await p.waitForURL(site + "studio/?sample=voron-tap-r6-r8");
       await expect("studio/sample/voron-tap-r6-r8");
-      await p.goBack();
-      await p.waitForURL(/files=1/);
-      await sample("Robot Arm · URDF");
-      await reader.locator(".change").first().waitFor();
-      await expect("studio/sample/robot-arm");
       await p.goto(site + "studio/");
       await changes.waitFor();
       await expect("studio/sample/jubilee-groovemount", "");
@@ -3614,7 +3598,7 @@ async function studioDecisionPersistence() {
     const intake = p.locator(".studio-files-trigger");
     const intakeDialog = p.getByRole("dialog", { name: "Files and versions" });
     const samples = intakeDialog.getByRole("region", { name: "Try a sample" });
-    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Gantry Assembly", "Stealthburner CW2", "Voron Tap", "Robot Arm · URDF"];
+    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"];
     const installedUrl = p.url();
     let sampleRequests = 0;
     const onSampleRequest = request => { if (request.url().includes("/samples/")) sampleRequests++; };
@@ -4497,7 +4481,7 @@ async function studioSampleAbort() {
         window.sampleFetches = [];
         const fetch = window.fetch;
         window.fetch = function(url, init) {
-          if (typeof url==="string" && url.includes("/samples/gantry-review/")) {
+          if (typeof url==="string" && url.includes("/samples/voron-tap-r6-r8/")) {
             const signal=init?.signal;
             const item={url,aborted:signal?.aborted??false,hasSignal:!!signal};
             signal?.addEventListener("abort",()=>{item.aborted=true;},{once:true});
@@ -4507,15 +4491,15 @@ async function studioSampleAbort() {
         };
       });
       // Keep intercepted asset bodies pending until the browser cancels them.
-      await p.route("**/samples/gantry-review/**",()=>{});
+      await p.route("**/samples/voron-tap-r6-r8/**",()=>{});
       await p.goto(root+"studio/?files=1");
       await p.getByRole("dialog",{name:"Files and versions"}).waitFor();
       await p.keyboard.press("Escape");
       await p.locator(".studio-files-trigger").click();
-      await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Gantry Assembly",exact:true}).click();
+      await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Voron Tap",exact:true}).click();
       await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.hasSignal&&!e.aborted));
       const files=["scene.json","report.json","geometry.bin"];
-      const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/gantry-review/"+file)}));
+      const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/voron-tap-r6-r8/"+file)}));
       if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
       if(action==="replace"){
         await p.locator(".studio-files-trigger").click();

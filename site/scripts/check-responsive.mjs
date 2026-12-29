@@ -194,7 +194,7 @@ export async function checkResponsive() {
           await p.getByRole("dialog", { name: "Files and versions" }).waitFor();
           await fits(".studio-files-modal");
           const sampleButtons = p.getByRole("region", { name: "Try a sample" }).getByRole("button");
-          assert.equal(await sampleButtons.count(), 6);
+          assert.equal(await sampleButtons.count(), 4);
           for (const sample of await sampleButtons.all()) {
             await sample.scrollIntoViewIfNeeded();
             assert.ok(await sample.evaluate(el => {
