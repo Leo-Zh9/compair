@@ -3687,7 +3687,8 @@ export function StudioApp({ away, onPair, linkedPull }:
           className="studio-modal-backdrop"
           role="presentation"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setFilesOpen(false);
+            // Not on the second click of a double click on the button that opened the window.
+            if (e.target === e.currentTarget && e.detail < 2) setFilesOpen(false);
           }}
         >
           <div

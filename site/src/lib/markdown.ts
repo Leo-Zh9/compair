@@ -57,7 +57,7 @@ export function markdown(
   return `# ${plain(title || "CAD comparison")}
 
 ${notes.length ? notes.map((n) => `> ${plain(n)}${names(report, n)}`).join("\n") + "\n\n" : ""}**Mode:** ${report.mode}  
-**Generated:** ${stamp}${report.coverage ? `  \n**Coverage:** ${coverageText(report)}` : ""}
+**Generated:** ${stamp} UTC${report.coverage ? `  \n**Coverage:** ${coverageText(report)}` : ""}
 
 ## Counts
 ${counts.join("\n") || (only ? `_${report.coverage ? "Reported:" : "Only"} ${only}_` : `_${noChanges(report, shift ? "other changes" : "changes")}_`)}
