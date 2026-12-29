@@ -256,6 +256,20 @@ def unchecked_prints(files):
     return ["", f"**Not known which prints changed.** The print check was not finished for {', '.join(names)}{more}."]
 
 
+def not_reached(files):
+    """Name the files that a stopped run did not come to, also where the table has no room for them."""
+    paths = [f.get("headPath") or f["basePath"] for f in files if f["state"] == "not_finished"]
+    names, size = [], 0
+    for path in paths:
+        name = plain_code(path if len(path) <= 120 else "…" + path[-119:])
+        size += len(name.encode()) + 2
+        if size > 2500:
+            names.append(f"and {len(paths) - len(names)} more")
+            break
+        names.append(name)
+    return ["", f"**The review ended early.** Not compared: {', '.join(names)}."] if paths else []
+
+
 def describe(change):
     """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
@@ -563,8 +577,10 @@ def other_rows(file):
         texts.append(f"{count(turned, 'part')} only turned about {'its own axis' if turned == 1 else 'their own axes'}")
     texts.extend(remarks(file))
     if not items and not turned and not remarks(file) and (whole or not shift):
-        state = {"added": "Added", "deleted": "Deleted"}.get(
-            file["state"], "No other changes detected" if texts else "No changes detected within supported checks")
+        unchanged = "No other changes detected" if texts else "No changes detected within supported checks"
+        if remarks(file, differs=False):  # a remark can name input that was not compared
+            unchanged = f"No {'other ' if texts else ''}listed changes; see the notes below"
+        state = {"added": "Added", "deleted": "Deleted"}.get(file["state"], unchanged)
         if file["state"] == "added" and file.get("exactExistingBlob") is True:
             state += " (exact Git blob match with an unchanged file)"
         if file["state"] in MISSING:
@@ -668,20 +684,27 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     loose = sum(print_group(f) == "unknown" for f in files)
 
     parts = [count(len(files), "file")]
+    # Only the report of a review that still runs has this. It lists the files that have a result.
+    if to_compare := report.get("filesToCompare"):
+        compared = sum(f["state"] in ("analyzed", "review_required") for f in files)
+        parts = [f"{compared} of {count(to_compare, 'file')} compared"]
     if total:
         parts.append(count(total, "change"))
-    elif not (missing or unpaired):
+    elif not (missing or unpaired) and (files or not to_compare):
         shifts = [whole for shift, whole in map(model_shift, files) if shift]
+        noted = sum(bool(remarks(f, differs=False)) for f in files)  # as in the rows, see other_rows()
         turned = sum(map(spins, files))
         if shifts:
             noun = "drawing" if all(f["report"]["registration"].get("drawing") for f in files if model_shift(f)[0]) else "model"
             who = count(len(shifts), noun) if len(files) > 1 else noun
-            parts.append(who + (" moved as a whole, no other changes detected" if all(shifts) and not (turned or differing or loose) else " moved"))
+            rest = "no other listed changes" if noted else "no other changes detected"
+            parts.append(who + (f" moved as a whole, {rest}" if all(shifts) and not (turned or differing or loose) else " moved"))
         elif loose and not (turned or differing):
             which = "it is" if len(files) == 1 else f"{loose} {'is' if loose == 1 else 'are'}"
             parts.append(f"no change found, but {which} not identical")
         elif not (turned or differing):
-            parts.append("no changes detected within supported checks" if files else "no CAD files changed")
+            unchanged = "no changes detected within supported checks" if files else "no CAD files changed"
+            parts.append(f"no listed changes, notes in {count(noted, 'file')}" if noted else unchanged)
         if turned:
             parts.append(f"{count(turned, 'part')} turned")
     parts.extend(f"{words} in {count(n, 'file')}" for words, n in differing.items())
@@ -707,7 +730,10 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     links = []
     if not public:
         preview = f"**[🔗 Compare local files]({SITE}studio/?files=1)**"
-    links.append(f"[Full report]({url})")
+    # The report of a review that still runs, or that stopped, has no full report in the job summary.
+    partial = report.get("noFullReport")
+    if not partial:
+        links.append(f"[Full report]({url})")
     if artifact and artifact.startswith(f"{url}/artifacts/") and artifact.rsplit("/", 1)[1].isdigit():
         links.append(f"[JSON]({artifact})")
     commits = []
@@ -719,6 +745,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     if limit := report.get("timeLimitSeconds"):
         lines += ["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
                       f"`timeout-minutes` and set the input `time-limit`. [Example]({GUIDE}#give-a-review-more-time)"]
+    lines.extend(not_reached(files))
     if preview:
         lines.extend(["", preview])
     lines.extend(print_list(files, detail))
@@ -729,7 +756,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         more = [count(n, unit) for n, unit in ((sum(hidden.values()), "more change"), (len(other), "more file")) if n]
         if more:
             kinds = ", ".join(f"{hidden[k]} {words}" for k, words in KINDS.items() if hidden[k])
-            where = "in the full report" if url else "in the detailed report below"
+            where = "in the detailed report below" if not url else "not shown" if partial else "in the full report"
             lines.extend(["", " and ".join(more) + f" {where}{kinds and ': ' + kinds}."])
         if other and not url:
             lines.extend(["", *file_links(other, report, repo, direct)])

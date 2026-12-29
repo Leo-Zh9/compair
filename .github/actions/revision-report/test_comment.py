@@ -186,9 +186,10 @@ class CommentTest(unittest.TestCase):
             self.assertEqual(f"| `plate.dxf` | {text} |\n" in body + "\n", detail != "brief")
             # Equal ones are counted, without a place at the top.
             body = render(report(same), detail, url)
-            self.assertIn("1 file · no changes detected within supported checks", body)
+            self.assertIn("1 file · no listed changes, notes in 1 file", body)
+            self.assertNotIn("no changes", body.lower())
             self.assertNotIn("differences", body)
-            self.assertEqual(f"| `same.dxf` | No changes detected within supported checks |\n|  | {equal} |\n" in body + "\n",
+            self.assertEqual(f"| `same.dxf` | No listed changes; see the notes below |\n|  | {equal} |\n" in body + "\n",
                              detail != "brief")
         # Both can stand next to changes, and a file that differs comes before one that does not.
         body = render(report(same, differs, dxf("both.dxf", text, True, moved), dxf("hole.dxf", equal, False, moved)), "full", "url")
@@ -201,6 +202,20 @@ class CommentTest(unittest.TestCase):
         both["report"]["remarks"].append({"kind": "below_threshold", "text": "Below.", "differs": True})
         body = render(report(both), "standard", "url")
         self.assertIn("differences below the threshold in 1 file · differences in what was left out in 1 file", body)
+
+    def test_progress_and_an_early_end(self):
+        running = dict(report(file()), filesToCompare=7)
+        self.assertIn("1 of 7 files compared · 1 change\n", render(running, "standard", "url"))
+        self.assertIn("0 of 7 files compared\n", render(dict(report(), filesToCompare=7), "standard", "url"))
+        stopped = [dict(file(), headPath=f"part {i}.step", state="not_finished", reason="the run was stopped", report={})
+                   for i in range(500)]
+        for detail in ("brief", "standard", "full"):
+            body = render(report(file(), *stopped), detail, "url")
+            line = next(line for line in body.splitlines() if line.startswith("**The review ended early.** Not compared:"))
+            self.assertIn("`part 0.step`, `part 1.step`", line)
+            self.assertRegex(line, r", and \d+ more\.$")
+            self.assertLess(len(line), 3000)
+        self.assertNotIn("ended early", render(report(file()), "standard", "url"))
 
     def test_time_limits(self):
         part = file(category="geometry_inconclusive")
@@ -413,6 +428,11 @@ class CommentTest(unittest.TestCase):
         body = render(report(still), "standard", "url")
         self.assertIn("1 file · model moved as a whole, no other changes detected", body)
         self.assertIn("| Whole model moved 100 mm |\n|  | No other changes detected |", body)
+        noted = json.loads(json.dumps(still))
+        noted["report"]["remarks"] = [{"kind": "left_out", "text": "Colors were not compared.", "differs": False}]
+        body = render(report(noted), "standard", "url")
+        self.assertIn("1 file · model moved as a whole, no other listed changes\n", body)
+        self.assertIn("|  | No other listed changes; see the notes below |\n|  | Colors were not compared. |", body)
         body = render(report(moved), "standard", "url")
         self.assertIn("1 file · 1 change\n", body)
         self.assertIn("| Whole model rotated 90°<br>Moves below are relative to that |\n|  | `Joint` moved 5 mm", body)
@@ -1043,6 +1063,51 @@ esac
             self.assertIn("github-actions[bot]", queries[0])
             self.assertIn("datum-cad-review[bot]", queries[-1])
             self.assertNotIn("github-actions[bot]", queries[-1])
+
+    def test_a_run_keeps_to_its_own_comment_and_tries_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "compair-report.json").write_text(json.dumps(report(file())))
+            gh = root / "gh"
+            # The search finds nothing, as with a personal token. A write fails as often as the file "fail" says.
+            gh.write_text("""#!/bin/bash
+if [[ $2 == -X ]]; then
+  echo "$3" >> "$RUNNER_TEMP/posted"
+  if [[ $3 == PATCH && -e "$RUNNER_TEMP/deleted" ]]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+  left=$(cat "$RUNNER_TEMP/fail")
+  if (( left > 0 )); then echo $((left - 1)) > "$RUNNER_TEMP/fail"; exit 1; fi
+  echo "7 stamp"
+else case "$*" in
+  */pulls/*) echo "$CURRENT" ;;
+  */issues/comments/7*) echo "$STAMP" ;;
+esac; fi
+""")
+            gh.chmod(0o700)
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false",
+                       REPORT_HEAD="abc123", CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo",
+                       PR="5", GITHUB_RUN_ID="1", CURRENT="abc123", STAMP="stamp")
+
+            def run(fail=0, **settings):
+                (root / "fail").write_text(str(fail))
+                (root / "posted").write_text("")
+                out = subprocess.run(["bash", Path(__file__).with_name("comment.sh")], env={**env, **settings}, check=True,
+                                     capture_output=True, text=True).stdout
+                return (root / "posted").read_text().split(), "::warning::" in out
+
+            self.assertEqual(run(), (["POST"], False))
+            self.assertEqual(run(), (["PATCH"], False))
+            # After a push, or when the pull request is closed, only a comment that nobody else wrote since.
+            for current in ("newer", ""):
+                self.assertEqual(run(CURRENT=current), (["PATCH"], False))
+                self.assertEqual(run(CURRENT=current, STAMP="of a newer run"), ([], False))
+            self.assertEqual(run(fail=2), (["PATCH"] * 3, False))
+            self.assertEqual(run(fail=3), (["PATCH"] * 3, True))
+            (root / "datum-comment").unlink()
+            # A POST that reports an error may have made the comment, so it is not repeated.
+            self.assertEqual(run(fail=1), (["POST"], True))
+            self.assertEqual(run(), (["POST"], False))
+            (root / "deleted").touch()
+            self.assertEqual(run(), (["PATCH", "POST"], False))
 
     def test_comment_with_an_earlier_name_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
