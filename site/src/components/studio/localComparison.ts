@@ -12,8 +12,9 @@ export const localDefaults: Readonly<LocalOptions> = Object.freeze({ tolerance: 
 export const unitlessModel = (file: File | null) => !!file && /^(stl|obj|brep)$/.test(ext(file.name));
 export const needsCadPrecision = (file: File | null) => !!file && formatForExtension(ext(file.name))?.group === "cad";
 
+// A link can choose the unit before its file is here.
 export function replaceLocalFile(slot: LocalSlot, file: File | null): LocalSlot {
-  return { ...slot, file, unit: defaults.head };
+  return { ...slot, file, unit: slot.file ? defaults.head : slot.unit };
 }
 
 // Capture the filled slots once, in display order. The same settings object goes

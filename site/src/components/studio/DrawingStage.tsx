@@ -2,7 +2,7 @@
 
 // A drawing in Studio's stage: the drawing view, driven by Studio's selection, visibility and modes.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { changeRows } from "@/lib/rows";
 import { partName } from "@/lib/review";
 import { partChanges } from "@/lib/partChanges";
@@ -41,6 +41,8 @@ export interface DrawingStageProps {
   fitKey: number;
   focusKey: number;
   labels: Record<Side, string>;
+  startCamera: number[] | null;
+  cameraRef: React.Ref<() => number[] | null>;
   onReady: (ready: boolean) => void;
   onPickTarget: (target: SelectedTarget | null) => void;
   onHover: (info: HoverInfo | null) => void;
@@ -48,13 +50,19 @@ export interface DrawingStageProps {
 
 export function DrawingStage({
   variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selected, isolated,
-  hiddenKeys, synced, fitKey, focusKey, labels, onReady, onPickTarget, onHover,
+  hiddenKeys, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
 }: DrawingStageProps) {
   const { report, scene } = variant;
   const { model, stacks } = useMemo(() => partChanges(scene, report), [scene, report]);
   const names = useMemo(() => new Map(changeRows(report, scene, variant.fileName).map(row => [row.i, cleanDisplayName(partName(row))])),
     [report, scene, variant.fileName]);
-  const cameras = useRef<CameraStore>({});
+  // Each pair starts with its own cameras, also in the same slot.
+  const pair = useRef({ variant, count: 0, cameras: {} as CameraStore });
+  if (pair.current.variant !== variant || !pair.current.count) {
+    const cameras: CameraStore = {};
+    if (startCamera) for (const id of ["wipe", "overlay", "base", "head"]) cameras[id] = [...startCamera];
+    pair.current = { variant, count: pair.current.count + 1, cameras };
+  }
   const pointer = useRef({ x: 0, y: 0 });
   const [failed, setFailed] = useState(false);
   const mode: ViewMode = layout === "split" ? "split" : singleMode === "wipe" ? "wipe" : "overlay";
@@ -74,6 +82,8 @@ export function DrawingStage({
     return [chosen, hidden];
   }, [scene, variant.id, identities, selected, change, standard, isolated, hiddenKeys]);
 
+  useImperativeHandle(cameraRef, () => () => pair.current.cameras[mode === "split" ? "head" : mode]?.slice(0, 6) ?? null, [mode]);
+
   useEffect(() => {
     onReady(!failed);
     return () => { onReady(false); onHover(null); };
@@ -92,6 +102,7 @@ export function DrawingStage({
       )}
       <ViewerGuard retry={mode} onFail={setFailed}>
         <Viewer3D
+          key={pair.current.count}
           colors={inks[theme]}
           scene={model}
           stacks={stacks}
@@ -106,7 +117,7 @@ export function DrawingStage({
           angle={ANGLE}
           wipe={wipe}
           onWipe={onWipe}
-          cameras={cameras.current}
+          cameras={pair.current.cameras}
           selected={chosen}
           hidden={hidden}
           frameKey={focusKey}

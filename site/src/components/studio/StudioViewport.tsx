@@ -2,7 +2,7 @@
 
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Box3,
   BufferAttribute,
@@ -657,6 +657,8 @@ export interface StudioViewportProps {
   guidedActive?: boolean;
   onGuidedUnavailable?: () => void;
   onViewportReady?: (ready: boolean) => void;
+  startCamera?: number[] | null; // where new revisions open, instead of on the whole model
+  cameraRef?: React.Ref<() => number[] | null>; // reads where the camera is now, or null while it shows the whole model
   onSelectVariant?: (variantId: string) => void;
   onPickTarget: (target: SelectedTarget | null) => void;
   onHover: (info: HoverInfo | null) => void;
@@ -701,6 +703,8 @@ function StudioEngine({
   guidedActive,
   onGuidedUnavailable,
   onViewportReady,
+  startCamera,
+  cameraRef,
   resetPaneKey,
   paneElementsRef,
   splitMountSeq,
@@ -1435,9 +1439,12 @@ function StudioEngine({
       hadSelectionRef.current = false;
     }
 
-    const pose = { ...wholePose(), zoom: (camera as PerspectiveCamera).zoom };
+    const opening = !initializedRef.current || variantsChanged;
+    const start = opening && startCamera
+      ? { pos: new Vector3().fromArray(startCamera), target: new Vector3().fromArray(startCamera, 3) } : null;
+    const pose = { ...(start ?? wholePose()), zoom: (camera as PerspectiveCamera).zoom };
     wholeFitRef.current = pose;
-    if (!initializedRef.current || variantsChanged) {
+    if (opening) {
       initializedRef.current = true;
       if (layout === "single") snapSingleWholeFit(pose);
       else {
@@ -1450,12 +1457,13 @@ function StudioEngine({
       paneCamerasRef.current.forEach((c, i) => {
         const el = paneElementsRef.current[i];
         const aspect = el && el.clientWidth > 0 && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : undefined;
-        const pPose = wholePose(aspect);
+        const pPose = start ?? wholePose(aspect);
         c.position.copy(pPose.pos);
         paneControlsRef.current[i]?.target.copy(pPose.target);
         paneControlsRef.current[i]?.update();
       });
       sharedPoseRef.current = { pos: pose.pos.clone(), target: pose.target.clone() };
+      if (start) wholeFitRef.current = null;
       goalRef.current = null;
       invalidate();
       return;
@@ -1504,6 +1512,15 @@ function StudioEngine({
       c.mouseButtons = buttons;
     }
   }, [dragMode, layout, splitMountSeq]);
+
+  useImperativeHandle(cameraRef, () => () => {
+    const pane = layout === "split" ? lastInteractedPaneRef.current : -1;
+    const cam = paneCamerasRef.current[pane] ?? camera, target = (paneControlsRef.current[pane] ?? singleControlsRef.current)?.target;
+    if (!target) return null;
+    const whole = pane < 0 ? wholeFitRef.current : wholePose(cam.aspect), near = axisPlan.radius * 1e-3;
+    if (whole && cam.position.distanceTo(whole.pos) < near && target.distanceTo(whole.target) < near) return null;
+    return [...cam.position.toArray(), ...target.toArray()];
+  });
 
   useEffect(() => {
     onViewportReady?.(true);
