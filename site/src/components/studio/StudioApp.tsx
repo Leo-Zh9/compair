@@ -2506,7 +2506,7 @@ export function StudioApp({ away, onPair, linkedPull }:
       <h4>Try a sample</h4>
       <p className="studio-source-note">Open a prepared review without choosing files.</p>
       <ul onKeyDown={e => moveRowFocus(e, "button")}>
-        {STUDIO_SAMPLES.map(sample => {
+        {STUDIO_SAMPLES.filter(sample => !sample.unlisted).map(sample => {
           const active = source.kind === "sample" && source.id === sample.id;
           return (
             <li key={sample.id}>
