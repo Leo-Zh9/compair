@@ -1317,3 +1317,25 @@ func TestShapesThatAgreeToWithinRounding(t *testing.T) {
 		}
 	}
 }
+
+// A program that reads the report gets lists, also from two equal assemblies, and no null for a
+// color that one side does not have.
+func TestReportsHaveNoNullLists(t *testing.T) {
+	same := []placement{{"root", "a", graph.Identity}}
+	painted := func(d *extraction.Definition) { d.Color = []float64{1, 0, 0} }
+	equal, _ := moves(t, same, same)
+	recolored, err := Compute(assemblyOf(t, same, painted), assemblyOf(t, same),
+		match.Match(assemblyOf(t, same, painted), assemblyOf(t, same), match.Combined), nil)
+	if err != nil || len(recolored.Changes) == 0 {
+		t.Fatal(recolored, err)
+	}
+	for _, r := range []*Report{equal, recolored} {
+		out, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(out), "null") {
+			t.Errorf("%s", out)
+		}
+	}
+}

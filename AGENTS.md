@@ -163,7 +163,7 @@ This prints Markdown. For JSON as well, repeat both paths as their names and add
 ## Read a report
 
 - `counts`: number of changes by category.
-- `changes`: each has `category`, `name`, and often `field`, `before`, `after`, `evidence`. From `compair` it is `null` when empty.
+- `changes`: each has `category`, `name`, and often `field`, `before`, `after`, `evidence`. It is `[]` when empty.
 - `matches`: how parts were paired (STEP). An `ambiguous` or `unresolved` pairing is not certain.
 - `remarks`, `undrawn`: what else to tell the user.
 - `coverage`: only on sampled comparisons. Its `state` is `limited`, `partial` or `inconclusive`.

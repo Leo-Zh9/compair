@@ -386,3 +386,21 @@ func TestInterruptEndsTheWorker(t *testing.T) {
 		noneLeft(t, log)
 	}
 }
+
+// The Action shows this line in its comment, so it has the words of the worker and not its JSON.
+func TestExtractSaysWhyAFileCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	bin, step := filepath.Join(dir, "compair-geom"), filepath.Join(dir, "part.step")
+	script := `#!/bin/sh
+if [ "$1" = version ]; then echo "{}"; else echo '{"error":{"code":"not_step","message":"STEP header section missing"}}'; exit 2; fi
+`
+	for path, content := range map[string]string{bin: script, step: "x"} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err := (&Runner{Bin: bin, CacheDir: filepath.Join(dir, "cache")}).Extract(step)
+	if err == nil || err.Error() != "extract part.step: STEP header section missing" {
+		t.Error(err)
+	}
+}
