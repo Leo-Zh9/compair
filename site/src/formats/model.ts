@@ -44,9 +44,10 @@ export function freshWhenFull(start: Reader): Reader {
   return async () => {
     if (kernel && size(await kernel) > 1e9) kernel = undefined;
     // Without memory it cannot start. A moment later there can be room.
-    return (kernel ??= start().catch((error) => {
+    // A reader that did not arrive says nothing about the file.
+    return (kernel ??= Promise.resolve().then(start).catch((error) => {
       kernel = undefined;
-      throw error;
+      throw new Error("The CAD reader could not be loaded. Try again.", { cause: error });
     }));
   };
 }

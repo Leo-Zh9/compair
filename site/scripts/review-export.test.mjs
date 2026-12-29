@@ -18,12 +18,13 @@ test("both viewers use one review-only JSON schema", () => {
   const file = reviewExport("json", data, rows, decisions, source, "now");
   assert.equal(file.filename, "compair-review.json");
   assert.equal(file.mime, "application/json");
-  assert.deepEqual(JSON.parse(file.content), { title: data.title, notes: data.notes, report, review: decisions, source });
+  assert.deepEqual(JSON.parse(file.content), { title: data.title, notes: data.notes, report: { ...report, geometry_bom: [] }, review: decisions, source });
   assert.doesNotMatch(file.content, /do not export model geometry/);
   const md = reviewExport("md", data, rows, decisions, source, "now");
   assert.equal(md.filename, "compair-review.md");
   assert.equal(md.mime, "text/markdown");
   assert.equal(md.content, markdown(data, rows, decisions, source, "now"));
+  assert.match(md.content, /\*\*Generated:\*\* now UTC/);
   assert.match(md.content, /investigate/);
   assert.match(md.content, /Derived variant/);
   assert.match(md.content, /Coverage:.*Mesh comparison uses surface samples/);
@@ -53,4 +54,14 @@ test("preview exports retain file scope, requested settings and render limitatio
   assert.ok(!action.some(note => note.startsWith("Surface threshold requested")));
   assert.deepEqual(pairSettingsNotes({}, { base: "mm", head: "in", tolerance: 0.15 }, "base.stl", "head.obj"),
     ["Old file units (unitless input): mm.", "New file units (unitless input): in."]);
+});
+
+test("saved JSON has an empty list or no field where the report has null", () => {
+  const change = { category: "metadata_changed", name: "Bracket", occ: { base: [], head: [] }, before: null, after: null, evidence: null };
+  const report = { mode: "exact", counts: {}, registration: null, geometry_bom: null, changes: [change] };
+  const { content } = reviewExport("json", { report, scene: { base: [], head: [] }, title: "a", notes: [] }, [], {}, "", "now");
+  assert.doesNotMatch(content, /\bnull\b/);
+  assert.deepEqual(JSON.parse(content).report,
+    { mode: "exact", counts: {}, geometry_bom: [], changes: [{ category: "metadata_changed", name: "Bracket", occ: change.occ }] });
+  assert.equal(change.before, null, "the report on screen is not changed");
 });

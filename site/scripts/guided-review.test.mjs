@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { currentGuidedRequest, guidedDistance, guidedEvidence, guidedWipeSides } from "../src/components/studio/guidedReview.ts";
+import { currentGuidedRequest, guidedDistance, guidedEvidence, guidedWipeSides, narrowness } from "../src/components/studio/guidedReview.ts";
 
 const mesh = { positions: new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 1]), index: new Uint32Array([0, 1, 2]) };
 const scene = { meshes: [mesh], base: [{ g: 0 }], head: [{ g: 0 }] };
@@ -64,4 +64,14 @@ test("fit accounts for narrow aspect and rejects camera limits that would crop",
   assert.equal(guidedDistance(1, fov, 1, 20, 1000, 0.05), 20);
   assert.equal(guidedDistance(1, fov, 1, 1, 1000, 30), 31);
   for (const invalid of [0, Infinity, NaN]) assert.equal(guidedDistance(10, fov, invalid, 1, 1000, 0.05), null);
+});
+
+test("a tall view stands further back, so that a selected part is as wide as the screen at most", () => {
+  const fov = 35 * Math.PI / 180;
+  assert.equal(narrowness(1), 1);
+  assert.equal(narrowness(16 / 9), 1);
+  const aspect = 390 / 700, across = 2 * Math.atan(Math.tan(fov / 2) * aspect);
+  // The distance used for a wide view, 3.6 radii, then covers the whole sphere across a phone too.
+  assert.ok(3.6 * narrowness(aspect) * Math.sin(across / 2) > 1);
+  assert.ok(3.6 * Math.sin(across / 2) < 1, "which it did not before");
 });
