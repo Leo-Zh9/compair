@@ -8,7 +8,7 @@ Compair shows what changed between two versions of a CAD file, in the browser or
 
 ## In the browser
 
-Open the [review workbench](https://compair-cad.vercel.app/studio/?files=1) to compare a base model with up to four revisions, or two URDF, Xacro or DXF files. Check the units for STL, OBJ and BREP. It can also open a public pull request. Local file contents stay on your device; share links may include version names and view settings.
+Open the [review workbench](https://compair-cad.vercel.app/studio/?files=1) to compare a base model with up to four revisions, or two URDF, Xacro or DXF files. Check the units for STL, OBJ and BREP. It can also open a public pull request. Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, and a public pull request's repository and paths.
 
 ## On pull requests
 
