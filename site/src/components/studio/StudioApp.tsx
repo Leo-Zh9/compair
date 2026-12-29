@@ -9,7 +9,7 @@ import { FilesTrigger, IconCheck, IconChevronDown, StudioBrand, ThemeButton } fr
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
-import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
+import { defaults, ext, extensions, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
@@ -24,7 +24,7 @@ import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedRev
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
 import { linkedFiles, linkView, pairUnits, type LinkedFiles, type LinkView } from "./studioLink";
@@ -2338,7 +2338,7 @@ export function StudioApp() {
     ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
     (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
     filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
-  const pickedModel = [localBase, ...filledNewFiles].some(file => file && kind(file.name) === "model");
+  const pickedModel = [localBase, ...filledNewFiles].some(isModel);
   let draftError = "";
   if (localBase && filledNewFiles.length) {
     try {

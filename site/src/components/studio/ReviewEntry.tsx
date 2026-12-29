@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
-import { dropSetup, openSetup, SetupDialog } from "@/components/Integration";
+import { dropSetup, openSetup, SetupDialog, setupInAddress } from "@/components/Integration";
 import { WorkbenchIntro } from "@/components/WorkbenchIntro";
 import { asset } from "@/lib/paths";
 import { entryError } from "@/lib/reviewEntry";
@@ -23,12 +23,15 @@ export function ReviewEntry() {
     const studio = asset("/studio/");
     // Links to the earlier address keep everything behind it.
     if (location.pathname !== studio) window.history.replaceState(window.history.state, "", studio + location.search + location.hash);
-    setError(entryError(location.search, location.hash));
     const q = new URLSearchParams(location.search);
-    if (!q.has("setup")) return;
-    if (q.has("files")) dropSetup(); // the files window opens instead
-    else openSetup(setup);
+    if (q.has("setup") && q.has("files")) dropSetup(); // the files window opens instead
+    setError(entryError(location.search, location.hash));
   }, []);
+
+  const read = error !== undefined;
+  useEffect(() => {
+    if (read && setupInAddress()) openSetup(setup);
+  }, [read]);
 
   useEffect(() => {
     // A different pinned fragment in this tab is a new review. A local fragment
@@ -66,7 +69,7 @@ export function ReviewEntry() {
           </main>
         </div>
       )}
-      <div className="studio-setup"><SetupDialog setup={setup} /></div>
+      {read && <div className="studio-setup"><SetupDialog setup={setup} /></div>}
     </>
   );
 }

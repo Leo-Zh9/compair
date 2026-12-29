@@ -1352,6 +1352,15 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 .studio-panel-header .studio-panel-tab {
   padding-inline: 5px;
 }
+@media (max-width: 359px) {
+  .studio-panel-header {
+    gap: 4px;
+    padding-left: 6px;
+  }
+  .studio-panel-header .studio-panel-tabs {
+    gap: 0;
+  }
+}
 
 .studio-panel-tab:hover {
   color: var(--studio-ink);

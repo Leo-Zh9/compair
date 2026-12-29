@@ -1,4 +1,4 @@
-import { defaults, ext, kind, units, validate, type Settings, type Unit } from "../../formats/settings.ts";
+import { defaults, ext, units, validate, type Settings, type Unit } from "../../formats/settings.ts";
 import { formatForExtension } from "../../formats/registry.ts";
 import { pairError } from "../../lib/filePair.ts";
 
@@ -12,6 +12,8 @@ export const localDefaults: Readonly<LocalOptions> = Object.freeze({ tolerance: 
 export const unitlessModel = (file: File | null) => !!file && /^(stl|obj|brep)$/.test(ext(file.name));
 export const needsCadPrecision = (file: File | null) => !!file && formatForExtension(ext(file.name))?.group === "cad";
 
+export const isModel = (file: File | null) => !!file && formatForExtension(ext(file.name))?.family === "model";
+
 // A link can choose the unit before its file is here.
 export function replaceLocalFile(slot: LocalSlot, file: File | null): LocalSlot {
   return { ...slot, file, unit: slot.file ? defaults.head : slot.unit };
@@ -23,7 +25,7 @@ export function localComparison(base: File, baseUnit: Unit, slots: readonly Loca
   const filled = slots.filter((slot): slot is LocalSlot & { file: File } => !!slot.file);
   if (!filled.length || filled.length > 4 || slots.length > 4)
     throw new Error("Choose one base and up to four revisions.");
-  const model = kind(base.name) === "model";
+  const model = isModel(base);
   return filled.map(slot => {
     const settings: RequestedSettings = {
       base: unitlessModel(base) ? baseUnit : defaults.base,
