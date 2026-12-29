@@ -54,7 +54,7 @@ jobs:
           client-id: ${{ vars.COMPAIR_APP_CLIENT_ID || vars.DATUM_APP_CLIENT_ID }}
           private-key: ${{ secrets.COMPAIR_APP_PRIVATE_KEY || secrets.DATUM_APP_PRIVATE_KEY }}
           permission-pull-requests: write
-      - uses: Leo-Zh9/compair@5fca06799e823de7de7c088bda34c04ac0e845ba
+      - uses: Leo-Zh9/compair@df16adc01e33730bd419d502a733b315ebdedb89
         with:
           base: ${{ inputs.base_ref || github.event.pull_request.base.sha }}
           head: ${{ inputs.head_ref || github.event.pull_request.head.sha }}

@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@5fca06799e823de7de7c088bda34c04ac0e845ba
+      - uses: Leo-Zh9/compair@df16adc01e33730bd419d502a733b315ebdedb89
         with:
           time-limit: 3300
 ```
@@ -66,7 +66,7 @@ jobs:
 
 ```sh
 gh pr checks --watch
-gh pr view --json comments --jq '.comments[] | select(.body | startswith("<!-- datum-revision-report -->")) | .body'
+gh pr view --json comments --jq '.comments[] | select(.body | startswith("<!-- compair-revision-report -->")) | .body'
 ```
 
 It worked when the `cad-review` check passes and the comment says `the review of CAD files is set up`, followed by how many files `here can be reviewed`. `Nothing will be reviewed yet` means that no file matches: check the formats above and the `paths` input. If the pull request also changes a CAD file, the comment is the review of that file instead.
@@ -96,7 +96,7 @@ Outputs: `changed-files`, `failed`, `report-json`.
 
 ### The pinned commit
 
-The workflow pins `5fca067`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
+The workflow pins `df16adc`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
 
 - A review has no time limit of its own. A job that reaches `timeout-minutes` goes red and can leave the comment unfinished, such as at 2 of 7 files compared, so keep `time-limit` below it.
 - On pull requests from the same repository, the comment appears with the first finished file and updates as further files finish.
