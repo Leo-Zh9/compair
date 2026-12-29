@@ -5,8 +5,8 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compare } from "../src/formats/compare.ts";
-import { cases } from "./accuracy/cases.mjs";
-import { judge, passes, summarize } from "./accuracy/measure.mjs";
+import { cases, limits } from "./accuracy/cases.mjs";
+import { judge, judgeLimit, passes, summarize } from "./accuracy/measure.mjs";
 
 const report = (changes = [], remarks = []) => ({ changes, remarks, coverage: { method: "mesh", state: "limited" } });
 const measurement = { kind: "surface", value: 0.02, unit: "mm", errorLimit: 0.001 };
@@ -179,4 +179,37 @@ test("movement requires signed before/after centers, not just distance", () => {
   assert.equal(scored.measurement.status, "within_error");
   assert.equal(scored.direction.status, "mismatch");
   assert.equal(passes(scored), false);
+});
+
+test("a pair that cannot be answered in full passes only when that is said", () => {
+  const all = limits();
+  assert.equal(new Set([...cases(), ...all].map((c) => c.id)).size, cases().length + all.length);
+  const silent = { ...report(), coverage: { method: "mesh", state: "limited" } };
+  const differs = { ...report([], [{ differs: true }]), coverage: { method: "mesh", state: "partial" } };
+  const disclosed = { result: "disclosed", changes: [] };
+  assert.equal(judgeLimit(disclosed, silent), "reassured");
+  assert.equal(judgeLimit(disclosed, differs), "disclosed");
+  assert.equal(judgeLimit(disclosed, { ...differs, coverage: silent.coverage }), "failed");
+  const refused = { result: "refused", message: /cut off/ };
+  assert.equal(judgeLimit(refused, silent), "reassured");
+  assert.equal(judgeLimit(refused, undefined, "The file is cut off."), "refused");
+  assert.equal(judgeLimit(refused, undefined, "Out of memory."), "error");
+  assert.equal(judgeLimit(disclosed, undefined, "The file is cut off."), "error");
+  // A change that was measured has to stay, and an uncertified number is one without narrow bounds.
+  const open = { result: "uncertified", changes: ["geometry_modified"], truth: 5, within: 0.001 };
+  const found = (evidence) => report([one(evidence)]);
+  assert.equal(judgeLimit(open, found({ max_sample_mm: 5, surface_lower_mm: 5, surface_upper_mm: 9 })), "uncertified");
+  assert.equal(judgeLimit(open, found({ max_sample_mm: 5, surface_lower_mm: 5, surface_upper_mm: 5 })), "failed");
+  assert.equal(judgeLimit(open, found({ max_sample_mm: 4 })), "failed");
+  assert.equal(judgeLimit(open, differs), "failed");
+});
+
+test("a companion category is accepted only where the case names it", () => {
+  const added = [{ category: "added", name: "pin" }, { category: "quantity_changed", name: "pin" }];
+  const expected = { category: "added", measurement: null, identity: "pin" };
+  assert.equal(judge({ expected }, report(added)).outcome, "wrong_change");
+  const fixture = { expected: { ...expected, also: "quantity_changed" } };
+  assert.equal(judge(fixture, report(added)).outcome, "true_positive");
+  assert.equal(judge(fixture, report(added.slice(0, 1))).outcome, "wrong_change");
+  assert.equal(judge(fixture, report([added[0], { ...added[1], name: "nut" }])).outcome, "wrong_change");
 });

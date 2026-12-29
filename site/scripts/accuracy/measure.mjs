@@ -59,10 +59,13 @@ export function judge(test, report) {
   const uncertain = unresolved.length > 0 || !!report.undrawn?.length || !!report.remarks?.some((r) => r.differs);
   const matching = definitive.filter((c) => c.category === category &&
     (measurement?.kind !== "property" || c.field === measurement.field));
-  const unexpected = definitive.length - matching.length;
+  // A second category that states the same change, such as the count of a part that was added.
+  const { also } = test.expected;
+  const repeated = definitive.filter((c) => c.category === also && c.name === test.expected.identity);
+  const unexpected = definitive.length - matching.length - repeated.length;
   let outcome;
   if (category === null) outcome = definitive.length ? "false_positive" : uncertain ? "inconclusive" : "true_negative";
-  else if (unexpected || matching.length > 1) outcome = "wrong_change";
+  else if (unexpected || matching.length > 1 || (also && matching.length && repeated.length !== 1)) outcome = "wrong_change";
   else if (!matching.length) outcome = uncertain ? "inconclusive" : "false_negative";
   else outcome = uncertain ? "inconclusive" : "true_positive";
   const identity = dimension(test.expected.identity, matching, (expected, change) => ({
@@ -119,6 +122,21 @@ export const passes = (row) => (row.outcome === "true_positive" || row.outcome =
   (!row.expected.measurement || row.measurement?.status === "within_error") &&
   // This gate evaluates the browser entry point, where coverage is required.
   // Legacy/native reports without coverage cannot qualify as browser evidence.
-  coverageState(row.coverage) === "limited" &&
+  coverageState(row.coverage) === (row.expected.coverageState ?? "limited") &&
   (row.expected.coverageMethod === undefined || row.coverage.method === row.expected.coverageMethod) &&
   ["identity", "direction"].every((key) => row.expected[key] === undefined || row[key]?.status === "match");
+
+// The answer to a pair that cannot be answered in full. "reassured" is the failure that matters: nothing listed
+// and nothing said to differ.
+export function judgeLimit({ result, message, changes, truth, within }, report, error) {
+  if (error !== undefined) return message?.test(error) ? "refused" : "error";
+  if (!report.changes.length && !report.remarks?.some((r) => r.differs)) return "reassured";
+  // What was measured stays, whatever else could not be compared.
+  if (message || changes.join() !== report.changes.map((c) => c.category).join()) return "failed";
+  const { max_sample_mm, surface_lower_mm: lower, surface_upper_mm: upper } = report.changes[0]?.evidence ?? {};
+  if (truth !== undefined && !(Math.abs(max_sample_mm - truth) <= (within ?? report.error_bounds?.tessellationDeflectionMm) &&
+    (lower === undefined || (lower <= truth + 1e-6 && upper >= truth - 1e-6)))) return "failed";
+  if (result === "disclosed") return ["partial", "inconclusive"].includes(report.coverage?.state) ? "disclosed" : "failed";
+  // Narrow bounds would certify the number, and then it belongs to the qualified cases.
+  return upper - lower <= 0.002 ? "failed" : "uncertified";
+}
