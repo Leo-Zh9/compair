@@ -72,7 +72,8 @@ export function ReviewEntry() {
   if (entry?.mode === "studio") return (
     <>
       <Studio away={away} onPair={openPair} linkedPull={pull.current} />
-      {away && <Pair canonical initialFiles={passed?.files} initialSettings={passed?.settings} />}
+      {away && <Pair canonical initialFiles={passed?.files} initialSettings={passed?.settings}
+        onCompared={(files, settings) => setPassed({ files, settings })} />}
     </>
   );
   if (entry?.mode === "pair") return <Pair canonical />;

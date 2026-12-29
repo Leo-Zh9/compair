@@ -358,6 +358,21 @@ export async function checkReviewEntry() {
     await s.goBack();
     await s.locator(".review-shell").waitFor({ state: "detached" });
     assert.equal(await flagged.getAttribute("aria-pressed"), "true");
+    // Forward shows what the reader compared last, not what Studio first passed on.
+    const picker = s.locator(".file-dialog"), pairResult = s.locator('.review-shell #result h2[title="local-0.obj → local-1.obj"]');
+    await s.goForward();
+    await pairResult.waitFor();
+    await s.locator(".review-shell").getByRole("button", { name: /Compare files/ }).click();
+    await picker.getByLabel("Surface threshold (mm)").fill("0.5");
+    await picker.getByRole("button", { name: "Compare in this browser" }).click();
+    await picker.waitFor({ state: "hidden" });
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    await s.goForward();
+    await pairResult.waitFor();
+    assert.equal(new URLSearchParams(new URL(s.url()).hash.slice(1)).get("units"), "mm,mm,0.5");
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");

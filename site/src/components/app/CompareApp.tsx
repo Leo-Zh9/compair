@@ -115,8 +115,10 @@ const discussion: Record<string, string> = {
 };
 const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
 
-export function CompareApp({ canonical = false, initialFiles, initialSettings }:
-  { canonical?: boolean; initialFiles?: Required<Files>; initialSettings?: Settings } = {}) {
+export function CompareApp({ canonical = false, initialFiles, initialSettings, onCompared }: {
+  canonical?: boolean; initialFiles?: Required<Files>; initialSettings?: Settings;
+  onCompared?: (files: Required<Files>, settings: Settings) => void;
+} = {}) {
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
@@ -670,6 +672,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings }:
         },
         view ?? undefined,
       );
+      onCompared?.({ base, head }, chosen);
       incoming.current = null;
     } catch (e) {
       if (!controller.signal.aborted) setStatus("Could not compare. " + (e as Error).message);
@@ -681,10 +684,11 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings }:
     }
   };
 
-  // Files that Studio passed on are compared at once, so nobody chooses them twice.
+  // Files that Studio passed on are compared at once, so nobody chooses them twice. An address that has
+  // since moved to a pull request or a sample shows that instead.
   useEffect(() => {
-    if (initialFiles) void runCompare(initialFiles);
-  }, [initialFiles]);
+    if (initialFiles && new URLSearchParams(location.search).has("files")) void runCompare(initialFiles);
+  }, []); // later changes to initialFiles are comparisons that are on screen already
 
   const rows = useMemo(() => (result ? changeRows(result.report, result.scene, result.file) : []), [result]);
 
