@@ -9,7 +9,7 @@ const ONLY = {
   left_out: "differences in what was left out",
   not_compared: "differences in what was not compared",
   open_mesh: "meshes that are no longer closed",
-  large_surface: "surfaces too large to check closely",
+  large_surface: "surfaces that could not be checked closely",
   loose_surfaces: "surfaces that do not meet",
   fewer_decimals: "differences in the last decimals",
   check_files: "files that may not belong together",

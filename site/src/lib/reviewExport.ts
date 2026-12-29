@@ -49,8 +49,10 @@ export function reviewExport(
   format: ReviewExportFormat, data: ReviewData, rows: ChangeRow[], decisions: Decisions,
   source: string, stamp: string,
 ) {
+  // A program that reads the JSON gets no null: the list is empty and any other field is left out.
+  const report = { ...data.report, geometry_bom: data.report.geometry_bom ?? [] };
   const content = format === "json"
-    ? JSON.stringify({ title: data.title, notes: data.notes, report: data.report, review: decisions, source }, null, 2)
+    ? JSON.stringify({ title: data.title, notes: data.notes, report, review: decisions, source }, (_, value) => value ?? undefined, 2)
     : markdown(data, rows, decisions, source, stamp);
   return {
     content,

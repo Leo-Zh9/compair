@@ -44,9 +44,10 @@ export function freshWhenFull(start: Reader): Reader {
   return async () => {
     if (kernel && size(await kernel) > 1e9) kernel = undefined;
     // Without memory it cannot start. A moment later there can be room.
-    return (kernel ??= start().catch((error) => {
+    // A reader that did not arrive says nothing about the file.
+    return (kernel ??= Promise.resolve().then(start).catch((error) => {
       kernel = undefined;
-      throw error;
+      throw new Error("The CAD reader could not be loaded. Try again.", { cause: error });
     }));
   };
 }
@@ -187,11 +188,15 @@ function objWires(text: string, scale: number) {
   return all;
 }
 
+// Whether a DAE says that its Z axis points up.
+export const zUpDae = (bytes: Uint8Array) => /<up_axis>Z_UP<\/up_axis>/.test(meshText(bytes).replace(/<!--[^]*?-->/g, ""));
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
   reader: Reader,
   occtParams: TessellationParams = OCCT_PARAMS,
+  asWritten = false, // keep the coordinates of a Z-up DAE, for a comparison with a file that is Z-up as written
 ): Promise<Parsed & { linearDeflection?: number }> {
   const type = ext(name),
     scale = units[unit];
@@ -273,7 +278,10 @@ export async function model(
         textured && "At least one DAE file has textures. Its colors and textures were not compared.",
         /<(?:skin|animation)\b/.test(text) && atRest,
       ].filter(Boolean).join(" ") || undefined;
-      const { parts, unmeasured } = fromScene(new ColladaLoader(manager).parse(text, "")!.scene, 1000, undefined, undefined, textured ? undefined : materials);
+      const { scene } = new ColladaLoader(manager).parse(text, "")!;
+      // The loader stands a Z-up model upright, as glTF and OBJ files are written.
+      if (asWritten) scene.quaternion.identity();
+      const { parts, unmeasured } = fromScene(scene, 1000, undefined, undefined, textured ? undefined : materials);
       if (!parts.length) say(noShape(type, bytes, text));
       return { parts, warning, unmeasured };
     }

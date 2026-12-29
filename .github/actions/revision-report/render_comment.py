@@ -135,7 +135,7 @@ def spins(file):
 MISSING = ("comparison_failed", "not_finished", "unsupported")
 REMARKS = {"below_threshold": "differences below the threshold",
            "cad_threshold_unverified": "CAD differences with unverified threshold", "left_out": "differences in what was left out",
-           "not_compared": "differences in what was not compared", "open_mesh": "meshes that are no longer closed", "large_surface": "surfaces too large to check closely",
+           "not_compared": "differences in what was not compared", "open_mesh": "meshes that are no longer closed", "large_surface": "surfaces that could not be checked closely",
            "fewer_decimals": "differences in the last decimals"}
 
 

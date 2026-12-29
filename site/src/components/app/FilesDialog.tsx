@@ -184,8 +184,8 @@ export function FilesDialog({
       }}
       onClick={(e) => {
         // People click around while they wait, so only × and Escape cancel. Selecting text in a field
-        // can end outside, which is no click beside the window.
-        if (e.target === ref.current && pressedOutside.current && !busy && !loading) onClose();
+        // can end outside, which is no click beside the window. Nor is the second click of a double click.
+        if (e.target === ref.current && pressedOutside.current && e.detail < 2 && !busy && !loading) onClose();
       }}
     >
       <div className="dialog-inner">
