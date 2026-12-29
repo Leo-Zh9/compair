@@ -5,6 +5,7 @@
 
 import dynamic from "next/dynamic";
 import { IconExternal, PrScope } from "@/components/PrScope";
+import { WorkbenchIntro } from "@/components/WorkbenchIntro";
 import { FilesTrigger, StudioBrand, ThemeButton } from "@/components/TopBar";
 import { studioActions } from "../studio/studioActions";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -977,6 +978,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     ? asset("/studio/?preview=1&review=pair" + location.hash) : null;
   const family = preview ? kind(preview.files[preview.index].next) : result?.report.coverage?.method;
   const modeLabel = family === "drawing" ? "Drawing review" : family === "robot" ? "Robot review" : "Model review";
+  const intro = !canonical && !prefsReady; // only in the HTML of /compare/, before its scripts run
   return (
     <div data-canonical-review={canonical || undefined} className={"studio review-shell" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")} data-studio-theme={prefsReady ? theme : undefined}>
       <a href="#result" className="sr-only focus:not-sr-only">
@@ -1010,7 +1012,16 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
         </div>
       </header>
       {preview && <PrScope preview={preview} />}
-      <main className="workspace">
+      <main className={intro ? "workspace relative" : "workspace"}>
+        {/* Over the whole workspace: the 3D view alone is too small for it on a phone. */}
+        {intro && (
+          <div className="absolute inset-0 z-10 flex overflow-auto bg-bg p-3 text-center text-muted">
+            <div className="m-auto grid max-w-xl gap-1">
+              <p className="noscript:hidden" role="status">{message}</p>
+              <WorkbenchIntro pair />
+            </div>
+          </div>
+        )}
         <section className="stage" aria-label={canonical && family === "drawing" ? "Drawing view" : canonical && family === "robot" ? "Robot schematic" : "3D view"}>
           <div className="stage-head">
             {preview && preview.files.length > 3 && (
@@ -1111,7 +1122,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
                 />
               </ViewerGuard>
             )}
-            {(message || unavailable) && (
+            {!intro && (message || unavailable) && (
               <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-muted" role="status">
                 <p>{message || unavailable}</p>
                 {previewError && (preview

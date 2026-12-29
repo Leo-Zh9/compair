@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
+import { WorkbenchIntro } from "@/components/WorkbenchIntro";
 import type { Settings } from "@/formats/settings";
 import { githubLink } from "@/lib/review";
 import { exactSample } from "@/lib/samples";
@@ -16,7 +17,8 @@ const Pair = dynamic(() => import("../app/CompareApp").then(m => m.CompareApp));
 
 export function ReviewEntry() {
   const [entry, setEntry] = useState<Entry | null>(null);
-  const [theme, setTheme] = useState<PersistedTheme>("light");
+  // Unset until it is read: the attribute that the page sets before this renders decides the colours.
+  const [theme, setTheme] = useState<PersistedTheme>();
   // Studio passes a pair on to the two-file reader and waits underneath it.
   const [passed, setPassed] = useState<{ files: { base: File; head: File }; settings?: Settings }>();
   const [away, setAway] = useState(false);
@@ -80,7 +82,7 @@ export function ReviewEntry() {
   return (
     <div className="studio-root studio-entry" data-studio-theme={theme}>
       <header className="studio-topbar"><Brand /></header>
-      <main className="studio-stage-loading">
+      <main className="studio-stage-loading row-start-2 p-4!">
         {entry?.mode === "error" ? (
           <div className="studio-stage-fallback-card studio-surface-bar" role="alert">
             <strong>{entry.message}</strong>
@@ -88,7 +90,12 @@ export function ReviewEntry() {
             <a className="studio-primary-btn" href="?files=1">Choose files</a>
             <Link href="/">Return home</Link>
           </div>
-        ) : <div className="studio-loading-pill studio-surface-bar" role="status">Opening review…</div>}
+        ) : (
+          <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
+            <WorkbenchIntro />
+            <div className="studio-loading-pill noscript:hidden!" role="status">Opening review…</div>
+          </div>
+        )}
       </main>
     </div>
   );
