@@ -158,30 +158,31 @@ export default function Home() {
       </header>
 
       <main className="home-main">
-        <section className="pitch">
-          <div className="pitch-copy">
-            <h1>Review changes<br />in 3D files.</h1>
-            <p>Compare CAD and mesh revisions locally in your browser or on GitHub.</p>
-            <div className="pitch-links">
-              <a className="home-btn home-btn-primary" href={studio + "?files=1"}>
-                Compare files <Arrow />
-              </a>
-              <a className="home-btn home-btn-secondary" href={example}>
-                Explore sample <Arrow diagonal />
-              </a>
+        <div className="home-screen">
+          <section className="pitch">
+            <div className="pitch-copy">
+              <h1>Review changes<br />in 3D files.</h1>
+              <p>Compare CAD and mesh revisions locally in your browser or on GitHub.</p>
+              <div className="pitch-links">
+                <a className="home-btn home-btn-primary" href={studio + "?files=1"}>
+                  Compare files <Arrow />
+                </a>
+                <a className="home-btn home-btn-secondary" href={example}>
+                  Explore sample <Arrow diagonal />
+                </a>
+              </div>
+              <ul className="pitch-proof" aria-label="Local comparison features">
+                <li>Free and open source</li>
+                <li>No signup</li>
+                <li>Files you open are not uploaded</li>
+              </ul>
             </div>
-            <ul className="pitch-proof" aria-label="Local comparison features">
-              <li>Free and open source</li>
-              <li>No signup</li>
-              <li>Files you open are not uploaded</li>
-            </ul>
-          </div>
-          <Revision />
-        </section>
-
-        <section className="formats-band" aria-label="Supported formats">
-          <FormatRow />
-        </section>
+            <Revision />
+          </section>
+          <section className="formats-band" aria-label="Supported formats">
+            <FormatRow />
+          </section>
+        </div>
 
         <section className="spread" id="github" aria-labelledby="git-title">
           <div className="spread-copy">

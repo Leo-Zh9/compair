@@ -1,6 +1,6 @@
 # Evidence
 
-These measurements cover the exact STEP engine and self-hosted workbench. The public reviewer and multi-format Action are documented in the [format guide](formats.md) and [browser evaluation](browser-evaluation.md). Historical benchmark counts below retain their recorded workloads and versions.
+These measurements cover the exact STEP engine and the [self-hosted workbench](architecture.md#removed-self-hosted-workbench), which was removed. Entries 3 to 5 and part of entry 2 ran on it. Their code links go to the [last commit that has it](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172/), where the commands still work. The [browser evaluation](browser-evaluation.md) covers the sampled engine.
 
 Each entry: what it does, how, where the code is, what it was compared against, the measured result, the workload, how to reproduce it, and its limits. Numbers come from the files in `results/`; nothing here is estimated.
 
@@ -24,25 +24,25 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 - Result: on 1,249 part occurrences with 5% of plates reshaped, exact pair checks drop from 3,080 to 156 and wall time from 10.5 s to 1.4 s; moving one whole bay of rack M needs 4 checks instead of 646; renaming needs none (7 ms). Incremental output equalled full recomputation in every trial of every workload (0 mismatches). Run `20261215T220037Z`; a rerun with the final code stopped when the disk filled, and the trials it finished match these counts (`results/benchmark-b/partial-rerun-20261216.log`).
 - Interference broad phase: sweep-and-prune checks 832 of 41,616 pairs on rack M with zero missed intersections (narrow phase 21.1 s → 1.9 s); 13/13 analytic cases; 60/60 gantry pairs agree with FreeCAD.
 - Workload: generated rack assemblies, 61 to 1,249 part occurrences, 3 trials each (`results/benchmark-b`, `benchmark-c`).
-- Reproduce: `make workloads bench-b bench-c`.
+- Reproduce: `make workloads bench-c`. `make bench-b` needs the [last commit with the workbench](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172/).
 - Limits: synthetic workloads; at small sizes the worker's start-up dominates wall time (an empty worker call takes about 0.6 s); inconclusive kernel results are never cached and are recomputed every time.
 
 ## 3. Dependency queries in PostgreSQL
 
 - Capability: BOM, where-used, impacted-assembly and revision-comparison queries over revision-specific assembly graphs with shared sub-assemblies.
 - Mechanism: recursive CTEs (`compair_occurrences`, `compair_bom`, `compair_where_used`, `compair_impacted`) and a PL/pgSQL topological roll-up (`compair_bom_dag`) that visits each placement edge once instead of every path; composite foreign keys that keep both ends of an edge in one revision; a cycle-rejecting trigger; partial unique indexes enforcing one-to-one matching and a linear, append-only review history.
-- Code: `db/migrations/0001_functions.sql`, `0005`, `0006`, `db/src/schema.ts`. Commit `4daab43`.
+- Code: [`db/migrations/`](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172/db/migrations) `0001_functions.sql`, `0005`, `0006` and [`db/src/schema.ts`](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/db/src/schema.ts). Commit `4daab43`.
 - Baseline: the path-expanding recursive CTE.
 - Result: on 531,433 occurrences (147 definitions, 861 edges), the roll-up returns identical rows in 11.9 ms vs 485 ms, and a two-revision BOM comparison takes 11.8 ms vs 817 ms. On 421 occurrences the roll-up is slower (2.3 ms vs 0.2 ms). An extra composite index sped up only large where-used (74 → 54 ms) and was not added.
-- Reproduce: `make bench-d` (plans saved in `results/benchmark-d/plans-*`).
+- Reproduce: `make bench-d` at the [last commit with the workbench](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172/) (plans saved in `results/benchmark-d/plans-*`).
 - Limits: synthetic graphs; the PL/pgSQL function's internal statements do not appear in its plan, so rows examined are not comparable between the two, only time and buffers.
 
 ## 4. Durable distributed pipeline
 
 - Capability: uploads flow through extraction, persistence, comparison and analysis jobs across Go and Python workers, with live progress in the browser.
 - Mechanism: job queue in PostgreSQL (`SKIP LOCKED` claims, leases, owner tokens, bounded retries with backoff, dead jobs, a reaper); completion, follow-up job and outbox event in one transaction; outbox relay to Kafka keyed by revision; consumers idempotent by event id; SSE that sends a full snapshot on every connect.
-- Code: `db/migrations/0001_functions.sql` (job functions), `workers/geometry/compair_geom/worker.py`, `services/api/internal/{jobs,events,api}`. Commit `de6e6a2`.
-- Result: `scripts/recovery.sh` against the Compose stack: a worker frozen mid-extraction loses its lease, the other worker redoes the job (attempt 2), and the frozen worker's late completion is refused; one persist, revision ready, 71 placements as in the file (`results/recovery/`). `scripts/smoke.sh` pushes a controlled pair through upload, Kafka and the report, and matches ground truth.
+- Code: [`db/migrations/0001_functions.sql`](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/db/migrations/0001_functions.sql) (job functions), `workers/geometry/compair_geom/worker.py`, `services/api/internal/{jobs,events,api}`. Commit `de6e6a2`.
+- Result: [`scripts/recovery.sh`](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/scripts/recovery.sh) against the Compose stack: a worker frozen mid-extraction loses its lease, the other worker redoes the job (attempt 2), and the frozen worker's late completion is refused; one persist, revision ready, 71 placements as in the file (its log was not committed). [`scripts/smoke.sh`](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/scripts/smoke.sh) pushes a controlled pair through upload, Kafka and the report, and matches ground truth.
 - Kubernetes (local k3d, one node): the same smoke test passed; the worker autoscaler scaled to 4 pods under load; a force-killed worker pod's job was redone by another pod after its lease expired, 75 s (`results/k8s/run-20261216.md`).
 - Limits: one Kafka broker; at-least-once delivery, no exactly-once claim; Kubernetes only on a local single-node cluster.
 
@@ -50,10 +50,10 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 
 - Capability: assembly tree, 3D viewport, change review with append-only decisions and optimistic concurrency, BOM and impact tabs, JSON/CSV export.
 - Mechanism: Next.js 16, Redux Toolkit only for shared interaction state, React Three Fiber with one `InstancedMesh` per distinct geometry, virtualised tree, URL-held selection.
-- Code: `apps/web`. Commits `73782d5`, `546a5a0`.
+- Code: [`apps/web`](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172/apps/web). Commits `73782d5`, `546a5a0`.
 - Baseline: one mesh per occurrence and a non-virtualised tree.
 - Result (1,249 occurrences, headless Chrome 158 on the M5 GPU, 5 runs): JS heap at load 29.5 vs 57.8 MiB; CPU per frame 0.22 vs 2.07 ms; 63 vs 1,346 tree rows in the DOM; initial load 487 vs 512 ms. Frame rate capped at 60 fps for both, so it does not separate them.
-- Reproduce: `apps/web/scripts/benchmark-e/run.mjs` (see `results/benchmark-e/summary-*.md`).
+- Reproduce: [`apps/web/scripts/benchmark-e/run.mjs`](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/apps/web/scripts/benchmark-e/run.mjs) (see `results/benchmark-e/summary-*.md`).
 - Limits: localhost serving, so no network latency; the whole occurrence tree loads with the page.
 
 ## Main results

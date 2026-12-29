@@ -61,7 +61,7 @@ export function AboutPanel({
         {!report.changes.length && !onlyRemarks(report) && <p>{noChanges(report, reg ? "other changes" : "changes")}.</p>}
         {report.coverage && <p className="text-muted">{coverageText(report)}</p>}
         {exact && (
-          <p className="text-muted">Computed with the exact STEP pipeline. Sample geometry is rendered as meshes.</p>
+          <p className="text-muted">Computed with the exact STEP pipeline, shown as meshes.</p>
         )}
         {reg && (
           <p className="text-muted">
@@ -94,7 +94,7 @@ export function AboutPanel({
         ))}
         {!exact && formats.some((x) => kind("." + x) === "model") && (
           <p className="text-muted">
-            {several && "Each solid is compared on its own, so a moved sub-assembly shows as each of its parts moving. "}
+            {several && "Solids are compared one by one, so a moved sub-assembly shows as each of its parts moving. "}
             Mirrored parts, small reshapes and parts flipped in place can be missed.
           </p>
         )}
@@ -106,15 +106,13 @@ export function AboutPanel({
           <p className="text-muted">
             {bounds?.precisionTier === "ultra" ? (
               <>
-                Some native CAD differences could not be verified from browser meshes even at ultra precision. Run the
-                exact STEP CLI (<code className="font-mono text-xs">compair diff</code>) or the GitHub Action for exact
-                B-rep checks.
+                Browser meshes could not verify some CAD differences, even at ultra precision. Run the exact STEP CLI
+                (<code className="font-mono text-xs">compair diff</code>) or the GitHub Action.
               </>
             ) : (
               <>
-                Some native CAD differences could not be verified from browser meshes alone. Select a tighter precision
-                tier (High or Ultra) in the file dialog when memory allows, or run the exact STEP CLI (
-                <code className="font-mono text-xs">compair diff</code>) or the GitHub Action for exact B-rep checks.
+                Browser meshes could not verify some CAD differences. Choose High or Ultra precision if memory allows, or
+                run the exact STEP CLI (<code className="font-mono text-xs">compair diff</code>) or the GitHub Action.
               </>
             )}
           </p>

@@ -3,6 +3,16 @@
 /* Dialogs whose content changes hang from this edge, so their head and controls stay put. */
 :root { --modal-top: clamp(16px, 8dvh, 96px); }
 
+/* One ring for every control, with 3:1 contrast on both themes. FOCUS_SCRIPT hides it from the mouse. */
+:root { --review-focus: #787C85; }
+:root[data-pointer] { --review-focus: transparent; }
+:root :is(dialog, [role="dialog"]):focus-visible { outline: none; }
+/* The input of a file box is hidden, so the box shows the ring. */
+:is(.file-slot label, .studio-file-slot):has(:focus-visible) {
+  outline: 2px solid var(--review-focus);
+  outline-offset: 2px;
+}
+
 :root,
 [data-studio-theme="light"] {
   --review-chrome: #FAF9F5;
@@ -11,7 +21,6 @@
   --review-muted: #545862;
   --review-inverse: #FAF9F5;
   --review-action-hover: #2B2E35;
-  --review-focus: #0969DA;
 }
 
 [data-studio-theme="dark"] {
@@ -21,5 +30,4 @@
   --review-muted: #AAA;
   --review-inverse: #080808;
   --review-action-hover: #DDE1E8;
-  --review-focus: #79C0FF;
 }

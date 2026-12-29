@@ -10,26 +10,22 @@ export function ExactLimits() {
         external references between files.
       </li>
       <li>
-        STEP review covers geometry, names, colours and assembly structure. Feature history, design parameters and
-        material properties are excluded. Exported part identifiers can change between revisions.
+        Covers geometry, names, colours and assembly structure, not feature history, design parameters or material
+        properties. Exported part identifiers can change between revisions.
       </li>
       <li>
-        Identical parts with no useful names are told apart only by where they sit. Two identical bearings that swap
-        places look exactly like no change.
+        Identical parts without useful names are told apart only by position. If two swap places, no change is shown.
       </li>
       <li>
-        The exact geometry check measures points inside every face and the overlap of both solids. It misses differences
-        of about 0.001 mm or less. It can also miss a small change inside one face, such as a dent in a free-form
-        surface, that lies between these points. Each part pair gets a fixed budget of 4,000 exact distance queries;
-        past that it is reported as inconclusive, never guessed.
+        Geometry is checked at points inside every face and by the overlap of both solids. Differences of about 0.001 mm
+        or less are missed, and so can be a small change between these points, such as a dent in a free-form surface.
+        A part pair that needs more than 4,000 exact distance queries is reported as inconclusive, never guessed.
       </li>
       <li>
-        A rotation about a fixed centre can be omitted from moves. The check does not verify symmetry,
-        so a change in orientation can matter even when the part stays in place.
+        A rotation about a fixed centre can be left out of the moves. Symmetry is not checked, so such a turn can matter.
       </li>
       <li>
-        Parts whose geometry changed have no exact frame to compare, so whether they also moved is a heuristic (centroid
-        shift over 2% of their size).
+        Whether a part with changed geometry also moved is a heuristic: its centroid shifted by over 2% of its size.
       </li>
       <li>Colour changes are reported every time, and exporters change colours freely.</li>
     </ul>

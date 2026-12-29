@@ -9,8 +9,8 @@ export async function checkThemeFoundation() {
   });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   const expected = {
-    light: { color: "#FAF9F5", ring: "rgb(9, 105, 218)" },
-    dark: { color: "#080808", ring: "rgb(121, 192, 255)" },
+    light: { color: "#FAF9F5", ring: "rgb(120, 124, 133)" },
+    dark: { color: "#080808", ring: "rgb(120, 124, 133)" },
   };
   const routes = [
     ["", ".home", ".home-bar", ".home-bar nav a"],
@@ -70,6 +70,26 @@ export async function checkThemeFoundation() {
           }
         }
       }
+      // A window opened by mouse shows no ring, also on the control that it focuses. The keyboard brings it back.
+      const rings = () => p.evaluate(() => [...document.querySelectorAll(":focus, [role=dialog], dialog[open]")]
+        .map(el => getComputedStyle(el)).filter(s => s.outlineStyle !== "none").map(s => s.outlineColor).filter(c => c !== "rgba(0, 0, 0, 0)"));
+      const compare = p.getByRole("link", { name: "Compare files" }).first();
+      const setup = p.getByRole("button", { name: "GitHub setup" });
+      for (const [open, focused] of [[() => compare.click(), "[role=tab]:focus"], [() => setup.click(), "dialog.setup .close:focus"]]) {
+        await p.goto(root);
+        await open();
+        await p.locator(focused).waitFor();
+        assert.deepEqual(await rings(), [], focused);
+        await p.keyboard.press("Tab");
+        assert.deepEqual(await rings(), [expected.dark.ring], focused);
+      }
+      await p.goto(root);
+      await compare.focus();
+      await p.keyboard.press("Tab");
+      await compare.focus();
+      await p.keyboard.press("Enter");
+      await p.locator("[role=tab]:focus").waitFor();
+      assert.deepEqual(await rings(), [expected.dark.ring], "a window opened with the keyboard");
       assert.deepEqual(errors, []);
       await p.close();
     }
