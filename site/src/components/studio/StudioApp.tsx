@@ -24,10 +24,10 @@ import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedRev
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, usesFallbackUnits, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
-import { linkedFiles, linkView, pairUnits, type LinkedFiles, type LinkView } from "./studioLink";
+import { linkedFiles, linkView, pairUnits, safeLinkedView, type LinkedFiles, type LinkView } from "./studioLink";
 import { setupInAddress } from "../Integration";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
 import {
@@ -80,6 +80,7 @@ const DrawingStage = dynamic(() => import("./DrawingStage").then(mod => mod.Draw
 type PanelTab = "changes" | "parts" | "bom" | "about";
 
 const NO_DECISIONS: Decisions = {};
+const unlessStated = (file: File | null) => file && ext(file.name) === "dxf" && " (if unspecified)";
 const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
 
 const SHORTCUT_GROUPS = [
@@ -509,6 +510,7 @@ export function StudioApp() {
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
   const [earlierDecisions, setEarlierDecisions] = useState(false);
+  const [earlierLink, setEarlierLink] = useState(false);
   const decisionsRef = useRef<Record<string, Decisions>>({});
   const decisionBindings = useRef(new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>());
   const pendingRefitFocus = useRef<{ variant: VariantRevision; trigger: HTMLButtonElement } | null>(null);
@@ -613,6 +615,7 @@ export function StudioApp() {
     decisionBindings.current = bindings;
     setDecisions(next);
     setEarlierDecisions(earlierKeys.some(key => hasEarlierDecisions(key, storage)));
+    setEarlierLink(false);
     setSource(nextSource);
     setVariants(revisions);
     setStartCamera(null);
@@ -785,9 +788,12 @@ export function StudioApp() {
 
   // Apply the view of a link once, when its revisions are here.
   const applyPendingRestore = useCallback((loaded: VariantRevision[], targetSourceKey: string) => {
-    const view = pendingRestoreRef.current;
+    const pendingView = pendingRestoreRef.current;
     pendingRestoreRef.current = null;
-    if (!view) return;
+    if (!pendingView) return;
+    const { view, omittedEarlierIndices } = safeLinkedView(pendingView);
+    setEarlierLink(omittedEarlierIndices);
+    if (omittedEarlierIndices) showToast("Earlier link: select the changes and parts again.");
 
     if (view.names) {
       const named = Object.entries(view.names).map(([id, name]) => [`${targetSourceKey}:${id}`, name]);
@@ -840,7 +846,7 @@ export function StudioApp() {
     }
     if (view.camera) setStartCamera(view.camera);
     else if (target) setFocusKey((k) => k + 1);
-  }, []);
+  }, [showToast]);
 
   // Load sample (including built-in 3-way Gantry showcase)
   // Keep only the last local review while browsing examples. The browser
@@ -959,6 +965,7 @@ export function StudioApp() {
         decisionsRef.current = savedDecisions;
         setDecisions(savedDecisions);
         setEarlierDecisions(earlierDecisions);
+        setEarlierLink(earlierLink);
         setVariants(variants);
         setStartCamera(null);
         setSource(source);
@@ -2303,6 +2310,7 @@ export function StudioApp() {
     selected?.kind === "part" ? selected.path : selectedRow?.assembly ?? "",
   );
   const bounds = useMemo(() => {
+    if (selectedVariant?.scene.flat) return null; // it would measure the drawn line
     if (selected?.kind === "part" && selected.dimsMm.some((n) => n > 0)) {
       return { label: "Bounds (XYZ)", dims: selected.dimsMm };
     }
@@ -2322,11 +2330,10 @@ export function StudioApp() {
     return binding ? versionNames[`${sourceKey}:${binding.variantId}`] ?? "" : "";
   };
   const pickedModel = [localBase, ...filledNewFiles].some(isModel);
-  const pickedFallbackUnits = [localBase, ...filledNewFiles].some(usesFallbackUnits);
   const customSettings = (pickedModel && localOptions.tolerance !== localDefaults.tolerance) ||
     ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
-    (usesFallbackUnits(localBase) && localBaseUnit !== defaults.base) ||
-    filledNewSlots.some(slot => usesFallbackUnits(slot.file) && slot.unit !== defaults.head);
+    (canLackUnit(localBase) && localBaseUnit !== defaults.base) ||
+    filledNewSlots.some(slot => canLackUnit(slot.file) && slot.unit !== defaults.head);
   let draftError = "";
   if (localBase && filledNewFiles.length) {
     try {
@@ -2948,6 +2955,10 @@ export function StudioApp() {
                   Show all
                 </button>
               </div>
+            )}
+
+            {earlierLink && (
+              <p className="studio-coverage-note" role="status">This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.</p>
             )}
 
             {/* Region 2 & 3: Changes Tab OR All Parts Tab */}
@@ -3791,20 +3802,20 @@ export function StudioApp() {
                     )}
                   </div>
 
-                  {(pickedModel || pickedFallbackUnits) && (
+                  {(pickedModel || [localBase, ...filledNewFiles].some(canLackUnit)) && (
                     <details className="studio-comparison-settings">
                       <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                       <fieldset disabled={!!progress}>
                         <p className="studio-source-note">Choose the same files and settings to restore saved decisions.</p>
-                        {usesFallbackUnits(localBase) && (
-                          <label>Base file units {localBase && ext(localBase.name) === "dxf" && "(if unspecified)"}
+                        {canLackUnit(localBase) && (
+                          <label>Base file units{unlessStated(localBase)}
                             <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
                               {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
                             </select>
                           </label>
                         )}
-                        {localNewSlots.map((slot, index) => usesFallbackUnits(slot.file) && (
-                          <label key={slot.id}>v{index + 1} file units {slot.file && ext(slot.file.name) === "dxf" && "(if unspecified)"}
+                        {localNewSlots.map((slot, index) => canLackUnit(slot.file) && (
+                          <label key={slot.id}>v{index + 1} file units{unlessStated(slot.file)}
                             <select value={slot.unit} onChange={e => {
                               const unit = e.target.value as Unit;
                               setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));
@@ -3814,7 +3825,7 @@ export function StudioApp() {
                             </select>
                           </label>
                         ))}
-                        {pickedModel && <label>Surface threshold (mm)
+                        <label>Surface threshold (mm)
                           <input type="number" min="0.001" max="100" step="any"
                             value={Number.isFinite(localOptions.tolerance) ? localOptions.tolerance : ""}
                             onChange={e => {
@@ -3822,7 +3833,7 @@ export function StudioApp() {
                               setLocalOptions(prev => ({ ...prev, tolerance }));
                               setCompareError(null);
                             }} />
-                        </label>}
+                        </label>
                         {(needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && (
                           <label>CAD precision
                             <select value={localOptions.precision} onChange={e => {
@@ -3838,7 +3849,7 @@ export function StudioApp() {
                             </select>
                           </label>
                         )}
-                        {pickedModel && <p className="studio-source-note">Precision controls tessellation and does not guarantee accuracy.</p>}
+                        <p className="studio-source-note">Precision controls tessellation and does not guarantee accuracy.</p>
                         <button type="button" className="studio-source-link" onClick={() => {
                           setBaseUnitDraft({ value: defaults.base });
                           setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));

@@ -17,7 +17,7 @@ export interface LinkView {
   hide?: string[];
   isolate?: boolean;
   revision?: string; // of the sample that the link was made for
-  // The earlier viewer numbered the parts.
+  earlier?: true; // made by the earlier viewer, which numbered the parts
   partNumber?: number;
   hideNumbers?: number[];
   onlyNumbers?: number[];
@@ -59,6 +59,7 @@ function earlierView(q: URLSearchParams): LinkView {
   const isolate = q.has("held") && (change ?? partNumber) !== undefined;
   const picked = partNumber !== undefined && (isolate || change === undefined);
   return {
+    earlier: true,
     layout: view === "split" ? "split" : "single",
     mode: view === "split" ? undefined : view,
     sync: !q.has("unlinked"),
@@ -71,6 +72,16 @@ function earlierView(q: URLSearchParams): LinkView {
     hideNumbers: indices(q.get(isolate ? "held" : "hide")),
     onlyNumbers: isolate ? undefined : indices(q.get("only")),
   };
+}
+
+// Earlier links use row and part numbers without a report identity.
+export function safeLinkedView(view: LinkView): { view: LinkView; omittedEarlierIndices: boolean } {
+  const omittedEarlierIndices = !!view.earlier && (view.change !== undefined || view.partNumber !== undefined ||
+    view.hideNumbers !== undefined || view.onlyNumbers !== undefined || !!view.isolate);
+  if (!omittedEarlierIndices) return { view, omittedEarlierIndices };
+  return { omittedEarlierIndices, view: { ...view, change: undefined, partNumber: undefined,
+    hideNumbers: undefined, onlyNumbers: undefined, isolate: false,
+    wipe: view.wipe === "selection" ? undefined : view.wipe } };
 }
 
 export function linkView(search: string, fragment: string): LinkView {

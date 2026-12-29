@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compare } from "../src/formats/compare.ts";
-import { linkedFiles, pairUnits } from "../src/components/studio/studioLink.ts";
-import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, usesFallbackUnits } from "../src/components/studio/localComparison.ts";
+import { canLackUnit, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile } from "../src/components/studio/localComparison.ts";
 
 const file = name => new File(["data"], name);
 const slot = (id, name, unit = "mm", customName = "") => ({ id, file: name === null ? null : file(name), unit, customName });
@@ -11,8 +9,8 @@ test("the workbench retains its default request and model family", () => {
   const result = localComparison(file("BASE.OBJ"), "mm", [slot(1, "head.STL")], localDefaults);
   assert.deepEqual(result[0].settings, { base: "mm", head: "mm", tolerance: 0.15, precision: "auto" });
   assert.ok(Object.isFrozen(result[0].settings));
-  assert.equal(unitlessModel(file("old.BREP")), true);
-  assert.equal(unitlessModel(file("old.DXF")), false);
+  assert.equal(canLackUnit(file("old.BREP")), true);
+  assert.equal(canLackUnit(file("old.3MF")), false);
   assert.equal(needsCadPrecision(file("old.IGS")), true);
   assert.equal(needsCadPrecision(file("old.GLTF")), false);
 });
@@ -34,6 +32,12 @@ test("base settings are shared; filled stable slots retain their own units and n
   assert.equal(pairs[0].settings.head, "m");
   assert.equal(pairs[0].settings.tolerance, 0.02);
   assert.deepEqual(localComparison(base, "cm", slots.filter(s => s.id !== 7), draft).map(p => p.id), [13, 18]);
+});
+
+test("a drawing has a unit for each file, and no surface threshold", () => {
+  assert.equal(canLackUnit(file("old.DXF")), true);
+  assert.deepEqual(localComparison(file("old.dxf"), "mm", [slot(1, "new.DXF", "in")], { tolerance: 0.4, precision: "auto" })[0].settings,
+    { base: "mm", head: "in", tolerance: 0.15, precision: "auto" });
 });
 
 test("replacement resets only the replaced file's unit; embedded units are not overridden", () => {
@@ -61,16 +65,13 @@ test("validation rejects an invalid later pair before returning a plan", () => {
   assert.equal(localComparison(base, "mm", Array.from({ length: 4 }, (_, i) => slot(i, "head.obj")), localDefaults).length, 4);
 });
 
-test("robot descriptions and drawings keep applicable settings", () => {
+test("one pair of robot descriptions or drawings is compared with the default settings", () => {
   const custom = { tolerance: 2, precision: "ultra" }, plain = { base: "mm", head: "mm", tolerance: 0.15, precision: "auto" };
   const [robot, ...others] = localComparison(file("base.urdf"), "in", [slot(1, null), slot(2, "head.xacro", "cm")], custom);
   assert.equal(robot.file.name, "head.xacro");
   assert.deepEqual(robot.settings, plain);
   assert.equal(others.length, 0);
-  assert.deepEqual(localComparison(file("old.DXF"), "in", [slot(1, "new.dxf", "cm")], custom)[0].settings, { ...plain, base: "in", head: "cm" });
-  assert.equal(usesFallbackUnits(file("old.DXF")), true);
-  assert.equal(unitlessModel(file("old.DXF")), false);
-  assert.equal(usesFallbackUnits(file("old.urdf")), false);
+  assert.deepEqual(localComparison(file("old.DXF"), "mm", [slot(1, "new.dxf")], custom)[0].settings, plain);
   assert.equal(localComparison(file("base.obj"), "mm", [slot(1, "head.obj")], custom)[0].settings.tolerance, 2);
   assert.throws(() => localComparison(file("base.urdf"), "mm", [slot(1, "head.dxf")], custom), /two robot descriptions/);
   assert.throws(() => localComparison(file("base.urdf"), "mm", [slot(1, "notes.txt")], custom), /unsupported/);
@@ -99,27 +100,4 @@ test("a refit changes the shared base or one installed head, without touching dr
   assert.equal(refitLocalBatch(batch, "missing", { side: "base", unit: "m" }), null);
   assert.equal(refitLocalBatch(batch, "v1", { side: "base", unit: "invalid" }), null);
   assert.equal(refitLocalBatch({ ...batch, baseFile: file("base.step") }, "v1", { side: "base", unit: "m" }), null);
-});
-
-
-test("DXF fallback units from earlier and current links preserve physical size; written units win", async () => {
-  const circle = (radius, insunits) => new File([(insunits === undefined ? [] :
-    [0, "SECTION", 2, "HEADER", 9, "$INSUNITS", 70, insunits, 0, "ENDSEC"])
-    .concat([0, "SECTION", 2, "ENTITIES", 0, "CIRCLE", 8, "Outline", 10, 0, 20, 0, 40, radius, 0, "ENDSEC", 0, "EOF"]).join("\n")], "drawing.dxf");
-  const source = async file => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
-  const earlier = linkedFiles("#units=in,mm,0.15");
-  const roundtrip = linkedFiles("#units=" + pairUnits({ baseUnit: "in", nameSlots: [{ unit: "mm" }], options: localDefaults }));
-  for (const [base, head, link] of [
-    [circle(1), circle(25.4), earlier],
-    [circle(1), circle(25.4), roundtrip],
-    [circle(1, 1), circle(25.4, 4), linkedFiles("#units=mm,in,0.15")],
-    [circle(1, 0), circle(25.4, 0), earlier],
-  ]) {
-    const [pair] = localComparison(base, link.base, [{ id: 1, file: head, customName: null, unit: link.heads[0] }], link.options);
-    const out = await compare(await source(base), await source(head), () => { throw Error("Unexpected CAD reader"); }, pair.settings);
-    assert.deepEqual(out.report.changes, []);
-  }
-  const [wrong] = localComparison(circle(1), "mm", [{ id: 1, file: circle(25.4), customName: null, unit: "mm" }], localDefaults);
-  const out = await compare(await source(circle(1)), await source(circle(25.4)), () => { throw Error("Unexpected CAD reader"); }, wrong.settings);
-  assert.ok(out.report.changes.length, "unspecified units are not inferred from equal shapes");
 });

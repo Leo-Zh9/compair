@@ -734,8 +734,8 @@ async function earlierSaves() {
       const original = await stored();
       await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=0");
       await ready(p);
-      await flag.waitFor();
-      assert.equal(await flag.getAttribute("aria-pressed"), "false");
+      await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+      assert.equal(await flagged(), false);
       await legacyNotice().waitFor();
       await p.goto(root + "studio/?files=1");
       await compareFiles(p, pair);
@@ -903,6 +903,25 @@ async function drawings() {
       assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
       near((await camera()).distance, Math.hypot(200, 250, 150), 1);
       assert.ok((await drawn()).right > 0);
+      // The earlier index cannot select a row; selecting it now still shows the actual values.
+      assert.doesNotMatch(await link(), /sel=c%3A0/);
+      await listed(p).first().click();
+      const details = p.getByRole("region", { name: "Selected part details" });
+      assert.match(await details.textContent(), /10\.00 → 15\.00/);
+      assert.doesNotMatch(await details.textContent(), /bounds/i);
+      await p.getByRole("tab", { name: /All parts/ }).click();
+      const entities = p.getByRole("group", { name: "All parts in assembly" }).getByRole("button");
+      assert.ok(await entities.count() > 1);
+      for (const entity of await entities.all()) {
+        await entity.click();
+        assert.doesNotMatch(await details.textContent(), /bounds/i);
+      }
+      await p.goto("about:blank");
+      await p.goto(url.replace("unit=mm", "unit=in") + "&change=0");
+      await ready(p);
+      await listed(p).first().click();
+      await details.getByText(/254(\.0+)? → 381(\.0+)?/).waitFor();
+      assert.match(p.url(), /unit=in&/);
 
       // A robot after a drawing has the 3D view again.
       const arms = ["arm-v1.urdf", "arm-v2.urdf"].map(fixture);
@@ -1077,7 +1096,10 @@ async function mainReview() {
       else await p.keyboard.press("Escape");
       await setup.waitFor({ state: "hidden" });
       await p.waitForFunction(() => location.pathname.endsWith("/studio/") && !location.search.includes("setup"));
-      if (address.includes("change=79")) await p.locator("[data-review-change='79'][aria-pressed=true]").waitFor();
+      if (address.includes("change=79")) {
+        await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+        assert.equal(await p.locator("[data-review-change='79'][aria-pressed=true]").count(), 0);
+      }
     }
     await p.goto(root + "compare/?files=1&setup=1");
     await picker(p).waitFor();
@@ -1294,12 +1316,13 @@ async function mainReview() {
     assert.equal(p.url(), root + "studio/?sample=jubilee-groovemount");
     assert.equal(await p.getByText("Unrelated local label", { exact: true }).count(), 0);
     assert.equal(await p.getByRole("region", { name: "Selected part details" }).count(), 0);
-    // A link of the earlier viewer opens in Studio, with its change and its slider.
+    // A link of the earlier viewer opens in Studio, without guessing its numbered change.
     await p.goto(root + "?sample=jubilee-groovemount&view=wipe&change=0");
     await p.waitForURL((url) => url.pathname.endsWith("/studio/") && url.search === "?sample=jubilee-groovemount&view=wipe&change=0");
     await ready(p);
     assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
-    assert.equal(await listed(p).and(p.locator("[aria-pressed=true]")).count(), 1);
+    assert.equal(await listed(p).and(p.locator("[aria-pressed=true]")).count(), 0);
+    await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
 
     // A robot in Studio: its rows, values and report.
     const rows = listed(p), row = (name) => rows.filter({ hasText: name }).first(), details = p.getByRole("region", { name: "Selected part details" });
@@ -1398,7 +1421,7 @@ async function mainReview() {
     console.log("the Report tab does not repeat the page");
 
     // A reload asks for the same files, with their units, and the decisions come back.
-    for (const [width, pair, unit] of [[1440, [base, head]], [390, [pyramid(5), pyramid(8)], "in"]]) {
+    for (const [width, pair, unit] of [[1440, [base, head]], [390, [pyramid(5), pyramid(8)], "in"], [1440, drawingPair(), "in"]]) {
       await p.setViewportSize({ width, height: 844 });
       await p.goto(root + "studio/?files=1");
       await openPicker(p);
@@ -1486,9 +1509,10 @@ async function mainReview() {
     await show("1", "table.step");
     await ready(p);
     await plates.waitFor();
-    // The link of a comment, also with a view of the earlier viewer.
+    // The link of a comment, also with a view of the earlier viewer. It read STEP less finely, so its change 1 can be another.
     const table = new URL(p.url()).hash;
-    for (const [own, pressed, selected] of [["", "Single view", 0], ["&view=split", "Side by side", 0], ["&view=wipe&change=1", "Wipe", 1]]) {
+    for (const [own, pressed, selected] of [["", "Single view", 0], ["&view=split", "Side by side", 0], ["&view=wipe&change=1", "Wipe", 0],
+      ["&mode=wipe&sel=c%3A1", "Wipe", 1]]) {
       await p.goto("about:blank");
       await p.goto(root + "compare/?preview=1" + table + own);
       await ready(p);

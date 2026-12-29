@@ -10,7 +10,7 @@ export async function checkReviewEntry() {
     args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   const [base, head] = ["a", "b"].map(c => c.repeat(40));
-  const plate = radius => ["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100", "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n");
+  const plate = (radius, by = 1) => ["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", 200 * by, "20", "0", "10", 200 * by, "20", 100 * by, "10", "0", "20", 100 * by, "0", "CIRCLE", "5", "B", "8", "0", "10", 50 * by, "20", 50 * by, "40", radius * by, "0", "ENDSEC", "0", "EOF"].join("\n");
   const mesh = height => `o part\nv 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`;
   const text = (name, content) => ({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
   const arms = await Promise.all([1, 2].map(async i => text(`arm-v${i}.urdf`, await readFile(new URL(`../public/examples/arm-v${i}.urdf`, import.meta.url)))));
@@ -164,11 +164,11 @@ export async function checkReviewEntry() {
       await rows(p).first().waitFor();
       assert.ok(requests.some(url => url.includes(`/samples/${sample}/`)));
     }
-    // Links of the earlier viewer: its modes, slider, tabs, selection, cameras and hidden parts
+    // Earlier links retain modes, slider, tabs and cameras, but cannot bind numbered changes or parts.
     const camera = "0,-400,100,0,0,50";
     for (const [link, mode, selected, wanted] of [
-      [`view=wipe&tab=changes&pos=30&change=2&wipeCam=${camera},1`, "Wipe", 1, { mode: "wipe", pos: "30", sel: "c:2", cam: camera }],
-      [`view=split&tab=about&change=2&baseCam=1,2,3,4,5,6&headCam=${camera}&unlinked=1`, "Side by side", 1, { layout: "split", tab: "about", sync: "0", cam: camera }],
+      [`view=wipe&tab=changes&pos=30&change=2&wipeCam=${camera},1`, "Wipe", 0, { mode: "wipe", pos: "30", cam: camera }],
+      [`view=split&tab=about&change=2&baseCam=1,2,3,4,5,6&headCam=${camera}&unlinked=1`, "Side by side", 0, { layout: "split", tab: "about", sync: "0", cam: camera }],
       ["view=overlay&tab=parts&only=3,4&part=3", "Overlay", 0, { mode: "overlay", tab: "parts" }],
       ["view=wipe&hide=1,2", "Wipe", 0, { mode: "wipe" }],
     ]) {
@@ -179,10 +179,10 @@ export async function checkReviewEntry() {
       await p.waitForTimeout(500);
       const now = new URL(await share(p)).searchParams;
       for (const [key, value] of Object.entries(wanted)) assert.equal(now.get(key), value, `${key} of ${link}`);
-      if (/only|hide/.test(link)) {
-        await p.getByText(/^\d+ hidden/).waitFor();
-        assert.equal(now.has("hide"), /hide/.test(link), "a short list of hidden parts is in the link");
-      }
+      await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+      assert.equal(now.has("hide"), false);
+      assert.equal(now.has("sel"), false);
+      assert.equal(await p.getByText(/^\d+ hidden/).count(), 0);
       if (/tab=changes/.test(link)) assert.equal(await chosen(p).count(), selected);
     }
     console.log("links of the earlier viewer open in Studio with their view");
@@ -241,26 +241,29 @@ export async function checkReviewEntry() {
       await compare(p, []);
       await p.waitForTimeout(1000);
       const now = new URLSearchParams(new URL(await share(p)).hash.slice(1));
-      assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", "c:0", camera]);
+      assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", null, camera]);
     }
-    // Unitless DXF drawings use the chosen fallback units, including an earlier viewer's link.
-    const circle = radius => text("circle.dxf", [0, "SECTION", 2, "ENTITIES", 0, "CIRCLE", 8, "Outline",
-      10, 0, 20, 0, 40, radius, 0, "ENDSEC", 0, "EOF"].join("\n"));
-    const drawings = [circle(1), circle(25.4)];
-    const drawingPair = drawings.map(digest).join("-");
-    await p.goto("about:blank");
-    await p.goto(root + "compare/?files=1#pair=" + drawingPair + "&units=in,mm,0.15&view=wipe");
-    await picker(p).getByText("Choose the files of this link").waitFor();
-    for (const [i, file] of drawings.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
-    await picker(p).locator(".studio-comparison-settings summary").click();
-    assert.equal(await picker(p).getByLabel("Base file units (if unspecified)").inputValue(), "in");
-    assert.equal(await picker(p).getByLabel("v1 file units (if unspecified)").inputValue(), "mm");
-    assert.equal(await picker(p).getByLabel("Surface threshold (mm)").count(), 0);
-    await compare(p, []);
-    assert.equal(await rows(p).count(), 0);
-    const drawingLink = new URLSearchParams(new URL(await share(p)).hash.slice(1));
-    assert.equal(drawingLink.get("units"), "in,mm,0.15,auto");
-    assert.equal(drawingLink.get("pair"), drawingPair);
+    // A drawing that states no unit has the one of the link, and its decisions belong to that unit.
+    const inches = text("in.dxf", plate(10)), stated = text("stated.dxf", "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n" + plate(10));
+    const inMm = text("mm.dxf", plate(10, 25.4));
+    for (const [files, units, flagged] of [[[inMm, inches], "mm,in"], [[inMm, stated], "mm,cm"], [plans, "in,in", "false"], [plans, "mm,mm", "false"], [plans, "in,in", "true"]]) {
+      await p.goto("about:blank");
+      await p.goto(root + `compare/?files=1#pair=${files.map(digest).join("-")}&units=${units},0.15&view=wipe&change=0`);
+      await picker(p).getByText("Choose the files of this link").waitFor();
+      for (const [i, file] of files.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+      await picker(p).locator(".studio-comparison-settings summary").click();
+      const labels = ["Base", "v1"].map(name => picker(p).getByLabel(name + " file units (if unspecified)"));
+      assert.deepEqual(await Promise.all(labels.map(label => label.inputValue())), units.split(","));
+      await compare(p, []);
+      await drawing(p).waitFor();
+      assert.equal(await rows(p).count(), flagged ? 1 : 0, `${files[1].name} with ${units}`);
+      assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("units"), units + ",0.15,auto");
+      if (flagged) {
+        await rows(p).first().click();
+        assert.equal(await pressed(p, "Flag"), flagged, units);
+      }
+      if (flagged === "false" && units === "in,in") await btn(p, "Flag").click();
+    }
     console.log("links for local files hold the view and need the same files");
 
     // The pull request that a job summary links from stays with the files, also over a reload.
