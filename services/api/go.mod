@@ -1,4 +1,4 @@
-module github.com/Leo-Zh9/datum/services/api
+module github.com/Leo-Zh9/compair/services/api
 
 go 1.27.5
 

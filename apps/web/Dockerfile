@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Build from the repository root so the workspace package @datum/db is in context:
-#   docker build -f apps/web/Dockerfile -t datum-web .
+# Build from the repository root so the workspace package @compair/db is in context:
+#   docker build -f apps/web/Dockerfile -t compair-web .
 
 FROM node:24-alpine AS base
 RUN npm install -g pnpm@10.20.0

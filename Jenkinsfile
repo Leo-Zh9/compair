@@ -1,15 +1,15 @@
-// CI for datum. The Jenkins agent needs Go 1.27, uv, Node 24 with pnpm 10, PostgreSQL 16
+// CI for Compair. The Jenkins agent needs Go 1.27, uv, Node 24 with pnpm 10, PostgreSQL 16
 // binaries on PATH and Docker. FreeCAD is optional: without it the fixture
 // reproducibility stage is skipped and the committed fixtures are used as they are.
 pipeline {
-  agent { label 'datum' }
+  agent { label 'compair' }
   options {
     timeout(time: 60, unit: 'MINUTES')
     disableConcurrentBuilds()
   }
   environment {
-    DATUM_CACHE = "${WORKSPACE}/.data/cache"
-    DATUM_GEOM = "${WORKSPACE}/workers/geometry/.venv/bin/datum-geom"
+    COMPAIR_CACHE = "${WORKSPACE}/.data/cache"
+    COMPAIR_GEOM = "${WORKSPACE}/workers/geometry/.venv/bin/compair-geom"
     FREECAD = '/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd'
   }
   stages {
@@ -35,7 +35,7 @@ pipeline {
       steps {
         sh '''
           out=$(mktemp -d)
-          DATUM_FIXTURES_OUT="$out" "$FREECAD" fixtures/generator/run.py > /dev/null
+          COMPAIR_FIXTURES_OUT="$out" "$FREECAD" fixtures/generator/run.py > /dev/null
           for p in fixtures/controlled/*/; do
             n=$(basename "$p")
             for f in base.step head.step truth.json; do

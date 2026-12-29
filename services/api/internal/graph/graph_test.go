@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
 )
 
 func at(x float64) [16]float64 { return [16]float64{1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1} }

@@ -1096,10 +1096,10 @@ esac
             run(CURRENT="abc123")
             run(CURRENT="abc123", EXISTING="123")
             self.assertEqual((root / "posted").read_text(), "POST\nPATCH\n")
-            run(CURRENT="abc123", EXISTING="124", APP_SLUG="datum-cad-review")
+            run(CURRENT="abc123", EXISTING="124", APP_SLUG="compair-cad-review")
             queries = (root / "queries").read_text().splitlines()
             self.assertIn("github-actions[bot]", queries[0])
-            self.assertIn("datum-cad-review[bot]", queries[-1])
+            self.assertIn("compair-cad-review[bot]", queries[-1])
             self.assertNotIn("github-actions[bot]", queries[-1])
 
     def test_a_run_keeps_to_its_own_comment_and_tries_again(self):
@@ -1143,12 +1143,12 @@ esac; fi
                 self.assertEqual(run(CURRENT=current, STAMP="of a newer run"), ([], False))
             self.assertEqual(run(fail=2), (["PATCH"] * 3, False))
             # An update during the review gives up after three attempts. The comment step, after which nothing writes, does not.
-            self.assertEqual(run(fail=3, DATUM_COMMENT_KEPT=f"{tmp}/datum-comment"), (["PATCH"] * 3, True))
+            self.assertEqual(run(fail=3, COMPAIR_COMMENT_KEPT=f"{tmp}/compair-comment"), (["PATCH"] * 3, True))
             (root / "waits").unlink()
             self.assertEqual(run(fail=4), (["PATCH"] * 5, False))
             self.assertEqual((root / "waits").read_text().split(), ["1", "2", "10", "20"])
             self.assertEqual(run(fail=5), (["PATCH"] * 5, True))
-            (root / "datum-comment").unlink()
+            (root / "compair-comment").unlink()
             # A POST that reports an error may have made the comment, so it is not repeated.
             self.assertEqual(run(fail=1), (["POST"], True))
             self.assertEqual(run(), (["POST"], False))
@@ -1169,19 +1169,20 @@ case "$2" in
 esac
 """)
             gh.chmod(0o700)
-            marker = "<!-- datum-revision-report -->"
+            marker = "<!-- compair-revision-report -->"
             env = dict(PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false",
                        REPORT_HEAD="abc123", CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo",
                        PR="5", GITHUB_RUN_ID="10", GITHUB_RUN_ATTEMPT="2")
-            for theirs, written in (("11.1", False), ("10.3", False), ("10.2", True), ("10.1", True), ("9.5", True), (None, True)):
-                with self.subTest(theirs=theirs):
-                    line = f"<!-- datum-run {theirs} -->\n" if theirs else ""
-                    for name in ("posted", "datum-comment"):
-                        (root / name).unlink(missing_ok=True)
-                    subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True,
-                                   env={**env, "THEIRS": f"{marker}\n{line}**{NAME}**"})
-                    self.assertEqual((root / "posted").exists(), written)
-            self.assertTrue((root / "body").read_text().startswith(f"{marker}\n<!-- datum-run 10.2 -->\n<img "))
+            for brand in ("compair", "datum"):  # datum: comments from before the rename
+                for theirs, written in (("11.1", False), ("10.3", False), ("10.2", True), ("10.1", True), ("9.5", True), (None, True)):
+                    with self.subTest(brand=brand, theirs=theirs):
+                        line = f"<!-- {brand}-run {theirs} -->\n" if theirs else ""
+                        for name in ("posted", "compair-comment"):
+                            (root / name).unlink(missing_ok=True)
+                        subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True,
+                                       env={**env, "THEIRS": f"<!-- {brand}-revision-report -->\n{line}**{NAME}**"})
+                        self.assertEqual((root / "posted").exists(), written)
+            self.assertTrue((root / "body").read_text().startswith(f"{marker}\n<!-- compair-run 10.2 -->\n<img "))
 
     def test_comment_with_an_earlier_name_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1197,10 +1198,10 @@ case "$2" in
 esac
 """)
             gh.chmod(0o700)
-            marker = "<!-- datum-revision-report -->"
             def said(number, body, login="github-actions[bot]"):
                 return {"id": number, "user": {"login": login}, "body": body}
-            for old in ("An earlier name", NAME):
+            for old, brand in (("An earlier name", "datum"), (NAME, "compair")):
+                marker = f"<!-- {brand}-revision-report -->"
                 (root / "comments").write_text(json.dumps([said(1, f"**{old}** without the marker"), said(2, f"> {marker} quoted"),
                     said(3, marker + "\nby somebody else", "somebody"), said(4, f"{marker}\n<img src=x> **{old}** · 1 file"), said(5, "Later.")]))
                 (root / "posted").unlink(missing_ok=True)
@@ -1209,7 +1210,7 @@ esac
                     CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo", PR="5", GITHUB_RUN_ID="1"))
                 self.assertEqual((root / "posted").read_text(), "PATCH repos/owner/repo/issues/comments/4\n", old)
                 body = (root / "body").read_text()
-                self.assertTrue(body.startswith(marker + "\n") and f"**{NAME}** · 1 file" in body)
+                self.assertTrue(body.startswith("<!-- compair-revision-report -->\n") and f"**{NAME}** · 1 file" in body)
 
 
 if __name__ == "__main__":

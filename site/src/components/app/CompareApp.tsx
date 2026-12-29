@@ -22,7 +22,7 @@ import { downloadReview, reviewExport } from "@/lib/reviewExport";
 import { seen, type Page } from "@/lib/analytics";
 import { fadeTheme } from "@/lib/themeFade";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
-import { firstChange, githubLink, partName, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
+import { firstChange, githubLink, partName, revision, saved, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
 import { asset, BASE_PATH } from "@/lib/paths";
 import { keepOmitted, localReview, pullRequestReview, saveRecentReview, withOmitted } from "@/lib/recentReviews";
@@ -185,7 +185,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       if (!result.sample && revisionKey) {
         // Store only the flagged names locally. A new comparison never inherits approval.
         localStorage.setItem(
-          "datum:check:" + revisionKey,
+          "compair:check:" + revisionKey,
           JSON.stringify(rows.filter((r) => next[r.i] === "investigate").map((r) => r.file ?? r.name)),
         );
       }
@@ -274,11 +274,11 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     setRevisionKey("");
     setDecisions({});
     try {
-      setDecisions(savedDecisions(localStorage.getItem(r.key), changeRows(r.report, r.scene)));
-      if (!r.sample && r.key.startsWith("datum:local:")) {
+      setDecisions(savedDecisions(saved(localStorage, r.key), changeRows(r.report, r.scene)));
+      if (!r.sample && r.key.startsWith("compair:local:")) {
         const [, , base, head] = r.key.split(":");
         setRevisionKey(head);
-        const flags = JSON.parse(localStorage.getItem("datum:check:" + base) ?? "[]");
+        const flags = JSON.parse(saved(localStorage, "compair:check:" + base) ?? "[]");
         if (Array.isArray(flags)) setPrevious(flags.filter((n) => typeof n === "string"));
       }
     } catch {
@@ -426,7 +426,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
         const { scene, report } = await fetchSample(s.name);
         if (token !== loadToken.current) return;
         show(
-          { report, scene, sample: s, title: s.title, notes: (report.remarks ?? []).map((r) => r.text), formats: ["step"], key: "datum:sample:" + s.name + ":" + revision(s) },
+          { report, scene, sample: s, title: s.title, notes: (report.remarks ?? []).map((r) => r.text), formats: ["step"], key: "compair:sample:" + s.name + ":" + revision(s) },
           view,
         );
       } catch (e) {
@@ -536,7 +536,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
         const path = preview.files[preview.index];
         show({
           report: out.report, scene: out.scene, title: head.name, file: head.name, formats: [ext(base.name), ext(head.name)],
-          key: "datum:github:" + JSON.stringify([preview.repo, preview.base, preview.head, path, preview.settings]),
+          key: "compair:github:" + JSON.stringify([preview.repo, preview.base, preview.head, path, preview.settings]),
           notes: [
             `${preview.repo} · ${path.old} → ${path.next}`,
             ...(out.report.notes ?? []),
@@ -658,12 +658,12 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       show(
         {
           key: ids
-            ? "datum:local:" +
+            ? "compair:local:" +
               ids.join(":") +
               ":" +
               units +
               ":v2"
-            : "datum:session:" + Date.now(),
+            : "compair:session:" + Date.now(),
           report: out.report,
           scene: out.scene,
           title,
@@ -887,7 +887,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     if (sampleName) {
       params.set("sample", sampleName);
       params.set("rev", revision(sampleByName(sampleName)));
-    } else if (result.key.startsWith("datum:local:")) {
+    } else if (result.key.startsWith("compair:local:")) {
       params.set("pair", result.key.split(":").slice(2, 4).join("-"));
       params.set("units", result.key.split(":")[4]);
     } else if (!preview) return;

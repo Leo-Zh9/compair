@@ -1,14 +1,14 @@
 # Social film production
 
-The existing 38-second cut combines interface captures, shaded renders of the designed gantry meshes and an original instrumental score. It is kept for social posts and excluded from the website build. The DoomCube sample is a public revision under GPL-3.0. It shows an earlier interface. New films should capture the current reviewer and frame the same geometry at a consistent scale in both revisions.
+The 38-second cut combines interface captures, shaded renders of the designed gantry meshes and an original instrumental score. It is made for social posts and excluded from the website build. The DoomCube sample is a public revision under GPL-3.0. New films should capture the current reviewer and frame the same geometry at a consistent scale in both revisions.
 
 ## Render
 
 Requires Linux, Node.js 24, Python 3.12, FFmpeg, g++, Chromium and a built site served at http://127.0.0.1:3000/. Install the site's dependencies, run `npm install` in this directory and install `requirements.txt` in a Python environment.
 
-From the repository root, run `bash site/scripts/demo/render.sh`. Set `DATUM_FILM_PYTHON` to the Python environment's executable if needed. `CHROMIUM_PATH` selects Chromium. `DATUM_DEMO_URL` selects the site URL, with its trailing slash. `DATUM_FILM_WORK` overrides the default scratch directory `.data/demo`.
+From the repository root, run `bash site/scripts/demo/render.sh`. Set `COMPAIR_FILM_PYTHON` to the Python environment's executable if needed. `CHROMIUM_PATH` selects Chromium. `COMPAIR_DEMO_URL` selects the site URL, with its trailing slash. `COMPAIR_FILM_WORK` overrides the default scratch directory `.data/demo`.
 
-The script writes `cut/datum.mp4` in that directory. Review it before replacing `site/social/review.mp4`. The social asset is not copied into the website build.
+The script writes `cut/compair.mp4` in that directory. Review it before posting it.
 
 ## Timing
 
@@ -19,7 +19,7 @@ The script writes `cut/datum.mp4` in that directory. Review it before replacing 
 - 32–35 s shows added crossbars in the real DoomCube revision.
 - 35–38 s closes with the product and website.
 
-The music uses synthesized instruments. Clicks align to bulk hiding and copying the view link. There is no recorded speech. Instruction labels are part of the picture. Captions are in `site/social/review.vtt`.
+The music uses synthesized instruments. Clicks align to bulk hiding and copying the view link. There is no recorded speech. Instruction labels are part of the picture.
 
 ## References
 
@@ -35,4 +35,4 @@ The references informed framing and pacing. Their footage and sound are absent f
 
 ## UI regression checks
 
-After building the site, serve `site/out` on port 4173. Run `npm run test:ui` from this directory. The command forwards to `site/scripts/check-review.mjs` and uses the dependencies installed in `site/`. Set `DATUM_UI_URL` for another server and `CHROMIUM_EXECUTABLE_PATH` for an existing Chromium installation. The current checks cover file selection, review decisions, exports, comparison modes, cancellation and responsive bounds.
+After building the site, serve `site/out` on port 4173. Run `npm run test:ui` from this directory. The command forwards to `site/scripts/check-review.mjs` and uses the dependencies installed in `site/`. Set `COMPAIR_UI_URL` for another server and `CHROMIUM_EXECUTABLE_PATH` for an existing Chromium installation. The current checks cover file selection, review decisions, exports, comparison modes, cancellation and responsive bounds.

@@ -31,8 +31,8 @@ def main():
     from OCP.TopAbs import TopAbs_SOLID
     from OCP.TopExp import TopExp_Explorer
 
-    from datum_geom.extract import load_brep
-    from datum_geom.props import mass_props
+    from compair_geom.extract import load_brep
+    from compair_geom.props import mass_props
     from pair_check import occurrences
     from render_section import extraction_dir, fill, mesh_segments, moved, section_segments
     from stl_vs_step import align, mesh_props, read_stl, step_part

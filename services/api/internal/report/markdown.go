@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/analysis"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
 )
 
 var order = []string{diff.Added, diff.Removed, diff.GeometryModified, diff.GeometryUnknown, diff.PositionModified,

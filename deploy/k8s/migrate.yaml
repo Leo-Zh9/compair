@@ -8,7 +8,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: migrate
-          image: datum-migrate:local
+          image: compair-migrate:local
           imagePullPolicy: Never
-          env: [{ name: DATABASE_URL, valueFrom: { secretKeyRef: { name: datum-secrets, key: DATABASE_URL } } }]
+          env: [{ name: DATABASE_URL, valueFrom: { secretKeyRef: { name: compair-secrets, key: DATABASE_URL } } }]
           resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 256Mi } }

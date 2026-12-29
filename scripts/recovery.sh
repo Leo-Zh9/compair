@@ -6,11 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 WEB=${WEB:-http://localhost:${WEB_PORT:-13000}}
 FILE=${FILE:-.data/datasets/jubilee-groovemount/base.step}
-psql_() { docker compose exec -T postgres psql -U datum -d datum -tA -c "$1"; }
+psql_() { docker compose exec -T postgres psql -U compair -d compair -tA -c "$1"; }
 SLUG="recovery-$(date +%s)"
 curl -fsS -X POST -H 'content-type: application/json' -d "{\"slug\":\"$SLUG\",\"name\":\"recovery\"}" "$WEB/api/projects" >/dev/null
 ASM=$(curl -fsS -X POST -H 'content-type: application/json' -d '{"name":"groovemount"}' "$WEB/api/projects/$SLUG/assemblies" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-REV=$(curl -fsS -X POST -H 'content-type: application/octet-stream' -H 'x-datum-label: base' -H 'x-datum-filename: base.step' \
+REV=$(curl -fsS -X POST -H 'content-type: application/octet-stream' -H 'x-compair-label: base' -H 'x-compair-filename: base.step' \
   --data-binary @"$FILE" "$WEB/api/assemblies/$ASM/revisions" | python3 -c 'import json,sys; print(json.load(sys.stdin)["revisionId"])')
 echo "revision $REV uploaded"
 for _ in $(seq 1 60); do
@@ -18,7 +18,7 @@ for _ in $(seq 1 60); do
   [ -n "$OWNER" ] && break; sleep 0.5
 done
 HOST=${OWNER%-*}
-CID=$(docker ps -q --filter "label=com.docker.compose.project=datum" --filter "label=com.docker.compose.service=worker" | while read c; do
+CID=$(docker ps -q --filter "label=com.docker.compose.project=compair" --filter "label=com.docker.compose.service=worker" | while read c; do
   [ "$(docker inspect -f '{{.Config.Hostname}}' "$c")" = "$HOST" ] && echo "$c"; done)
 echo "extract job claimed by $OWNER; pausing container $CID"
 docker pause "$CID" >/dev/null

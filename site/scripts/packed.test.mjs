@@ -443,7 +443,7 @@ test("what would not come back as it was is not packed", async () => {
   for (const evidence of [new Date(0), { toJSON: () => 5, mm: 1 }, { at: Symbol("mm") }, [Symbol("mm"), 1], { [Symbol("mm")]: 1, at: 1 }, 5n, [5n], Object.create(null), new (class Point {})(), new Set([1]), Object.assign([1], { unit: "mm" })])
     assert.throws(() => pack(withReport({ evidence })), cannot);
   // A field that a review, its files or its scene has no place for.
-  assert.throws(() => pack({ ...was, key: "datum:session:1" }), cannot);
+  assert.throws(() => pack({ ...was, key: "compair:session:1" }), cannot);
   assert.throws(() => pack({ ...was, files: { ...was.files, folder: "/Users/me" } }), cannot);
   assert.throws(() => pack({ ...was, scene: { ...was.scene, camera: new Float32Array(3) } }), cannot);
   same(open(pack({ ...was, sample: undefined, scene: { ...was.scene, units: "mm" } })), { ...was, scene: { ...was.scene, units: "mm" } });

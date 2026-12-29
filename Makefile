@@ -1,9 +1,9 @@
 GO ?= go
 PY := workers/geometry/.venv/bin/python
 FREECAD ?= /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd
-export DATUM_GEOM ?= $(CURDIR)/workers/geometry/.venv/bin/datum-geom
-export DATUM_CACHE ?= $(CURDIR)/.data/cache
-BENCH_DB := postgres://datum@localhost:55432/datum_bench
+export COMPAIR_GEOM ?= $(CURDIR)/workers/geometry/.venv/bin/compair-geom
+export COMPAIR_CACHE ?= $(CURDIR)/.data/cache
+BENCH_DB := postgres://compair@localhost:55432/compair_bench
 
 .PHONY: samples setup pg migrate build test fixtures workloads datasets bench-a bench-b bench-c bench-d up down smoke
 
@@ -31,7 +31,7 @@ test: build pg
 
 # Controlled CAD fixtures from FreeCAD (committed) and benchmark workloads (not committed).
 fixtures:
-	DATUM_FIXTURES_OUT=$(CURDIR)/fixtures/controlled $(FREECAD) fixtures/generator/run.py
+	COMPAIR_FIXTURES_OUT=$(CURDIR)/fixtures/controlled $(FREECAD) fixtures/generator/run.py
 	$(FREECAD) fixtures/generator/interference.py
 
 workloads:
@@ -55,7 +55,7 @@ bench-c: build workloads
 	services/api/bin/bench-interference
 
 bench-d: build pg
-	createdb -h localhost -p 55432 -U datum datum_bench 2>/dev/null || true
+	createdb -h localhost -p 55432 -U compair compair_bench 2>/dev/null || true
 	DATABASE_URL=$(BENCH_DB) pnpm db:migrate
 	DATABASE_URL=$(BENCH_DB) services/api/bin/bench-db
 

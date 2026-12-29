@@ -15,10 +15,10 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from datum_geom import cli, interference
-from datum_geom.equivalence import _moved, compare
-from datum_geom.props import part_properties
-from datum_geom.step_import import ImportError_, read_step
+from compair_geom import cli, interference
+from compair_geom.equivalence import _moved, compare
+from compair_geom.props import part_properties
+from compair_geom.step_import import ImportError_, read_step
 from xcaf_build import bracket_assembly
 
 
@@ -130,7 +130,7 @@ def test_each_pair_is_printed_when_it_is_done(monkeypatch, capsys):
         printed.append(capsys.readouterr().out)
         return {"state": "different", "evidence": {"volume": float("inf")}}
 
-    monkeypatch.setattr("datum_geom.equivalence.decide", slow_compare)
+    monkeypatch.setattr("compair_geom.equivalence.decide", slow_compare)
     monkeypatch.setattr(cli.ShapeCache, "shape", lambda self, h: h)
     monkeypatch.setattr(cli.ShapeCache, "prop", lambda self, h: h)
     cli.cmd_equivalence({"geom_dirs": [], "pairs": [{"base": "a", "head": "b"}, {"base": "c", "head": "d"}]})

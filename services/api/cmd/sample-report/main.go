@@ -1,4 +1,4 @@
-// Command sample-report compares the two revisions of a public sample like `datum diff -format json`. It
+// Command sample-report compares the two revisions of a public sample like `compair diff -format json`. It
 // keeps the answers of the geometry kernel in RECORD and asks again only when the algorithms have changed.
 // site/scripts/build-samples.sh runs it.
 package main
@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
-	"github.com/Leo-Zh9/datum/services/api/internal/geomexec"
-	"github.com/Leo-Zh9/datum/services/api/internal/sample"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/geomexec"
+	"github.com/Leo-Zh9/compair/services/api/internal/sample"
 )
 
 func main() {

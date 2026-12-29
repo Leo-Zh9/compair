@@ -12,4 +12,4 @@ CAD files changed in a pull request? Compair reports the affected parts, placeme
 
 https://compair-cad.vercel.app/
 
-The existing `site/social/review.mp4` shows an earlier interface. Capture the current reviewer before attaching a film to a new post. Sample designs retain their source attribution and licenses.
+Capture the current reviewer before attaching a film to a post. Sample designs retain their source attribution and licenses.

@@ -42,12 +42,12 @@ class Guard(unittest.TestCase):
     def test_hiding_failures(self):
         self.blocked("silences an error", f("scripts/smoke.sh", "+make test || true"))
         self.blocked("silences an error", f("site/src/a.ts", "+  // @ts-ignore"))
-        self.blocked("silences an error", f("workers/geometry/datum_geom/mesh.py", "+    except Exception: pass"))
+        self.blocked("silences an error", f("workers/geometry/compair_geom/mesh.py", "+    except Exception: pass"))
         self.blocked("silences an error", f("site/src/a.ts", "+} catch (e) {}"))
 
     def test_hiding_failures_across_lines(self):
         self.blocked("silences an error", f("site/src/a.ts", "+  } catch {\n+  }"))
-        self.blocked("silences an error", f("workers/geometry/datum_geom/mesh.py", "+    except Exception:\n+        pass"))
+        self.blocked("silences an error", f("workers/geometry/compair_geom/mesh.py", "+    except Exception:\n+        pass"))
         self.blocked("silences an error", f("services/api/x.go", "+\t_ = err"))
         self.blocked("silences an error", f("scripts/smoke.sh", "+set +e"))
         self.ok(f("site/src/a.ts", "+  } catch (e) {\n+    report(e);\n+  }"))

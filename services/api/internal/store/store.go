@@ -10,10 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
-	"github.com/Leo-Zh9/datum/services/api/internal/match"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/match"
 )
 
 type Store struct{ Pool *pgxpool.Pool }
@@ -149,7 +149,7 @@ func Load(ctx context.Context, q *pgxpool.Pool, rev int64) (*Loaded, error) {
 		Scan(&l.AssemblyID, &l.Seq, &root); err != nil {
 		return nil, fmt.Errorf("revision %d: %w", rev, err)
 	}
-	e := &extraction.Extraction{Format: "datum.extraction/1"}
+	e := &extraction.Extraction{Format: "compair.extraction/1"}
 	if root != nil {
 		e.Roots = []string{*root}
 	}

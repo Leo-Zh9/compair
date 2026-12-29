@@ -70,8 +70,8 @@ export interface ComparisonRow {
 }
 
 // The STEP file is the raw request body; label and file name travel in headers.
-export const UPLOAD_LABEL_HEADER = "x-datum-label";
-export const UPLOAD_FILENAME_HEADER = "x-datum-filename";
+export const UPLOAD_LABEL_HEADER = "x-compair-label";
+export const UPLOAD_FILENAME_HEADER = "x-compair-filename";
 
 export interface UploadRevisionResponse {
   revisionId: number;

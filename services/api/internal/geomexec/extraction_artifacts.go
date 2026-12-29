@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
 )
 
 // The worker's geometry ID identifies kernel data, not the serialized B-rep.

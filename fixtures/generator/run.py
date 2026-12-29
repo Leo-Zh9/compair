@@ -1,6 +1,6 @@
 """Generates the controlled revision pairs. Run with FreeCAD's interpreter:
 
-    freecadcmd fixtures/generator/run.py   (DATUM_FIXTURES_OUT sets the output dir)
+    freecadcmd fixtures/generator/run.py   (COMPAIR_FIXTURES_OUT sets the output dir)
 """
 
 import copy
@@ -18,7 +18,7 @@ from stamp import pin_timestamp  # noqa: E402
 
 App.ParamGet("User parameter:BaseApp/Preferences/Document").SetBool("DuplicateLabels", True)
 
-OUT = os.environ.get("DATUM_FIXTURES_OUT", os.path.join(os.path.dirname(__file__), "..", "controlled"))
+OUT = os.environ.get("COMPAIR_FIXTURES_OUT", os.path.join(os.path.dirname(__file__), "..", "controlled"))
 
 
 def pairs():

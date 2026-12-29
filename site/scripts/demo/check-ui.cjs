@@ -6,7 +6,7 @@ const result = spawnSync(process.execPath, [resolve(__dirname, "../check-review.
   stdio: "inherit",
   env: {
     ...process.env,
-    BASE: process.env.DATUM_UI_URL || process.env.BASE || "http://127.0.0.1:4173/",
+    BASE: process.env.COMPAIR_UI_URL || process.env.BASE || "http://127.0.0.1:4173/",
     CHROMIUM_EXECUTABLE_PATH: process.env.CHROMIUM_EXECUTABLE_PATH || process.env.CHROMIUM_PATH,
   },
 });

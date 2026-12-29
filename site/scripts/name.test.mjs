@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { OLD_SITE_URLS, SITE_NAME, SITE_URL } from "../src/lib/site.ts";
 
-// Every name and address that the product has had. The Go module, the command and DATUM_ settings keep theirs.
-const names = /\b(?:Dat[ua]m|Apart|Compear|Compair)\b|(?:\/\/|%2F)(?:datum-diff|compear)|Leo-Zh9\/(?:datum(?!\/services\/api)|compear)/g;
+// Every name and address that the product has had.
+const names = /\b(?:Dat[ua]m|Apart|Compear|Compair)\b|(?:\/\/|%2F)(?:datum-diff|compear)|Leo-Zh9\/(?:datum|compear)/g;
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 function files(path) {
@@ -32,7 +33,7 @@ test("code takes the name from one place for each language", () => {
     "site/src/lib/site.ts": [`SITE_NAME = "${SITE_NAME}";`, `OLD_SITE_URLS = ${JSON.stringify(OLD_SITE_URLS).replace(",", ", ")};`],
     ".github/actions/revision-report/render_comment.py": [`NAME = "${SITE_NAME}"`],
     // Programs that read the JSON report may look for this one.
-    ".github/actions/revision-report/result_file.py": ['REPORT_TOOL_V1 = "Datum CAD Review"'],
+    ".github/actions/revision-report/result_file.py": ['REPORT_TOOL_V1 = "Compair CAD Review"', 'EARLIER_REPORT_TOOL = "Datum CAD Review"'],
   };
   const code = ["site/src", "site/scripts/review.mjs", "site/scripts/samples.json", "site/scripts/build_index.py", ".github/actions/revision-report",
     "services/api/cmd", "services/api/internal"].flatMap(files).filter((path) => /\.(tsx?|mjs|json|css|svg|py|sh|go)$/.test(path));
@@ -53,4 +54,46 @@ test("the pictures with the logo are up to date", () => {
   const hash = createHash("sha256").update(read("site/media/mark.svg") + read(`site/media/${hero}.svg`) + SITE_NAME).digest("hex");
   assert.equal(logo.hash, hash.slice(0, 12), "run node scripts/build-logo.mjs in site/");
   assert.ok(read("site/src/app/icon.svg").includes(logo.markup));
+});
+
+// The only places where Datum may stay, and what each may say there. results/ holds recorded measurements.
+const kept = {
+  // Older links and comments use this address.
+  "site/src/lib/site.ts": ["datum-diff.vercel.app"],
+  "site/README.md": ["datum-diff.vercel.app"],
+  "site/scripts/analytics.test.mjs": ["datum-diff.vercel.app"],
+  // Comments and reports that are already there.
+  ".github/actions/revision-report/comment.sh": ["<!-- datum-revision-report -->", "datum-run", "(compair|datum)"],
+  ".github/actions/revision-report/result_file.py": ['"Datum CAD Review"'],
+  ".github/actions/revision-report/test_comment.py": ['"datum"', "datum: comments", "DATUM_TIME_LIMIT"],
+  // Settings that people already made, also for workflows that pin an earlier commit.
+  "action.yml": ["env.DATUM_TIME_LIMIT"],
+  ".github/actions/revision-report/report.sh": ["DATUM_TIME_LIMIT"],
+  ".github/actions/revision-report/test_plan.py": ["DATUM_TIME_LIMIT"],
+  ".github/workflows/cad-report.yml": ["DATUM_APP_CLIENT_ID", "DATUM_APP_PRIVATE_KEY"],
+  "docs/github-review.md": ["DATUM_TIME_LIMIT", "datum-cad-review-", "datum-report.json"],
+  "AGENTS.md": ["<!-- datum-revision-report -->"],
+  "site/scripts/agent-docs.test.mjs": ["<!-- datum-revision-report -->"],
+  // The check builds the target branch too, which can have the earlier command.
+  ".github/workflows/checks.yml": ["bin/datum"],
+  // What people saved in their browser.
+  "site/src/lib/review.ts": ['"datum:"'],
+  "site/scripts/visibility.test.mjs": ["datum:sample:"],
+  "site/src/components/app/ReviewColors.tsx": ["datam:review-colors:v1"],
+  "site/scripts/check-review.mjs": ['"datum:"'],
+  "apps/web/lib/hooks.ts": ['"datum."'],
+  // The engineering term, in the names of STEP entities.
+  "site/src/formats/damagedStep.ts": ["|DATUM|"],
+  "workers/geometry/compair_geom/damaged.py": ["|DATUM|"],
+};
+
+test("no tracked file says Datum", () => {
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+  assert.ok(tracked.length > 300);
+  const found = tracked.filter((path) => {
+    if (path.startsWith("results/") || path === "site/scripts/name.test.mjs") return false;
+    const text = (kept[path] ?? []).reduce((rest, allowed) => rest.replaceAll(allowed, ""), read(path));
+    return /dat[ua]m(?![a-z])/i.test(path + "\n" + text);
+  });
+  assert.deepEqual(found, []);
 });

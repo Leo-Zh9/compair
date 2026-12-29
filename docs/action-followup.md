@@ -29,8 +29,8 @@ values (the named variables here are supplied by the trusted caller):
 ```sh
 python3 -I "$ACTION_SOURCE/.github/actions/revision-report/followup.py" record \
   --event="$GITHUB_EVENT_PATH" --report="$OVERALL_REPORT" \
-  --engine-sha256="$ENGINE_SHA256" --paths="$PATHS" --unit="$DATUM_UNIT" \
-  --threshold="$DATUM_THRESHOLD" --time-limit="$EFFECTIVE_TIME_LIMIT" \
+  --engine-sha256="$ENGINE_SHA256" --paths="$PATHS" --unit="$COMPAIR_UNIT" \
+  --threshold="$COMPAIR_THRESHOLD" --time-limit="$EFFECTIVE_TIME_LIMIT" \
   --stl-dir="$STL_DIR" --fail-on="$FAIL_ON" > "$LOCAL_PIN"
 ```
 

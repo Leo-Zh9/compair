@@ -1,11 +1,11 @@
 """Command line entry points.
 
-datum-geom extract FILE.step OUT_DIR       extraction.json + geom/*.brep + mesh/*.glb
-datum-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
-datum-geom explain REQUEST.json            what changed between pairs that are different
-datum-geom match-prints REQUEST.json       surface-over-surface STL vs B-rep checks
-datum-geom interfere REQUEST.json          narrow-phase checks for placed pairs
-datum-geom worker                          claim jobs from PostgreSQL
+compair-geom extract FILE.step OUT_DIR       extraction.json + geom/*.brep + mesh/*.glb
+compair-geom equivalence REQUEST.json        geometric equivalence for B-rep pairs
+compair-geom explain REQUEST.json            what changed between pairs that are different
+compair-geom match-prints REQUEST.json       surface-over-surface STL vs B-rep checks
+compair-geom interfere REQUEST.json          narrow-phase checks for placed pairs
+compair-geom worker                          claim jobs from PostgreSQL
 
 Batch commands read a JSON request and print a JSON response on stdout. equivalence,
 explain, and match-prints print one line per pair as soon as it is done, so that the caller
@@ -158,7 +158,7 @@ def _finite(v):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="datum-geom")
+    ap = argparse.ArgumentParser(prog="compair-geom")
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("extract")
     e.add_argument("step")

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
 )
 
 func TestDimensionChanges(t *testing.T) {

@@ -67,7 +67,7 @@ func TestPrintMatchCacheAllowlistAndValidation(t *testing.T) {
 
 func writeMockTool(t *testing.T, body string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "datum-geom")
+	p := filepath.Join(t.TempDir(), "compair-geom")
 	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ esac
 	})
 
 	t.Run("expired deadline never launches worker", func(t *testing.T) {
-		r := &Runner{Bin: "/nonexistent/datum-geom", CacheDir: t.TempDir(), Deadline: time.Now().Add(-time.Second)}
+		r := &Runner{Bin: "/nonexistent/compair-geom", CacheDir: t.TempDir(), Deadline: time.Now().Add(-time.Second)}
 		res, err := r.MatchPrints(nil, []PrintMatchPair{{Brep: "b1", STLBlob: "s1"}})
 		if !errors.Is(err, ErrTime) {
 			t.Fatalf("expected ErrTime, got %v", err)

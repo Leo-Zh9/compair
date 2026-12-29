@@ -9,9 +9,9 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeSphere
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-from datum_geom import limits
-from datum_geom.equivalence import _moved, compare
-from datum_geom.props import part_properties
+from compair_geom import limits
+from compair_geom.equivalence import _moved, compare
+from compair_geom.props import part_properties
 
 UP = (0, 0, 1)
 

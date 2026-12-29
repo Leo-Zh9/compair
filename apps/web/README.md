@@ -5,14 +5,14 @@ This Next.js workbench imports STEP revisions, shows assembly structure and stor
 ## Run
 
 - Needs Node 24 and pnpm 10.20. From the repository root: `pnpm install`.
-- Needs the Postgres database with the datum migrations applied, the Go service (`DATUM_API_URL`)
+- Needs the Postgres database with the Compair migrations applied, the Go service (`COMPAIR_API_URL`)
   for live status and report export, and the geometry worker for imports.
 - Start the dev server on port 3000:
 
   ```
-  DATABASE_URL=postgres://datum@localhost:55432/datum_dev \
-  DATUM_STORAGE=file:///abs/path/to/blobs \
-  DATUM_API_URL=http://localhost:8080 \
+  DATABASE_URL=postgres://compair@localhost:55432/compair_dev \
+  COMPAIR_STORAGE=file:///abs/path/to/blobs \
+  COMPAIR_API_URL=http://localhost:8080 \
   pnpm --filter web dev
   ```
 
@@ -21,11 +21,11 @@ This Next.js workbench imports STEP revisions, shows assembly structure and stor
 ## Environment
 
 - `DATABASE_URL`: Postgres connection string.
-- `DATUM_STORAGE`: blob store shared with the worker and the Go service.
+- `COMPAIR_STORAGE`: blob store shared with the worker and the Go service.
   - `file:///abs/dir`: key `glb/<sha>` is the file `<dir>/glb/<sha>`.
   - `s3://bucket?endpoint=host:9000&secure=false` with `S3_ACCESS_KEY` and `S3_SECRET_KEY`.
-- `DATUM_API_URL`: Go service base URL, default `http://localhost:8080`.
-- `DATUM_MAX_UPLOAD_BYTES`: upload limit, default 200 MB.
+- `COMPAIR_API_URL`: Go service base URL, default `http://localhost:8080`.
+- `COMPAIR_MAX_UPLOAD_BYTES`: upload limit, default 200 MB.
 
 ## Routes
 
@@ -42,7 +42,7 @@ This Next.js workbench imports STEP revisions, shows assembly structure and stor
 ## Notes
 
 - Uploads: the STEP file is the raw request body, with the label and file name in the
-  `x-datum-label` and `x-datum-filename` headers. The body is streamed to a temporary file
+  `x-compair-label` and `x-compair-filename` headers. The body is streamed to a temporary file
   while it is hashed, so large files are not held in memory.
 - Review decisions are append-only. A decision names the decision it replaces; if someone
   else decided first the API answers 409 and the page offers a reload. Accepting is refused

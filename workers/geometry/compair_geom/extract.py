@@ -40,7 +40,7 @@ def extract(step_path: str, out_dir: str, with_meshes: bool = True) -> dict:
         defs.append(item)
 
     doc = {
-        "format": "datum.extraction/1",
+        "format": "compair.extraction/1",
         "algo": limits.ALGO_VERSIONS["extract"],
         "source": {"sha256": e.file_sha256, "bytes": e.file_bytes, "declared_length_units": e.file_units,
                    "length_unit": "mm"},

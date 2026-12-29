@@ -21,13 +21,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/analysis"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
 )
 
 type Runner struct {
-	Bin              string    // datum-geom executable
+	Bin              string    // compair-geom executable
 	CacheDir         string    // extraction cache, keyed by file sha256 and worker algorithm versions
 	Deadline         time.Time // when to stop the worker; zero means never
 	Calls            int       // subprocess launches, for benchmarks
@@ -60,37 +60,37 @@ func (r *Runner) Version() (string, error) {
 	}
 	out, err := r.run(nil, "version")
 	if err != nil {
-		return "", fmt.Errorf("datum-geom version: %w: %s", err, lastLine(out))
+		return "", fmt.Errorf("compair-geom version: %w: %s", err, lastLine(out))
 	}
 	sum := sha256.Sum256([]byte(lastLine(out)))
 	r.version = hex.EncodeToString(sum[:])[:12]
 	return r.version, nil
 }
 
-// findTool returns the geometry tool to run: DATUM_GEOM when it is set, then the one
+// findTool returns the geometry tool to run: COMPAIR_GEOM when it is set, then the one
 // "make setup" installed in the checkout that exe was built in, then the one on PATH.
 // It never looks in the current directory, which may belong to an untrusted repository.
 func findTool(exe string) string {
-	if bin := os.Getenv("DATUM_GEOM"); bin != "" {
+	if bin := os.Getenv("COMPAIR_GEOM"); bin != "" {
 		return bin
 	}
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		if root, ok := strings.CutSuffix(filepath.Dir(real), filepath.FromSlash("/services/api/bin")); ok {
-			bin := filepath.Join(root, "workers/geometry/.venv/bin/datum-geom")
+			bin := filepath.Join(root, "workers/geometry/.venv/bin/compair-geom")
 			if _, err := os.Stat(bin); err == nil {
 				return bin
 			}
 		}
 	}
-	return "datum-geom"
+	return "compair-geom"
 }
 
 func New() *Runner {
-	exe, _ := os.Executable() // empty on failure, which leaves DATUM_GEOM and PATH
-	cache := os.Getenv("DATUM_CACHE")
+	exe, _ := os.Executable() // empty on failure, which leaves COMPAIR_GEOM and PATH
+	cache := os.Getenv("COMPAIR_CACHE")
 	if cache == "" {
 		d, _ := os.UserCacheDir()
-		cache = filepath.Join(d, "datum")
+		cache = filepath.Join(d, "compair")
 	}
 	return &Runner{Bin: findTool(exe), CacheDir: cache}
 }
@@ -323,7 +323,7 @@ func (r *Runner) runLines(stdin []byte, patience func() time.Duration, read func
 	}
 	if err != nil {
 		if cmd.ProcessState == nil { // it never started
-			err = fmt.Errorf("run \"make setup\" in the datum checkout, or set DATUM_GEOM to the datum-geom executable: %w", err)
+			err = fmt.Errorf("run \"make setup\" in the compair checkout, or set COMPAIR_GEOM to the compair-geom executable: %w", err)
 		}
 		return append(out, stderr.Bytes()...), err
 	}
@@ -579,11 +579,11 @@ func (r *Runner) Versions() (analysis.Versions, error) {
 	return analysis.Versions{PartProps: v.Algo["part_props"], Interference: v.Algo["interference"], LinTol: v.LinTol, VolTol: v.VolTol}, nil
 }
 
-// PrintMatchAlgo is the fallback when datum-geom version does not advertise algo.print_match.
-// Authoritative value lives in workers/geometry/datum_geom/stl_match.py (PRINT_MATCH_ALGO).
+// PrintMatchAlgo is the fallback when compair-geom version does not advertise algo.print_match.
+// Authoritative value lives in workers/geometry/compair_geom/stl_match.py (PRINT_MATCH_ALGO).
 const PrintMatchAlgo = "1"
 
-// PrintMatchTolMM matches PRINT_TOL_MM in workers/geometry/datum_geom/stl_match.py.
+// PrintMatchTolMM matches PRINT_TOL_MM in workers/geometry/compair_geom/stl_match.py.
 const PrintMatchTolMM = 0.15
 
 // PrintMatchPair identifies one B-rep geometry and one STL file to compare surface-over-surface.
@@ -599,7 +599,7 @@ type PrintMatchKey struct {
 	STLBlob string
 }
 
-// PrintMatchResult is the verdict returned by datum-geom match-prints for one pair.
+// PrintMatchResult is the verdict returned by compair-geom match-prints for one pair.
 type PrintMatchResult struct {
 	State       string   `json:"state"` // matched | not_proven | mirrored | no_match | not_checked
 	MaxMM       *float64 `json:"max_mm,omitempty"`
@@ -717,8 +717,8 @@ func writePrintMatchCache(path string, res PrintMatchResult) {
 }
 
 // MatchPrints checks candidate (B-rep, STL) pairs via the streaming match-prints subcommand.
-// Completed allowlisted verdicts are cached under $DATUM_CACHE/stl-match-1/<algo>/<brep>_<blob>.json,
-// where <algo> comes from datum-geom version (algo.print_match). "not_checked" and invalid verdicts
+// Completed allowlisted verdicts are cached under $COMPAIR_CACHE/stl-match-1/<algo>/<brep>_<blob>.json,
+// where <algo> comes from compair-geom version (algo.print_match). "not_checked" and invalid verdicts
 // are never cached.
 func (r *Runner) MatchPrints(geomDirs []string, pairs []PrintMatchPair) (map[PrintMatchKey]PrintMatchResult, error) {
 	out := make(map[PrintMatchKey]PrintMatchResult, len(pairs))

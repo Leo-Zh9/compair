@@ -1,4 +1,4 @@
-"""Flat bill of materials of a STEP assembly, from a datum-geom extraction.
+"""Flat bill of materials of a STEP assembly, from a compair-geom extraction.
 
 Usage: workers/geometry/.venv/bin/python scripts/step_bom.py XDIR [--paths]
 

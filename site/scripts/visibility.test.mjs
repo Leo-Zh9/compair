@@ -86,7 +86,7 @@ for (const sample of JSON.parse(readFileSync(new URL("../src/sample-index.json",
   });
 }
 
-import { decisionText, groupsFor, groupText, isUncertain, tellApart, savedDecisions, githubLink, sectionFor } from "../src/lib/review.ts";
+import { decisionText, groupsFor, groupText, isUncertain, tellApart, saved, savedDecisions, githubLink, sectionFor } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 
 function review(sample) {
@@ -114,6 +114,14 @@ test("a row that is not certain cannot be accepted", () => {
   const saved = { [unsure]: "accepted", [sure]: "investigate", 9999: "accepted" };
   assert.deepEqual(savedDecisions(JSON.stringify(saved), rows), { [sure]: "investigate" });
   assert.deepEqual(savedDecisions(JSON.stringify({ [sure]: "accepted" }), rows), { [sure]: "accepted" });
+});
+test("a review saved under the earlier name is read until it is saved again", () => {
+  const entries = new Map([["datum:sample:tap:r8", '{"0":"accepted"}']]);
+  const storage = { getItem: (key) => entries.get(key) ?? null };
+  assert.equal(saved(storage, "compair:sample:tap:r8"), '{"0":"accepted"}');
+  assert.equal(saved(storage, "compair:sample:other:r1"), null);
+  entries.set("compair:sample:tap:r8", "{}"); // every decision cleared
+  assert.equal(saved(storage, "compair:sample:tap:r8"), "{}");
 });
 test("Tap retains each piece of evidence for each cover", () => {
   const { groups } = review("voron-tap-r6-r8");

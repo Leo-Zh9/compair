@@ -13,9 +13,9 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: worker
-          image: datum-worker:local
+          image: compair-worker:local
           imagePullPolicy: Never
-          envFrom: [{ configMapRef: { name: datum-config } }, { secretRef: { name: datum-secrets } }]
+          envFrom: [{ configMapRef: { name: compair-config } }, { secretRef: { name: compair-secrets } }]
           ports: [{ containerPort: 9101 }]
           readinessProbe: { httpGet: { path: /metrics, port: 9101 }, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /metrics, port: 9101 }, periodSeconds: 20, failureThreshold: 3 }

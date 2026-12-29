@@ -17,15 +17,15 @@ import render_comment
 import result_file
 
 FOLDER = Path(os.environ["RUNNER_TEMP"])
-RESULTS = FOLDER / "datum-json"
+RESULTS = FOLDER / "compair-json"
 RENDER = Path(__file__).with_name("render_comment.py")
 # Workflows can stop the job after five minutes, so the review ends before that unless they set another limit.
 DEFAULT = 220
-# An Action that says what a stopped review did not compare turns the default off with DATUM_DEFAULT_LIMIT=0.
-TIME_LIMIT = int(os.environ.get("DATUM_TIME_LIMIT") or os.environ.get("DATUM_DEFAULT_LIMIT") or DEFAULT)
+# An Action that says what a stopped review did not compare turns the default off with COMPAIR_DEFAULT_LIMIT=0.
+TIME_LIMIT = int(os.environ.get("COMPAIR_TIME_LIMIT") or os.environ.get("COMPAIR_DEFAULT_LIMIT") or DEFAULT)
 CHANGES = 50_000  # in all files together. Every one costs time after the comparisons, which have used up theirs.
 PREVIEW = 100 * 1024 * 1024  # bytes. The page does not open a larger file from GitHub.
-STARTED = int((FOLDER / "datum-started").read_text())  # seconds since 1970
+STARTED = int((FOLDER / "compair-started").read_text())  # seconds since 1970
 WHY = {"65": "It is outside the supported formats.", "66": "a file is damaged",  # unless the tool says more
        "124": "ran out of time", "137": "needed too much memory", "many": "has too many changes to show",
        "": "the run was stopped"}
@@ -54,7 +54,7 @@ def has_policy():
 
 def read_files():
     """The changed files as status, old path and new path."""
-    fields = iter(os.fsdecode((FOLDER / "datum-files").read_bytes()).split("\0")[:-1])
+    fields = iter(os.fsdecode((FOLDER / "compair-files").read_bytes()).split("\0")[:-1])
     files = []
     for status in fields:
         old = next(fields)
@@ -199,8 +199,8 @@ def table(failed):
 def main():
     base, head = os.environ["BASE"], os.environ["HEAD"]
     policy, prints = has_policy(), bool(os.environ.get("STL_DIR"))
-    files, notes = read_files(), read(FOLDER / "datum-notes")
-    setup, example = json.loads(read(FOLDER / "datum-setup.json") or "{}"), FOLDER / "datum-example.json"
+    files, notes = read_files(), read(FOLDER / "compair-notes")
+    setup, example = json.loads(read(FOLDER / "compair-setup.json") or "{}"), FOLDER / "compair-example.json"
     example.write_text("")
     if setup:
         # The files are those of earlier changes, without a policy. This pull request itself has none.
@@ -208,7 +208,7 @@ def main():
         records, details, failed = collect(chosen, False, False, example=True)
         if records:
             setup["example"] = shown
-            (FOLDER / "datum-setup.json").write_text(json.dumps(setup), encoding="utf-8")
+            (FOLDER / "compair-setup.json").write_text(json.dumps(setup), encoding="utf-8")
             write_report(example, shown["base"], shown["head"], records)
             details = f"## Detailed report of the example\n\nCompared `{shown['base'][:10]}` → `{shown['head'][:10]}`\n\n" + details
         files, records = [], []
