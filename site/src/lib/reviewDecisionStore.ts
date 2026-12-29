@@ -1,6 +1,6 @@
 import { extensions, kind, validate, type Settings } from "../formats/settings.ts";
 import { PRIORITY, type Category, type Occurrence, type Report, type Scene } from "../types.ts";
-import type { Decision, Decisions } from "./review.ts";
+import { saved, savedNames, type Decision, type Decisions } from "./review.ts";
 
 type RequestedSettings = Settings & { precision: NonNullable<Settings["precision"]> };
 type FilePin = { sha256: string; extension: string };
@@ -237,6 +237,40 @@ export function readReviewDecisions(scope: DecisionScope | null, storage?: Store
     return validatedDecisions(entry?.decisions, scope) ?? {};
   } catch {
     return {};
+  }
+}
+
+/** Move the decisions that the earlier viewer kept under this key here, unless this comparison already has some. */
+export function moveEarlierDecisions(scope: DecisionScope | null, key: string, storage?: (Store & Pick<Storage, "removeItem">) | null) {
+  if (!scope || !storage || Object.keys(readReviewDecisions(scope, storage)).length) return;
+  try {
+    const found: unknown = JSON.parse(saved(storage, key) ?? "{}");
+    if (!object(found)) return;
+    const valid = Object.fromEntries(Object.entries(found).filter(([row, decision]) => validatedDecisions({ [row]: decision }, scope)));
+    if (!Object.keys(valid).length || !writeReviewDecisions(scope, valid as Decisions, storage)) return;
+    for (const name of savedNames(key)) storage.removeItem(name);
+  } catch {
+    return; // unreadable, so it stays where it is
+  }
+}
+
+// What was flagged in a file, for a review that has this file as its base. Approvals are never handed on.
+const flagKey = (sha: string) => "compair:check:" + sha;
+
+export function writeFlags(sha: string, names: string[], storage?: Store | null) {
+  try {
+    storage?.setItem(flagKey(sha), JSON.stringify(names));
+  } catch {
+    return; // no room, so the next review has no reminder
+  }
+}
+
+export function readFlags(sha: string, storage?: Store | null): string[] {
+  try {
+    const found: unknown = JSON.parse((storage && saved(storage, flagKey(sha))) ?? "[]");
+    return Array.isArray(found) ? found.filter(name => typeof name === "string") : [];
+  } catch {
+    return [];
   }
 }
 

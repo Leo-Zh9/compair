@@ -10,7 +10,7 @@ Open [Files and versions](https://compair-cad.vercel.app/studio/?files=1), choos
 
 A shared preview pins the files and commits. For lists longer than three pairs, the link includes only the selected pair. Open the PR again to retrieve the current list. Links posted by the Action open the pairs included in the link.
 
-The drawing and robot viewer lists every pair of a pull request opened there. In a longer list in Studio, open a URDF or DXF pair in a new tab to keep the full list available.
+A pull request opened in Studio lists every changed pair, including robot files and drawings.
 
 **Recent** in **Files & versions** keeps up to 12 comparisons in your browser. Public reviews reopen at the saved commits. Local entries keep file names for reference and ask you to select the files again.
 

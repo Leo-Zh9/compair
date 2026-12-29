@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { resolveReviewEntry } from "../src/lib/reviewEntry.ts";
+import { entryError } from "../src/lib/reviewEntry.ts";
 import { githubLink } from "../src/lib/review.ts";
 
 const read = (path) => readFileSync(path, "utf8");
@@ -36,7 +36,7 @@ test("the job summary opens the local file picker and passes only the pull reque
   assert.equal(url.search, "?files=1");
   assert.equal(githubLink(new URLSearchParams(url.hash.slice(1)).get("source")), pull);
   assert.equal(githubLink("https://example.com/owner/repo/pull/7"), "");
-  assert.equal(resolveReviewEntry(url.search, url.hash, () => false).mode, "studio");
+  assert.equal(entryError(url.search, url.hash), null);
 });
 
 test("the setup window says for every comment style that private repositories use Actions minutes", () => {

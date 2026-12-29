@@ -1,6 +1,6 @@
 # Compare engineering files
 
-Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then wipe between revisions. The browser reads files locally. Export the report as Markdown or JSON. A drawing or robot pair also has a view link for teammates who have both files, and a 3D pair gets one through **Share** and **Open for view link**. That link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
+Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then wipe between revisions. The browser reads files locally. Export the report as Markdown or JSON. **Share** also gives a view link for teammates who have the same files. That link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
 
 ## Choose the comparison
 

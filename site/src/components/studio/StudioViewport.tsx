@@ -2,7 +2,7 @@
 
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Box3,
   BufferAttribute,
@@ -206,6 +206,21 @@ export function statusLabelFor(cat: Category | undefined): string {
 
 export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
   return occurrenceChangeIndex(v, side, occIndex);
+}
+
+// What a click on an occurrence selects: its own change, or else the part.
+export function targetAt(v: VariantRevision, side: Side, occIndex: number, partKey: string): SelectedTarget {
+  const changeIndex = mostSpecificChangeIndex(v, side, occIndex);
+  return changeIndex >= 0 ? { kind: "change", changeIndex, variantId: v.id } : partAt(v, side, occIndex, partKey);
+}
+
+export function partAt(v: VariantRevision, side: Side, occIndex: number, partKey: string): SelectedTarget {
+  const occ = v.scene[side][occIndex];
+  return {
+    kind: "part", side, occIndex, variantId: v.id, partKey,
+    name: occ.name || "Unnamed part", path: occ.path || occ.name || "",
+    dimsMm: computeOccurrenceDims(v.scene, occ), statusLabel: statusLabelFor(occ.s), category: occ.s,
+  };
 }
 
 export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
@@ -538,7 +553,6 @@ interface PickMeta {
   side: Side;
   occIndex: number;
   name: string;
-  path: string;
   category?: Category;
   statusLabel: string;
   partKey: string;
@@ -577,7 +591,6 @@ function buildGroupForSide(
       side,
       occIndex,
       name: occ.name || "Unnamed part",
-      path: occ.path || occ.name || "",
       category: occ.s,
       statusLabel: statusLabelFor(occ.s),
       partKey: identities.key(variantId, side, occIndex),
@@ -644,6 +657,8 @@ export interface StudioViewportProps {
   guidedActive?: boolean;
   onGuidedUnavailable?: () => void;
   onViewportReady?: (ready: boolean) => void;
+  startCamera?: number[] | null; // where new revisions open, instead of on the whole model
+  cameraRef?: React.Ref<() => number[] | null>; // reads where the camera is now, or null while it shows the whole model
   onSelectVariant?: (variantId: string) => void;
   onPickTarget: (target: SelectedTarget | null) => void;
   onHover: (info: HoverInfo | null) => void;
@@ -688,6 +703,8 @@ function StudioEngine({
   guidedActive,
   onGuidedUnavailable,
   onViewportReady,
+  startCamera,
+  cameraRef,
   resetPaneKey,
   paneElementsRef,
   splitMountSeq,
@@ -1422,9 +1439,12 @@ function StudioEngine({
       hadSelectionRef.current = false;
     }
 
-    const pose = { ...wholePose(), zoom: (camera as PerspectiveCamera).zoom };
+    const opening = !initializedRef.current || variantsChanged;
+    const start = opening && startCamera
+      ? { pos: new Vector3().fromArray(startCamera), target: new Vector3().fromArray(startCamera, 3) } : null;
+    const pose = { ...(start ?? wholePose()), zoom: (camera as PerspectiveCamera).zoom };
     wholeFitRef.current = pose;
-    if (!initializedRef.current || variantsChanged) {
+    if (opening) {
       initializedRef.current = true;
       if (layout === "single") snapSingleWholeFit(pose);
       else {
@@ -1437,12 +1457,13 @@ function StudioEngine({
       paneCamerasRef.current.forEach((c, i) => {
         const el = paneElementsRef.current[i];
         const aspect = el && el.clientWidth > 0 && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : undefined;
-        const pPose = wholePose(aspect);
+        const pPose = start ?? wholePose(aspect);
         c.position.copy(pPose.pos);
         paneControlsRef.current[i]?.target.copy(pPose.target);
         paneControlsRef.current[i]?.update();
       });
       sharedPoseRef.current = { pos: pose.pos.clone(), target: pose.target.clone() };
+      if (start) wholeFitRef.current = null;
       goalRef.current = null;
       invalidate();
       return;
@@ -1491,6 +1512,15 @@ function StudioEngine({
       c.mouseButtons = buttons;
     }
   }, [dragMode, layout, splitMountSeq]);
+
+  useImperativeHandle(cameraRef, () => () => {
+    const pane = layout === "split" ? lastInteractedPaneRef.current : -1;
+    const cam = paneCamerasRef.current[pane] ?? camera, target = (paneControlsRef.current[pane] ?? singleControlsRef.current)?.target;
+    if (!target) return null;
+    const whole = pane < 0 ? wholeFitRef.current : wholePose(cam.aspect), near = axisPlan.radius * 1e-3;
+    if (whole && cam.position.distanceTo(whole.pos) < near && target.distanceTo(whole.target) < near) return null;
+    return [...cam.position.toArray(), ...target.toArray()];
+  });
 
   useEffect(() => {
     onViewportReady?.(true);
@@ -1587,26 +1617,8 @@ function StudioEngine({
       return [headD.group, baseD.group];
     };
 
-    const metaToTarget = (meta: PickMeta): SelectedTarget => {
-      const v = variants.find((x) => x.id === meta.variantId) ?? activeVariant;
-      const chIdx = mostSpecificChangeIndex(v, meta.side, meta.occIndex);
-      if (chIdx >= 0) {
-        return { kind: "change", changeIndex: chIdx, variantId: v.id };
-      }
-      const occ = v.scene[meta.side][meta.occIndex];
-      return {
-        kind: "part",
-        side: meta.side,
-        occIndex: meta.occIndex,
-        variantId: v.id,
-        name: meta.name,
-        path: meta.path,
-        dimsMm: occ ? computeOccurrenceDims(v.scene, occ) : [0, 0, 0],
-        statusLabel: meta.statusLabel,
-        category: meta.category,
-        partKey: meta.partKey,
-      };
-    };
+    const metaToTarget = ({ variantId, side, occIndex, partKey }: PickMeta) =>
+      targetAt(variants.find((x) => x.id === variantId) ?? activeVariant, side, occIndex, partKey);
 
     const pickAt = (clientX: number, clientY: number, paneIdx: number | null): PickMeta | null => {
       if (layout === "split" && paneIdx !== null) {

@@ -68,21 +68,7 @@ export function previewParams(p: Preview) {
   return params;
 }
 
-export function previewHref(p: Preview) {
-  const route = kind(p.files[p.index].next) === "model" ? "/studio/" : "/compare/";
-  return route + "?preview=1#" + previewParams(p).toString();
-}
-
-// A large listing shares only its selected pair. Smaller mixed previews
-// retain every listed pair and use the shared pair reader.
-export const pairPreview = (p: Preview) => p.files.length > 3
-  ? kind(p.files[p.index].next) !== "model"
-  : p.files.some(file => kind(file.next) !== "model");
-
-export function studioPreviewHref(p: Preview) {
-  const pair = pairPreview(p);
-  return "/studio/?preview=1" + (pair ? "&review=pair" : "") + "#" + previewParams(p).toString();
-}
+export const previewHref = (p: Preview) => "/studio/?preview=1#" + previewParams(p).toString();
 
 const limit = 100 * 1024 * 1024;
 
@@ -237,8 +223,7 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     omitted.length ? `${showing(files.length, total)} Not shown: ${list(omitted)}.` : "",
     cut,
   );
-  // A large mixed listing opens a model in Studio instead of immediately
-  // leaving the workbench for the separate drawing/robot report route.
+  // A large mixed listing opens on a model.
   const index = files.length > 3 ? Math.max(0, files.findIndex(file => kind(file.next) === "model")) : 0;
   return {
     repo, pr, run: "", base, head, files, settings: defaults, index, note,

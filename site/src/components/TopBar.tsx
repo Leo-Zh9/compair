@@ -1,4 +1,4 @@
-// The parts of the top bar that Studio and the two-file reader share. studio.css styles them.
+// Parts of Studio's top bar. studio.css styles them.
 
 import Link from "next/link";
 import { SITE_NAME } from "@/lib/site";
