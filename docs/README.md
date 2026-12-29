@@ -1,30 +1,26 @@
 # Documentation
 
-## Product and setup
+## Use Compair
 
-- [Supported formats and limits](formats.md)
+- [Formats and limits](formats.md)
+- [Reviews on GitHub](github-review.md)
+- [Compare STEP files in a terminal](integrations/step-cli.md)
+- [Coding agents](../AGENTS.md), with a [skill](../skills/compair/SKILL.md)
+
+## Work on it
+
+- [Contributing](contributing.md)
+- [Development setup](development.md)
+- [Site and samples](../site/README.md)
+- [Architecture](architecture.md)
+- [Revision matching](revisions.md) and [geometry checks](geometry.md) for STEP
 - [Release quality criteria](release-quality.md)
-- [Development, CLI and self-hosted setup](development.md)
-- [Public reviewer](../site/README.md)
-- [GitHub review guide](github-review.md) — current Action behavior and proposed extensions
-- [Product positioning](product-positioning.md)
-- [Public workflow evidence](workflow-evidence.md)
-- [Coding agents](../AGENTS.md) — add the review or compare files with an agent, with a [skill](../skills/compair/SKILL.md)
+- [Product positioning](product-positioning.md) and [workflow evidence](workflow-evidence.md)
 
-## Implementation and evaluation
+## Accuracy and evidence
 
-- [Architecture](architecture.md) — browser, Action and exact STEP service paths
-- [Revision matching](revisions.md) — exact STEP identity and placement handling
-- [Geometry checks](geometry.md) — exact STEP comparison and interference analysis
-- [Browser comparison evaluation](browser-evaluation.md)
-- [Controlled accuracy diagnostic](accuracy-benchmark.md) — known edits, precision limits and per-format measurement fidelity
+- [Browser comparison](browser-evaluation.md)
+- [Controlled accuracy diagnostic](accuracy-benchmark.md): known edits, precision limits and measurements by format
 - [Benchmark summary](benchmarks.md) and [recorded evidence](EVIDENCE.md)
 
-## Interface and media
-
-- [Reviewer audit](ui-audit.md)
-- [Website design study](website-benchmark.md)
-- [Current sample selection](../site/review/demo.md)
-- [Next Marketplace release notes](../site/review/marketplace.md)
-
-The files in `results/` are recorded runs, generated reports and benchmark evidence. Their versions, measurements and historical findings describe those runs. Earlier UI screenshots and social films document the interface they captured. Current feature and setup guidance lives in the guides above.
+`results/` holds recorded runs. They describe the versions they were made with.

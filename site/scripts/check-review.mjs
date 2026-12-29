@@ -272,8 +272,8 @@ async function homeWipe() {
       const drawing = document.querySelector(".drawing");
       const seam = drawing.querySelector(".revision-wipe");
       const fraction = parseFloat(drawing.style.getPropertyValue("--wipe")) / 100;
-      const bounds = drawing.getBoundingClientRect(), line = seam.getBoundingClientRect();
-      const midway = fraction > .1 && fraction < .9 && getComputedStyle(seam).opacity === "1" && Math.abs(line.left + line.width / 2 - (bounds.left + bounds.width * fraction)) < 1.5;
+      const bounds = drawing.getBoundingClientRect(), line = seam.getBoundingClientRect(), frame = drawing.parentElement.getBoundingClientRect();
+      const midway = line.top <= frame.top && line.bottom >= frame.bottom && fraction > .1 && fraction < .9 && getComputedStyle(seam).opacity === "1" && Math.abs(line.left + line.width / 2 - (bounds.left + bounds.width * fraction)) < 1.5;
       if (midway) [...document.querySelectorAll(".revision-toggle button")].find((button) => button.textContent === "After").click();
       return midway;
     });
@@ -997,7 +997,7 @@ async function mainReview() {
     assert.match(await p.locator("pre code").textContent(), /Leo-Zh9\/compair@[a-f0-9]{40}/);
     const documentedPin = readFileSync(new URL("../../README.md", import.meta.url), "utf8").match(/Leo-Zh9\/compair@[a-f0-9]{40}/)?.[0];
     assert.ok(documentedPin, "README has an immutable Action pin");
-    assert.deepEqual(await hrefs(p.locator(".setup .workflow-note a")), [repo + "/blob/main/docs/github-review.md", repo]);
+    assert.deepEqual(await hrefs(p.locator(".setup .workflow-links a")), [repo + "/blob/main/docs/github-review.md", repo]);
     const detail = p.getByLabel("PR comment", { exact: false });
     assert.equal(await detail.inputValue(), "standard");
     for (const mode of ["quiet", "brief", "full", "standard"]) {
@@ -1007,7 +1007,7 @@ async function mainReview() {
       assert.ok(yaml.includes(`uses: ${documentedPin}\n        with:\n          time-limit: 3300\n`));
       assert.doesNotMatch(yaml, /_TIME_LIMIT:/);
       assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
-      assert.equal(await p.getByText("uses it only for this comment.").count(), mode === "quiet" ? 0 : 1);
+      assert.equal(await p.getByText("Write access: one comment per pull request.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
       assert.equal(
         decodeURIComponent((await p.getByRole("link", { name: "Download file ↓" }).getAttribute("href")).split(",").slice(1).join(",")),
@@ -1225,13 +1225,14 @@ async function mainReview() {
     await filesDialog.waitFor();
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
-    await filesDialog.getByText(/Files stay on this device/).waitFor();
+    await filesDialog.getByText("Files stay on this device.", { exact: true }).waitFor();
+    await filesDialog.getByText("Comparison limits", { exact: true }).click();
     await filesDialog.getByText(/URDF, expanded Xacro and basic DXF\./).waitFor();
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
     const emptyStage = p.locator(".studio-stage-empty");
-    await emptyStage.getByText(/drop them on this page\. Files stay on this device\..* STEP, IGES/).waitFor();
+    await emptyStage.getByText("Files stay on this device.", { exact: true }).waitFor();
     assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 4);
     await p.getByRole("button", { name: "Choose files", exact: true }).click();
     await filesDialog.waitFor();
@@ -1786,6 +1787,7 @@ const groups = [
     studioComparisonSettings,
     studioUnitRefit,
     studioLocalHistory,
+    studioSampleMenu,
     earlierSaves,
     checkResponsive,
     checkCompactSplit,
@@ -1972,7 +1974,7 @@ async function reviewAppearance() {
       await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&tab=about&setup=1");
       const setup = p.getByRole("dialog", { name: "GitHub setup" });
       await setup.waitFor();
-      for (const text of [setup.locator("p").first(), setup.locator(".btn-primary"), setup.locator(".btn-secondary"), setup.locator(".workflow-note a").first()])
+      for (const text of [setup.locator("p").first(), setup.locator(".btn-primary"), setup.locator(".btn-secondary"), setup.locator(".workflow-links a").first()])
         assert.ok(await contrastAt(text) >= 4.5, `${theme} setup contrast: ${await text.textContent()}`);
       await setup.getByRole("button", { name: "Close" }).click();
       await ready(p);
@@ -2684,7 +2686,7 @@ async function studioComparisonSettings() {
     const limits = files.locator(".studio-comparison-limits");
     await limits.locator("summary").click();
     assert.match(await limits.innerText(), /Surface samples can miss small changes/);
-    assert.doesNotMatch(await limits.innerText(), /URDF|DXF/);
+    assert.doesNotMatch(await limits.locator(".prose-list").innerText(), /URDF|DXF/);
     await limits.locator("summary").click();
     assert.equal(await settings.evaluate(el => el.open), false);
     await expandSettings();
@@ -3314,7 +3316,7 @@ async function studioSampleAbort() {
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
-        assert.match(await p.locator(".studio-files-trigger").innerText(), /Jubilee Extruder/);
+        assert.match(await p.locator(".studio-sample-trigger").innerText(), /Jubilee Extruder/);
       }
       if(action==="leave") await p.waitForURL(root);
       await p.close();
@@ -3394,6 +3396,97 @@ async function studioLocalHistory() {
   } finally { await browser.close(); }
 }
 
+// While a sample is open, the top bar has a menu of the samples. Back and Forward follow it.
+async function studioSampleMenu() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const [width, height, touch] of [[1280, 800, false], [820, 1180, true], [390, 844, true], [320, 568, true]]) {
+      const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
+      p.setDefaultTimeout(18000);
+      const press = locator => touch ? locator.tap() : locator.click();
+      const trigger = p.locator(".studio-sample-trigger");
+      const menu = p.getByRole("listbox", { name: "Samples" });
+      const opened = async (id, label) => {
+        await trigger.getByText(label, { exact: true }).waitFor();
+        await p.waitForURL(root + "studio/?sample=" + id);
+      };
+      const choose = async label => {
+        await press(trigger);
+        await press(menu.getByRole("option", { name: label, exact: true }));
+        assert.equal(await menu.count(), 0);
+      };
+      await p.goto(root + "studio/");
+      await opened("jubilee-groovemount", "Jubilee Extruder");
+      await press(trigger);
+      assert.deepEqual(await menu.getByRole("option").allTextContents(),
+        ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"]);
+      assert.equal(await menu.locator("[aria-selected=true]").textContent(), "Jubilee Extruder");
+      assert.ok(await menu.evaluate(el => {
+        const box = el.getBoundingClientRect(), last = el.lastElementChild.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && last.height >= 40 &&
+          el.contains(document.elementFromPoint(last.x + last.width / 2, last.y + last.height / 2));
+      }), `the menu is clipped or covered at ${width}px`);
+      await press(p.locator(".studio-files-trigger"));
+      await p.getByRole("dialog", { name: "Files and versions" }).waitFor();
+      assert.equal(await menu.count(), 0, "the menu stays open under the files window");
+      await p.keyboard.press("Escape");
+
+      await choose("Voron Tap");
+      await opened("voron-tap-r6-r8", "Voron Tap");
+      await choose("Gantry · 3 Versions");
+      await opened("gantry-3way", "Gantry · 3 Versions");
+      await p.goBack();
+      await opened("voron-tap-r6-r8", "Voron Tap");
+      await p.goBack();
+      await opened("jubilee-groovemount", "Jubilee Extruder");
+      await p.goForward();
+      await opened("voron-tap-r6-r8", "Voron Tap");
+      if (touch) {
+        await p.close();
+        continue;
+      }
+
+      await trigger.focus();
+      for (const key of ["Enter", "Home", "ArrowDown", "ArrowDown", "Enter"]) await p.keyboard.press(key);
+      await opened("stealthburner-cw2", "Stealthburner CW2");
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+      await p.keyboard.press("Enter");
+      await menu.waitFor();
+      await p.keyboard.press("Escape");
+      assert.equal(await menu.count(), 0);
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+
+      // Own files have no menu. Back leaves them for the sample before, and Forward returns to them.
+      const files = p.getByRole("dialog", { name: "Files and versions" });
+      const mesh = h => ({ name: `own-${h}.obj`, mimeType: "text/plain",
+        buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${h}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
+      await p.locator(".studio-files-trigger").click();
+      for (const i of [0, 1]) await files.locator("input[type=file]").nth(i).setInputFiles(mesh(20 + i * 4));
+      await files.getByRole("button", { name: "Compare", exact: true }).click();
+      const own = p.locator(".studio-files-trigger").getByText("own-20.obj");
+      await own.waitFor();
+      assert.equal(await trigger.count(), 0);
+      await p.waitForURL((url) => url.search === "?files=1" && url.hash.startsWith("#units="));
+      await p.goBack();
+      await opened("voron-tap-r6-r8", "Voron Tap");
+      await p.goForward();
+      await own.waitFor();
+      assert.equal(await trigger.count(), 0);
+
+      // An earlier link opens a sample that the menu names but does not list.
+      await p.goto(root + "studio/?sample=gantry-review");
+      await trigger.getByText("Gantry Assembly", { exact: true }).waitFor();
+      await trigger.click();
+      assert.equal(await menu.getByRole("option").count(), 4);
+      assert.equal(await menu.locator("[aria-selected=true]").count(), 0);
+      await p.close();
+    }
+    console.log("the menu of samples switches by mouse, touch, keyboard and browser history");
+  } finally { await browser.close(); }
+}
+
 // A directly resolved public PR lists all known pairs, but links retain only
 // the selected pair and the original commits when the list is large.
 async function studioLazyPrPairs() {
@@ -3438,7 +3531,7 @@ async function studioLazyPrPairs() {
     await trigger.click();
     const select = picker.locator("#studio-pr-file");
     assert.deepEqual(await select.locator("option").allTextContents(), names);
-    await picker.getByText("Files load one pair at a time. The shared link includes only the selected pair at these commits.").waitFor();
+    await picker.getByText("A shared link includes only the selected pair at these commits.").waitFor();
     await select.selectOption("3");
     await waitPair(names[3]);
     await checkScope(names[3], "Pair 4 of 4 listed");
@@ -3548,7 +3641,7 @@ async function studioMixedPrPairs() {
     };
     await trigger.click();
     assert.equal(await select.inputValue(), "2");
-    await picker(p).getByText("Files load one pair at a time. The shared link includes only the selected pair at these commits.").waitFor();
+    await picker(p).getByText("A shared link includes only the selected pair at these commits.").waitFor();
     await picker(p).getByRole("button", { name: "Close modal" }).click();
     const drawing = p.getByRole("region", { name: "Drawing view" });
     await pick(0);
@@ -3569,7 +3662,7 @@ async function studioMixedPrPairs() {
     assert.deepEqual(raw.slice(requests).sort(), pairUrls(names[0]));
     await trigger.click();
     assert.deepEqual(await select.locator("option").allTextContents(), [names[0]]);
-    await picker(p).getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
+    await picker(p).getByText("Only this pinned pair is listed. Reopen the PR to see the others.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     console.log("a mixed pull request opens robots, drawings and models in one page, with exact pins");
   } finally { await browser.close(); }

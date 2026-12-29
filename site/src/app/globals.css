@@ -74,7 +74,7 @@
     text-underline-offset: 3px;
   }
   :focus-visible {
-    outline: 2px solid var(--color-fg);
+    outline: 2px solid var(--review-focus);
     outline-offset: 2px;
     border-radius: 2px;
   }
@@ -319,7 +319,7 @@ dialog[open] {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  margin-top: 18px;
+  margin-top: 20px;
   gap: 6px;
   font-size: 14px;
 }
@@ -333,7 +333,7 @@ dialog[open] {
   font-size: 14px;
 }
 .workflow-path {
-  margin-block: 22px 12px;
+  margin-block: 24px 10px;
   font-size: 13px;
   font-family: var(--font-geist-mono);
   overflow-wrap: anywhere;
@@ -360,9 +360,22 @@ dialog[open] {
   font-size: 12px;
   line-height: 1.7;
 }
-.workflow-note {
+.workflow-note,
+.workflow-links {
   font-size: 13px;
   line-height: 1.55;
+}
+.workflow-note {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0;
+  padding-left: 16px;
+  list-style: disc;
+  color: color-mix(in srgb, currentColor 75%, transparent);
+}
+.workflow-links {
+  display: flex;
+  gap: 16px;
 }
 @media (max-width: 570px) and (orientation: portrait) {
   .dialog-inner {

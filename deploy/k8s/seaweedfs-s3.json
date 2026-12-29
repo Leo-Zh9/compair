@@ -1,9 +1,0 @@
-{
-  "identities": [
-    {
-      "name": "compair",
-      "credentials": [{ "accessKey": "compair", "secretKey": "compair-local-secret" }],
-      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
-    }
-  ]
-}

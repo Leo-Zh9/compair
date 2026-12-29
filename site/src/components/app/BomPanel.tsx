@@ -120,8 +120,7 @@ export function BomPanel({ report }: { report: Report }) {
         <section className="space-y-3">
           <h3 className="font-medium">By identical geometry</h3>
           <p className="text-sm text-muted">
-            Parts grouped by identical geometry: what you would buy or print. A part whose shape changed counts in its new
-            shape&apos;s group. Only lines whose quantity changed.
+            What you would buy or print. A part whose shape changed counts with its new shape. Only changed quantities.
           </p>
           {geom.length ? (
             <BomTable lines={geom} first="Part" caption="Bill of materials difference by identical geometry" />
@@ -148,8 +147,8 @@ export function BomPanel({ report }: { report: Report }) {
         {!single && (
           <p className="text-sm text-muted">
             {exact
-              ? "Per matched definition. Exporters such as Fusion 360 give every placed screw its own definition, which splits this table into one-off lines."
-              : "Per part name, with exporter counters removed; renamed parts that were paired are one line."}
+              ? "Exporters such as Fusion 360 give every placed screw its own definition, and so its own line."
+              : "Exporter counters are removed from names. A renamed part that was paired is one line."}
           </p>
         )}
         {defLines.length ? (
@@ -168,8 +167,8 @@ export function BomPanel({ report }: { report: Report }) {
           <h3 className="font-medium">Assemblies with a change</h3>
           <p className="text-sm text-muted">
             {exact
-              ? "Assemblies that contain a changed part or placement. This is structural: it says what to review, not that the assembly is wrong."
-              : "Top-level components containing a change. Assembly detail depends on the source format."}
+              ? "These contain a changed part or placement. Review them. It does not mean that they are wrong."
+              : "Top-level components with a change. Detail depends on the file format."}
           </p>
           <ul className="space-y-3 text-sm">
             {impacted.map((a) => (

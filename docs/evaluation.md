@@ -1,6 +1,6 @@
 # Evaluation
 
-This protocol and its recorded results cover the exact STEP engine and self-hosted workbench. The [browser evaluation](browser-evaluation.md) documents the shared browser and non-STEP Action engine.
+This protocol and its recorded results cover the exact STEP engine and the [self-hosted workbench](architecture.md#removed-self-hosted-workbench). Benchmarks B, D and E need its database or web app, which were removed later. Run them at the [last commit that has them](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172/). The definitions below are unchanged. The [browser evaluation](browser-evaluation.md) covers the sampled engine.
 
 Each benchmark's definition is committed before its first comparison run. A later change to a definition gets its own commit and a note here saying what changed and why. Raw results live in `results/<benchmark>/` with the commit, hardware and dependency versions they came from.
 
