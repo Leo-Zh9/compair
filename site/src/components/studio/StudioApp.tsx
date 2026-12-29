@@ -26,6 +26,7 @@ import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { changeSpots, type Spot } from "@/lib/regions";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
 import { linkedFiles, linkView, pairUnits, safeLinkedView, type LinkedFiles, type LinkView } from "./studioLink";
@@ -519,6 +520,7 @@ export function StudioApp() {
   const [isolated, setIsolated] = useState(false);
   const [fitKey, setFitKey] = useState(0);
   const [focusKey, setFocusKey] = useState(0);
+  const [focusSpot, setFocusSpot] = useState<{ key: number; spot: Spot } | null>(null);
   const [guidedScope, setGuidedScope] = useState<VariantRevision | null>(null);
   const [guidedRequest, setGuidedRequest] = useState<GuidedRequest | null>(null);
   const [viewportReady, setViewportReady] = useState(false);
@@ -2305,6 +2307,16 @@ export function StudioApp() {
     else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
   }, [selectedReviewId, expandedGroups, activeVariant?.id]);
 
+  const changed = useMemo(() => selectedRow?.cat === "geometry_modified" && selectedVariant && !selectedVariant.scene.flat
+    ? changeSpots(selectedVariant.scene, selectedVariant.report, selectedRow.i) : null, [selectedRow, selectedVariant]);
+  const shownSpot = focusSpot?.key === focusKey ? focusSpot.spot : null;
+  const lookAt = (spot: Spot) => {
+    if (spot === shownSpot) return setFocusSpot(null);
+    setFocusSpot({ key: focusKey + 1, spot });
+    setFocusKey(focusKey + 1);
+    if (drawerViewport) setPanelOpen(false); // it covers the model
+  };
+
   const activeBounds = selectedVariant?.report.error_bounds;
   const bracketInfo = activeBounds ? SCALE_BRACKETS.find((b) => b.name === activeBounds.scaleBracket) : undefined;
   const inspectorRowFacts = selectedRow ? facts(selectedRow).filter((f) => !f.folded && !f.caveat).slice(0, 2) : [];
@@ -2770,6 +2782,7 @@ export function StudioApp() {
               dragMode={dragMode}
               fitKey={fitKey}
               focusKey={focusKey}
+              focusSpot={focusSpot}
               guidedRequest={guidedRequest}
               guidedActive={guidedActive}
               onGuidedUnavailable={guidedUnavailable}
@@ -3508,6 +3521,28 @@ export function StudioApp() {
                     {inspectorRowFacts.map((f, idx) => (
                       <div key={idx}>{f.text}</div>
                     ))}
+                  </div>
+                )}
+
+                {!!changed?.spots.length && (
+                  <div className="studio-spots" role="group" aria-label="Changed spots">
+                    <span className="studio-inspector-metric-label">
+                      {changed.omitted ? "Largest changed spots" : `${changed.spots.length} changed spot${changed.spots.length > 1 ? "s" : ""} found`}
+                    </span>
+                    <div className="studio-spots-list">
+                      {changed.spots.map((spot, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          className="studio-action-btn"
+                          aria-label={`Show changed spot ${i + 1}`}
+                          aria-pressed={spot === shownSpot}
+                          onClick={() => lookAt(spot)}
+                        >
+                          {i + 1}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 

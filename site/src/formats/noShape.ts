@@ -17,6 +17,16 @@ function igesTypes(text: string) {
   return entities.map((line) => parseInt(line.slice(0, 8))).filter((type) => type !== place && !(type < 100 || (type >= 200 && type !== 416)));
 }
 
+// Whether a STEP, IGES or BREP file can hold shapes beside its surfaces, such as lines. The kernel leaves them out and
+// does not say so. In an IGES file nothing is made of such a line, and in a BREP file it can only be in a compound.
+export function besides(type: string, bytes: Uint8Array) {
+  const text = new TextDecoder("latin1").decode(bytes);
+  if (/^ste?p$/.test(type)) return /(?:GEOMETRIC_(?:CURVE_)?SET|WIREFRAME_MODEL|TESSELLATED_\w+)\s*\(/i.test(text);
+  if (type === "brep") return /^Co\s*$/m.test(text);
+  return text.split(/\r?\n/).filter((line) => line[72] === "D")
+    .some((line, i) => i % 2 === 0 && lines.includes(parseInt(line.slice(0, 8))) && !/[13]/.test(line[67]));
+}
+
 // Why a sound file shows no part. Nothing is said when a surface is there that could not be read.
 export function noShape(type: string, bytes: Uint8Array, text = new TextDecoder("latin1").decode(bytes)) {
   if (/^ste?p$/.test(type)) return noShapes(bytes);

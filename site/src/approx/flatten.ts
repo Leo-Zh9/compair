@@ -27,6 +27,7 @@ export const unbroken = (name: string) => name.replace(/[\r\n]+/g, "");
 
 export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
   const parts: ParsedPart[] = [];
+  let empty = 0;
   const walk = (n: OcctNode, path: string[]) => {
     const node = unbroken(n.name);
     // A leaf component holding one solid is the part itself; with several solids it
@@ -35,7 +36,10 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
     const here = node && !isPart ? [...path, node] : path;
     for (const i of n.meshes) {
       const m = meshes[i];
-      if (!m || m.index.length === 0) continue;
+      if (!m || m.index.length === 0) {
+        empty++;
+        continue;
+      }
       const name = unbroken(m.name);
       parts.push({
         name,
@@ -60,7 +64,7 @@ export function flatten(root: OcctNode, meshes: OcctMesh[]): Parsed {
   if (first && parts.every((p) => p.path.length > 2 && p.path[0] === first)) {
     for (const p of parts) p.path = p.path.slice(1);
   }
-  return { parts };
+  return { parts, ...(empty && { empty }) };
 }
 
 export type PrecisionTier = "ultra" | "high" | "standard" | "coarse";

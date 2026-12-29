@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Box3,
+  Box3Helper,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -38,6 +39,7 @@ import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
 import type { UnitFit } from "./localComparison";
 import { partName } from "@/lib/review";
+import type { Spot } from "@/lib/regions";
 import { changeRows } from "@/lib/rows";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene, type Side } from "@/types";
 
@@ -653,6 +655,7 @@ export interface StudioViewportProps {
   dragMode?: DragMode;
   fitKey: number;
   focusKey: number;
+  focusSpot?: { key: number; spot: Spot } | null; // what to frame at this focusKey, instead of the whole selection
   guidedRequest?: GuidedRequest | null;
   guidedActive?: boolean;
   onGuidedUnavailable?: () => void;
@@ -699,6 +702,7 @@ function StudioEngine({
   dragMode = "orbit",
   fitKey,
   focusKey,
+  focusSpot,
   guidedRequest,
   guidedActive,
   onGuidedUnavailable,
@@ -1527,6 +1531,20 @@ function StudioEngine({
     return () => onViewportReady?.(false);
   }, [onViewportReady]);
 
+  // Drawn over everything, as a spot can be inside a part or behind another.
+  const spotOutline = useMemo(() => {
+    if (!selected || !focusSpot || focusSpot.key !== focusKey) return null;
+    const box = new Box3(new Vector3(...focusSpot.spot.min), new Vector3(...focusSpot.spot.max));
+    const outline = new Box3Helper(box.expandByScalar(box.getSize(new Vector3()).length() * 0.04), theme === "dark" ? 0xffffff : 0x111111);
+    (outline.material as LineBasicMaterial).depthTest = false;
+    outline.renderOrder = 1000;
+    return outline;
+  }, [selected, focusSpot, focusKey, theme]);
+  useEffect(() => {
+    invalidate();
+    return () => spotOutline?.dispose();
+  }, [spotOutline, invalidate]);
+
   const previousFocusKey = useRef(0);
   const previousGuidedRequest = useRef(guidedRequest);
   const guidedGoal = useRef<typeof goalRef.current>(null);
@@ -1545,11 +1563,13 @@ function StudioEngine({
     previousGuidedRequest.current = guidedRequest;
     if (!ordinary && !guided) return;
     if (guided && (!guidedActive || layout !== "single" || !currentGuidedRequest(guidedRequest, variants, activeVariantId, selected))) return;
-    const bb = computeSelectionBox();
-    if (!bb) {
+    const part = computeSelectionBox();
+    if (!part) {
       if (guided) onGuidedUnavailable?.();
       return;
     }
+    const spot = !guided && focusSpot?.key === focusKey ? focusSpot.spot : null;
+    const bb = spot ? new Box3(new Vector3(...spot.min), new Vector3(...spot.max)) : part;
     const target = bb.getCenter(new Vector3());
     const boxRadius = bb.getBoundingSphere(new Sphere()).radius;
     const radius = Math.max(boxRadius, axisPlan.radius * 0.12);
@@ -1563,6 +1583,14 @@ function StudioEngine({
     const dir = refCam.position.clone().sub(refTgt);
     if (dir.lengthSq() < 1e-4) dir.set(angle[0], angle[1], angle[2]);
     dir.normalize();
+    if (spot) {
+      // Look at its marks from where they face, or else from the side of the part that it is on.
+      const out = new Vector3(...spot.facing);
+      if (!out.lengthSq()) out.subVectors(target, part.getCenter(new Vector3()));
+      out.normalize();
+      const along = dir.dot(out);
+      if (along < 0.5) dir.addScaledVector(out, 1 - along).normalize();
+    }
     const perspective = camera as PerspectiveCamera;
     const { aspect } = refCam as PerspectiveCamera;
     const autoDist = Math.max(radius * 3.6 * narrowness(aspect), axisPlan.radius * 0.52);
@@ -1573,7 +1601,7 @@ function StudioEngine({
       return;
     }
     // A tall view shows little across, so a distance kept from before must still fit the whole selection.
-    const dist = guidedFit ?? (userZoomedRef.current || hadSelectionRef.current
+    const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : userZoomedRef.current || hadSelectionRef.current
       ? Math.max(currentDist, aspect < 1 ? autoDist : radius * 1.4) : autoDist);
     wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     hadSelectionRef.current = true;
@@ -1923,6 +1951,8 @@ function StudioEngine({
         <mesh geometry={cutPlaneGeom.planeGeo} material={cutFillMat} raycast={() => {}} />
         <lineSegments geometry={cutPlaneGeom.frameEdges} material={cutLineMat} raycast={() => {}} />
       </group>
+
+      {spotOutline && <primitive object={spotOutline} raycast={() => {}} />}
 
       <OrbitControls
         ref={singleControlsRef}

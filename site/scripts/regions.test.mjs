@@ -8,7 +8,7 @@ import { freshWhenFull } from "../src/formats/model.ts";
 import { defaults } from "../src/formats/settings.ts";
 import { surfaces } from "../src/formats/surface.ts";
 import { CUT, open, pack, packCuts } from "../src/lib/packed.ts";
-import { changeRegions, REGION_VERSION } from "../src/lib/regions.ts";
+import { changeRegions, changeSpots, REGION_VERSION } from "../src/lib/regions.ts";
 
 const AT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
@@ -86,8 +86,38 @@ test("a moved hole keeps its old and new places apart and pairs none of them", (
     const found = changeRegions(made, report("geometry_modified"), 0);
     assert.deepEqual(places(side(found, "base")), ["40,25", "40,25", "70,25"]);
     assert.deepEqual(places(side(found, "head")), ["40,25", "70,25", "70,25"]);
-    assert.deepEqual(Object.keys(found.regions[0]).sort(), ["area", "change", "evidence", "id", "max", "min", "occurrence", "side"]);
+    assert.deepEqual(Object.keys(found.regions[0]).sort(), ["area", "change", "evidence", "facing", "id", "max", "min", "occurrence", "side"]);
   }
+});
+
+test("the marks of both revisions at one place are one spot, and distant edits are spots of their own", () => {
+  const spots = (before, after) => changeSpots(reshaped(before, after), report("geometry_modified"), 0).spots;
+  assert.deepEqual(places(spots(plate([15, 15]), plate([15, 15], [70, 25], [45, 45]))), ["45,45", "70,25"]);
+  assert.deepEqual(places(spots(plate([15, 15], [70, 25]), plate([15, 15], [40, 25]))), ["40,25", "70,25"]);
+  for (const { min, max } of spots(plate([15, 15]), plate([15, 15], [70, 25])))
+    assert.deepEqual([max[0] - min[0], max[1] - min[1], max[2] - min[2]].map(Math.round), [8, 8, 8]);
+});
+
+test("a spot inside the outline of a plate is not lost in it", () => {
+  const ring = [[[0, 0, 0], [100, 0, 0], [0, 100, 0]], [[100, 100, 0], [100, 0, 0], [0, 100, 0]]];
+  const made = scene([patch(...ring), patch(corner(40, 40, 5))]);
+  assert.equal(changeSpots(made, report("geometry_modified"), 0).spots.length, 2);
+});
+
+test("a spot faces where its marks can be seen from, and a round hole faces no way", () => {
+  const facing = (made) => changeSpots(made, report("geometry_modified"), 0).spots.map((s) => new Vector3(...s.facing).normalize().toArray().map(Math.round));
+  const half = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0], mirror = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+  for (const [m, z] of [[AT, 1], [half, -1], [mirror, 1]])
+    assert.deepEqual(facing(scene([patch(corner(5)), patch()], [{ g: 0, m }])).map((v) => v.map((n) => n + 0)), [[0, 0, z]]);
+  const wall = reshaped(plate([15, 15]), plate([15, 15], [70, 25]));
+  wall.base = [];
+  assert.deepEqual(changeSpots(wall, report("geometry_modified", [], [0]), 0).spots.map((s) => s.facing), [[0, 0, 0]]);
+});
+
+test("a part without marks has no spots", () => {
+  const made = scene([plate(), plate([15, 15])]);
+  assert.deepEqual(changeSpots(made, report("geometry_modified"), 0), { spots: [], omitted: 0 });
+  assert.deepEqual(changeSpots(made, report("added", [], [0]), 0).spots, []);
 });
 
 test("an edit inside a closed body is found where it is", () => {

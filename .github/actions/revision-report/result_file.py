@@ -123,6 +123,20 @@ def load(path, largest=LARGEST):
     return report
 
 
+def load_contents(path):
+    """What an added file holds, or None when it was not read. See site/src/formats/contents.ts."""
+    try:
+        found = json.loads(read(path, 1000), parse_float=finite, parse_constant=finite)
+        need(type(found) is dict and found.keys() <= {"dimensionsMm", "parts", "assumedUnit"}, "contents")
+        size = found.get("dimensionsMm")
+        need((numbers(size, 2) or numbers(size, 3)) and min(size) >= 0, "size")
+        need("parts" not in found or (whole(found["parts"]) and found["parts"]), "number of parts")
+        need("assumedUnit" not in found or found["assumedUnit"] in ("mm", "cm", "m", "in"), "unit")
+        return found
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
 def sentence(text):
     """Whether this is plain words and numbers, which GitHub shows as they are."""
     return type(text) is str and SENTENCE.fullmatch(text) is not None and not LINK.search(text)

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "STEP assembly extraction, geometry fingerprints, tessellation and interference checks"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "cadquery-ocp-novtk==8.0.1.1.0",
+  "cadquery-ocp-novtk==8.0.1.2.0",
   "numpy==2.5.5",
   "psycopg[binary]==3.2.13",
   "minio==7.2.20",

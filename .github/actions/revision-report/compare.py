@@ -5,6 +5,7 @@ A file goes by its number in that list. Its result is there as soon as compair-j
 exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65 for a file in a format that cannot be read,
 66 for a damaged file, 124 when the time ran out and 137 when the memory did. The tool writes
 compair-json/NUMBER.ATTEMPT/report.json and no other result.
+Once all comparisons are done, compair-json/NUMBER.added.json says what an added file holds, if it could be read.
 A file that fails, never ends or needs too much memory does not stop the others.
 With a token in COMPAIR_COMMENT_TOKEN the comment on the pull request follows the results, see progress.py.
 Only this program reads the repository. The tools get the two versions of a file in compair-work, and run there.
@@ -45,8 +46,10 @@ POINTER = re.compile(rb"version https://git-lfs\..*size (\d+)\s*", re.S)
 # long for it: a file gets this many seconds while others are left, and after so many no further file is tried.
 EXAMPLE_FILE = 40
 EXAMPLE_FILES = 90
-# Git LFS counts what it sends, so all files that are tried may load this many bytes together.
-EXAMPLE_LFS = 100_000_000
+# What an added file holds is only a help. All of them together get this many seconds, after everything else.
+ADDED_FILES = 60
+# Git LFS counts what it sends, so all files that are tried for one of these two may load this many bytes together.
+OPTIONAL_LFS = 100_000_000
 
 INTERVAL = 20  # seconds between two updates of the comment, at least
 TOKEN = os.environ.pop("COMPAIR_COMMENT_TOKEN", "")  # the tools do not get it
@@ -231,6 +234,21 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
     return MEMORY if NO_MEMORY.search(log.read()) else 2
 
 
+def look_at(reader, i, path, slots, log):
+    """Write what an added file holds to compair-json/NUMBER.added.json. The file is only there when all of it was read."""
+    name = f"{i}.added"
+    file, part = WORK / name / os.path.basename(path), RESULTS / f"{name}.part"
+    try:
+        file.parent.mkdir()
+        code = reader.install(log) or take(HEAD, path, file, log, time.monotonic() + OTHER_LIMIT, slots, "new")
+        code = code or run(["node", SITE / "scripts/added.mjs", file, path], part, log, OTHER_LIMIT, slots, WORK / name)
+    finally:
+        shutil.rmtree(WORK / name, ignore_errors=True)
+    if code == 0:
+        part.rename(RESULTS / f"{name}.json")
+    return code
+
+
 def check_prints(step_files, log):
     until = time.monotonic() + STEP_LIMIT
     # The STL files are taken out once for all STEP files.
@@ -314,9 +332,10 @@ def work(i, kind, slots, job, *args):
         log.seek(max(log.seek(0, os.SEEK_END) - 100_000, 0))
         said = log.read().replace(b"\r", b"")
     with turn:
-        sys.stderr.buffer.write(said)
-        sys.stderr.flush()
-        if not stopping:
+        if kind != "added":  # nothing failed when such a file cannot be read
+            sys.stderr.buffer.write(said)
+            sys.stderr.flush()
+        if not stopping and kind != "added":
             if kind == "prints":
                 finish("prints", str(code))
             else:
@@ -325,11 +344,11 @@ def work(i, kind, slots, job, *args):
         give_back(slots)
 
 
-def wait_for_slots(paths):
+def wait_for_slots(paths, slots=0):
     """Wait for the slots of a file and take them, so that the order stays. Return their number."""
     global free
     # A STEP pair has the machine for itself: it uses all processors, and its parts can need much memory.
-    slots = SLOTS if is_step(*paths) else 1
+    slots = slots or (SLOTS if is_step(*paths) else 1)
     with turn:
         turn.wait_for(lambda: free >= slots)
         free -= slots
@@ -371,7 +390,7 @@ def find_example(reader):
             _, old, new = files[i]
             sizes = (size(rev, path) for rev, path in zip(commits(i), (old, new)))
             needed = loaded | {pointer: length for length, pointer in sizes if pointer}
-            if sum(needed.values()) > EXAMPLE_LFS:
+            if sum(needed.values()) > OPTIONAL_LFS:
                 continue
             slots = wait_for_slots((old, new))
             # The comment has room for three.
@@ -413,6 +432,25 @@ def compare_all(reader):
     join()
     if cut:
         (RESULTS / "review-limit").touch()
+    look_at_added(reader)
+
+
+def look_at_added(reader):
+    """Find out what the added files hold, the smallest first."""
+    global deadline
+    deadline = min(deadline - 5, time.time() + ADDED_FILES)  # results.py looks for exact copies within the same limit
+    found, loaded = [], 0
+    for i, (status, _, new) in enumerate(read_files()):
+        if status == "A" and time.time() < deadline:
+            length, pointer = size(HEAD, new)
+            found.append((length, i, new, bool(pointer)))
+    for length, i, new, in_lfs in sorted(found):
+        loaded += length * in_lfs
+        if loaded > OPTIONAL_LFS or time.time() > deadline:
+            break
+        slots = wait_for_slots((new,), 1)
+        start(i, "added", slots, look_at, reader, i, new, slots)
+    join()
 
 
 def update_comment():
