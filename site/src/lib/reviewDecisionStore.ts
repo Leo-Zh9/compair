@@ -1,6 +1,6 @@
 import { extensions, kind, validate, type Settings } from "../formats/settings.ts";
 import { PRIORITY, type Category, type Occurrence, type Report, type Scene } from "../types.ts";
-import { saved, savedNames, type Decision, type Decisions } from "./review.ts";
+import { saved, type Decision, type Decisions } from "./review.ts";
 
 type RequestedSettings = Settings & { precision: NonNullable<Settings["precision"]> };
 type FilePin = { sha256: string; extension: string };
@@ -15,7 +15,10 @@ export type DecisionSource =
 type Hash = Pick<SubtleCrypto, "digest">;
 type Store = Pick<Storage, "getItem" | "setItem">;
 export type DecisionScope = Readonly<{ key: string; categories: readonly Category[] }>;
-const STORAGE_KEY = "compair:studio-decisions:v1";
+// Version 1 could contain decisions copied from an unrelated numbered row.
+// Keep its contents untouched, including decisions that may have been valid.
+const PRIOR_STORAGE_KEY = "compair:studio-decisions:v1";
+const STORAGE_KEY = "compair:studio-decisions:v2";
 const MAX_REPORT_CHARS = 2_000_000;
 const MAX_ENTRIES = 32;
 const MAX_DECISIONS = 1024;
@@ -210,12 +213,12 @@ function validatedDecisions(value: unknown, scope?: DecisionScope): Decisions | 
   return valid;
 }
 
-function readStore(storage: Store): Entry[] {
-  const raw = storage.getItem(STORAGE_KEY);
+function readStore(storage: Pick<Store, "getItem">, key = STORAGE_KEY, version = 2): Entry[] {
+  const raw = storage.getItem(key);
   if (!raw || raw.length > MAX_STORE_CHARS) return [];
   let data: unknown;
   try { data = JSON.parse(raw); } catch { return []; }
-  if (!object(data) || !exactKeys(data, "version", "entries") || data.version !== 1 ||
+  if (!object(data) || !exactKeys(data, "version", "entries") || data.version !== version ||
       !Array.isArray(data.entries) || data.entries.length > MAX_ENTRIES) return [];
   const seen = new Set<string>();
   const result: Entry[] = [];
@@ -240,22 +243,45 @@ export function readReviewDecisions(scope: DecisionScope | null, storage?: Store
   }
 }
 
-/** Move the decisions that the earlier viewer kept under this key here, unless this comparison already has some. */
-export function moveEarlierDecisions(scope: DecisionScope | null, key: string, storage?: (Store & Pick<Storage, "removeItem">) | null) {
-  if (!scope || !storage || Object.keys(readReviewDecisions(scope, storage)).length) return;
+// A matching v1 scope is evidence only that decisions were saved, not that
+// the reviewer actually chose them. Never restore or rewrite those entries.
+export function hasQuarantinedDecisions(scope: DecisionScope | null, storage?: Pick<Store, "getItem"> | null): boolean {
+  if (!scope || !storage || !sha256.test(scope.key)) return false;
   try {
-    const found: unknown = JSON.parse(saved(storage, key) ?? "{}");
-    if (!object(found)) return;
-    const valid = Object.fromEntries(Object.entries(found).filter(([row, decision]) => validatedDecisions({ [row]: decision }, scope)));
-    if (!Object.keys(valid).length || !writeReviewDecisions(scope, valid as Decisions, storage)) return;
-    for (const name of savedNames(key)) storage.removeItem(name);
+    return readStore(storage, PRIOR_STORAGE_KEY, 1).some(entry => entry.key === scope.key && Object.keys(entry.decisions).length > 0);
   } catch {
-    return; // unreadable, so it stays where it is
+    return false;
+  }
+}
+
+/** The earlier viewer saved bare row numbers, not report identity. Never transfer them. */
+export function hasEarlierDecisions(key: string, storage?: Pick<Store, "getItem"> | null): boolean {
+  if (!storage) return false;
+  try {
+    const raw = saved(storage, key);
+    if (!raw || raw.length > MAX_STORE_CHARS) return false;
+    const found: unknown = JSON.parse(raw);
+    return object(found) && Object.entries(found).some(([row, decision]) =>
+      rowKey.test(row) && (decision === "accepted" || decision === "investigate"));
+  } catch {
+    return false; // unreadable storage stays untouched
   }
 }
 
 // What was flagged in a file, for a review that has this file as its base. Approvals are never handed on.
-const flagKey = (sha: string) => "compair:check:" + sha;
+const priorFlagKey = (sha: string) => "compair:check:" + sha;
+const flagKey = (sha: string) => "compair:check:v2:" + sha;
+
+// Old summaries may also contain flags copied from unrelated rows.
+export function hasEarlierFlags(sha: string, storage?: Pick<Store, "getItem"> | null): boolean {
+  if (!storage) return false;
+  try {
+    const old: unknown = JSON.parse(saved(storage, priorFlagKey(sha)) ?? "[]");
+    return Array.isArray(old) && old.some(name => typeof name === "string");
+  } catch {
+    return false;
+  }
+}
 
 export function writeFlags(sha: string, names: string[], storage?: Store | null) {
   try {
@@ -267,7 +293,7 @@ export function writeFlags(sha: string, names: string[], storage?: Store | null)
 
 export function readFlags(sha: string, storage?: Store | null): string[] {
   try {
-    const found: unknown = JSON.parse((storage && saved(storage, flagKey(sha))) ?? "[]");
+    const found: unknown = JSON.parse(storage?.getItem(flagKey(sha)) ?? "[]");
     return Array.isArray(found) ? found.filter(name => typeof name === "string") : [];
   } catch {
     return [];
@@ -285,10 +311,10 @@ export function writeReviewDecisions(scope: DecisionScope | null, decisions: Dec
     const entries = readStore(storage).filter(e => e.key !== scope.key);
     if (Object.keys(valid).length) entries.unshift({ key: scope.key, decisions: valid });
     entries.splice(MAX_ENTRIES);
-    let raw = JSON.stringify({ version: 1, entries });
+    let raw = JSON.stringify({ version: 2, entries });
     while (raw.length > MAX_STORE_CHARS && entries.length > 1) {
       entries.pop();
-      raw = JSON.stringify({ version: 1, entries });
+      raw = JSON.stringify({ version: 2, entries });
     }
     if (raw.length > MAX_STORE_CHARS) return false;
     storage.setItem(STORAGE_KEY, raw);

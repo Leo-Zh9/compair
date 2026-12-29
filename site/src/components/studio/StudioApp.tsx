@@ -17,7 +17,7 @@ import { withoutChanges } from "@/lib/remarks";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, revision, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
-import { decisionDigest, decisionScope, moveEarlierDecisions, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
+import { decisionDigest, decisionScope, hasEarlierDecisions, hasQuarantinedDecisions, hasEarlierFlags, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedReview";
@@ -27,7 +27,7 @@ import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
-import { linkedFiles, linkView, pairUnits, type LinkedFiles, type LinkView } from "./studioLink";
+import { linkedFiles, linkView, pairUnits, safeLinkedView, type LinkedFiles, type LinkView } from "./studioLink";
 import { setupInAddress } from "../Integration";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
 import {
@@ -509,6 +509,9 @@ export function StudioApp() {
   const setHoverInfo = useCallback((info: HoverInfo | null) => hoverTipRef.current?.show(info), []);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
+  const [earlierDecisions, setEarlierDecisions] = useState(false);
+  const [quarantinedDecisions, setQuarantinedDecisions] = useState(false);
+  const [earlierLink, setEarlierLink] = useState(false);
   const decisionsRef = useRef<Record<string, Decisions>>({});
   const decisionBindings = useRef(new Map<string, { variant: VariantRevision; scope: DecisionScope | null }>());
   const pendingRefitFocus = useRef<{ variant: VariantRevision; trigger: HTMLButtonElement } | null>(null);
@@ -588,7 +591,7 @@ export function StudioApp() {
 
   // Install source, comparison and restored decisions together, only for the
   // request that is still current. No persistence writes during restoration.
-  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[], retainExactDecisions = false) => {
+  const installReview = useCallback((request: AbortController, nextSource: SourceMeta, revisions: VariantRevision[], scopes: (DecisionScope | null)[], retainExactDecisions = false, earlierKeys: readonly string[] = []) => {
     if (request.signal.aborted || compareAbortRef.current !== request) return false;
     const storage = decisionStorage();
     const next: Record<string, Decisions> = {};
@@ -612,12 +615,17 @@ export function StudioApp() {
     decisionsRef.current = next;
     decisionBindings.current = bindings;
     setDecisions(next);
+    setEarlierDecisions(earlierKeys.some(key => hasEarlierDecisions(key, storage)));
+    const quarantined = scopes.some(scope => hasQuarantinedDecisions(scope, storage));
+    setQuarantinedDecisions(quarantined);
+    if (quarantined) showToast("Earlier saved decisions may be unreliable. Review the changes again.");
+    setEarlierLink(false);
     setSource(nextSource);
     setVariants(revisions);
     setStartCamera(null);
     setActiveVariantId(revisions[0]?.id ?? "v1");
     return true;
-  }, []);
+  }, [showToast]);
 
   const identities = useMemo(() => buildOccurrenceKeys(variants), [variants]);
   const activeVariant = useMemo(
@@ -784,9 +792,12 @@ export function StudioApp() {
 
   // Apply the view of a link once, when its revisions are here.
   const applyPendingRestore = useCallback((loaded: VariantRevision[], targetSourceKey: string) => {
-    const view = pendingRestoreRef.current;
+    const pendingView = pendingRestoreRef.current;
     pendingRestoreRef.current = null;
-    if (!view) return;
+    if (!pendingView) return;
+    const { view, omittedEarlierIndices } = safeLinkedView(pendingView);
+    setEarlierLink(omittedEarlierIndices);
+    if (omittedEarlierIndices) showToast("Earlier link: select the changes and parts again.");
 
     if (view.names) {
       const named = Object.entries(view.names).map(([id, name]) => [`${targetSourceKey}:${id}`, name]);
@@ -839,7 +850,7 @@ export function StudioApp() {
     }
     if (view.camera) setStartCamera(view.camera);
     else if (target) setFocusKey((k) => k + 1);
-  }, []);
+  }, [showToast]);
 
   // Load sample (including built-in 3-way Gantry showcase)
   // Keep only the last local review while browsing examples. The browser
@@ -902,9 +913,9 @@ export function StudioApp() {
         const scope = info.source === "demo" ? null : await decisionScope({
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
-        moveEarlierDecisions(scope, `compair:sample:${info.name}:${revision(info)}`, decisionStorage());
+        const earlierKey = `compair:sample:${info.name}:${revision(info)}`;
         opts?.beforeInstall?.();
-        if (!installReview(abort, nextSource, [rev], [scope])) return;
+        if (!installReview(abort, nextSource, [rev], [scope], false, [earlierKey])) return;
         resetReviewContext();
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
@@ -957,6 +968,9 @@ export function StudioApp() {
         decisionBindings.current = bindings;
         decisionsRef.current = savedDecisions;
         setDecisions(savedDecisions);
+        setEarlierDecisions(earlierDecisions);
+        setQuarantinedDecisions(quarantinedDecisions);
+        setEarlierLink(earlierLink);
         setVariants(variants);
         setStartCamera(null);
         setSource(source);
@@ -1083,11 +1097,8 @@ export function StudioApp() {
           base: { commit: preview.base, path: pairMeta.old },
           head: { commit: preview.head, path: pairMeta.next }, settings,
         }, rev.report, rev.scene);
-        // The earlier viewer read CAD files less finely, so its rows and parts can be others.
-        const cad = [oldFile, newFile].some(needsCadPrecision);
-        if (!cad) moveEarlierDecisions(scope, "compair:github:" +
-          JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]), decisionStorage());
-        if (!installReview(abort, { kind: "pr", preview }, [rev], [scope])) return;
+        const earlierKey = "compair:github:" + JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]);
+        if (!installReview(abort, { kind: "pr", preview }, [rev], [scope], false, [earlierKey])) return;
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
@@ -1097,9 +1108,6 @@ export function StudioApp() {
         }
         setFilesOpen(false);
         setFitKey((k) => k + 1);
-        const view = pendingRestoreRef.current;
-        if (cad && view?.earlier)
-          pendingRestoreRef.current = { ...view, change: undefined, partNumber: undefined, hideNumbers: undefined, onlyNumbers: undefined };
         applyPendingRestore([rev], `pr:${preview.repo}#${preview.pr}`);
         rememberReview(pullRequestReview(preview));
         const url = new URL(window.location.href);
@@ -1260,6 +1268,7 @@ export function StudioApp() {
         const scopes: (DecisionScope | null)[] = [];
         const completedMeshes = new CompletedBatchMeshes();
         const digests: (string | null)[] = [];
+        const earlierKeys: string[] = [];
         for (let i = 0; i < newFiles.length; i++) {
           const { file: nf, settings } = pairs[i];
           const label = `v${i + 1}`;
@@ -1290,8 +1299,8 @@ export function StudioApp() {
           }, out.report, out.scene) : null;
           abort.signal.throwIfAborted();
           const cad = [baseFile, nf].some(needsCadPrecision);
-          moveEarlierDecisions(scope, ["compair:local", baseDigest, headDigest,
-            [settings.base, settings.head, settings.tolerance, ...(cad ? [settings.precision] : [])], "v2"].join(":"), decisionStorage());
+          if (baseDigest && headDigest) earlierKeys.push(["compair:local", baseDigest, headDigest,
+            [settings.base, settings.head, settings.tolerance, ...(cad ? [settings.precision] : [])], "v2"].join(":"));
           scopes.push(scope);
           results.push({
             id: label,
@@ -1314,7 +1323,7 @@ export function StudioApp() {
           }))),
         };
         const pinned = digests.every(digest => digest !== null) ? digests as string[] : null;
-        if (!installReview(abort, { kind: "local", baseName: baseFile.name, digests: pinned, ...batch }, results, scopes, !!refit)) return;
+        if (!installReview(abort, { kind: "local", baseName: baseFile.name, digests: pinned, ...batch }, results, scopes, !!refit, earlierKeys)) return;
         setSelected(null);
         setHoverInfo(null);
         setHiddenKeys(new Set());
@@ -2207,6 +2216,7 @@ export function StudioApp() {
     : source.kind === "pr" ? Object.values(source.preview.files[source.preview.index]).map(ext) : ["step"];
 
   const flaggedBefore = useMemo(() => source.kind === "local" && source.digests ? readFlags(source.digests[0], decisionStorage()) : [], [source]);
+  const earlierFlags = useMemo(() => source.kind === "local" && !!source.digests && hasEarlierFlags(source.digests[0], decisionStorage()), [source]);
 
   const heroAngle: [number, number, number] =
     STUDIO_SAMPLES.find((s) => s.id === sampleId)?.angle ?? [1, -1.4, 0.9];
@@ -2953,6 +2963,14 @@ export function StudioApp() {
               </div>
             )}
 
+            {earlierLink && (
+              <p className="studio-coverage-note" role="status">This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.</p>
+            )}
+
+            {quarantinedDecisions && (
+              <p className="studio-coverage-note" role="status">Earlier saved review decisions may have been assigned to the wrong changes. They remain on this device but are not restored. Review the changes again.</p>
+            )}
+
             {/* Region 2 & 3: Changes Tab OR All Parts Tab */}
             {shownTab === "changes" ? (
               <>
@@ -3147,6 +3165,12 @@ export function StudioApp() {
                   </section>
                 )}
 
+                {earlierDecisions && (
+                  <p className="studio-coverage-note" role="status">Earlier review decisions remain saved on this device, but cannot be matched to this report. Review the changes again.</p>
+                )}
+                {earlierFlags && (
+                  <p className="studio-coverage-note">Earlier flags on the previous revision may be unreliable and are not shown. Review the changes again.</p>
+                )}
                 {flaggedBefore.length > 0 && (
                   <p className="studio-coverage-note">Flagged on the previous revision: {flaggedBefore.join(", ")}.</p>
                 )}

@@ -702,7 +702,7 @@ async function withoutWebGL() {
     await browser.close();
   }
 }
-// Decisions and flags that the earlier viewer saved are still there, and a cleared one stays cleared.
+// Earlier row numbers do not identify this report. Keep them in storage, and restore only new report-bound decisions.
 async function earlierSaves() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   try {
@@ -717,6 +717,7 @@ async function earlierSaves() {
       await listed(p).first().click();
       return await flag.getAttribute("aria-pressed") === "true";
     };
+    const legacyNotice = () => p.getByText("Earlier review decisions remain saved on this device, but cannot be matched to this report. Review the changes again.", { exact: true });
     const stored = () => p.evaluate(() => Object.keys(localStorage).filter((key) => /^\w+:(sample|local|github|check):/.test(key)).sort());
     const sample = JSON.parse(readFileSync(new URL("../src/sample-index.json", import.meta.url), "utf8")).find(({ name }) => name === "voron-tap-r6-r8");
     const revision = [sample.base, sample.head].map(({ commit }) => commit.slice(0, 12)).join("-");
@@ -730,25 +731,33 @@ async function earlierSaves() {
         for (const [key, value] of keys) localStorage.setItem(key.replace("compair:", product), value);
       }, [product, [[`compair:sample:voron-tap-r6-r8:${revision}`, '{"0":"investigate"}'], [`compair:local:${base}:${head}:mm,mm,0.15:v2`, '{"0":"investigate"}'],
         [github, '{"0":"investigate"}'], [`compair:check:${head}`, '["tip.obj"]']]]);
+      const original = await stored();
       await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=0");
       await ready(p);
-      await flag.waitFor();
-      assert.equal(await flag.getAttribute("aria-pressed"), "true");
+      await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+      assert.equal(await flagged(), false);
+      await legacyNotice().waitFor();
       await p.goto(root + "studio/?files=1");
       await compareFiles(p, pair);
-      assert.equal(await flagged(), true);
+      assert.equal(await flagged(), false);
+      await legacyNotice().waitFor();
       await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" },
         body: pair[route.request().url().includes(old) ? 0 : 1].buffer }));
       const preview = new URLSearchParams({ repo: "owner/tip", pr: "1", base: old, head: next, unit: "mm", t: "0.15", index: "0", old: files.old, new: files.next });
       await p.goto(root + "compare/?preview=1#" + preview);
       await ready(p);
-      assert.equal(await flagged(), true);
-      assert.deepEqual(await stored(), [`${product}check:${head}`], "a moved entry is gone");
+      assert.equal(await flagged(), false);
+      await legacyNotice().waitFor();
+      assert.deepEqual(await stored(), original, "old rows remain untouched");
       // What was flagged in a file is said when it is the old one of the next pair.
       await p.goto(root + "studio/?files=1");
       await compareFiles(p, [tip(2), tip(3)]);
-      await p.getByText("Flagged on the previous revision: tip.obj.").waitFor();
+      await p.getByText("Earlier flags on the previous revision may be unreliable and are not shown. Review the changes again.").waitFor();
+      assert.equal(await p.getByText("Flagged on the previous revision: tip.obj.").count(), 0);
       // A cleared decision stays cleared.
+      await compareFiles(p, pair);
+      assert.equal(await flagged(), false);
+      await flag.click();
       await compareFiles(p, pair);
       assert.equal(await flagged(), true);
       await flag.click();
@@ -757,7 +766,7 @@ async function earlierSaves() {
       await compareFiles(p, [tip(2), tip(3)]);
       assert.equal(await p.getByText("Flagged on the previous revision").count(), 0);
     }
-    console.log("reviews saved by the earlier viewer are still there");
+    console.log("old row numbers remain in storage without becoming decisions; new decisions restore safely");
   } finally {
     await browser.close();
   }
@@ -895,8 +904,9 @@ async function drawings() {
       assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
       near((await camera()).distance, Math.hypot(200, 250, 150), 1);
       assert.ok((await drawn()).right > 0);
-      // Its change is still selected, without the size of the drawn line.
-      assert.match(await link(), /sel=c%3A0/);
+      // The earlier index cannot select a row; selecting it now still shows the actual values.
+      assert.doesNotMatch(await link(), /sel=c%3A0/);
+      await listed(p).first().click();
       const details = p.getByRole("region", { name: "Selected part details" });
       assert.match(await details.textContent(), /10\.00 → 15\.00/);
       assert.doesNotMatch(await details.textContent(), /bounds/i);
@@ -910,6 +920,7 @@ async function drawings() {
       await p.goto("about:blank");
       await p.goto(url.replace("unit=mm", "unit=in") + "&change=0");
       await ready(p);
+      await listed(p).first().click();
       await details.getByText(/254(\.0+)? → 381(\.0+)?/).waitFor();
       assert.match(p.url(), /unit=in&/);
 
@@ -1086,7 +1097,10 @@ async function mainReview() {
       else await p.keyboard.press("Escape");
       await setup.waitFor({ state: "hidden" });
       await p.waitForFunction(() => location.pathname.endsWith("/studio/") && !location.search.includes("setup"));
-      if (address.includes("change=79")) await p.locator("[data-review-change='79'][aria-pressed=true]").waitFor();
+      if (address.includes("change=79")) {
+        await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+        assert.equal(await p.locator("[data-review-change='79'][aria-pressed=true]").count(), 0);
+      }
     }
     await p.goto(root + "compare/?files=1&setup=1");
     await picker(p).waitFor();
@@ -1303,12 +1317,13 @@ async function mainReview() {
     assert.equal(p.url(), root + "studio/?sample=jubilee-groovemount");
     assert.equal(await p.getByText("Unrelated local label", { exact: true }).count(), 0);
     assert.equal(await p.getByRole("region", { name: "Selected part details" }).count(), 0);
-    // A link of the earlier viewer opens in Studio, with its change and its slider.
+    // A link of the earlier viewer opens in Studio, without guessing its numbered change.
     await p.goto(root + "?sample=jubilee-groovemount&view=wipe&change=0");
     await p.waitForURL((url) => url.pathname.endsWith("/studio/") && url.search === "?sample=jubilee-groovemount&view=wipe&change=0");
     await ready(p);
     assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
-    assert.equal(await listed(p).and(p.locator("[aria-pressed=true]")).count(), 1);
+    assert.equal(await listed(p).and(p.locator("[aria-pressed=true]")).count(), 0);
+    await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
 
     // A robot in Studio: its rows, values and report.
     const rows = listed(p), row = (name) => rows.filter({ hasText: name }).first(), details = p.getByRole("region", { name: "Selected part details" });
@@ -2363,7 +2378,8 @@ async function studioDecisionPersistence() {
         return read.call(this);
       };
     });
-    const storeKey = "compair:studio-decisions:v1";
+    const storeKey = "compair:studio-decisions:v2";
+    const priorKey = "compair:studio-decisions:v1";
     const mesh = (height, name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(
       `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
     const ready = async () => {
@@ -2398,6 +2414,24 @@ async function studioDecisionPersistence() {
     assert.ok(stored);
     assert.doesNotMatch(stored, /base\.obj|revision\.obj|geometry_modified/);
     assert.equal(JSON.parse(stored).entries.length, 1);
+    // Simulate the prior implementation copying an old decision into a valid report scope,
+    // then deleting the old numbered record. A valid-looking v1 entry is not proof of a review.
+    const poisoned = JSON.stringify({ version: 1, entries: JSON.parse(stored).entries.map(entry =>
+      ({ key: entry.key, decisions: { 0: "accepted" } })) });
+    await p.evaluate(({ storeKey, priorKey, poisoned }) => {
+      localStorage.setItem(priorKey, poisoned);
+      localStorage.removeItem(storeKey);
+    }, { storeKey, priorKey, poisoned });
+    await runLocal([24]);
+    assert.equal(await pressed(), "false");
+    assert.equal(await p.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-pressed"), "false");
+    await p.getByText("Earlier saved review decisions may have been assigned to the wrong changes. They remain on this device but are not restored. Review the changes again.").waitFor();
+    assert.equal(await p.evaluate(key => localStorage.getItem(key), priorKey), poisoned);
+    await flag.click();
+    assert.equal(await pressed(), "true");
+    await runLocal([24]);
+    assert.equal(await pressed(), "true");
+    assert.equal(await p.evaluate(key => localStorage.getItem(key), priorKey), poisoned);
 
     {
     // Starting a local batch is transactional: failed/cancelled new drafts

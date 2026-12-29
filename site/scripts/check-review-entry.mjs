@@ -164,11 +164,11 @@ export async function checkReviewEntry() {
       await rows(p).first().waitFor();
       assert.ok(requests.some(url => url.includes(`/samples/${sample}/`)));
     }
-    // Links of the earlier viewer: its modes, slider, tabs, selection, cameras and hidden parts
+    // Earlier links retain modes, slider, tabs and cameras, but cannot bind numbered changes or parts.
     const camera = "0,-400,100,0,0,50";
     for (const [link, mode, selected, wanted] of [
-      [`view=wipe&tab=changes&pos=30&change=2&wipeCam=${camera},1`, "Wipe", 1, { mode: "wipe", pos: "30", sel: "c:2", cam: camera }],
-      [`view=split&tab=about&change=2&baseCam=1,2,3,4,5,6&headCam=${camera}&unlinked=1`, "Side by side", 1, { layout: "split", tab: "about", sync: "0", cam: camera }],
+      [`view=wipe&tab=changes&pos=30&change=2&wipeCam=${camera},1`, "Wipe", 0, { mode: "wipe", pos: "30", cam: camera }],
+      [`view=split&tab=about&change=2&baseCam=1,2,3,4,5,6&headCam=${camera}&unlinked=1`, "Side by side", 0, { layout: "split", tab: "about", sync: "0", cam: camera }],
       ["view=overlay&tab=parts&only=3,4&part=3", "Overlay", 0, { mode: "overlay", tab: "parts" }],
       ["view=wipe&hide=1,2", "Wipe", 0, { mode: "wipe" }],
     ]) {
@@ -179,10 +179,10 @@ export async function checkReviewEntry() {
       await p.waitForTimeout(500);
       const now = new URL(await share(p)).searchParams;
       for (const [key, value] of Object.entries(wanted)) assert.equal(now.get(key), value, `${key} of ${link}`);
-      if (/only|hide/.test(link)) {
-        await p.getByText(/^\d+ hidden/).waitFor();
-        assert.equal(now.has("hide"), /hide/.test(link), "a short list of hidden parts is in the link");
-      }
+      await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+      assert.equal(now.has("hide"), false);
+      assert.equal(now.has("sel"), false);
+      assert.equal(await p.getByText(/^\d+ hidden/).count(), 0);
       if (/tab=changes/.test(link)) assert.equal(await chosen(p).count(), selected);
     }
     console.log("links of the earlier viewer open in Studio with their view");
@@ -241,7 +241,7 @@ export async function checkReviewEntry() {
       await compare(p, []);
       await p.waitForTimeout(1000);
       const now = new URLSearchParams(new URL(await share(p)).hash.slice(1));
-      assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", "c:0", camera]);
+      assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", null, camera]);
     }
     // A drawing that states no unit has the one of the link, and its decisions belong to that unit.
     const inches = text("in.dxf", plate(10)), stated = text("stated.dxf", "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n" + plate(10));
@@ -258,7 +258,10 @@ export async function checkReviewEntry() {
       await drawing(p).waitFor();
       assert.equal(await rows(p).count(), flagged ? 1 : 0, `${files[1].name} with ${units}`);
       assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("units"), units + ",0.15,auto");
-      if (flagged) assert.equal(await pressed(p, "Flag"), flagged, units);
+      if (flagged) {
+        await rows(p).first().click();
+        assert.equal(await pressed(p, "Flag"), flagged, units);
+      }
       if (flagged === "false" && units === "in,in") await btn(p, "Flag").click();
     }
     console.log("links for local files hold the view and need the same files");
