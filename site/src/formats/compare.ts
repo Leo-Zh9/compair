@@ -35,10 +35,10 @@ import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
-const unitless = /\.(stl|obj|brep)$/i,
+export const unitless = /\.(stl|obj|brep)$/i,
   printed = /\.(stl|3mf|obj)$/i;
 
-function check(parsed: Parsed, name: string) {
+export function check(parsed: Parsed, name: string) {
   if (parsed.disabledItems && !parsed.parts.length) return;
   if (!parsed.parts.some((part) => part.index.length)) throw new Error(`No surface or solid was found in this ${ext(name).toUpperCase()} file. Export the part again.`);
   if (parsed.parts.length > maxParts) throw new Error("Choose an assembly with at most 5,000 parts.");
@@ -62,7 +62,7 @@ function check(parsed: Parsed, name: string) {
 
 // A file can hold vertices that no triangle uses. Nobody sees them, but they would stretch the
 // bounding box and be measured.
-function dropUnused(p: ParsedPart) {
+export function dropUnused(p: ParsedPart) {
   const { positions, index } = p, count = positions.length / 3;
   const place = new Uint32Array(count); // plain loops, a mesh can have millions of triangles
   for (let i = 0; i < index.length; i++) place[index[i]] = 1;
@@ -82,7 +82,7 @@ function combine(parsed: Parsed) {
   parsed.parts = [{ ...join(parsed.parts), name: "Model", node: "Model", unnamed: true, path: ["Model"] }];
 }
 
-const boundsOf = (parts: ParsedPart[]) => {
+export const boundsOf = (parts: ParsedPart[]) => {
   const box = new Box3();
   for (const p of parts) box.union(new Box3().setFromArray(p.positions));
   return box;

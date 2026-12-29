@@ -36,6 +36,25 @@ class CommentTest(unittest.TestCase):
             self.assertNotIn("No changes detected", body)
             self.assertNotIn("Preview in browser", body)
 
+    def test_what_an_added_file_holds_is_one_line(self):
+        def line(mode="standard", **more):
+            body = render(report({"state": "added", "fileStatus": "A", "headPath": "new.step", "basePath": None, **more}), mode, None)
+            self.assertIn("1 added or deleted without comparison", body)
+            if mode == "brief":
+                return body
+            rows = [row for row in body.split("\n") if "new.step" in row]
+            self.assertEqual(len(rows), 1)
+            return rows[0]
+        model = {"dimensionsMm": [120, 80.25, 40.00001], "parts": 12}
+        self.assertEqual(line(), "| `new.step` | Added |")
+        self.assertEqual(line(contents=model), "| `new.step` | Added · 120 × 80.25 × 40 mm · 12 parts |")
+        self.assertEqual(line("full", contents={**model, "parts": 1}), "| `new.step` | Added · 120 × 80.25 × 40 mm · 1 part |")
+        self.assertNotIn("120", line("brief", contents=model))
+        self.assertEqual(line(contents={"dimensionsMm": [0.12, 0.00004, 0], "assumedUnit": "mm"}),
+                         "| `new.step` | Added · 0.12 × 4e-05 × 0 mm · no unit in the file, read as mm |")
+        self.assertEqual(line(contents=model, exactExistingBlob=True),
+                         "| `new.step` | Added · 120 × 80.25 × 40 mm · 12 parts (exact Git blob match with an unchanged file) |")
+
     def test_public_preview(self):
         data = report(dict(file(), basePath="arm v1.step", headPath="arm#2.step", fileStatus="R90"))
         data.update(baseCommit="a" * 40, headCommit="b" * 40)

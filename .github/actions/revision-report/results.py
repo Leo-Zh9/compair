@@ -122,7 +122,9 @@ def collect(files, fail_on, prints, example=False, copies=()):
             word, gone = ("Added", "basePath") if status == "A" else ("Deleted", "headPath")
             evidence = status == "A" and new in copies
             note = " (exact Git blob match with an unchanged file)" if evidence else ""
-            text.append(f"- {word} {name(new)}{note}\n")
+            if status == "A" and (found := result_file.load_contents(RESULTS / f"{i}.added.json")):
+                record["contents"] = found
+            text.append(f"- {word} {name(new)}{render_comment.contents(record)}{note}\n")
             if evidence:
                 record["exactExistingBlob"] = True
             # To a policy a deleted file is removed and a new one is added. A copy of a file that is there adds nothing.

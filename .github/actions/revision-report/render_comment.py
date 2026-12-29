@@ -144,6 +144,21 @@ def remarks(file, differs=True):
     return [r["text"] for r in file.get("report", {}).get("remarks") or [] if r["differs"] is differs]
 
 
+def contents(file):
+    """What an added file holds, for the end of its line. Without it nobody could read the file, or not all of it."""
+    found = file.get("contents")
+    if not found:
+        return ""
+    # A model that was drawn in meters and read in millimeters is very small.
+    size = " × ".join(mm(x) if x >= 1 else f"{x:.3g}" for x in found["dimensionsMm"])
+    words = [f"{size} mm"]
+    if unit := found.get("assumedUnit"):
+        words.append(f"no unit in the file, read as {unit}")
+    if parts := found.get("parts"):
+        words.append(count(parts, "part"))
+    return "".join(f" · {word}" for word in words)
+
+
 def coverage(file):
     return file.get("report", {}).get("coverage") or {}
 
@@ -609,7 +624,7 @@ def other_rows(file):
         unchanged = "No other changes detected" if texts else "No changes detected within supported checks"
         if remarks(file, differs=False):  # a remark can name input that was not compared
             unchanged = f"No {'other ' if texts else ''}listed changes; see the notes below"
-        state = {"added": "Added", "deleted": "Deleted"}.get(file["state"], unchanged)
+        state = {"added": "Added" + contents(file), "deleted": "Deleted"}.get(file["state"], unchanged)
         if file["state"] == "added" and file.get("exactExistingBlob") is True:
             state += " (exact Git blob match with an unchanged file)"
         if file["state"] in MISSING:
