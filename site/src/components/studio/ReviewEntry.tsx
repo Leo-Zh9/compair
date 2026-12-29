@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
+import { WorkbenchIntro } from "@/components/WorkbenchIntro";
 import type { Settings } from "@/formats/settings";
 import { githubLink } from "@/lib/review";
 import { exactSample } from "@/lib/samples";
@@ -88,7 +89,12 @@ export function ReviewEntry() {
             <a className="studio-primary-btn" href="?files=1">Choose files</a>
             <Link href="/">Return home</Link>
           </div>
-        ) : <div className="studio-loading-pill studio-surface-bar" role="status">Opening review…</div>}
+        ) : (
+          <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
+            <WorkbenchIntro />
+            <div className="studio-loading-pill noscript:hidden!" role="status">Opening review…</div>
+          </div>
+        )}
       </main>
     </div>
   );

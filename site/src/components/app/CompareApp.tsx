@@ -5,6 +5,7 @@
 
 import dynamic from "next/dynamic";
 import { IconExternal, PrScope } from "@/components/PrScope";
+import { WorkbenchIntro } from "@/components/WorkbenchIntro";
 import { FilesTrigger, StudioBrand, ThemeButton } from "@/components/TopBar";
 import { studioActions } from "../studio/studioActions";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1111,7 +1112,11 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
                 />
               </ViewerGuard>
             )}
-            {(message || unavailable) && (
+            {!canonical && !prefsReady ? (
+              <div className="absolute inset-0 overflow-auto p-4 text-center text-muted">
+                <WorkbenchIntro />
+              </div>
+            ) : (message || unavailable) && (
               <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-muted" role="status">
                 <p>{message || unavailable}</p>
                 {previewError && (preview
