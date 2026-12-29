@@ -117,3 +117,34 @@ test("lines, points and elements that are not measured are never called the same
   const colored = '<robot name="r"><material name="red"/><link name="base"/></robot>';
   assert.equal((await run("a.urdf", colored, robot(""))).remarks, undefined);
 });
+test("another export of the same lines and beams is the same, and a move of 0.002 mm is not", async () => {
+  const said = async (a, b) => (await compare(a, b, noCad)).report.remarks.map((r) => r.differs);
+  // Edges of a model far from the origin, once placed by their node and once written where they are, in meters.
+  const points = Array.from({ length: 600 }, (_, i) => ((i * 37) % 997) / 1000);
+  const edges = (values, move = 0) => {
+    const data = Buffer.from(Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, ...values]).buffer);
+    const view = (byteOffset, count) => ({ buffer: 0, byteOffset, byteLength: 12 * count });
+    const accessor = (bufferView, count) => ({ bufferView, componentType: 5126, count, type: "VEC3", min: [0, 0, 0], max: [9, 9, 9] });
+    return file("a.gltf", JSON.stringify({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1] }],
+      nodes: [{ mesh: 0 }, { mesh: 1, translation: [move, 0, 0] }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }, { primitives: [{ mode: 1, attributes: { POSITION: 1 } }] }],
+      accessors: [accessor(0, 3), accessor(1, values.length / 3)], bufferViews: [view(0, 3), view(36, values.length / 3)],
+      buffers: [{ byteLength: data.length, uri: "data:application/octet-stream;base64," + data.toString("base64") }] }));
+  };
+  for (const move of [0.2, 1.3, 5.7]) {
+    const baked = points.map((v, i) => (i % 3 ? v : v + move));
+    assert.deepEqual(await said(edges(points, move), edges(baked)), [false]);
+    // The same segments, last first and each from its other end.
+    const turned = Array.from({ length: 100 }, (_, i) => baked.slice(6 * i, 6 * i + 6)).reverse().flatMap((s) => [...s.slice(3), ...s.slice(0, 3)]);
+    assert.deepEqual(await said(edges(points, move), edges(turned)), [false]);
+    assert.deepEqual(await said(edges(points, move), edges(baked.map((v, i) => (i === 300 ? v + 0.000005 : v)))), [true]);
+  }
+  const lattice = (unit, side, radius) => ({ name: "a.3mf", bytes: zipSync({ "3D/3dmodel.model": strToU8(
+    `<model unit="${unit}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1"><mesh><vertices>` +
+    `<vertex x="0" y="0" z="0"/><vertex x="${side}" y="0" z="0"/><vertex x="0" y="${side}" z="0"/></vertices>` +
+    `<triangles><triangle v1="0" v2="1" v3="2"/></triangles><beamlattice radius="${radius}" minlength="${radius}">` +
+    `<beams><beam v1="0" v2="1" cap1="sphere"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build></model>`) }) });
+  // The second remark is about the colors and settings of a 3MF, which are not compared.
+  assert.deepEqual(await said(lattice("inch", 0.1, 0.1), lattice("millimeter", 2.54, 2.54)), [false, false]);
+  assert.deepEqual(await said(lattice("millimeter", 2.54, 2.54), lattice("millimeter", 2.54, 2.542)), [true]);
+});
