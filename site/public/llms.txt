@@ -19,7 +19,7 @@
 ## Accuracy and privacy
 
 - The browser samples surfaces and can miss small edits. The geometry threshold defaults to 0.15 mm, and CAD precision is automatic. Exact geometry checks are available for STEP pairs in the GitHub Action; results can be inconclusive. Verify critical tolerances separately.
-- Local file contents stay on the device; review links contain view state and may include file fingerprints or version names, not geometry. Public PR previews fetch public files from GitHub. The GitHub Action runs on the workflow runner and may use Actions minutes. Page views are counted without file contents or names.
+- Local file contents stay on the device; review links contain view state and may include file fingerprints, version names or a linked issue or pull request, not geometry. Public PR previews fetch public files from GitHub. The GitHub Action runs on the workflow runner and may use Actions minutes. Page views are counted without file contents or names.
 - Local comparison requires browser JavaScript; 3D viewing requires WebGL. The website is not an upload API. Reports can be exported as Markdown or JSON.
 
 ## Evidence

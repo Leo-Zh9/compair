@@ -20,6 +20,7 @@ import "../studio/studio.css";
 import "./review-shell.css";
 import { downloadReview, reviewExport } from "@/lib/reviewExport";
 import { seen, type Page } from "@/lib/analytics";
+import { fadeTheme } from "@/lib/themeFade";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
 import { firstChange, githubLink, partName, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
@@ -150,7 +151,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
   }, [prefsReady, theme]);
   const toggleReviewTheme = () => {
     const next = theme === "light" ? "dark" : "light";
-    setTheme(next);
+    fadeTheme(() => setTheme(next));
     writeStudioPrefs({ theme: next });
   };
   const [preview, setPreview] = useState<Preview | null>(null);
