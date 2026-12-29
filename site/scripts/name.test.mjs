@@ -21,7 +21,7 @@ test("the site and the comment have the same name and address", () => {
 });
 
 test("no page or guide has an earlier name", () => {
-  const guides = ["README.md", "docs", "examples", "site/README.md", "site/review", "site/public/samples", "site/scripts/demo"]
+  const guides = ["README.md", "docs", "examples", "site/README.md", "site/public/samples"]
     .flatMap(files).filter((path) => /\.(md|txt)$/.test(path));
   assert.ok(guides.length > 20);
   for (const path of guides)
@@ -77,7 +77,6 @@ const kept = {
   "site/scripts/visibility.test.mjs": ["datum:sample:"],
   "site/src/components/app/ReviewColors.tsx": ["datam:review-colors:v1"],
   "site/scripts/check-review.mjs": ['"datum:"'],
-  "apps/web/lib/hooks.ts": ['"datum."'],
   // The engineering term, in the names of STEP entities.
   "site/src/formats/damagedStep.ts": ["|DATUM|"],
   "workers/geometry/compair_geom/damaged.py": ["|DATUM|"],

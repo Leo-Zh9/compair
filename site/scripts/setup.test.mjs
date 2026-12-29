@@ -41,8 +41,8 @@ test("the job summary opens the local file picker and passes only the pull reque
 
 test("the setup window says for every comment style that private repositories use Actions minutes", () => {
   const cost = "In a private repository, runs use your Actions minutes.";
-  const note = read("src/components/Integration.tsx").match(/<p className="workflow-note">([^]*?)<\/p>/)[1];
-  assert.ok(note.replace(/\{detail === "quiet"[^]*?\}\{" "\}/, "").includes(cost));
+  const note = read("src/components/Integration.tsx").match(/<ul className="workflow-note">([^]*?)<\/ul>/)[1];
+  assert.ok(note.replace(/\{detail === "quiet"[^]*?<\/>\}/, "").includes(cost));
   for (const path of ["../README.md", "../docs/github-review.md"]) assert.ok(read(path).includes(cost), path);
 });
 

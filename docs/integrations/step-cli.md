@@ -4,7 +4,7 @@ The command-line program is called `compair`. It compares two STEP revisions usi
 
 ## Install into a separate directory
 
-From a trusted Compair checkout, the helper builds the same native CLI and installs the locked Python runtime packages used by the GitHub Action. It requires Git, Bash, Python 3.12 and the Go version in [go.mod](../../services/api/go.mod), but does not install Node, Docker, FreeCAD or the database. It builds the committed native sources in a separate directory, ignoring local Go workspaces and build flags, and does not edit your shell configuration. Linux x86-64 has been tested; other platforms are not verified by this helper.
+From a trusted Compair checkout, the helper builds the same native CLI and installs the locked Python runtime packages used by the GitHub Action. It requires Git, Bash, Python 3.12 and the Go version in [go.mod](../../services/api/go.mod), but does not install Node or FreeCAD. It builds the committed native sources in a separate directory, ignoring local Go workspaces and build flags, and does not edit your shell configuration. Linux x86-64 has been tested; other platforms are not verified by this helper.
 
 ```sh
 mkdir -p "$HOME/.local/opt"
@@ -18,7 +18,7 @@ The install downloads dependencies, including native geometry wheels. It does no
 
 ## Install from source
 
-In a Linux or macOS shell with Git, Go (the version in [go.mod](../../services/api/go.mod)) and Python 3.12 installed, choose a checkout you trust. The commands below use the worker's locked runtime dependencies, as the Action does. A standalone CLI comparison does not require the site, Node, pnpm, Docker, PostgreSQL or FreeCAD.
+In a Linux or macOS shell with Git, Go (the version in [go.mod](../../services/api/go.mod)) and Python 3.12 installed, choose a checkout you trust. The commands below use the worker's locked runtime dependencies, as the Action does. A standalone CLI comparison does not require the site, Node or FreeCAD.
 
 ```sh
 git clone https://github.com/Leo-Zh9/compair.git

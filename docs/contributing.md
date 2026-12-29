@@ -55,25 +55,7 @@ For larger changes, describe the problem in an issue before starting a pull requ
 
 ## Run the project
 
-Fork the repository, clone your fork and create a branch from the current `main`. The browser reviewer does not require the full server stack. Use Node 24, then from the repository root:
-
-```sh
-cd site
-npm ci
-npm run dev
-```
-
-Open <http://localhost:3000> and try the affected workflow with both revisions. In another terminal, from `site/`:
-
-```sh
-npm run typecheck
-npm test
-npm run build
-npx playwright install chromium
-npm run test:browser
-```
-
-For the browser test, keep the site running. See the [development guide](development.md) for how to use another URL and for the exact STEP pipeline, full workbench and benchmark setup.
+Fork the repository, clone your fork and create a branch from the current `main`. The [development guide](development.md) has the setup and the checks for the [site](development.md#site) and for the [exact STEP tools](development.md#exact-step-tools). Try the affected workflow with both revisions.
 
 To reproduce a comparison through the same engine as the browser, from `site/`:
 
@@ -87,7 +69,7 @@ Use your own two files in place of the examples. For example, with two files mea
 COMPAIR_BASE_UNIT=mm COMPAIR_HEAD_UNIT=mm COMPAIR_THRESHOLD=0.15 node scripts/review.mjs old.stl new.stl
 ```
 
-This command does not exercise browser rendering or UI state. For exact STEP changes, use the `compair diff` entry point and `make test` after setting up the Go and Python dependencies, as described in [development](development.md).
+This command does not exercise browser rendering or UI state. For exact STEP changes, use `compair diff` and `make test`.
 
 ## Pull requests
 
