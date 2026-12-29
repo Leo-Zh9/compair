@@ -537,15 +537,14 @@ html[data-studio-theme="dark"] .home,
 .assembly-reset {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: 40px;
   min-height: 40px;
-  padding: 0 6px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--home-ink-2);
-  font: inherit;
-  font-size: 12px;
   transition: background-color 140ms var(--home-ease), color 140ms var(--home-ease);
 }
 
@@ -851,16 +850,6 @@ html[data-studio-theme="dark"] .home,
 
   .assembly-title {
     left: 12px;
-  }
-
-  /* Beside the reset button there is no room, so the hint is left to screen readers. */
-  .assembly-hint:not(:last-child) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .assembly figcaption {

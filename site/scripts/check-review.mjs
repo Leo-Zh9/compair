@@ -23,7 +23,10 @@ async function homeFormats() {
     assert.equal(await p.locator(".pitch-links .home-btn-primary").count(), 1);
     assert.match(await p.getByRole("link", { name: "Compare files", exact: true }).getAttribute("href"), /studio\/\?files=1$/);
     assert.equal(await p.locator(".assembly-title").textContent(), "Jubilee extruder");
-    assert.match(await p.locator(".assembly figcaption").textContent(), /Jubilee by Machine Agency.*CC BY 4.0.*Adapted/);
+    const credit = p.locator(".assembly figcaption small");
+    assert.equal(await credit.textContent(), "Machine Agency · CC BY 4.0 · Adapted");
+    assert.equal(await credit.getByRole("link", { name: "Machine Agency", exact: true }).count(), 1);
+    assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
     const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
@@ -867,16 +870,21 @@ async function mainReview() {
       return last?.rotation[6] === 0 && last.zoom === 1;
     });
     await atFront();
-    await p.getByText("Drag or use arrow keys to rotate").waitFor();
     const resetView = btn("Reset view");
     await resetView.waitFor();
+    assert.equal((await p.locator(".assembly-controls").textContent()).trim(), "", "no visible hint or button text");
+    assert.equal(await model.getAttribute("title"), null, "no tooltip over the revision toggle");
+    assert.match(await model.getAttribute("aria-label"), /arrow keys to rotate/);
     await model.focus();
     await p.keyboard.press("ArrowLeft");
     await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.rotation[6] < -.07);
     await resetView.focus();
     await p.keyboard.press("Enter");
     await atFront();
-    assert.ok(await resetView.evaluate(el => el.getBoundingClientRect().height >= 40));
+    assert.ok(await resetView.evaluate(el => {
+      const button = el.getBoundingClientRect(), card = el.closest(".assembly").getBoundingClientRect();
+      return button.width >= 32 && button.height >= 40 && card.right - button.right < 12 && button.top - card.top < 12;
+    }), "Reset view keeps a comfortable hit area in the top right");
     const sampleReview = p.getByRole("link", { name: "Open this review" });
     assert.equal(await sampleReview.getAttribute("href"), await p.getByRole("link", {name: "Explore sample"}).getAttribute("href"));
     assert.equal(await p.locator(".revision-toggle").evaluate(el => getComputedStyle(el, "::before").transitionDuration), "0s");

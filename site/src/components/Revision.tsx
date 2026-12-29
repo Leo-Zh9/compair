@@ -170,14 +170,13 @@ export function Revision() {
         </div>
         <div className="assembly-controls">
           <span role="status" className="assembly-hint">
-            {mode === "interactive" ? "Drag or use arrow keys to rotate" : mode === "static" ? "Static preview" : "Loading preview…"}
+            {mode === "static" ? "Static preview" : mode === "loading" ? "Loading preview…" : null}
           </span>
           {mode === "interactive" && (
-            <button ref={resetButton} type="button" className="assembly-reset" onClick={() => resetView.current()}>
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <button ref={resetButton} type="button" className="assembly-reset" aria-label="Reset view" title="Reset view" onClick={() => resetView.current()}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 6a5.2 5.2 0 1 1 .5 5M3 2.8V6h3.3" />
               </svg>
-              Reset view
             </button>
           )}
         </div>
@@ -188,7 +187,6 @@ export function Revision() {
             tabIndex={mode === "interactive" ? 0 : -1}
             aria-hidden={mode !== "interactive" ? true : undefined}
             aria-describedby="jubilee-preview-description"
-            title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
             aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
           />
           <div className="revision-wipe" aria-hidden="true" />
@@ -201,7 +199,7 @@ export function Revision() {
       <figcaption>
         <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + DEFAULT_SAMPLE}>Open this review <span aria-hidden="true">↗</span></a>
         <small>
-          <a href={"https://github.com/" + sample.repo}>Jubilee by Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
+          <a href={"https://github.com/" + sample.repo}>Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
         </small>
       </figcaption>
     </figure>
