@@ -91,7 +91,7 @@ export default function DocsPage() {
             <h2 id="integration-title">Integrations</h2>
             <p>Run the comparisons locally in a terminal or integrate the GitHub Action into your repository when browser review is not enough.</p>
             <ul className="docs-links">
-              <li><a href={DOCS_URL + "development.md"}>Command line and self-hosting</a></li>
+              <li><a href={DOCS_URL + "integrations/step-cli.md"}>Command line tool</a></li>
               <li><a href={DOCS_URL + "github-review.md"}>GitHub Action setup and outputs</a></li>
               <li><a href={SOURCE_URL}>Source code and contributions</a></li>
             </ul>
