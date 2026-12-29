@@ -899,7 +899,14 @@ async function drawings() {
       assert.match(await link(), /sel=c%3A0/);
       const details = p.getByRole("region", { name: "Selected part details" });
       assert.match(await details.textContent(), /10\.00 → 15\.00/);
-      assert.doesNotMatch(await details.textContent(), /bounds/);
+      assert.doesNotMatch(await details.textContent(), /bounds/i);
+      await p.getByRole("tab", { name: /All parts/ }).click();
+      const entities = p.getByRole("group", { name: "All parts in assembly" }).getByRole("button");
+      assert.ok(await entities.count() > 1);
+      for (const entity of await entities.all()) {
+        await entity.click();
+        assert.doesNotMatch(await details.textContent(), /bounds/i);
+      }
       await p.goto("about:blank");
       await p.goto(url.replace("unit=mm", "unit=in") + "&change=0");
       await ready(p);

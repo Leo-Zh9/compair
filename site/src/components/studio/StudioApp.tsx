@@ -458,7 +458,6 @@ function instanceMetric(row: ChangeRow, report: Report) {
 }
 
 function selectedDimensions(variant: VariantRevision, index: number) {
-  if (variant.scene.flat) return null;
   const change = variant.report.changes[index];
   for (const side of ["head", "base"] as const) {
     const indices = change.occ[side];
@@ -2307,6 +2306,7 @@ export function StudioApp() {
     selected?.kind === "part" ? selected.path : selectedRow?.assembly ?? "",
   );
   const bounds = useMemo(() => {
+    if (selectedVariant?.scene.flat) return null; // it would measure the drawn line
     if (selected?.kind === "part" && selected.dimsMm.some((n) => n > 0)) {
       return { label: "Bounds (XYZ)", dims: selected.dimsMm };
     }
