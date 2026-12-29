@@ -11,7 +11,7 @@ import { studioActions } from "../studio/studioActions";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remark } from "@/formats/remarks";
 import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } from "@/formats/settings";
-import { fetchPreview, findPreview, parsePreview, pairPreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, previewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { compareFiles, loadSample, prepareReader, readPair } from "@/data";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
@@ -979,11 +979,8 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     document.getElementById(`tab-${tabs[next].id}`)?.focus();
   };
 
-  const workbenchLink = preview && !pairPreview(preview);
   // The address holds one pair of a long list, so a link away from it leaves this tab open.
   const apart = preview && preview.files.length > 3 ? { target: "_blank", rel: "noopener noreferrer" } : {};
-  const canonicalPairLink = preview && !canonical && !workbenchLink
-    ? asset("/studio/?preview=1&review=pair" + location.hash) : null;
   const family = preview ? kind(preview.files[preview.index].next) : result?.report.coverage?.method;
   const modeLabel = family === "drawing" ? "Drawing review" : family === "robot" ? "Robot review" : "Model review";
   if (intro) return (
@@ -1018,10 +1015,9 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
         <div className="studio-topbar-center">
           <span className="review-mode-label" role={canonical ? "status" : undefined}>{modeLabel}</span>
           {!preview && <button type="button" className="studio-top-btn" onClick={() => openSetup(setup)}>GitHub setup</button>}
-          {!canonical && workbenchLink && preview && (
-            <a className="studio-top-btn" href={asset(previewHref(preview))} {...apart}>Open workbench</a>
+          {preview && (
+            <a className="studio-top-btn" href={asset(previewHref(preview))} {...apart}>Open in Studio</a>
           )}
-          {canonicalPairLink && <a className="studio-top-btn" href={canonicalPairLink} {...apart}>Open review in Studio</a>}
         </div>
         <div className="studio-topbar-right">
           <ThemeButton dark={theme === "dark"} onClick={toggleReviewTheme}

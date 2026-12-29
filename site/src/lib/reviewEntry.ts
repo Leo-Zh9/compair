@@ -1,5 +1,4 @@
-import { kind } from "../formats/settings.ts";
-import { parsePreview, pairPreview } from "./githubPreview.ts";
+import { parsePreview } from "./githubPreview.ts";
 import { STUDIO_SAMPLES } from "../components/studio/studioSamples.ts";
 
 export type ReviewEntry = { mode: "studio" | "pair" } | { mode: "error"; message: string };
@@ -7,7 +6,6 @@ export type ReviewEntry = { mode: "studio" | "pair" } | { mode: "error"; message
 // The two viewers have distinct public view-state schemas. Old camera, part,
 // and file-pair links must be interpreted by the reviewer that wrote them.
 const pairState = ["view", "tab", "change", "part", "only", "held", "pos", "solid", "unlinked", "baseCam", "headCam", "wipeCam", "overlayCam", "rev", "pair", "units", "setup"];
-const nativeState = ["layout", "mode", "fade", "sync", "v", "sel", "names"];
 
 /** Resolve the Studio URL without downloading files or selecting a different pair. */
 export function resolveReviewEntry(search: string, fragment: string, oldSampleExists: (name: string) => boolean): ReviewEntry {
@@ -19,11 +17,8 @@ export function resolveReviewEntry(search: string, fragment: string, oldSampleEx
   if (q.has("preview")) {
     if (q.get("preview") !== "1" || q.has("sample") || q.has("files")) return { mode: "error", message: "Invalid GitHub preview link." };
     try {
-      const preview = parsePreview(h);
-      if (pair || legacy) return { mode: "pair" };
-      // Previously shared native view state on a selected model remains native.
-      if (kind(preview.files[preview.index].next) === "model" && nativeState.some(key => q.has(key))) return { mode: "studio" };
-      return { mode: pairPreview(preview) ? "pair" : "studio" };
+      parsePreview(h);
+      return { mode: pair || legacy ? "pair" : "studio" };
     } catch {
       return { mode: "error", message: "Invalid GitHub preview link." };
     }

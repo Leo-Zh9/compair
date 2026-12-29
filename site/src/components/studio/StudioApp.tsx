@@ -13,7 +13,7 @@ import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
@@ -95,10 +95,6 @@ const SHORTCUT_GROUPS = [
 function decisionStorage() {
   try { return window.localStorage; } catch { return null; }
 }
-
-// A long list without a model has no comparison here to hold it, and the address
-// of the two-file reviewer keeps only one pair of it.
-const listedOnlyHere = (p: Preview) => p.files.length > 3 && p.files.every(file => kind(file.next) !== "model");
 
 function roundWipe(v: number): number {
   return Math.round(Math.max(0, Math.min(100, v)) * 10) / 10;
@@ -555,7 +551,6 @@ export function StudioApp({ away, onPair, linkedPull }:
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
-  const [pairReview, setPairReview] = useState<Preview | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -1043,27 +1038,6 @@ export function StudioApp({ away, onPair, linkedPull }:
       compareAbortRef.current?.abort();
       const pairMeta = preview.files[preview.index];
       keepOmitted(preview);
-      if (kind(pairMeta.next) !== "model" || (!opts && preview.files.length <= 3 && pairPreview(preview))) {
-        const href = asset(studioPreviewHref(preview));
-        compareAbortRef.current = null;
-        pendingRestoreRef.current = null;
-        setProgress(null);
-        setLoading(false);
-        setPrError(null);
-        // Do not unload an installed comparison before the other reader has
-        // fetched the new pair. An explicit new tab leaves this review intact.
-        // It also keeps a list that is too long for the address of that tab.
-        if (decisionBindings.current.size || listedOnlyHere(preview)) {
-          setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
-          setPairReview(preview);
-          setFilesTab("pr");
-          setFilesOpen(true);
-        } else {
-          window.location.assign(href);
-        }
-        return;
-      }
-      setPairReview(null);
       const abort = new AbortController();
       compareAbortRef.current = abort;
       if (!opts) pendingRestoreRef.current = null;
@@ -1460,7 +1434,6 @@ export function StudioApp({ away, onPair, linkedPull }:
   const handleLoadPrUrl = useCallback(async () => {
     const trimmed = prUrlInput.trim();
     if (!trimmed) return;
-    setPairReview(null);
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -1923,13 +1896,6 @@ export function StudioApp({ away, onPair, linkedPull }:
     media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   }, []);
-
-  // A list that was only looked at goes with the dialog, which reopens on the review on screen.
-  useEffect(() => {
-    if (filesOpen || !pairReview || source.kind !== "pr") return;
-    setPairReview(null);
-    setPrUrlInput(`https://github.com/${source.preview.repo}/pull/${source.preview.pr}`);
-  }, [filesOpen, pairReview, source]);
 
   const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen && !away;
   useEffect(() => {
@@ -2402,11 +2368,8 @@ export function StudioApp({ away, onPair, linkedPull }:
   const paneCount = 1 + variants.length;
   const prPreview = source.kind === "pr" ? source.preview : null;
   const prPath = prPreview?.files[prPreview.index].next;
-  const listing = pairReview && listedOnlyHere(pairReview) ? pairReview : prPreview;
-  const mixedPrListing = !!listing && listing.files.length > 3 &&
-    listing.files.some(file => kind(file.next) === "model") && listing.files.some(file => kind(file.next) !== "model");
-  const pinnedPrListing = !!listing && !listing.run && listing.files.length === 1 &&
-    !!listing.total && parseInt(listing.total, 10) > 3;
+  const pinnedPrListing = !!prPreview && !prPreview.run && prPreview.files.length === 1 &&
+    !!prPreview.total && parseInt(prPreview.total, 10) > 3;
   const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : "v1";
   const intakeName = source.kind === "sample" ? source.label
     : source.kind === "pr" ? source.preview.repo.split("/").at(-1) || source.preview.repo
@@ -3912,7 +3875,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     placeholder="https://github.com/owner/repo/pull/123"
                     aria-label="GitHub pull request URL"
                     value={prUrlInput}
-                    onChange={(e) => { setPrUrlInput(e.target.value); setPairReview(null); }}
+                    onChange={(e) => setPrUrlInput(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -3923,37 +3886,30 @@ export function StudioApp({ away, onPair, linkedPull }:
 
                   <p className="studio-source-note">Open a public pull request to choose a supported old/new file pair. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
 
-                  {listing && (
+                  {prPreview && (
                     <div className="studio-pr-files">
                       <label htmlFor="studio-pr-file">File to compare</label>
                       <select
                         id="studio-pr-file"
-                        value={listing.index}
+                        value={prPreview.index}
                         disabled={!!progress}
-                        aria-describedby={`studio-pr-file-note${mixedPrListing || pinnedPrListing ? " studio-pr-route-note" : ""}`}
-                        onChange={(event) => void loadPrPreview({ ...listing, index: Number(event.target.value) })}
+                        aria-describedby={`studio-pr-file-note${pinnedPrListing ? " studio-pr-route-note" : ""}`}
+                        onChange={(event) => void loadPrPreview({ ...prPreview, index: Number(event.target.value) })}
                       >
-                        {listing.files.map((file, index) => (
-                          <option key={file.next} value={index}>{file.next}{kind(file.next) === "model" ? "" : " (report viewer)"}</option>
+                        {prPreview.files.map((file, index) => (
+                          <option key={file.next} value={index}>{file.next}</option>
                         ))}
                       </select>
                       <p id="studio-pr-file-note" className="studio-source-note">
-                        {previewNote(listing) || `${listing.files.length} comparable ${listing.files.length === 1 ? "file" : "files"}.`}
+                        {previewNote(prPreview) || `${prPreview.files.length} comparable ${prPreview.files.length === 1 ? "file" : "files"}.`}
                       </p>
-                      {listing.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
-                      {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.</p>}
+                      {prPreview.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
                       {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
-                      <a className="studio-source-link" href={`https://github.com/${listing.repo}/pull/${listing.pr}/files`}>See all changed files on GitHub <IconExternal /></a>
+                      <a className="studio-source-link" href={`https://github.com/${prPreview.repo}/pull/${prPreview.pr}/files`}>See all changed files on GitHub <IconExternal /></a>
                     </div>
                   )}
 
                   {prError && <div className="studio-error-line">{prError}</div>}
-                  {pairReview && (
-                    <div className="studio-source-note" role="status">
-                      <p>{mixedPrListing ? pairReview.files[pairReview.index].next + " uses the two-file reviewer." : "This pull request uses the two-file reviewer."}{activeVariant && " Your current comparison stays open."}</p>
-                      <a className="studio-source-link" href={asset(studioPreviewHref(pairReview))} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
-                    </div>
-                  )}
 
                   <button
                     type="button"

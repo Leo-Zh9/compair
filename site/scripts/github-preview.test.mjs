@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePreview, previewHref, studioPreviewHref, pairPreview, previewNote, previewParams, previewScope, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
+import { parsePreview, previewHref, previewNote, previewParams, previewScope, fetchPreview, findPreview, pullLink } from "../src/lib/githubPreview.ts";
 
 const params = () => new URLSearchParams({
   repo: "owner/repo", pr: "6", run: "120", base: "a".repeat(40), head: "b".repeat(40),
@@ -17,7 +17,7 @@ test("GitHub preview preserves commit pairs, renames and units for shared views"
   assert.equal(p.index, 1);
   assert.equal(p.settings.tolerance, 0.12);
   const robot = new URL(previewHref(p), "https://compair.test");
-  assert.equal(robot.pathname, "/compare/");
+  assert.equal(robot.pathname, "/studio/");
   assert.deepEqual(parsePreview(new URLSearchParams(robot.hash.slice(1))), p);
   const model = new URL(previewHref({ ...p, index: 0 }), robot.origin);
   assert.equal(model.pathname, "/studio/");
@@ -315,29 +315,26 @@ test("Studio discovers every valid pair lazily but a large PR link pins only the
 test("mixed, drawing-only and cut off lists keep every pair and pin the selected one", async t => {
   const mixed = (await find(t, json(pull), json(diff(edit("a.urdf"),edit("b.dxf"),edit("c.obj"),edit("d.stl"),edit("e.step"))))).preview;
   assert.equal(mixed.index,2); assert.equal(mixed.files.length,5);
-  assert.equal(new URL(previewHref(mixed),"https://compair.test").pathname,"/studio/");
-  assert.equal(new URL(previewHref({...mixed,index:0}),"https://compair.test").pathname,"/compare/");
-  assert.equal(pairPreview(mixed),false);
-  assert.equal(pairPreview({...mixed,index:0}),true);
-  const modelLink=new URL(studioPreviewHref(mixed),"https://compair.test");
-  const robotLink=new URL(studioPreviewHref({...mixed,index:0}),"https://compair.test");
-  assert.equal(modelLink.pathname,"/studio/");
-  assert.equal(modelLink.searchParams.has("review"),false);
-  assert.equal(robotLink.pathname,"/studio/");
-  assert.equal(robotLink.searchParams.get("review"),"pair");
+  const modelLink=new URL(previewHref(mixed),"https://compair.test");
+  const robotLink=new URL(previewHref({...mixed,index:0}),"https://compair.test");
+  for (const link of [modelLink,robotLink]) {
+    assert.equal(link.pathname,"/studio/");
+    assert.equal(link.search,"?preview=1");
+  }
+  assert.deepEqual(parsePreview(new URLSearchParams(modelLink.hash.slice(1))).files,[{old:"c.obj",next:"c.obj"}]);
   assert.deepEqual(parsePreview(new URLSearchParams(robotLink.hash.slice(1))).files,[{old:"a.urdf",next:"a.urdf"}]);
   const smallMixed=(await find(t, json(pull), json(diff(edit("a.obj"),edit("b.urdf"),edit("c.dxf"))))).preview;
-  assert.equal(pairPreview(smallMixed),true);
-  const smallLink=new URL(studioPreviewHref(smallMixed),"https://compair.test");
-  assert.equal(smallLink.searchParams.get("review"),"pair");
+  const smallLink=new URL(previewHref(smallMixed),"https://compair.test");
+  assert.equal(smallLink.pathname,"/studio/");
+  assert.equal(smallLink.search,"?preview=1");
   assert.equal(parsePreview(new URLSearchParams(smallLink.hash.slice(1))).files.length,3);
   const drawings = [edit("a.urdf"),edit("b.dxf"),edit("c.urdf"),edit("d.dxf")];
   const drawn = (await find(t, json(pull), json(diff(...drawings)))).preview;
   assert.deepEqual(drawn.files.map(f => f.next), ["a.urdf", "b.dxf", "c.urdf", "d.dxf"]);
   assert.equal(drawn.index, 0);
   assert.equal(drawn.total, undefined);
-  const fourth = { ...drawn, index: 3 }, fourthLink = new URL(studioPreviewHref(fourth), "https://compair.test");
-  assert.equal(fourthLink.searchParams.get("review"), "pair");
+  const fourth = { ...drawn, index: 3 }, fourthLink = new URL(previewHref(fourth), "https://compair.test");
+  assert.equal(fourthLink.search, "?preview=1");
   assert.deepEqual(parsePreview(new URLSearchParams(fourthLink.hash.slice(1))).files, [{ old: "d.dxf", next: "d.dxf" }]);
   const calls = [];
   const mock = t.mock.method(globalThis, "fetch", async url => { calls.push(url); return new Response("0"); });
