@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel } from "../src/components/studio/localComparison.ts";
+import { canLackUnit, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile } from "../src/components/studio/localComparison.ts";
 
 const file = name => new File(["data"], name);
 const slot = (id, name, unit = "mm", customName = "") => ({ id, file: name === null ? null : file(name), unit, customName });
@@ -9,8 +9,8 @@ test("the workbench retains its default request and model family", () => {
   const result = localComparison(file("BASE.OBJ"), "mm", [slot(1, "head.STL")], localDefaults);
   assert.deepEqual(result[0].settings, { base: "mm", head: "mm", tolerance: 0.15, precision: "auto" });
   assert.ok(Object.isFrozen(result[0].settings));
-  assert.equal(unitlessModel(file("old.BREP")), true);
-  assert.equal(unitlessModel(file("old.DXF")), false);
+  assert.equal(canLackUnit(file("old.BREP")), true);
+  assert.equal(canLackUnit(file("old.3MF")), false);
   assert.equal(needsCadPrecision(file("old.IGS")), true);
   assert.equal(needsCadPrecision(file("old.GLTF")), false);
 });
@@ -32,6 +32,12 @@ test("base settings are shared; filled stable slots retain their own units and n
   assert.equal(pairs[0].settings.head, "m");
   assert.equal(pairs[0].settings.tolerance, 0.02);
   assert.deepEqual(localComparison(base, "cm", slots.filter(s => s.id !== 7), draft).map(p => p.id), [13, 18]);
+});
+
+test("a drawing has a unit for each file, and no surface threshold", () => {
+  assert.equal(canLackUnit(file("old.DXF")), true);
+  assert.deepEqual(localComparison(file("old.dxf"), "mm", [slot(1, "new.DXF", "in")], { tolerance: 0.4, precision: "auto" })[0].settings,
+    { base: "mm", head: "in", tolerance: 0.15, precision: "auto" });
 });
 
 test("replacement resets only the replaced file's unit; embedded units are not overridden", () => {

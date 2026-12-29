@@ -9,7 +9,8 @@ export type LocalSlot = { id: number; file: File | null; customName: string | nu
 export type LocalOptions = { tolerance: number; precision: Precision };
 export const localDefaults: Readonly<LocalOptions> = Object.freeze({ tolerance: defaults.tolerance, precision: "auto" });
 
-export const unitlessModel = (file: File | null) => !!file && /^(stl|obj|brep)$/.test(ext(file.name));
+// A DXF that states its unit is read in that one.
+export const canLackUnit = (file: File | null) => !!file && /^(stl|obj|brep|dxf)$/.test(ext(file.name));
 export const needsCadPrecision = (file: File | null) => !!file && formatForExtension(ext(file.name))?.group === "cad";
 
 export const isModel = (file: File | null) => !!file && formatForExtension(ext(file.name))?.family === "model";
@@ -28,8 +29,8 @@ export function localComparison(base: File, baseUnit: Unit, slots: readonly Loca
   const model = isModel(base);
   return filled.map(slot => {
     const settings: RequestedSettings = {
-      base: unitlessModel(base) ? baseUnit : defaults.base,
-      head: unitlessModel(slot.file) ? slot.unit : defaults.head,
+      base: canLackUnit(base) ? baseUnit : defaults.base,
+      head: canLackUnit(slot.file) ? slot.unit : defaults.head,
       tolerance: model ? options.tolerance : defaults.tolerance,
       precision: needsCadPrecision(base) || needsCadPrecision(slot.file) ? options.precision : "auto",
     };
@@ -57,7 +58,7 @@ export function refitLocalBatch(batch: InstalledLocalBatch, variantId: string, h
   if (!target || !Object.hasOwn(units, hint.unit)) return null;
   const file = hint.side === "base" ? batch.baseFile : hint.side === "head" ? target.file : null;
   const previous = hint.side === "base" ? batch.baseUnit : target.unit;
-  if (!unitlessModel(file) || hint.unit === previous) return null;
+  if (!canLackUnit(file) || hint.unit === previous) return null;
   return {
     baseFile: batch.baseFile,
     baseUnit: hint.side === "base" ? hint.unit : batch.baseUnit,

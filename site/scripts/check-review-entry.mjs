@@ -10,7 +10,7 @@ export async function checkReviewEntry() {
     args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   const [base, head] = ["a", "b"].map(c => c.repeat(40));
-  const plate = radius => ["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100", "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n");
+  const plate = (radius, by = 1) => ["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", 200 * by, "20", "0", "10", 200 * by, "20", 100 * by, "10", "0", "20", 100 * by, "0", "CIRCLE", "5", "B", "8", "0", "10", 50 * by, "20", 50 * by, "40", radius * by, "0", "ENDSEC", "0", "EOF"].join("\n");
   const mesh = height => `o part\nv 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`;
   const text = (name, content) => ({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
   const arms = await Promise.all([1, 2].map(async i => text(`arm-v${i}.urdf`, await readFile(new URL(`../public/examples/arm-v${i}.urdf`, import.meta.url)))));
@@ -242,6 +242,24 @@ export async function checkReviewEntry() {
       await p.waitForTimeout(1000);
       const now = new URLSearchParams(new URL(await share(p)).hash.slice(1));
       assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", "c:0", camera]);
+    }
+    // A drawing that states no unit has the one of the link, and its decisions belong to that unit.
+    const inches = text("in.dxf", plate(10)), stated = text("stated.dxf", "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n" + plate(10));
+    const inMm = text("mm.dxf", plate(10, 25.4));
+    for (const [files, units, flagged] of [[[inMm, inches], "mm,in"], [[inMm, stated], "mm,cm"], [plans, "in,in", "false"], [plans, "mm,mm", "false"], [plans, "in,in", "true"]]) {
+      await p.goto("about:blank");
+      await p.goto(root + `compare/?files=1#pair=${files.map(digest).join("-")}&units=${units},0.15&view=wipe&change=0`);
+      await picker(p).getByText("Choose the files of this link").waitFor();
+      for (const [i, file] of files.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+      await picker(p).locator(".studio-comparison-settings summary").click();
+      const labels = ["Base", "v1"].map(name => picker(p).getByLabel(name + " file units (if unspecified)"));
+      assert.deepEqual(await Promise.all(labels.map(label => label.inputValue())), units.split(","));
+      await compare(p, []);
+      await drawing(p).waitFor();
+      assert.equal(await rows(p).count(), flagged ? 1 : 0, `${files[1].name} with ${units}`);
+      assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("units"), units + ",0.15,auto");
+      if (flagged) assert.equal(await pressed(p, "Flag"), flagged, units);
+      if (flagged === "false" && units === "in,in") await btn(p, "Flag").click();
     }
     console.log("links for local files hold the view and need the same files");
 

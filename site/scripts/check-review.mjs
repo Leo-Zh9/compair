@@ -895,6 +895,16 @@ async function drawings() {
       assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
       near((await camera()).distance, Math.hypot(200, 250, 150), 1);
       assert.ok((await drawn()).right > 0);
+      // Its change is still selected, without the size of the drawn line.
+      assert.match(await link(), /sel=c%3A0/);
+      const details = p.getByRole("region", { name: "Selected part details" });
+      assert.match(await details.textContent(), /10\.00 → 15\.00/);
+      assert.doesNotMatch(await details.textContent(), /bounds/);
+      await p.goto("about:blank");
+      await p.goto(url.replace("unit=mm", "unit=in") + "&change=0");
+      await ready(p);
+      await details.getByText(/254(\.0+)? → 381(\.0+)?/).waitFor();
+      assert.match(p.url(), /unit=in&/);
 
       // A robot after a drawing has the 3D view again.
       const arms = ["arm-v1.urdf", "arm-v2.urdf"].map(fixture);
@@ -1390,7 +1400,7 @@ async function mainReview() {
     console.log("the Report tab does not repeat the page");
 
     // A reload asks for the same files, with their units, and the decisions come back.
-    for (const [width, pair, unit] of [[1440, [base, head]], [390, [pyramid(5), pyramid(8)], "in"]]) {
+    for (const [width, pair, unit] of [[1440, [base, head]], [390, [pyramid(5), pyramid(8)], "in"], [1440, drawingPair(), "in"]]) {
       await p.setViewportSize({ width, height: 844 });
       await p.goto(root + "studio/?files=1");
       await openPicker(p);
@@ -1478,9 +1488,10 @@ async function mainReview() {
     await show("1", "table.step");
     await ready(p);
     await plates.waitFor();
-    // The link of a comment, also with a view of the earlier viewer.
+    // The link of a comment, also with a view of the earlier viewer. It read STEP less finely, so its change 1 can be another.
     const table = new URL(p.url()).hash;
-    for (const [own, pressed, selected] of [["", "Single view", 0], ["&view=split", "Side by side", 0], ["&view=wipe&change=1", "Wipe", 1]]) {
+    for (const [own, pressed, selected] of [["", "Single view", 0], ["&view=split", "Side by side", 0], ["&view=wipe&change=1", "Wipe", 0],
+      ["&mode=wipe&sel=c%3A1", "Wipe", 1]]) {
       await p.goto("about:blank");
       await p.goto(root + "compare/?preview=1" + table + own);
       await ready(p);

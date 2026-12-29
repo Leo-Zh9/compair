@@ -24,7 +24,7 @@ import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedRev
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
 import { linkedFiles, linkView, pairUnits, type LinkedFiles, type LinkView } from "./studioLink";
@@ -80,6 +80,7 @@ const DrawingStage = dynamic(() => import("./DrawingStage").then(mod => mod.Draw
 type PanelTab = "changes" | "parts" | "bom" | "about";
 
 const NO_DECISIONS: Decisions = {};
+const unlessStated = (file: File | null) => file && ext(file.name) === "dxf" && " (if unspecified)";
 const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
 
 const SHORTCUT_GROUPS = [
@@ -457,6 +458,7 @@ function instanceMetric(row: ChangeRow, report: Report) {
 }
 
 function selectedDimensions(variant: VariantRevision, index: number) {
+  if (variant.scene.flat) return null;
   const change = variant.report.changes[index];
   for (const side of ["head", "base"] as const) {
     const indices = change.occ[side];
@@ -1082,8 +1084,9 @@ export function StudioApp() {
           base: { commit: preview.base, path: pairMeta.old },
           head: { commit: preview.head, path: pairMeta.next }, settings,
         }, rev.report, rev.scene);
-        // The earlier viewer read CAD files less finely, so its rows there can be other changes.
-        if (![oldFile, newFile].some(needsCadPrecision)) moveEarlierDecisions(scope, "compair:github:" +
+        // The earlier viewer read CAD files less finely, so its rows and parts can be others.
+        const cad = [oldFile, newFile].some(needsCadPrecision);
+        if (!cad) moveEarlierDecisions(scope, "compair:github:" +
           JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]), decisionStorage());
         if (!installReview(abort, { kind: "pr", preview }, [rev], [scope])) return;
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
@@ -1095,6 +1098,9 @@ export function StudioApp() {
         }
         setFilesOpen(false);
         setFitKey((k) => k + 1);
+        const view = pendingRestoreRef.current;
+        if (cad && view?.earlier)
+          pendingRestoreRef.current = { ...view, change: undefined, partNumber: undefined, hideNumbers: undefined, onlyNumbers: undefined };
         applyPendingRestore([rev], `pr:${preview.repo}#${preview.pr}`);
         rememberReview(pullRequestReview(preview));
         const url = new URL(window.location.href);
@@ -2319,11 +2325,11 @@ export function StudioApp() {
     const binding = installedLocal?.nameSlots.find(item => item.id === slot.id && item.file === slot.file);
     return binding ? versionNames[`${sourceKey}:${binding.variantId}`] ?? "" : "";
   };
-  const customSettings = localOptions.tolerance !== localDefaults.tolerance ||
-    ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
-    (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
-    filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
   const pickedModel = [localBase, ...filledNewFiles].some(isModel);
+  const customSettings = (pickedModel && localOptions.tolerance !== localDefaults.tolerance) ||
+    ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
+    (canLackUnit(localBase) && localBaseUnit !== defaults.base) ||
+    filledNewSlots.some(slot => canLackUnit(slot.file) && slot.unit !== defaults.head);
   let draftError = "";
   if (localBase && filledNewFiles.length) {
     try {
@@ -3785,20 +3791,20 @@ export function StudioApp() {
                     )}
                   </div>
 
-                  {pickedModel && (
+                  {(pickedModel || [localBase, ...filledNewFiles].some(canLackUnit)) && (
                     <details className="studio-comparison-settings">
                       <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                       <fieldset disabled={!!progress}>
                         <p className="studio-source-note">Choose the same files and settings to restore saved decisions.</p>
-                        {unitlessModel(localBase) && (
-                          <label>Base file units
+                        {canLackUnit(localBase) && (
+                          <label>Base file units{unlessStated(localBase)}
                             <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
                               {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
                             </select>
                           </label>
                         )}
-                        {localNewSlots.map((slot, index) => unitlessModel(slot.file) && (
-                          <label key={slot.id}>v{index + 1} file units
+                        {localNewSlots.map((slot, index) => canLackUnit(slot.file) && (
+                          <label key={slot.id}>v{index + 1} file units{unlessStated(slot.file)}
                             <select value={slot.unit} onChange={e => {
                               const unit = e.target.value as Unit;
                               setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));

@@ -17,7 +17,7 @@ export interface LinkView {
   hide?: string[];
   isolate?: boolean;
   revision?: string; // of the sample that the link was made for
-  // The earlier viewer numbered the parts.
+  earlier?: true; // made by the earlier viewer, which numbered the parts
   partNumber?: number;
   hideNumbers?: number[];
   onlyNumbers?: number[];
@@ -59,6 +59,7 @@ function earlierView(q: URLSearchParams): LinkView {
   const isolate = q.has("held") && (change ?? partNumber) !== undefined;
   const picked = partNumber !== undefined && (isolate || change === undefined);
   return {
+    earlier: true,
     layout: view === "split" ? "split" : "single",
     mode: view === "split" ? undefined : view,
     sync: !q.has("unlinked"),

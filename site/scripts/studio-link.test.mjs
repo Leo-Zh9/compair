@@ -25,10 +25,10 @@ test("a link to local files has its view behind the #", () => {
 
 test("a link of the earlier viewer opens the same view", () => {
   assert.deepEqual(view(`?view=wipe&tab=changes&sample=x&rev=abc-def&pos=30&wipeCam=${camera},1&hide=2,x,5&change=0&part=7&solid=1`, ""), {
-    layout: "single", mode: "wipe", sync: true, wipe: 30, camera, revision: "abc-def", change: 0, isolate: false, hideNumbers: [2, 5],
+    earlier: true, layout: "single", mode: "wipe", sync: true, wipe: 30, camera, revision: "abc-def", change: 0, isolate: false, hideNumbers: [2, 5],
   });
   assert.deepEqual(view(`?review=pair&view=split&tab=about&sample=x&baseCam=9,9,9,0,0,0&headCam=${camera}&only=1,4&unlinked=1`, ""), {
-    layout: "split", sync: false, wipe: "selection", tab: "about", camera, isolate: false, onlyNumbers: [1, 4],
+    earlier: true, layout: "split", sync: false, wipe: "selection", tab: "about", camera, isolate: false, onlyNumbers: [1, 4],
   });
   // Isolate named what stays hidden without it, and the part that it was used on.
   const isolated = view("?files=1", `#view=overlay&pair=${base}-${head}&units=mm,mm,0.15&only=7&held=3&change=0&part=7`);
@@ -37,7 +37,7 @@ test("a link of the earlier viewer opens the same view", () => {
   assert.equal(isolated.onlyNumbers, undefined);
   assert.equal(view("?sample=x&change=2", "").mode, "overlay");
   assert.deepEqual(view("?preview=1", "#repo=o/r&old=a.stl&change=2"),
-    { layout: "single", mode: "wipe", sync: true, wipe: "selection", change: 2, isolate: false });
+    { earlier: true, layout: "single", mode: "wipe", sync: true, wipe: "selection", change: 2, isolate: false });
 });
 
 test("the files of a link are named by fingerprints, units and settings", () => {
