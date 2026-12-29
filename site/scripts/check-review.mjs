@@ -1,4 +1,3 @@
-import "./check-discovery.mjs";
 import { checkDocs } from "./check-docs.mjs";
 import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
@@ -633,7 +632,7 @@ async function drawings() {
     await browser.close();
   }
 }
-(async () => {
+async function mainReview() {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
@@ -2615,38 +2614,53 @@ async function drawings() {
   } finally {
     await browser.close();
   }
-  await checkDocs();
-  await homeFormats();
-  await homeWipe();
-  await touchFiles();
-  await previewNames();
-  await endlessBrep();
-  await refusedWebGL();
-  await withoutWebGL();
-  await drawings();
-  await memoryBudget();
-  await reviewAppearance();
-  await studioDepthPrecision();
-  await studioHoverCoalescing();
-  await studioNativeIntake();
-  await studioSampleAbort();
-  await studioClippedPicking();
-  await studioVariantExport();
-  await studioLazyPrPairs();
-  await studioMixedPrPairs();
-  await robotPrPairs();
-  await studioWholeFitResize();
-  await studioDecisionPersistence();
-  await studioBatchMemoryReservation();
-  await studioOccurrenceIdentity();
-  await studioComparisonSettings();
-  await studioUnitRefit();
-  await studioLocalHistory();
-  await checkResponsive();
-  await checkCompactSplit();
-  await import("./check-local-review-vault.mjs");
-  await import("./check-portable-review.mjs");
-  await checkReviewEntry();
+}
+// CI runs each group in its own job, as SHARD=1/2 and 2/2. Without SHARD, all of them run.
+const groups = [
+  // The main review takes longer than all the others together.
+  [
+    () => import("./check-discovery.mjs"),
+    mainReview,
+  ],
+  [
+    checkDocs,
+    homeFormats,
+    homeWipe,
+    touchFiles,
+    previewNames,
+    endlessBrep,
+    refusedWebGL,
+    withoutWebGL,
+    drawings,
+    memoryBudget,
+    reviewAppearance,
+    studioDepthPrecision,
+    studioHoverCoalescing,
+    studioNativeIntake,
+    studioSampleAbort,
+    studioClippedPicking,
+    studioVariantExport,
+    studioLazyPrPairs,
+    studioMixedPrPairs,
+    robotPrPairs,
+    studioWholeFitResize,
+    studioDecisionPersistence,
+    studioBatchMemoryReservation,
+    studioOccurrenceIdentity,
+    studioComparisonSettings,
+    studioUnitRefit,
+    studioLocalHistory,
+    checkResponsive,
+    checkCompactSplit,
+    () => import("./check-local-review-vault.mjs"),
+    () => import("./check-portable-review.mjs"),
+    checkReviewEntry,
+  ],
+];
+(async () => {
+  const [shard, total] = (process.env.SHARD || "").split("/").map(Number);
+  assert.ok(!process.env.SHARD || (total === groups.length && groups[shard - 1]), "SHARD does not match the groups");
+  for (const check of process.env.SHARD ? groups[shard - 1] : groups.flat()) await check();
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
