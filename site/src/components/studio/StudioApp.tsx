@@ -8,7 +8,7 @@ import { FilesTrigger, IconChevronDown, StudioBrand, ThemeButton } from "../TopB
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
-import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
+import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Settings, type Unit } from "@/formats/settings";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
@@ -476,7 +476,8 @@ function selectedDimensions(variant: VariantRevision, index: number) {
 }
 
 // While away, the two-file reader is on top and Studio keeps its review but takes no input.
-export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair: (pair: { base: File; head: File }) => void; linkedPull: string }) {
+export function StudioApp({ away, onPair, linkedPull }:
+  { away: boolean; onPair: (pair: { base: File; head: File }, settings?: Settings) => void; linkedPull: string }) {
   const pullFragment = linkedPull && new URLSearchParams({ source: linkedPull }).toString();
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
@@ -2429,6 +2430,16 @@ export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair:
       changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
   };
 
+  // Only the two-file reader makes a view link for local files and keeps a linked issue with it.
+  const openViewLink = () => {
+    if (source.kind !== "local") return;
+    const slot = source.nameSlots.find(slot => slot.variantId === activeVariant?.id);
+    if (!slot) return;
+    const [{ settings }] = localComparison(source.baseFile, source.baseUnit, [{ ...slot, customName: null }], source.options);
+    setShareOpen(false);
+    onPair({ base: source.baseFile, head: slot.file }, settings);
+  };
+
   // The two-file reader reads robot descriptions, so the arm example goes to it like chosen files.
   const openArmExample = async () => {
     setFilesOpen(false);
@@ -2627,7 +2638,16 @@ export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair:
                   </button>
                 </div>
                 {source.kind === "local" && (
-                  <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
+                  <>
+                    <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
+                    <div className="studio-export-options">
+                      <p>View link and issue · {activeDisplayLabel}</p>
+                      <p className="studio-share-caption">Compares this pair again in the two-file view. Its link holds file fingerprints and can name a GitHub issue. Decisions stay in Studio.</p>
+                      <div className="studio-export-actions">
+                        <button type="button" disabled={loading || !!progress} onClick={openViewLink}>Open for view link</button>
+                      </div>
+                    </div>
+                  </>
                 )}
                 {source.kind === "pr" && source.preview.files.length > 3 && (
                   <div className="studio-share-caption">This link includes only the current file pair, pinned to these two commits.</div>

@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/Brand";
+import type { Settings } from "@/formats/settings";
 import { githubLink } from "@/lib/review";
 import { exactSample } from "@/lib/samples";
 import { resolveReviewEntry, type ReviewEntry as Entry } from "@/lib/reviewEntry";
@@ -16,16 +17,16 @@ const Pair = dynamic(() => import("../app/CompareApp").then(m => m.CompareApp));
 export function ReviewEntry() {
   const [entry, setEntry] = useState<Entry | null>(null);
   const [theme, setTheme] = useState<PersistedTheme>("light");
-  // Studio passes on the files that only the two-file reader can read, and waits underneath it.
-  const [passed, setPassed] = useState<{ base: File; head: File }>();
+  // Studio passes a pair on to the two-file reader and waits underneath it.
+  const [passed, setPassed] = useState<{ files: { base: File; head: File }; settings?: Settings }>();
   const [away, setAway] = useState(false);
   const left = useRef(""); // the Studio address to go back to
   const pull = useRef(""); // the pull request that a job summary linked from
-  const openPair = useCallback((pair: { base: File; head: File }) => {
+  const openPair = useCallback((files: { base: File; head: File }, settings?: Settings) => {
     const source = pull.current && "#" + new URLSearchParams({ source: pull.current });
     left.current = window.location.href;
     window.history.pushState(null, "", "?review=pair&files=1" + source);
-    setPassed(pair);
+    setPassed({ files, settings });
     setAway(true);
   }, []);
   useEffect(() => {
@@ -71,7 +72,7 @@ export function ReviewEntry() {
   if (entry?.mode === "studio") return (
     <>
       <Studio away={away} onPair={openPair} linkedPull={pull.current} />
-      {away && <Pair canonical initialFiles={passed} />}
+      {away && <Pair canonical initialFiles={passed?.files} initialSettings={passed?.settings} />}
     </>
   );
   if (entry?.mode === "pair") return <Pair canonical />;

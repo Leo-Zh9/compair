@@ -115,7 +115,8 @@ const discussion: Record<string, string> = {
 };
 const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
 
-export function CompareApp({ canonical = false, initialFiles }: { canonical?: boolean; initialFiles?: Required<Files> } = {}) {
+export function CompareApp({ canonical = false, initialFiles, initialSettings }:
+  { canonical?: boolean; initialFiles?: Required<Files>; initialSettings?: Settings } = {}) {
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
@@ -248,7 +249,7 @@ export function CompareApp({ canonical = false, initialFiles }: { canonical?: bo
 
   // your files
   const [dialog, setDialog] = useState(false);
-  const [settings, setSettings] = useState<Settings>(interactiveDefaults);
+  const [settings, setSettings] = useState<Settings>(initialSettings ?? interactiveDefaults);
   const [files, setFiles] = useState<Files>(initialFiles ?? {});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");

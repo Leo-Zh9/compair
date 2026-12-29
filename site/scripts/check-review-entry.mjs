@@ -294,7 +294,7 @@ export async function checkReviewEntry() {
     await entry.getByText("Drawing review", { exact: true }).waitFor();
     assert.equal(await entry.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
     // The reader lies over Studio, whose review is there again after closing a failed pair and after Back.
-    const s = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    const s = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", permissions: ["clipboard-write", "clipboard-read"] });
     s.setDefaultTimeout(30000);
     s.on("pageerror", e => errors.push(e.message));
     const samples = [];
@@ -315,6 +315,9 @@ export async function checkReviewEntry() {
       await s.locator(".studio-files-trigger").click();
     };
     await s.goto(root + "studio/?files=1");
+    await files.locator("input[type=file]").first().setInputFiles(obj(0));
+    await files.locator(".studio-comparison-settings summary").click();
+    await files.getByLabel("Surface threshold (mm)").fill("0.2");
     await compare([obj(0), obj(1)]);
     await s.locator(".studio-list-row").first().click();
     await flagged.click();
@@ -342,6 +345,20 @@ export async function checkReviewEntry() {
     await s.locator('.review-shell #result h2[title="arm-v1.urdf → arm-v2.urdf"]').waitFor();
     await s.goBack();
     await s.locator(".review-shell").waitFor({ state: "detached" });
+    // A chosen 3D pair goes on, with its settings, for the view link and the linked issue.
+    await s.getByRole("button", { name: "Share link", exact: true }).click();
+    await s.getByRole("button", { name: "Open for view link" }).click();
+    await s.locator('.review-shell #result h2[title="local-0.obj → local-1.obj"]').waitFor();
+    await s.locator(".copy-view").click();
+    const shared = new URLSearchParams(new URL(await s.evaluate(() => navigator.clipboard.readText())).hash.slice(1));
+    assert.match(shared.get("pair"), /^[0-9a-f]{64}-[0-9a-f]{64}$/);
+    assert.equal(shared.get("units"), "mm,mm,0.2");
+    await s.getByRole("tab", { name: "Report", exact: true }).click();
+    await s.getByLabel("Link a GitHub issue or pull request").waitFor();
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
+    assert.equal(await flagged.getAttribute("aria-pressed"), "true");
+    assert.deepEqual(errors, []);
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
   } finally {
