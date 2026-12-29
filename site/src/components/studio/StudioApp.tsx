@@ -476,6 +476,7 @@ function selectedDimensions(variant: VariantRevision, index: number) {
 
 // While away, the two-file reader is on top and Studio keeps its review but takes no input.
 export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair: (pair: { base: File; head: File }) => void; linkedPull: string }) {
+  const pullFragment = linkedPull && new URLSearchParams({ source: linkedPull }).toString();
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
   const [singleMode, setSingleMode] = useState<SingleMode>("standard");
@@ -1257,7 +1258,7 @@ export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair:
         // Local files are not included or verified by a link. Drop old view parameters.
         const url = new URL(window.location.href);
         url.search = "?files=1";
-        url.hash = "";
+        url.hash = pullFragment;
         window.history.replaceState(window.history.state, "", url);
         setLoading(false);
         return;
@@ -1428,7 +1429,7 @@ export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair:
         rememberReview(localReview(baseFile, newFiles));
         const url = new URL(window.location.href);
         url.search = "?files=1";
-        url.hash = "";
+        url.hash = pullFragment;
         window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
@@ -1447,7 +1448,7 @@ export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair:
         }
       }
     },
-    [installReview, onPair, rememberReview, showToast, source, variants],
+    [installReview, onPair, pullFragment, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {

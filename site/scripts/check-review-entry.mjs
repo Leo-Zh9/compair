@@ -277,6 +277,13 @@ export async function checkReviewEntry() {
       name: `local-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(mesh(height)),
     });
     await local.getByRole("button", { name: "Compare", exact: true }).click();
+    await p.locator(".studio-root .studio-share-btn:enabled").waitFor();
+    assert.equal(await p.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    // It stays in the address too, so a reload keeps it, both on the empty picker and after comparing.
+    await p.reload();
+    assert.equal(await p.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
+    await p.reload();
+    await local.waitFor();
     assert.equal(await p.getByRole("link", { name: "Open pull request" }).getAttribute("href"), pull);
     await p.goto("about:blank");
     await p.goto(root + "studio/?files=1#source=" + pull);
