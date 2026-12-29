@@ -71,6 +71,6 @@ Use an original, sparse electronic track around 116 BPM, with a deep bass line, 
 
 ## Release state
 
-The existing 38-second film remains under `site/social/` and is excluded from the website build. It shows an earlier interface. A replacement should follow one review decision using current captures and a clearly visible geometry change.
+No current film exists. A new one should follow one review decision using current captures and a clearly visible geometry change.
 
 The site is deployed at https://compair-cad.vercel.app/. The earlier v0.4.0 release covers STEP review, Git LFS and JSON artifacts. Main contains the multi-format implementation and the README pins a tested commit. A multi-format release and its Marketplace listing require separate publication. The v0.4.0 clean-run evidence remains at https://github.com/Leo-Zh9/compair/actions/runs/49982393396.

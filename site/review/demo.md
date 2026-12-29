@@ -12,4 +12,4 @@ Jubilee is the default sample. Reports are precomputed with the exact STEP pipel
 
 Older DoomCube, StealthChanger and gantry links remain available. The source licenses are linked from each report.
 
-The website uses the live reviewer. Social films remain in `site/social/` and are excluded from the published build. The existing film shows an earlier interface. See the [production notes](../scripts/demo/README.md) before reusing it.
+The website uses the live reviewer. Social films are not part of the published build. See the [production notes](../scripts/demo/README.md) before making one.

@@ -981,7 +981,7 @@ test("a drawing with a layout, points or block attributes is read, and the repor
 });
 
 test("the command line does not say that nothing changed when a DXF text did", () => {
-  const folder = mkdtempSync(join(tmpdir(), "datum-text-"));
+  const folder = mkdtempSync(join(tmpdir(), "compair-text-"));
   const say = (a, b) => {
     const paths = [a, b].map((words, i) => join(folder, i + ".dxf"));
     [a, b].forEach((words, i) => writeFileSync(paths[i], dxf([...plate, text(words)]).bytes));
@@ -1277,7 +1277,7 @@ test("a DXF block that moved, changed, came or went is one row", async () => {
 });
 
 test("a policy sees what was added to a DXF block or removed from it", () => {
-  const folder = mkdtempSync(join(tmpdir(), "datum-policy-"));
+  const folder = mkdtempSync(join(tmpdir(), "compair-policy-"));
   const holes = (...x) => [["PLATE", [0, 0], [outline(1, [0, 0], [40, 0], [40, 20], [0, 20]), ...x.map((x) => circle(x, 9, 2))]]];
   const at = (...more) => [frame, put("PLATE", 50, 30, ...more)];
   const grid = (n) => withBlocks(holes(9), at(70, n, 44, 50));
@@ -1598,7 +1598,7 @@ test("reads self-contained glTF and GLB, rejects external resources", async () =
 });
 
 test("tells a file outside the supported formats from a damaged one", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "datum-"));
+  const dir = mkdtempSync(join(tmpdir(), "compair-"));
   const review = (old, next) => {
     const paths = [old, next].map(({ name, bytes }, i) => {
       const path = join(dir, i + name);
@@ -2272,7 +2272,7 @@ test("a coarse round part that turned is not called mirrored", async () => {
 test("an area that agrees to within rounding is not shown as a change", async () => {
   // The pin moves on its plate. Its corners round differently there, so the last digits of the area change.
   const pin = (x, y, height) => blocks([[[0.1, 0.7, 0.3], [70, 50, 4]], [[x, y, 4.3], [7, 9, height]]]);
-  const old = pin(11.3, 12.7, 6), dir = mkdtempSync(join(tmpdir(), "datum-"));
+  const old = pin(11.3, 12.7, 6), dir = mkdtempSync(join(tmpdir(), "compair-"));
   try {
     for (const [next, shown] of [[pin(31.9, 25.1, 6), false], [pin(11.3, 12.7, 6.5), true]]) {
       const { report, scene } = await compare(old, next, noCad);

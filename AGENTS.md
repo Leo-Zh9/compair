@@ -5,7 +5,7 @@ Compair shows what changed between two versions of a CAD file. Pick the entry po
 | Task | Use |
 | --- | --- |
 | Review CAD changes on pull requests ("add Compair to my repo") | [GitHub Action](#add-the-github-action) |
-| Compare two STEP files or commits with exact geometry checks | [`datum` CLI](#compare-step-files-locally) |
+| Compare two STEP files or commits with exact geometry checks | [`compair` CLI](#compare-step-files-locally) |
 | Compare other formats on this machine | [`review.mjs`](#compare-other-files-locally) |
 | Let a person look at two files | Give them <https://compair-cad.vercel.app/studio/?files=1> (files stay on their device; there is no upload API) |
 
@@ -132,7 +132,7 @@ cd compair
 mkdir -p "$HOME/.local/opt"
 bash docs/integrations/install-step-cli.sh "$HOME/.local/opt/compair"
 export PATH="$HOME/.local/opt/compair/bin:$PATH"
-DATUM="$(command -v datum)" bash docs/integrations/verify-step-cli.sh
+COMPAIR="$(command -v compair)" bash docs/integrations/verify-step-cli.sh
 ```
 
 It worked when the last line is `STEP smoke check passed: changed, policy gate, identical.` The install directory must not exist yet. [More on installing](docs/integrations/step-cli.md).
@@ -141,11 +141,11 @@ Compare two files, or one file at two commits (run that inside the user's reposi
 
 ```sh
 OUT=$(mktemp -d)
-datum diff -time-limit 90s -format json old.step new.step > "$OUT/report.json"
-datum git -time-limit 90s -format json BASE HEAD CAD/frame.step > "$OUT/report.json"
+compair diff -time-limit 90s -format json old.step new.step > "$OUT/report.json"
+compair git -time-limit 90s -format json BASE HEAD CAD/frame.step > "$OUT/report.json"
 ```
 
-For a renamed file, give the old and then the new path to `datum git`. `-format md` (the default) or `csv` changes the output. `-fail-on geometry_modified,removed` exits 1 when such a change is found; use it only for a rule the user gave.
+For a renamed file, give the old and then the new path to `compair git`. `-format md` (the default) or `csv` changes the output. `-fail-on geometry_modified,removed` exits 1 when such a change is found; use it only for a rule the user gave.
 
 ## Compare other files locally
 
@@ -158,12 +158,12 @@ npm ci --omit=dev --ignore-scripts
 node scripts/review.mjs /path/old.stl /path/new.stl
 ```
 
-This prints Markdown. For JSON as well, repeat both paths as their names and add an output file: `node scripts/review.mjs OLD NEW OLD NEW report.json`. Environment variables: `DATUM_UNIT`, `DATUM_BASE_UNIT`, `DATUM_HEAD_UNIT`, `DATUM_THRESHOLD`, `FAIL_ON`.
+This prints Markdown. For JSON as well, repeat both paths as their names and add an output file: `node scripts/review.mjs OLD NEW OLD NEW report.json`. Environment variables: `COMPAIR_UNIT`, `COMPAIR_BASE_UNIT`, `COMPAIR_HEAD_UNIT`, `COMPAIR_THRESHOLD`, `FAIL_ON`.
 
 ## Read a report
 
 - `counts`: number of changes by category.
-- `changes`: each has `category`, `name`, and often `field`, `before`, `after`, `evidence`. From `datum` it is `null` when empty.
+- `changes`: each has `category`, `name`, and often `field`, `before`, `after`, `evidence`. From `compair` it is `null` when empty.
 - `matches`: how parts were paired (STEP). An `ambiguous` or `unresolved` pairing is not certain.
 - `remarks`, `undrawn`: what else to tell the user.
 - `coverage`: only on sampled comparisons. Its `state` is `limited`, `partial` or `inconclusive`.
@@ -172,7 +172,7 @@ Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometr
 
 ### Exit codes
 
-| Code | `datum diff`, `datum git` | `review.mjs` |
+| Code | `compair diff`, `compair git` | `review.mjs` |
 | --- | --- | --- |
 | 0 | Completed. There can still be changes | Completed. There can still be changes |
 | 1 | A `-fail-on` category was found; the report is written | A `FAIL_ON` category was found |
@@ -183,7 +183,7 @@ Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometr
 
 ## What Compair cannot tell
 
-- Only STEP against STEP, in `datum` or the Action, uses exact geometry checks. They can answer `geometry_inconclusive`, and can miss a difference of about 0.001 mm or a small dent inside one face ([details](docs/geometry.md#equivalence-check)).
+- Only STEP against STEP, in `compair` or the Action, uses exact geometry checks. They can answer `geometry_inconclusive`, and can miss a difference of about 0.001 mm or a small dent inside one face ([details](docs/geometry.md#equivalence-check)).
 - Everything else, including all of the browser, samples surfaces and can miss small edits.
 - It does not see feature history, constraints or materials, and it does not check tolerances or approve a design.
 - URDF and Xacro: link and joint properties, not the meshes they point to. See [formats](docs/formats.md) for each format's limits.
@@ -201,7 +201,7 @@ Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometr
 | Path | What |
 | --- | --- |
 | `site/` | Website and browser comparison engine |
-| `services/api/` | Go service and the `datum` CLI |
+| `services/api/` | Go service and the `compair` CLI |
 | `workers/geometry/` | Python geometry worker |
 | `action.yml`, `.github/actions/revision-report/` | GitHub Action |
 | `skills/compair/` | Agent skill |

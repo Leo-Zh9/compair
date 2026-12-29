@@ -1,6 +1,6 @@
 # Local STEP comparison
 
-The command-line program is called `datum`. It compares two STEP revisions using the same exact geometry path as the GitHub Action. The browser and the Action cover additional formats; their sampled shape results have different limits. See [formats](../formats.md).
+The command-line program is called `compair`. It compares two STEP revisions using the same exact geometry path as the GitHub Action. The browser and the Action cover additional formats; their sampled shape results have different limits. See [formats](../formats.md).
 
 ## Install into a separate directory
 
@@ -12,9 +12,9 @@ bash docs/integrations/install-step-cli.sh "$HOME/.local/opt/compair"
 export PATH="$HOME/.local/opt/compair/bin:$PATH"
 ```
 
-The installed launcher uses its own geometry worker, so you can run `datum` in another repository without setting `DATUM_GEOM`. Keep the installation in its original location (Python virtual environments are not relocatable). `source-revision.txt`, `worker-version.json` and `python-versions.txt` record its source and runtime versions; this is a source installation, not a bit-reproducible binary distribution. Install into a different new directory to switch versions. An incomplete install is left for inspection, without an executable launcher.
+The installed launcher uses its own geometry worker, so you can run `compair` in another repository without setting `COMPAIR_GEOM`. Keep the installation in its original location (Python virtual environments are not relocatable). `source-revision.txt`, `worker-version.json` and `python-versions.txt` record its source and runtime versions; this is a source installation, not a bit-reproducible binary distribution. Install into a different new directory to switch versions. An incomplete install is left for inspection, without an executable launcher.
 
-The install downloads dependencies, including native geometry wheels. It does not publish files or require a Compair account. A private `DATUM_CACHE` can be set as described below.
+The install downloads dependencies, including native geometry wheels. It does not publish files or require a Compair account. A private `COMPAIR_CACHE` can be set as described below.
 
 ## Install from source
 
@@ -27,7 +27,7 @@ python3.12 -m venv workers/geometry/.venv
 workers/geometry/.venv/bin/python -m pip install --no-deps -r workers/geometry/requirements.lock
 workers/geometry/.venv/bin/python -m pip install --no-deps ./workers/geometry
 workers/geometry/.venv/bin/python -m pip check
-(cd services/api && go build -o bin/datum ./cmd/datum)
+(cd services/api && go build -o bin/compair ./cmd/compair)
 ```
 
 Keep this tool checkout separate from the project being reviewed. The Python source build may generate local build metadata; do not commit that metadata as a project change.
@@ -38,28 +38,28 @@ Use absolute executable paths before changing to another repository:
 
 ```sh
 export PATH="$PWD/services/api/bin:$PATH"
-export DATUM_GEOM="$PWD/workers/geometry/.venv/bin/datum-geom"
+export COMPAIR_GEOM="$PWD/workers/geometry/.venv/bin/compair-geom"
 ```
 
-The tool caches geometry locally (under the OS user cache directory unless `DATUM_CACHE` is set). Use a private cache directory if the inputs are confidential. Installation downloads dependencies; local file comparison does not require a Compair account or upload.
+The tool caches geometry locally (under the OS user cache directory unless `COMPAIR_CACHE` is set). Use a private cache directory if the inputs are confidential. Installation downloads dependencies; local file comparison does not require a Compair account or upload.
 
 ## Verify the installation
 
 From the Compair checkout, run:
 
 ```sh
-DATUM="$(command -v datum)" bash docs/integrations/verify-step-cli.sh
+COMPAIR="$(command -v compair)" bash docs/integrations/verify-step-cli.sh
 ```
 
-For the manual source build, omit `DATUM` to use the binary in the checkout.
+For the manual source build, omit `COMPAIR` to use the binary in the checkout.
 
 This compares a committed controlled gantry fixture whose linear rail grew from 360 to 380 mm. It checks that JSON reports a geometry change, that the same change trips an explicit policy gate, and that comparing the identical input does not trip that gate. No external CAD downloads or regeneration are needed.
 
 ## Compare revisions
 
 ```sh
-datum diff -time-limit 90s -format json old.step new.step > report.json
-datum diff -time-limit 90s -json-output report.json old.step new.step
+compair diff -time-limit 90s -format json old.step new.step > report.json
+compair diff -time-limit 90s -json-output report.json old.step new.step
 ```
 
 The second command writes Markdown to the terminal and JSON to the specified path. Use a new report path per run so a failed command cannot leave an older result mistaken for a new one. A damaged file can produce a diagnostic on stdout, so validate JSON before consumption.
@@ -67,8 +67,8 @@ The second command writes Markdown to the terminal and JSON to the specified pat
 To compare revisions in your own Git repository, first ensure both commits are available and any required LFS objects are accessible. Run from that repository, not the Compair checkout:
 
 ```sh
-datum git -time-limit 90s -format json BASE HEAD CAD/frame.step
-datum git -time-limit 90s -format json BASE HEAD CAD/old.step CAD/new.step
+compair git -time-limit 90s -format json BASE HEAD CAD/frame.step
+compair git -time-limit 90s -format json BASE HEAD CAD/old.step CAD/new.step
 ```
 
 Replace BASE and HEAD with the intended revisions. The second form supplies an old and new path for a rename. Put options before the positional arguments. Git comparisons may download missing Git LFS objects from the repository’s remote; for strictly offline comparisons use materialized local STEP files.
@@ -86,7 +86,7 @@ Replace BASE and HEAD with the intended revisions. The second form supplies an o
 Without `-fail-on`, changes do not cause exit 1. Use exact category names: the CLI does not reject an unrecognized category, so a typo can leave a gate green. For example:
 
 ```sh
-datum diff -time-limit 90s -format json -fail-on geometry_modified,removed old.step new.step
+compair diff -time-limit 90s -format json -fail-on geometry_modified,removed old.step new.step
 ```
 
 Read `counts`, `changes` (including the category, before/after values and evidence available for each finding), `matches`, and any `remarks` or `undrawn` entries. An empty change list alone is not a certificate that all geometry is equivalent. Keep uncertain matches, incomplete checks and `geometry_inconclusive` distinct from confirmed edits. A missing measurement is not a zero. Treat output-write errors as failures and discard any partial report. A failed command may emit a diagnostic instead of a report on stdout. The current native JSON has no public schema version; pin the CLI and its geometry worker to a known checkout before integrating, and validate reports rather than assuming compatibility with browser reports.

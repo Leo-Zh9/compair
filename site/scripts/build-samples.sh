@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds site/public/samples/ with the real pipeline:
 #   1. the STEP files of each pinned revision pair, fetched once into .data/datasets
-#   2. the report of `datum diff`. What the geometry kernel answered is kept in
+#   2. the report of `compair diff`. What the geometry kernel answered is kept in
 #      services/api/internal/sample/testdata, so it is asked again only when its algorithms changed
 #   3. the extraction and meshes that run left in the cache, packed for the browser
 # Needs `make setup`. Usage: make samples, or site/scripts/build-samples.sh [name ...]
@@ -10,15 +10,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 out="$repo/site/public/samples"
-export DATUM_GEOM="${DATUM_GEOM:-$repo/workers/geometry/.venv/bin/datum-geom}"
-export DATUM_CACHE="${DATUM_CACHE:-$repo/.data/cache}"
+export COMPAIR_GEOM="${COMPAIR_GEOM:-$repo/workers/geometry/.venv/bin/compair-geom}"
+export COMPAIR_CACHE="${COMPAIR_CACHE:-$repo/.data/cache}"
 # A slow machine must not make a part "inconclusive". One pair of screws took 370 s of computing time.
-export DATUM_EQUIVALENCE_BUDGET_S="${DATUM_EQUIVALENCE_BUDGET_S:-3000}"
+export COMPAIR_EQUIVALENCE_BUDGET_S="${COMPAIR_EQUIVALENCE_BUDGET_S:-3000}"
 records="$repo/services/api/internal/sample/testdata"
-data="${DATUM_DATASETS:-$repo/.data/datasets}"
+data="${COMPAIR_DATASETS:-$repo/.data/datasets}"
 
-# Same key the Go runner uses: first 12 hex of sha256(last line of `datum-geom version`).
-version="$(printf '%s' "$("$DATUM_GEOM" version | tail -1)" | shasum -a 256 | cut -c1-12)"
+# Same key the Go runner uses: first 12 hex of sha256(last line of `compair-geom version`).
+version="$(printf '%s' "$("$COMPAIR_GEOM" version | tail -1)" | shasum -a 256 | cut -c1-12)"
 
 names=("$@")
 if [ ${#names[@]} -eq 0 ]; then
@@ -39,13 +39,13 @@ for n in "${names[@]}"; do
   [ -f "$base" ] && [ -f "$head" ] || python3 -I "$repo/datasets/fetch.py" "$n" >&2
   echo "== $n (can take many minutes when the geometry algorithms changed)" >&2
   "$repo/services/api/bin/sample-report" "$base" "$head" "$records/$n.json.gz" \
-    "$repo/workers/geometry/datum_geom/limits.py" > "$tmp/$n.json"
+    "$repo/workers/geometry/compair_geom/limits.py" > "$tmp/$n.json"
   bsum="$(shasum -a 256 "$base" | cut -d' ' -f1)"
   hsum="$(shasum -a 256 "$head" | cut -d' ' -f1)"
   rm -rf "${out:?}/$n"
   python3 "$here/build_samples.py" --name "$n" --report "$tmp/$n.json" \
-    --base-cache "$DATUM_CACHE/extract/$version/$bsum" \
-    --head-cache "$DATUM_CACHE/extract/$version/$hsum" --out "$out"
+    --base-cache "$COMPAIR_CACHE/extract/$version/$bsum" \
+    --head-cache "$COMPAIR_CACHE/extract/$version/$hsum" --out "$out"
 done
 node "$here/mark-samples.ts" "$out" "${names[@]}"
 

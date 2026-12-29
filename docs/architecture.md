@@ -73,17 +73,17 @@ Stable identities are separate from immutable per-revision rows.
 Drizzle owns the tables (`db/src/schema.ts`). Functions, views and triggers are hand-written SQL migrations (`db/migrations/0001_functions.sql`, `0005`, `0006`). Migrations run from a one-shot container or `make migrate`; nothing synchronises the schema automatically.
 
 SQL functions:
-- `datum_occurrences(rev)`: every root-to-node path with its world transform (recursive CTE)
-- `datum_bom(rev)`: quantities by path expansion; `datum_bom_dag(rev)`: the same quantities by a topological roll-up that visits each edge once
-- `datum_where_used(rev, version)`: every assembly containing a definition, with depth and path count
-- `datum_impacted(comparison)`: assemblies in the head revision that contain a change. This is structural dependency: an assembly that contains a changed part may need review; it is not known to be wrong.
+- `compair_occurrences(rev)`: every root-to-node path with its world transform (recursive CTE)
+- `compair_bom(rev)`: quantities by path expansion; `compair_bom_dag(rev)`: the same quantities by a topological roll-up that visits each edge once
+- `compair_where_used(rev, version)`: every assembly containing a definition, with depth and path count
+- `compair_impacted(comparison)`: assemblies in the head revision that contain a change. This is structural dependency: an assembly that contains a changed part may need review; it is not known to be wrong.
 - views `v_review_status` (current decision and a stale flag when a later revision changed the same part), `v_unresolved_by_assembly`, `v_job_queue`
 
 ## Jobs
 
-- `datum_claim_job` picks the next queued job with `FOR UPDATE SKIP LOCKED`, gives it a fresh owner token and a lease.
-- Workers renew the lease (`datum_heartbeat`). Completion, the follow-up job and outbox rows commit in one transaction and only if the token still owns the job (`datum_complete_job`).
-- `datum_reap_expired` (run by the Go service every 10 s) requeues jobs whose lease ran out and clears their token, which locks the old worker out.
+- `compair_claim_job` picks the next queued job with `FOR UPDATE SKIP LOCKED`, gives it a fresh owner token and a lease.
+- Workers renew the lease (`compair_heartbeat`). Completion, the follow-up job and outbox rows commit in one transaction and only if the token still owns the job (`compair_complete_job`).
+- `compair_reap_expired` (run by the Go service every 10 s) requeues jobs whose lease ran out and clears their token, which locks the old worker out.
 - Failures retry with exponential backoff up to `max_attempts`, then the job is `dead` and an `analysis.failed` event is written. Parse errors are permanent and mark the revision `failed` with a structured error.
 - Analysis results are keyed by their inputs, so a late write from any worker can only insert the same answer (`ON CONFLICT DO NOTHING`).
 

@@ -675,6 +675,57 @@ async function withoutWebGL() {
     await browser.close();
   }
 }
+// Decisions and flags that were saved under the earlier name are still there, and a cleared one stays cleared.
+async function earlierSaves() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    p.setDefaultTimeout(18000);
+    const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+    const verdict = p.locator(".review-state select");
+    const select = async () => {
+      await p.locator(".change").first().waitFor();
+      await p.waitForTimeout(500);
+      if (!await p.locator(".change[aria-pressed=true]").count()) await p.locator(".change").first().click();
+    };
+    const sample = async () => {
+      await p.goto(root + "compare/?sample=voron-tap-r6-r8");
+      await select();
+    };
+    const compare = async (...heights) => {
+      await p.goto(root + "compare/");
+      await p.getByRole("button", { name: /Compare files/ }).click();
+      for (const [i, height] of heights.entries()) await p.locator("input[type=file]").nth(i).setInputFiles({ name: "tip.obj", mimeType: "text/plain",
+        buffer: Buffer.from(`o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n`) });
+      await p.getByRole("button", { name: "Compare in this browser", exact: true }).click();
+      await p.locator(".file-dialog").waitFor({ state: "hidden" });
+      await p.getByRole("tab", { name: "Changes", exact: true }).click();
+      await select();
+    };
+    await sample();
+    await verdict.selectOption("investigate");
+    await compare(1, 2);
+    await verdict.selectOption("investigate");
+    const moved = await p.evaluate(() => Object.keys(localStorage).filter((key) => /^compair:(sample|local|check):/.test(key)).map((key) => {
+      localStorage.setItem(key.replace("compair:", "datum:"), localStorage.getItem(key));
+      localStorage.removeItem(key);
+      return key.split(":")[1];
+    }).sort());
+    assert.deepEqual(moved, ["check", "local", "sample"]);
+    await compare(2, 3);
+    await p.getByText("1 flagged on the prior revision").waitFor();
+    await compare(1, 2);
+    assert.equal(await verdict.inputValue(), "investigate");
+    await verdict.selectOption("");
+    await compare(1, 2);
+    assert.equal(await verdict.inputValue(), "");
+    await sample();
+    assert.equal(await verdict.inputValue(), "investigate");
+    console.log("reviews saved under the earlier name are still there");
+  } finally {
+    await browser.close();
+  }
+}
 // A drawing is flat. It is seen from straight above, with lines of the same width at every zoom.
 async function drawings() {
   const browser = await chromium.launch({
@@ -945,7 +996,7 @@ async function mainReview() {
       const yaml = await p.locator("pre code").textContent();
       assert.ok(yaml.includes("cancel-in-progress: true") && yaml.includes("timeout-minutes: 60\n"));
       assert.ok(yaml.includes(`uses: ${documentedPin}\n        with:\n          time-limit: 3300\n`));
-      assert.doesNotMatch(yaml, /DATUM_TIME_LIMIT:/);
+      assert.doesNotMatch(yaml, /_TIME_LIMIT:/);
       assert.equal(yaml.includes("pull-requests: write"), mode !== "quiet");
       assert.equal(await p.getByText("uses it only for this comment.").count(), mode === "quiet" ? 0 : 1);
       assert.ok(yaml.includes(mode === "quiet" ? 'comment: "false"' : "comment-detail: " + mode));
@@ -2923,6 +2974,7 @@ const groups = [
     studioComparisonSettings,
     studioUnitRefit,
     studioLocalHistory,
+    earlierSaves,
     checkResponsive,
     checkCompactSplit,
     () => import("./check-local-review-vault.mjs"),

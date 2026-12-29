@@ -1,4 +1,4 @@
-// Scores Datum against revision pairs with known answers.
+// Scores Compair against revision pairs with known answers.
 //   node scripts/quality.mjs [SITE]                 score one checkout's browser engine
 //   node scripts/quality.mjs SITE --floor BASE_SITE fail if anything BASE_SITE gets right is now wrong
 //   --comment    also score the exact engine and the pull request comment (needs the built CLI)
@@ -32,8 +32,8 @@ const surfaces = {
   // The exact engine and the comment it produces, as STEP pull requests get them.
   async comment(site, paths) {
     const root = join(site, "..");
-    const env = { ...process.env, DATUM_GEOM: join(root, "workers/geometry/.venv/bin/datum-geom") };
-    const json = await run(join(root, "services/api/bin/datum"), ["diff", "-format", "json", ...paths], { env });
+    const env = { ...process.env, COMPAIR_GEOM: join(root, "workers/geometry/.venv/bin/compair-geom") };
+    const json = await run(join(root, "services/api/bin/compair"), ["diff", "-format", "json", ...paths], { env });
     const render = `import json, sys; from render_comment import render
 file = dict(fileStatus="M", basePath="part.step", headPath="part.step", state="analyzed", report=json.load(sys.stdin))
 print(render(dict(baseCommit="a" * 40, headCommit="b" * 40, files=[file]), "standard", "report"))`;

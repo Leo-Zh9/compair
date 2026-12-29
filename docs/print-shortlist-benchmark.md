@@ -33,7 +33,7 @@ folder to select cases, never to label a new test as passing. Recheck both sides
 | CW2.5 cable cover | A merged body is not the same identity as one STEP part. |
 | CW2.5 four chain anchors | Historical nearest STEP candidate was 7.97–21.8% off in volume; report missing correspondence, not a confirmed stale print. |
 
-Also keep controlled cases in `services/api/cmd/datum/main_test.go` and
+Also keep controlled cases in `services/api/cmd/compair/main_test.go` and
 `workers/geometry/tests/test_stl_match.py`: same-volume moved holes, proper
 rotation versus reflection, unchanged bytes/rename, unread or open files,
 partial face sampling, stale size-only candidate, ambiguous identity,

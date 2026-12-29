@@ -37,19 +37,19 @@ Use Go 1.27, Python 3.12, uv, Node 24, pnpm 10 and PostgreSQL 16 binaries. FreeC
 
 ```sh
 make setup
-services/api/bin/datum diff old.step new.step
-services/api/bin/datum git BASE HEAD CAD/frame.step
-services/api/bin/datum analyze -exhaustive assembly.step
+services/api/bin/compair diff old.step new.step
+services/api/bin/compair git BASE HEAD CAD/frame.step
+services/api/bin/compair analyze -exhaustive assembly.step
 ```
 
 For a renamed file, provide both paths after the revisions. `-format json|csv` exports a report. `-fail-on geometry_modified,removed` exits with status 1 for the selected categories. `-time-limit 90s` stops after that time. A part whose shape check did not finish is then reported as inconclusive, and the command exits with status 124 if the files could not be read in time. Status 66 means that a file is damaged. There is no limit by default.
 
 ```sh
-services/api/bin/datum git BASE HEAD CAD/old.step CAD/new.step
-services/api/bin/datum reprint -stl STLs BASE HEAD CAD/assembly.step
+services/api/bin/compair git BASE HEAD CAD/old.step CAD/new.step
+services/api/bin/compair reprint -stl STLs BASE HEAD CAD/assembly.step
 ```
 
-`reprint` finds candidate released STL files for changed STEP parts and reports evidence for reviewing them. `-report FILE` reuses the JSON report that `datum git` or `datum diff` wrote for the same files with `-json-output`. `datum prints` and `datum reprint -prints` do the same in two steps, and only the first one needs the repository. The Action uses these. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md) for a historical report.
+`reprint` finds candidate released STL files for changed STEP parts and reports evidence for reviewing them. `-report FILE` reuses the JSON report that `compair git` or `compair diff` wrote for the same files with `-json-output`. `compair prints` and `compair reprint -prints` do the same in two steps, and only the first one needs the repository. The Action uses these. See the [Clockwork2 report](../results/real/stealthburner-cw2-reprint.md) for a historical report.
 
 Add `-json-output shortlist.json` before the revisions or file arguments to write
 `compair.print-shortlist/1` alongside the unchanged Markdown output. Its records
@@ -92,7 +92,7 @@ See the [site development guide](../site/README.md) for asset generation and sam
 
 ### Local extraction cache
 
-The native STEP tools reuse extracted geometry in `DATUM_CACHE` (otherwise
+The native STEP tools reuse extracted geometry in `COMPAIR_CACHE` (otherwise
 the operating system's user cache directory). Keep this directory on a
 trusted local filesystem, not in the repository being reviewed or in a
 shared cache exposed to untrusted jobs. Entries can contain derived CAD

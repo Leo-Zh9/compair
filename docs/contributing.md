@@ -84,10 +84,10 @@ node scripts/review.mjs public/examples/arm-v1.urdf public/examples/arm-v2.urdf
 Use your own two files in place of the examples. For example, with two files measured in millimeters:
 
 ```sh
-DATUM_BASE_UNIT=mm DATUM_HEAD_UNIT=mm DATUM_THRESHOLD=0.15 node scripts/review.mjs old.stl new.stl
+COMPAIR_BASE_UNIT=mm COMPAIR_HEAD_UNIT=mm COMPAIR_THRESHOLD=0.15 node scripts/review.mjs old.stl new.stl
 ```
 
-This command does not exercise browser rendering or UI state. For exact STEP changes, use the `datum diff` entry point and `make test` after setting up the Go and Python dependencies, as described in [development](development.md).
+This command does not exercise browser rendering or UI state. For exact STEP changes, use the `compair diff` entry point and `make test` after setting up the Go and Python dependencies, as described in [development](development.md).
 
 ## Pull requests
 
