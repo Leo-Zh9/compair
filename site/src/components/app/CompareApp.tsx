@@ -123,6 +123,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
+  const intro = !canonical && !prefsReady; // only in the HTML of /compare/, before its scripts run
   useEffect(() => {
     const html = document.documentElement;
     const prev = { bg: html.style.backgroundColor, colorScheme: html.style.colorScheme, theme: html.dataset.studioTheme };
@@ -191,7 +192,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     }
   };
   // what is being shown
-  // the default sample's heading is in the prerendered page; the URL can change it
+  // The URL can choose a different sample or a local comparison.
   const [sampleName, setSampleName] = useState<string | null>(DEFAULT_SAMPLE); // null: your files
   const [result, setResult] = useState<Result | null>(null);
   const [message, setMessage] = useState("Loading the sample…");
@@ -212,6 +213,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     setStopped(lost.current.size > 0);
   };
   useEffect(() => {
+    if (intro) return;
     const root = viewport.current!;
     const change = (e: Event) => {
       if (e.type === "webglcontextlost") lost.current.add(e.target as Node);
@@ -223,7 +225,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     return () => {
       for (const type of ["webglcontextlost", "webglcontextrestored"]) root.removeEventListener(type, change, true);
     };
-  }, []);
+  }, [intro]);
 
   // view state
   const [mode, setMode] = useState<ViewMode>("wipe");
@@ -434,6 +436,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
 
   // first load: the sample in the URL, or the default; ?files=1 opens the file dialog
   useEffect(() => {
+    if (intro) return;
     const q = new URLSearchParams(location.search);
     if (q.has("setup") && q.has("files")) dropSetup(); // the file window opens instead
     else if (q.has("setup")) openSetup(setup);
@@ -472,7 +475,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       seen("/compare/files");
     }
     if (q.has("files")) setDialog(true);
-  }, [openSample]);
+  }, [intro, openSample]);
 
   // Forward opens the setup window again. The sample behind it is the one in that address.
   useEffect(() => {
@@ -643,7 +646,10 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       const units = isCadPair
         ? [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance, selectedSettings.precision ?? "auto"].join(",")
         : [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
-      setUrl("?files=1#" + new URLSearchParams({ units }));
+      const address = new URLSearchParams({ units });
+      const source = githubLink(view?.get("source") ?? "");
+      if (source) address.set("source", source);
+      setUrl("?files=1#" + address);
       seen("/compare/own-files");
       saveRecentReview(localReview(base, [head]));
       show(
@@ -978,7 +984,17 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     ? asset("/studio/?preview=1&review=pair" + location.hash) : null;
   const family = preview ? kind(preview.files[preview.index].next) : result?.report.coverage?.method;
   const modeLabel = family === "drawing" ? "Drawing review" : family === "robot" ? "Robot review" : "Model review";
-  const intro = !canonical && !prefsReady; // only in the HTML of /compare/, before its scripts run
+  if (intro) return (
+    <div className="studio-root studio-entry">
+      <header className="studio-topbar"><StudioBrand /></header>
+      <main className="studio-stage-loading row-start-2 p-4!">
+        <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
+          <WorkbenchIntro pair />
+          <div className="studio-loading-pill noscript:hidden!" role="status">Opening review…</div>
+        </div>
+      </main>
+    </div>
+  );
   return (
     <div data-canonical-review={canonical || undefined} className={"studio review-shell" + (preview ? " pr-preview" : "") + (large ? " expanded" : "")} data-studio-theme={prefsReady ? theme : undefined}>
       <a href="#result" className="sr-only focus:not-sr-only">
@@ -1012,16 +1028,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
         </div>
       </header>
       {preview && <PrScope preview={preview} />}
-      <main className={intro ? "workspace relative" : "workspace"}>
-        {/* Over the whole workspace: the 3D view alone is too small for it on a phone. */}
-        {intro && (
-          <div className="absolute inset-0 z-10 flex overflow-auto bg-bg p-3 text-center text-muted">
-            <div className="m-auto grid max-w-xl gap-1">
-              <p className="noscript:hidden" role="status">{message}</p>
-              <WorkbenchIntro pair />
-            </div>
-          </div>
-        )}
+      <main className="workspace">
         <section className="stage" aria-label={canonical && family === "drawing" ? "Drawing view" : canonical && family === "robot" ? "Robot schematic" : "3D view"}>
           <div className="stage-head">
             {preview && preview.files.length > 3 && (
@@ -1122,7 +1129,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
                 />
               </ViewerGuard>
             )}
-            {!intro && (message || unavailable) && (
+            {(message || unavailable) && (
               <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-muted" role="status">
                 <p>{message || unavailable}</p>
                 {previewError && (preview
