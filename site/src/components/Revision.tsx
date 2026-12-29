@@ -7,7 +7,11 @@ import { DEFAULT_SAMPLE } from "@/lib/site";
 
 const sample = sampleByName(DEFAULT_SAMPLE);
 const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
-const center = [0, 0, 1];
+// Yaw, pitch and zoom of the camera of the still renders.
+const rest = [0, 0, 1];
+// Radians per millisecond of the turntable, one turn in 30 seconds, and the length of a wipe.
+const TURN = 2 * Math.PI / 30000;
+const WIPE = 360;
 
 export function Revision() {
   const [after, setAfter] = useState(true);
@@ -25,32 +29,39 @@ export function Revision() {
     const abort = new AbortController();
     const { signal } = abort;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    const pose = [...center];
-    let target = [...center];
-    let frame = 0, previous = 0;
-    let reveal = root.dataset.after === "true" ? 1 : 0;
+    // Where the camera is and where it is heading. The turntable moves both, so a nudge still arrives.
+    const pose = [...rest];
+    let target = [...rest];
+    let frame = 0, previous = 0, speed = 0;
+    let progress = root.dataset.after === "true" ? 1 : 0;
+    let hovered = false, visible = true;
+    const touches = new Map<number, [number, number]>();
     let draw: Awaited<ReturnType<typeof import("@/lib/assembly").prepareAssembly>>;
     function update(now: number) {
       frame = 0;
       const elapsed = Math.max(0, Math.min(90, now - previous));
-      const speed = reduced.matches ? 1 : 1 - Math.exp(-elapsed / 54);
       previous = now;
+      // A hand or the keyboard holds the model still.
+      const held = touches.size > 0 || canvas.matches(":focus-visible");
+      const cruise = !draw || held || reduced.matches ? 0 : hovered ? TURN / 2 : TURN;
+      speed = held || reduced.matches ? 0 : speed + (cruise - speed) * (1 - Math.exp(-elapsed / 200));
+      pose[0] += speed * elapsed;
+      target[0] += speed * elapsed;
+      const ease = reduced.matches ? 1 : 1 - Math.exp(-elapsed / 54);
       for (let i = 0; i < 3; i++) {
         const d = target[i] - pose[i];
-        pose[i] = Math.abs(d) < .001 ? target[i] : pose[i] + d * speed;
+        pose[i] = Math.abs(d) < .001 ? target[i] : pose[i] + d * ease;
       }
       const [yaw, pitch, zoom] = pose;
       const revision = root.dataset.after === "true" ? 1 : 0;
-      const step = reduced.matches ? 1 : elapsed / 680;
-      reveal = revision === 1 ? Math.min(1, reveal + step) : Math.max(0, reveal - step);
+      const step = reduced.matches ? 1 : elapsed / WIPE;
+      progress = revision === 1 ? Math.min(1, progress + step) : Math.max(0, progress - step);
+      const reveal = progress * progress * (3 - 2 * progress);
       root.style.setProperty("--wipe", `${reveal * 100}%`);
-      root.toggleAttribute("data-wiping", reveal > 0 && reveal < 1);
+      root.toggleAttribute("data-wiping", progress > 0 && progress < 1);
       const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch);
-      const matrix = [c,b*s,-a*s, 0,a,b, s,-b*c,a*c];
-      const active = !!draw && (reveal !== revision || yaw !== 0 || pitch !== 0 || zoom !== 1);
-      if (active) draw?.(reveal, matrix, zoom);
-      root.toggleAttribute("data-active", active);
-      if (reveal !== revision || pose.some((n,i) => n !== target[i])) {
+      draw?.(reveal, [c,b*s,-a*s, 0,a,b, s,-b*c,a*c], zoom);
+      if (visible && (cruise || progress !== revision || pose.some((n,i) => n !== target[i]))) {
         frame = requestAnimationFrame(update);
       }
     }
@@ -62,12 +73,16 @@ export function Revision() {
     }
     refresh.current = invalidate;
     function move(x = 0, y = 0, z = 0) {
-      target = [clamp(target[0]+x, -.27, .27), clamp(target[1]+y, -.17, .17), clamp(target[2]+z, .9, 1.12)];
+      target = [target[0]+x, clamp(target[1]+y, -.5, .5), clamp(target[2]+z, .9, 1.12)];
       invalidate();
     }
-    function reset() { target = [...center]; invalidate(); }
+    // Back to the front, the nearest way round.
+    function reset() {
+      const turn = 2 * Math.PI;
+      target = [Math.round(pose[0] / turn) * turn, rest[1], rest[2]];
+      invalidate();
+    }
     resetView.current = reset;
-    const touches = new Map<number, [number, number]>();
     function distance() {
       const [a,b] = [...touches.values()];
       return Math.hypot(a[0]-b[0], a[1]-b[1]);
@@ -76,15 +91,22 @@ export function Revision() {
       if (e.button || !draw) return;
       canvas.setPointerCapture(e.pointerId);
       touches.set(e.pointerId, [e.clientX, e.clientY]);
+      target = [...pose];
+      invalidate();
     }, {signal});
-    canvas.addEventListener("lostpointercapture", e => touches.delete(e.pointerId), {signal});
+    canvas.addEventListener("lostpointercapture", e => { touches.delete(e.pointerId); invalidate(); }, {signal});
     canvas.addEventListener("pointermove", e => {
       const last = touches.get(e.pointerId);
       if (!last) return;
       const span = touches.size === 2 ? distance() : 0;
       touches.set(e.pointerId, [e.clientX, e.clientY]);
       if (span) move(0, 0, (distance()-span) / 380);
-      else move((e.clientX-last[0]) * .004, (e.clientY-last[1]) * .004);
+      else {
+        // The model follows the hand without easing.
+        const x = (e.clientX-last[0]) * .008;
+        pose[0] += x;
+        move(x, (e.clientY-last[1]) * .005);
+      }
     }, {signal});
     canvas.addEventListener("wheel", e => {
       if (!draw || !canvas.matches(":focus") || e.ctrlKey) return;
@@ -96,8 +118,8 @@ export function Revision() {
     canvas.addEventListener("keydown", e => {
       if (!draw || e.ctrlKey || e.metaKey) return;
       switch (e.key) {
-        case "ArrowLeft": move(-.08); break;
-        case "ArrowRight": move(.08); break;
+        case "ArrowLeft": move(-.2); break;
+        case "ArrowRight": move(.2); break;
         case "ArrowUp": move(0,-.07); break;
         case "ArrowDown": move(0,.07); break;
         case "+": case "=": move(0,0,.05); break;
@@ -107,21 +129,32 @@ export function Revision() {
       }
       e.preventDefault();
     }, {signal});
+    canvas.addEventListener("focus", invalidate, {signal});
+    canvas.addEventListener("blur", invalidate, {signal});
+    const stage = root.parentElement!;
+    // The whole card, with the caption that lies over the stage.
+    const card = root.closest(".assembly") as HTMLElement;
+    card.addEventListener("pointerenter", e => { hovered = e.pointerType === "mouse"; }, {signal});
+    card.addEventListener("pointerleave", () => { hovered = false; }, {signal});
+    const sight = new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1].isIntersecting;
+      if (visible) invalidate();
+    });
+    sight.observe(stage);
     const size = new ResizeObserver(() => {
-      const n = Math.min(1050, Math.round(canvas.clientWidth * devicePixelRatio));
+      const n = Math.min(1600, Math.round(canvas.clientWidth * devicePixelRatio));
       if (canvas.width !== n) { canvas.width = canvas.height = n; invalidate(); }
     });
     size.observe(canvas);
     function fallback() {
       draw = undefined;
       root.removeAttribute("data-ready");
-      root.removeAttribute("data-active");
       if (document.activeElement === canvas || document.activeElement === resetButton.current) {
         toggle.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
       }
       setMode("static");
-      target = [...center];
-      pose.splice(0, 3, ...center);
+      target = [...rest];
+      pose.splice(0, 3, ...rest);
       invalidate();
     }
     reduced.addEventListener("change", invalidate, { signal });
@@ -130,14 +163,14 @@ export function Revision() {
       try {
         const { prepareAssembly } = await import("@/lib/assembly");
         if (signal.aborted) return;
-        draw = await prepareAssembly(canvas, Array.from(root.querySelectorAll("img")), signal);
+        draw = await prepareAssembly(canvas, signal);
         if (signal.aborted) return;
         if (!draw) { fallback(); return; }
         setMode("interactive");
         root.setAttribute("data-ready", "");
         invalidate();
       } catch {
-        // The two original renders remain usable offline or without WebGL.
+        // The two still renders remain usable offline or without WebGL.
         if (!signal.aborted) fallback();
       }
     }, 300);
@@ -146,16 +179,30 @@ export function Revision() {
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       size.disconnect();
+      sight.disconnect();
     };
   }, []);
 
   return (
     <figure className="assembly" aria-labelledby="jubilee-preview-title" aria-describedby="jubilee-preview-description">
-      <div className="assembly-title" id="jubilee-preview-title">
-        <span>Jubilee extruder</span>
-      </div>
       <p className="assembly-description" id="jubilee-preview-description">The hotend fan changes position and orientation between the two revisions. Switch between Before and After to compare them.</p>
       <div className="assembly-stage">
+        <div className="assembly-title" id="jubilee-preview-title">
+          <span>Jubilee extruder</span>
+        </div>
+        <div className="assembly-controls">
+          <span role="status" className="assembly-hint">
+            {mode === "interactive" ? "Drag or use arrow keys to rotate" : mode === "static" ? "Static preview" : "Loading preview…"}
+          </span>
+          {mode === "interactive" && (
+            <button ref={resetButton} type="button" className="assembly-reset" onClick={() => resetView.current()}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 6a5.2 5.2 0 1 1 .5 5M3 2.8V6h3.3" />
+              </svg>
+              Reset view
+            </button>
+          )}
+        </div>
         <div className="drawing" data-after={after} ref={drawing}>
           <img src={asset("/media/jubilee-base.webp")} alt="Before: Jubilee extruder with the fan in its original position" aria-hidden={mode === "interactive" || after} width="1440" height="1440" fetchPriority="low" />
           <img src={asset("/media/jubilee-head.webp")} alt="After: Jubilee extruder with the fan relocated and turned" aria-hidden={mode === "interactive" || !after} width="1440" height="1440" fetchPriority="high" />
@@ -164,7 +211,7 @@ export function Revision() {
             aria-hidden={mode !== "interactive" ? true : undefined}
             aria-describedby="jubilee-preview-description"
             title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
-            aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset."
+            aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset. It turns on its own and holds still while focused from the keyboard."
           />
           <div className="revision-wipe" aria-hidden="true" />
         </div>
@@ -172,19 +219,6 @@ export function Revision() {
           <button type="button" aria-pressed={!after} onClick={() => setAfter(false)}>Before</button>
           <button type="button" aria-pressed={after} onClick={() => setAfter(true)}>After</button>
         </div>
-      </div>
-      <div className="assembly-controls">
-        <span role="status" className="assembly-hint">
-          {mode === "interactive" ? "Drag or use arrow keys to rotate" : mode === "static" ? "Static preview" : "Loading preview…"}
-        </span>
-        {mode === "interactive" && (
-          <button ref={resetButton} type="button" className="assembly-reset" onClick={() => resetView.current()}>
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 6a5.2 5.2 0 1 1 .5 5M3 2.8V6h3.3" />
-            </svg>
-            Reset view
-          </button>
-        )}
       </div>
       <figcaption>
         <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + DEFAULT_SAMPLE}>Open this review <span aria-hidden="true">↗</span></a>
