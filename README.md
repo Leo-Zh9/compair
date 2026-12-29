@@ -54,7 +54,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@5fae875ff22c1e30a1cc376bcf7a59f480346a70
+      - uses: Leo-Zh9/compair@3db62bcc123a24ce3271cc3d1e1aa37b46528881
         with:
           time-limit: 3300
 ```
@@ -71,6 +71,16 @@ Add optional settings to the same `with:` block:
 ```
 
 STL and OBJ files are read as millimetres, unless you set `unit` to `cm`, `m` or `in`. With `stl-dir`, the job summary lists candidate prints by volume and surface area. Compare their surfaces to verify changes such as a moved hole. Pull requests from forks get only the job summary. In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `time-limit` to cap them. The [review guide](docs/github-review.md) has every setting.
+
+## With a coding agent
+
+Paste this to your agent in your own repository:
+
+```
+Add Compair CAD review to this repository. Follow https://raw.githubusercontent.com/Leo-Zh9/compair/main/AGENTS.md
+```
+
+To compare files instead, ask it to compare them and give it the same link. [AGENTS.md](AGENTS.md) has the steps, and [the skill](skills/compair/SKILL.md) works with agents that load Agent Skills.
 
 ## Formats
 

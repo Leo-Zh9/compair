@@ -1,4 +1,11 @@
-import type { Intersection, Material, Mesh, PerspectiveCamera } from "three";
+import { Mesh, type Intersection, type Material, type Object3D, type PerspectiveCamera } from "three";
+
+// Three raycasts hidden meshes too, triangle by triangle, so leave them out before casting.
+export function shownMeshes(targets: Object3D[]): Mesh[] {
+  const shown: Mesh[] = [];
+  for (const target of targets) target.traverse((o) => { if (o instanceof Mesh && o.visible) shown.push(o); });
+  return shown;
+}
 
 // Raycasting tests geometry, not the renderer's clipping planes or projection.
 export function isRenderedHit(hit: Intersection<Mesh>, camera: PerspectiveCamera, localClipping: boolean): boolean {

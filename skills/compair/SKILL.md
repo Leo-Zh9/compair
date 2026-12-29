@@ -1,9 +1,15 @@
 ---
 name: compair
-description: Compare two STEP CAD revisions or STEP files at two Git commits and interpret the Compair geometry report. Use for checking actual exported design changes, not for creating geometry or inferring changes from screenshots.
+description: Compare two STEP CAD revisions or STEP files at two Git commits and interpret the Compair geometry report, or add the Compair CAD review GitHub Action to a repository. Use for checking actual exported design changes, not for creating geometry or inferring changes from screenshots.
 ---
 
-# Review STEP changes with Compair
+# Review CAD changes with Compair
+
+## Add the pull request review to a repository
+
+Follow [Add the GitHub Action](../../AGENTS.md#add-the-github-action), including how to check the first run. If your host loads a copy of this skill, read `https://raw.githubusercontent.com/Leo-Zh9/compair/main/AGENTS.md`. Take the workflow and its pinned commit from that file, not from memory. Do not push or open a pull request unless the user asked.
+
+## Compare STEP files on this machine
 
 Use the local `datum` CLI. Check that the executable and `datum-geom` worker are installed before starting, following [the local CLI guide](../../docs/integrations/step-cli.md) from the Compair checkout. If your host loads a copy of this skill, find that guide at `https://github.com/Leo-Zh9/compair/blob/main/docs/integrations/step-cli.md`.
 
@@ -19,6 +25,6 @@ Use the local `datum` CLI. Check that the executable and `datum-geom` worker are
    For a rename, pass the old and new paths after the two revisions. Replace all example arguments. Save stdout to a fresh file if a durable report is needed; check the exit status and parse the JSON before using it.
 
 4. Report confirmed edit categories and affected parts using `counts` and `changes`; cite before/after values, fields and evidence when available. Inspect `matches` and warnings for uncertainty. Separate `geometry_inconclusive`, uncertain matches and incomplete checks from verified results. An empty report or exit 0 does not by itself prove unchanged geometry. Never fill in unavailable measurements.
-5. A gate is opt-in: only supply `-fail-on` when the caller has specified a policy. Exit 1 indicates a selected category was found (with a report); 2 is usage or another comparison failure, 66 is a damaged file, and 124 indicates a read timeout. If a command fails, explain the failure instead of inventing a result; never reuse stale JSON.
+5. A gate is opt-in: only supply `-fail-on` when the caller has specified a policy. Exit codes: 0 completed, 1 a selected category was found (with a report), 2 usage or another failure, 66 damaged file, 124 read timeout. If a command fails, explain the failure instead of inventing a result; never reuse stale JSON.
 
-The CLI here is for STEP files. For other supported formats use the browser or GitHub Action with their documented capabilities and limitations. Sampled shape comparisons may miss small edits. Do not claim exact results for a sampled comparison or say an unreviewed file passed. This skill does not upload, modify, publish or approve CAD revisions.
+The CLI here is for STEP files. For other supported formats use `review.mjs` ([AGENTS.md](../../AGENTS.md#compare-other-files-locally)), the browser or the GitHub Action, with their documented limitations. Sampled shape comparisons may miss small edits. Do not claim exact results for a sampled comparison or say an unreviewed file passed. This skill does not upload, modify or approve CAD revisions.

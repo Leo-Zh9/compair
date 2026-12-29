@@ -99,6 +99,20 @@ async function observeAssembly(p) {
     let nextId = 0, frame = 0;
     const draws = window.__assemblyDraws = [];
     window.__assemblyDrawCount = 0;
+    // The last frame that a wipe split in two: what was drawn on each side of the line.
+    window.__lastWipe = () => {
+      const split = draws.findLast((draw) => draw.split);
+      if (!split) return;
+      const frame = draws.filter((draw) => draw.frame === split.frame);
+      const [left, right] = [true, false].map((first) => frame.filter((draw) => (draw.split[0] === 0) === first));
+      const drawn = (side) => side.map((draw) => `${draw.vao} ${draw.place}`).join();
+      return {
+        left: left[0],
+        right: right[0],
+        different: left.length > 0 && right.length > 0 && drawn(left) !== drawn(right),
+        shared: frame.every((draw) => draw.zoom === split.zoom && draw.reveal === split.reveal && `${draw.rotation}` === `${split.rotation}`),
+      };
+    };
     const belongs = gl => gl.canvas.closest?.(".drawing") && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) === null;
     const clear = proto.clear;
     proto.clear = function(...args) {
@@ -116,9 +130,10 @@ async function observeAssembly(p) {
         draws.push({ frame, vao: ids.get(vao), width: this.canvas.width,
           rotation: [...this.getUniform(program, this.getUniformLocation(program, "rotation"))],
           zoom: this.getUniform(program, this.getUniformLocation(program, "zoom")),
+          place: [...this.getUniform(program, this.getUniformLocation(program, "place"))],
           split: this.isEnabled(this.SCISSOR_TEST) ? [...this.getParameter(this.SCISSOR_BOX)] : null,
           reveal: parseFloat(this.canvas.parentElement.style.getPropertyValue("--wipe")) / 100 });
-        if (draws.length > 256) draws.shift();
+        if (draws.length > 1024) draws.shift();
       }
       return value;
     };
@@ -142,43 +157,74 @@ async function homeWipe() {
     assert.equal(await figure.getByRole("img", { name: /Jubilee extruder with the fan/ }).count(), 0, "interactive canvas owns the description");
     const before = p.getByRole("button", { name: "Before", exact: true });
     const after = p.getByRole("button", { name: "After", exact: true });
-    // At the original camera the transition still draws the two actual meshes.
+    // The turntable turns by itself, at half that speed under the pointer, and follows a drag.
+    const yaw = () => p.evaluate(() => {
+      const { rotation } = window.__assemblyDraws.at(-1);
+      return Math.atan2(rotation[6], rotation[0]);
+    });
+    const since = async (from) => (await yaw() - from + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+    const turned = async () => {
+      const from = await yaw();
+      await p.waitForTimeout(1500);
+      return since(from);
+    };
+    await p.mouse.move(0, 0);
+    const free = await turned();
+    assert.ok(free > .05, `the model turns by itself: ${free}`);
+    await canvas.hover();
+    await p.waitForTimeout(1000);
+    const slow = await turned();
+    assert.ok(slow > 0 && slow < free * .75, `the model turns slower under the pointer: ${slow} of ${free}`);
+    const stage = await canvas.boundingBox();
+    const [middle, height] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+    await p.mouse.move(middle, height);
+    await p.mouse.down();
+    await p.waitForTimeout(300);
+    const held = await yaw();
+    await p.mouse.move(middle + 100, height, { steps: 5 });
+    await p.waitForTimeout(300);
+    const dragged = await since(held);
+    assert.ok(Math.abs(dragged - .8) < .05, `the model follows a drag: ${dragged}`);
+    await p.mouse.up();
+    await p.mouse.move(0, 0);
+    // Both sides of a wipe are drawn from the two actual meshes under one camera.
     await before.click();
-    await p.waitForFunction(() => window.__assemblyDraws.some((a, i, frames) => {
-      const b = frames[i + 1];
-      return a.split && b?.split && a.frame === b.frame && a.vao !== b.vao && a.zoom === 1 &&
-        a.rotation.every((value, index) => value === [1,0,0,0,1,0,0,0,1][index]) &&
-        a.rotation.every((value, index) => value === b.rotation[index]);
-    }));
+    await p.waitForFunction(() => {
+      const wipe = window.__lastWipe();
+      return wipe?.different && wipe.shared && wipe.left.zoom === 1;
+    });
     await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
     await after.click();
     await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
     await canvas.focus();
+    const still = await yaw();
     await p.keyboard.press("ArrowRight");
-    await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.rotation[6] > .07);
+    await p.waitForTimeout(600);
+    assert.ok(await since(still) > .15, "an arrow key turns the model");
     await p.keyboard.press("=");
     await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.zoom > 1.04);
+    const rested = await turned();
+    assert.ok(Math.abs(rested) < .01, `the keyboard holds the model still: ${rested}`);
     await before.focus();
     await p.keyboard.press("Enter");
+    // Reverse in the middle of the wipe, in the same task that sees it there.
     await p.waitForFunction(() => {
       const drawing = document.querySelector(".drawing");
       const seam = drawing.querySelector(".revision-wipe");
       const fraction = parseFloat(drawing.style.getPropertyValue("--wipe")) / 100;
       const bounds = drawing.getBoundingClientRect(), line = seam.getBoundingClientRect();
-      return fraction > .1 && fraction < .9 && getComputedStyle(seam).opacity === "1" && Math.abs(line.left + line.width / 2 - (bounds.left + bounds.width * fraction)) < 1.5;
+      const midway = fraction > .1 && fraction < .9 && getComputedStyle(seam).opacity === "1" && Math.abs(line.left + line.width / 2 - (bounds.left + bounds.width * fraction)) < 1.5;
+      if (midway) [...document.querySelectorAll(".revision-toggle button")].find((button) => button.textContent === "After").click();
+      return midway;
     });
     await p.waitForFunction(() => {
-      const frames = window.__assemblyDraws;
-      return frames.some((a, i) => {
-        const b = frames[i + 1];
-        return a.split && b?.split && a.frame === b.frame && a.vao !== b.vao && a.reveal === b.reveal &&
-          a.split[0] === 0 && a.split[2] === b.split[0] && a.split[2] + b.split[2] === a.width &&
-          Math.abs(a.split[2] - a.width * a.reveal) <= 1 && a.split[3] === b.split[3] &&
-          a.rotation.every((value, index) => value === b.rotation[index]) && a.zoom === b.zoom && a.zoom > 1.04;
-      });
+      const wipe = window.__lastWipe();
+      if (!wipe?.different || !wipe.shared || wipe.left.zoom <= 1.04) return false;
+      const { left, right } = wipe;
+      return left.split[2] === right.split[0] && left.split[2] + right.split[2] === left.width &&
+        Math.abs(left.split[2] - left.width * left.reveal) <= 1 && left.split[3] === right.split[3];
     });
-    // Reverse mid-wipe, leaving the current camera intact; no leaked scissor state.
-    await after.click();
+    // The camera stays, and no scissor state is left behind.
     await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
     assert.equal(await after.getAttribute("aria-pressed"), "true");
     assert.ok(await p.evaluate(() => {
@@ -186,14 +232,24 @@ async function homeWipe() {
       const gl = document.querySelector(".drawing canvas").getContext("webgl2");
       return last.reveal === 1 && last.split === null && last.zoom > 1.04 && !gl.isEnabled(gl.SCISSOR_TEST);
     }));
-    const count = await p.evaluate(() => window.__assemblyDrawCount);
-    await p.waitForTimeout(200);
-    assert.equal(await p.evaluate(() => window.__assemblyDrawCount), count, "no idle renders");
+    // Nothing is drawn while the card is out of sight, or at rest for a reader who wants less motion.
+    const idle = async (why) => {
+      await p.waitForTimeout(500);
+      const count = await p.evaluate(() => window.__assemblyDrawCount);
+      await p.waitForTimeout(400);
+      assert.equal(await p.evaluate(() => window.__assemblyDrawCount), count, why);
+    };
+    await p.setViewportSize({ width: 1280, height: 240 });
+    await p.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    await idle("no renders out of sight");
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await p.emulateMedia({ reducedMotion: "reduce" });
     await before.click();
     await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
     assert.equal(await p.locator(".drawing[data-wiping]").count(), 0);
     assert.ok(await p.evaluate(() => window.__assemblyDraws.at(-1).split === null));
+    await idle("no renders at rest with reduced motion");
     await p.close();
 
     const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "no-preference" });
@@ -679,16 +735,20 @@ async function mainReview() {
     await p.keyboard.press("=");
     await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.zoom > 1.04);
     await p.keyboard.press("Escape");
-    await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    const atFront = () => p.waitForFunction(() => {
+      const last = window.__assemblyDraws.at(-1);
+      return last?.rotation[6] === 0 && last.zoom === 1;
+    });
+    await atFront();
     await p.getByText("Drag or use arrow keys to rotate").waitFor();
     const resetView = btn("Reset view");
     await resetView.waitFor();
     await model.focus();
     await p.keyboard.press("ArrowLeft");
-    await p.locator(".drawing[data-active]").waitFor();
+    await p.waitForFunction(() => window.__assemblyDraws.at(-1)?.rotation[6] < -.07);
     await resetView.focus();
     await p.keyboard.press("Enter");
-    await p.locator(".drawing[data-active]").waitFor({ state: "detached" });
+    await atFront();
     assert.ok(await resetView.evaluate(el => el.getBoundingClientRect().height >= 40));
     const sampleReview = p.getByRole("link", { name: "Open this review" });
     assert.equal(await sampleReview.getAttribute("href"), await p.getByRole("link", {name: "Explore sample"}).getAttribute("href"));

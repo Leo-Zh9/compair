@@ -145,7 +145,7 @@
 }
 .studio.review-shell :is(.mode-select select, .preview-jump, .workflow-detail select, .file-options input, .file-options select, .filters input, .filters select, .source input) {
   color: var(--studio-ink);
-  background: var(--studio-surface-solid);
+  background-color: var(--studio-surface-solid);
   border-color: var(--color-line-strong);
 }
 .studio.review-shell :is(.revisions input, .tab-panel input[type="checkbox"]) {
