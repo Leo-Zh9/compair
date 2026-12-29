@@ -82,7 +82,7 @@ A drawing can have up to 5,000 entities and 325,000 preview points. A circle tak
 
 ## Robotics
 
-Choose **Try a robot arm comparison** in the empty file picker. Select the forearm mass or elbow limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded.
+Open the [file window for the robot example](https://compair-cad.vercel.app/compare/?files=1) and choose **Try a robot arm comparison**. Select the forearm mass or elbow limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded.
 
 Expand macros in a trusted ROS workspace before review. Xacro, includes and expressions from a pull request are never executed.
 
