@@ -8,6 +8,7 @@ import { IconExternal, PrScope } from "@/components/PrScope";
 import { FilesTrigger, IconCheck, IconChevronDown, StudioBrand, ThemeButton } from "../TopBar";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
+import { assertCadBatchInputMemory } from "@/formats/budget";
 import { browserFormats } from "@/formats/registry";
 import { defaults, ext, extensions, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { remark } from "@/formats/remarks";
@@ -1261,6 +1262,12 @@ export function StudioApp() {
       setFilesOpen(false);
 
       try {
+        // Every pair must be able to fit even before its geometry is read.
+        // A refusal leaves the installed review untouched and avoids starting a batch that cannot finish.
+        if (device) {
+          const resident = batchResidentBytes(installed, []);
+          for (const file of newFiles) assertCadBatchInputMemory(baseFile, file, device, resident);
+        }
         await prepareReader([baseFile.name, ...newFiles.map((f) => f.name)]);
         abort.signal.throwIfAborted();
 
@@ -1273,6 +1280,8 @@ export function StudioApp() {
           const { file: nf, settings } = pairs[i];
           const label = `v${i + 1}`;
           setProgress(`Comparing Base → ${label} · Reading files…`);
+          const resident = device ? batchResidentBytes(installed, results.map(result => result.scene)) : 0;
+          if (device) assertCadBatchInputMemory(baseFile, nf, device, resident);
           const pair = await readPair(baseFile, nf, abort.signal);
           // The worker may transfer these buffers, so digest the actual bytes first.
           // Reuse the immutable base File's digest and hash one buffer at a time.
@@ -1287,7 +1296,7 @@ export function StudioApp() {
             (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
             settings,
             abort.signal,
-            device ? batchResidentBytes(installed, results.map(result => result.scene)) : 0,
+            resident,
           );
           abort.signal.throwIfAborted();
           out.scene = completedMeshes.reuse(out.scene, batchMeshScope(baseFile.name, nf.name, settings, out.report));
