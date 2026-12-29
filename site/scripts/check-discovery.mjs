@@ -123,6 +123,13 @@ for (const [path, canonical] of pages) {
       const studioPage = path.startsWith("studio/");
       assert.equal(title, studioPage ? studioTitle : compareTitle, path);
       assert.equal(description, studioPage ? studioDescription : compareDescription, path);
+      // The HTML says what the workbench is before any script runs.
+      assert.equal(document.querySelectorAll("h1").length, 1, path);
+      const intro = document.querySelector("h1").parentElement;
+      for (const text of [studioPage ? "up to four revisions" : "Compare two revisions", "STEP (.step, .stp)", "ASCII DXF (.dxf)", "not uploaded"]) {
+        assert.ok(intro.textContent.includes(text), path + " " + text);
+      }
+      assert.ok(intro.querySelector('a[href$="/docs/"]'), path);
     }
   }
 }

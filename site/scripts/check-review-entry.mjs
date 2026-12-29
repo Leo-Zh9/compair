@@ -424,7 +424,7 @@ export async function checkReviewEntry() {
     const armPattern = "**/examples/arm-v*.urdf";
     await s.route(armPattern, async route => {
       await armGate;
-      await route.continue().catch(() => {});
+      await route.continue();
     });
     try {
       await s.locator(".studio-files-trigger").click();
@@ -451,7 +451,7 @@ export async function checkReviewEntry() {
         if (route.request().url().endsWith("arm-v1.urdf")) await route.fulfill({ status: 500 });
         else {
           await sibling;
-          await route.continue().catch(() => {});
+          await route.continue();
         }
       });
       try {
@@ -478,7 +478,7 @@ export async function checkReviewEntry() {
     const pickerGate = new Promise(resolve => { releasePicker = resolve; });
     await p.route(armPattern, async route => {
       await pickerGate;
-      await route.continue().catch(() => {});
+      await route.continue();
     });
     try {
       const requested = Promise.all([1, 2].map(i => p.waitForRequest(`**/examples/arm-v${i}.urdf`)));
