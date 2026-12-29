@@ -645,7 +645,7 @@ func isValidPrintResult(res PrintMatchResult) bool {
 	return true
 }
 
-// PrintMatchVersion returns the algorithm token used to key the matcher cache.
+// PrintMatchVersion returns the token of the algorithm and the kernel that keys the matcher cache.
 func (r *Runner) PrintMatchVersion() string { return r.printMatchAlgo() }
 
 func (r *Runner) printMatchAlgo() string {
@@ -661,10 +661,15 @@ func (r *Runner) printMatchAlgo() string {
 		return r.printMatchVer
 	}
 	var v struct {
-		Algo map[string]string `json:"algo"`
+		Algo   map[string]string `json:"algo"`
+		Kernel string            `json:"kernel"`
 	}
 	if json.Unmarshal([]byte(lastLine(out)), &v) == nil {
-		if a := v.Algo["print_match"]; safeCacheToken(a) {
+		a := v.Algo["print_match"]
+		if v.Kernel != "" {
+			a += "-" + strings.ReplaceAll(v.Kernel, ".", "-")
+		}
+		if safeCacheToken(a) {
 			r.printMatchVer = a
 		}
 	}

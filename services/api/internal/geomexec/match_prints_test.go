@@ -108,6 +108,21 @@ esac
 	}
 }
 
+func TestCachesAreKeyedByKernel(t *testing.T) {
+	keys := map[string]bool{}
+	for _, kernel := range []string{"8.0.1.1.0", "8.0.1.2.0"} {
+		r := &Runner{Bin: writeMockTool(t, `echo '{"algo":{"print_match":"1"},"kernel":"`+kernel+`"}'`)}
+		v, err := r.Version()
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[v], keys[r.PrintMatchVersion()] = true, true
+	}
+	if len(keys) != 4 || !keys["1-8-0-1-2-0"] {
+		t.Fatalf("two kernels share a cache key: %v", keys)
+	}
+}
+
 func TestMatchPrintsRejectsInvalidMatchedDistance(t *testing.T) {
 	tool := writeMockTool(t, `
 case $1 in

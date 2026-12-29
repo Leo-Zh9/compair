@@ -171,12 +171,15 @@ def main(argv=None):
     sub.add_parser("version")
     args = ap.parse_args(argv)
     if args.cmd == "version":
+        from importlib.metadata import version
+
         from . import limits
         from .stl_match import PRINT_MATCH_ALGO
 
+        # Caches are keyed by this line, so another kernel never reuses a result of this one.
         algo = {**limits.ALGO_VERSIONS, "print_match": PRINT_MATCH_ALGO}
-        json.dump({"algo": algo, "lin_tol": limits.LIN_TOL, "prop_rel_tol": limits.PROP_REL_TOL,
-                   "vol_abs_tol": limits.VOL_ABS_TOL}, sys.stdout, sort_keys=True)
+        json.dump({"algo": algo, "kernel": version("cadquery-ocp-novtk"), "lin_tol": limits.LIN_TOL,
+                   "prop_rel_tol": limits.PROP_REL_TOL, "vol_abs_tol": limits.VOL_ABS_TOL}, sys.stdout, sort_keys=True)
         return
     _quiet_occt()
 

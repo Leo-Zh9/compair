@@ -343,3 +343,4 @@ def test_cli_match_prints_streaming_cache_and_version(tmp_path: Path, capsys, mo
     cli.main(["version"])
     ver = json.loads(capsys.readouterr().out)
     assert ver["algo"]["print_match"] == PRINT_MATCH_ALGO
+    assert ver["kernel"].count(".") == 4
