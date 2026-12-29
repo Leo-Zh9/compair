@@ -3185,7 +3185,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     )}
                     {layout === "single" && guidedReview && (
                       <span id="studio-guided-description" className="studio-review-note">
-                        Whole affected parts, not individual edits. Wipe and visibility stay as set; evidence may remain obscured.
+                        Frames whole parts, not single edits. Wipe and hidden parts can still cover the change.
                       </span>
                     )}
                     <span className="sr-only studio-review-selection" role="status" aria-atomic="true">
@@ -3826,7 +3826,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     <details className="studio-comparison-settings">
                       <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                       <fieldset disabled={!!progress}>
-                        <p className="studio-source-note">Applies to the next comparison. Choose the same files and settings to restore saved decisions. Units are only needed for files without declared units.</p>
+                        <p className="studio-source-note">Applies to the next comparison. The same files and settings restore saved decisions.</p>
                         {unitlessModel(localBase) && (
                           <label>Base file units
                             <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
@@ -3869,7 +3869,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                             </select>
                           </label>
                         )}
-                        <p className="studio-source-note">The threshold applies to surfaces; CAD precision controls tessellation, not guaranteed accuracy.</p>
+                        <p className="studio-source-note">Precision controls tessellation and does not guarantee accuracy.</p>
                         <button type="button" className="studio-source-link" onClick={() => {
                           setBaseUnitDraft({ value: defaults.base });
                           setLocalNewSlots(prev => prev.map(slot => ({ ...slot, unit: defaults.head })));
@@ -3921,7 +3921,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     }}
                   />
 
-                  <p className="studio-source-note">Open a public pull request to choose a supported old/new file pair. Added and deleted files stay in the GitHub diff; private repositories require other review methods.</p>
+                  <p className="studio-source-note">Choose a changed file from a public pull request. Added and deleted files stay in the GitHub diff. For private repositories, use local files.</p>
 
                   {listing && (
                     <div className="studio-pr-files">
@@ -3940,9 +3940,9 @@ export function StudioApp({ away, onPair, linkedPull }:
                       <p id="studio-pr-file-note" className="studio-source-note">
                         {previewNote(listing) || `${listing.files.length} comparable ${listing.files.length === 1 ? "file" : "files"}.`}
                       </p>
-                      {listing.files.length > 3 && <p className="studio-source-note">Files load one pair at a time. The shared link includes only the selected pair at these commits.</p>}
-                      {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.</p>}
-                      {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.</p>}
+                      {listing.files.length > 3 && <p className="studio-source-note">A shared link includes only the selected pair at these commits.</p>}
+                      {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open in a new tab.</p>}
+                      {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed. Reopen the PR to see the others.</p>}
                       <a className="studio-source-link" href={`https://github.com/${listing.repo}/pull/${listing.pr}/files`}>See all changed files on GitHub <IconExternal /></a>
                     </div>
                   )}
@@ -3966,7 +3966,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                 </div>
               ) : (
                 <section className="studio-recent" aria-label="Recent comparisons">
-                  <p className="studio-source-note">Saved in this browser. To compare local files again, select the original files.</p>
+                  <p className="studio-source-note">Saved in this browser. Local files must be selected again.</p>
                   {recent.length ? (
                     <>
                       <ul>
