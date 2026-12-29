@@ -17,7 +17,8 @@ const Pair = dynamic(() => import("../app/CompareApp").then(m => m.CompareApp));
 
 export function ReviewEntry() {
   const [entry, setEntry] = useState<Entry | null>(null);
-  const [theme, setTheme] = useState<PersistedTheme>("light");
+  // Unset until it is read: the attribute that the page sets before this renders decides the colours.
+  const [theme, setTheme] = useState<PersistedTheme>();
   // Studio passes a pair on to the two-file reader and waits underneath it.
   const [passed, setPassed] = useState<{ files: { base: File; head: File }; settings?: Settings }>();
   const [away, setAway] = useState(false);
