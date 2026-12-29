@@ -232,8 +232,8 @@ async function homeWipe() {
       const drawing = document.querySelector(".drawing");
       const seam = drawing.querySelector(".revision-wipe");
       const fraction = parseFloat(drawing.style.getPropertyValue("--wipe")) / 100;
-      const bounds = drawing.getBoundingClientRect(), line = seam.getBoundingClientRect();
-      const midway = fraction > .1 && fraction < .9 && getComputedStyle(seam).opacity === "1" && Math.abs(line.left + line.width / 2 - (bounds.left + bounds.width * fraction)) < 1.5;
+      const bounds = drawing.getBoundingClientRect(), line = seam.getBoundingClientRect(), frame = drawing.parentElement.getBoundingClientRect();
+      const midway = line.top <= frame.top && line.bottom >= frame.bottom && fraction > .1 && fraction < .9 && getComputedStyle(seam).opacity === "1" && Math.abs(line.left + line.width / 2 - (bounds.left + bounds.width * fraction)) < 1.5;
       if (midway) [...document.querySelectorAll(".revision-toggle button")].find((button) => button.textContent === "After").click();
       return midway;
     });
