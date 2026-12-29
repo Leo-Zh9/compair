@@ -9,6 +9,7 @@
 - [GitHub review guide](github-review.md) — current Action behavior and proposed extensions
 - [Product positioning](product-positioning.md)
 - [Public workflow evidence](workflow-evidence.md)
+- [Coding agents](../AGENTS.md) — add the review or compare files with an agent, with a [skill](../skills/compair/SKILL.md)
 
 ## Implementation and evaluation
 
