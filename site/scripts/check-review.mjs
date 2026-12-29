@@ -239,18 +239,98 @@ async function homeWipe() {
       await p.waitForTimeout(400);
       assert.equal(await p.evaluate(() => window.__assemblyDrawCount), count, why);
     };
+    // Keyboard focus anywhere in the card holds the automatic turn, not only the canvas.
+    const pause = p.getByRole("button", { name: "Pause automatic rotation" });
+    const resume = p.getByRole("button", { name: "Resume automatic rotation" });
+    const outside = p.getByRole("link", { name: "Compare files", exact: true });
+    for (const control of [before, after, p.getByRole("button", { name: "Reset view" }), figure.getByRole("link", { name: "Open this review" }), pause]) {
+      await control.focus();
+      await p.waitForTimeout(300);
+      assert.ok(await control.evaluate(el => el.matches(":focus-visible")));
+      await idle("keyboard focus anywhere in the card stops automatic rotation");
+    }
+    await pause.press("Enter");
+    await resume.waitFor();
+    await outside.focus();
+    await idle("explicit pause persists outside the card");
+    await before.click();
+    await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
+    await idle("revision switch does not resume automatic rotation");
+    await resume.focus();
+    await resume.press("Enter");
+    await pause.waitFor();
+    await idle("resume waits for keyboard focus to leave the card");
+    await outside.focus();
+    await p.mouse.move(0, 0);
+    assert.ok(await turned() > .05, "resume starts automatic rotation when focus leaves");
     await p.setViewportSize({ width: 1280, height: 240 });
     await p.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
     await idle("no renders out of sight");
     await p.setViewportSize({ width: 1280, height: 800 });
     await p.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await p.emulateMedia({ reducedMotion: "reduce" });
+    const motionOff = p.getByRole("button", { name: "Motion off: reduced motion preference" });
+    await motionOff.waitFor();
+    assert.equal(await motionOff.getAttribute("aria-disabled"), "true");
     await before.click();
     await p.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
     assert.equal(await p.locator(".drawing[data-wiping]").count(), 0);
     assert.ok(await p.evaluate(() => window.__assemblyDraws.at(-1).split === null));
     await idle("no renders at rest with reduced motion");
     await p.close();
+
+    const interactiveTouch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "no-preference" });
+    await observeAssembly(interactiveTouch);
+    await interactiveTouch.goto(root);
+    const mobilePause = interactiveTouch.getByRole("button", { name: "Pause automatic rotation" });
+    const mobileResume = interactiveTouch.getByRole("button", { name: "Resume automatic rotation" });
+    await mobilePause.waitFor();
+    await mobilePause.tap();
+    await mobileResume.waitFor();
+    const mobileIdle = async (message) => {
+      await interactiveTouch.waitForTimeout(500);
+      const count = await interactiveTouch.evaluate(() => window.__assemblyDrawCount);
+      await interactiveTouch.waitForTimeout(400);
+      assert.equal(await interactiveTouch.evaluate(() => window.__assemblyDrawCount), count, message);
+    };
+    for (const width of [320, 390, 800, 1024]) {
+      await interactiveTouch.setViewportSize({ width, height: 844 });
+      assert.ok(await interactiveTouch.locator(".assembly-stage").evaluate(el => {
+        const title = el.querySelector(".assembly-title").getBoundingClientRect();
+        const controls = el.querySelector(".assembly-controls").getBoundingClientRect();
+        const frame = el.getBoundingClientRect();
+        const buttons = [...el.querySelectorAll(".assembly-controls button")].map(b => b.getBoundingClientRect());
+        return title.right <= controls.left && controls.right <= frame.right && buttons.every(b => b.width >= 40 && b.height >= 40);
+      }), "mobile title and controls fit without overlap at " + width);
+    }
+    await interactiveTouch.setViewportSize({ width: 390, height: 844 });
+    await interactiveTouch.getByRole("button", { name: "Before", exact: true }).tap();
+    await interactiveTouch.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "0%");
+    await mobileIdle("touch pause persists after changing revision");
+    await mobileResume.tap();
+    await mobilePause.waitFor();
+    const mobileYaw = await interactiveTouch.evaluate(() => window.__assemblyDraws.at(-1).rotation);
+    await interactiveTouch.waitForFunction(rotation => {
+      const now = window.__assemblyDraws.at(-1).rotation;
+      return Math.abs(now[6] - rotation[6]) + Math.abs(now[0] - rotation[0]) > .05;
+    }, mobileYaw);
+    await interactiveTouch.close();
+
+    // A fresh mobile visit with reduced motion starts at rest, without any opt-in.
+    const reducedTouch = await browser.newPage({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+    await observeAssembly(reducedTouch);
+    await reducedTouch.goto(root);
+    const off = reducedTouch.getByRole("button", { name: "Motion off: reduced motion preference" });
+    await off.waitFor();
+    await off.scrollIntoViewIfNeeded();
+    assert.equal(await off.getAttribute("aria-disabled"), "true");
+    assert.ok(await reducedTouch.locator(".assembly-stage").evaluate(el => el.querySelector(".assembly-title").getBoundingClientRect().right <= el.querySelector(".assembly-controls").getBoundingClientRect().left));
+    await reducedTouch.waitForFunction(() => window.__assemblyDrawCount > 0);
+    await reducedTouch.waitForTimeout(500);
+    const reducedCount = await reducedTouch.evaluate(() => window.__assemblyDrawCount);
+    await reducedTouch.waitForTimeout(600);
+    assert.equal(await reducedTouch.evaluate(() => window.__assemblyDrawCount), reducedCount, "fresh reduced-motion visit stays at rest");
+    await reducedTouch.close();
 
     const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "no-preference" });
     await touch.addInitScript(() => {
@@ -281,6 +361,7 @@ async function homeWipe() {
     await touch.getByRole("button", { name: "After", exact: true }).tap();
     await touch.waitForFunction(() => document.querySelector(".drawing").style.getPropertyValue("--wipe") === "100%");
     assert.equal(await touch.getByRole("button", { name: "Reset view" }).count(), 0);
+    assert.equal(await touch.getByRole("button", { name: /automatic rotation/ }).count(), 0);
     assert.equal(await touch.getByRole("link", { name: "Open this review" }).count(), 1);
     const list = touch.locator(".format-suffixes");
     await list.scrollIntoViewIfNeeded();

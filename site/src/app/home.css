@@ -534,6 +534,16 @@ html[data-studio-theme="dark"] .home,
   font-size: 12px;
 }
 
+/* Keep the interaction hint available without crowding the two controls. */
+.assembly-hint:not(:last-child) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .assembly-reset {
   display: inline-flex;
   align-items: center;
@@ -549,7 +559,7 @@ html[data-studio-theme="dark"] .home,
   transition: background-color 140ms var(--home-ease), color 140ms var(--home-ease);
 }
 
-.assembly-reset:hover,
+.assembly-reset:not([aria-disabled="true"]):hover,
 .assembly-review-link:hover {
   background: var(--home-surface-hover);
   color: var(--home-ink);
@@ -817,16 +827,6 @@ html[data-studio-theme="dark"] .home,
     left: 12px;
   }
 
-  /* Beside the reset button there is no room, so the hint is left to screen readers. */
-  .assembly-hint:not(:last-child) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   .assembly figcaption {
     padding-bottom: 8px;
     align-content: flex-end;
@@ -856,6 +856,15 @@ html[data-studio-theme="dark"] .home,
 }
 
 @media (max-width: 360px) {
+  .assembly-reset-view {
+    min-width: 40px;
+    justify-content: center;
+  }
+
+  .assembly-reset-view span {
+    display: none;
+  }
+
   .pitch-links {
     gap: 6px;
   }

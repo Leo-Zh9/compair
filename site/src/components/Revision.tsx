@@ -15,20 +15,27 @@ const WIPE = 360;
 
 export function Revision() {
   const [after, setAfter] = useState(true);
+  const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const pauseRequested = useRef(false);
   const [mode, setMode] = useState<"loading" | "interactive" | "static">("loading");
   const drawing = useRef<HTMLDivElement>(null);
   const refresh = useRef<() => void>(() => {});
   const resetView = useRef<() => void>(() => {});
   const toggle = useRef<HTMLDivElement>(null);
+  const turnButton = useRef<HTMLButtonElement>(null);
   const resetButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { refresh.current(); }, [after]);
+  useEffect(() => { pauseRequested.current = paused; refresh.current(); }, [paused]);
 
   useEffect(() => {
     const root = drawing.current!;
     const canvas = root.querySelector("canvas")!;
+    const card = root.closest(".assembly") as HTMLElement;
     const abort = new AbortController();
     const { signal } = abort;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    let observedReduced = reduced.matches;
     // Where the camera is and where it is heading. The turntable moves both, so a nudge still arrives.
     const pose = [...rest];
     let target = [...rest];
@@ -41,8 +48,10 @@ export function Revision() {
       frame = 0;
       const elapsed = Math.max(0, Math.min(90, now - previous));
       previous = now;
+      // The query can change before its event is delivered. Keep the control in sync with the renderer.
+      if (reduced.matches !== observedReduced) syncMotionPreference();
       // A hand or the keyboard holds the model still.
-      const held = touches.size > 0 || canvas.matches(":focus-visible");
+      const held = touches.size > 0 || pauseRequested.current || card.querySelector(":focus-visible") !== null;
       const cruise = !draw || held || reduced.matches ? 0 : hovered ? TURN / 2 : TURN;
       speed = held || reduced.matches ? 0 : speed + (cruise - speed) * (1 - Math.exp(-elapsed / 200));
       pose[0] += speed * elapsed;
@@ -66,7 +75,7 @@ export function Revision() {
       }
     }
     function invalidate() {
-      if (!frame) {
+      if (visible && !frame) {
         previous = performance.now();
         frame = requestAnimationFrame(update);
       }
@@ -129,11 +138,10 @@ export function Revision() {
       }
       e.preventDefault();
     }, {signal});
-    canvas.addEventListener("focus", invalidate, {signal});
-    canvas.addEventListener("blur", invalidate, {signal});
+    card.addEventListener("focusin", invalidate, {signal});
+    card.addEventListener("focusout", invalidate, {signal});
     const stage = root.parentElement!;
     // The whole card, with the caption that lies over the stage.
-    const card = root.closest(".assembly") as HTMLElement;
     card.addEventListener("pointerenter", e => { hovered = e.pointerType === "mouse"; }, {signal});
     card.addEventListener("pointerleave", () => { hovered = false; }, {signal});
     const sight = new IntersectionObserver(entries => {
@@ -149,7 +157,7 @@ export function Revision() {
     function fallback() {
       draw = undefined;
       root.removeAttribute("data-ready");
-      if (document.activeElement === canvas || document.activeElement === resetButton.current) {
+      if (document.activeElement === canvas || document.activeElement === resetButton.current || document.activeElement === turnButton.current) {
         toggle.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
       }
       setMode("static");
@@ -157,7 +165,12 @@ export function Revision() {
       pose.splice(0, 3, ...rest);
       invalidate();
     }
-    reduced.addEventListener("change", invalidate, { signal });
+    function syncMotionPreference() {
+      observedReduced = reduced.matches;
+      setReducedMotion(observedReduced);
+    }
+    syncMotionPreference();
+    reduced.addEventListener("change", () => { syncMotionPreference(); invalidate(); }, { signal });
     canvas.addEventListener("webglcontextlost", fallback, {signal});
     const timer = window.setTimeout(async () => {
       try {
@@ -194,14 +207,23 @@ export function Revision() {
           <span role="status" className="assembly-hint">
             {mode === "interactive" ? "Drag or use arrow keys to rotate" : mode === "static" ? "Static preview" : "Loading preview…"}
           </span>
-          {mode === "interactive" && (
-            <button ref={resetButton} type="button" className="assembly-reset" onClick={() => resetView.current()}>
+          {mode === "interactive" && <>
+            <button ref={turnButton} type="button" className="assembly-reset"
+              aria-label={reducedMotion ? "Motion off: reduced motion preference" : paused ? "Resume automatic rotation" : "Pause automatic rotation"}
+              aria-disabled={reducedMotion || undefined}
+              onClick={() => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setPaused(value => !value); }}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                {paused || reducedMotion ? <path d="M5 3.5 12 8l-7 4.5Z" /> : <path d="M5.5 3.5v9m5-9v9" />}
+              </svg>
+              {reducedMotion ? "Motion off" : paused ? "Resume" : "Pause"}
+            </button>
+            <button ref={resetButton} type="button" className="assembly-reset assembly-reset-view" aria-label="Reset view" title="Reset view" onClick={() => resetView.current()}>
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 6a5.2 5.2 0 1 1 .5 5M3 2.8V6h3.3" />
               </svg>
-              Reset view
+              <span>Reset view</span>
             </button>
-          )}
+          </>}
         </div>
         <div className="drawing" data-after={after} ref={drawing}>
           <img src={asset("/media/jubilee-base.webp")} alt="Before: Jubilee extruder with the fan in its original position" aria-hidden={mode === "interactive" || after} width="1440" height="1440" fetchPriority="low" />
@@ -211,7 +233,7 @@ export function Revision() {
             aria-hidden={mode !== "interactive" ? true : undefined}
             aria-describedby="jubilee-preview-description"
             title="Drag to rotate · Click and scroll to zoom · Double-click to reset"
-            aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset. It turns on its own and holds still while focused from the keyboard."
+            aria-label="Jubilee extruder. Drag or use arrow keys to rotate. Click and scroll, pinch or use plus and minus to zoom. Double-click or press Escape to reset. Pause automatic rotation using the button above. Automatic rotation holds still while keyboard focus is anywhere in this card."
           />
           <div className="revision-wipe" aria-hidden="true" />
         </div>
