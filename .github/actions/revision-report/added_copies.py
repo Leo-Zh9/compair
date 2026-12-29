@@ -61,12 +61,15 @@ def is_lfs_pointer(oid, deadline):
                                b"version https://hawser.github.com/spec/v1"))
 
 
-def existing_copies(base, head, additions, seconds=TIMEOUT):
+def existing_copies(base, head, additions, seconds=TIMEOUT, for_policy=False):
     """An added regular blob identical to an unchanged path in both revisions.
 
     The conservative scope excludes new-new duplicates, deleted originals,
     symlinks and ordinary LFS pointers. Only added paths, never the original
     path or blob ID, are returned. Failure leaves the addition unannotated.
+
+    For a policy on additions a copy decides the check. The same pointer names the
+    same object, so it counts, and without reading content every addition is checked.
     """
     if not additions or seconds <= 0:
         return set()
@@ -78,20 +81,21 @@ def existing_copies(base, head, additions, seconds=TIMEOUT):
             if entry is not None and after.get(path) == entry:
                 existing.add(entry[1])
         copies, pointers = set(), {}
-        for name in additions[:CANDIDATES]:
+        for name in additions if for_policy else additions[:CANDIDATES]:
             path = os.fsencode(name)
             if path in before:
                 continue
             entry = after.get(path)
             if entry is None or entry[1] not in existing:
                 continue
-            oid = entry[1]
-            if time.monotonic() >= deadline:
-                break
-            if oid not in pointers:
-                pointers[oid] = is_lfs_pointer(oid, deadline)
-            if pointers[oid]:
-                continue
+            if not for_policy:
+                oid = entry[1]
+                if time.monotonic() >= deadline:
+                    break
+                if oid not in pointers:
+                    pointers[oid] = is_lfs_pointer(oid, deadline)
+                if pointers[oid]:
+                    continue
             copies.add(name)
         return copies
     except (OSError, subprocess.SubprocessError, ValueError):

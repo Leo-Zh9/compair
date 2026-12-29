@@ -96,7 +96,7 @@ func newFrame(b, h []graph.Mat) graph.Mat {
 // repeated part is assigned by name when names are meaningful, otherwise by the
 // cheapest placement assignment.
 func matchEdges(b, h *graph.Assembly, bh map[string]string, ambiguous map[string]bool, o Options) []EdgeMatch {
-	var out []EdgeMatch
+	out := []EdgeMatch{} // a report has a list here, also without placements
 	matchedB, matchedH := map[string]bool{}, map[string]bool{}
 	centre, worldB, worldH := centres(b), worlds(b), worlds(h)
 

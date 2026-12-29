@@ -1276,6 +1276,20 @@ test("a DXF block that moved, changed, came or went is one row", async () => {
   assert.ok(changeRows(report, scene).every((row) => row.placements === 1));
 });
 
+test("the JSON report of a review has lists where a drawing has no parts grouped by shape", () => {
+  const folder = mkdtempSync(join(tmpdir(), "compair-report-"));
+  try {
+    const paths = [join(folder, "a.dxf"), join(folder, "b.dxf")];
+    for (const path of paths) writeFileSync(path, withBlocks([], [frame]).bytes);
+    const json = join(folder, "report.json");
+    spawnSync(process.execPath, ["--no-warnings", "scripts/review.mjs", ...paths, ...paths, json]);
+    const report = JSON.parse(readFileSync(json, "utf8"));
+    assert.deepEqual([report.changes, report.bom, report.geometry_bom, report.impacted_assemblies], [[], [], [], []]);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
 test("a policy sees what was added to a DXF block or removed from it", () => {
   const folder = mkdtempSync(join(tmpdir(), "compair-policy-"));
   const holes = (...x) => [["PLATE", [0, 0], [outline(1, [0, 0], [40, 0], [40, 20], [0, 20]), ...x.map((x) => circle(x, 9, 2))]]];

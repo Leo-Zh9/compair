@@ -38,7 +38,8 @@ try {
     if (error instanceof Unsupported) await run(files[1], files[1]);
     throw error;
   });
-  if (json) writeFileSync(json, JSON.stringify(report));
+  // A reader of the JSON report gets a list, also where nothing is grouped by shape.
+  if (json) writeFileSync(json, JSON.stringify({ ...report, geometry_bom: report.geometry_bom ?? [] }));
   out("### " + quote(next) + "\n");
   for (const note of report.notes ?? []) out("> " + note);
   if (report.coverage) out("> " + coverageText(report));
