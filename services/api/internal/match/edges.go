@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
 )
 
 // Equal parts are told apart by where they are. How they are turned only decides between

@@ -34,9 +34,9 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from test_holes import UP, box, cut, drill, rod
 
-from datum_geom import equivalence
-from datum_geom.equivalence import _moved, compare
-from datum_geom.props import part_properties
+from compair_geom import equivalence
+from compair_geom.equivalence import _moved, compare
+from compair_geom.props import part_properties
 
 
 def states(a, b):

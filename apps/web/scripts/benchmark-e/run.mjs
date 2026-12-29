@@ -13,14 +13,14 @@ import { launch, CDP, openPage } from "./cdp.mjs";
 const BASE = "http://127.0.0.1:3000";
 const OUT = process.env.OUT ?? new URL("../../../../results/benchmark-e", import.meta.url).pathname;
 const RUNS = Number(process.env.RUNS ?? 5);
-const SHOTS = process.env.SHOTS ?? `${tmpdir()}/datum-bench-e-shots`;
+const SHOTS = process.env.SHOTS ?? `${tmpdir()}/compair-bench-e-shots`;
 const WORKLOADS = [
   { name: "L", path: "/p/bench-e/a/2/r/1" },
   { name: "M", path: "/p/bench-e/a/3/r/1" },
 ].filter((w) => !process.env.ONLY || process.env.ONLY === w.name);
 const VARIANTS = ["optimised", "baseline"];
 
-const { proc, version, args } = await launch(9334, process.env.PROFILE ?? `${tmpdir()}/datum-bench-e-profile`);
+const { proc, version, args } = await launch(9334, process.env.PROFILE ?? `${tmpdir()}/compair-bench-e-profile`);
 const cdp = await CDP.connect(version.webSocketDebuggerUrl);
 
 async function one(w, variant, shot) {
@@ -35,7 +35,7 @@ async function one(w, variant, shot) {
     while (loadMs === null) {
       if (Date.now() - t0 > 180000) throw new Error("load timeout");
       await sleep(50);
-      loadMs = await cdp.eval(s, "window.__datumBench ? window.__datumBench.loadMs : null").catch(() => null);
+      loadMs = await cdp.eval(s, "window.__compairBench ? window.__compairBench.loadMs : null").catch(() => null);
     }
     const heapAtLoad = await cdp.eval(s, "performance.memory.usedJSHeapSize");
     const bytes = await cdp.eval(
@@ -50,7 +50,7 @@ async function one(w, variant, shot) {
     );
     const state = await cdp.eval(
       s,
-      `(() => { const b = window.__datumBench; const d = b.digest(); return { expected: b.expected, drawn: b.drawn, framesAtLoad: b.frames, digestCount: d.length, digest: d.join("\\n"),
+      `(() => { const b = window.__compairBench; const d = b.digest(); return { expected: b.expected, drawn: b.drawn, framesAtLoad: b.frames, digestCount: d.length, digest: d.join("\\n"),
         rows: document.querySelectorAll('[role=treeitem]').length, canvas: (() => { const c = document.querySelector('canvas'); return c && [c.width, c.height]; })() }; })()`,
     );
     const digest = createHash("sha256").update(state.digest).digest("hex");
@@ -64,9 +64,9 @@ async function one(w, variant, shot) {
     await cdp.send("HeapProfiler.collectGarbage", {}, s);
     const heapAfterGc = await cdp.eval(s, "performance.memory.usedJSHeapSize");
     await sleep(1000);
-    const r0 = await cdp.eval(s, "window.__datumBench.renderMs");
-    const orbit = await cdp.eval(s, "window.__datumBench.orbit(5000)", true);
-    const r1 = await cdp.eval(s, "window.__datumBench.renderMs");
+    const r0 = await cdp.eval(s, "window.__compairBench.renderMs");
+    const orbit = await cdp.eval(s, "window.__compairBench.orbit(5000)", true);
+    const r1 = await cdp.eval(s, "window.__compairBench.renderMs");
     await sleep(1000);
     // Click the first part row in the tree, as a user would.
     const row = await cdp.eval(
@@ -82,7 +82,7 @@ async function one(w, variant, shot) {
     const t1 = Date.now();
     while (selection === null && Date.now() - t1 < 15000) {
       await sleep(20);
-      selection = await cdp.eval(s, "window.__datumBench.selections[0] ?? null");
+      selection = await cdp.eval(s, "window.__compairBench.selections[0] ?? null");
     }
     const selectedOk = await cdp.eval(s, `document.querySelector('[role=treeitem][aria-selected=true]')?.dataset.key === ${JSON.stringify(row.key)}`);
     return {

@@ -11,7 +11,7 @@ const agents = read("AGENTS.md");
 const skill = read("skills/compair/SKILL.md");
 const readme = read("README.md");
 const action = read("action.yml");
-const cli = read("services/api/cmd/datum/main.go");
+const cli = read("services/api/cmd/compair/main.go");
 const node = read("site/scripts/review.mjs");
 
 const all = (text, pattern) => [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
@@ -53,7 +53,10 @@ test("inputs, outputs and what a run leaves are those of the Action", () => {
   assert.ok(agents.includes(`-n ${artifact}${job}-0`));
   assert.ok(action.includes("/compair-report.json") && agents.includes("`compair-report.json`"));
   const comment = read(".github/actions/revision-report/render_comment.py");
-  for (const words of ["<!-- datum-revision-report -->", "the review of CAD files is set up", "here can be reviewed", "Nothing will be reviewed yet"])
+  // The pinned commit marks its comment with the earlier name, and the current script still finds that comment.
+  const marker = "<!-- compair-revision-report -->";
+  assert.ok(agents.includes(marker) && read(".github/actions/revision-report/comment.sh").includes(marker));
+  for (const words of ["the review of CAD files is set up", "here can be reviewed", "Nothing will be reviewed yet"])
     assert.ok(agents.includes(words) && comment.includes(words), words);
   const results = read(".github/actions/revision-report/results.py");
   for (const state of table("### Action report").flatMap((row) => all(row[0], /`(\w+)`/g)))
@@ -64,13 +67,13 @@ test("commands, flags, categories, variables and exit codes are those of the com
   const commands = all(cli.split("switch command {")[1].split("default:")[0], /"([a-z-]+)"/g);
   const flags = all(cli.split("func diffCmd")[1].split("func compareFiles")[0], /fs\.\w+\("([a-z-]+)"/g);
   for (const text of [agents, skill]) {
-    for (const [, command, rest] of text.matchAll(/(?:^\s*|`)datum ([a-z-]+)([^`\n|>]*)/gm)) {
+    for (const [, command, rest] of text.matchAll(/(?:^\s*|`)compair ([a-z-]+)([^`\n|>]*)/gm)) {
       assert.ok(commands.includes(command), command);
       for (const flag of all(rest, /\s-([a-z-]+)/g)) assert.ok(flags.includes(flag), flag);
     }
     for (const flag of all(text, /`-([a-z-]+)[ `]/g)) assert.ok(flags.includes(flag), flag);
     const sources = cli + node + read("services/api/internal/geomexec/geomexec.go");
-    for (const name of all(text, /\b(?:DATUM_[A-Z_]+|FAIL_ON)\b/g)) assert.ok(sources.includes(`"${name}"`) || sources.includes(`env.${name}`), name);
+    for (const name of all(text, /\b(?:COMPAIR_[A-Z_]+|FAIL_ON)\b/g)) assert.ok(sources.includes(`"${name}"`) || sources.includes(`env.${name}`), name);
   }
 
   const known = all(/CATEGORIES = \{([^}]*)\}/.exec(read(".github/actions/revision-report/result_file.py"))[1], /"(\w+)"/g);
@@ -79,13 +82,13 @@ test("commands, flags, categories, variables and exit codes are those of the com
     for (const category of list.split(",")) assert.ok(known.includes(category), category);
 
   const exits = (calls) => set(["0", ...calls.flatMap((call) => all(call, /\b\d+\b/g))]);
-  const datum = exits(all(cli, /os\.Exit\((\d+)\)/g));
+  const compair = exits(all(cli, /os\.Exit\((\d+)\)/g));
   const review = exits(all(node, /exitCode = ([^;]+);/g));
   const rows = table("### Exit codes");
   const stated = (column) => set(rows.filter((row) => row[column] !== "—").map((row) => row[0]));
-  assert.deepEqual(stated(1), datum);
+  assert.deepEqual(stated(1), compair);
   assert.deepEqual(stated(2), review);
-  assert.deepEqual(set(all(/Exit codes: (.*?)\./.exec(skill)[1], /\b\d+\b/g)), datum);
+  assert.deepEqual(set(all(/Exit codes: (.*?)\./.exec(skill)[1], /\b\d+\b/g)), compair);
 });
 
 test("versions, checks and protected files are those of the repository", () => {

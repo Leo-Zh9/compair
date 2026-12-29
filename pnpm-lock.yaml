@@ -10,7 +10,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@datum/db':
+      '@compair/db':
         specifier: workspace:*
         version: link:../../db
       '@react-three/drei':

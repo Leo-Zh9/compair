@@ -20,10 +20,10 @@ from OCP.TopoDS import TopoDS_Compound, TopoDS_Face, TopoDS_Wire
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from datum_geom import mesh
-from datum_geom.extract import extract
-from datum_geom.mesh import triangulate
-from datum_geom.props import part_properties
+from compair_geom import mesh
+from compair_geom.extract import extract
+from compair_geom.mesh import triangulate
+from compair_geom.props import part_properties
 from xcaf_build import bracket_assembly
 
 

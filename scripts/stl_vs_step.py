@@ -1,7 +1,7 @@
 """Compares printable STL files with the parts of a STEP assembly from the same commit.
 
 Usage (with the geometry worker's venv):
-  datum-geom extract ASSEMBLY.step XDIR --no-meshes
+  compair-geom extract ASSEMBLY.step XDIR --no-meshes
   workers/geometry/.venv/bin/python scripts/stl_vs_step.py XDIR STL [STL ...] [--json OUT]
   ... --pair "file.stl=STEP part name"   to force a pairing
 
@@ -200,8 +200,8 @@ def clusters(points, dist, thresh, radius=1.5, top=6):
 def step_part(xdir, geom):
     from OCP.TopoDS import TopoDS_Shape
 
-    from datum_geom.extract import load_brep
-    from datum_geom.mesh import triangulate
+    from compair_geom.extract import load_brep
+    from compair_geom.mesh import triangulate
 
     shape: TopoDS_Shape = load_brep(os.path.join(xdir, "geom", f"{geom}.brep"))
     v, t, _ = triangulate(shape, deflection=0.01)

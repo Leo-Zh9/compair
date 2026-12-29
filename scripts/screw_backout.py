@@ -3,7 +3,7 @@
 Usage: workers/geometry/.venv/bin/python scripts/screw_backout.py XDIR PART SCREW [INSERT]
 
 The screw is moved along its own local z (toward its head, which is how Fusion 360
-models these SHCS) in steps, and at each step datum's narrow phase is run against PART
+models these SHCS) in steps, and at each step Compair's narrow phase is run against PART
 and, if given, against the INSERT it threads into. Patterns as in scripts/pair_check.py.
 """
 
@@ -18,8 +18,8 @@ import numpy as np
 
 def main():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from datum_geom.extract import load_brep
-    from datum_geom.interference import check
+    from compair_geom.extract import load_brep
+    from compair_geom.interference import check
     from pair_check import occurrences
 
     xdir = sys.argv[1]

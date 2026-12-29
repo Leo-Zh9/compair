@@ -405,23 +405,23 @@ function cliCommandFor(
     | { kind: "pr"; preview: Preview },
 ): string {
   if (source.kind === "local") {
-    return `datum diff -time-limit 90s -format json "${source.baseName}" "${source.variantName}"`;
+    return `compair diff -time-limit 90s -format json "${source.baseName}" "${source.variantName}"`;
   }
   if (source.kind === "pr") {
     const pair = source.preview.files[source.preview.index];
     if (pair.old === pair.next) {
-      return `datum git -time-limit 90s -format json ${short(source.preview.base)} ${short(source.preview.head)} "${pair.old}"`;
+      return `compair git -time-limit 90s -format json ${short(source.preview.base)} ${short(source.preview.head)} "${pair.old}"`;
     }
-    return `datum diff -time-limit 90s -format json "${pair.old}" "${pair.next}"`;
+    return `compair diff -time-limit 90s -format json "${pair.old}" "${pair.next}"`;
   }
   const sampleKey = source.name === "gantry-3way" ? "gantry-review" : source.name;
   const info = sampleByName(sampleKey);
   const oldPath = info?.base.path || "old.step";
   const newPath = info?.head.path || "new.step";
   if (oldPath === newPath) {
-    return `datum git -time-limit 90s -format json ${short(info.base.commit)} ${short(info.head.commit)} ${oldPath}`;
+    return `compair git -time-limit 90s -format json ${short(info.base.commit)} ${short(info.head.commit)} ${oldPath}`;
   }
-  return `datum diff -time-limit 90s -format json ${oldPath} ${newPath}`;
+  return `compair diff -time-limit 90s -format json ${oldPath} ${newPath}`;
 }
 
 function precisionMm(v: number | undefined): string {

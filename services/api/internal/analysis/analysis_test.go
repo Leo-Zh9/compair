@@ -3,7 +3,7 @@ package analysis
 import (
 	"testing"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
 )
 
 func occ(id, g string, x float64) Occ {

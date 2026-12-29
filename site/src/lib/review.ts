@@ -311,6 +311,10 @@ export function revision(sample: SampleInfo) {
 
 export type Decision = "accepted" | "investigate";
 export type Decisions = Record<number, Decision>;
+// What was saved under the product's earlier name counts until it is saved again.
+export const saved = (storage: Pick<Storage, "getItem">, key: string) =>
+  storage.getItem(key) ?? storage.getItem(key.replace(/^compair:/, "datum:"));
+
 export function savedDecisions(value: string | null, rows: ChangeRow[]): Decisions {
   const result: Decisions = {};
   try {

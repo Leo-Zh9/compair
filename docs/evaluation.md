@@ -98,7 +98,7 @@ Change, before the first complete run: the exhaustive method is not run on rack 
 
 Frozen in the commit that adds this section.
 
-**Workloads.** Synthetic revision graphs written straight into PostgreSQL by `bench-db` (database `datum_bench`): `levels` of assembly definitions, `pool` distinct sub-assemblies per level, each assembly placing `fanout` of the next level's sub-assemblies `repeat` times each plus `leaves` parts. Sub-assemblies are shared, so occurrences grow much faster than definitions, as in real assemblies built from repeated modules.
+**Workloads.** Synthetic revision graphs written straight into PostgreSQL by `bench-db` (database `compair_bench`): `levels` of assembly definitions, `pool` distinct sub-assemblies per level, each assembly placing `fanout` of the next level's sub-assemblies `repeat` times each plus `leaves` parts. Sub-assemblies are shared, so occurrences grow much faster than definitions, as in real assemblies built from repeated modules.
 
 | Size | levels | pool | fanout | repeat | leaves |
 |---|---:|---:|---:|---:|---:|
@@ -107,9 +107,9 @@ Frozen in the commit that adds this section.
 | large | 5 | 12 | 3 | 3 | 6 |
 
 **Queries.**
-- traversal: `count(*) from datum_occurrences(rev)` (every path, with world transforms)
-- where-used: `datum_where_used(rev, leaf)` for one leaf part used everywhere
-- BOM: `datum_bom(rev)` (path expansion) against `datum_bom_dag(rev)` (topological roll-up)
+- traversal: `count(*) from compair_occurrences(rev)` (every path, with world transforms)
+- where-used: `compair_where_used(rev, leaf)` for one leaf part used everywhere
+- BOM: `compair_bom(rev)` (path expansion) against `compair_bom_dag(rev)` (topological roll-up)
 - revision comparison: BOM difference of two revisions (full join on part identity)
 - review filtering: `v_review_status` for one comparison filtered to pending decisions, with 2,000 change records and decisions
 

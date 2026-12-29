@@ -12,12 +12,12 @@ spec:
         - name: postgres
           image: pgvector/pgvector:1.0.0-pg17
           env:
-            - { name: POSTGRES_USER, value: datum }
-            - { name: POSTGRES_DB, value: datum }
-            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: datum-secrets, key: POSTGRES_PASSWORD } } }
+            - { name: POSTGRES_USER, value: compair }
+            - { name: POSTGRES_DB, value: compair }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: compair-secrets, key: POSTGRES_PASSWORD } } }
             - { name: PGDATA, value: /var/lib/postgresql/data/pg }
           ports: [{ containerPort: 5432 }]
-          readinessProbe: { exec: { command: [pg_isready, -U, datum, -d, datum] }, periodSeconds: 3 }
+          readinessProbe: { exec: { command: [pg_isready, -U, compair, -d, compair] }, periodSeconds: 3 }
           resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
           volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
   volumeClaimTemplates:

@@ -26,7 +26,7 @@ const { chromium } = require("playwright"),
       console.log(name, await a.boundingBox());
       await a.click();
     };
-    await p.goto((process.env.DATUM_DEMO_URL || "http://127.0.0.1:3000/") + "compare/?sample=gantry-review");
+    await p.goto((process.env.COMPAIR_DEMO_URL || "http://127.0.0.1:3000/") + "compare/?sample=gantry-review");
     await p.locator("canvas").waitFor();
     await capture("overview");
     console.log("rows", await p.getByRole("row").allTextContents());
@@ -61,7 +61,7 @@ const { chromium } = require("playwright"),
     let link = await p.evaluate(() => navigator.clipboard.readText());
     fs.writeFileSync("share.txt", link);
     await capture("shared");
-    await p.goto((process.env.DATUM_DEMO_URL || "http://127.0.0.1:3000/") + "compare/?sample=doomcube-frame");
+    await p.goto((process.env.COMPAIR_DEMO_URL || "http://127.0.0.1:3000/") + "compare/?sample=doomcube-frame");
     await p.locator("canvas").waitFor();
     await capture("doom");
   } finally {

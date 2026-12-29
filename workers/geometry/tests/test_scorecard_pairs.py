@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[3] / "site/scripts/scorecard"))
 
 import made
-from datum_geom.extract import extract
+from compair_geom.extract import extract
 
 
 def solids(path, out):

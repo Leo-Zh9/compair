@@ -1,4 +1,4 @@
-import { schema } from "@datum/db";
+import { schema } from "@compair/db";
 import type { CreateProjectRequest, CreateProjectResponse } from "@/lib/contracts";
 import { listProjects } from "@/lib/data";
 import { db, pgCode } from "@/lib/db";

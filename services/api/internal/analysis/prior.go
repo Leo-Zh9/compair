@@ -3,8 +3,8 @@ package analysis
 import (
 	"strings"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
-	"github.com/Leo-Zh9/datum/services/api/internal/match"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/match"
 )
 
 // PriorFrom maps the base revision's analysis onto the head revision through the

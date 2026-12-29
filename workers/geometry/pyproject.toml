@@ -1,5 +1,5 @@
 [project]
-name = "datum-geom"
+name = "compair-geom"
 version = "0.1.0"
 description = "STEP assembly extraction, geometry fingerprints, tessellation and interference checks"
 requires-python = ">=3.12,<3.13"
@@ -16,11 +16,11 @@ dev = ["pytest==8.4.2"]
 evidence = ["matplotlib==3.10.8"]
 
 [project.scripts]
-datum-geom = "datum_geom.cli:main"
+compair-geom = "compair_geom.cli:main"
 
 [build-system]
 requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["datum_geom"]
+packages = ["compair_geom"]

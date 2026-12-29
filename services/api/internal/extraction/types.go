@@ -73,7 +73,7 @@ func Parse(b []byte) (*Extraction, error) {
 	if err := json.Unmarshal(b, &e); err != nil {
 		return nil, err
 	}
-	if e.Format != "datum.extraction/1" {
+	if e.Format != "compair.extraction/1" {
 		return nil, fmt.Errorf("unsupported extraction format %q", e.Format)
 	}
 	return &e, nil

@@ -111,7 +111,7 @@ Also set `time-limit`, which is recommended. The review then ends by itself befo
 
 `time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0, the default, means no limit. When the time was not enough, the comment and the job summary say so near the top, also when the check is green.
 
-The current supplied workflow pins `5fca067`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Workflows that still pin the earlier `4b6ad50` commit must use the `DATUM_TIME_LIMIT` environment variable instead: that version ignores the input, and GitHub warns about it. The variable still works in newer commits when the input is empty:
+The current supplied workflow pins `df16adc`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Workflows that still pin the earlier `4b6ad50` commit must use the `DATUM_TIME_LIMIT` environment variable instead: that version ignores the input, and GitHub warns about it. The variable still works in newer commits when the input is empty. On `main` it is called `COMPAIR_TIME_LIMIT`, and the earlier name is still read when that one is unset:
 
 ```yaml
     timeout-minutes: 60
@@ -125,7 +125,7 @@ By default GitHub posts as `github-actions[bot]`. To use a distinct name and log
 
 1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair-cad.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
 2. Upload a square logo in the app settings. Install the app on the target repository only.
-3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `DATUM_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `DATUM_APP_CLIENT_ID` after the key is in place. Never commit the key.
+3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `COMPAIR_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `COMPAIR_APP_CLIENT_ID` after the key is in place. Never commit the key.
 4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [the workflow of this repository](../.github/workflows/cad-report.yml). The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
 5. Run a same-repository pull request review. The app slug determines the author. Remove the Client ID variable to return to the default author.
 
@@ -226,7 +226,7 @@ Delete `.github/workflows/cad-review.yml` from every branch that receives pull r
 - If you made the check required, first remove it from the branch protection rule or ruleset. Otherwise pull requests wait for a check that never starts.
 - Earlier comments stay until you delete them.
 - JSON reports expire 14 days after their run.
-- If you set up a [custom author](#custom-author), also uninstall and delete the GitHub App, and delete the secret `DATUM_APP_PRIVATE_KEY` and the variable `DATUM_APP_CLIENT_ID`.
+- If you set up a [custom author](#custom-author), also uninstall and delete the GitHub App, and delete the secret and the variable that your workflow reads, such as `COMPAIR_APP_PRIVATE_KEY` and `COMPAIR_APP_CLIENT_ID`.
 
 ## Proposed extensions
 

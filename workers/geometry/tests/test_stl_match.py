@@ -17,8 +17,8 @@ from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.StlAPI import StlAPI_Writer
 from test_holes import box, cut, drill, rod
 
-from datum_geom import cli
-from datum_geom.stl_match import (
+from compair_geom import cli
+from compair_geom.stl_match import (
     PRINT_MATCH_ALGO,
     PRINT_TOL_MM,
     is_closed_mesh,
@@ -313,7 +313,7 @@ def test_cli_match_prints_streaming_cache_and_version(tmp_path: Path, capsys, mo
 
     # Wrap prepare_brep / prepare_stl to confirm cli caches both across repeated pairs.
     calls = {"brep": 0, "stl": 0}
-    import datum_geom.stl_match as sm
+    import compair_geom.stl_match as sm
 
     orig_brep, orig_stl = sm.prepare_brep, sm.prepare_stl
 

@@ -28,7 +28,7 @@ const scene = () => ({ base: [occurrence("secret component", "0"), occurrence("u
 const scope = async (source = undefined, result = report(), view = scene()) =>
   decisionScope(source ?? await local(), result, view);
 function memory() {
-  const entries = new Map([["datum:local:legacy", "legacy"], ["compair:prefs:v1", '{"theme":"dark"}']]);
+  const entries = new Map([["compair:local:legacy", "legacy"], ["compair:prefs:v1", '{"theme":"dark"}']]);
   return { entries, getItem: name => entries.get(name) ?? null,
     setItem: (name, value) => entries.set(name, value) };
 }
@@ -117,7 +117,7 @@ test("saved content is opaque, changed reviews cannot inherit decisions, and unc
   const raw = store.entries.get(key);
   assert.doesNotMatch(raw, /secret|original bytes|Proprietary|\.stl|tolerance|sha256/);
   assert.deepEqual(Object.keys(JSON.parse(raw).entries[0]), ["key", "decisions"]);
-  assert.equal(store.entries.get("datum:local:legacy"), "legacy");
+  assert.equal(store.entries.get("compair:local:legacy"), "legacy");
   assert.equal(store.entries.get("compair:prefs:v1"), '{"theme":"dark"}');
   assert.equal(writeReviewDecisions(original, {}, store), true);
   assert.deepEqual(readReviewDecisions(original, store), {});

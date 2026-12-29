@@ -11,10 +11,10 @@ spec:
     spec:
       containers:
         - name: api
-          image: datum-api:local
+          image: compair-api:local
           imagePullPolicy: Never
-          envFrom: [{ configMapRef: { name: datum-config } }, { secretRef: { name: datum-secrets } }]
-          env: [{ name: DATUM_ROLES, value: "api,jobs,relay" }]
+          envFrom: [{ configMapRef: { name: compair-config } }, { secretRef: { name: compair-secrets } }]
+          env: [{ name: COMPAIR_ROLES, value: "api,jobs,relay" }]
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10, failureThreshold: 3 }

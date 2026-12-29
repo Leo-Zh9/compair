@@ -22,7 +22,7 @@ type Store interface {
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
 }
 
-// Open parses DATUM_STORAGE: file:///abs/dir or s3://bucket?endpoint=host:9000&secure=false
+// Open parses COMPAIR_STORAGE: file:///abs/dir or s3://bucket?endpoint=host:9000&secure=false
 // with credentials from S3_ACCESS_KEY and S3_SECRET_KEY.
 func Open(spec string) (Store, error) {
 	u, err := url.Parse(spec)

@@ -1,4 +1,4 @@
-import { schema } from "@datum/db";
+import { schema } from "@compair/db";
 import { and, eq, sql } from "drizzle-orm";
 import {
   UPLOAD_FILENAME_HEADER,
@@ -84,7 +84,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
       await tx.insert(schema.analysisJobs).values({ kind: "extract", revisionId: rev.id, payload: { source_key: key } });
       await tx.insert(schema.outbox).values({
-        topic: "datum.revisions",
+        topic: "compair.revisions",
         key: String(rev.id),
         eventType: "revision.uploaded",
         schemaVersion: 1,

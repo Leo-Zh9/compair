@@ -76,7 +76,7 @@ jobs:
             python -m venv "$v/workers/geometry/.venv"
             "$v/workers/geometry/.venv/bin/pip" install -q --no-deps -r "$v/workers/geometry/requirements.lock"
             "$v/workers/geometry/.venv/bin/pip" install -q --no-deps "./$v/workers/geometry"
-            (cd "$v/services/api" && go build -o bin/ ./cmd/datum)
+            (cd "$v/services/api" && go build -o bin/ ./cmd/...)
           done
       - name: Score against known answers and new random pairs
         env:

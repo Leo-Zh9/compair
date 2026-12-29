@@ -3,7 +3,7 @@ import os
 import numpy as np,json,trimesh
 from embreex import rtcore_scene
 from embreex.mesh_construction import TriangleMesh
-r=Path(os.environ['DATUM_ROOT'])/'site/public/samples/gantry-review';s=json.loads((r/'scene.json').read_text());blob=(r/'geometry.bin').read_bytes()
+r=Path(os.environ['COMPAIR_ROOT'])/'site/public/samples/gantry-review';s=json.loads((r/'scene.json').read_text());blob=(r/'geometry.bin').read_bytes()
 for target,which in [('parts',[(i,o) for i,o in enumerate(s['head'])]),('plates',[(99,s['base'][11]),(9,s['head'][9])])]:
  parts=[]
  for i,o in which:

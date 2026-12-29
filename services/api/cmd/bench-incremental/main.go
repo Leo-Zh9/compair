@@ -16,11 +16,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
-	"github.com/Leo-Zh9/datum/services/api/internal/geomexec"
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
-	"github.com/Leo-Zh9/datum/services/api/internal/match"
+	"github.com/Leo-Zh9/compair/services/api/internal/analysis"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/geomexec"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/match"
 )
 
 type run struct {

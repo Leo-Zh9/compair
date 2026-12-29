@@ -97,7 +97,8 @@ export function useLocalStorage(key: string, fallback = ""): [string, (v: string
         window.removeEventListener("storage", cb);
       };
     },
-    () => window.localStorage.getItem(key) ?? fallback,
+    // Values saved before the rename are under "datum." keys.
+    () => window.localStorage.getItem(key) ?? window.localStorage.getItem(key.replace("compair.", "datum.")) ?? fallback,
     () => fallback,
   );
   const set = (v: string) => {

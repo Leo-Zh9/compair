@@ -60,7 +60,7 @@ class PlanTest(unittest.TestCase):
                     output = root / "output"
                     output.write_text("")
                     env = dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output),
-                               BASE="HEAD~", HEAD="HEAD", PATHS=paths, DATUM_PLANNED="false")
+                               BASE="HEAD~", HEAD="HEAD", PATHS=paths, COMPAIR_PLANNED="false")
                     subprocess.run(["bash", script, "--plan"], cwd=root, env=env, check=True)
                     plan = dict(line.split("=") for line in output.read_text().splitlines())
                     self.assertEqual((plan["exact"], plan["reader"]), (exact, reader))
@@ -87,10 +87,10 @@ class PlanTest(unittest.TestCase):
                 event = Path(tmp) / "event.json"
                 event.write_text(json.dumps({"pull_request": {"base": {"sha": target}}} if target else {}))
                 env = dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output), GITHUB_EVENT_PATH=str(event),
-                           BASE=base, HEAD=head, PATHS="*.step", DATUM_PLANNED="false")
+                           BASE=base, HEAD=head, PATHS="*.step", COMPAIR_PLANNED="false")
                 run = subprocess.run(["bash", script, "--plan"], cwd=root, env=env, check=True, capture_output=True, text=True)
                 used = dict(line.split("=") for line in output.read_text().splitlines())
-                files = (Path(tmp) / "datum-files").read_bytes().decode().split("\0")[1::2]
+                files = (Path(tmp) / "compair-files").read_bytes().decode().split("\0")[1::2]
                 return used["base"], files, "::warning::" in run.stderr
 
             git("init", "-q", "-b", "main")
@@ -168,9 +168,9 @@ class SelectionTest(unittest.TestCase):
     def select(self, paths):
         """Return the selected files, the notes and whether there was a warning."""
         run = self.run_script(paths, "--plan")
-        fields = iter((self.tmp / "datum-files").read_bytes().decode().split("\0")[:-1])
+        fields = iter((self.tmp / "compair-files").read_bytes().decode().split("\0")[:-1])
         chosen = [(status[0], *(next(fields) for _ in range(2 if status[0] == "R" else 1))) for status in fields]
-        return chosen, (self.tmp / "datum-notes").read_text(), "::warning::" in run.stderr
+        return chosen, (self.tmp / "compair-notes").read_text(), "::warning::" in run.stderr
 
     def test_paths(self):
         names = ["CAD files/arm.step", "CAD files/old/arm.step", "a.step", "b.stl", "tab\there.step", 'quote"d\'s.step', "Gehäuse/Träger.stp", "größe.STEP"]
@@ -229,10 +229,10 @@ class SelectionTest(unittest.TestCase):
         body = "".join(f"line {i}\n" for i in range(50))
         self.commit({"CAD/a.step": "1", "CAD/README.md": "1", "CAD/old.txt": "1", "CAD/export.step": body, "CAD/draft.txt": body + "x"})
         self.commit({"CAD/a.step": "2", "CAD/README.md": "2", "CAD/new notes.txt": "2", "CAD/export.txt": body, "CAD/draft.step": body + "x"})
-        engine = self.tmp / "datum"
+        engine = self.tmp / "compair"
         engine.write_text('#!/bin/sh\necho "compared $(basename "${10}")"\necho "{}" > "$5"\n')
         engine.chmod(0o700)
-        self.run_script("CAD/", DATUM=str(engine))
+        self.run_script("CAD/", COMPAIR=str(engine))
         report = (self.tmp / "summary").read_text()
         self.assertIn("compared a.step", report)
         self.assertIn("- Added `CAD/draft.step`", report)
@@ -271,7 +271,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         (self.tmp / "log").unlink(missing_ok=True)
         (self.tmp / "summary").unlink(missing_ok=True)
         start = time.monotonic()
-        self.stderr = self.run_script(paths, DATUM=self.fake("datum", engine), DATUM_TIME_LIMIT=str(limit), **env).stderr
+        self.stderr = self.run_script(paths, COMPAIR=self.fake("compair", engine), COMPAIR_TIME_LIMIT=str(limit), **env).stderr
         seconds = time.monotonic() - start
         for line in self.log("pid "):
             self.assertFalse(running(int(line.split()[1])))
@@ -293,7 +293,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                 table, details = text.split("## Detailed report")
                 self.assertIn(" · **2 not compared**", table)
                 self.assertEqual("**Check incomplete**" in table, failed == "true")
-                self.assertNotIn("DATUM_TIME_LIMIT", table)
+                self.assertNotIn("COMPAIR_TIME_LIMIT", table)
                 for name in ("b.step", "b.stl"):
                     self.assertRegex(table, rf"\| \[`{re.escape(name)}`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, ran out of time \|")
                     self.assertIn(f"**Not compared:** `{name}`. Ran out of time.", details)
@@ -306,7 +306,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         engine = 'if [[ "$*" == *a.step ]]; then sleep 3; fi; ' + self.DONE
         _, _, states = self.compare(["a.step", "b.step", "c.step"], engine)
         self.assertEqual(states, ["analyzed"] * 3)
-        self.assertEqual([line[-6:] for line in self.log("datum ")], ["a.step", "b.step", "c.step", "a.step"])
+        self.assertEqual([line[-6:] for line in self.log("compair ")], ["a.step", "b.step", "c.step", "a.step"])
         # A part that ran out of time counts too.
         engine = f"""if [[ "$*" == *a.step && ! -e {self.tmp}/again ]]; then
   touch {self.tmp}/again; echo '{{"changes": [{{"category": "geometry_inconclusive", "evidence": {{"timed_out": true}}}}]}}' > "$5"; exit; fi; """ + self.DONE
@@ -318,7 +318,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.with_limits(FIRST_TRY="4")
         _, _, states = self.compare(["a.step", "b.step"], engine, limit=8)
         self.assertEqual(states, [self.LATE, "analyzed"])
-        self.assertEqual(len(self.log("datum ")), 2)
+        self.assertEqual(len(self.log("compair ")), 2)
 
     def test_a_second_try_never_loses_what_the_first_one_found(self):
         self.with_limits(FIRST_TRY="2")
@@ -333,7 +333,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                 self.assertIn("`plate` reshaped", text)
                 self.assertIn("first report", text)
                 self.assertNotIn("second report", text)
-                self.assertEqual(len([line for line in self.log("datum diff") if line.endswith("a.step")]), 2)
+                self.assertEqual(len([line for line in self.log("compair diff") if line.endswith("a.step")]), 2)
 
     def test_a_result_with_other_evidence(self):
         # The exact check gives a renamed part a list of candidates, and a part without a shape a sentence.
@@ -346,7 +346,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
                 self.assertIn("failed=false", self.output.read_text())
 
     def test_a_tool_that_is_killed_leaves_nothing_behind(self):
-        # The worker of datum is in a group of its own.
+        # The worker of compair is in a group of its own.
         engine = 'if [[ "$*" == *a.step ]]; then set -m; sleep 300 & echo "pid $!" >> "$log"; kill -9 $$; fi; ' + self.DONE
         _, _, states = self.compare(["a.step", "b.step"], engine)
         self.assertEqual(states, ["the comparison failed", "analyzed"])
@@ -396,7 +396,7 @@ hang() {{ sleep 300 & echo "pid $!" >> "$log"; wait; }}
         self.with_limits("result_file.py", LARGEST="150")
         names = [f"{i}.step" for i in range(9)]
         _, _, states = self.compare(names, self.HOLE)
-        size = (self.tmp / "datum-json/0.1/report.json").stat().st_size
+        size = (self.tmp / "compair-json/0.1/report.json").stat().st_size
         self.assertEqual(states, ["analyzed"] * (750 // size) + ["the comparison failed"] * (9 - 750 // size))
         self.assertLess(750 // size, 9)
 
@@ -440,10 +440,10 @@ esac"""
                         wanted = plain(f"= {name.split('/')[-1]}: {stored.replace('%s', n)}\n")
                         self.assertEqual(said.count(wanted), (2 if name.lower().endswith("p") else 1) * (2 if "%" not in stored else 1), name)
                 self.assertIn(plain("named -x y.stl, -x y.stl\n"), said)
-                self.assertFalse((self.tmp / "datum-work").exists())
+                self.assertFalse((self.tmp / "compair-work").exists())
         self.commit({"old [1].step": "same " * 300 + "1"})
         self.commit({"b/new.step": "same " * 300 + "2"})
-        self.run_script(".", DATUM=self.fake("datum", engine))
+        self.run_script(".", COMPAIR=self.fake("compair", engine))
         self.assertRegex((self.tmp / "summary").read_text(), r"= old &#91;1&#93;\.step: (same )+1\n= new\.step: (same )+2\n")
         # The line ends of Windows do not matter to Git LFS either.
         windows = pointer.replace("\n", "\r\n")
@@ -622,7 +622,7 @@ fi"""
         bad = "\n\n![x](x)<img src=x>`[x](x)`|\n::error::x\n"
         shown = "![x](x)<img src=x> [x](x)"
         names = [f"{bad}{kind}.step" for kind in ("added", "changed", "deleted", "failed", "late")]
-        engine = self.fake("datum", f"""case "$*" in
+        engine = self.fake("compair", f"""case "$*" in
   *failed.step) echo "error in ${{!#}}" >&2; exit 2 ;;
   *late.step) exit 124 ;;
 esac
@@ -632,7 +632,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.commit({name: f"{i} old\n" * 50 for i, name in enumerate(names) if i != 0})
         self.commit({name: f"{i} old\n" * 50 + "new" for i, name in enumerate(names) if i != 2})
         event = self.event(pull_request={"number": 5}, repository={"visibility": "public"})
-        run = self.run_script("*", DATUM=engine, GITHUB_EVENT_PATH=event)
+        run = self.run_script("*", COMPAIR=engine, GITHUB_EVENT_PATH=event)
         table, details = (self.tmp / "summary").read_text().split("\n## Detailed report\n")
         for text, count in ((table, 8), (details, 4)):
             literal = re.compile(r"`[^`\n]*`")
@@ -672,7 +672,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
         for commit in "12":
             self.git("update-index", "--add", "--cacheinfo", f"160000,{commit * 40},a.step")
             self.git("commit", "-qm", "Next")
-        self.run_script("*.step", DATUM=self.fake("datum", "exit 2"))
+        self.run_script("*.step", COMPAIR=self.fake("compair", "exit 2"))
         self.assertIn("**Not compared:** `a.step`. The comparison failed.", (self.tmp / "summary").read_text())
 
     def test_time_limit_for_the_whole_review(self):
@@ -683,14 +683,14 @@ cp "{self.tmp}/hostile.json" "$5" """)
         self.assertIn("**The time limit of 6 seconds was not enough", text)
         self.assertIn("::warning::The time limit of 6 seconds was not enough", self.stderr)
         self.assertIn("failed=false", self.output.read_text())
-        self.assertRegex(self.log("datum ")[0], r"-time-limit [12]\d{3}ms ")
+        self.assertRegex(self.log("compair ")[0], r"-time-limit [12]\d{3}ms ")
         # A limit that was enough is not mentioned. Without one, a file has only the limit of its own.
-        for limit, default, own in (("", {}, r"1[89]\d{4}"), ("", {"DATUM_DEFAULT_LIMIT": "0"}, r"16[12]\d{4}"),
+        for limit, default, own in (("", {}, r"1[89]\d{4}"), ("", {"COMPAIR_DEFAULT_LIMIT": "0"}, r"16[12]\d{4}"),
                                     (0, {}, r"16[12]\d{4}")):
             _, text, _ = self.compare(["a.step"], self.DONE, limit=limit, **default)
             self.assertNotIn("time limit", text)
             self.assertNotIn("time limit", self.stderr)
-            self.assertRegex(self.log("datum ")[0], f"-time-limit {own}ms ")
+            self.assertRegex(self.log("compair ")[0], f"-time-limit {own}ms ")
 
     def test_prints_never_cost_a_comparison(self):
         """A Git LFS store that hangs makes every print check hang. The files are compared all the same."""
@@ -706,7 +706,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
                 self.assertIn(f"\n**Not known which prints changed.** The print check was not finished for `a.step` ({reason}), `b.step` ({reason}), `c.step` ({reason}).\n",
                               text.split("## Detailed report")[0])
                 self.assertIn("failed=false", self.output.read_text())
-                self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff"] * 3 + ["prints"] + ["reprint"] * (step == "reprint"))
+                self.assertEqual([line.split()[1] for line in self.log("compair ")], ["diff"] * 3 + ["prints"] + ["reprint"] * (step == "reprint"))
 
     def test_prints_are_only_mentioned_when_they_were_checked(self):
         self.fake("node", 'echo "{}" > "${!#}"')
@@ -727,7 +727,7 @@ esac"""
         self.assertEqual(states, ["analyzed", "analyzed"])
         self.assertEqual(text.count("## Reprint list:"), 1)
         self.assertIn("a.step | b.step", text)
-        self.assertEqual([line.split()[1] for line in self.log("datum ")], ["diff", "diff", "prints", "reprint"])
+        self.assertEqual([line.split()[1] for line in self.log("compair ")], ["diff", "diff", "prints", "reprint"])
         # Partial failure: b.step fails, so a.step is compared and b.step is disclosed in the manifest.
         engine_partial = """case $1 in
   prints) mkdir "$5" ;;
@@ -745,7 +745,7 @@ esac"""
     def test_partial_print_check_preserves_print_check_field(self):
         real_git = shutil.which("git")
         marker = self.tmp / "prints-started"
-        # Let datum diff read both files normally, then fail git cat-file for b.step during check_prints.
+        # Let compair diff read both files normally, then fail git cat-file for b.step during check_prints.
         self.fake("git", f"""if [[ -e "{marker}" && "$1" == cat-file && "$2" == blob && "$3" == *:b.step ]]; then exit 2; fi
 exec "{real_git}" "$@" """)
         engine = f"""case $1 in
@@ -777,19 +777,20 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         for text in "12":
             self.commit({"a.step": text})
         for limit in ("90s", "2.5", "090", "00", "-5", "abc", " 60", "   ", "9999999"):
-            for planned, name, given in (("false", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit}),
-                                         ("true", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit, "TIME_LIMIT": ""}),
-                                         ("true", "time-limit", {"DATUM_TIME_LIMIT": "60", "TIME_LIMIT": limit})):
+            for planned, name, given in (("false", "COMPAIR_TIME_LIMIT", {"COMPAIR_TIME_LIMIT": limit}),
+                                         ("true", "COMPAIR_TIME_LIMIT", {"COMPAIR_TIME_LIMIT": limit, "TIME_LIMIT": ""}),
+                                         ("true", "time-limit", {"COMPAIR_TIME_LIMIT": "60", "TIME_LIMIT": limit}),
+                                         ("false", "DATUM_TIME_LIMIT", {"DATUM_TIME_LIMIT": limit})):
                 with self.subTest(limit=limit, planned=planned, name=name):
                     with self.assertRaises(subprocess.CalledProcessError) as stopped:
-                        self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_PLANNED=planned, **given)
+                        self.run_script("*.step", COMPAIR=self.fake("compair", self.DONE), COMPAIR_PLANNED=planned, **given)
                     self.assertIn(f"::error::{name} must be a whole number of seconds", stopped.exception.stderr)
                     self.assertEqual((self.output.read_text(), (self.tmp / "summary").exists()), ("", False))
         # A value of several lines stays on the one line of the error.
-        for given in ({"TIME_LIMIT": "60\n::warning::second line"}, {"DATUM_TIME_LIMIT": "60\r\n::warning::second line", "TIME_LIMIT": ""}):
+        for given in ({"TIME_LIMIT": "60\n::warning::second line"}, {"COMPAIR_TIME_LIMIT": "60\r\n::warning::second line", "TIME_LIMIT": ""}):
             with self.subTest(**given):
                 with self.assertRaises(subprocess.CalledProcessError) as stopped:
-                    self.run_script("*.step", DATUM=self.fake("datum", self.DONE), DATUM_PLANNED="false", **given)
+                    self.run_script("*.step", COMPAIR=self.fake("compair", self.DONE), COMPAIR_PLANNED="false", **given)
                 said = stopped.exception.stderr.splitlines()
                 self.assertEqual([line[:2] for line in said].count("::"), 1, said)
                 self.assertRegex(said[0], r"^::error::\S+ must be a whole number .* It is '60 +::warning::second line'\.$")
@@ -797,37 +798,40 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
     def test_the_input_comes_before_the_variable(self):
         for text in "12":
             self.commit({"a.step": text})
-        engine = self.fake("datum", self.DONE)
+        engine = self.fake("compair", self.DONE)
         # The Action gives an empty text when the input is not set. The engine gets nine tenths of the time that is
         # left, so each limit has a range that no slow machine leaves and that no other limit reaches.
-        for given, limit, below in ((dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220),
-                                    (dict(TIME_LIMIT="0", DATUM_TIME_LIMIT="900"), 1800, 900),
-                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0)):
+        for given, limit, below in ((dict(TIME_LIMIT="", COMPAIR_TIME_LIMIT="900"), 900, 600), (dict(TIME_LIMIT="600", COMPAIR_TIME_LIMIT="900"), 600, 220),
+                                    (dict(TIME_LIMIT="0", COMPAIR_TIME_LIMIT="900"), 1800, 900),
+                                    (dict(TIME_LIMIT="600"), 600, 220), (dict(TIME_LIMIT=""), 220, 0),
+                                    (dict(TIME_LIMIT="", DATUM_TIME_LIMIT="900"), 900, 600),
+                                    (dict(TIME_LIMIT="", COMPAIR_TIME_LIMIT="600", DATUM_TIME_LIMIT="900"), 600, 220)):
             with self.subTest(**given):
                 (self.tmp / "log").unlink(missing_ok=True)
-                self.run_script("*.step", DATUM=engine, DATUM_PLANNED="false", **given)
-                given_to_engine = int(re.search(r"-time-limit (\d+)ms ", self.log("datum ")[0])[1])
+                self.run_script("*.step", COMPAIR=engine, COMPAIR_PLANNED="false", **given)
+                given_to_engine = int(re.search(r"-time-limit (\d+)ms ", self.log("compair ")[0])[1])
                 self.assertGreater(given_to_engine, below * 900)
                 self.assertLessEqual(given_to_engine, limit * 900)
         # Both steps that read it get it.
         action = (Path(__file__).resolve().parents[3] / "action.yml").read_text()
         steps = [step for step in action.split("\n    - ") if "/report.sh" in step]
         self.assertEqual([step.count("TIME_LIMIT: ${{ inputs.time-limit }}") for step in steps], [1, 1])
+        self.assertIn("inputs.time-limit || env.COMPAIR_TIME_LIMIT || env.DATUM_TIME_LIMIT }}", action)
         self.assertIn("/compair-report.json", action)
         self.assertIn("name: compair-cad-review-", action)
 
     def test_setup_takes_from_the_same_time(self):
         for text in "12":
             self.commit({"a.step": text})
-        engine = self.fake("datum", self.DONE)
+        engine = self.fake("compair", self.DONE)
         for seconds, state in ((0, "analyzed"), (230, "comparison_failed")):
             self.run_script("*.step", "--plan")
-            clock = self.tmp / "datum-started"
+            clock = self.tmp / "compair-started"
             clock.write_text(str(int(clock.read_text()) - seconds))
-            self.run_script("*.step", DATUM=engine, DATUM_PLANNED="true")
+            self.run_script("*.step", COMPAIR=engine, COMPAIR_PLANNED="true")
             file = json.loads((self.tmp / "compair-report.json").read_text())["files"][0]
             self.assertEqual((file["state"], file.get("reason")), (state, self.LATE if seconds else None))
-        self.assertEqual(len(self.log("datum")), 1)
+        self.assertEqual(len(self.log("compair")), 1)
 
     def test_reader_installation(self):
         path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
@@ -881,14 +885,14 @@ esac""")
         self.commit({**history[-1], self.WORKFLOW: "on: pull_request", **(change or {})})
         event = self.event(pull_request={"number": 5, "base": {"sha": base}}, repository={"visibility": "public"})
         path = f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"
-        env = dict(BASE=given or base, PATH=path, GITHUB_EVENT_PATH=event, DATUM=self.fake("datum", engine or self.HOLE), DATUM_TIME_LIMIT="12",
+        env = dict(BASE=given or base, PATH=path, GITHUB_EVENT_PATH=event, COMPAIR=self.fake("compair", engine or self.HOLE), COMPAIR_TIME_LIMIT="12",
                    GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge") | env
         (self.tmp / "summary").unlink(missing_ok=True)
         # Two steps, as in action.yml. The second one gets the commits from the first.
         self.run_script(paths, "--plan", **env)
         plan = dict(line.split("=") for line in self.output.read_text().splitlines())
         self.assertEqual((plan["base"], plan["head"]), (self.rev(given or base), self.rev("HEAD")))
-        self.run_script("", **{**env, "BASE": plan["base"], "HEAD": plan["head"], "DATUM_PLANNED": "true"})
+        self.run_script("", **{**env, "BASE": plan["base"], "HEAD": plan["head"], "COMPAIR_PLANNED": "true"})
         out = plan | dict(line.split("=") for line in self.output.read_text().splitlines())
         self.fake("gh", """case "$2" in
   */pulls/*) echo "$REPORT_HEAD" ;;
@@ -929,15 +933,15 @@ esac""")
             self.assertNotIn("preview=1", text)
             self.assertNotIn("print checks", text)
             self.assertNotIn("Skipped", text)
-        self.assertTrue(comment.startswith("<!-- datum-revision-report -->\n"))
+        self.assertTrue(comment.startswith("<!-- compair-revision-report -->\n"))
         self.assertEqual(comment.count("<!--"), 2)  # the marker and the run, none from a file name
         self.assertIn("## Detailed report of the example\n", summary)
         self.assertEqual((self.tmp / "method").read_text(), "POST\n")
         self.assertEqual((out["changed-files"], out["failed"], out["exact"], out["reader"]), ("0", "false", "true", "false"))
         report = json.loads((self.tmp / "compair-report.json").read_text())
         self.assertEqual((report["files"], report["baseCommit"], report["headCommit"]), ([], out["base"], out["head"]))
-        self.assertEqual([line for line in self.log("datum") if " reprint " in line], [])
-        self.assertIn("-fail-on  ", self.log("datum")[0])
+        self.assertEqual([line for line in self.log("compair") if " reprint " in line], [])
+        self.assertIn("-fail-on  ", self.log("compair")[0])
         # A brief comment has a brief example.
         _, comment, _ = self.set_up([first, edited], comment="brief")
         self.assertIn("> <img", comment)
@@ -952,8 +956,8 @@ esac""")
     def test_the_first_comment_does_not_wait_for_a_large_example(self):
         # Whatever the limit of the review is.
         for limit in ("3300", "0", ""):
-            self.set_up([{"a.step": "1"}, {"a.step": "2"}], DATUM_TIME_LIMIT=limit)
-            self.assertRegex(self.log("datum diff")[-1], r"-time-limit 3[456]\d{3}ms ")
+            self.set_up([{"a.step": "1"}, {"a.step": "2"}], COMPAIR_TIME_LIMIT=limit)
+            self.assertRegex(self.log("compair diff")[-1], r"-time-limit 3[456]\d{3}ms ")
 
     def test_setup_without_an_example(self):
         plain = {"a.step": "1", "b.step": "1"}
@@ -1027,17 +1031,17 @@ esac"""
         # A commit that takes long is not followed by another one, and one large file is better than none.
         self.with_limits(EXAMPLE_FILE="2", EXAMPLE_FILES="0")
         for work, texts in (("sleep 3", "new 8 mm hole"), ("hang", None)):
-            _, comment, _ = self.set_up([{"a.step": "1"}, {"a.step": "2"}, {"a.step": "3"}], f"{work}; " + self.HOLE, DATUM_TIME_LIMIT="9")
+            _, comment, _ = self.set_up([{"a.step": "1"}, {"a.step": "2"}, {"a.step": "3"}], f"{work}; " + self.HOLE, COMPAIR_TIME_LIMIT="9")
             self.assertEqual("**Example" in comment, bool(texts))
             self.assertIn(texts or "1 file here can be reviewed", comment)
-            self.assertEqual({line.split()[-3] for line in self.log("datum diff")[-2:]}, {f"{self.rev('HEAD~2')},{self.rev('HEAD~')}"})
+            self.assertEqual({line.split()[-3] for line in self.log("compair diff")[-2:]}, {f"{self.rev('HEAD~2')},{self.rev('HEAD~')}"})
 
     def test_setup_example_does_not_wait_for_many_slow_files(self):
         self.with_limits(EXAMPLE_FILES="3")
         names = [f"{i}.step" for i in range(8)]
         _, comment, _ = self.set_up([{n: "1" for n in names}, {n: "2" for n in names}], """sleep 1; echo '{}' > "$5" """)
         self.assertRegex(comment, r"It shows [1-3] of its 8 files\.")
-        self.assertLess(len(self.log("datum diff")), 6)
+        self.assertLess(len(self.log("compair diff")), 6)
 
     def test_setup_example_from_git_lfs(self):
         def pointer(name, n, size):
@@ -1056,7 +1060,7 @@ esac"""
                 summary, _, _ = self.set_up([{name: pointer(name, n, size) for name, size in sizes.items()} for n in range(4)],
                                             """echo '{}' > "$5" """)
                 # The version between two commits is loaded once.
-                self.assertEqual([line.rpartition("/")[2] for line in self.log("datum diff")][:len(tried)], tried)
+                self.assertEqual([line.rpartition("/")[2] for line in self.log("compair diff")][:len(tried)], tried)
                 owner = {hashlib.sha256(f"{name} {n}".encode()).hexdigest(): name for name in sizes for n in range(4)}
                 loaded = {line.split()[1] for line in self.log("loaded ")}
                 self.assertEqual(bool(loaded), bool(tried))
@@ -1079,7 +1083,7 @@ esac"""
         before = missing()
         self.assertGreater(before, 90)
         self.run_script("*.step", "--plan", **env)
-        self.assertEqual([e["count"] for e in json.loads((self.tmp / "datum-setup.json").read_text())["examples"]], [2, 2])
+        self.assertEqual([e["count"] for e in json.loads((self.tmp / "compair-setup.json").read_text())["examples"]], [2, 2])
         self.assertLessEqual(before - missing(), 6)
         # A store that does not answer costs the order of the files, and nothing else.
         self.with_limits("setup.py", SECONDS="5")
@@ -1087,7 +1091,7 @@ esac"""
         begin = time.monotonic()
         self.run_script("*.step", "--plan", PATH=self.tools(), **env)
         self.assertLess(time.monotonic() - begin, 15)
-        self.assertEqual((self.tmp / "datum-files").read_text(), "M\0a.step\0M\0b.step\0" * 2)
+        self.assertEqual((self.tmp / "compair-files").read_text(), "M\0a.step\0M\0b.step\0" * 2)
 
     def test_setup_without_a_readable_file(self):
         for files, paths, want in (
@@ -1107,7 +1111,7 @@ esac"""
         for paths, name, commit in (("*", "a.step", "HEAD~2"), ("CAD/", "CAD/b.step", "HEAD~3")):
             with self.subTest(paths=paths):
                 self.set_up(history, paths=paths)
-                example = json.loads((self.tmp / "datum-example.json").read_text())
+                example = json.loads((self.tmp / "compair-example.json").read_text())
                 self.assertEqual([f["headPath"] for f in example["files"]], [name])
                 self.assertEqual((example["baseCommit"], example["headCommit"]), (self.rev(commit + "~"), self.rev(commit)))
         # Files that are gone are no example of what will be reviewed.
@@ -1167,13 +1171,13 @@ esac"""
                 self.commit({"a.step": "1", self.WORKFLOW: "1"})
                 event = self.event(pull_request={"number": 5, "base": {"sha": base}})
                 self.run_script("*.step", BASE=base, GITHUB_EVENT_PATH=event, GITHUB_WORKFLOW_REF=ref)
-                self.assertEqual((self.tmp / "datum-setup.json").read_text(), "")
+                self.assertEqual((self.tmp / "compair-setup.json").read_text(), "")
                 self.assertIn("no CAD files changed", (self.tmp / "summary").read_text())
         base = self.rev("HEAD")
         self.commit({"a.step": "1"})
         event = self.event(pull_request={"number": 5, "base": {"sha": base}})
         self.run_script("*.step", BASE=base, GITHUB_EVENT_PATH=event, GITHUB_WORKFLOW_REF=f"owner/repo/{self.WORKFLOW}@refs/pull/5/merge")
-        self.assertEqual((self.tmp / "datum-setup.json").read_text(), "")
+        self.assertEqual((self.tmp / "compair-setup.json").read_text(), "")
 
     def test_no_module_from_the_repository_with_a_python_path(self):
         self.commit({"a.step": "1"})
@@ -1184,7 +1188,7 @@ esac"""
         self.commit({"a.step": "2", **{f"{name}.py": trap for name in modules}})
         # The geometry tool is a Python program too. It has to start without the path.
         engine = 'env | grep ^PYTHON >> "$log"; ' + self.HOLE
-        env = dict(PYTHONPATH=str(self.root), PYTHONHOME="", PYTHONSTARTUP="json.py", DATUM=self.fake("datum", engine), DATUM_PLANNED="false")
+        env = dict(PYTHONPATH=str(self.root), PYTHONHOME="", PYTHONSTARTUP="json.py", COMPAIR=self.fake("compair", engine), COMPAIR_PLANNED="false")
         self.run_script("*.step", BASE=base, **env)
         self.assertIn("`plate` new 8 mm hole", (self.tmp / "summary").read_text())
         self.assertEqual(self.log("PYTHON"), [])
@@ -1224,9 +1228,9 @@ esac"""
                 for name, value in settings.items():
                     self.git("config", name, value)
                 path = self.event(pull_request={"number": 5, "base": {"sha": target}}) if event else ""
-                self.fake("datum", engine)
+                self.fake("compair", engine)
                 (self.tmp / "log").write_text("")
-                self.run_script("*.step", BASE=target, DATUM=str(self.tmp / "bin/datum"), GITHUB_EVENT_PATH=path, PATH=self.tools(),
+                self.run_script("*.step", BASE=target, COMPAIR=str(self.tmp / "bin/compair"), GITHUB_EVENT_PATH=path, PATH=self.tools(),
                                 GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="test.kept", GIT_CONFIG_VALUE_0="kept")
                 self.assertEqual(self.log("address"), [f"address {want} kept"])
                 for name in settings:
@@ -1236,10 +1240,10 @@ esac"""
         for text in "12":
             self.commit({"a.step": text, "b.step": text * 9})
         for sent in (signal.SIGINT, signal.SIGTERM):
-            engine = self.fake("datum", 'if [[ "$*" == *b.step ]]; then hang; fi; ' + self.DONE)
+            engine = self.fake("compair", 'if [[ "$*" == *b.step ]]; then hang; fi; ' + self.DONE)
             (self.tmp / "log").write_text("")
             env = dict(os.environ, RUNNER_TEMP=str(self.tmp), GITHUB_EVENT_PATH="", BASE="HEAD~", HEAD="HEAD", PATHS="*.step",
-                       FAIL_ON="", DATUM=engine, GITHUB_RUN_ID="7")
+                       FAIL_ON="", COMPAIR=engine, GITHUB_RUN_ID="7")
             script = Path(__file__).resolve().with_name("report.sh")
             run = subprocess.Popen(["bash", script], cwd=self.root, env=env)
             for _ in range(200):
@@ -1250,7 +1254,7 @@ esac"""
             self.assertNotEqual(run.wait(5), 0)
             time.sleep(0.5)
             self.assertFalse(running(int(self.log("pid ")[0].split()[1])))
-            self.assertFalse((self.tmp / "datum-work").exists())
+            self.assertFalse((self.tmp / "compair-work").exists())
             # What was finished can still be reported.
             self.assertFalse((self.tmp / "compair-report.json").exists())
             subprocess.run(["python3", "-I", script.with_name("results.py")], cwd=self.root, check=True, env=env | dict(
@@ -1275,7 +1279,7 @@ else case "$*" in
   */pulls/*) git rev-parse HEAD ;;
   *) cat "{self.tmp}/stamp" ;;
 esac; fi""")
-        return dict(GITHUB_EVENT_PATH=str(event), DATUM_COMMENT_TOKEN="secret", PATH=self.tools(), GITHUB_REPOSITORY="owner/repo",
+        return dict(GITHUB_EVENT_PATH=str(event), COMPAIR_COMMENT_TOKEN="secret", PATH=self.tools(), GITHUB_REPOSITORY="owner/repo",
                     GITHUB_SERVER_URL="https://github.com", GITHUB_RUN_ID="7")
 
     def bodies(self):
@@ -1294,7 +1298,7 @@ esac; fi""")
     def test_the_comment_follows_the_review(self):
         self.with_limits(INTERVAL="1")
         # The second file ends only after the comment has shown the first one.
-        engine = f"""if [[ -n "${{DATUM_COMMENT_TOKEN:-}}" ]]; then exit 2; fi
+        engine = f"""if [[ -n "${{COMPAIR_COMMENT_TOKEN:-}}" ]]; then exit 2; fi
 if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.tmp}/bodies" && break; sleep 0.1; done; fi
 """ + self.DONE
         names = {"a.step": "%s", "b.step": "%s" + " " * 50}
@@ -1328,7 +1332,7 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
         self.compare(names, engine, **env)
         self.assertEqual((len(self.bodies()), (self.tmp / "written").read_text()), (1, ""))
         # Without the token of the Action nothing is said, also when the job has one for gh.
-        env = dict(self.pull_request(), DATUM_COMMENT_TOKEN="", GH_TOKEN="secret")
+        env = dict(self.pull_request(), COMPAIR_COMMENT_TOKEN="", GH_TOKEN="secret")
         self.compare(names, self.DONE, **env)
         self.assertEqual(self.bodies(), [])
 
@@ -1344,8 +1348,8 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
             self.commit({"a.step": text, late: text * 9})
         # The run is stopped while an update is under way. That update must not arrive later.
         env = self.pull_request(write=f"""if [[ "$6" == *"1 of 2"* ]]; then touch "{self.tmp}/sending"; sleep 3; fi""")
-        engine = self.fake("datum", 'if [[ "$*" == *pwned* ]]; then hang; fi; ' + self.DONE)
-        env |= dict(BASE="HEAD~", HEAD="HEAD", PATHS="*.step", FAIL_ON="", DATUM=engine)
+        engine = self.fake("compair", 'if [[ "$*" == *pwned* ]]; then hang; fi; ' + self.DONE)
+        env |= dict(BASE="HEAD~", HEAD="HEAD", PATHS="*.step", FAIL_ON="", COMPAIR=engine)
         run = subprocess.Popen(["bash", self.scripts / "report.sh"], cwd=self.root, env=dict(os.environ, RUNNER_TEMP=str(self.tmp)) | env)
         for _ in range(200):
             if self.log("pid ") and (self.tmp / "sending").exists():
@@ -1370,7 +1374,7 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
         # As with a personal token: the search for the comment of the Action finds nothing.
         env = self.pull_request(lookup="true")
         engine = f'if [[ "$*" == *b.step ]]; then while [[ ! -s "{self.tmp}/bodies" ]]; do sleep 0.1; done; fi; ' + self.DONE
-        env |= dict(PATHS="*.step", FAIL_ON="", DATUM=self.fake("datum", engine))
+        env |= dict(PATHS="*.step", FAIL_ON="", COMPAIR=self.fake("compair", engine))
         self.run_script("*.step", BASE="HEAD~", HEAD="HEAD", **env)
         self.step("progress.py", env)
         self.step("comment.sh", env | dict(COMMENT_DETAIL="standard", REPO="owner/repo", PR="6", CHANGED_FILES="1", REPORT_FAILED="false"))
@@ -1383,8 +1387,8 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
         for text in "12":
             self.commit({"a.step": text})
         env = self.pull_request()
-        engine = self.fake("datum", """echo '{"changes": [{"category": "geometry_modified", "name": "FIRST_USE"}]}' > "$5" """)
-        self.run_script("a.step", BASE="HEAD~", HEAD="HEAD", DATUM=engine, **env)
+        engine = self.fake("compair", """echo '{"changes": [{"category": "geometry_modified", "name": "FIRST_USE"}]}' > "$5" """)
+        self.run_script("a.step", BASE="HEAD~", HEAD="HEAD", COMPAIR=engine, **env)
         for text in "34":
             self.commit({"other.step": text})
         # The second use fails before it compares anything.
@@ -1399,7 +1403,7 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
         for text in "12":
             self.commit({"a.step": text})
         env = self.pull_request(write=f'sleep 3; echo late >> "{self.tmp}/written"')
-        env |= dict(PATHS="*.step", FAIL_ON="", DATUM=self.fake("datum", self.DONE))
+        env |= dict(PATHS="*.step", FAIL_ON="", COMPAIR=self.fake("compair", self.DONE))
         self.run_script("*.step", BASE="HEAD~", HEAD="HEAD", **env)
         self.step("progress.py", env)
         time.sleep(3.5)
@@ -1503,23 +1507,23 @@ if [[ "$*" == *b.step ]]; then for i in {{1..100}}; do grep -q "1 of 2" "{self.t
     def test_a_moved_file_shows_both_paths(self):
         self.commit({"STL/a [1].step": "old " * 300})
         self.commit({"Printed Parts/a [1].step": "new " * 300})
-        self.run_script(".", DATUM=self.fake("datum", self.HOLE))
+        self.run_script(".", COMPAIR=self.fake("compair", self.HOLE))
         text = (self.tmp / "summary").read_text()
         self.assertRegex(text, r"`STL/a \[1\]\.step`.* → .*`Printed Parts/a \[1\]\.step`")
         self.assertIn("1 file · 1 change", text)
-        self.assertEqual(self.log("datum ")[0].split(" ", 2)[1], "diff")
+        self.assertEqual(self.log("compair ")[0].split(" ", 2)[1], "diff")
         # The pair is a guess, so the others come first, also a larger one.
         self.commit({"STL/a [1].step": "old " * 300, "k.step": "1" * 9000})
         self.commit({"Printed Parts/a [1].step": "new " * 300, "k.step": "2" * 9000})
         (self.tmp / "log").unlink()
-        self.run_script(".", DATUM=self.fake("datum", self.HOLE))
-        self.assertEqual([line[-6:] for line in self.log("datum ")], ["k.step", "].step"])
+        self.run_script(".", COMPAIR=self.fake("compair", self.HOLE))
+        self.assertEqual([line[-6:] for line in self.log("compair ")], ["k.step", "].step"])
         self.commit({"STL/a [1].step": "old " * 300})
         self.commit({"Printed Parts/a [1].step": "new " * 300})
         # The same rules as for any other file.
         for policy, failed in (("", "false"), ("removed", "true")):
             (self.tmp / "summary").unlink()
-            self.run_script(".", DATUM=self.fake("datum", "exit 2"), FAIL_ON=policy)
+            self.run_script(".", COMPAIR=self.fake("compair", "exit 2"), FAIL_ON=policy)
             text = (self.tmp / "summary").read_text()
             self.assertRegex(text, r"→ \[`Printed Parts/a \[1\]\.step`\]\(\S+\) \| \*\*Not compared\*\*, the comparison failed \|")
             self.assertIn("**1 not compared**", text)

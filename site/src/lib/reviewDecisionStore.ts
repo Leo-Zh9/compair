@@ -242,7 +242,7 @@ export function readReviewDecisions(scope: DecisionScope | null, storage?: Store
 
 // One bounded, namespaced store; every write promotes that report to the front.
 // Failed storage or validation leaves decisions session-only, not guessed from
-// timestamps, names, or old datum: keys. The caller retains its in-memory map.
+// timestamps, names, or per-report keys. The caller retains its in-memory map.
 export function writeReviewDecisions(scope: DecisionScope | null, decisions: Decisions, storage?: Store | null): boolean {
   if (!scope || !storage || !sha256.test(scope.key)) return false;
   try {

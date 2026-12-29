@@ -9,16 +9,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
-	"github.com/Leo-Zh9/datum/services/api/internal/blob"
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
-	"github.com/Leo-Zh9/datum/services/api/internal/match"
-	"github.com/Leo-Zh9/datum/services/api/internal/metrics"
-	"github.com/Leo-Zh9/datum/services/api/internal/store"
+	"github.com/Leo-Zh9/compair/services/api/internal/analysis"
+	"github.com/Leo-Zh9/compair/services/api/internal/blob"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/match"
+	"github.com/Leo-Zh9/compair/services/api/internal/metrics"
+	"github.com/Leo-Zh9/compair/services/api/internal/store"
 )
 
-const Topic = "datum.revisions"
+const Topic = "compair.revisions"
 
 // MatcherAlgo versions the Go matching and classification code; comparisons record it.
 const MatcherAlgo = "1"

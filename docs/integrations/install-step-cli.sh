@@ -50,19 +50,19 @@ source="$prefix/build-source"
 "$prefix/worker/bin/python" -I -m pip install --no-deps -r "$source/workers/geometry/requirements.lock"
 "$prefix/worker/bin/python" -I -m pip install --no-deps "$source/workers/geometry"
 "$prefix/worker/bin/python" -I -m pip check
-(cd "$source/services/api" && GOOS="$host_os" GOARCH="$host_arch" run_go build -mod=readonly -buildvcs=false -o "$prefix/libexec/datum" ./cmd/datum)
-"$prefix/worker/bin/datum-geom" version > "$prefix/worker-version.json"
+(cd "$source/services/api" && GOOS="$host_os" GOARCH="$host_arch" run_go build -mod=readonly -buildvcs=false -o "$prefix/libexec/compair" ./cmd/compair)
+"$prefix/worker/bin/compair-geom" version > "$prefix/worker-version.json"
 "$prefix/worker/bin/python" -I -m pip freeze --all > "$prefix/python-versions.txt"
 rm -rf -- "$prefix/build-source"
 
 # Keep the installed CLI and its worker paired even when invoked from another
 # repository. Neither system PATH nor shell initialization files are changed.
-cat > "$prefix/bin/datum" <<'WRAPPER'
+cat > "$prefix/bin/compair" <<'WRAPPER'
 #!/usr/bin/env bash
 set -euo pipefail
 prefix="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-export DATUM_GEOM="$prefix/worker/bin/datum-geom"
-exec "$prefix/libexec/datum" "$@"
+export COMPAIR_GEOM="$prefix/worker/bin/compair-geom"
+exec "$prefix/libexec/compair" "$@"
 WRAPPER
-chmod 700 "$prefix/bin/datum"
+chmod 700 "$prefix/bin/compair"
 printf '\nInstalled. Add this directory to PATH:\n  %s/bin\n' "$prefix"

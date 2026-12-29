@@ -107,14 +107,14 @@ export function AboutPanel({
             {bounds?.precisionTier === "ultra" ? (
               <>
                 Some native CAD differences could not be verified from browser meshes even at ultra precision. Run the
-                exact STEP CLI (<code className="font-mono text-xs">datum diff</code>) or the GitHub Action for exact
+                exact STEP CLI (<code className="font-mono text-xs">compair diff</code>) or the GitHub Action for exact
                 B-rep checks.
               </>
             ) : (
               <>
                 Some native CAD differences could not be verified from browser meshes alone. Select a tighter precision
                 tier (High or Ultra) in the file dialog when memory allows, or run the exact STEP CLI (
-                <code className="font-mono text-xs">datum diff</code>) or the GitHub Action for exact B-rep checks.
+                <code className="font-mono text-xs">compair diff</code>) or the GitHub Action for exact B-rep checks.
               </>
             )}
           </p>

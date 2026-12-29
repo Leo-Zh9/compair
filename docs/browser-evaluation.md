@@ -22,6 +22,6 @@ From `site/`, `npm run eval` runs the same code under Node on `../fixtures/contr
 
 These real-pair observations were recorded before surface sampling was added. They describe the earlier descriptor comparison. The source revision pairs remain in `.data/datasets`.
 
-- Stealthburner: finds the latch, main body, guidler A and B and cable cover changes and the 192 mm model shift. The thumb screw shows as removed, with two unnamed solids added, instead of changed; the drive gear sub-assembly shows as 12 small part moves where `datum diff` reports one.
-- Jubilee: finds the screws, inserts and fan shroud solids that moved, and also lists a heater block that `datum diff` does not; it misses the wedge plate itself (turned 180° in place, so its mass properties do not change).
+- Stealthburner: finds the latch, main body, guidler A and B and cable cover changes and the 192 mm model shift. The thumb screw shows as removed, with two unnamed solids added, instead of changed; the drive gear sub-assembly shows as 12 small part moves where `compair diff` reports one.
+- Jubilee: finds the screws, inserts and fan shroud solids that moved, and also lists a heater block that `compair diff` does not; it misses the wedge plate itself (turned 180° in place, so its mass properties do not change).
 - DoomCube: the BOM by geometry agrees on the additions (2020-280 extrusions 0 → 2, 2020-420 +2, the new screws); where screw counts changed it reports screws removed and added rather than pairing them.

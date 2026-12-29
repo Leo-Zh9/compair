@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { COLOR, type Category } from "@/types";
 
-const storageKey = "datam:review-colors:v1";
+const storageKey = "compair:review-colors:v1";
+const earlierKey = "datam:review-colors:v1";
 const groups: [string, Category, ...Category[]][] = [
   ["Added", "added"],
   ["Removed", "removed"],
@@ -27,7 +28,7 @@ export function useReviewColors() {
   const [colors, setColors] = useState(COLOR);
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? localStorage.getItem(earlierKey) ?? "null");
       if (!saved) return;
       const next = { ...COLOR };
       for (const [, key, ...aliases] of groups) {
