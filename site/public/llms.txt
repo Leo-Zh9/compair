@@ -1,6 +1,6 @@
 # Compair
 
-> Free, open-source CAD revision comparison. Compare two versions of a file to review shape, placement, quantity and other engineering changes. No account is needed.
+> Free, open-source CAD revision comparison. Compare two versions of a file to review shape, placement, quantity and other engineering changes. No signup is needed.
 
 ## Usage
 

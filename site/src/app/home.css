@@ -537,15 +537,14 @@ html[data-studio-theme="dark"] .home,
 .assembly-reset {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: 40px;
   min-height: 40px;
-  padding: 0 6px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--home-ink-2);
-  font: inherit;
-  font-size: 12px;
   transition: background-color 140ms var(--home-ease), color 140ms var(--home-ease);
 }
 
@@ -605,14 +604,9 @@ html[data-studio-theme="dark"] .home,
 }
 
 .format-suffixes {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(18px, 3vw, 28px);
+  --format-gap: clamp(18px, 3vw, 28px);
   overflow-x: auto;
-  margin: 0;
   padding: 12px 3px;
-  list-style: none;
   color: var(--home-ink-2);
   font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 14px;
@@ -621,9 +615,50 @@ html[data-studio-theme="dark"] .home,
   overscroll-behavior-x: contain;
 }
 
+.format-track {
+  display: flex;
+}
+
+.format-suffixes ul {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--format-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.format-suffixes ul[aria-hidden] {
+  display: none;
+}
+
 .format-suffixes li {
   flex: 0 0 auto;
   white-space: nowrap;
+}
+
+/* The loop: the list and its copy move left by the width of one, then start again. Each is at least as wide as
+   the row, and half a gap at each end keeps the spacing across the seam. */
+.format-suffixes[data-looping] {
+  overflow: hidden;
+  padding-inline: 0;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.format-suffixes[data-looping]:active {
+  cursor: grabbing;
+}
+
+.format-suffixes[data-looping] ul {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 100%;
+  justify-content: space-around;
+  padding-inline: calc(var(--format-gap) / 2);
 }
 
 /* ── GitHub PR Spread ──────────────────────────────────────────────────── */
@@ -763,6 +798,25 @@ html[data-studio-theme="dark"] .home,
 }
 
 /* ── Responsive ────────────────────────────────────────────────────────── */
+/* The model takes its own room above the revision toggle, so that neither covers the other. */
+@media (max-width: 900px) {
+  .assembly-stage {
+    aspect-ratio: auto;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+  }
+
+  .drawing {
+    position: relative;
+    flex-shrink: 0;
+    width: 87%;
+    height: auto;
+    left: auto;
+    transform: none;
+  }
+}
+
 @media (max-width: 860px) {
   .pitch {
     grid-template-columns: 1fr;
@@ -809,22 +863,11 @@ html[data-studio-theme="dark"] .home,
   }
 
   .assembly-stage {
-    aspect-ratio: 0.78;
     padding-bottom: 92px;
   }
 
   .assembly-title {
     left: 12px;
-  }
-
-  /* Beside the reset button there is no room, so the hint is left to screen readers. */
-  .assembly-hint:not(:last-child) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .assembly figcaption {
@@ -839,10 +882,7 @@ html[data-studio-theme="dark"] .home,
 
   .drawing {
     width: 94%;
-    height: auto;
-    top: 2%;
   }
-
 
   .revision-toggle {
     grid-template-columns: repeat(2, minmax(66px, 1fr));
