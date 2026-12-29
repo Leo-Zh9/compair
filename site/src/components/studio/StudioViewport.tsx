@@ -205,7 +205,7 @@ export function statusLabelFor(cat: Category | undefined): string {
 }
 
 export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
-  return occurrenceChangeIndex(v.report, side, occIndex);
+  return occurrenceChangeIndex(v, side, occIndex);
 }
 
 export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
@@ -893,7 +893,7 @@ function StudioEngine({
   const changeLabelCache = useMemo(() => {
     const map = new Map<string, Map<number, string>>();
     for (const v of variants) {
-      prepareChangeIndex(v.report);
+      prepareChangeIndex(v);
       const inner = new Map<number, string>();
       for (const row of changeRows(v.report, v.scene, v.fileName)) {
         inner.set(row.i, cleanDisplayName(partName(row)));
