@@ -994,49 +994,43 @@ export function StudioApp() {
     };
   });
 
+  // The open sample stays as it is, unless this cancels something else or repeats what failed.
+  const idle = !loading && !progress && !loadError;
   const openExample = useCallback((id: string, forward = false) => {
+    if (!forward && idle && source.kind === "sample" && source.id === id) return;
+    if (!forward && !captureLocalReturn.current) return void fetchSample(id);
     let restore: (() => void) | null = null;
     void fetchSample(id, { beforeInstall() {
       restore = captureLocalReturn.current?.() ?? null;
     }, onInstall() {
+      if (!restore) return;
       if (forward) {
-        if (restore) localReturn.current = { token: localReturn.current?.token ?? "", restore };
-        return;
-      }
-      const address = "?sample=" + encodeURIComponent(id);
-      if (!restore) {
-        if (source.kind === "sample" && source.id !== id)
-          history.pushState({ exampleToken: history.state?.exampleToken }, "", address);
+        if (localReturn.current) localReturn.current.restore = restore;
         return;
       }
       const token = String(Date.now());
       localReturn.current = { token, restore };
       history.replaceState({ ...history.state, localToken: token }, "", location.href);
-      history.pushState({ exampleToken: token }, "", address);
+      history.pushState({ exampleToken: token }, "", "?sample=" + encodeURIComponent(id));
       showToast("Use Back to return to your local review.");
     } });
-  }, [fetchSample, showToast, source]);
+  }, [fetchSample, showToast, idle, source]);
 
   useEffect(() => {
     const navigate = (event: PopStateEvent) => {
       const saved = localReturn.current;
-      const { localToken = "", exampleToken } = event.state ?? {};
-      const params = new URLSearchParams(location.search);
-      const id = params.get("sample");
-      // Forward from a sample can also reach a local review that has no token yet.
-      const local = localToken || (source.kind === "sample" && params.get("files") === "1" && !params.has("review"));
-      if (saved && local && saved.token === localToken) {
+      if (saved && event.state?.localToken === saved.token) {
         saved.restore();
-      } else if (local || (exampleToken && exampleToken !== saved?.token)) {
+      } else if (saved && event.state?.exampleToken === saved.token) {
+        const id = new URLSearchParams(location.search).get("sample");
+        if (id && STUDIO_SAMPLES.some(sample => sample.id === id)) openExample(id, true);
+      } else if (event.state?.localToken || event.state?.exampleToken) {
         location.reload();
-      } else if (STUDIO_SAMPLES.some(sample => sample.id === id) &&
-          (loading || source.kind !== "sample" || source.id !== id)) {
-        openExample(id!, true);
       }
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [loading, openExample, source]);
+  }, [openExample]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(

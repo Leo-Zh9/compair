@@ -52,7 +52,7 @@ export function SampleMenu({ current, onOpen }: { current: string; onOpen: (id: 
             <button key={id} type="button" role="option" aria-selected={id === current} className="studio-cat-option"
               onClick={() => {
                 close();
-                if (id !== current) onOpen(id);
+                onOpen(id);
               }}>
               <span className="studio-cat-option-label">{label}</span>
               <span className="studio-cat-option-check" aria-hidden="true">{id === current && <IconCheck />}</span>

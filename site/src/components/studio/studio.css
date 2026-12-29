@@ -331,10 +331,15 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   max-width: none;
 }
 
+/* The name of the sample is the last to give way. */
 .studio-sample-menu + .studio-files-trigger {
-  flex-shrink: 0;
+  flex-shrink: 1000;
   min-width: 30px;
   justify-content: center;
+}
+
+.studio-sample-menu + .studio-files-trigger .studio-files-trigger-name {
+  flex-shrink: 0;
 }
 
 .studio-sample-menu + .studio-files-trigger .studio-chevron {
@@ -3114,6 +3119,29 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 }
 
 /* ── Responsive Breakpoints ────────────────────────────────────────────── */
+@media (max-width: 1399px) {
+  .studio-sample-menu + .studio-files-trigger .studio-files-trigger-ver {
+    display: none;
+  }
+}
+
+@media (max-width: 1239px) {
+  .studio-sample-menu ~ .studio-pr-chip > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 699px), (min-width: 961px) and (max-width: 1023px) {
+  .studio-sample-menu + .studio-files-trigger .studio-files-trigger-text {
+    display: none;
+  }
+}
+
 @media (max-width: 1080px) {
   .studio-files-trigger-ver {
     display: none;
@@ -3261,9 +3289,6 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   }
   .studio-files-trigger {
     padding: 0 6px;
-  }
-  .studio-sample-menu + .studio-files-trigger .studio-files-trigger-text {
-    display: none;
   }
   .studio-layout-switch {
     grid-template-columns: 52px 58px;
