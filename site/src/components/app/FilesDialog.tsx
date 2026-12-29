@@ -6,6 +6,7 @@ import type { PrecisionMode } from "@/approx/flatten";
 import { pairError, type Files } from "@/lib/filePair";
 import { asset } from "@/lib/paths";
 import type { Side } from "@/types";
+import { glideHeight } from "../glideHeight";
 import { BrowserLimits } from "../Limits";
 
 // Safari on iPhone and iPad ignores the endings that it has no type for, such as .step, and lets nobody choose
@@ -130,6 +131,7 @@ export function FilesDialog({
     exampleAbort.current?.abort();
     exampleAbort.current = null;
   }, []);
+  useEffect(() => glideHeight(ref.current!), []);
   useEffect(() => {
     const d = ref.current;
     if (open && d && !d.open) d.showModal();

@@ -904,6 +904,14 @@ dialog.file-dialog {
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+dialog.setup,
+dialog.file-dialog {
+  margin-top: var(--modal-top);
+  max-height: calc(100dvh - var(--modal-top) - 16px);
+}
+.file-dialog :is(.file-options, .file-formats, form) {
+  animation: fadeSlide 180ms ease-out;
+}
 dialog[open] {
   animation: fadeSlide 170ms ease-out;
 }
