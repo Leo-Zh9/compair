@@ -12,6 +12,14 @@ export function IconChevronDown() {
   );
 }
 
+export function IconCheck() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.2 8.4 6.5 11.6l6.3-7.2" />
+    </svg>
+  );
+}
+
 export function StudioBrand() {
   return (
     <Link href="/" prefetch={false} className="studio-brand" aria-label={`${SITE_NAME} home`}>

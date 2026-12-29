@@ -2,9 +2,10 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SampleMenu } from "./SampleMenu";
 import { STUDIO_SAMPLES } from "./studioSamples";
 import { IconExternal, PrScope } from "@/components/PrScope";
-import { FilesTrigger, IconChevronDown, StudioBrand, ThemeButton } from "../TopBar";
+import { FilesTrigger, IconCheck, IconChevronDown, StudioBrand, ThemeButton } from "../TopBar";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
@@ -287,14 +288,6 @@ function IconX() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 4l8 8M12 4l-8 8" />
-    </svg>
-  );
-}
-
-function IconCheck() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3.2 8.4 6.5 11.6l6.3-7.2" />
     </svg>
   );
 }
@@ -1011,40 +1004,49 @@ export function StudioApp({ away, onPair, linkedPull }:
   });
 
   const openExample = useCallback((id: string, forward = false) => {
-    if (!forward && !captureLocalReturn.current) return void fetchSample(id);
     let restore: (() => void) | null = null;
     void fetchSample(id, { beforeInstall() {
       restore = captureLocalReturn.current?.() ?? null;
     }, onInstall() {
-      if (!restore) return;
       if (forward) {
-        if (localReturn.current) localReturn.current.restore = restore;
+        if (restore) localReturn.current = { token: localReturn.current?.token ?? "", restore };
+        return;
+      }
+      const address = "?sample=" + encodeURIComponent(id);
+      if (!restore) {
+        if (source.kind === "sample" && source.id !== id)
+          history.pushState({ exampleToken: history.state?.exampleToken }, "", address);
         return;
       }
       const token = String(Date.now());
       localReturn.current = { token, restore };
       history.replaceState({ ...history.state, localToken: token }, "", location.href);
-      history.pushState({ exampleToken: token }, "", "?sample=" + encodeURIComponent(id));
+      history.pushState({ exampleToken: token }, "", address);
       showToast("Use Back to return to your local review.");
     } });
-  }, [fetchSample, showToast]);
+  }, [fetchSample, showToast, source]);
 
   useEffect(() => {
     if (away) return;
     const navigate = (event: PopStateEvent) => {
       const saved = localReturn.current;
-      if (saved && event.state?.localToken === saved.token) {
+      const { localToken = "", exampleToken } = event.state ?? {};
+      const params = new URLSearchParams(location.search);
+      const id = params.get("sample");
+      // Forward from a sample can also reach a local review that has no token yet.
+      const local = localToken || (source.kind === "sample" && params.get("files") === "1" && !params.has("review"));
+      if (saved && local && saved.token === localToken) {
         saved.restore();
-      } else if (saved && event.state?.exampleToken === saved.token) {
-        const id = new URLSearchParams(location.search).get("sample");
-        if (id && STUDIO_SAMPLES.some(sample => sample.id === id)) openExample(id, true);
-      } else if (event.state?.localToken || event.state?.exampleToken) {
+      } else if (local || (exampleToken && exampleToken !== saved?.token)) {
         location.reload();
+      } else if (STUDIO_SAMPLES.some(sample => sample.id === id) &&
+          (loading || source.kind !== "sample" || source.id !== id)) {
+        openExample(id!, true);
       }
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [away, openExample]);
+  }, [away, loading, openExample, source]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
@@ -2499,12 +2501,11 @@ export function StudioApp({ away, onPair, linkedPull }:
 
   // The files window and the empty stage say the same.
   const intakeNote = (
-    <p className="studio-files-note">Choose files or drop them on this page. Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.</p>
+    <p className="studio-files-note">Files stay on this device.</p>
   );
   const intakeSamples = (
     <section className="studio-intake-samples" aria-label="Try a sample">
       <h4>Try a sample</h4>
-      <p className="studio-source-note">Open a prepared review without choosing files.</p>
       <ul onKeyDown={e => moveRowFocus(e, "button")}>
         {STUDIO_SAMPLES.filter(sample => !sample.unlisted).map(sample => {
           const active = source.kind === "sample" && source.id === sample.id;
@@ -2517,7 +2518,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                   openExample(sample.id);
                 }}>
                 <span>{sample.label}</span>
-                {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /> Current</span>}
+                {active && <span className="studio-intake-selected" aria-hidden="true"><IconCheck /></span>}
               </button>
             </li>
           );
@@ -2544,9 +2545,11 @@ export function StudioApp({ away, onPair, linkedPull }:
 
           <span className="studio-divider-v" aria-hidden="true" />
 
+          {source.kind === "sample" && <SampleMenu current={source.id} onOpen={openExample} />}
+
           <FilesTrigger
             ref={filesTriggerRef}
-            name={intakeName}
+            name={source.kind === "sample" ? "Files" : intakeName}
             detail={activeVariant && (prPath ? prPath.split("/").at(-1) : `${baseDisplayName} → ${versionSummary}`)}
             aria-expanded={filesOpen}
             aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${intakeName}, ${versionSummary})` : "Files and versions"}
@@ -3826,7 +3829,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     <details className="studio-comparison-settings">
                       <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                       <fieldset disabled={!!progress}>
-                        <p className="studio-source-note">Applies to the next comparison. Choose the same files and settings to restore saved decisions. Units are only needed for files without declared units.</p>
+                        <p className="studio-source-note">Choose the same files and settings to restore saved decisions.</p>
                         {unitlessModel(localBase) && (
                           <label>Base file units
                             <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
@@ -3900,6 +3903,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                   </button>
                   <details className="studio-comparison-limits">
                     <summary>Comparison limits</summary>
+                    <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF. Up to 100 MB each, or about 200 MB for binary STL.</p>
                     <BrowserLimits formats={LOCAL_FORMATS} />
                   </details>
                   {intakeSamples}
