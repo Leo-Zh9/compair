@@ -16,29 +16,24 @@ export function replaceLocalFile(slot: LocalSlot, file: File | null): LocalSlot 
   return { ...slot, file, unit: defaults.head };
 }
 
-// Robot descriptions and drawings go to the two-file reader, which takes one pair.
-export function readerPair(base: File, slots: readonly LocalSlot[]) {
-  const [head, more] = slots.flatMap(slot => slot.file ?? []);
-  return head && !more && !pairError({ base, head }, defaults) && kind(base.name) !== "model" ? { base, head } : null;
-}
-
 // Capture the filled slots once, in display order. The same settings object goes
 // to the reader, the installed report, and the decision identity.
 export function localComparison(base: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions) {
   const filled = slots.filter((slot): slot is LocalSlot & { file: File } => !!slot.file);
   if (!filled.length || filled.length > 4 || slots.length > 4)
     throw new Error("Choose one base and up to four revisions.");
+  const model = kind(base.name) === "model";
   return filled.map(slot => {
     const settings: RequestedSettings = {
       base: unitlessModel(base) ? baseUnit : defaults.base,
       head: unitlessModel(slot.file) ? slot.unit : defaults.head,
-      tolerance: options.tolerance,
+      tolerance: model ? options.tolerance : defaults.tolerance,
       precision: needsCadPrecision(base) || needsCadPrecision(slot.file) ? options.precision : "auto",
     };
     validate(settings);
     const error = pairError({ base, head: slot.file }, settings);
     if (error) throw new Error(error);
-    if (kind(base.name) !== "model" || kind(slot.file.name) !== "model")
+    if (!model && filled.length > 1)
       throw new Error("Compare URDF, expanded Xacro or DXF files one pair at a time.");
     return { id: slot.id, file: slot.file, customName: slot.customName, settings: Object.freeze(settings) };
   });

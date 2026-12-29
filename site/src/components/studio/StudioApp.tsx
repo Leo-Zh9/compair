@@ -23,7 +23,7 @@ import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedRev
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { localComparison, localDefaults, needsCadPrecision, readerPair, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
 import {
@@ -31,6 +31,7 @@ import {
   cleanDisplayName,
   computeOccurrenceDims,
   mostSpecificChangeIndex,
+  partAt,
   statusLabelFor,
   STUDIO_PALETTES,
   studioColorFor,
@@ -68,8 +69,10 @@ const StudioViewport = dynamic(
   },
 );
 
+const DrawingStage = dynamic(() => import("./DrawingStage").then(mod => mod.DrawingStage), { ssr: false });
+
 const NO_DECISIONS: Decisions = {};
-const LOCAL_FORMATS = browserFormats.filter((f) => f.family === "model").flatMap((f) => f.extensions);
+const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
 
 const SHORTCUT_GROUPS = [
   {
@@ -839,19 +842,7 @@ export function StudioApp({ away, onPair, linkedPull }:
               (o, i) => o.g >= 0 && restoredIdentities.key(targetVariant.id, side, i) === partKey,
             );
             if (idx >= 0) {
-              const occ = targetVariant.scene[side][idx];
-              setSelected({
-                kind: "part",
-                side,
-                occIndex: idx,
-                variantId: targetVariant.id,
-                name: occ.name || "Unnamed part",
-                path: occ.path || occ.name || "",
-                dimsMm: computeOccurrenceDims(targetVariant.scene, occ),
-                statusLabel: statusLabelFor(occ.s),
-                category: occ.s,
-                partKey,
-              });
+              setSelected(partAt(targetVariant, side, idx, partKey));
               setIsolated(!!pending.isolate);
               setFocusKey((k) => k + 1);
               break;
@@ -1297,8 +1288,6 @@ export function StudioApp({ away, onPair, linkedPull }:
       pendingRestoreRef.current = null;
       setProgress(null);
       setLoading(false);
-      const pair = readerPair(baseFile, slots);
-      if (pair) return onPair(pair);
       let pairs: ReturnType<typeof localComparison>;
       try {
         // Validate every filled pair before preparing or reading any file.
@@ -1465,7 +1454,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         }
       }
     },
-    [installReview, onPair, pullFragment, rememberReview, showToast, source, variants],
+    [installReview, pullFragment, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -1734,8 +1723,6 @@ export function StudioApp({ away, onPair, linkedPull }:
         handlePickRow(chIdx);
         return;
       }
-      const occ = activeVariant.scene[item.side][item.occIndex];
-      const dimsMm = occ ? computeOccurrenceDims(activeVariant.scene, occ) : ([0, 0, 0] as [number, number, number]);
       setCopied(false);
       setDetailsOpen(false);
       const isSame =
@@ -1747,18 +1734,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         setIsolated(false);
         return;
       }
-      const next: SelectedTarget = {
-        kind: "part",
-        side: item.side,
-        occIndex: item.occIndex,
-        variantId: activeVariant.id,
-        name: item.rawName,
-        path: item.rawPath,
-        dimsMm,
-        statusLabel: item.statusLabel,
-        category: item.category,
-        partKey: item.partKey,
-      };
+      const next = partAt(activeVariant, item.side, item.occIndex, item.partKey);
       setSelected(next);
       autoAdjustWipeForTarget(next);
       setFocusKey((k) => k + 1);
@@ -2324,7 +2300,8 @@ export function StudioApp({ away, onPair, linkedPull }:
           evidence === "other_revision" ? "Move the wipe to the affected revision to frame this change." :
           "Framing unavailable. Inspect the change report and use the camera controls.");
       } else {
-        setGuidedRequest({ variant: activeVariant, changeIndex: id });
+        if (activeVariant.scene.flat) setFocusKey(k => k + 1);
+        else setGuidedRequest({ variant: activeVariant, changeIndex: id });
       }
     }
   };
@@ -2383,9 +2360,9 @@ export function StudioApp({ away, onPair, linkedPull }:
     ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
     (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
     filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
-  const forReader = !!localBase && !!readerPair(localBase, localNewSlots);
+  const pickedModel = [localBase, ...filledNewFiles].some(file => file && kind(file.name) === "model");
   let draftError = "";
-  if (localBase && filledNewFiles.length && !forReader) {
+  if (localBase && filledNewFiles.length) {
     try {
       localComparison(localBase, localBaseUnit, localNewSlots, localOptions);
     } catch (err) {
@@ -2771,7 +2748,30 @@ export function StudioApp({ away, onPair, linkedPull }:
       <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
         {/* Main Viewport Cell */}
         <main className="studio-viewport-area">
-          {variants.length > 0 && activeVariant ? (
+          {activeVariant?.scene.flat ? (
+            <DrawingStage
+              key={activeVariant.id}
+              variant={activeVariant}
+              identities={identities}
+              theme={theme}
+              layout={layout}
+              singleMode={singleMode}
+              overlayFocus={overlayFocus}
+              fadeUnchanged={fadeUnchanged}
+              wipe={displayWipe}
+              onWipe={setWipeClamped}
+              selected={selected}
+              isolated={isolated}
+              hiddenKeys={hiddenKeys}
+              synced={synced}
+              fitKey={fitKey}
+              focusKey={focusKey}
+              onReady={setViewportReady}
+              onPickTarget={handleSelectTarget}
+              onHover={setHoverInfo}
+              labels={{ base: baseDisplayName, head: activeDisplayLabel }}
+            />
+          ) : variants.length > 0 && activeVariant ? (
             <StudioViewport
               variants={variants}
               activeVariantId={activeVariant.id}
@@ -2849,7 +2849,7 @@ export function StudioApp({ away, onPair, linkedPull }:
             synced={synced}
             onToggleSync={toggleSync}
             dragMode={dragMode}
-            onToggleDragMode={() => setDragMode((m) => (m === "orbit" ? "pan" : "orbit"))}
+            onToggleDragMode={activeVariant?.scene.flat ? undefined : () => setDragMode((m) => (m === "orbit" ? "pan" : "orbit"))}
             wipe={displayWipe}
             targetWipe={wipe}
             onWipe={setWipeClamped}
@@ -3822,7 +3822,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     )}
                   </div>
 
-                  {(localBase || filledNewFiles.length > 0) && !forReader && (
+                  {pickedModel && (
                     <details className="studio-comparison-settings">
                       <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                       <fieldset disabled={!!progress}>

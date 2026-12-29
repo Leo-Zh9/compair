@@ -604,6 +604,28 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   height: 100%;
 }
 
+/* A drawing has its own view. It takes the stage's paper and ink. */
+.studio-drawing {
+  --color-bg: transparent;
+  --color-line: var(--studio-hairline-strong);
+}
+.studio-drawing canvas {
+  cursor: grab;
+}
+.studio-drawing canvas:active {
+  cursor: grabbing;
+}
+.studio-drawing .revision-label {
+  top: 12px;
+  left: 12px;
+  color: var(--studio-ink);
+  background: var(--studio-surface-bar);
+  border-color: var(--studio-hairline-strong);
+}
+.studio-drawing .wipe-divider::before {
+  background: var(--studio-ink-3);
+}
+
 .studio-split-grid {
   position: absolute;
   inset: 0;

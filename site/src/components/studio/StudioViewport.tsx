@@ -208,6 +208,21 @@ export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex
   return occurrenceChangeIndex(v, side, occIndex);
 }
 
+// What a click on an occurrence selects: its own change, or else the part.
+export function targetAt(v: VariantRevision, side: Side, occIndex: number, partKey: string): SelectedTarget {
+  const changeIndex = mostSpecificChangeIndex(v, side, occIndex);
+  return changeIndex >= 0 ? { kind: "change", changeIndex, variantId: v.id } : partAt(v, side, occIndex, partKey);
+}
+
+export function partAt(v: VariantRevision, side: Side, occIndex: number, partKey: string): SelectedTarget {
+  const occ = v.scene[side][occIndex];
+  return {
+    kind: "part", side, occIndex, variantId: v.id, partKey,
+    name: occ.name || "Unnamed part", path: occ.path || occ.name || "",
+    dimsMm: computeOccurrenceDims(v.scene, occ), statusLabel: statusLabelFor(occ.s), category: occ.s,
+  };
+}
+
 export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
   if (occ.g < 0 || !scene.meshes[occ.g]) return [0, 0, 0];
   const pos = scene.meshes[occ.g].positions;
@@ -538,7 +553,6 @@ interface PickMeta {
   side: Side;
   occIndex: number;
   name: string;
-  path: string;
   category?: Category;
   statusLabel: string;
   partKey: string;
@@ -577,7 +591,6 @@ function buildGroupForSide(
       side,
       occIndex,
       name: occ.name || "Unnamed part",
-      path: occ.path || occ.name || "",
       category: occ.s,
       statusLabel: statusLabelFor(occ.s),
       partKey: identities.key(variantId, side, occIndex),
@@ -1587,26 +1600,8 @@ function StudioEngine({
       return [headD.group, baseD.group];
     };
 
-    const metaToTarget = (meta: PickMeta): SelectedTarget => {
-      const v = variants.find((x) => x.id === meta.variantId) ?? activeVariant;
-      const chIdx = mostSpecificChangeIndex(v, meta.side, meta.occIndex);
-      if (chIdx >= 0) {
-        return { kind: "change", changeIndex: chIdx, variantId: v.id };
-      }
-      const occ = v.scene[meta.side][meta.occIndex];
-      return {
-        kind: "part",
-        side: meta.side,
-        occIndex: meta.occIndex,
-        variantId: v.id,
-        name: meta.name,
-        path: meta.path,
-        dimsMm: occ ? computeOccurrenceDims(v.scene, occ) : [0, 0, 0],
-        statusLabel: meta.statusLabel,
-        category: meta.category,
-        partKey: meta.partKey,
-      };
-    };
+    const metaToTarget = ({ variantId, side, occIndex, partKey }: PickMeta) =>
+      targetAt(variants.find((x) => x.id === variantId) ?? activeVariant, side, occIndex, partKey);
 
     const pickAt = (clientX: number, clientY: number, paneIdx: number | null): PickMeta | null => {
       if (layout === "split" && paneIdx !== null) {

@@ -1,0 +1,134 @@
+"use client";
+
+// A drawing in Studio's stage: the drawing view, driven by Studio's selection, visibility and modes.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { changeRows } from "@/lib/rows";
+import { partName } from "@/lib/review";
+import { partChanges } from "@/lib/partChanges";
+import type { Mask } from "@/lib/visibility";
+import type { Side } from "@/types";
+import Viewer3D, { type CameraStore, type ViewMode, type ViewerColors } from "../app/Viewer3D";
+import { ViewerGuard } from "../app/ViewerGuard";
+import type { OccurrenceKeys } from "./occurrenceIdentity";
+import {
+  cleanDisplayName, statusLabelFor, STUDIO_PALETTES, targetAt,
+  type HoverInfo, type OverlayFocus, type SelectedTarget, type SingleMode, type StudioLayout, type StudioTheme, type VariantRevision,
+} from "./StudioViewport";
+
+const sides = ["base", "head"] as const;
+// Unchanged lines are thin, so they are darker on paper than an unchanged surface.
+const inks: Record<StudioTheme, ViewerColors> = {
+  light: { ...STUDIO_PALETTES.light, neutral: "#77756C", selected: STUDIO_PALETTES.light.cutFrame },
+  dark: { ...STUDIO_PALETTES.dark, selected: STUDIO_PALETTES.dark.cutFrame },
+};
+const ANGLE: [number, number, number] = [0, 0, 1];
+
+export interface DrawingStageProps {
+  variant: VariantRevision;
+  identities: OccurrenceKeys;
+  theme: StudioTheme;
+  layout: StudioLayout;
+  singleMode: SingleMode;
+  overlayFocus: OverlayFocus;
+  fadeUnchanged: boolean;
+  wipe: number;
+  onWipe: (value: number) => void;
+  selected: SelectedTarget | null;
+  isolated: boolean;
+  hiddenKeys: Set<string>;
+  synced: boolean;
+  fitKey: number;
+  focusKey: number;
+  labels: Record<Side, string>;
+  onReady: (ready: boolean) => void;
+  onPickTarget: (target: SelectedTarget | null) => void;
+  onHover: (info: HoverInfo | null) => void;
+}
+
+export function DrawingStage({
+  variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selected, isolated,
+  hiddenKeys, synced, fitKey, focusKey, labels, onReady, onPickTarget, onHover,
+}: DrawingStageProps) {
+  const { report, scene } = variant;
+  const { model, stacks } = useMemo(() => partChanges(scene, report), [scene, report]);
+  const names = useMemo(() => new Map(changeRows(report, scene, variant.fileName).map(row => [row.i, cleanDisplayName(partName(row))])),
+    [report, scene, variant.fileName]);
+  const cameras = useRef<CameraStore>({});
+  const pointer = useRef({ x: 0, y: 0 });
+  const [failed, setFailed] = useState(false);
+  const mode: ViewMode = layout === "split" ? "split" : singleMode === "wipe" ? "wipe" : "overlay";
+  const standard = layout === "single" && singleMode === "standard";
+  const change = selected?.kind === "change" ? report.changes[selected.changeIndex] : undefined;
+
+  const [chosen, hidden] = useMemo(() => {
+    const chosen: Mask = { base: new Set(), head: new Set() }, hidden: Mask = { base: new Set(), head: new Set() };
+    for (const side of sides) scene[side].forEach((occ, i) => {
+      const key = identities.key(variant.id, side, i);
+      const picked = change ? change.occ[side].includes(i) : selected?.kind === "part" && selected.partKey === key;
+      // The standard view is the new revision, with what was removed and where the selected part was.
+      const old = standard && side === "base" && occ.s !== "removed" && !(picked && change?.category === "position_modified");
+      if (hiddenKeys.has(key) || old || (isolated && selected && !picked)) hidden[side].add(i);
+      else if (picked) chosen[side].add(i);
+    });
+    return [chosen, hidden];
+  }, [scene, variant.id, identities, selected, change, standard, isolated, hiddenKeys]);
+
+  useEffect(() => {
+    onReady(!failed);
+    return () => { onReady(false); onHover(null); };
+  }, [failed, onReady, onHover]);
+
+  return (
+    <div className="studio-stage studio-drawing" role="region" aria-label="Drawing view"
+      onPointerMoveCapture={e => { pointer.current = { x: e.clientX, y: e.clientY }; }}>
+      {failed && (
+        <div className="studio-stage-fallback">
+          <div className="studio-stage-fallback-card studio-surface-bar">
+            <strong>Drawing view unavailable</strong>
+            <span>This browser has no WebGL. The change list and report download still work.</span>
+          </div>
+        </div>
+      )}
+      <ViewerGuard retry={mode} onFail={setFailed}>
+        <Viewer3D
+          colors={inks[theme]}
+          scene={model}
+          stacks={stacks}
+          mode={mode}
+          front={mode === "overlay" && !standard && overlayFocus === "old" ? "base" : "head"}
+          labels={labels}
+          linked={synced}
+          dim={!!selected || fadeUnchanged}
+          cutaway={false}
+          active={change?.category}
+          framing={1}
+          angle={ANGLE}
+          wipe={wipe}
+          onWipe={onWipe}
+          cameras={cameras.current}
+          selected={chosen}
+          hidden={hidden}
+          frameKey={focusKey}
+          fitKey={fitKey}
+          peak={0}
+          place={null}
+          onPlaces={() => {}}
+          openOnPart={false}
+          whole={false}
+          onOpen={() => {}}
+          onPick={(side, i) => onPickTarget(i === null ? null : targetAt(variant, side, i, identities.key(variant.id, side, i)))}
+          onHover={(side, i) => {
+            if (i === null) return onHover(null);
+            const target = targetAt(variant, side, i, identities.key(variant.id, side, i));
+            onHover({
+              name: target.kind === "change" ? names.get(target.changeIndex) ?? "" : cleanDisplayName(target.name),
+              statusLabel: statusLabelFor(target.kind === "change" ? report.changes[target.changeIndex].category : target.category),
+              ...pointer.current,
+            });
+          }}
+        />
+      </ViewerGuard>
+    </div>
+  );
+}

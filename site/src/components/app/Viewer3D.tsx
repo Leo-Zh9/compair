@@ -43,8 +43,12 @@ import type { Category, Occurrence, Scene, Side } from "@/types";
 export type ViewMode = "overlay" | "split" | "wipe";
 export type CameraStore = Partial<Record<string, number[]>>;
 
+export type ViewerColors = typeof COLOR & { neutral?: string; selected?: string };
+
 export interface ViewerProps {
-  colors: typeof COLOR;
+  colors: ViewerColors;
+  front?: Side; // the solid revision in Overlay
+  labels?: Record<Side, string>;
   scene: Scene;
   stacks: Record<Side, Map<number, number[]>>;
   mode: ViewMode;
@@ -145,7 +149,7 @@ interface Item {
 
 interface Model {
   materials: ReturnType<typeof makeMaterials>;
-  recolor(colors: typeof COLOR): void;
+  recolor(colors: ViewerColors): void;
   overlay: Group[];
   base: Group;
   head: Group;
@@ -163,7 +167,7 @@ const noRaycast = () => {};
 function buildModel(scene: Scene): Model {
   const flat = !!scene.flat;
   const materials = makeMaterials(flat);
-  let palette = COLOR;
+  let palette: ViewerColors = COLOR;
   const geometries = scene.meshes.map((m) => {
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(m.positions, 3));
@@ -264,19 +268,21 @@ function buildModel(scene: Scene): Model {
     materials,
     recolor(colors) {
       if (colors === palette) return;
-      for (const map of [materials.byCat, materials.focused, materials.byCatFaded]) {
-        for (const [key, material] of map) {
-          material.color.set(colors[key as Category]!);
-          material.emissive.copy(material.color).multiplyScalar(0.065);
-          for (const side of ["base", "head"]) {
-            const clone = variants.get(material.uuid + side);
-            if (clone instanceof MeshPhongMaterial) {
-              clone.color.copy(material.color);
-              clone.emissive.copy(material.emissive);
-            }
+      const paint = (material: MeshPhongMaterial, color: string) => {
+        material.color.set(color);
+        material.emissive.copy(material.color).multiplyScalar(0.065);
+        for (const side of ["base", "head"]) {
+          const clone = variants.get(material.uuid + side);
+          if (clone instanceof MeshPhongMaterial) {
+            clone.color.copy(material.color);
+            clone.emissive.copy(material.emissive);
           }
         }
-      }
+      };
+      for (const map of [materials.byCat, materials.focused, materials.byCatFaded])
+        for (const [key, material] of map) paint(material, colors[key as Category]!);
+      if (colors.neutral) for (const material of [materials.neutral, materials.fade, materials.ghost]) paint(material, colors.neutral);
+      if (colors.selected) paint(materials.selected, colors.selected);
       // Surface differences use per-face colors. Leave the neutral faces intact.
       if (palette.geometry_modified !== colors.geometry_modified) {
         const hot = new Color(colors.geometry_modified!).multiplyScalar(255);
@@ -314,26 +320,30 @@ function buildModel(scene: Scene): Model {
   };
 }
 
-function applyVisibility(model: Model, hidden: Mask) {
+// The revision behind the other one in Overlay is a ghost, except for what only it has.
+const behind = (it: Item, front: Side, category = it.occ.s) =>
+  it.overlay && it.side !== front && category !== (front === "head" ? "removed" : "added");
+
+function applyVisibility(model: Model, hidden: Mask, front: Side) {
   model.bounds.makeEmpty();
-  for (const { mesh, side, index, overlay, occ } of model.items) {
+  for (const it of model.items) {
+    const { mesh, side, index, overlay } = it;
     mesh.visible = !hidden[side].has(index);
     // Three's raycaster also hits invisible meshes. Skip them and the old overlay ghosts.
-    const ghost = overlay && side === "base" && occ.s !== "removed";
-    mesh.raycast = mesh.visible && !ghost ? (model.flat ? pickLine : Mesh.prototype.raycast) : noRaycast;
+    mesh.raycast = mesh.visible && !behind(it, front) ? (model.flat ? pickLine : Mesh.prototype.raycast) : noRaycast;
     if (overlay && mesh.visible) model.bounds.expandByObject(mesh);
   }
 }
 
 const contour = new LineBasicMaterial({ color: 0x101010, transparent: true, opacity: 0.27, depthWrite: false });
 const edgeMaterial = new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false });
-function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks, whole }: ViewerProps) {
+function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, stacks, whole, front = "head" }: ViewerProps) {
   const m = model.materials;
   const any = selected.base.size + selected.head.size > 0;
   for (const it of model.items) {
     const focused = selected[it.side].has(it.index);
     const category = (focused && active) || it.occ.s;
-    const old = it.overlay && it.side === "base" && category !== "removed";
+    const old = behind(it, front, category);
     let mt = m.neutral;
     const stack = stacks[it.side].get(it.index);
     const primary = stack?.find(i => selected[it.side].has(i)) ?? stack?.find(i => !hidden[it.side].has(i));
@@ -345,7 +355,7 @@ function restyle(model: Model, { dim, selected, hidden, mode, cutaway, active, s
     else if (!any && category && category !== "metadata_changed" && category !== "hierarchy_changed")
       mt = m.byCat.get(category) || m.neutral;
     else if (dim || (cutaway && it.occ.name === "Tap_Center_6mm_rods")) mt = m.fade;
-    else if (it.overlay && category === "removed") mt = m.ghost; // it only stands out while nothing is selected
+    else if (it.overlay && it.side !== front) mt = m.ghost; // it only stands out while nothing is selected
     const wipe = !it.overlay && mode === "wipe";
     it.mesh.material = wipe ? model.cut(mt, it.side) : mt;
     it.mesh.renderOrder = mt.transparent ? 1 : 0;
@@ -955,17 +965,17 @@ function View({
 }
 
 export default function Viewer3D(props: ViewerProps) {
-  const { scene, mode, linked, dim, selected: selSets, hidden, frameKey, fitKey, onPick, onHover } = props;
+  const { scene, mode, linked, dim, selected: selSets, hidden, front = "head", frameKey, fitKey, onPick, onHover } = props;
   const model = useMemo(() => buildModel(scene), [scene]);
   useEffect(() => () => model.dispose(), [model]);
 
   const sharedRef = useRef<Shared | null>(null);
   useEffect(() => {
     const shared = sharedRef.current!;
-    applyVisibility(model, hidden);
+    applyVisibility(model, hidden, front);
     for (const p of shared.panes.values()) p.invalidate();
     if (!shared.hasSelection()) cancelSearch(shared); // it is hidden now, so stay here
-  }, [model, hidden]);
+  }, [model, hidden, front]);
 
   if (!sharedRef.current) {
     sharedRef.current = {
@@ -1103,7 +1113,7 @@ export default function Viewer3D(props: ViewerProps) {
     model.recolor(props.colors);
     restyle(model, props);
     for (const p of shared.panes.values()) p.invalidate();
-  }, [model, dim, selSets, hidden, shared, mode, props.cutaway, props.active, props.stacks, props.colors, props.whole]);
+  }, [model, dim, selSets, hidden, shared, mode, front, props.cutaway, props.active, props.stacks, props.colors, props.whole]);
 
   // a new model: frame every pane
   const firstModel = useRef(model);
@@ -1203,7 +1213,7 @@ export default function Viewer3D(props: ViewerProps) {
               shared={shared}
               onPick={onPick}
               onHover={onHover}
-              label="Before"
+              label={props.labels?.base ?? "Before"}
             />
           </div>
           <div className="relative grid bg-bg">
@@ -1213,7 +1223,7 @@ export default function Viewer3D(props: ViewerProps) {
               shared={shared}
               onPick={onPick}
               onHover={onHover}
-              label="After"
+              label={props.labels?.head ?? "After"}
             />
           </div>
         </div>
