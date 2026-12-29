@@ -74,6 +74,16 @@ function earlierView(q: URLSearchParams): LinkView {
   };
 }
 
+// Earlier links use row and part numbers without a report identity.
+export function safeLinkedView(view: LinkView): { view: LinkView; omittedEarlierIndices: boolean } {
+  const omittedEarlierIndices = !!view.earlier && (view.change !== undefined || view.partNumber !== undefined ||
+    view.hideNumbers !== undefined || view.onlyNumbers !== undefined || !!view.isolate);
+  if (!omittedEarlierIndices) return { view, omittedEarlierIndices };
+  return { omittedEarlierIndices, view: { ...view, change: undefined, partNumber: undefined,
+    hideNumbers: undefined, onlyNumbers: undefined, isolate: false,
+    wipe: view.wipe === "selection" ? undefined : view.wipe } };
+}
+
 export function linkView(search: string, fragment: string): LinkView {
   const q = new URLSearchParams(search);
   new URLSearchParams(fragment.replace(/^#/, "")).forEach((value, key) => { if (!q.has(key)) q.append(key, value); });

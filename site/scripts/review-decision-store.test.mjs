@@ -4,10 +4,11 @@ import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import test from "node:test";
 import {
-  decisionDigest, decisionScope, moveEarlierDecisions, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions,
+  decisionDigest, decisionScope, hasEarlierDecisions, hasQuarantinedDecisions, hasEarlierFlags, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions,
 } from "../src/lib/reviewDecisionStore.ts";
 
-const key = "compair:studio-decisions:v1";
+const key = "compair:studio-decisions:v2";
+const priorKey = "compair:studio-decisions:v1";
 const settings = { base: "mm", head: "mm", tolerance: 0.15, precision: "auto" };
 const pin = async (text, extension = "stl") => ({ sha256: await decisionDigest(new TextEncoder().encode(text)), extension });
 const local = async () => ({ kind: "local", base: await pin("original bytes"), head: await pin("revised bytes"), settings });
@@ -127,12 +128,12 @@ test("corrupt storage, quota failures and missing crypto leave no restored decis
   const store = memory(), original = await scope();
   for (const data of ["not JSON",
     JSON.stringify({ version: 0, entries: [] }),
-    JSON.stringify({ version: 1, extra: true, entries: [{ key: original.key, decisions: { 0: "accepted" } }] }),
-    JSON.stringify({ version: 1, entries: [{ key: original.key, decisions: { "01": "accepted" } }] }),
-    JSON.stringify({ version: 1, entries: [{ key: original.key, decisions: { 1: "accepted" } }] }),
-    JSON.stringify({ version: 1, entries: [{ key: original.key, decisions: { 9: "investigate" } }] }),
-    JSON.stringify({ version: 1, entries: [{ key: original.key, decisions: { 0: "accepted" }, payload: "bad" }] }),
-    JSON.stringify({ version: 1, entries: [{ key: original.key, decisions: {} }, { key: original.key, decisions: { 0: "accepted" } }] })]) {
+    JSON.stringify({ version: 2, extra: true, entries: [{ key: original.key, decisions: { 0: "accepted" } }] }),
+    JSON.stringify({ version: 2, entries: [{ key: original.key, decisions: { "01": "accepted" } }] }),
+    JSON.stringify({ version: 2, entries: [{ key: original.key, decisions: { 1: "accepted" } }] }),
+    JSON.stringify({ version: 2, entries: [{ key: original.key, decisions: { 9: "investigate" } }] }),
+    JSON.stringify({ version: 2, entries: [{ key: original.key, decisions: { 0: "accepted" }, payload: "bad" }] }),
+    JSON.stringify({ version: 2, entries: [{ key: original.key, decisions: {} }, { key: original.key, decisions: { 0: "accepted" } }] })]) {
     store.entries.set(key, data);
     assert.deepEqual(readReviewDecisions(original, store), {});
   }
@@ -234,34 +235,58 @@ test("same actual OBJ pair recomputed in one process restores the same review id
   assert.notEqual(first.key, changed.key);
 });
 
-test("decisions of the earlier viewer move here once, without the rows that do not fit", async () => {
-  const s = await scope(), store = memory(), old = "compair:local:a:b:mm,mm,0.15:v2";
-  store.removeItem = name => store.entries.delete(name);
-  store.setItem(old, '{"0":"accepted","1":"accepted","7":"investigate","x":"investigate"}');
-  moveEarlierDecisions(s, old, store);
-  assert.deepEqual(readReviewDecisions(s, store), { 0: "accepted" }); // row 1 is uncertain, so it has no approval
-  assert.equal(store.getItem(old), null);
-  store.setItem(old, '{"0":"investigate"}');
-  moveEarlierDecisions(s, old, store);
-  assert.deepEqual(readReviewDecisions(s, store), { 0: "accepted" }, "newer decisions stay");
+test("earlier accepted row numbers cannot approve different changes", async () => {
+  // In the earlier URDF reader row 0 could be mass rounding and row 1 the joint limit.
+  // The current reader may omit the rounding, leaving the actual joint limit at row 0.
+  const old = "compair:local:a:b:mm,mm,0.15:v2";
+  const current = report();
+  current.changes = [{ ...current.changes[0], category: "property_changed", name: "joint limit" }];
+  const s = await scope(undefined, current);
+  assert.ok(s);
+  const store = memory();
+  const original = '{"0":"accepted","1":"investigate"}';
+  store.setItem(old, original);
+  const before = [...store.entries];
+  assert.equal(hasEarlierDecisions(old, store), true);
+  assert.deepEqual(readReviewDecisions(s, store), {});
+  assert.deepEqual([...store.entries], before, "legacy data is not rewritten or deleted");
+  assert.equal(writeReviewDecisions(s, { 0: "investigate" }, store), true);
+  assert.equal(hasEarlierDecisions(old, store), true);
+  assert.deepEqual(readReviewDecisions(s, store), { 0: "investigate" });
+  assert.equal(store.getItem(old), original);
   const earliest = memory();
-  earliest.removeItem = name => earliest.entries.delete(name);
   earliest.setItem("datum:sample:x:1-2", '{"1":"investigate"}');
-  moveEarlierDecisions(s, "compair:sample:x:1-2", earliest);
-  assert.deepEqual(readReviewDecisions(s, earliest), { 1: "investigate" });
-  assert.equal(earliest.getItem("datum:sample:x:1-2"), null);
-  // What cannot be read or saved stays where it is.
-  for (const [value, failing] of [["{", false], ["[]", false], ['{"0":"maybe"}', false], ['{"0":"accepted"}', true]]) {
+  assert.equal(hasEarlierDecisions("compair:sample:x:1-2", earliest), true);
+  assert.deepEqual(readReviewDecisions(s, earliest), {});
+  assert.equal(earliest.getItem("datum:sample:x:1-2"), '{"1":"investigate"}');
+  for (const value of ["{", "[]", '{"0":"maybe"}', "{}"]) {
     const kept = memory();
-    kept.removeItem = name => kept.entries.delete(name);
     kept.setItem(old, value);
-    if (failing) kept.setItem = () => { throw new Error("full"); };
-    moveEarlierDecisions(s, old, kept);
+    assert.equal(hasEarlierDecisions(old, kept), false);
     assert.equal(kept.getItem(old), value);
     assert.deepEqual(readReviewDecisions(s, kept), {});
   }
-  moveEarlierDecisions(null, old, store);
-  moveEarlierDecisions(s, old, null);
+  assert.equal(hasEarlierDecisions(old, null), false);
+});
+
+test("former report-bound approvals and flags are quarantined regardless of being valid rows", async () => {
+  const store = memory(), original = await scope();
+  const other = await scope({ ...await local(), head: await pin("unrelated") });
+  const poisoned = JSON.stringify({ version: 1, entries: [{ key: original.key, decisions: { 0: "accepted", 1: "investigate" } }] });
+  store.setItem(priorKey, poisoned);
+  assert.equal(hasQuarantinedDecisions(original, store), true);
+  assert.equal(hasQuarantinedDecisions(other, store), false);
+  assert.deepEqual(readReviewDecisions(original, store), {});
+  assert.equal(writeReviewDecisions(original, { 0: "investigate" }, store), true);
+  assert.deepEqual(readReviewDecisions(original, store), { 0: "investigate" });
+  assert.equal(JSON.parse(store.getItem(key)).version, 2);
+  assert.equal(hasQuarantinedDecisions(original, store), true);
+  assert.equal(store.getItem(priorKey), poisoned);
+  assert.equal(writeReviewDecisions(original, {}, store), true);
+  assert.deepEqual(readReviewDecisions(original, store), {});
+  assert.equal(store.getItem(priorKey), poisoned);
+  assert.equal(hasQuarantinedDecisions(null, store), false);
+  assert.equal(hasQuarantinedDecisions(original, null), false);
 });
 
 test("what was flagged in a file is known when it is the base of the next review", () => {
@@ -270,8 +295,16 @@ test("what was flagged in a file is known when it is the base of the next review
   writeFlags("abc", ["Arm", "Base"], store);
   assert.deepEqual(readFlags("abc", store), ["Arm", "Base"]);
   store.setItem("datum:check:def", '["Leg",3]');
-  assert.deepEqual(readFlags("def", store), ["Leg"]);
-  store.setItem("compair:check:abc", "{");
+  assert.equal(hasEarlierFlags("def", store), true);
+  assert.deepEqual(readFlags("def", store), []);
+  assert.equal(store.getItem("datum:check:def"), '["Leg",3]');
+  store.setItem("compair:check:abc", '["Wrong prior row"]');
+  assert.equal(hasEarlierFlags("abc", store), true);
+  assert.deepEqual(readFlags("abc", store), ["Arm", "Base"]);
+  writeFlags("abc", [], store);
+  assert.deepEqual(readFlags("abc", store), []);
+  assert.equal(store.getItem("compair:check:abc"), '["Wrong prior row"]');
+  store.setItem("compair:check:v2:abc", "{");
   assert.deepEqual(readFlags("abc", store), []);
   assert.deepEqual(readFlags("abc", null), []);
   writeFlags("abc", [], null);
