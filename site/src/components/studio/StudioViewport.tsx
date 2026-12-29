@@ -27,7 +27,7 @@ import {
   Vector3,
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
-import { isRenderedHit } from "./pickVisibility";
+import { isRenderedHit, shownMeshes } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
 import { currentGuidedRequest, guidedDistance, type GuidedRequest } from "./guidedReview";
@@ -609,12 +609,11 @@ function buildGroupForSide(
 }
 
 function solidFirstPick(raycaster: Raycaster, targets: Group[], camera: PerspectiveCamera, localClipping: boolean): PickMeta | null {
-  const hits = raycaster.intersectObjects(targets, true);
+  const hits = raycaster.intersectObjects<Mesh>(shownMeshes(targets), false);
   let ghostFallback: PickMeta | null = null;
   for (const h of hits) {
-    if (!(h.object instanceof Mesh)) continue;
     const meta = h.object.userData.pick as PickMeta | undefined;
-    if (!meta || !isRenderedHit({ ...h, object: h.object }, camera, localClipping)) continue;
+    if (!meta || !isRenderedHit(h, camera, localClipping)) continue;
     if (!meta.isGhost) return meta;
     if (!ghostFallback) ghostFallback = meta;
   }

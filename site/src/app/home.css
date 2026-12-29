@@ -328,27 +328,37 @@ html[data-studio-theme="dark"] .home,
 
 /* ── Architectural Preview Card ────────────────────────────────────────── */
 .assembly {
+  position: relative;
   margin: 0;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   border: 1px solid var(--home-line-strong);
   border-radius: 12px;
   background: var(--home-surface);
   box-shadow: var(--home-card-shadow);
+  overflow: hidden;
+}
+
+.assembly-title,
+.assembly-controls {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .assembly-title {
-  min-height: 43px;
-  padding: 10px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-bottom: 1px solid var(--home-line);
+  left: 16px;
   color: var(--home-ink);
   font-size: 13px;
   font-weight: 550;
+  pointer-events: none;
+}
+
+.assembly-controls {
+  right: 8px;
 }
 
 .assembly-description {
@@ -364,22 +374,20 @@ html[data-studio-theme="dark"] .home,
 .assembly-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 1.25;
-  border-bottom: 1px solid var(--home-line);
+  aspect-ratio: 1.08;
   background: var(--home-stage);
   overflow: hidden;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding-bottom: 14px;
-  transition: border-color 200ms var(--home-ease), box-shadow 200ms var(--home-ease);
+  padding-bottom: 48px;
 }
 
 .drawing {
   position: absolute;
-  height: 92%;
+  height: 94%;
   aspect-ratio: 1;
-  top: 2%;
+  top: 0;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
@@ -391,6 +399,7 @@ html[data-studio-theme="dark"] .home,
   inset: 0;
   width: 100%;
   height: 100%;
+  transition: opacity 240ms var(--home-ease);
 }
 
 .drawing img:first-child {
@@ -404,13 +413,13 @@ html[data-studio-theme="dark"] .home,
 .revision-wipe {
   position: absolute;
   z-index: 1;
-  top: 5%;
-  bottom: 5%;
+  top: 10%;
+  bottom: 10%;
   left: var(--wipe);
   width: 2px;
   transform: translateX(-50%);
-  background: var(--home-accent-blue);
-  box-shadow: 0 0 0 1px var(--home-surface);
+  background: #fff;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.35);
   opacity: 0;
   pointer-events: none;
 }
@@ -425,33 +434,35 @@ html[data-studio-theme="dark"] .home,
   width: 100%;
   height: 100%;
   opacity: 0;
-  clip-path: inset(6% 0 5%);
   touch-action: pan-y;
+  transition: opacity 240ms var(--home-ease);
 }
 
 .drawing[data-ready] canvas {
+  opacity: 1;
   cursor: grab;
   pointer-events: auto;
 }
 
-.drawing canvas:active {
+.drawing[data-ready] canvas:active {
   cursor: grabbing;
 }
 
-.drawing[data-active] canvas {
-  opacity: 1;
-}
-
-.drawing[data-active] img {
+.drawing[data-ready] img {
   opacity: 0;
 }
 
-.assembly-stage:has(canvas:focus-visible) {
+/* The whole card shows the focus, not the square that the canvas covers. */
+.home .drawing canvas:focus-visible {
+  outline: none;
+}
+
+.assembly:has(canvas:focus-visible) {
   outline: 2px solid var(--review-focus);
   outline-offset: 2px;
 }
 
-/* Segmented Before | After Toggle matching /studio/ */
+
 .revision-toggle {
   position: relative;
   z-index: 2;
@@ -503,23 +514,19 @@ html[data-studio-theme="dark"] .home,
   color: var(--home-ink);
 }
 
-.assembly-controls,
 .assembly figcaption {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  min-height: 46px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 12px;
   padding-inline: 12px;
-}
-
-.assembly-controls {
-  min-height: 40px;
-  border-bottom: 1px solid var(--home-line);
-}
-
-.assembly figcaption {
-  min-height: 42px;
 }
 
 .assembly-hint {
@@ -711,7 +718,7 @@ html[data-studio-theme="dark"] .home,
 }
 
 .home dialog.setup .workflow-detail select {
-  background: var(--home-bg);
+  background-color: var(--home-bg);
   color: var(--home-ink);
   border-color: var(--home-line-strong);
 }
@@ -783,16 +790,6 @@ html[data-studio-theme="dark"] .home,
     margin-top: 14px;
   }
 
-  .assembly-stage {
-    aspect-ratio: 1.08;
-  }
-
-  .drawing {
-    height: 88%;
-    top: 3%;
-  }
-
-
 }
 
 @media (max-width: 520px) {
@@ -812,17 +809,27 @@ html[data-studio-theme="dark"] .home,
   }
 
   .assembly-stage {
-    aspect-ratio: 1;
-    padding-bottom: 12px;
+    aspect-ratio: 0.78;
+    padding-bottom: 92px;
   }
 
   .assembly-title {
-    padding-inline: 12px;
+    left: 12px;
+  }
+
+  /* Beside the reset button there is no room, so the hint is left to screen readers. */
+  .assembly-hint:not(:last-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .assembly figcaption {
     padding-bottom: 8px;
-    align-items: flex-start;
+    align-content: flex-end;
   }
 
   .assembly figcaption small {
@@ -831,7 +838,8 @@ html[data-studio-theme="dark"] .home,
   }
 
   .drawing {
-    height: 86%;
+    width: 94%;
+    height: auto;
     top: 2%;
   }
 
@@ -845,8 +853,6 @@ html[data-studio-theme="dark"] .home,
     padding: 0 10px;
     font-size: 12px;
   }
-
-
 }
 
 @media (max-width: 360px) {
