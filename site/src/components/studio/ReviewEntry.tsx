@@ -82,7 +82,7 @@ export function ReviewEntry() {
   return (
     <div className="studio-root studio-entry" data-studio-theme={theme}>
       <header className="studio-topbar"><Brand /></header>
-      <main className="studio-stage-loading">
+      <main className="studio-stage-loading row-start-2 p-4!">
         {entry?.mode === "error" ? (
           <div className="studio-stage-fallback-card studio-surface-bar" role="alert">
             <strong>{entry.message}</strong>
