@@ -79,6 +79,7 @@ const kept = {
   // What people saved in their browser.
   "site/src/lib/review.ts": ['"datum:"'],
   "site/scripts/visibility.test.mjs": ["datum:sample:"],
+  "site/src/components/app/ReviewColors.tsx": ["datam:review-colors:v1"],
   "site/scripts/check-review.mjs": ['"datum:"'],
   "apps/web/lib/hooks.ts": ['"datum."'],
   // The engineering term, in the names of STEP entities.
@@ -92,7 +93,7 @@ test("no tracked file says Datum", () => {
   const found = tracked.filter((path) => {
     if (path.startsWith("results/") || path === "site/scripts/name.test.mjs") return false;
     const text = (kept[path] ?? []).reduce((rest, allowed) => rest.replaceAll(allowed, ""), read(path));
-    return /datum/i.test(path + "\n" + text);
+    return /dat[ua]m(?![a-z])/i.test(path + "\n" + text);
   });
   assert.deepEqual(found, []);
 });
