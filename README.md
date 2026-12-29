@@ -2,13 +2,13 @@
 
 Compair shows what changed between two versions of a CAD file, in the browser or on a GitHub pull request.
 
-[Review workbench](https://compair-cad.vercel.app/studio/?files=1) · [Compare two files](https://compair-cad.vercel.app/compare/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
+[Review workbench](https://compair-cad.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
 
 ![A changed Jubilee extruder in Compair](docs/screenshots/review.png)
 
 ## In the browser
 
-Open the [review workbench](https://compair-cad.vercel.app/studio/?files=1) to compare a base model with up to four revisions. The [two-file reviewer](https://compair-cad.vercel.app/compare/?files=1) supports URDF and DXF, per-file units and custom comparison settings. Check the units for STL, OBJ and BREP there. Both can open a public pull request. Local file contents stay on your device; share links may include version names and view settings.
+Open the [review workbench](https://compair-cad.vercel.app/studio/?files=1) to compare a base model with up to four revisions, or two URDF, Xacro or DXF files. Check the units for STL, OBJ and BREP. It can also open a public pull request. Local file contents stay on your device; share links may include version names and view settings.
 
 ## On pull requests
 

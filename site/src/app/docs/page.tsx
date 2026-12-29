@@ -45,7 +45,7 @@ export default function DocsPage() {
           <section id="local-review" aria-labelledby="local-title">
             <h2 id="local-title">Compare local files</h2>
             <ol className="docs-steps">
-              <li><strong>Choose the original and revised files.</strong> The workbench accepts one base model and up to four CAD or mesh revisions. Use the <a href={asset("/studio/?review=pair&files=1")}>two-file reviewer</a> for two robot descriptions or two DXF drawings.</li>
+              <li><strong>Choose the original and revised files.</strong> The workbench accepts one base model and up to four CAD or mesh revisions, or one pair of robot descriptions or DXF drawings.</li>
               <li><strong>Check comparison settings.</strong> Confirm units for unitless files. Use the same export origin and units for both revisions.</li>
               <li><strong>Inspect the reported changes.</strong> Select a row to find a change, review both revisions, and mark it approved or flagged where available.</li>
             </ol>
@@ -75,7 +75,7 @@ export default function DocsPage() {
           </section>
           <section id="github-review" aria-labelledby="github-title">
             <h2 id="github-title">GitHub reviews</h2>
-            <p>In Files and versions, choose Pull request and paste a public GitHub PR link. Studio lists modified and renamed pairs from the first 300 changed files. If the PR contains only drawings or robots, each pair opens in the two-file reviewer.</p>
+            <p>In Files and versions, choose Pull request and paste a public GitHub PR link. Studio lists modified and renamed pairs from the first 300 changed files. If the PR contains only drawings or robots, each pair opens in the drawing or robot view.</p>
             <p>Studio fetches the selected pair from GitHub. A shared preview pins the paths and commits. For lists longer than three pairs, the link opens just the selected pair. Use local files for private repositories.</p>
             <p>The optional GitHub Action runs on a workflow runner. It writes a summary and a JSON artifact, and can update its review comment where permissions allow. Private repositories may consume Actions minutes.</p>
             <p><a href={asset("/studio/?files=1")}>Open the workbench</a> · <a href={DOCS_URL + "github-review.md"}>Configure the GitHub Action</a></p>

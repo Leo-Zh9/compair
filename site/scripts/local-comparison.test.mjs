@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, unitlessModel } from "../src/components/studio/localComparison.ts";
+import { localComparison, localDefaults, needsCadPrecision, readerPair, refitLocalBatch, replaceLocalFile, unitlessModel } from "../src/components/studio/localComparison.ts";
 
 const file = name => new File(["data"], name);
 const slot = (id, name, unit = "mm", customName = "") => ({ id, file: name === null ? null : file(name), unit, customName });
@@ -52,11 +52,22 @@ test("validation rejects an invalid later pair before returning a plan", () => {
   assert.throws(() => localComparison(base, "bad", [slot(1, "ok.obj")], localDefaults), /units/);
   assert.throws(() => localComparison(base, "mm", [slot(1, "ok.obj"), slot(2, "bad.zip")], localDefaults), /Unpack/);
   assert.throws(() => localComparison(base, "mm", [slot(1, "ok.obj"), slot(2, "robot.urdf")], localDefaults), /two 3D models/);
-  assert.throws(() => localComparison(file("base.urdf"), "mm", [slot(1, "head.urdf")], localDefaults), /Advanced compare/);
+  assert.throws(() => localComparison(file("base.urdf"), "mm", [slot(1, "head.urdf")], localDefaults), /one pair at a time/);
   assert.throws(() => localComparison(base, "mm", [{ ...slot(1, "empty.obj"), file: new File([], "empty.obj") }], localDefaults), /empty/);
   assert.throws(() => localComparison(base, "mm", Array.from({ length: 5 }, (_, i) => slot(i, "head.obj")), localDefaults), /four revisions/);
   assert.throws(() => localComparison(base, "mm", [slot(1, null)], localDefaults), /four revisions/);
   assert.equal(localComparison(base, "mm", Array.from({ length: 4 }, (_, i) => slot(i, "head.obj")), localDefaults).length, 4);
+});
+
+test("one pair of robot descriptions or drawings goes to the two-file reader", () => {
+  const base = file("base.urdf"), head = file("head.xacro");
+  assert.deepEqual(readerPair(base, [slot(1, null), { ...slot(2, "head.urdf"), file: head }]), { base, head });
+  assert.equal(readerPair(file("old.DXF"), [slot(1, "new.dxf")]).head.name, "new.dxf");
+  assert.equal(readerPair(file("base.obj"), [slot(1, "head.obj")]), null);
+  assert.equal(readerPair(base, [slot(1, "head.dxf")]), null);
+  assert.equal(readerPair(base, [slot(1, "a.urdf"), slot(2, "b.urdf")]), null);
+  assert.equal(readerPair(base, [slot(1, "notes.txt")]), null);
+  assert.equal(readerPair(base, [slot(1, null)]), null);
 });
 
 test("a refit changes the shared base or one installed head, without touching draft names", () => {

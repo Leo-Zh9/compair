@@ -16,6 +16,12 @@ export function replaceLocalFile(slot: LocalSlot, file: File | null): LocalSlot 
   return { ...slot, file, unit: defaults.head };
 }
 
+// Robot descriptions and drawings go to the two-file reader, which takes one pair.
+export function readerPair(base: File, slots: readonly LocalSlot[]) {
+  const [head, more] = slots.flatMap(slot => slot.file ?? []);
+  return head && !more && !pairError({ base, head }, defaults) && kind(base.name) !== "model" ? { base, head } : null;
+}
+
 // Capture the filled slots once, in display order. The same settings object goes
 // to the reader, the installed report, and the decision identity.
 export function localComparison(base: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions) {
@@ -33,7 +39,7 @@ export function localComparison(base: File, baseUnit: Unit, slots: readonly Loca
     const error = pairError({ base, head: slot.file }, settings);
     if (error) throw new Error(error);
     if (kind(base.name) !== "model" || kind(slot.file.name) !== "model")
-      throw new Error("Use Advanced compare for URDF, expanded Xacro or DXF files.");
+      throw new Error("Compare URDF, expanded Xacro or DXF files one pair at a time.");
     return { id: slot.id, file: slot.file, customName: slot.customName, settings: Object.freeze(settings) };
   });
 }

@@ -4,8 +4,9 @@
 // view on one side and the result on the other.
 
 import dynamic from "next/dynamic";
-import { Brand } from "@/components/Brand";
-import { PrScope } from "@/components/PrScope";
+import { IconExternal, PrScope } from "@/components/PrScope";
+import { FilesTrigger, StudioBrand, ThemeButton } from "@/components/TopBar";
+import { studioActions } from "../studio/studioActions";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remark } from "@/formats/remarks";
 import { defaults, ext, kind, unitNames, validate, type Settings, type Unit } from "@/formats/settings";
@@ -114,7 +115,10 @@ const discussion: Record<string, string> = {
 };
 const interactiveDefaults: Settings = { ...defaults, precision: "auto" };
 
-export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) {
+export function CompareApp({ canonical = false, initialFiles, initialSettings, onCompared }: {
+  canonical?: boolean; initialFiles?: Required<Files>; initialSettings?: Settings;
+  onCompared?: (files: Required<Files>, settings: Settings) => void;
+} = {}) {
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
@@ -247,8 +251,8 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
 
   // your files
   const [dialog, setDialog] = useState(false);
-  const [settings, setSettings] = useState<Settings>(interactiveDefaults);
-  const [files, setFiles] = useState<Files>({});
+  const [settings, setSettings] = useState<Settings>(initialSettings ?? interactiveDefaults);
+  const [files, setFiles] = useState<Files>(initialFiles ?? {});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -471,6 +475,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
 
   // Forward opens the setup window again. The sample behind it is the one in that address.
   useEffect(() => {
+    if (initialFiles) return; // the history behind a handed-on pair is Studio's
     const follow = () => {
       const q = new URLSearchParams(location.search), name = q.get("sample");
       if (q.has("sample") && name !== sampleName) openSample(name, q);
@@ -667,6 +672,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
         },
         view ?? undefined,
       );
+      onCompared?.({ base, head }, chosen);
       incoming.current = null;
     } catch (e) {
       if (!controller.signal.aborted) setStatus("Could not compare. " + (e as Error).message);
@@ -677,6 +683,12 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
       }
     }
   };
+
+  // Files that Studio passed on are compared at once, so nobody chooses them twice. An address that has
+  // since moved to a pull request or a sample shows that instead.
+  useEffect(() => {
+    if (initialFiles && new URLSearchParams(location.search).has("files")) void runCompare(initialFiles);
+  }, []); // later changes to initialFiles are comparisons that are on screen already
 
   const rows = useMemo(() => (result ? changeRows(result.report, result.scene, result.file) : []), [result]);
 
@@ -963,7 +975,6 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
   const apart = preview && preview.files.length > 3 ? { target: "_blank", rel: "noopener noreferrer" } : {};
   const canonicalPairLink = preview && !canonical && !workbenchLink
     ? asset("/studio/?preview=1&review=pair" + location.hash) : null;
-  const structured = result?.report.coverage?.method === "robot" || result?.report.coverage?.method === "drawing";
   const family = preview ? kind(preview.files[preview.index].next) : result?.report.coverage?.method;
   const modeLabel = family === "drawing" ? "Drawing review" : family === "robot" ? "Robot review" : "Model review";
   return (
@@ -971,39 +982,32 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
       <a href="#result" className="sr-only focus:not-sr-only">
         Skip to review
       </a>
-      <header className="mast">
-        <Brand />
-        <span className="review-mode-label" role={canonical ? "status" : undefined}>{canonical ? modeLabel : structured ? "Property review" : "Advanced compare"}</span>
-        {preview ? (
-          <a className="preview-pr" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} title={preview.repo}>
-            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-              <circle cx="4" cy="4" r="2"/><circle cx="4" cy="14" r="2"/><circle cx="14" cy="14" r="2"/>
-              <path d="M4 6v6m10 0V7q0-3-3-3H9m3-3L9 4l3 3"/>
-            </svg>
-            <span>{preview.repo}</span> PR #{preview.pr} ↗
-          </a>
-        ) : (
-          <button onClick={() => openSetup(setup)}>GitHub setup</button>
-        )}
-        {!canonical && workbenchLink && preview && (
-          <a className="btn btn-secondary review-workbench-link" href={asset(previewHref(preview))} {...apart}>Open workbench</a>
-        )}
-        {canonicalPairLink && (
-          <a className="btn btn-secondary review-workbench-link" href={canonicalPairLink} {...apart}>Open review in Studio</a>
-        )}
-        <button type="button" className="review-theme-button" onClick={toggleReviewTheme}
-          aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
-          title={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}>
-          {theme === "light" ? (
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z"/></svg>
-          ) : (
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1"/></svg>
+      <header className="studio-topbar">
+        <div className="studio-topbar-left">
+          <StudioBrand />
+          <span className="studio-divider-v" aria-hidden="true" />
+          <FilesTrigger name="Compare files" detail={result?.title} aria-expanded={dialog} onClick={() => setDialog(true)} />
+          {preview && (
+            <a className="studio-pr-chip" href={`https://github.com/${preview.repo}/pull/${preview.pr}`} target="_blank"
+              rel="noopener noreferrer" title={preview.repo}>
+              <span>PR #{preview.pr}</span>
+              <IconExternal />
+            </a>
           )}
-        </button>
-        <ReviewColors {...palette} />
-        <button className="btn btn-primary" onClick={() => setDialog(true)}>
-          Compare files <span aria-hidden>→</span>
-        </button>
+        </div>
+        <div className="studio-topbar-center">
+          <span className="review-mode-label" role={canonical ? "status" : undefined}>{modeLabel}</span>
+          {!preview && <button type="button" className="studio-top-btn" onClick={() => openSetup(setup)}>GitHub setup</button>}
+          {!canonical && workbenchLink && preview && (
+            <a className="studio-top-btn" href={asset(previewHref(preview))} {...apart}>Open workbench</a>
+          )}
+          {canonicalPairLink && <a className="studio-top-btn" href={canonicalPairLink} {...apart}>Open review in Studio</a>}
+        </div>
+        <div className="studio-topbar-right">
+          <ThemeButton dark={theme === "dark"} onClick={toggleReviewTheme}
+            title={studioActions.theme.label} aria-label={studioActions.theme.label} />
+          <ReviewColors {...palette} />
+        </div>
       </header>
       {preview && <PrScope preview={preview} />}
       <main className="workspace">
@@ -1055,7 +1059,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
                 value={mode}
                 onChange={(e) => changeMode(e.target.value as ViewMode)}
               >
-                <option value="wipe">Swipe</option>
+                <option value="wipe">Wipe</option>
                 <option value="overlay">Overlay</option>
                 <option value="split">Side by side</option>
               </select>
@@ -1187,7 +1191,7 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
                   <circle cx="6" cy="8" r="4.5" />
                   <circle cx="10" cy="8" r="4.5" />
                 </svg>
-                X-ray
+                Fade others
               </button>}
               {targets.length > 0 && !only && <button onClick={() => changeVisibility(off ? "show" : "hide", targets)}>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -1451,7 +1455,9 @@ export function CompareApp({ canonical = false }: { canonical?: boolean } = {}) 
           incoming.current = null;
           setDialog(false);
           setStatus("");
-          if (!result && !preview) openSample(DEFAULT_SAMPLE);
+          if (result || preview) return;
+          if (initialFiles) history.back(); // to Studio, which still has its review
+          else openSample(DEFAULT_SAMPLE);
         }}
         files={files}
         add={add}

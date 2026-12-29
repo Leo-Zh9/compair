@@ -32,7 +32,7 @@ async function homeFormats() {
     assert.equal(await section.textContent(), expected.join(""));
     const docs = p.getByRole("link", { name: "Formats", exact: true });
     assert.equal(new URL(await docs.getAttribute("href"), root).href, root + "docs/#formats");
-    assert.match(await p.getByRole("link", { name: "Two-file review" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
+    assert.equal(await p.getByRole("link", { name: /Two-file|Advanced compare/ }).count(), 0, "one entry point");
     assert.doesNotMatch(await p.locator(".home-main").textContent(), /Moved 19.6|Original position|Mount surface area|Forearm mass/);
     for (const theme of ["light", "dark"]) {
       if (theme === "dark") await p.getByRole("button", { name: "Switch to dark theme" }).click();
@@ -969,10 +969,13 @@ async function mainReview() {
     await filesDialog.getByRole("tab", { name: "Local files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText(/Files stay on this device/).waitFor();
-    assert.match(await filesDialog.getByRole("link", { name: "Advanced compare" }).getAttribute("href"), /studio\/\?review=pair&files=1$/);
+    await filesDialog.getByText(/URDF, expanded Xacro and basic DXF\./).waitFor();
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
+    const emptyStage = p.locator(".studio-stage-empty");
+    await emptyStage.getByText(/drop them on this page\. Files stay on this device\..* STEP, IGES/).waitFor();
+    assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 6);
     await p.getByRole("button", { name: "Choose files", exact: true }).click();
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
@@ -1026,7 +1029,7 @@ async function mainReview() {
     await p.locator(".report-title").getByText(/Comparison covers supported robot properties only, not the contents of external meshes/).waitFor();
     assert.doesNotMatch(await p.locator(".report-title").textContent(), /Approximate · on this device/);
     await p.locator(".change").filter({ hasText: "mass" }).click();
-    for (const action of ["X-ray", "Hide", "Isolate"]) assert.ok(await btn(action).isVisible());
+    for (const action of ["Fade others", "Hide", "Isolate"]) assert.ok(await btn(action).isVisible());
     const mass = p.locator(".change").filter({ hasText: "mass" });
     assert.match(await change().textContent(), /Before 0.60After 0.82/);
     await mass.click();
@@ -1034,7 +1037,7 @@ async function mainReview() {
     await mass.click();
     await p.keyboard.press("Escape");
     assert.equal(await change().count(), 0);
-    for (const action of ["X-ray", "Hide", "Isolate"]) assert.ok(!await btn(action).isVisible());
+    for (const action of ["Fade others", "Hide", "Isolate"]) assert.ok(!await btn(action).isVisible());
     assert.ok(await btn("Fit").isVisible());
     await mass.click();
     await btn("Clear selection").click();
@@ -1324,7 +1327,7 @@ async function mainReview() {
       return near;
     };
     const { distance: closest } = await closer(() => change().click());
-    assert.equal(await btn("X-ray").getAttribute("aria-pressed"), "true");
+    assert.equal(await btn("Fade others").getAttribute("aria-pressed"), "true");
     await p.keyboard.press("Escape");
     assert.equal(await change().count(), 0);
     await p.locator(".copy-view").click();
@@ -2432,7 +2435,7 @@ async function mainReview() {
       const tabs = () => p.getByRole("tab").allTextContents();
       const absent = async (names) => { for (const name of names) assert.equal(await btn(name).count(), 0, name); };
       assert.deepEqual(await tabs(), ["Changes", "Report"]);
-      await absent(["X-ray", "Hide", "Isolate"]);
+      await absent(["Fade others", "Hide", "Isolate"]);
       for (const name of ["Fit", "Clear selection", "Filter"]) assert.ok(await btn(name).isVisible());
       // A link that was copied from the Parts tab with this part hidden.
       await p.locator(".copy-view").click();
@@ -2828,13 +2831,13 @@ async function reviewAppearance() {
       for (const fg of [colors.title, colors.muted]) {
         assert.ok(contrast(rgb(fg), rgb(colors.report)) >= 4.5, `${theme} report text contrast`);
       }
-      assert.ok(await p.locator(".mast").evaluate(el => [...el.querySelectorAll("button")].every(button => {
+      assert.ok(await p.locator(".studio-topbar").evaluate(el => [...el.querySelectorAll(":scope > div > button")].every(button => {
         const rect = button.getBoundingClientRect();
         return rect.left >= 0 && rect.right <= innerWidth + 1;
-      })), `${theme} mast controls fit`);
+      })), `${theme} top bar controls fit`);
     };
     for (const theme of ["light", "dark"]) {
-      if (theme === "dark") await btn("Switch to dark theme").click();
+      if (theme === "dark") await btn("Dark mode").click();
       for (const width of [320, 390, 1280]) {
         await p.setViewportSize({ width, height: 900 });
         await verify(theme);
@@ -2866,7 +2869,7 @@ async function reviewAppearance() {
     const other = await context.newPage();
     await other.goto(root + "studio/");
     await other.locator(".studio-root[data-studio-theme=dark]").waitFor();
-    await btn("Switch to light theme").click();
+    await btn("Dark mode").click();
     await other.locator(".studio-root[data-studio-theme=light]").waitFor();
     await verify("light");
     await context.close();
@@ -3289,7 +3292,7 @@ async function studioDecisionPersistence() {
     const intake = p.locator(".studio-files-trigger");
     const intakeDialog = p.getByRole("dialog", { name: "Files and versions" });
     const samples = intakeDialog.getByRole("region", { name: "Try a sample" });
-    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Gantry Assembly", "Stealthburner CW2", "Voron Tap"];
+    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Gantry Assembly", "Stealthburner CW2", "Voron Tap", "Robot Arm · URDF"];
     const installedUrl = p.url();
     let sampleRequests = 0;
     const onSampleRequest = request => { if (request.url().includes("/samples/")) sampleRequests++; };

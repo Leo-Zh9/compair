@@ -23,79 +23,30 @@
   letter-spacing: normal;
 }
 
-.studio.review-shell .mast {
-  min-height: 48px;
-  height: auto;
-  padding: 6px 14px;
-  gap: 10px;
-  flex-wrap: wrap;
-  background: var(--studio-surface-topbar);
-  color: var(--studio-ink);
-  border-bottom: 1px solid var(--studio-hairline-strong);
+/* The top bar is Studio's. */
+.studio.review-shell {
+  --studio-topbar-h: 48px;
+  --studio-radius-ctrl: 7px;
+  --studio-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
 }
-
-.review-shell .mast > a:first-child {
-  margin: 0;
-  color: var(--studio-ink);
-  font-size: 19px;
-  gap: 8px;
+.studio.review-shell .studio-topbar { flex: none; }
+.studio.review-shell .studio-topbar :focus-visible {
+  outline: 2px solid var(--review-focus);
+  outline-offset: -2px;
 }
-.review-shell .mast > a:first-child svg {
-  height: 22px;
-}
+.review-shell .studio-topbar-center { gap: 8px; }
+.review-shell .studio-files-trigger-name { max-width: none; }
 .review-shell .review-mode-label {
   color: var(--studio-ink-3);
   font-size: 12px;
-  margin-inline-end: auto;
+  font-weight: 500;
   white-space: nowrap;
 }
-.review-shell .mast > :is(a.preview-pr, button:not(.btn)) {
+.review-shell .studio-topbar :is(.palette-trigger, .palette-trigger:hover) {
   color: var(--studio-ink-2);
-  font-size: 12px;
 }
-.review-shell .mast > :is(a.preview-pr, button:not(.btn)):hover {
-  color: var(--studio-ink);
-}
-.review-shell .mast > .btn-primary {
-  background: var(--studio-accent-btn);
-  color: var(--studio-ink-inv);
-  min-height: 32px;
-  border-radius: 7px;
-  padding: 0 12px;
-}
-.review-shell .mast > .btn-primary:hover:not(:disabled) {
-  background: var(--studio-accent-btn-hover);
-  color: var(--studio-ink-inv);
-}
-.review-shell .mast > .btn-secondary {
-  background: transparent;
-  border-color: var(--studio-hairline-strong);
-  color: var(--studio-ink);
-  min-height: 32px;
-  margin: 0;
-  padding: 0 10px;
-  font-size: 12px;
-}
-.review-shell .mast > .btn-secondary:hover {
-  background: var(--studio-surface-hover);
-  color: var(--studio-ink);
-}
-.review-shell .review-theme-button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  min-height: 32px;
-  flex: none;
-  border-radius: 7px;
-}
-.review-shell .mast .review-theme-button:hover {
-  background: var(--studio-surface-hover);
-}
-.review-shell .mast > :focus-visible {
-  outline-color: var(--review-focus);
-}
-.review-shell .mast :is(.palette-trigger, .palette-trigger:hover) {
-  color: var(--studio-ink-2);
+@media (max-width: 420px) {
+  .studio.review-shell { --studio-topbar-h: 80px; }
 }
 
 .review-shell .studio-pr-scope {
@@ -158,21 +109,6 @@
   }
 }
 @media (max-width: 570px) {
-  .studio.review-shell .mast {
-    padding: 6px 10px;
-    gap: 6px 8px;
-  }
-  .review-shell .review-mode-label {
-    margin-inline-end: auto;
-  }
-  .studio.review-shell .mast .preview-pr {
-    min-width: 0;
-    max-width: min(100%, 180px);
-    margin: 0;
-  }
-  .studio.review-shell .mast > .btn-primary {
-    padding-inline: 8px;
-  }
   .studio.review-shell .workspace {
     gap: 6px;
     padding: 6px 10px;
@@ -218,7 +154,7 @@
 .studio.review-shell .mode-select { box-shadow: none; color: var(--studio-ink-2); }
 .studio.review-shell .tab-panel { scrollbar-color: var(--studio-ink-3) transparent; }
 .studio.review-shell :is(.copy-view, .list-heading button, .change span, .change small,
-  .evidence, .measure-head span, .source-link, .report-title p, .preview-pr span) {
+  .evidence, .measure-head span, .source-link, .report-title p) {
   color: var(--studio-ink-2);
 }
 .studio.review-shell .report-title p a { text-decoration-color: var(--studio-ink-3); }
@@ -315,17 +251,4 @@ html:not([data-studio-theme]) .studio.review-shell:not([data-studio-theme]) .cha
 /* The legacy selected placement rule has an important foreground. */
 .studio.review-shell .placements button[aria-pressed="true"] {
   color: var(--studio-ink-inv) !important;
-}
-
-/* Public two-file reviews opened from Studio retain the same mast and theme. */
-.review-shell[data-canonical-review] .mast > a:first-child {
-  font-size: 14px;
-  gap: 7px;
-}
-.review-shell[data-canonical-review] .mast > a:first-child svg {
-  height: 15px;
-}
-.review-shell[data-canonical-review] .review-mode-label {
-  margin-inline-end: auto;
-  font-weight: 500;
 }

@@ -325,7 +325,6 @@ dialog::backdrop {
     color 0.16s,
     background 0.16s;
 }
-.mast,
 .models,
 .review-tabs,
 .actions,
@@ -339,18 +338,6 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 20px;
-}
-.mast {
-  height: clamp(62px, 8.4dvh, 86px);
-  border-bottom: var(--rule);
-  flex: none;
-  gap: 28px;
-}
-.mast a {
-  margin-right: auto;
-}
-.mast button:first-of-type:not(.btn) {
-  color: #ccc;
 }
 .workspace {
   display: grid;
@@ -709,9 +696,6 @@ dialog::backdrop {
 }
 
 /* Keep navigation, the canvas and its controls in a single viewport. */
-.studio .mast button {
-  min-height: 38px;
-}
 .stage-head,
 .mode-select,
 .actions button,
@@ -1176,27 +1160,6 @@ dialog[open] {
     padding: 0 clamp(16px, 4vw, 30px);
     font-size: 13px;
   }
-  .mast {
-    height: 56px;
-    gap: 14px;
-  }
-  .mast a {
-    font-size: 19px;
-    gap: 5px;
-  }
-  .mast > a:first-child svg {
-    height: 20px;
-  }
-  .mast button,
-  .mast button.btn {
-    font-size: 12px;
-    padding-inline: 0;
-  }
-  .mast button.btn {
-    padding-inline: 10px;
-    min-height: 36px;
-    gap: 5px;
-  }
   .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1368,15 +1331,6 @@ dialog[open] {
   }
 }
 @media (max-width: 360px) {
-  .mast {
-    gap: 9px;
-  }
-  .mast button.btn {
-    padding-inline: 7px;
-  }
-  .mast a {
-    font-size: 16px;
-  }
   .models {
     gap: 8px;
     font-size: 11px;
@@ -1407,9 +1361,6 @@ dialog[open] {
   .actions svg,
   .copy-view[aria-label="Copy link"] span {
     display: none;
-  }
-  .mast {
-    height: 48px;
   }
   .workspace {
     padding: 0;
@@ -1502,15 +1453,6 @@ dialog[open] {
 }
 
 
-.mast a.preview-pr {
-  color: #ccc;
-  font-size: 13px;
-  margin-right: 0;
-  white-space: nowrap;
-}
-.mast a.preview-pr:hover {
-  color: white;
-}
 .preview-files {
   flex: 0 1 auto; /* long names scroll here, so that the menu beside them stays on the page */
   min-width: 0;
@@ -1639,16 +1581,8 @@ dialog[open] {
   padding: 2px 5px;
   border-radius: 3px;
 }
-.preview-pr span {
-  color: #999;
-}
 .preview-files button span {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mast a.preview-pr {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1669,9 +1603,6 @@ dialog[open] {
   }
 }
 @media (max-width: 680px) {
-  .preview-pr span {
-    display: none;
-  }
   .pr-preview .source-link {
     padding-block: 6px;
   }
@@ -1703,21 +1634,7 @@ dialog[open] {
 .studio .viewport, .studio .viewport .bg-bg {
   background: #000;
 }
-.studio .mast > a:first-child { flex-shrink: 0 }
-.mast a.preview-pr {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 1;
-  color: #eee;
-}
-.preview-pr span {
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-  min-width: 0;
-}
-.mast a.preview-pr:hover, .report-title p a:hover { text-decoration: underline }
+.report-title p a:hover { text-decoration: underline }
 .report-title p a { text-decoration: underline; text-decoration-color: #484848 }
 .pr-preview .source-link { width: 100%; color: #ddd; font-size: 13px }
 .pr-preview .source-link:hover { color: white; text-decoration: underline }
@@ -1733,17 +1650,12 @@ dialog[open] {
 .change.measured span { font-variant-numeric: tabular-nums }
 @media (min-width: 961px) and (min-height: 591px) {
   .studio { width: min(90%, 1520px); --quiet: #aaa; letter-spacing: -.012em }
-  .studio .mast { height: clamp(64px, 9.5dvh, 84px); gap: clamp(22px, 2.6vw, 44px) }
-  .mast a.preview-pr { font-size: 14px; margin: 0 auto 0 0; gap: 10px }
-  .pr-preview .mast > a:first-child { margin: 0 }
-  .preview-pr svg { flex-shrink: 0 }
   .pr-preview .measure-head { font-size: 13px }
   .pr-preview .change.measured span { font-size: clamp(13px, 1vw, 14px) }
   .pr-preview .change.measured span:not(:last-child) { color: var(--quiet) }
   .pr-preview .source-link { font-size: 14px; font-weight: 500 }
   .pr-preview .revision-label { background: #000a; border: 0; padding: 2px 4px; color: #bbb; font-size: 13px }
   .pr-preview .stage-head { border-bottom: 0 }
-  .studio .mast > a:first-child { font-size: 24px }
   .studio .workspace {
     padding-block: clamp(16px, 3vh, 40px);
     grid-template-columns: minmax(0,1fr) clamp(395px, 36%, 545px);
@@ -1780,8 +1692,6 @@ dialog[open] {
   .mode-select svg { display: none }
 }
 @media (max-width: 680px) {
-  .mast a.preview-pr { font-size: 12px; gap: 0 }
-  .preview-pr svg { display: none }
   .revision-label { padding: 2px 6px }
 }
 
@@ -1813,15 +1723,6 @@ dialog.palette-dialog { width: min(420px, calc(100% - 28px)) }
 @media (max-width: 760px) {
   .palette-trigger span { display: none }
   .palette-trigger { justify-content: center; width: 30px; flex-shrink: 0 }
-  .mast { gap: clamp(5px, 2vw, 14px) }
-}
-@media (max-width: 360px) {
-  .mast .btn span { display: none }
-  .mast button { white-space: nowrap }
-}
-@media (max-width: 340px) {
-  .mast { gap: 4px }
-  .mast > a:first-child { font-size: 15px }
 }
 @media (max-width: 960px) {
   .pr-preview .revision-label { border: 0; color: #bbb; background: #000a }

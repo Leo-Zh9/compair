@@ -48,6 +48,7 @@ test("legacy samples and pair links keep their own state schema", () => {
   assert.equal(resolve("?sample=jubilee-groovemount&view=wipe&change=0&rev=old").mode, "pair");
   assert.equal(resolve("?files=1", "#pair=abc-def&units=mm,cm,0.15").mode, "pair");
   assert.equal(resolve("?files=1&layout=split&names=old").mode, "studio");
+  assert.equal(resolve("?review=pair&files=1", "#source=https://github.com/o/r/pull/7").mode, "pair");
 });
 
 test("invalid explicit entries fail without selecting a sample or another pair", () => {

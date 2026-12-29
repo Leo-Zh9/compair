@@ -820,6 +820,12 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   color: var(--studio-ink-2);
 }
 
+.studio-stage-fallback-card.studio-stage-empty {
+  max-width: 420px;
+  max-height: calc(100dvh - var(--studio-topbar-h) - 32px);
+  overflow-y: auto;
+}
+
 .studio-loading-pill {
   display: inline-flex;
   align-items: center;
