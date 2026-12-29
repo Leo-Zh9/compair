@@ -256,9 +256,9 @@ def unchecked_prints(files):
     return ["", f"**Not known which prints changed.** The print check was not finished for {', '.join(names)}{more}."]
 
 
-def not_reached(files):
-    """Name the files that a stopped run did not come to, also where the table has no room for them."""
-    paths = [f.get("headPath") or f["basePath"] for f in files if f["state"] == "not_finished"]
+def named(files):
+    """The paths of files, as many as fit."""
+    paths = [f.get("headPath") or f["basePath"] for f in files]
     names, size = [], 0
     for path in paths:
         name = plain_code(path if len(path) <= 120 else "…" + path[-119:])
@@ -267,13 +267,39 @@ def not_reached(files):
             names.append(f"and {len(paths) - len(names)} more")
             break
         names.append(name)
-    return ["", f"**The review ended early.** Not compared: {', '.join(names)}."] if paths else []
+    return ", ".join(names)
 
 
-def describe(change):
+def not_reached(files):
+    """Name the files that a stopped run did not come to, also where the table has no room for them."""
+    found = [f for f in files if f["state"] == "not_finished"]
+    return ["", f"**The review ended early.** Not compared: {named(found)}."] if found else []
+
+
+def against_policy(files):
+    """Say why an added or deleted file fails the check, also without a table."""
+    lines = []
+    for status, category, what in (("D", "removed", "Deleted"), ("A", "added", "Added")):
+        if found := [f for f in files if f.get("reviewRequired") and f["fileStatus"] == status]:
+            lines += ["", f"**Review required.** `fail-on` contains `{category}`. {what}: {named(found)}."]
+    return lines
+
+
+SEVERAL = " (one of several parts with this name)"
+
+
+def has_quantity(change):
+    """Whether the row of a change says how many there are of a part."""
+    return bool(change.get("quantity")) or change["category"] == "quantity_changed"
+
+
+def describe(change, namesakes=()):
     """Return change, before and after. A distance between surfaces has no baseline."""
     category = change["category"]
     title = code(change.get("name") or "Part")
+    # Parts that are not the same can have one name. Their quantities would seem to contradict each other.
+    if has_quantity(change) and change.get("name") in namesakes:
+        title += SEVERAL
     field = change.get("field") or ""
     before, after = change.get("before"), change.get("after")
     evidence = change.get("evidence")
@@ -499,7 +525,7 @@ QUIET = 6  # the rank of a file without anything to report
 
 def rank(file):
     """The order of the files: what needs attention, then shapes, then the rest, and names and colours after that."""
-    if file["state"] in ("comparison_failed", "not_finished", "review_required"):
+    if file["state"] in ("comparison_failed", "not_finished", "review_required") or file.get("reviewRequired"):
         return 0
     if any(c["category"] in UNCERTAIN for c in changes(file)):
         return 1
@@ -518,27 +544,37 @@ def new_name(change):
 
 def join_names(rows):
     """Several new names in one file are one row. A file that was exported without names would fill the table."""
-    names = [change for _, (change,) in rows if new_name(change)]
+    names = [group[0] for _, group in rows if new_name(group[0])]
     if len(names) < 2:
         return rows
     return [*(row for row in rows if not new_name(row[1][0])), ((f"{len(names)} parts renamed", "—", "—"), names)]
 
 
+def share_rows(rows, only=""):
+    """Changes with the same text share a row, or those whose text has these words."""
+    same = {}
+    for n, (cells, group) in enumerate(rows):
+        same.setdefault(cells if only in cells[0] else n, (cells, []))[1].append(group)
+    return [((f"{cells[0]} (×{len(groups)})", *cells[1:]) if len(groups) > 1 else cells, [c for group in groups for c in group])
+            for cells, groups in same.values()]
+
+
 def select_rows(files, limit):
     """Return the rows of each file as cells and the changes they stand for. Without a limit each change has a row."""
-    found = [[(describe(c), [c]) for c in sorted(changes(f), key=priority)] for f in files]
+    found = []
+    for file in files:
+        names = Counter(c.get("name") for c in changes(file) if has_quantity(c))
+        namesakes = {name for name, n in names.items() if n > 1}
+        rows = [(describe(c, namesakes), [c]) for c in sorted(changes(file), key=priority)]
+        # Two equal rows for parts that only have their name in common would still read as a mistake.
+        found.append(share_rows(rows, SEVERAL))
     if limit is None:
         return found
     found = [join_names(rows) for rows in found]
     if sum(map(len, found)) <= limit:
         return found
     # They do not fit. Changes with the same text share a row.
-    for i, rows in enumerate(found):
-        same = {}
-        for cells, group in rows:
-            same.setdefault(cells, []).append(group)
-        found[i] = [((f"{cells[0]} (×{len(groups)})", *cells[1:]) if len(groups) > 1 else cells, [c for group in groups for c in group])
-                    for cells, groups in same.items()]
+    found = [share_rows(rows) for rows in found]
     every = [(j, i, kind(group[0])) for i, rows in enumerate(found) for j, (_, group) in enumerate(rows)]
     names = [row for row in every if row[2] == "metadata_changed"]
     others = [row for row in every if row[2] != "metadata_changed"]
@@ -670,7 +706,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
     files = report["files"]
     total = sum(len(changes(f)) for f in files)
     missing = sum(f["state"] in MISSING for f in files)
-    policies = sum(f["state"] == "review_required" for f in files)
+    policies = sum(f["state"] == "review_required" or bool(f.get("reviewRequired")) for f in files)
     uncertain = sum(c["category"] in UNCERTAIN for f in files for c in changes(f))
     unpaired = sum(f["state"] in ("added", "deleted") for f in files)
     differing = differences(files)
@@ -739,6 +775,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
         lines += ["", f"**The time limit of {count(limit, 'second')} was not enough to check everything.** For more time, raise "
                       f"`timeout-minutes` and set the input `time-limit`. [Example]({GUIDE}#give-a-review-more-time)"]
     lines.extend(not_reached(files))
+    lines.extend(against_policy(files))
     if preview:
         lines.extend(["", preview])
     lines.extend(print_list(files, detail))

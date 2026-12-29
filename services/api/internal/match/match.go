@@ -132,7 +132,7 @@ func (m *matcher) placementOverlap(bk, hk string) float64 {
 
 func Match(b, h *graph.Assembly, o Options) *Result {
 	m := &matcher{o: o, b: b, h: h, bh: map[string]string{}, hb: map[string]string{},
-		ambiguous: map[string]bool{}, qb: b.Quantities(), qh: h.Quantities()}
+		ambiguous: map[string]bool{}, out: []DefMatch{}, qb: b.Quantities(), qh: h.Quantities()}
 	if o.Geometry {
 		m.pb, m.ph = positions(b), positions(h)
 	}
