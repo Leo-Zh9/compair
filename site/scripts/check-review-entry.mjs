@@ -356,11 +356,7 @@ export async function checkReviewEntry() {
     await result.waitFor({ state: "detached" });
     await intact();
     assert.deepEqual(samples, [], "leaving the reader never opens a sample");
-    // The arm pair, which only the reader reads, is one of Studio's samples.
-    await files.getByRole("button", { name: "Robot Arm · URDF" }).click();
-    await s.locator('.review-shell #result h2[title="arm-v1.urdf → arm-v2.urdf"]').waitFor();
-    await s.goBack();
-    await s.locator(".review-shell").waitFor({ state: "detached" });
+    await s.keyboard.press("Escape");
     // A chosen 3D pair goes on, with its settings, for the view link and the linked issue.
     await s.getByRole("button", { name: "Share link", exact: true }).click();
     await s.getByRole("button", { name: "Open for view link" }).click();
@@ -407,91 +403,10 @@ export async function checkReviewEntry() {
     await s.goBack();
     await s.locator(".review-shell").waitFor({ state: "detached" });
     assert.equal(await flagged.getAttribute("aria-pressed"), "true");
-    // Both arm downloads must be aborted, not just ignored, when Forward
-    // brings the pair reader back. Instrument fetch signals and hold responses.
-    const watchArmAborts = page => page.evaluate(() => {
-      const fetchOriginal = window.fetch;
-      window.armAborts = [];
-      window.fetch = (input, init) => {
-        const name = String(input).match(/\/examples\/(arm-v[12]\.urdf)$/)?.[1];
-        if (name) init?.signal?.addEventListener("abort", () => window.armAborts.push(name), { once: true });
-        return fetchOriginal(input, init);
-      };
-    });
-    await watchArmAborts(s);
-    let releaseArm;
-    const armGate = new Promise(resolve => { releaseArm = resolve; });
-    const armPattern = "**/examples/arm-v*.urdf";
-    await s.route(armPattern, async route => {
-      await armGate;
-      await route.continue();
-    });
-    try {
-      await s.locator(".studio-files-trigger").click();
-      const requested = Promise.all([1, 2].map(i => s.waitForRequest(`**/examples/arm-v${i}.urdf`)));
-      await files.getByRole("button", { name: "Robot Arm · URDF" }).click();
-      await requested;
-      await s.goForward();
-      await pairResult.waitFor();
-      await s.waitForFunction(() => window.armAborts.length === 2);
-      assert.deepEqual((await s.evaluate(() => window.armAborts)).sort(), ["arm-v1.urdf", "arm-v2.urdf"]);
-      await s.goBack();
-      await s.locator(".review-shell").waitFor({ state: "detached" });
-      assert.equal(await flagged.getAttribute("aria-pressed"), "true");
-    } finally {
-      releaseArm();
-      await s.unroute(armPattern);
-    }
-    // A failed first request must also stop its sibling, in either reader.
-    const failArm = async (page, button, message) => {
-      await page.evaluate(() => { window.armAborts = []; });
-      let releaseSibling;
-      const sibling = new Promise(resolve => { releaseSibling = resolve; });
-      await page.route(armPattern, async route => {
-        if (route.request().url().endsWith("arm-v1.urdf")) await route.fulfill({ status: 500 });
-        else {
-          await sibling;
-          await route.continue();
-        }
-      });
-      try {
-        const requested = page.waitForRequest("**/examples/arm-v2.urdf");
-        await button.click();
-        await requested;
-        await message.waitFor();
-        await page.waitForFunction(() => window.armAborts.includes("arm-v2.urdf"));
-      } finally {
-        releaseSibling();
-        await page.unroute(armPattern);
-      }
-    };
-    await s.locator(".studio-files-trigger").click();
-    await failArm(s, files.getByRole("button", { name: "Robot Arm · URDF" }), s.getByText("Could not load the example. Try again.", { exact: true }));
-    assert.equal(await flagged.getAttribute("aria-pressed"), "true");
     await p.goto(root + "studio/?review=pair&files=1");
-    await watchArmAborts(p);
-    await failArm(p, p.getByRole("button", { name: "Try a robot arm comparison" }), p.getByText("Could not load the example. Try again.", { exact: true }));
-    assert.equal(await p.locator(".file-dialog .file-name").count(), 0);
-    // Closing the pair picker itself must cancel both active downloads.
-    await p.evaluate(() => { window.armAborts = []; });
-    let releasePicker;
-    const pickerGate = new Promise(resolve => { releasePicker = resolve; });
-    await p.route(armPattern, async route => {
-      await pickerGate;
-      await route.continue();
-    });
-    try {
-      const requested = Promise.all([1, 2].map(i => p.waitForRequest(`**/examples/arm-v${i}.urdf`)));
-      await p.getByRole("button", { name: "Try a robot arm comparison" }).click();
-      await requested;
-      await p.keyboard.press("Escape");
-      await p.locator(".file-dialog").waitFor({ state: "hidden" });
-      await p.waitForFunction(() => window.armAborts.length === 2);
-      assert.deepEqual((await p.evaluate(() => window.armAborts)).sort(), ["arm-v1.urdf", "arm-v2.urdf"]);
-    } finally {
-      releasePicker();
-      await p.unroute(armPattern);
-    }
+    await p.locator(".file-dialog").waitFor();
+    await p.keyboard.press("Escape");
+    await p.locator(".file-dialog").waitFor({ state: "hidden" });
     await p.locator(".review-shell .studio-topbar").getByRole("button", { name: /Compare files/ }).click();
     assert.equal(await p.locator(".file-dialog .file-name").count(), 0);
     assert.deepEqual(errors, []);

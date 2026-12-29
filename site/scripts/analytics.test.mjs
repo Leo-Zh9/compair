@@ -57,9 +57,9 @@ test("only the type and the address of a page view are kept", () => {
 test("every sample has a page", () => {
   const names = JSON.parse(read("sample-index.json")).map((s) => s.name);
   const under = (prefix) => pages.filter((page) => page.startsWith(prefix)).sort();
-  assert.deepEqual(under("/compare/sample/"), [...names, "robot-arm"].map((name) => "/compare/sample/" + name).sort());
-  // The workbench lists samples of its own and the robot arm, and its reader opens all of the others.
-  const studio = new Set([...names, ...STUDIO_SAMPLES.map((s) => s.id), "robot-arm"]);
+  assert.deepEqual(under("/compare/sample/"), names.map((name) => "/compare/sample/" + name).sort());
+  // The workbench lists samples of its own, and its reader opens all of the others.
+  const studio = new Set([...names, ...STUDIO_SAMPLES.map((s) => s.id)]);
   assert.deepEqual(under("/studio/sample/"), [...studio].map((name) => "/studio/sample/" + name).sort());
 });
 
