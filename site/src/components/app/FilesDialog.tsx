@@ -143,7 +143,7 @@ export function FilesDialog({
       onClick={(e) => {
         // People click around while they wait, so only × and Escape cancel. Selecting text in a field
         // can end outside, which is no click beside the window. Nor is the second click of a double click.
-        if (e.target === ref.current && pressedOutside.current && e.detail < 2 && !busy && !loading) onClose();
+        if (e.target === ref.current && pressedOutside.current && e.detail < 2 && !busy) onClose();
       }}
     >
       <div className="dialog-inner">
@@ -152,7 +152,7 @@ export function FilesDialog({
         </button>
         <h2 id="files-title">Compare your own files</h2>
         <p>Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. Choose the same pair and settings after reloading to recover saved decisions when local storage is available.</p>
-        <fieldset disabled={busy || loading}>
+        <fieldset disabled={busy}>
           <div className="slots">
             <DropSlot side="base" file={base} add={add} accept={accept} />
             <DropSlot side="head" file={head} add={add} accept={accept} />
@@ -237,7 +237,7 @@ export function FilesDialog({
                   inputMode="url"
                   placeholder="https://github.com/…"
                   value={link}
-                  disabled={busy || loading}
+                  disabled={busy}
                   onChange={(e) => {
                     setLink(e.target.value);
                     onEdit();
