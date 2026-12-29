@@ -54,7 +54,7 @@ test("inputs, outputs and what a run leaves are those of the Action", () => {
   assert.ok(action.includes("/compair-report.json") && agents.includes("`compair-report.json`"));
   const comment = read(".github/actions/revision-report/render_comment.py");
   // The pinned commit marks its comment with the earlier name, and the current script still finds that comment.
-  const marker = "<!-- datum-revision-report -->";
+  const marker = "<!-- compair-revision-report -->";
   assert.ok(agents.includes(marker) && read(".github/actions/revision-report/comment.sh").includes(marker));
   for (const words of ["the review of CAD files is set up", "here can be reviewed", "Nothing will be reviewed yet"])
     assert.ok(agents.includes(words) && comment.includes(words), words);

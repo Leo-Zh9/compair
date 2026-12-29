@@ -72,10 +72,6 @@ const kept = {
   ".github/actions/revision-report/test_plan.py": ["DATUM_TIME_LIMIT"],
   ".github/workflows/cad-report.yml": ["DATUM_APP_CLIENT_ID", "DATUM_APP_PRIVATE_KEY"],
   "docs/github-review.md": ["DATUM_TIME_LIMIT", "datum-cad-review-", "datum-report.json"],
-  "AGENTS.md": ["<!-- datum-revision-report -->"],
-  "site/scripts/agent-docs.test.mjs": ["<!-- datum-revision-report -->"],
-  // The check builds the target branch too, which can have the earlier command.
-  ".github/workflows/checks.yml": ["bin/datum"],
   // What people saved in their browser.
   "site/src/lib/review.ts": ['"datum:"'],
   "site/scripts/visibility.test.mjs": ["datum:sample:"],

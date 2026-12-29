@@ -111,7 +111,7 @@ Also set `time-limit`, which is recommended. The review then ends by itself befo
 
 `time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0, the default, means no limit. When the time was not enough, the comment and the job summary say so near the top, also when the check is green.
 
-The current supplied workflow pins `5fca067`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Workflows that still pin the earlier `4b6ad50` commit must use the `DATUM_TIME_LIMIT` environment variable instead: that version ignores the input, and GitHub warns about it. The variable still works in newer commits when the input is empty. On `main` it is called `COMPAIR_TIME_LIMIT`, and the earlier name is still read when that one is unset:
+The current supplied workflow pins `df16adc`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Workflows that still pin the earlier `4b6ad50` commit must use the `DATUM_TIME_LIMIT` environment variable instead: that version ignores the input, and GitHub warns about it. The variable still works in newer commits when the input is empty. On `main` it is called `COMPAIR_TIME_LIMIT`, and the earlier name is still read when that one is unset:
 
 ```yaml
     timeout-minutes: 60
