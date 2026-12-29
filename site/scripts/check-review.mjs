@@ -2869,7 +2869,7 @@ async function mainReview() {
       await expect("studio/pull-request", "https://github.com/");
       await p.goto(site + "docs/");
       await expect("docs", "");
-      for (const [address, text] of [["studio/?sample=secret", "This sample does not exist."], ["secret.step", "404"]]) {
+      for (const [address, text] of [["studio/?sample=secret", "This sample does not exist."], ["404.html", "This page could not be found."]]) {
         await p.goto(site + address);
         await p.getByText(text).waitFor();
       }
