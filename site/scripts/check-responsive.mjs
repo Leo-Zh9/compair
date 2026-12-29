@@ -213,19 +213,20 @@ export async function checkResponsive() {
         }
       }
       await p.goto(root + "compare/?files=1");
-      await p.locator(".file-dialog").waitFor();
+      const window = p.getByRole("dialog", { name: "Files and versions" });
+      await window.waitFor();
       for (const theme of ["light", "dark"]) {
         if (theme === "dark") {
-          await p.locator(".file-dialog").getByRole("button", { name: "Close", exact: true }).click();
+          await btn("Close modal").click();
           await btn("Dark mode").click();
-          await p.getByRole("button", { name: /Compare files/ }).click();
-          await p.locator(".file-dialog").waitFor();
+          await p.locator(".studio-files-trigger").click();
+          await window.waitFor();
         }
-        await p.locator(`.review-shell[data-studio-theme=${theme}]`).waitFor();
+        await p.locator(`.studio-root[data-studio-theme=${theme}]`).waitFor();
         for (const size of sizes) {
-          await resize(size, theme, "Advanced compare");
-          await fits(".file-dialog");
-          await contained(".file-dialog");
+          await resize(size, theme, "own files");
+          await fits(".studio-files-modal");
+          await contained(".studio-files-modal");
         }
       }
       assert.deepEqual(errors, []);
