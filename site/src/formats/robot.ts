@@ -3,9 +3,10 @@ import { SaxesParser } from "saxes";
 import { maxParts } from "./limits.ts";
 import { numbers, fromGeometry } from "./parts.ts";
 import { Unsupported } from "./unsupported.ts";
+import { addPiece, type Unmeasured } from "./helpers.ts";
 import type { Document, RecordItem } from "./records.ts";
 
-type Tag = { name: string; a: Record<string, string>; children: Tag[] };
+type Tag = { name: string; a: Record<string, string>; children: Tag[]; text?: string };
 const child = (tag: Tag, name: string) => tag.children.find((t) => t.name === name);
 const required = (value: string | undefined) => {
   if (!value?.trim()) throw new Error("Missing robot field.");
@@ -30,6 +31,12 @@ function parse(text: string) {
   parser.on("closetag", () => {
     stack.pop();
   });
+  const written = (text: string) => {
+    const top = stack.at(-1)!;
+    top.text = (top.text ?? "") + text;
+  };
+  parser.on("text", written);
+  parser.on("cdata", written);
   parser.write(text).close();
   // Only now, so that a damaged file is reported as damaged.
   if (macros) throw new Unsupported("Expand Xacro locally to URDF before comparing. Macros and includes are disabled.");
@@ -132,6 +139,16 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
   }
 }
 
+// An element as one text, whatever the order of its attributes and its spaces.
+const canonical = ({ name, a, text = "", children }: Tag): string =>
+  JSON.stringify([name, Object.entries(a).sort(), text.trim(), children.map(canonical)]);
+// The elements of the robot, of a link and of a joint that are compared, or only change its look.
+const known: Record<string, string[]> = {
+  robot: ["link", "joint", "material"],
+  link: ["inertial", "visual", "collision"],
+  joint: ["origin", "parent", "child", "axis", "calibration", "dynamics", "limit", "mimic", "safety_controller"],
+};
+
 type Shape = { kind: string; name?: string; fields: Map<string, string> };
 type Item = RecordItem & { shapes?: Shape[] };
 
@@ -207,8 +224,16 @@ export function robot(text: string): Document {
   const notes = [
     "URDF at zero joint angles. Review covers link geometry references, mass, inertia, joint origins, axes and limits. Materials, plugins and simulation behavior are excluded.",
   ];
+  // Plugins, transmissions, sensors and the like: not compared, but two files that differ in them are not the same.
+  const unmeasured: Unmeasured = new Map();
+  const others = (tag: Tag, of: string) => {
+    for (const t of tag.children)
+      if (!known[tag.name].includes(t.name)) addPiece(unmeasured, "other robot element", of + canonical(t));
+  };
+  others(root, "");
   for (const t of root.children) {
     if (!["link", "joint"].includes(t.name)) continue;
+    others(t, t.name + " " + t.a.name);
     const name = required(t.a.name),
       id = t.name + ":" + name;
     if (items.has(id) || items.size > 2000) throw new Error("Duplicate name or oversized robot.");
@@ -297,5 +322,5 @@ export function robot(text: string): Document {
   }
   if (references)
     notes.unshift("Schematic view. External mesh paths and scales are compared. Referenced files stay unopened.");
-  return { items, notes };
+  return { items, notes, unmeasured };
 }

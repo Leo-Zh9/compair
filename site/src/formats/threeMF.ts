@@ -4,7 +4,7 @@ import { Matrix4 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
 import { damaged } from "./damaged.ts";
 import { numbers, part } from "./parts.ts";
-import type { Helpers } from "./helpers.ts";
+import { addPiece, type Helpers, type Unmeasured } from "./helpers.ts";
 import { nameCounter } from "./unfold.ts";
 import { Unsupported } from "./unsupported.ts";
 
@@ -92,7 +92,7 @@ function besides(bytes: Uint8Array) {
   return (numbered ? whole : rest).join("\n");
 }
 
-function read(model: Uint8Array) {
+function read(model: Uint8Array, unmeasured: Unmeasured) {
   const objects = new Map<string, Object3MF>(),
     build: Ref[] = [];
   let current: Object3MF | undefined,
@@ -133,6 +133,22 @@ function read(model: Uint8Array) {
           current!.index.push(id);
         }
         break;
+      // A beam lattice has no triangles. Its beams and balls are kept by where they are and how thick, in mm.
+      case "beamlattice":
+      case "beam":
+      case "ball": {
+        const words: string[] = [element!], values: number[] = [];
+        for (const [key, value] of Object.entries(a).sort()) {
+          const vertex = /^(v1|v2|vindex)$/.test(key);
+          if (!vertex && !/^(radius|r|r1|r2|minlength|ballradius)$/.test(key)) words.push(key + "=" + value);
+          else {
+            words.push(key);
+            for (const n of vertex ? [0, 1, 2].map((i) => current?.p[3 * +value + i] ?? NaN) : [+value]) values.push(n * scale);
+          }
+        }
+        addPiece(unmeasured, "beam lattice element", words.join(" "), values);
+        break;
+      }
       case "component":
       case "item": {
         const printable = element === "item" ? a.printable?.trim() : undefined;
@@ -227,7 +243,8 @@ function piece({ p, index }: Object3MF, { first, last }: Volume) {
 }
 
 export function threeMF(bytes: Uint8Array) {
-  const models = new Map([...unzip(bytes, isModel)].map(([name, data]) => [name, read(data)]));
+  const unmeasured: Unmeasured = new Map();
+  const models = new Map([...unzip(bytes, isModel)].map(([name, data]) => [name, read(data, unmeasured)]));
   if (!models.size) throw new Error("Missing 3MF model.");
   const beside = unzip(bytes, /^_rels\/\.rels$|^metadata\/(?:model_settings|slic3r_pe_model)\.config$/i);
   let slicer = settings(undefined),
@@ -302,5 +319,5 @@ export function threeMF(bytes: Uint8Array) {
     else visit(item, root, new Matrix4(), [], copy);
   }
   const text = besides(bytes);
-  return { parts, helpers, disabledItems, warning, besides: text, unread: { what: "Colors, materials and slicer settings", text } };
+  return { parts, helpers, unmeasured, disabledItems, warning, besides: text, unread: { what: "Colors, materials and slicer settings", text } };
 }

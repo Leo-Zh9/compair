@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { seen } from "@/lib/analytics";
 import { DOCS_URL, SOURCE_URL } from "@/lib/site";
+import { glideHeight } from "./glideHeight";
 
 function makeWorkflow(detail: string) {
   return `name: CAD review
@@ -145,6 +146,7 @@ function leaveSetup() {
 }
 
 export function SetupDialog({ setup }: { setup: Setup }) {
+  useEffect(() => glideHeight(setup.current!), [setup]);
   useEffect(() => {
     const follow = () => setupInAddress() ? openSetup(setup) : setup.current?.close();
     window.addEventListener("popstate", follow);

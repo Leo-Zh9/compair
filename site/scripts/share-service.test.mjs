@@ -12,6 +12,10 @@ import { kvStore } from "../../share/src/store.mjs";
 const MiB = 1048576, PIECE = 8 * MiB, MINUTE = 60000, WEEK = 7 * 86400000;
 const SITE = "https://compair-cad.vercel.app";
 const START = Date.UTC(2026, 11, 24, 10, 0, 30);
+const KEY = "a-test-value-for-the-sender-key-0123456789";
+// Every request comes from an address of its own, unless a test names one.
+let addresses = 0;
+const address = () => `10.${++addresses >> 16}.${(addresses >> 8) & 255}.${addresses & 255}`;
 const folder = new URL("../../share/", import.meta.url);
 
 // Workers KV (developers.cloudflare.com/kv/api: write, read and delete key-value pairs).
@@ -62,8 +66,12 @@ function namespace(clock) {
 // undefined for a missing key, values are structured clones, list is sorted by key.
 function storage() {
   const rows = new Map();
+  // setAlarm and getAlarm ("Alarms"): one time per object, null when none is set.
+  let alarm = null;
   return {
     rows,
+    getAlarm: async () => alarm,
+    setAlarm: async (at) => void (alarm = at),
     get: (key) => structuredClone(rows.get(key)),
     put: (key, value) => void rows.set(key, structuredClone(value)),
     delete: (key) => rows.delete(key),
@@ -75,7 +83,7 @@ function storage() {
 function world(settings = {}) {
   const clock = { now: START };
   const w = { clock, kv: namespace(clock), rows: storage(), asked: [], waited: [], rings: new Set(), down: false, deaf: null, lost: null };
-  w.vars = { VERSION: "1", UPLOADS: "on", ORIGINS: SITE, ...settings };
+  w.vars = { VERSION: "1", UPLOADS: "on", ORIGINS: SITE, SENDER_KEY: KEY, ...settings };
   const parts = {
     vars: w.vars, store: kvStore(w.kv), now: () => clock.now, wait: (work) => w.waited.push(work),
     // A timer that the test rings by hand, after it moved the clock.
@@ -97,7 +105,8 @@ function world(settings = {}) {
     for (const timer of [...w.rings]) timer.ring();
   };
   w.call = (method, path, { body, headers } = {}) => serve(new Request(`https://share.example${path}`, {
-    method, body, headers, ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
+    method, body, headers: { "cf-connecting-ip": address(), ...headers },
+    ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
   }), parts);
   w.post = (bytes, headers) => w.call("POST", "/v1/shares", { body: JSON.stringify({ bytes }), headers });
   w.share = async (bytes) => {
@@ -745,21 +754,27 @@ registerHooks({
 // The Worker as the platform runs it: its bindings, and a context that collects what must go on.
 async function platform() {
   const { default: worker, Gate } = await import("../../share/src/index.mjs");
-  const waited = [], objects = new Map();
+  const waited = [], objects = new Map(), disks = new Map();
   const env = {
-    VERSION: "7", UPLOADS: "on", ORIGINS: SITE, SHARES: namespace({ get now() { return Date.now(); } }),
+    VERSION: "7", UPLOADS: "on", ORIGINS: SITE, SENDER_KEY: KEY, SHARES: namespace({ get now() { return Date.now(); } }),
     // A namespace of Durable Objects: a name gives an id, an id gives a stub, and a call through a stub
     // copies what goes in and what comes out.
     GATE: {
       idFromName: (name) => ({ name }),
       get({ name }) {
-        if (!objects.has(name)) objects.set(name, new Gate({ storage: { kv: storage() } }, env));
-        return { ask: async (...args) => structuredClone(objects.get(name).ask(...structuredClone(args))) };
+        if (!objects.has(name)) {
+          const disk = storage();
+          disks.set(name, disk);
+          objects.set(name, new Gate({ storage: { kv: disk, getAlarm: disk.getAlarm, setAlarm: disk.setAlarm } }, env));
+        }
+        return { ask: async (...args) => structuredClone(await objects.get(name).ask(...structuredClone(args))) };
       },
     },
   };
-  const call = (method, path, init) => worker.fetch(new Request(`https://share.example${path}`, { method, ...init }), env, { waitUntil: (work) => waited.push(work) });
-  return { env, waited, objects, call };
+  const call = (method, path, { headers, ...init } = {}) => worker.fetch(new Request(`https://share.example${path}`, {
+    method, ...init, headers: { "cf-connecting-ip": "203.0.113.9", ...headers },
+  }), env, { waitUntil: (work) => waited.push(work) });
+  return { env, waited, objects, disks, call };
 }
 
 test("the entry file loads, answers health and passes a share through the gate and the store", async () => {
@@ -777,7 +792,7 @@ test("the entry file loads, answers health and passes a share through the gate a
   // The gate reads the setting itself, and takes nothing but "on" for on.
   for (const value of [undefined, "", "ON", "true", "1", " on", "off"]) {
     env.UPLOADS = value;
-    assert.deepEqual(objects.get("gate").ask("admit", { id: "x", bytes: 5000, up: "u", del: "d" }), { error: "uploads_off" });
+    assert.deepEqual(await objects.get("gate").ask("admit", { id: "x", bytes: 5000, up: "u", del: "d" }), { error: "uploads_off" });
     assert.equal((await call("POST", "/v1/shares", { body: '{"bytes":5000}' })).status, 503);
   }
   env.UPLOADS = "on";
@@ -802,9 +817,124 @@ test("the entry ends a piece that stalls with a timer of its own", async (t) => 
   assert.equal((await call("PUT", `/v1/shares/${share.id}/0`, { body: some(5000), headers })).status, 204);
 });
 
+test("the entry's alarm counts a piece that nobody reported, looks for it and removes the day's senders", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: START });
+  const { env, objects, disks, call } = await platform();
+  const share = await (await call("POST", "/v1/shares", { body: `{"bytes":${PIECE + 5000}}` })).json();
+  const gate = objects.get("gate"), disk = disks.get("gate");
+  // Two pieces begin and the Worker is gone before it can tell their ends: one of them was stored.
+  const { up } = disk.get(`share/${share.id}`);
+  for (const [i, bytes] of [PIECE, 5000].entries()) {
+    assert.equal((await gate.ask("begin", { id: share.id, i, bytes, up, by: "anna" })).try, 1);
+  }
+  await env.SHARES.put(`s/${share.id}/1`, some(5000), { expiration: START / 1000 + 3600, metadata: { n: 2, bytes: PIECE + 5000 } });
+  assert.equal(await disk.getAlarm(), START + 5 * MINUTE);
+  // The platform clears an alarm when it rings.
+  const ring = async () => {
+    const at = await disk.getAlarm();
+    t.mock.timers.setTime(at);
+    await disk.setAlarm(null);
+    await gate.alarm();
+    return at;
+  };
+  env.SHARES.broken = true; // no answer from the store: counted, and looked for again
+  await ring();
+  assert.equal(disk.get("day/2026-12-24").bytes, PIECE + 5000);
+  env.SHARES.broken = false;
+  assert.equal(await ring(), START + 10 * MINUTE);
+  assert.equal(disk.get("day/2026-12-24").bytes, 5000);
+  assert.equal(disk.get("lost"), undefined);
+  assert.equal(await ring(), Date.UTC(2026, 11, 25));
+  assert.deepEqual([...disk.rows.keys()].filter((key) => key.startsWith("sender/")), []);
+  assert.equal(await disk.getAlarm(), null);
+});
+
+test("a sender is a fingerprint of the address that changes every day, and the address is not kept", async () => {
+  const w = world();
+  const from = (ip) => ({ "cf-connecting-ip": ip });
+  const senders = () => [...w.rows.rows.keys()].filter((key) => key.startsWith("sender/"));
+  const post = async (ip) => assert.equal((await w.post(5000, from(ip))).status, 201);
+  await post("203.0.113.7");
+  await post("203.0.113.7");
+  assert.equal(senders().length, 1);
+  await post("203.0.113.8");
+  assert.equal(senders().length, 2);
+  // An IPv6 network is one sender, however its addresses are written.
+  for (const ip of ["2001:db8:1:2:aaaa::1", "2001:0DB8:0001:0002::ffff", "2001:db8:1:2:3:4:5:6"]) await post(ip);
+  assert.equal(senders().length, 3);
+  for (const ip of ["2001:db8:1:3::1", "2001:db8::1", "::1"]) await post(ip);
+  assert.equal(senders().length, 6);
+  for (const key of senders()) assert.match(key, /^sender\/2026-12-24\/[\w-]{43}$/);
+  const kept = JSON.stringify([...w.rows.rows]);
+  for (const part of ["203.0.113", "2001", "db8"]) assert.ok(!kept.includes(part), part);
+
+  const first = senders()[0].split("/")[2];
+  w.clock.now += 86400000;
+  await post("203.0.113.7");
+  assert.equal(senders().length, 1); // yesterday's are gone
+  assert.notEqual(senders()[0].split("/")[2], first);
+  // Another secret gives other fingerprints.
+  const other = world({ SENDER_KEY: `${KEY}-other` });
+  assert.equal((await other.post(5000, from("203.0.113.7"))).status, 201);
+  assert.ok(![...other.rows.rows.keys()].some((key) => key.endsWith(first)));
+});
+
+test("without the secret, or without an address, nothing is taken in; deleting goes on", async () => {
+  for (const value of [undefined, "", "short", KEY.slice(0, 31)]) {
+    const w = world();
+    const share = await w.stored(5000), open = await w.share(5000);
+    w.vars.SENDER_KEY = value;
+    const asked = w.asked.length;
+    await refusal(await w.post(5000), 503, "uploads_off");
+    await refusal(await w.put(open, 0, some(5000)), 503, "uploads_off");
+    assert.equal(w.asked.length, asked);
+    assert.equal((await (await w.call("GET", "/v1/health")).json()).uploads, "off");
+    assert.equal((await w.remove(share)).status, 204);
+    assert.equal(w.kv.rows.size, 0);
+    assert.ok(w.rows.rows.has("sender/2026-12-24/unknown")); // all of these share one sender's deletes
+  }
+  const w = world();
+  await refusal(await w.post(5000, { "cf-connecting-ip": "" }), 503, "uploads_off");
+  assert.equal(w.asked.length, 0);
+});
+
+test("one address at its limit is told so, and another is served", async () => {
+  const w = world();
+  const anna = { "cf-connecting-ip": "203.0.113.7" };
+  for (let i = 0; i < 5; i++) {
+    const share = await (await w.post(5000, anna)).json();
+    assert.equal((await w.put(share, 0, some(5000), anna)).status, 204);
+  }
+  const refused = await w.post(5000, anna);
+  assert.equal(refused.headers.get("retry-after"), "3600");
+  await refusal(refused, 429, "sender_full");
+  await w.stored(48 * MiB);
+});
+
+test("deleting finishes also when the sender has left", async () => {
+  const w = world();
+  const share = await w.stored(5000);
+  let remove;
+  const removing = new Promise((resolve) => { remove = resolve; });
+  const gone = w.kv.delete;
+  w.kv.delete = async (key) => {
+    await removing;
+    return gone(key);
+  };
+  const before = w.waited.length;
+  const answer = w.remove(share);
+  await until(() => w.waited.length === before + 1); // the platform is told to let the work end
+  remove();
+  assert.equal(await w.waited.at(-1), null);
+  assert.equal(w.kv.rows.size, 0);
+  assert.ok(!w.rows.rows.has(`share/${share.id}`));
+  assert.equal((await answer).status, 204);
+});
+
 test("the README names what is stored, the limits, the pinned tool and how to switch uploads off", () => {
   const readme = readFileSync(new URL("README.md", folder), "utf8");
-  for (const fact of ["7 days", "48 MiB", "8 MiB", "100 MiB", "800 pieces", "500 pieces", "12 pieces", "30 minutes", "30 seconds", 'UPLOADS = "off"']) {
+  for (const fact of ["7 days", "48 MiB", "8 MiB", "100 MiB", "800 pieces", "500 pieces", "12 pieces", "30 minutes", "30 seconds", 'UPLOADS = "off"',
+    "SENDER_KEY", "5 shares", "10 shares", "50 MiB", "3 pieces", "30 requests", "60 pieces"]) {
     assert.ok(readme.includes(fact), fact);
   }
   const pinned = [...readme.matchAll(/wrangler(?!\.toml)(@[^\s`]*)?/g)];

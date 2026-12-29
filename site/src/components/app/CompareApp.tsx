@@ -20,6 +20,7 @@ import "../studio/studio.css";
 import "./review-shell.css";
 import { downloadReview, reviewExport } from "@/lib/reviewExport";
 import { seen, type Page } from "@/lib/analytics";
+import { fadeTheme } from "@/lib/themeFade";
 import { dropSetup, openSetup, SetupDialog, setupInAddress } from "../Integration";
 import { firstChange, githubLink, partName, revision, savedDecisions, type Decision, type Decisions } from "@/lib/review";
 import type { CameraStore } from "./Viewer3D";
@@ -38,7 +39,7 @@ import { AboutPanel } from "./AboutPanel";
 import { BomPanel } from "./BomPanel";
 import { ChangeList, type Expanded } from "./ChangeList";
 import { ViewerGuard } from "./ViewerGuard";
-import { FilesDialog } from "./FilesDialog";
+import { ExampleFile, FilesDialog } from "./FilesDialog";
 import { addFiles, placed, type Files } from "@/lib/filePair";
 import type { ViewMode } from "./Viewer3D";
 import type { Place } from "@/lib/clearView";
@@ -120,6 +121,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
   canonical?: boolean; initialFiles?: Required<Files>; initialSettings?: Settings;
   onCompared?: (files: Required<Files>, settings: Settings) => void;
 } = {}) {
+  const area = canonical ? "/studio" : "/compare"; // for page views
   const palette = useReviewColors();
   const [theme, setTheme] = useState<PersistedTheme>("light");
   const [prefsReady, setPrefsReady] = useState(false);
@@ -149,7 +151,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
   }, [prefsReady, theme]);
   const toggleReviewTheme = () => {
     const next = theme === "light" ? "dark" : "light";
-    setTheme(next);
+    fadeTheme(() => setTheme(next));
     writeStudioPrefs({ theme: next });
   };
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -417,7 +419,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       setPreviewError(false);
       if (!view?.has("view") && !view?.has("change") && !view?.has("source"))
         setUrl("?sample=" + encodeURIComponent(s.name) + (setupInAddress() ? "&setup=1" : ""));
-      if (!setupInAddress()) seen(`/compare/sample/${s.name}` as Page);
+      if (!setupInAddress()) seen(`${area}/sample/${s.name}` as Page);
       setResult(null);
       setMessage("Loading the sample…");
       try {
@@ -472,7 +474,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     } else {
       setSampleName(null);
       setMessage("Choose two files to compare.");
-      seen("/compare/files");
+      if (!initialFiles) seen(`${area}/files`);
     }
     if (q.has("files")) setDialog(true);
   }, [intro, openSample]);
@@ -518,7 +520,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
     keepOmitted(preview);
     setNotice(previewNote(preview));
     setMessage("Loading revisions from GitHub…");
-    if (!setupInAddress()) seen("/compare/pull-request");
+    if (!setupInAddress()) seen(`${area}/pull-request`);
     void (async () => {
       try {
         const download = fetchPreview(preview, signal);
@@ -650,7 +652,8 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       const source = githubLink(view?.get("source") ?? "");
       if (source) address.set("source", source);
       setUrl("?files=1#" + address);
-      seen("/compare/own-files");
+      const example = base instanceof ExampleFile && head instanceof ExampleFile;
+      seen(example ? (`${area}/sample/robot-arm` as Page) : `${area}/own-files`);
       saveRecentReview(localReview(base, [head]));
       show(
         {
@@ -1421,7 +1424,7 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
                 </div>
                 {!sample && !preview && (
                   <p className="mb-4 text-sm text-muted">
-                    A view link includes file fingerprints and viewing settings. Teammates need both original files.
+                    A view link includes file fingerprints, settings and any linked issue. Teammates need both files.
                     Share decisions with an export.
                   </p>
                 )}

@@ -1,4 +1,8 @@
 /* Shared interface colors. Geometry and change palettes remain owned by the readers. */
+
+/* Dialogs whose content changes hang from this edge, so their head and controls stay put. */
+:root { --modal-top: clamp(16px, 8dvh, 96px); }
+
 :root,
 [data-studio-theme="light"] {
   --review-chrome: #FAF9F5;

@@ -6,6 +6,7 @@ import type { PrecisionMode } from "@/approx/flatten";
 import { pairError, type Files } from "@/lib/filePair";
 import { asset } from "@/lib/paths";
 import type { Side } from "@/types";
+import { glideHeight } from "../glideHeight";
 import { BrowserLimits } from "../Limits";
 
 // Safari on iPhone and iPad ignores the endings that it has no type for, such as .step, and lets nobody choose
@@ -85,11 +86,12 @@ function DropSlot({ side, file, add, accept }: { side: Side; file?: File; add: A
 }
 
 // The arm pair is authored for this site. Studio offers it among its samples too.
+export class ExampleFile extends File {} // counted as a sample, not as the reader's own files
 export const armExample = (signal?: AbortSignal) => Promise.all(
   ["arm-v1.urdf", "arm-v2.urdf"].map(async (name) => {
     const r = await fetch(asset("/examples/" + name), { signal });
     if (!r.ok) throw new Error();
-    return new File([await r.blob()], name);
+    return new ExampleFile([await r.blob()], name);
   }),
 );
 
@@ -130,6 +132,7 @@ export function FilesDialog({
     exampleAbort.current?.abort();
     exampleAbort.current = null;
   }, []);
+  useEffect(() => glideHeight(ref.current!), []);
   useEffect(() => {
     const d = ref.current;
     if (open && d && !d.open) d.showModal();

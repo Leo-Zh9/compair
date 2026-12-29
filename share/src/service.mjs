@@ -13,7 +13,7 @@ const BEARER = /^Bearer ([\w-]{22})$/;
 const STATUS = {
   bad_request: 400, bad_id: 400, bad_index: 400, bad_length: 400, bad_origin: 403, bad_token: 403,
   not_found: 404, not_there: 404, bad_method: 405, stored: 409, expired: 410, too_late: 410,
-  length_required: 411, too_large: 413, attempts: 429, busy: 429, day_full: 429,
+  length_required: 411, too_large: 413, attempts: 429, busy: 429, day_full: 429, sender_full: 429,
   gate_down: 503, store_refused: 503, uploads_off: 503,
 };
 const PREFLIGHT = {
@@ -37,8 +37,28 @@ const created = (id) => parseInt(id, 36) * MINUTE; // parseInt stops at the hyph
 const expires = (id) => new Date(created(id) + WEEK).toISOString();
 const text = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const random = () => text(crypto.getRandomValues(new Uint8Array(16)));
-const hash = async (token) => text(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))));
+const utf8 = (value) => new TextEncoder().encode(value);
+const hash = async (token) => text(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(token))));
 const bearer = (request) => BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
+const keyed = (vars) => (vars.SENDER_KEY ?? "").length >= 32;
+
+// One IPv6 network has 2^64 addresses of its own, so only the first half of such an address counts.
+function network(address) {
+  if (!address.includes(":") || address.includes(".")) return address;
+  const [head, tail] = address.split("::").map((part) => (part ? part.split(":") : []));
+  const zeros = tail ? Array(8 - head.length - tail.length).fill("0") : [];
+  return [...head, ...zeros, ...(tail ?? [])].slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(":");
+}
+
+// The sender of a request: a fingerprint of its network address under the secret SENDER_KEY, another
+// one every day. The address goes no further than this. null without the secret or an address.
+async function sender(request, { vars, now }) {
+  const address = request.headers.get("cf-connecting-ip"); // set by Cloudflare
+  if (!address || !keyed(vars)) return null;
+  const key = await crypto.subtle.importKey("raw", utf8(vars.SENDER_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const day = new Date(now()).toISOString().slice(0, 10);
+  return text(new Uint8Array(await crypto.subtle.sign("HMAC", key, utf8(`${day} ${network(address)}`))));
+}
 
 // The body as text, or null when it is longer than 4,096 bytes. Nothing beyond that is read.
 async function small(request) {
@@ -57,8 +77,11 @@ async function small(request) {
 }
 
 // POST /v1/shares {"bytes": N}: asks the gate for room. Nothing is written to the store.
-async function create(request, { vars, now, ask }) {
-  if (vars.UPLOADS !== "on") return refuse({ error: "uploads_off" });
+async function create(request, parts) {
+  const { vars, now, ask } = parts;
+  // Nothing is taken in from a sender who cannot be told from the others.
+  const by = vars.UPLOADS === "on" ? await sender(request, parts) : null;
+  if (!by) return refuse({ error: "uploads_off" });
   let wish;
   try {
     const body = await small(request);
@@ -72,7 +95,7 @@ async function create(request, { vars, now, ask }) {
   if (bytes > MOST) return refuse({ error: "too_large" });
   const id = `${Math.floor(now() / MINUTE).toString(36)}-${random()}`;
   const upload = random(), remove = random();
-  const room = await ask("admit", { id, bytes, up: await hash(upload), del: await hash(remove) });
+  const room = await ask("admit", { id, bytes, up: await hash(upload), del: await hash(remove), by });
   if (room.error) return refuse(room);
   return json(201, { id, pieces: room.pieces, piece: PIECE, upload, delete: remove, expires: expires(id) });
 }
@@ -108,17 +131,18 @@ function measured(body, bytes, { now, every }) {
 // PUT /v1/shares/<id>/<i>: streams one piece into the store, if the gate lets it begin.
 async function write(request, parts, id, i) {
   const { vars, store, ask } = parts;
-  if (vars.UPLOADS !== "on") return refuse({ error: "uploads_off" });
+  const by = vars.UPLOADS === "on" ? await sender(request, parts) : null;
+  if (!by) return refuse({ error: "uploads_off" });
   const length = request.headers.get("content-length");
   if (length === null) return refuse({ error: "length_required" });
   if (!/^\d+$/.test(length) || !request.body) return refuse({ error: "bad_length" });
   const token = bearer(request);
   if (!token) return refuse({ error: "bad_token" });
   const bytes = Number(length), key = `s/${id}/${i}`;
-  const begun = await ask("begin", { id, i, bytes, up: await hash(token) });
+  const begun = await ask("begin", { id, i, bytes, up: await hash(token), by });
   if (begun.error) return refuse(begun);
   const work = (async () => {
-    const piece = measured(request.body, bytes, parts), end = { id, i, try: begun.try, bytes, stored: true };
+    const piece = measured(request.body, bytes, parts), end = { id, i, try: begun.try, bytes, stored: true, by };
     try {
       // The store lets the piece go by itself, 7 days after the minute in the id.
       await store.put(key, piece.stream, { until: (created(id) + WEEK) / 1000, meta: { n: begun.pieces, bytes: begun.bytes } });
@@ -164,20 +188,26 @@ async function read({ store, now }, id, i) {
 
 // DELETE /v1/shares/<id>: the gate checks the token and names the pieces that may be in the store.
 // They are removed, and only then the gate forgets the share. If the removal fails, the same token
-// works again.
-async function remove(request, { store, ask }, id) {
+// works again. Without a fingerprint, all deletes share one sender's limit.
+async function remove(request, parts, id) {
+  const { store, ask } = parts;
   const token = bearer(request);
   if (!token) return refuse({ error: "bad_token" });
-  const del = await hash(token);
-  const found = await ask("close", { id, del });
-  if (found.error) return refuse(found);
-  try {
-    await store.remove(found.pieces.map((i) => `s/${id}/${i}`));
-  } catch {
-    return refuse({ error: "store_refused" });
-  }
-  const forgotten = await ask("forget", { id, del });
-  return forgotten.error ? refuse(forgotten) : done();
+  const del = await hash(token), by = (await sender(request, parts)) ?? "unknown";
+  const work = (async () => {
+    const found = await ask("close", { id, del, by });
+    if (found.error) return found;
+    try {
+      await store.remove(found.pieces.map((i) => `s/${id}/${i}`));
+    } catch {
+      return { error: "store_refused" };
+    }
+    const forgotten = await ask("forget", { id, del });
+    return forgotten.error ? forgotten : null;
+  })();
+  parts.wait(work); // all of this happens even when the sender has gone away
+  const refused = await work;
+  return refused ? refuse(refused) : done();
 }
 
 async function route(request, parts) {
@@ -187,7 +217,8 @@ async function route(request, parts) {
   const [, health, id, piece] = at;
   const call = `${request.method} ${health ?? (piece ? "piece" : id ? "share" : "shares")}`;
   const { vars } = parts;
-  if (call === "GET health") return json(200, { ok: true, version: vars.VERSION, uploads: vars.UPLOADS === "on" ? "on" : "off" });
+  const uploads = vars.UPLOADS === "on" && keyed(vars) ? "on" : "off";
+  if (call === "GET health") return json(200, { ok: true, version: vars.VERSION, uploads });
   // A gate that cannot answer is no reason for an error page.
   const ask = async (rule, args) => {
     try {

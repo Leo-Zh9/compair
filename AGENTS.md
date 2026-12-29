@@ -98,8 +98,9 @@ Outputs: `changed-files`, `failed`, `report-json`.
 
 The workflow pins `3db62bc`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
 
-- A review has no time limit of its own. A job that reaches `timeout-minutes` goes red, so keep `time-limit` below it.
+- A review has no time limit of its own. A job that reaches `timeout-minutes` goes red and can leave the comment unfinished, such as at 2 of 7 files compared, so keep `time-limit` below it.
 - On pull requests from the same repository, the comment appears with the first finished file and updates as further files finish.
+- Keep the `concurrency` block of the workflow. Without it an older run can write over the comment of a newer one.
 
 The [review guide](docs/github-review.md) describes `main`, which can be newer.
 

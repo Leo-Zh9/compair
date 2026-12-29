@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Brand } from "@/components/Brand";
 import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs, type PersistedTheme } from "@/components/studio/studioPrefs";
+import { fadeTheme } from "@/lib/themeFade";
 import { asset } from "@/lib/paths";
 import { SOURCE_URL } from "@/lib/site";
 import { seen } from "@/lib/analytics";
@@ -25,7 +26,7 @@ export function DocsShell({ children }: { children: ReactNode }) {
   }, [ready, theme]);
   function toggleTheme() {
     const next = theme === "light" ? "dark" : "light";
-    setTheme(next);
+    fadeTheme(() => setTheme(next));
     writeStudioPrefs({ theme: next });
   }
   return (

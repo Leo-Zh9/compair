@@ -25,6 +25,7 @@ class_name = "Gate"
 type = "durable-object"
 storage = "sqlite"
 
+# The secret SENDER_KEY is not in this file (README, "Deploying"). Without it uploads are refused.
 [vars]
 VERSION = "1"
 # "on" lets anybody store pieces within the limits. Reading and deleting work either way.
