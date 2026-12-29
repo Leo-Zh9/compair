@@ -159,7 +159,8 @@ export function SetupDialog({ setup }: { setup: Setup }) {
       aria-label="GitHub setup"
       onClose={leaveSetup}
       onClick={(e) => {
-        if (e.target === e.currentTarget) setup.current?.close();
+        // The second click of a double click on the button that opened the window lands beside it.
+        if (e.target === e.currentTarget && e.detail < 2) setup.current?.close();
       }}
     >
       <div className="dialog-inner">

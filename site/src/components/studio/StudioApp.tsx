@@ -443,6 +443,7 @@ interface PendingUrlRestore {
   variantId?: string;
   sel?: string;
   hide?: string[];
+  isolate?: boolean;
   names?: Record<string, string>;
   hasLayoutOverride?: boolean;
   hasModeOverride?: boolean;
@@ -829,6 +830,7 @@ export function StudioApp({ away, onPair, linkedPull }:
           const idx = Number(pending.sel.slice(2));
           if (Number.isInteger(idx) && idx >= 0 && idx < targetVariant.report.changes.length) {
             setSelected({ kind: "change", changeIndex: idx, variantId: targetVariant.id });
+            setIsolated(!!pending.isolate);
             setFocusKey((k) => k + 1);
           }
         } else if (pending.sel.startsWith("p:")) {
@@ -852,6 +854,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                 category: occ.s,
                 partKey,
               });
+              setIsolated(!!pending.isolate);
               setFocusKey((k) => k + 1);
               break;
             }
@@ -1180,6 +1183,7 @@ export function StudioApp({ away, onPair, linkedPull }:
     const localEntry = urlFiles === "1" && urlPreview !== "1" && !urlSample;
     const urlV = params.get("v") || undefined;
     const urlSel = params.get("sel") || undefined;
+    const urlIsolate = params.get("isolate") === "1";
     const urlHideRaw = params.get("hide");
     const urlNamesRaw = params.get("names");
 
@@ -1241,6 +1245,7 @@ export function StudioApp({ away, onPair, linkedPull }:
       variantId: urlV,
       sel: urlSel,
       hide: parsedHide,
+      isolate: urlIsolate,
       names: parsedNames,
       hasLayoutOverride,
       hasModeOverride,
@@ -1877,6 +1882,10 @@ export function StudioApp({ away, onPair, linkedPull }:
 
   const setWipeClamped = useCallback((v: number) => setWipe(roundWipe(v)), []);
 
+  // A link holds only a short list of hidden parts.
+  const hiddenList = useMemo(() => [...hiddenKeys].join(","), [hiddenKeys]);
+  const hiddenFits = hiddenKeys.size <= 24 && hiddenList.length <= 600;
+
   const shareUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
     const url = new URL(window.location.href);
@@ -1902,6 +1911,7 @@ export function StudioApp({ away, onPair, linkedPull }:
 
     if (selected) {
       params.set("sel", selected.kind === "change" ? `c:${selected.changeIndex}` : `p:${selected.partKey}`);
+      if (isolated) params.set("isolate", "1");
     }
 
     const customNamesForSource: Record<string, string> = {};
@@ -1915,13 +1925,10 @@ export function StudioApp({ away, onPair, linkedPull }:
       params.set("names", JSON.stringify(customNamesForSource));
     }
 
-    if (hiddenKeys.size > 0 && hiddenKeys.size <= 24) {
-      const joined = [...hiddenKeys].join(",");
-      if (joined.length <= 600) params.set("hide", joined);
-    }
+    if (hiddenList && hiddenFits) params.set("hide", hiddenList);
 
     return url.toString();
-  }, [source, layout, singleMode, fadeUnchanged, synced, activeVariant, selected, sourceKey, versionNames, hiddenKeys]);
+  }, [source, layout, singleMode, fadeUnchanged, synced, activeVariant, selected, isolated, sourceKey, versionNames, hiddenList, hiddenFits]);
 
   const handleCopyShareLink = useCallback(async () => {
     if (!shareUrl) return;
@@ -2698,6 +2705,11 @@ export function StudioApp({ away, onPair, linkedPull }:
                     )}
                   </button>
                 </div>
+                {source.kind !== "local" && !hiddenFits && (
+                  <div className="studio-share-caption" role="status">
+                    This link shows every part. {hiddenKeys.size} hidden parts are too many for a link to keep.
+                  </div>
+                )}
                 {source.kind === "local" && (
                   <>
                     <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
@@ -3684,7 +3696,8 @@ export function StudioApp({ away, onPair, linkedPull }:
           className="studio-modal-backdrop"
           role="presentation"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setFilesOpen(false);
+            // Not on the second click of a double click on the button that opened the window.
+            if (e.target === e.currentTarget && e.detail < 2) setFilesOpen(false);
           }}
         >
           <div

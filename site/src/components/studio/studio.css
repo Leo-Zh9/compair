@@ -3187,8 +3187,21 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
     width: 28px;
     padding: 0;
   }
+  .studio-top-btn:has(.studio-badge-count) {
+    position: relative;
+  }
+  /* The count stays on a phone, on the corner of its button. */
   .studio-badge-count {
-    display: none;
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    font-size: 9.5px;
+    background: var(--studio-ink);
+    color: var(--studio-surface-solid);
+    pointer-events: none;
   }
   .studio-bottom-bar {
     bottom: 12px;

@@ -1902,6 +1902,16 @@ test("another reader can have the new file of a STEP pair, and what either of th
   await assert.rejects(run(1, 9, fails), /^Error: no$/);
 });
 
+test("a CAD reader that did not arrive is not a damaged file, and is loaded again", async () => {
+  let starts = 0;
+  // As importScripts does, the first start throws instead of returning a promise.
+  const load = freshWhenFull(() => { if (!starts++) throw new TypeError("Failed to fetch"); return Promise.resolve({}); });
+  const part = file("part.brep", "x");
+  await assert.rejects(compare(part, part, load), /^Error: The CAD reader could not be loaded\. Try again\.$/);
+  await load();
+  assert.equal(starts, 2);
+});
+
 test("the second reader gets time in proportion to its file", () => {
   // A second file that is three times as large may take three times as long, and a little more.
   assert.ok(patience(2000, 3) > 1.5 * 6000 && patience(0, 1) >= 5000);

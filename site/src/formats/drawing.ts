@@ -18,7 +18,7 @@ const known = new Set(
     "IMAGE LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POLYLINE RAY REGION " +
     "SHAPE SUN SURFACE TOLERANCE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
 );
-// Left out of the comparison of shapes, and compared as they are written.
+// Left out of the comparison of shapes, and compared as they are written, with their lengths in mm.
 const annotations = new Map([
   ["TEXT", "text"],
   ["MTEXT", "text"],
@@ -37,6 +37,18 @@ const unseen = new Map([["VIEWPORT", "viewport"], ["ACAD_TABLE", "table"], ["SEQ
 const reference = (code: number) =>
   [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
 const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
+// Whether an annotation or a dimension style holds a length under this code, which is then compared in mm. Every
+// other number is an angle, a factor, a count or a direction, and is compared as written.
+function length(type: string, code: number, data: Map<number, string[]>) {
+  if (type === "DIMSTYLE") return (code >= 41 && code < 50) || [140, 141, 142, 147].includes(code);
+  if (code >= 210) return type === "LEADER" && code % 10 > 1; // offsets; the others are directions
+  if (code >= 10 && code < 40) return code % 10 < (type === "MTEXT" ? 1 : type === "HATCH" ? 2 : 10);
+  if (code === 40) return type !== "HATCH" || data.get(72)?.at(-1) === "2"; // in a filled area, the radius of an arc
+  if (type === "MTEXT") return [41, 42, 43, 46].includes(code);
+  if (type === "HATCH") return [43, 44, 45, 46, 49].includes(code);
+  if (type === "LEADER") return code === 41;
+  return type === "DIMENSION" && code === 42 && ![2, 5].includes(Number(data.get(70)?.[0]) & 7); // not an angle
+}
 
 export function refuseBinary(bytes: Uint8Array) {
   const text = (part: Uint8Array) => String.fromCharCode(...part);
@@ -86,7 +98,8 @@ export function strokePart(points: Point[], radius: number, name: string) {
 // Restricted ASCII model space reader. Reject unknown entities instead of
 // silently treating changes to unsupported objects as a clean comparison.
 // With a sheet, the drawing is read as it lies on that one, and with fewer decimals, as if the file had no more.
-export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = false, fewer?: Fewer): Drawing {
+// `layers` holds the first spelling of each layer name. As in AutoCAD, another use of capitals is the same layer.
+export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = false, fewer?: Fewer, layers = new Map<string, string>()): Drawing {
   const whole = sheet && sheetPlace(sheet);
   const lines = text.trim().split(/\r?\n/);
   let section = "",
@@ -126,6 +139,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     sound();
     refused ??= new Unsupported(reason);
   }
+  const layerOf = (name = "0") => layers.get(name.toUpperCase()) ?? (layers.set(name.toUpperCase(), name), name);
   // Too much for the blocks of a drawing. The end of a polyline comes with its start.
   const full = (type: string) =>
     type === "VERTEX" ? ++corners > maxPoints : type !== "SEQEND" && ++held > 10 * maxParts;
@@ -214,15 +228,15 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       to = back ? behind(here) : here;
     const own = get(5) ?? "#" + (index + 1),
       handle = (at?.handle ?? "") + own;
-    let layer = get(8) ?? "0";
+    let layer = layerOf(get(8));
     // Each entity of a block repeats these.
     if ([own, layer, type === "INSERT" ? get(2) : ""].some((name) => name && name.length > longest)) throw new Error("A DXF name is too long. A layer, handle or block name cannot be read.");
     if (at && layer === "0") layer = at.layer; // such an entity is on the layer of its block
     if (type === "INSERT") return insert(own, layer, back, at);
     if (type === "LWPOLYLINE" && val(90) !== data.get(10)?.length) throw new Error("A polyline in the DXF lists the wrong number of corners. Export the drawing again."); // corners would be lost
     // A polyline with one corner draws nothing.
-    if (type === "LWPOLYLINE" && val(90) === 1) return leave("single-point polyline", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
-    if (type === "ELLIPSE" && !mm(11) && !mm(21)) return leave("single-point ellipse", [[get(8) ?? "0", mm(10), mm(20)].join("\n")], at);
+    if (type === "LWPOLYLINE" && val(90) === 1) return leave("single-point polyline", [[layerOf(get(8)), mm(10), mm(20)].join("\n")], at);
+    if (type === "ELLIPSE" && !mm(11) && !mm(21)) return leave("single-point ellipse", [[layerOf(get(8)), mm(10), mm(20)].join("\n")], at);
     if (items.has(handle)) throw new Error("Two items in the DXF share the same ID (handle). Export the drawing again.");
     if (items.size >= maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
     const name = (at?.name ?? "") + (raw.label ?? type) + " " + own;
@@ -436,7 +450,9 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       const axis = Math.floor(code / 10) - 1;
       if (sheet && section === "ENTITIES" && (axis === 0 || axis === 1) && !free(code % 10) && !onPaper()) number += sheet.move[axis] / scale;
       // Another export can differ in the last digits.
-      written.push(code + " " + (Number.isNaN(number) ? (code < 10 ? lines[i + 1] : value) : +round(number, code < 40 ? 1e-4 : 1e-6)));
+      const long = !Number.isNaN(number) && length(type, code, data);
+      written.push(code + " " + (long ? +round(number * scale, 1e-4) : !Number.isNaN(number) ? +round(number, code < 40 ? 1e-4 : 1e-6)
+        : code === 8 ? value.toUpperCase() : code < 10 ? lines[i + 1] : value));
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.
