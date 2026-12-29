@@ -19,7 +19,7 @@ async function homeFormats() {
     p.setDefaultTimeout(18000);
     await p.goto(root);
     const proof = p.getByRole("list", { name: "Local comparison features" });
-    assert.deepEqual(await proof.getByRole("listitem").allTextContents(), ["Free and open source", "No account", "Local files stay on your device"]);
+    assert.deepEqual(await proof.getByRole("listitem").allTextContents(), ["Free and open source", "No signup", "Files you open are not uploaded"]);
     assert.equal(await p.locator(".pitch-links .home-btn-primary").count(), 1);
     assert.match(await p.getByRole("link", { name: "Compare files", exact: true }).getAttribute("href"), /studio\/\?files=1$/);
     assert.equal(await p.locator(".assembly-title").textContent(), "Jubilee extruder");

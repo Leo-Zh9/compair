@@ -171,8 +171,8 @@ export default function Home() {
             </div>
             <ul className="pitch-proof" aria-label="Local comparison features">
               <li>Free and open source</li>
-              <li>No account</li>
-              <li>Local files stay on your device</li>
+              <li>No signup</li>
+              <li>Files you open are not uploaded</li>
             </ul>
           </div>
           <Revision />
