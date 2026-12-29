@@ -18,7 +18,7 @@ import { defaults, ext, finest, kind, scaleBracket, validate, type Settings } fr
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
-import { model, type Input, type Reader } from "./model.ts";
+import { model, zUpDae, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
@@ -196,11 +196,12 @@ export async function compare(
       if (other) remark(result.report, other);
       return result;
     });
+    const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
     return run(
       (bytes, side) => {
         refuseBinary(bytes);
         const text = drawingText(bytes);
-        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) => drawing(text, settings[side], sheet, placeless, fewer);
+        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) => drawing(text, settings[side], sheet, placeless, fewer, layers);
         return { drawing: again(), text, again };
       },
       (old, now) => {
@@ -248,7 +249,11 @@ export async function compare(
     b.parts.forEach(dropUnused);
   } else {
     reading("old", base);
-    const readOld = () => model(base, settings.base, reader, precision.params);
+    // A Z-up DAE beside a file that is Z-up as written keeps its own coordinates. Beside any other it stands
+    // upright, as such files do.
+    const asWritten = (file: Input, other: Input) => ext(file.name) === "dae" &&
+      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|ste?p|ige?s|brep)$/.test(ext(other.name)));
+    const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head));
     const old = second && (await beside(readOld)), spent = performance.now() - start;
     if (second) reading("new", head);
     const now = second && (await beside(() => second(spent)));
@@ -256,7 +261,7 @@ export async function compare(
     check(a, base.name);
     a.parts.forEach(dropUnused);
     if (!second) reading("new", head);
-    b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params)));
+    b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params, asWritten(head, base))));
     check(b, head.name);
     b.parts.forEach(dropUnused);
   }

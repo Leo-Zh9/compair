@@ -69,6 +69,22 @@ function implied({ name, a }: Tag) {
   return ["origin", "dynamics", ...(["fixed", "floating"].includes(a.type) ? [] : ["axis"])];
 }
 
+// A number without the rounding errors of the program that computed it: 6.123e-17 is 0.
+const tidy = (n: number) => (Math.abs(n) < 1e-15 ? 0 : +n.toPrecision(12));
+// Lengths and angles are often written with six decimals. Those within half of the last one are equal, in m and
+// rad. Masses, inertia, ratios and the like can be far smaller than that, so they only allow rounding errors.
+const measure = /(?:xyz|rpy|size|radius|length|lower|upper|limit|rising|falling|offset)(?: \(.*\))?$/;
+const words = /(?:link|joint|filename|name|type)$/;
+// The new value of a field, with the old number where the two only differ by that.
+function settled(field: string, old: string, value: string) {
+  const [before, after] = [old, value].map((v) => v.split(" "));
+  if (words.test(field) || before.length !== after.length) return value;
+  return after.map((now, i) => {
+    const [a, b] = [Number(before[i]), Number(now)];
+    return Math.abs(a - b) <= (measure.test(field) ? 5e-7 : 1e-9 * Math.max(Math.abs(a), Math.abs(b))) ? before[i] : now;
+  }).join(" ");
+}
+
 function properties(tag: Tag, out: Map<string, string>, prefix = "") {
   const count = new Map<string, number>(),
     last = new Map<string, string>();
@@ -123,7 +139,7 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
                         : "";
       const value = ["filename", "link", "joint"].includes(k)
         ? v
-        : numbers(v, ["rpy", "xyz", "size", "scale"].includes(k) ? 3 : 1).join(" ");
+        : numbers(v, ["rpy", "xyz", "size", "scale"].includes(k) ? 3 : 1).map(tidy).join(" ");
       own.set((t.name === "mass" ? "" : " " + k) + unit, value);
     }
     // Of several elements of a kind some programs take the first and some the last. One that repeats the element
@@ -188,6 +204,10 @@ export function matchShapes(a: Document, b: Document) {
         const [, tag, name] = /(\w+) (\w+)(?: \(.*\))?$/.exec(key) ?? [];
         if (!other.has(key) && defaults[tag]?.[name] === value) one.delete(key);
       }
+    for (const [key, value] of after.fields) {
+      const old = before.fields.get(key);
+      if (old !== undefined && old !== value) after.fields.set(key, settled(key, old, value));
+    }
   }
   return b;
 }

@@ -120,7 +120,7 @@ test("the export does not say that nothing changed when the threshold hides a di
   assert.match(text({ remarks: [remark("below_threshold", true)] }), /\n_Only differences below the threshold_\n/);
   assert.match(text({ remarks: [remark("left_out", true), remark("below_threshold", true)] }),
     /\n_Only differences in what was left out and differences below the threshold_\n/);
-  assert.match(text({ remarks: [remark("large_surface", true)] }), /\n_Only surfaces too large to check closely_\n/);
+  assert.match(text({ remarks: [remark("large_surface", true)] }), /\n_Only surfaces that could not be checked closely_\n/);
   const cad = await occt();
   const fixture = (name) => ({ name: `${name}.step`, bytes: new Uint8Array(readFileSync(new URL(`../../fixtures/cad-threshold-uncertainty/${name}.step`, import.meta.url))) });
   const real = await compare(fixture("base"), fixture("head"), async () => cad, { base: "mm", head: "mm", tolerance: 0.15 });
