@@ -798,6 +798,25 @@ html[data-studio-theme="dark"] .home,
 }
 
 /* ── Responsive ────────────────────────────────────────────────────────── */
+/* The model takes its own room above the revision toggle, so that neither covers the other. */
+@media (max-width: 900px) {
+  .assembly-stage {
+    aspect-ratio: auto;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+  }
+
+  .drawing {
+    position: relative;
+    flex-shrink: 0;
+    width: 87%;
+    height: auto;
+    left: auto;
+    transform: none;
+  }
+}
+
 @media (max-width: 860px) {
   .pitch {
     grid-template-columns: 1fr;
@@ -844,7 +863,6 @@ html[data-studio-theme="dark"] .home,
   }
 
   .assembly-stage {
-    aspect-ratio: 0.78;
     padding-bottom: 92px;
   }
 
@@ -864,10 +882,7 @@ html[data-studio-theme="dark"] .home,
 
   .drawing {
     width: 94%;
-    height: auto;
-    top: 2%;
   }
-
 
   .revision-toggle {
     grid-template-columns: repeat(2, minmax(66px, 1fr));

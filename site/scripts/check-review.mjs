@@ -85,6 +85,12 @@ async function homeFormats() {
         }
       }
     }
+    for (const width of [320, 390, 521, 550, 700, 900]) {
+      await p.setViewportSize({ width, height: 900 });
+      assert.ok(await p.locator(".assembly").evaluate(el =>
+        el.querySelector(".drawing").getBoundingClientRect().bottom <= el.querySelector(".revision-toggle").getBoundingClientRect().top),
+      `the model ends above the revision toggle at ${width}px`);
+    }
     await docs.click();
     await p.waitForURL(root + "docs/#formats");
     const formatsTitle = p.getByRole("heading", { name: "Supported formats", exact: true });
