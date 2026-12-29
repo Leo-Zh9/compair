@@ -10,7 +10,7 @@ const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(
 // Yaw, pitch and zoom of the camera of the still renders.
 const rest = [0, 0, 1];
 // The length of a wipe in milliseconds.
-const WIPE = 360;
+const WIPE = 560;
 
 export function Revision() {
   const [after, setAfter] = useState(true);
@@ -32,9 +32,14 @@ export function Revision() {
     const pose = [...rest];
     let target = [...rest];
     let frame = 0, previous = 0;
-    let progress = root.dataset.after === "true" ? 1 : 0;
+    // The wipe: where it started, its speed there, how far it is in time, and where it ends.
+    let goal = root.dataset.after === "true" ? 1 : 0;
+    let from = goal, speed = 0, time = 1;
     const touches = new Map<number, [number, number]>();
     let draw: Awaited<ReturnType<typeof import("@/lib/assembly").prepareAssembly>>;
+    function place(t: number) {
+      return from + (goal - from) * t**3 * (10 - 15*t + 6*t**2) + speed * t * (1-t)**3 * (1 + 3*t);
+    }
     function update(now: number) {
       frame = 0;
       const elapsed = Math.max(0, Math.min(90, now - previous));
@@ -46,14 +51,21 @@ export function Revision() {
       }
       const [yaw, pitch, zoom] = pose;
       const revision = root.dataset.after === "true" ? 1 : 0;
-      const step = reduced.matches ? 1 : elapsed / WIPE;
-      progress = revision === 1 ? Math.min(1, progress + step) : Math.max(0, progress - step);
-      const reveal = progress * progress * (3 - 2 * progress);
-      root.style.setProperty("--wipe", `${reveal * 100}%`);
-      root.toggleAttribute("data-wiping", progress > 0 && progress < 1);
+      if (revision !== goal) {
+        // Switched midway, it slows down and turns round without a jolt.
+        const still = 1 - time;
+        [from, speed] = [place(time), still**2 * ((goal - from) * 30 * time**2 + speed * (1 + 2*time - 15*time**2))];
+        goal = revision;
+        time = 0;
+      }
+      time = reduced.matches ? 1 : Math.min(1, time + elapsed / WIPE);
+      // The line crosses the whole frame, the model is centered in it and is cut where the line is.
+      const cut = time === 1 ? goal : .5 + (place(time) - .5) * root.parentElement!.clientWidth / root.clientWidth;
+      root.style.setProperty("--wipe", `${cut * 100}%`);
+      root.toggleAttribute("data-wiping", time < 1);
       const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch);
-      draw?.(reveal, [c,b*s,-a*s, 0,a,b, s,-b*c,a*c], zoom);
-      if (progress !== revision || pose.some((n,i) => n !== target[i])) {
+      draw?.(cut, [c,b*s,-a*s, 0,a,b, s,-b*c,a*c], zoom);
+      if (time < 1 || pose.some((n,i) => n !== target[i])) {
         frame = requestAnimationFrame(update);
       }
     }
@@ -122,7 +134,11 @@ export function Revision() {
     }, {signal});
     const size = new ResizeObserver(() => {
       const n = Math.min(1600, Math.round(canvas.clientWidth * devicePixelRatio));
-      if (canvas.width !== n) { canvas.width = canvas.height = n; invalidate(); }
+      if (canvas.width === n) return;
+      canvas.width = canvas.height = n;
+      // Now, since the new size has cleared the canvas.
+      cancelAnimationFrame(frame);
+      update(performance.now());
     });
     size.observe(canvas);
     function fallback() {

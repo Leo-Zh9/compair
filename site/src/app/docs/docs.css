@@ -36,7 +36,7 @@
   padding: 14px 0;
   border-right: 1px solid var(--home-line-strong);
 }
-.docs-contents p, .docs-kicker {
+.docs-contents p {
   margin: 0 0 8px;
   color: var(--home-ink-3);
   font-size: 12px;
@@ -54,7 +54,7 @@
 .docs-article { grid-area: article; min-width: 0; max-width: 720px; }
 .docs-intro { grid-area: intro; min-width: 0; max-width: 720px; padding-bottom: 28px; }
 .docs-intro h1 { font-size: clamp(32px, 4.4vw, 54px); line-height: 1.05; letter-spacing: -.045em; margin: 0 0 16px; font-weight: 630; }
-.docs-intro > p:not(.docs-kicker) { max-width: 64ch; font-size: 16px; margin: 0 0 20px; color: var(--home-ink-2); }
+.docs-intro > p { max-width: 64ch; font-size: 16px; margin: 0 0 20px; color: var(--home-ink-2); }
 .docs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .docs-article section {
   border-top: 1px solid var(--home-line-strong);
@@ -65,7 +65,7 @@
 .docs-article section p { color: var(--home-ink-2); margin: 0 0 12px; line-height: 1.65; }
 .docs-article section p:last-child { margin-bottom: 0; }
 .docs-article section a { color: var(--home-accent-blue); text-decoration: underline; text-underline-offset: 3px; }
-.docs-steps { margin: 0 0 14px; padding-left: 24px; color: var(--home-ink-2); }
+.docs-steps { list-style: decimal; margin: 0 0 14px; padding-left: 24px; color: var(--home-ink-2); }
 .docs-steps li { padding-left: 4px; margin-bottom: 10px; line-height: 1.65; }
 .docs-steps strong, .docs-note strong { color: var(--home-ink); }
 .docs-formats { margin: 18px 0; border: 1px solid var(--home-line-strong); border-radius: 10px; background: var(--home-surface); }

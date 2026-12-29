@@ -2,13 +2,15 @@
 
 Compair shows what changed between two versions of a CAD file, in the browser or on a GitHub pull request.
 
-[Review workbench](https://compair-cad.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
+[Open Studio](https://compair-cad.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
 
 ![A changed Jubilee extruder in Compair](docs/screenshots/review.png)
 
 ## In the browser
 
-Open the [review workbench](https://compair-cad.vercel.app/studio/?files=1) to compare a base model with up to four revisions, or two URDF, Xacro or DXF files. Check the units for STL, OBJ and BREP. It can also open a public pull request. Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, a public pull request's repository and paths, and any issue or pull request you linked.
+[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro or DXF files, or the files of a public pull request. Check the units for STL, OBJ and BREP. To look around first, open a sample: Jubilee Extruder, Gantry · 3 Versions, Stealthburner CW2 or Voron Tap.
+
+Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, a public pull request's repository and paths, and any issue or pull request you linked.
 
 ## On pull requests
 
@@ -97,7 +99,7 @@ The Action compares STEP pairs with exact geometry checks. Other shapes, and all
 
 ## Run locally
 
-Use the [local STEP CLI](docs/integrations/step-cli.md) for exact comparisons from a terminal. The [development guide](docs/development.md) covers the site and other tools. See also [reports on real revisions](results/real/README.md) and [benchmarks](docs/benchmarks.md).
+Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP comparisons in a terminal. To work on Compair, see the [development guide](docs/development.md). There are also [reports on real revisions](results/real/README.md) and [benchmarks](docs/benchmarks.md).
 
 ## License
 

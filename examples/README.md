@@ -1,7 +1,6 @@
-# CAD review samples
+# Example files
 
-The [review workflow](../.github/workflows/cad-report.yml) runs on pull requests that change supported files. It updates one comment on the pull request and keeps a JSON report for 14 days.
-
-- `bench-arm/arm.urdf` describes a robot arm with a 200 mm forearm. Compare it with [the longer version](../site/public/examples/arm-v2.urdf) to review mass, collision geometry and joint limits.
-- `bench-arm/mount.stl` is a 100 × 60 × 8 mm plate with one 8 mm through hole. Use millimetres when comparing revisions.
-- `gantry.step` is a two-axis gantry from the [fixture generator](../fixtures/generator). The manual workflow uses two revisions of this assembly to test exact STEP comparison.
+- `gantry-review/` holds two revisions of a designed gantry. The site shows them as the sample Gantry · 3 Versions.
+- `instrument-enclosure/` holds a small enclosure that the [example review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) on GitHub compares.
+- `gantry.step` is a two-axis gantry from the [fixture generator](../fixtures/generator). A manual run of the [review workflow](../.github/workflows/cad-report.yml) compares two of its commits with the exact STEP checks.
+- `bench-arm/mount.stl` is a 100 × 60 × 8 mm plate with one 8 mm hole, in millimetres.
