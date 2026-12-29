@@ -15,7 +15,7 @@ export async function checkThemeFoundation() {
   const routes = [
     ["", ".home", ".home-bar", ".home-bar nav a"],
     ["studio/?sample=jubilee-groovemount", ".studio-root", ".studio-topbar", ".studio-brand"],
-    ["compare/?sample=jubilee-groovemount", ".review-shell", ".studio-topbar", ".studio-brand"],
+    ["compare/?sample=jubilee-groovemount&view=wipe", ".studio-root", ".studio-topbar", ".studio-brand"],
   ];
   const check = async (page, theme) => {
     assert.deepEqual(await page.evaluate(() => ({
@@ -50,7 +50,6 @@ export async function checkThemeFoundation() {
             await p.locator(".studio-share-btn:enabled").waitFor();
             await p.locator(".studio-stage-fallback").waitFor();
           }
-          if (shell === ".review-shell") await p.locator(".change").first().waitFor();
           await p.keyboard.press("Tab");
           const target = p.locator(focus).first();
           await target.focus();

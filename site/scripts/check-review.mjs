@@ -5,12 +5,52 @@ import { checkCompactSplit } from "./check-compact-split.mjs";
 import { checkReviewEntry } from "./check-review-entry.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
+// Studio's window for files and pull requests, and the state after it has compared.
+const picker = (p) => p.getByRole("dialog", { name: "Files and versions" });
+const ready = async (p) => {
+  await p.locator(".studio-progress-hud").waitFor({ state: "hidden" });
+  await p.locator(".studio-share-btn:enabled").waitFor();
+};
+const openPicker = async (p, tab = "Local files") => {
+  await p.locator(".studio-topbar").waitFor();
+  if (!await picker(p).isVisible()) await p.locator(".studio-files-trigger").click();
+  await picker(p).getByRole("tab", { name: tab }).click();
+};
+const chooseFiles = async (p, files) => {
+  await openPicker(p);
+  for (const [i, file] of files.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+  await picker(p).getByRole("button", { name: /^Compare( \d versions)?$/ }).click();
+};
+const compareFiles = async (p, files) => {
+  await chooseFiles(p, files);
+  await picker(p).waitFor({ state: "hidden" });
+  await ready(p);
+};
+const openPull = async (p, link) => {
+  await openPicker(p, "Pull request");
+  await picker(p).getByRole("textbox", { name: "GitHub pull request URL" }).fill(link);
+  await picker(p).getByRole("button", { name: "Open pull request" }).click();
+};
+const listed = (p) => p.getByRole("group", { name: "Detected changes" }).locator("[data-review-change]");
+const textFile = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+const linkOf = async (p) => {
+  await p.locator(".studio-share-btn").click();
+  const link = await p.getByLabel("Shareable link").inputValue();
+  await p.getByRole("button", { name: "Close share dialog" }).click();
+  return link;
+};
+// A plate, 200 x 100, with one hole that grows
+const drawingPair = (...radii) => (radii.length ? radii : [10, 15]).map((radius, i) => textFile(`plate-${i + 1}.dxf`, ["0", "SECTION", "2", "ENTITIES",
+  "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100",
+  "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n")));
+
 // Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
 async function homeFormats() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
@@ -449,13 +489,19 @@ async function touchFiles() {
       const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: touch, hasTouch: touch });
       p.setDefaultTimeout(18000);
       await p.goto(root + "compare/?files=1");
-      await p.locator(".file-dialog").waitFor();
-      const accepted = await p.locator("input[type=file]").evaluateAll((all) => all.map((field) => field.accept));
+      await picker(p).waitFor();
+      const accepted = await picker(p).locator("input[type=file]").evaluateAll((all) => all.map((field) => field.accept));
       assert.equal(accepted.length, 2);
       for (const accept of accepted) assert.equal(accept.split(",").includes(".step"), !touch);
       if (touch) assert.deepEqual(accepted, ["", ""]);
-      await p.locator("input[type=file]").first().setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
-      await p.getByText("notes.txt is unsupported.").waitFor();
+      const compare = picker(p).getByRole("button", { name: "Compare", exact: true });
+      const said = async (text, ...files) => {
+        for (const [i, file] of files.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+        await picker(p).getByRole("alert").filter({ hasText: text }).waitFor();
+        assert.equal(await compare.isDisabled(), true);
+      };
+      await said("notes.txt is unsupported.", textFile("notes.txt", "a"), textFile("new.obj", "a"));
+      await said("Select two 3D models, two robot descriptions or two DXF drawings.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
       await p.close();
     }
     console.log("a touch screen offers all files");
@@ -476,19 +522,27 @@ async function previewNames() {
       body: readFileSync(fixture(route.request().url().includes(old) ? "arm-v1.urdf" : "arm-v2.urdf")),
     }));
     const link = new URLSearchParams({ repo: "owner/robot", pr: "1", run: "2", base: old, head: next, unit: "mm", t: "0.15", index: "0" });
-    for (const name of ["left_shoulder.urdf", "right_shoulder.urdf", "gripper_with_camera.urdf"]) for (const side of ["old", "new"]) link.append(side, name);
+    for (const name of ["left_shoulder.urdf", "right_shoulder.urdf", "gripper_with_camera_and_light.urdf"]) for (const side of ["old", "new"]) link.append(side, name);
     await p.goto(root + "compare/?preview=1#" + link);
-    await p.locator(".pr-preview .change").first().waitFor();
+    await ready(p);
+    const file = p.locator(".studio-pr-scope-file"), select = picker(p).locator("#studio-pr-file");
     for (const [width, height] of [[320, 640], [390, 660], [660, 390], [1024, 768], [1440, 900]]) {
       await p.setViewportSize({ width, height });
-      const right = (part) => p.locator(part).evaluate((el) => el.getBoundingClientRect().right);
-      const [names, menu, stage] = [await right(".preview-files"), await right(".mode-select"), await right(".stage")];
-      assert.ok(names < menu && menu <= stage + 0.5 && stage <= width, `${width}: names end at ${names}, menu at ${menu}, stage at ${stage}`);
+      const drawer = p.getByRole("dialog", { name: "Inspector" });
+      if (await drawer.count()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+      const [name, trigger] = [await file.boundingBox(), await p.locator(".studio-files-trigger").boundingBox()];
+      for (const box of [name, trigger]) assert.ok(box.x >= 0 && box.x + box.width <= width, `${width}: ends at ${box.x + box.width}`);
+      await p.locator(".studio-files-trigger").click();
+      await select.waitFor();
+      const box = await select.boundingBox();
+      assert.ok(box.width > 40 && box.x >= 0 && box.x + box.width <= width, `the file menu is on the page at ${width}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "preview overflow " + width);
+      await picker(p).getByRole("button", { name: "Close modal" }).click();
     }
     await p.setViewportSize({ width: 390, height: 660 });
-    await p.locator(".preview-files button").last().click();
-    await p.locator(".report-title h2").filter({ hasText: "gripper_with_camera.urdf" }).waitFor();
+    await p.locator(".studio-files-trigger").click();
+    await select.selectOption("2");
+    await file.filter({ hasText: "gripper_with_camera_and_light.urdf" }).waitFor();
     console.log("the names of the changed files fit on a phone");
   } finally {
     await browser.close();
@@ -508,15 +562,14 @@ async function endlessBrep() {
       p.setDefaultTimeout(18000);
       await p.clock.install();
       await p.route("**/parse-worker.js", (route) => route.fulfill({ contentType: "text/javascript", body: `self.onmessage=()=>self.postMessage({progress:${JSON.stringify(progress)}})` }));
-      await p.goto(root + "compare/?files=1");
-      for (const i of [0, 1]) await p.locator("input[type=file]").nth(i).setInputFiles({ name: `part-${i}.${type}`, mimeType: "text/plain", buffer: Buffer.from("a") });
-      await p.getByRole("button", { name: "Compare in this browser" }).click();
-      await p.getByText(progress).waitFor();
+      await p.goto(root + "studio/?files=1");
+      await chooseFiles(p, [0, 1].map((i) => textFile(`part-${i}.${type}`, "a")));
+      await p.locator(".studio-progress-hud").getByText(progress).waitFor();
       await p.clock.fastForward(115_000);
       await p.waitForTimeout(300);
-      assert.equal(await p.getByText("Could not compare.").count(), 0, "it stops too early");
+      assert.equal(await picker(p).count(), 0, "it stops too early");
       await p.clock.fastForward(6000);
-      await p.getByText("Could not compare. " + message).waitFor();
+      await picker(p).getByRole("alert").getByText(message, { exact: true }).waitFor();
       await p.close();
     }
     console.log("a BREP file that is never read ends with a reason");
@@ -546,24 +599,26 @@ async function refusedWebGL() {
       };
       if (fault === "other") WebGL2RenderingContext.prototype.getExtension = () => { throw new Error("WebGLExtensions failed"); };
     }, fault);
-    await p.goto(root + "compare/?sample=jubilee-groovemount");
-    return { p, sentence: p.locator(".viewport [role=status]"), canvas: p.locator(".viewport canvas") };
+    await p.goto(root + "studio/?files=1");
+    await chooseFiles(p, drawingPair());
+    return { p, sentence: p.locator(".studio-stage-fallback"), canvas: p.locator(".studio-drawing canvas"),
+      mode: (name) => p.getByRole("button", { name, exact: true }).click() };
   };
   try {
     for (const fault of ["refused", "throws"]) {
-      const { p, sentence, canvas } = await open(fault);
-      await sentence.filter({ hasText: "3D view is not available" }).waitFor();
-      await p.locator(".change").first().waitFor();
-      // Another mode tries again, and so does another sample.
+      const { p, sentence, canvas, mode } = await open(fault);
+      await sentence.filter({ hasText: "Drawing view unavailable" }).waitFor();
+      await listed(p).first().waitFor();
+      // Another mode tries again, and so does another drawing.
       const requests = await p.evaluate(() => window.requests);
-      await p.getByLabel("Comparison mode").selectOption("overlay");
+      await mode("Side by side");
       await p.waitForFunction((n) => window.requests > n, requests);
       await sentence.waitFor();
       await canvas.waitFor({ state: "detached" });
       await p.evaluate(() => { window.fault = ""; });
-      if (fault === "refused") await p.getByLabel("Comparison mode").selectOption("wipe");
-      else await p.getByRole("button", { name: "Stealthburner", exact: true }).click();
-      await canvas.waitFor();
+      if (fault === "refused") await mode("Single view");
+      else await compareFiles(p, drawingPair(12, 18));
+      await canvas.first().waitFor();
       await sentence.waitFor({ state: "detached" });
       await p.waitForTimeout(500);
       assert.equal(await sentence.count(), 0);
@@ -572,8 +627,8 @@ async function refusedWebGL() {
     // A fault of our own is not the browser's, whatever its text.
     const { p } = await open("other");
     await p.getByText(/page couldn.t load/i).waitFor();
-    assert.equal(await p.getByText("3D view is not available").count(), 0);
-    console.log("a refused 3D view is tried again, and other faults show");
+    assert.equal(await p.getByText("Drawing view unavailable").count(), 0);
+    console.log("a refused drawing view is tried again, and other faults show");
   } finally {
     await browser.close();
   }
@@ -591,62 +646,37 @@ async function withoutWebGL() {
     p.on("pageerror", (e) => errors.push(e.message));
     const btn = (name) => p.getByRole("button", { name, exact: true });
     const review = async (tabs) => {
-      const selected = p.locator(".change[aria-pressed=true]");
-      await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(500); // a sample can open with its change selected
-      if (!await selected.count()) await p.locator(".change").first().click();
-      await selected.waitFor();
-      const sentence = p.locator(".viewport [role=status]");
-      assert.equal((await sentence.innerText()).trim(), "3D view is not available in this browser. The list of changes works without it.");
-      await p.locator(".review-state select").selectOption("investigate");
-      await btn("Filter").click();
-      await p.getByLabel("Review status").selectOption("investigate");
-      assert.equal(await p.locator(".change").count(), 1);
-      await btn("Hide filters").click();
-      assert.equal(await p.locator(".change").count(), 1);
-      await btn("Filter (active)").click();
-      assert.equal(await p.getByLabel("Review status").inputValue(), "investigate");
-      await btn("Reset filters").click();
-      await btn("Hide filters").click();
+      await ready(p);
+      await p.getByText("The change list and report download still work.").waitFor();
+      assert.equal(await p.locator(".studio-stage-fallback").count(), 1);
+      await p.getByRole("tab", { name: /^Changes/ }).click();
+      await listed(p).first().click();
+      await btn("Flag").click();
+      assert.equal(await btn("Flag").getAttribute("aria-pressed"), "true");
+      assert.deepEqual((await p.getByRole("tab").allTextContents()).map((text) => text.replace(/\d+$/, "").trim()), ["Changes", ...tabs]);
       for (const name of tabs) {
-        await p.getByRole("tab", { name, exact: true }).click();
-        assert.ok((await p.locator("[role=tabpanel]").innerText()).trim());
+        await p.getByRole("tab", { name }).click();
+        assert.ok((await p.locator(".studio-panel").innerText()).length > 60, name);
       }
-      for (const name of ["Save Markdown ↓", "Save JSON ↓"]) {
+      await btn("Share link").click();
+      for (const name of ["Save Markdown", "Save JSON"]) {
         const saved = p.waitForEvent("download");
         await btn(name).click();
         assert.match(readFileSync(await (await saved).path(), "utf8"), /investigate/);
       }
+      await btn("Close share dialog").click();
     };
     await p.goto(root + "compare/?sample=voron-tap-r6-r8");
-    await review(["Parts", "BOM", "Report"]);
-    await btn("Jubilee").click();
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    await review(["Parts", "BOM", "Report"]);
-    await p.getByRole("button", { name: /Compare files/ }).click();
-    for (const [i, name] of ["arm-v1.urdf", "arm-v2.urdf"].entries()) await p.locator("input[type=file]").nth(i).setInputFiles(fixture(name));
-    await btn("Compare in this browser").click();
-    await p.locator(".file-dialog").waitFor({ state: "hidden" });
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    await review(["Parts", "Report"]);
-    // The place of the view holds one sentence, also when every part is hidden.
-    await p.getByRole("button", { name: /Compare files/ }).click();
-    for (const [i, height] of [1, 2].entries()) await p.locator("input[type=file]").nth(i).setInputFiles({
-      name: `tip-${i}.obj`, mimeType: "text/plain", buffer: Buffer.from(`o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\no foot\nv 50 0 0\nv 59 0 0\nv 50 9 0\nv 50 0 3\nf 5 7 6\nf 5 6 8\nf 6 7 8\nf 7 5 8\n`) });
-    await btn("Compare in this browser").click();
-    await p.locator(".file-dialog").waitFor({ state: "hidden" });
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    // Own files open selected. Without a view there is nothing to go closer to, so a click clears.
-    await p.locator(".change[aria-pressed=true]").click();
-    assert.equal(await p.locator(".change[aria-pressed=true]").count(), 0);
-    await p.locator(".change").first().click();
-    await btn("Hide").click();
-    await p.getByRole("tab", { name: "Parts", exact: true }).click();
-    await btn("Hide matches").click();
-    await p.getByText("Hidden (2)").waitFor({ state: "attached" });
-    await btn("Show all").waitFor();
-    assert.equal(await p.getByText("All parts hidden").count(), 0);
-    assert.equal(await p.locator(".viewport [role=status]").count(), 1);
+    await review(["All parts", "BOM", "Report"]);
+    await p.goto(root + "studio/?sample=jubilee-groovemount");
+    await review(["All parts", "BOM", "Report"]);
+    assert.equal(await p.locator(".studio-result-origin").count(), 0, "the origin is a note of the list");
+    await p.getByRole("tab", { name: /^Changes/ }).click();
+    assert.equal(await p.locator(".studio-result-origin").innerText(), "Prepared sample result from an exact STEP comparison.");
+    for (const files of [["arm-v1.urdf", "arm-v2.urdf"].map(fixture), drawingPair()]) {
+      await compareFiles(p, files);
+      await review(["All parts", "Report"]);
+    }
     // A pull request preview downloads both revisions from GitHub.
     const [old, next] = ["a", "b"].map((c) => c.repeat(40));
     await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({
@@ -655,73 +685,70 @@ async function withoutWebGL() {
     }));
     await p.goto(root + "compare/?preview=1#" + new URLSearchParams({ repo: "owner/robot", pr: "1", run: "2", base: old, head: next,
       unit: "mm", t: "0.15", index: "0", old: "arm.urdf", new: "arm.urdf" }));
-    await p.locator(".pr-preview").waitFor();
-    await review(["Parts", "Report"]);
-    // Studio has no view either, and says what still works.
-    await p.goto(root + "studio/?sample=jubilee-groovemount");
-    await p.getByText("The change list and report download still work.").waitFor();
-    assert.equal(await p.locator(".studio-result-origin").innerText(), "Prepared sample result from an exact STEP comparison.");
-    await p.locator(".studio-list-row").first().click();
-    await btn("Flag").click();
-    await btn("Share link").click();
-    for (const name of ["Save Markdown", "Save JSON"]) {
-      const saved = p.waitForEvent("download");
-      await btn(name).click();
-      assert.match(readFileSync(await (await saved).path(), "utf8"), /investigate/);
-    }
+    await p.locator(".studio-pr-scope").waitFor();
+    await review(["All parts", "Report"]);
     assert.deepEqual(errors, []);
     console.log("the review works without WebGL");
   } finally {
     await browser.close();
   }
 }
-// Decisions and flags that were saved under the earlier name are still there, and a cleared one stays cleared.
+// Decisions and flags that the earlier viewer saved are still there, and a cleared one stays cleared.
 async function earlierSaves() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   try {
     const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     p.setDefaultTimeout(18000);
     const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-    const verdict = p.locator(".review-state select");
-    const select = async () => {
-      await p.locator(".change").first().waitFor();
-      await p.waitForTimeout(500);
-      if (!await p.locator(".change[aria-pressed=true]").count()) await p.locator(".change").first().click();
+    const tip = (height) => textFile("tip.obj", `o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n`);
+    const sha = (file) => createHash("sha256").update(file.buffer).digest("hex");
+    const pair = [1, 2].map(tip), [base, head] = pair.map(sha);
+    const flag = p.getByRole("button", { name: "Flag", exact: true });
+    const flagged = async () => {
+      await listed(p).first().click();
+      return await flag.getAttribute("aria-pressed") === "true";
     };
-    const sample = async () => {
-      await p.goto(root + "compare/?sample=voron-tap-r6-r8");
-      await select();
-    };
-    const compare = async (...heights) => {
-      await p.goto(root + "compare/");
-      await p.getByRole("button", { name: /Compare files/ }).click();
-      for (const [i, height] of heights.entries()) await p.locator("input[type=file]").nth(i).setInputFiles({ name: "tip.obj", mimeType: "text/plain",
-        buffer: Buffer.from(`o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n`) });
-      await p.getByRole("button", { name: "Compare in this browser", exact: true }).click();
-      await p.locator(".file-dialog").waitFor({ state: "hidden" });
-      await p.getByRole("tab", { name: "Changes", exact: true }).click();
-      await select();
-    };
-    await sample();
-    await verdict.selectOption("investigate");
-    await compare(1, 2);
-    await verdict.selectOption("investigate");
-    const moved = await p.evaluate(() => Object.keys(localStorage).filter((key) => /^compair:(sample|local|check):/.test(key)).map((key) => {
-      localStorage.setItem(key.replace("compair:", "datum:"), localStorage.getItem(key));
-      localStorage.removeItem(key);
-      return key.split(":")[1];
-    }).sort());
-    assert.deepEqual(moved, ["check", "local", "sample"]);
-    await compare(2, 3);
-    await p.getByText("1 flagged on the prior revision").waitFor();
-    await compare(1, 2);
-    assert.equal(await verdict.inputValue(), "investigate");
-    await verdict.selectOption("");
-    await compare(1, 2);
-    assert.equal(await verdict.inputValue(), "");
-    await sample();
-    assert.equal(await verdict.inputValue(), "investigate");
-    console.log("reviews saved under the earlier name are still there");
+    const stored = () => p.evaluate(() => Object.keys(localStorage).filter((key) => /^\w+:(sample|local|github|check):/.test(key)).sort());
+    const sample = JSON.parse(readFileSync(new URL("../src/sample-index.json", import.meta.url), "utf8")).find(({ name }) => name === "voron-tap-r6-r8");
+    const revision = [sample.base, sample.head].map(({ commit }) => commit.slice(0, 12)).join("-");
+    const [old, next] = ["a", "b"].map((c) => c.repeat(40)), files = { old: "tip.obj", next: "tip.obj" };
+    const github = "compair:github:" + JSON.stringify(["owner/tip", old, next, files, { base: "mm", head: "mm", tolerance: 0.15 }]);
+    // The names that the earlier viewer used, and those from before the product had its present name.
+    for (const product of ["compair:", "datum:"]) {
+      await p.goto(root + "docs/");
+      await p.evaluate(([product, keys]) => {
+        localStorage.clear();
+        for (const [key, value] of keys) localStorage.setItem(key.replace("compair:", product), value);
+      }, [product, [[`compair:sample:voron-tap-r6-r8:${revision}`, '{"0":"investigate"}'], [`compair:local:${base}:${head}:mm,mm,0.15:v2`, '{"0":"investigate"}'],
+        [github, '{"0":"investigate"}'], [`compair:check:${head}`, '["tip.obj"]']]]);
+      await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=0");
+      await ready(p);
+      await flag.waitFor();
+      assert.equal(await flag.getAttribute("aria-pressed"), "true");
+      await p.goto(root + "studio/?files=1");
+      await compareFiles(p, pair);
+      assert.equal(await flagged(), true);
+      await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" },
+        body: pair[route.request().url().includes(old) ? 0 : 1].buffer }));
+      const preview = new URLSearchParams({ repo: "owner/tip", pr: "1", base: old, head: next, unit: "mm", t: "0.15", index: "0", old: files.old, new: files.next });
+      await p.goto(root + "compare/?preview=1#" + preview);
+      await ready(p);
+      assert.equal(await flagged(), true);
+      assert.deepEqual(await stored(), [`${product}check:${head}`], "a moved entry is gone");
+      // What was flagged in a file is said when it is the old one of the next pair.
+      await p.goto(root + "studio/?files=1");
+      await compareFiles(p, [tip(2), tip(3)]);
+      await p.getByText("Flagged on the previous revision: tip.obj.").waitFor();
+      // A cleared decision stays cleared.
+      await compareFiles(p, pair);
+      assert.equal(await flagged(), true);
+      await flag.click();
+      await compareFiles(p, pair);
+      assert.equal(await flagged(), false);
+      await compareFiles(p, [tip(2), tip(3)]);
+      assert.equal(await p.getByText("Flagged on the previous revision").count(), 0);
+    }
+    console.log("reviews saved by the earlier viewer are still there");
   } finally {
     await browser.close();
   }
@@ -733,56 +760,53 @@ async function drawings() {
     args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  // A plate, 200 x 100, with one hole that grows
-  const plate = (radius) => ["0", "SECTION", "2", "ENTITIES",
-    "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100",
-    "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n");
   const [old, next] = ["a", "b"].map((c) => c.repeat(40));
   try {
     for (const deviceScaleFactor of [1, 2]) {
       // Give the fitted plate room vertically after a downward drag and zoom.
-      // The width check still exercises the full-width review viewport.
-      const p = await browser.newPage({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor, reducedMotion: "reduce",
-        permissions: ["clipboard-write", "clipboard-read"] });
+      const p = await browser.newPage({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor, reducedMotion: "reduce" });
       p.setDefaultTimeout(18000);
       const btn = (name) => p.getByRole("button", { name, exact: true });
+      const [thin, thick] = drawingPair();
       await p.route("https://raw.githubusercontent.com/**", (route) => route.fulfill({
-        headers: { "access-control-allow-origin": "*" }, body: plate(route.request().url().includes(old) ? 10 : 15) }));
-      const canvas = p.locator(".viewport canvas");
+        headers: { "access-control-allow-origin": "*" }, body: (route.request().url().includes(old) ? thin : thick).buffer }));
+      const canvas = p.locator(".studio-drawing canvas");
       const link = async () => {
         await p.waitForTimeout(300);
-        await p.locator(".copy-view").click();
-        return p.evaluate(() => navigator.clipboard.readText());
+        return linkOf(p);
       };
-      const camera = async (id = "wipe", flat = true) => {
+      const camera = async () => {
         const url = new URL(await link());
-        const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam").split(",").map(Number);
+        const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get("cam").split(",").map(Number);
         const [x, y, distance] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
-        assert.equal(Math.hypot(x, y) < 0.001 * distance, flat, "from straight above");
+        assert.ok(Math.hypot(x, y) < 0.001 * distance, "from straight above");
         return { distance, target: cam.slice(3, 5) };
       };
       // Where the plate is on the page, and the least width of its lines, both in CSS pixels
       const drawn = async (view = canvas) => {
         await p.waitForTimeout(300);
         const place = await view.boundingBox();
+        const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .revision-label { visibility: hidden !important }" });
         const found = await p.evaluate(async ([png, scale]) => {
           const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
           const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
           c.drawImage(image, 0, 0);
           const { data, width, height } = c.getImageData(0, 0, image.width, image.height);
-          const ink = (x, y) => data[4 * (y * width + x) + 1] / 160; // the green of the lines
+          // Dark lines on light paper: how much of the way from the paper to the unchanged ink.
+          const ink = (x, y) => (240 - data[4 * (y * width + x) + 1]) / 90;
           let [left, top, right, bottom] = [width, height, 0, 0];
-          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (ink(x, y) > 0.3) {
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (ink(x, y) > 0.45) {
             [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
           }
           let line = Infinity; // the lower side of the plate
           for (let x = left + 9; x < right - 9; x++) {
             let sum = 0;
-            for (let y = bottom - 5; y < Math.min(height, bottom + 4); y++) sum += ink(x, y);
+            for (let y = bottom - 5; y < Math.min(height, bottom + 4); y++) sum += Math.max(0, ink(x, y));
             line = Math.min(line, sum);
           }
           return [left, top, right, bottom, line].map((v) => v / scale);
         }, [(await view.screenshot()).toString("base64"), deviceScaleFactor]);
+        await hidden.evaluate((el) => el.remove());
         const [left, top, right, bottom, line] = found;
         return { left: place.x + left, top: place.y + top, right: place.x + right, bottom: place.y + bottom, line, place };
       };
@@ -790,11 +814,11 @@ async function drawings() {
       const url = root + "compare/?preview=1#" + new URLSearchParams({ repo: "owner/plate", pr: "1", run: "2", base: old, head: next,
         unit: "mm", t: "0.15", index: "0", old: "plate.dxf", new: "plate.dxf" });
       await p.goto(url);
-      await p.locator(".change").first().waitFor();
+      await ready(p);
+      await p.getByRole("region", { name: "Drawing view" }).waitFor();
       await p.waitForTimeout(700);
-      if (await btn("Clear selection").count()) await btn("Clear selection").click();
-      await p.getByLabel("Comparison mode").selectOption("wipe");
-      await btn("Fit").click();
+      await btn("Wipe").click();
+      await btn("Reset view").click();
       const start = await drawn(), whole = await camera();
       assert.ok(start.line >= 1, "a line is " + start.line + " pixels wide");
       near(start.right - start.left, start.place.width / 1.06, 4);
@@ -817,61 +841,53 @@ async function drawings() {
       const zoomed = await drawn();
       near(zoomed.left, moved.left, 3);
       near(zoomed.top, moved.top, 3);
-      const zoomedCamera = await camera();
-      assert.ok(zoomedCamera.distance < 0.9 * whole.distance);
-      const expectedBottom = moved.top + (moved.bottom - moved.top) * whole.distance / zoomedCamera.distance;
-      assert.ok(expectedBottom < zoomed.place.y + zoomed.place.height - 5, "the lower side stays visible for measuring line width");
-      near(zoomed.bottom, expectedBottom, 5);
+      assert.ok((await camera()).distance < 0.9 * whole.distance);
       assert.ok(zoomed.line >= 1, "a zoomed line is " + zoomed.line + " pixels wide");
-      await btn("Fit").click();
+      await btn("Reset view").click();
       near((await drawn()).left, start.left);
 
       // The arrow keys move the view.
       await p.getByRole("application", { name: /Drawing, arrow keys move/ }).press("ArrowRight");
       assert.ok((await camera()).target[0] > whole.target[0] + 5);
-      await btn("Fit").click();
+      await btn("Reset view").click();
+      await p.waitForTimeout(300);
 
-      // Clicking near a line selects it, and what is around it stays in view.
+      // Clicking near a line selects it.
       const scale = (start.right - start.left) / 200;
       await p.mouse.click(start.left + 65 * scale + 4, start.top + 50 * scale);
-      await p.locator(".change[aria-pressed=true]").waitFor();
-      await p.waitForTimeout(700);
-      const { distance } = await camera();
-      assert.ok(distance < 0.9 * whole.distance && distance > 0.3 * whole.distance);
+      await listed(p).and(p.locator("[aria-pressed=true]")).waitFor();
       const selected = await link();
-      if (await btn("Clear selection").count()) await btn("Clear selection").click();
-      await btn("Fit").click();
+      assert.match(selected, /sel=c%3A0/);
+      await p.keyboard.press("Escape");
+      await btn("Reset view").click();
 
-      for (const [mode, panes] of [["overlay", ["overlay"]], ["split", ["base", "head"]], ["wipe", ["wipe"]]]) {
-        await p.getByLabel("Comparison mode").selectOption(mode);
-        await p.waitForFunction((n) => document.querySelectorAll(".viewport canvas").length === n, panes.length);
-        for (const [i, id] of panes.entries()) {
+      for (const [mode, panes] of [["Standard", 1], ["Overlay", 1], ["Side by side", 2]]) {
+        await btn(mode).click();
+        await p.waitForFunction((n) => document.querySelectorAll(".studio-drawing canvas").length === n, panes);
+        for (let i = 0; i < panes; i++) {
           const { left, right, line, place } = await drawn(canvas.nth(i));
           near(right - left, place.width / 1.06, 4);
           assert.ok(line >= 1, `${mode}: a line is ${line} pixels wide`);
-          await camera(id);
         }
+        await camera();
       }
 
       // A link from before drawings were flat has a camera at the side.
       await p.goto("about:blank");
-      await p.goto(selected.replace(/wipeCam=[^&]*/, "wipeCam=" + encodeURIComponent("300,-200,150,100,50,0,0")));
-      await p.locator(".change").first().waitFor();
+      await p.goto(url + "&view=wipe&pos=50&change=0&wipeCam=" + encodeURIComponent("300,-200,150,100,50,0,0"));
+      await ready(p);
       await p.waitForTimeout(700);
+      assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
       near((await camera()).distance, Math.hypot(200, 250, 150), 1);
       assert.ok((await drawn()).right > 0);
 
-      // A model after a drawing is seen from the side again.
-      const plates = [10, 15].map((r) => ({ name: `plate-${r}.dxf`, mimeType: "text/plain", buffer: Buffer.from(plate(r)) }));
+      // A robot after a drawing has the 3D view again.
       const arms = ["arm-v1.urdf", "arm-v2.urdf"].map(fixture);
-      await p.goto(root + "compare/?files=1");
-      for (const [pair, name] of [[plates, /Drawing, arrow keys move/], [arms, /3D model, arrow keys turn/], [plates, /Drawing/]]) {
-        await p.locator(".file-dialog").waitFor();
-        for (const [i, file] of pair.entries()) await p.locator("input[type=file]").nth(i).setInputFiles(file);
-        await btn("Compare in this browser").click();
-        await p.getByRole("application", { name }).waitFor();
-        await camera("wipe", pair === plates);
-        await p.getByRole("button", { name: /Compare files/ }).click();
+      await p.goto(root + "studio/?files=1");
+      for (const [pair, flat] of [[drawingPair(), 1], [arms, 0], [drawingPair(), 1]]) {
+        await compareFiles(p, pair);
+        assert.equal(await p.getByRole("region", { name: "Drawing view" }).count(), flat);
+        await p.locator("canvas").first().waitFor();
       }
       await p.close();
     }
@@ -902,13 +918,6 @@ async function mainReview() {
     });
     p.setDefaultTimeout(18000);
     const btn = (name) => p.getByRole("button", { name, exact: true });
-    const compare = () => btn("Compare in this browser");
-    const picker = () => p.locator(".file-dialog");
-    const open = async () => {
-      await p.getByRole("button", { name: /Compare files/ }).click();
-      await picker().waitFor();
-    };
-    const change = () => p.locator(".change[aria-pressed=true]");
     async function files(a, b) {
       for (const [i, name] of [a, b].entries()) await p.locator("input[type=file]").nth(i).setInputFiles(name);
     }
@@ -1012,11 +1021,9 @@ async function mainReview() {
       await p.waitForFunction((url) => location.href === url, address);
       await setup.waitFor({ state: opened ? "visible" : "hidden" });
     };
-    const voron = root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79&hide=3";
-    for (const [address, open] of [[root, root + "?setup=1"], [root + "#github", root + "?setup=1#github"], [voron, voron + "&setup=1"]]) {
+    for (const [address, open] of [[root, root + "?setup=1"], [root + "#github", root + "?setup=1#github"]]) {
       await p.goto("about:blank");
       await p.goto(address);
-      if (address === voron) await p.locator(".change[aria-pressed=true]").waitFor();
       await btn("GitHub setup").click();
       await inSetup(open, true);
       await btn("Close").click();
@@ -1031,35 +1038,28 @@ async function mainReview() {
       await inSetup(open, true);
       await p.keyboard.press("Escape");
       await inSetup(address, false);
-      if (address === voron) await p.locator(".change[aria-pressed=true]").waitFor();
       await p.goto("about:blank");
       await p.goto(open);
       await inSetup(open, true);
       await btn("Close").click();
       await inSetup(address, false);
     }
-    // Another sample was chosen in between. Forward and Back show the one that the address names.
-    await p.goto(voron);
-    await btn("GitHub setup").click();
-    await inSetup(voron + "&setup=1", true);
-    await btn("Close").click();
-    await inSetup(voron, false);
-    await btn("Stealthburner").click();
-    const other = root + "compare/?sample=stealthburner-cw2";
-    const shows = (name) => p.locator(".models button[aria-pressed=true]").filter({ hasText: name }).waitFor();
-    await p.goForward();
-    await inSetup(voron + "&setup=1", true);
-    await shows("Voron Tap");
-    await p.goBack();
-    await inSetup(other, false);
-    await shows("Stealthburner");
-    await p.goto(root + "compare/?setup=1");
-    await inSetup(root + "compare/?sample=jubilee-groovemount&setup=1", true);
-    await btn("Close").click();
-    await inSetup(root + "compare/?sample=jubilee-groovemount", false);
+    // Links to the setup window over a review open it over Studio, which stays when it closes.
+    for (const [address, close] of [["compare/?setup=1", "Close"], ["compare/?sample=voron-tap-r6-r8&view=wipe&change=79&hide=3&setup=1", "Close"], ["studio/?setup=1", ""]]) {
+      await p.goto("about:blank");
+      await p.goto(root + address);
+      await setup.waitFor();
+      await ready(p);
+      if (close) await btn(close).click();
+      else await p.keyboard.press("Escape");
+      await setup.waitFor({ state: "hidden" });
+      await p.waitForFunction(() => location.pathname.endsWith("/studio/") && !location.search.includes("setup"));
+      if (address.includes("change=79")) await p.locator("[data-review-change='79'][aria-pressed=true]").waitFor();
+    }
     await p.goto(root + "compare/?files=1&setup=1");
-    await picker().waitFor();
-    await inSetup(root + "compare/?files=1", false);
+    await picker(p).waitFor();
+    assert.equal(p.url(), root + "studio/?files=1");
+    assert.equal(await setup.isVisible(), false);
     await p.goto(root);
     console.log("Homepage, workflow settings and downloads passed");
     await p.getByRole("link", { name: "Explore sample" }).click();
@@ -1236,7 +1236,7 @@ async function mainReview() {
     await p.getByRole("button", { name: "Choose files", exact: true }).click();
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
-    // Local links reopen the picker rather than sharing unverified geometry or view state.
+    // A link for local files holds the view and which files belong to it, but neither their contents nor their names.
     const localMesh = (height) => ({
       name: `local-${height}.obj`, mimeType: "text/plain",
       buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`),
@@ -1247,8 +1247,10 @@ async function mainReview() {
     const localShare = p.getByRole("button", { name: "Share link", exact: true });
     await p.waitForFunction(() => !document.querySelector(".studio-share-btn").disabled);
     await localShare.click();
-    assert.equal(await p.getByLabel("Shareable link").inputValue(), root + "studio/?files=1");
-    await p.getByText("Opens the file picker. Files and review state are not included.").waitFor();
+    const localLink = await p.getByLabel("Shareable link").inputValue();
+    assert.match(localLink, /\/studio\/\?files=1#pair=[0-9a-f]{64}-[0-9a-f]{64}&units=mm%2Cmm%2C0\.15%2Cauto&/);
+    assert.doesNotMatch(localLink, /local-2/);
+    await p.getByText("Holds this view, not your files. Send the files too.").waitFor();
     const localReport = JSON.parse(await readExport("Save JSON"));
     assert.equal(localReport.title, "local-20.obj → local-24.obj");
     assert.equal(localReport.source, "");
@@ -1268,1205 +1270,231 @@ async function mainReview() {
     assert.equal(p.url(), root + "studio/?sample=jubilee-groovemount");
     assert.equal(await p.getByText("Unrelated local label", { exact: true }).count(), 0);
     assert.equal(await p.getByRole("region", { name: "Selected part details" }).count(), 0);
+    // A link of the earlier viewer opens in Studio, with its change and its slider.
     await p.goto(root + "?sample=jubilee-groovemount&view=wipe&change=0");
-    await p.waitForURL(root + "compare/?sample=jubilee-groovemount&view=wipe&change=0");
+    await p.waitForURL((url) => url.pathname.endsWith("/studio/") && url.search === "?sample=jubilee-groovemount&view=wipe&change=0");
+    await ready(p);
+    assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
+    assert.equal(await listed(p).and(p.locator("[aria-pressed=true]")).count(), 1);
+
+    // A robot in Studio: its rows, values and report.
+    const rows = listed(p), row = (name) => rows.filter({ hasText: name }).first(), details = p.getByRole("region", { name: "Selected part details" });
+    const flagged = () => btn("Flag").getAttribute("aria-pressed");
+    const saveReport = async () => {
+      await btn("Share link").click();
+      const json = JSON.parse(await readExport("Save JSON"));
+      await btn("Close share dialog").click();
+      return json;
+    };
     await p.goto(root + "compare/?files=1");
-    await picker().waitFor();
-    await files({ name: "old.obj", mimeType: "text/plain", buffer: Buffer.from("abc") }, head);
-    assert.equal(await compare().isDisabled(), true);
-    await p.getByText(/Select two 3D/).waitFor();
-    await btn("Remove old revision").click();
-    assert.equal(await p.locator(".file-name").count(), 1);
-    await files(base, head);
-    await btn("Swap revisions").click();
-    assert.equal(await p.locator(".file-name").first().textContent(), "arm-v2.urdf");
-    await btn("Swap revisions").click();
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.locator(".report-title").getByText(/Comparison covers supported robot properties only, not the contents of external meshes/).waitFor();
-    assert.doesNotMatch(await p.locator(".report-title").textContent(), /Approximate · on this device/);
-    await p.locator(".change").filter({ hasText: "mass" }).click();
-    for (const action of ["Fade others", "Hide", "Isolate"]) assert.ok(await btn(action).isVisible());
-    const mass = p.locator(".change").filter({ hasText: "mass" });
-    assert.match(await change().textContent(), /Before 0.60After 0.82/);
-    await mass.click();
-    assert.equal(await change().count(), 0);
-    await mass.click();
+    await compareFiles(p, [base, head]);
+    await p.getByText(/Comparison covers supported robot properties only, not the contents of external meshes/).waitFor();
+    await row("mass").click();
+    assert.match(await details.innerText(), /0\.6\d* → 0\.82/);
     await p.keyboard.press("Escape");
-    assert.equal(await change().count(), 0);
-    for (const action of ["Fade others", "Hide", "Isolate"]) assert.ok(!await btn(action).isVisible());
-    assert.ok(await btn("Fit").isVisible());
-    await mass.click();
-    await btn("Clear selection").click();
-    assert.equal(await change().count(), 0);
-    await mass.click();
-    // Firefox can leave this a fraction of a pixel narrower than its word.
-    assert.equal(await p.locator(".evidence summary").first().evaluate((summary) => {
-      const { height, width } = summary.getBoundingClientRect();
-      summary.style.width = width - 1 + "px";
-      const word = document.createRange();
-      word.selectNodeContents(summary);
-      const lines = new Set([...word.getClientRects()].map((line) => line.top)).size;
-      summary.style.width = "";
-      return height && lines;
-    }), 1, "Details breaks inside the word");
-    await p.locator(".review-state select").selectOption("investigate");
-    await p.getByRole("tab", { name: "Report", exact: true }).click();
-    const exported = p.waitForEvent("download");
-    await btn("Save JSON ↓").click();
-    const d = await exported,
-      stream = await d.createReadStream();
-    let raw = "";
-    for await (const chunk of stream) raw += chunk.toString();
-    const json = JSON.parse(raw);
-    assert.ok(Object.values(json.review).includes("investigate"));
-    console.log("pair validation, swap and review export passed");
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    const previousTitle = await p.locator(".report-title h2").textContent();
-    await open();
-    await files(
-      ...["old.obj", "new.obj"].map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("# empty scene") })),
-    );
-    await compare().click();
-    await p.getByText(/Could not compare/).waitFor();
-    assert.equal(await p.locator("canvas").count(), 1);
-    assert.equal(await p.locator(".report-title h2").textContent(), previousTitle);
-    const threshold = await p.getByLabel("Surface threshold (mm)").boundingBox();
-    await p.mouse.move(threshold.x + threshold.width / 2, threshold.y + threshold.height / 2);
-    await p.mouse.down();
-    await p.mouse.move(5, 5, { steps: 5 });
-    await p.mouse.up();
-    await p.waitForTimeout(200);
-    assert.ok(await picker().isVisible(), "selecting text in a field closes the window");
-    await btn("Close").click();
-    assert.equal(await p.locator(".review-state select").inputValue(), "investigate");
-    console.log("failed imports preserve the current review");
-    await open();
-    await files(base, head);
-    await p.route("**/parse-worker.js", (route) =>
-      route.fulfill({ contentType: "text/javascript", body: "self.onmessage=()=>{}" }),
-    );
-    await compare().click();
-    const beside = () => p.mouse.click(5, 5);
-    for (const cancel of [() => btn("Cancel comparison").click(), () => p.keyboard.press("Escape")]) {
-      await btn("Cancel comparison").waitFor();
-      await beside();
-      await p.waitForTimeout(200);
-      assert.ok(await btn("Comparing…").isVisible(), "a click beside the window cancels");
-      await cancel();
-      await picker().waitFor({ state: "hidden" });
-      assert.equal(await p.locator(".report-title h2").textContent(), previousTitle);
-      await open();
-      assert.equal(await compare().isEnabled(), true);
-      await compare().click();
-    }
-    await btn("Cancel comparison").click();
+    assert.equal(await details.count(), 0);
+    await row("mass").click();
+    await btn("Flag").click();
+    const robot = await saveReport();
+    assert.equal(robot.title, "arm-v1.urdf → arm-v2.urdf");
+    assert.ok(Object.values(robot.review).includes("investigate"));
+    console.log("a robot pair opens in Studio with its values and export");
+
+    // A comparison that fails or is cancelled leaves the review as it is.
+    const failed = (text) => picker(p).getByRole("alert").filter({ hasText: text }).waitFor();
+    const intact = async () => {
+      if (await picker(p).isVisible()) await picker(p).getByRole("button", { name: "Close modal" }).click();
+      assert.equal(await flagged(), "true");
+      assert.match(await p.locator(".studio-files-trigger").innerText(), /arm-v1\.urdf/i);
+    };
+    await chooseFiles(p, ["old.obj", "new.obj"].map((name) => textFile(name, "# empty scene")));
+    await failed(/./);
+    await intact();
+    await p.route("**/parse-worker.js", (route) => route.fulfill({ contentType: "text/javascript", body: "self.onmessage=()=>{}" }));
+    await chooseFiles(p, [base, head]);
+    await p.locator(".studio-progress-cancel").click();
+    await p.locator(".studio-progress-hud").waitFor({ state: "hidden" });
     await p.unroute("**/parse-worker.js");
-    await open();
-    await beside();
-    await picker().waitFor({ state: "hidden" });
-    console.log("cancelled comparisons preserve the current review");
-    await open();
-    await files(base, base);
-    await compare().click();
+    await intact();
+    console.log("failed and cancelled comparisons preserve the current review");
+    await compareFiles(p, [base, base]);
     await p.getByText("Both files are the same, byte for byte.").first().waitFor();
-    console.log("the same file twice is said");
-    // The same plate in another unit: the hint offers the unit that fits, and one click compares with it.
-    const inUnit = (unit) => ({ name: `plate-${unit}.obj`, mimeType: "text/plain", buffer: Buffer.from("o plate\n" +
-      [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${(i & 1) * 80 / unit} ${(i & 2) * 30 / unit} ${(i & 4) / unit}\n`).join("") +
-      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6"].map((f) => `f ${f}\n`).join("")) });
-    await open();
-    await files(inUnit(1), inUnit(1000));
-    await compare().click();
-    await btn("Compare with the new file in meters").click();
-    await btn("Compare with the new file in meters").waitFor({ state: "detached" });
-    await picker().waitFor({ state: "hidden" });
-    assert.equal(await p.locator(".change").count(), 0, "the same plate still differs");
-    assert.equal(await p.evaluate(() => document.activeElement.id), "result", "the keyboard focus is lost");
-    await open();
-    assert.equal(await p.getByLabel("New units").inputValue(), "m");
-    assert.equal(await p.getByLabel("Old units").inputValue(), "mm");
-    await p.getByLabel("New units").selectOption("mm");
-    await btn("Close").click();
-    console.log("a hint about units offers the unit that fits");
-    // A sample opens separately from a local review, leaving the selected files and URL intact.
-    const localUrl = p.url(), localTitle = await p.locator(".report-title h2").innerText();
-    const [example] = await Promise.all([
-      p.waitForEvent("popup"),
-      p.getByRole("link", { name: "Voron Tap (opens in a new tab)" }).click(),
-    ]);
-    await example.getByText("66 design changes · 5 to verify").waitFor();
-    assert.equal(p.url(), localUrl);
-    assert.equal(await p.locator(".report-title h2").innerText(), localTitle);
-    await open();
-    assert.equal(await p.getByLabel("New units").inputValue(), "mm");
-    await btn("Close").click();
-    await example.close();
-    await p.goto(root + "compare/?sample=voron-tap-r6-r8");
-    await p.getByText("66 design changes · 5 to verify").waitFor();
-    await btn("Filter").click();
-    await p.getByLabel("Change type").selectOption("geometry_modified");
-    await p.locator(".change").filter({ hasText: "OPB970" }).click();
-    const related = p.locator(".related-change button");
-    const swatch = () => p.locator(".model-caption i").evaluate(el => el.style.backgroundColor);
-    const shapeColor = await swatch();
-    await btn("Change colors").click();
-    const reshaped = p.getByLabel("Reshaped", { exact: true });
-    await reshaped.fill("#151515");
-    assert.ok(await btn("Apply").isDisabled());
-    await reshaped.fill("#83caff");
-    await btn("Apply").click();
-    assert.equal(await swatch(), "rgb(131, 202, 255)");
-    assert.equal(await change().locator("i").evaluate(el => el.style.backgroundColor), await swatch());
-    await btn("Change colors").click();
-    await btn("Restore defaults").click();
-    await btn("Apply").click();
-    assert.equal(await swatch(), shapeColor);
-    await p.locator(".review-state select").selectOption("investigate");
-    await related.click();
-    assert.match(await change().textContent(), /Moved|Turned/);
-    assert.notEqual(await swatch(), shapeColor);
-    assert.equal(await p.locator(".review-state select").inputValue(), "");
-    await related.click();
-    assert.equal(await swatch(), shapeColor);
-    assert.equal(await p.locator(".review-state select").inputValue(), "investigate");
-    await change().click();
-    assert.equal(await change().count(), 0);
-    console.log("multiple changes keep separate colors and review decisions");
-    await p.getByLabel("Change type").selectOption("unresolved_identity");
-    assert.equal(await p.locator(".change").count(), 5);
-    await p.locator(".change").first().click();
-    assert.equal(await p.locator(".review-state option[value=accepted]").evaluate((opt) => opt.disabled), true);
-    await btn("Reset filters").click();
-    await btn("Jubilee").click();
-    await change().filter({ hasText: "Hotend fan" }).waitFor();
-    await p.locator(".revisions input").fill("50");
-    await p.waitForTimeout(180);
-    const divider = p.locator(".wipe-divider");
-    await divider.waitFor();
-    const point = await divider.boundingBox();
-    await p.mouse.move(point.x + point.width / 2, point.y + point.height / 2);
-    await p.mouse.down();
-    await p.mouse.move(point.x + point.width / 2 + 100, point.y + point.height / 2, { steps: 5 });
-    await p.mouse.up();
-    const value = Number(await p.locator(".revisions input").inputValue());
-    assert.ok(value < 45 && value > 5);
-    await p.getByLabel("Comparison mode").selectOption("split");
-    await p.waitForFunction(() => document.querySelectorAll("canvas").length === 2);
-    await p.getByLabel("Comparison mode").selectOption("overlay");
-    await p.waitForFunction(() => document.querySelectorAll("canvas").length === 1);
-    console.log("divider and comparison modes passed");
-    const camera = async (id = "overlay") => {
-      let found;
-      // A new canvas is on the page a moment before its view is ready.
-      for (let i = 0; i < 50 && !found; i++) {
-        if (i) await p.waitForTimeout(100);
-        await p.locator(".copy-view").click();
-        const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
-        found = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get(id + "Cam");
-      }
-      const cam = found.split(",").map(Number);
-      const [x, y, z] = cam.slice(0, 3).map((v, i) => v - cam[i + 3]);
-      return { x, y, z, distance: Math.hypot(x, y, z), side: Math.atan2(y, x), target: cam.slice(3, 6) };
-    };
-    const cameraDistance = async (deltaY) => {
-      if (deltaY) await p.locator("canvas").evaluate((canvas, deltaY) => {
-        for (let i = 0; i < 40; i++) {
-          canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-        }
-      }, deltaY);
-      return (await camera()).distance;
-    };
-    await camera();
-    await btn("Fit").click();
-    const fitDistance = await cameraDistance(0);
-    const near = await cameraDistance(-100);
-    const far = await cameraDistance(100);
-    assert.ok(near >= fitDistance * .399 && near < fitDistance * .65);
-    assert.ok(Math.abs(far / fitDistance - 1.8) < .001);
-    await btn("Fit").click();
-    assert.ok(Math.abs(await cameraDistance(0) - fitDistance) < .001);
-    console.log("camera stays within the fit range");
-    // The model has the keys of the one on the home page, in every view mode.
-    const viewer = p.getByRole("application", { name: /3D model, arrow keys turn, plus and minus zoom/ });
-    const close = (a, b) => Math.abs(a - b) < 0.001 * Math.max(1, Math.abs(b));
-    const mode = p.getByLabel("Comparison mode");
-    for (const [name, panes] of [["overlay", ["overlay"]], ["wipe", ["wipe"]], ["split", ["base", "head"]]]) {
-      await mode.selectOption(name);
-      await p.waitForFunction((n) => document.querySelectorAll(".viewport canvas").length === n, panes.length);
-      await btn("Fit").click();
-      await p.waitForTimeout(200);
-      for (const [i, pane] of panes.entries()) {
-        const model = viewer.nth(i);
-        const start = await camera(pane);
-        await model.press("ArrowRight");
-        const turned = await camera(pane);
-        assert.ok(close(turned.distance, start.distance) && close(turned.z, start.z));
-        assert.ok(Math.abs(Math.sin(turned.side - start.side + Math.PI / 12)) < 0.001, name + " does not turn");
-        if (panes.length > 1) assert.deepEqual(await camera(panes[1 - i]), turned);
-        await model.press("ArrowLeft");
-        await model.press("ArrowUp");
-        assert.ok((await camera(pane)).z < start.z);
-        await model.press("ArrowDown");
-        await model.press("+");
-        assert.ok(close((await camera(pane)).distance, start.distance * 0.9));
-        await model.press("-");
-        const back = await camera(pane);
-        for (const axis of ["x", "y", "z"]) assert.ok(Math.abs(back[axis] - start[axis]) < 0.001 * start.distance);
-        await model.press("ArrowRight");
-        await model.press("Home");
-        assert.ok(close((await camera(pane)).side, start.side));
-      }
-    }
-    await mode.selectOption("wipe");
-    if (await change().count()) await p.keyboard.press("Escape");
-    await p.locator(".change").first().click();
-    await p.waitForTimeout(300);
-    const chosen = await camera("wipe");
-    await mode.focus();
-    await p.keyboard.press("Tab");
-    assert.equal(await viewer.evaluate((el) => el === document.activeElement), true);
-    assert.equal(await viewer.evaluate((el) => getComputedStyle(el).outlineStyle), "solid");
-    await p.keyboard.press("Tab");
-    assert.equal(await viewer.evaluate((el) => el === document.activeElement), false);
-    const sweep = p.locator(".revisions input");
-    const position = Number(await sweep.inputValue());
-    await sweep.press(position > 50 ? "ArrowLeft" : "ArrowRight");
-    assert.notEqual(Number(await sweep.inputValue()), position);
-    assert.deepEqual(await camera("wipe"), chosen);
-    await viewer.press("Escape");
-    assert.equal(await change().count(), 0);
-    // Taking hold of the model right after a selection, before the camera has set off, keeps it where it is.
-    await p.waitForTimeout(300);
-    const held = await camera("wipe");
-    await p.evaluate(async () => {
-      document.querySelector(".change").click();
-      await null; // React has shown the selection
-      document.querySelector(".viewport canvas").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true }));
-    });
-    await p.waitForTimeout(300);
-    assert.equal(await change().count(), 1);
-    assert.deepEqual((await camera("wipe")).target, held.target);
-    await p.keyboard.press("Escape");
-    await mode.selectOption("overlay");
-    console.log("the model turns and zooms with the keyboard");
-    const combined = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c13_combined/${side}.step`, import.meta.url));
-    await open();
-    await files(combined("base"), combined("head"));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.getByText("5 design changes", { exact: true }).waitFor();
-    const isFirst = async () => assert.equal(await p.locator(".change").first().getAttribute("aria-pressed"), "true");
-    await change().waitFor();
-    await isFirst();
-    // The part with the change is framed first. One click on it goes closer to the change.
-    const closer = async (press) => {
-      await p.waitForTimeout(500);
-      const opened = await camera("wipe");
-      await press();
-      await p.waitForTimeout(500);
-      assert.equal(await change().count(), 1, "the first click clears the selection");
-      const near = await camera("wipe");
-      assert.ok(near.distance < opened.distance * 0.95, "the first click does not go closer");
-      await btn("Fit").click();
-      assert.ok(opened.distance < (await camera("wipe")).distance / 2, "the part with the first change is not framed");
-      return near;
-    };
-    const { distance: closest } = await closer(() => change().click());
-    assert.equal(await btn("Fade others").getAttribute("aria-pressed"), "true");
-    await p.keyboard.press("Escape");
-    assert.equal(await change().count(), 0);
-    await p.locator(".copy-view").click();
-    const unselected = await p.evaluate(() => navigator.clipboard.readText());
-    await p.goto(unselected);
-    await files(combined("base"), combined("head"));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.locator(".change").first().waitFor();
-    assert.equal(await change().count(), 0, "a link keeps its own view");
-    const slider = p.locator(".revisions input");
-    const pick = (name) => p.locator(".change").filter({ hasText: name }).first().click();
-    const at = (value) => p.waitForFunction((v) => document.querySelector(".revisions input").value === v, value);
-    await pick("Leg tube");
-    await at("0");
-    await pick("Linear rail");
-    await at("100");
-    await p.waitForTimeout(1000);
-    const followed = await camera("wipe");
-    await slider.fill("0");
-    await p.waitForTimeout(500);
-    assert.deepEqual(await camera("wipe"), followed, "the slider moves the camera away from a moved part");
-    await slider.fill("60");
-    await pick("Leg tube");
-    await at("0");
-    await btn("Clear selection").click();
-    await at("60");
-    await pick("Leg tube");
-    await at("0");
-    await btn("Fit").click();
-    await p.waitForTimeout(500);
-    const view = await p.locator("canvas").boundingBox();
-    await p.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
-    await p.locator(".model-caption").filter({ hasText: /plate/i }).waitFor();
-    await at("60");
-    await pick("Leg tube");
-    await at("0");
-    await p.getByRole("tab", { name: "Parts", exact: true }).click();
-    await p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: /linear.rail/i }).first().click();
-    await at("60");
-    await p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: /Old.*leg.tube/is }).first().click();
-    await at("0");
-    await p.locator(".copy-view").click();
-    const link = await p.evaluate(() => navigator.clipboard.readText());
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    await pick("Leg tube");
-    await slider.fill("60");
-    await p.getByLabel("Comparison mode").selectOption("overlay");
-    await p.getByLabel("Comparison mode").selectOption("wipe");
-    await at("0");
-    // A click or a key that comes before the view is not lost: while its code loads, or while it has no size yet.
-    let pressed, release;
-    const hold = () => { pressed = new Promise((done) => { release = done; }); };
-    hold();
-    const anyScript = /_next\/static\/.*\.js/;
-    await p.route(anyScript, async (route) => {
-      const response = await route.fetch();
-      if ((await response.text()).includes("arrow keys turn")) await pressed;
-      await route.fulfill({ response });
-    });
-    const resting = async () => {
-      for (let before, now = await camera("wipe"); ; before = now, now = await camera("wipe")) {
-        if (before?.distance === now.distance) return now;
-        await p.waitForTimeout(500);
-      }
-    };
-    const pressEarly = async (press) => {
-      await press();
-      assert.equal(await p.locator(".viewport canvas[data-engine]").count(), 0, "the view is there already");
-      release();
-      await p.locator(".viewport canvas[data-engine]").waitFor();
-      const near = await resting();
-      assert.equal(await change().count(), 1, "the click clears the selection");
-      await btn("Fit").click();
-      assert.ok(near.distance < (await resting()).distance * 0.95, "the selected change is not framed");
-      return near;
-    };
-    const slow = () => {
-      const { ResizeObserver } = window;
-      window.ResizeObserver = class extends ResizeObserver {
-        constructor(run) { super((...all) => setTimeout(() => run(...all), 1000)); }
-      };
-    };
-    await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100&change=0");
-    await pressEarly(() => p.locator(".change").filter({ hasText: "Hotend fan" }).press("Enter"));
-    await p.evaluate(slow);
-    await btn("Stealthburner").click();
-    await pressEarly(() => p.locator(".change[aria-pressed=false]").first().click());
-    const compareSlowly = async () => {
-      await p.goto(root + "compare/?files=1");
-      await p.evaluate(slow);
-      await files(combined("base"), combined("head"));
-      await compare().click();
-      await change().waitFor();
-    };
-    await compareSlowly();
-    assert.ok(Math.abs((await pressEarly(() => change().click())).distance / closest - 1) < 0.01, "the click does not go closer");
-    // Of several, the last one wins.
-    for (const presses of [[change(), btn("Isolate")], [change(), btn("Fit")], [btn("Fit")]]) {
-      hold();
-      await compareSlowly();
-      for (const one of presses) await one.click();
-      assert.equal(await p.locator(".viewport canvas[data-engine]").count(), 0, "the view is there already");
-      release();
-      await p.locator(".viewport canvas[data-engine]").waitFor();
-      const { distance } = await resting();
-      await btn("Fit").click();
-      assert.ok(Math.abs(distance / (await resting()).distance - 1) < 0.001, "Isolate or Fit is lost");
-    }
-    await p.unroute(anyScript);
-    console.log("a click before the view is there is not lost");
-    await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&pos=0&change=77");
-    const overlap = p.locator(".related-change").filter({ hasText: "Overlaps" }).getByRole("button");
-    await overlap.click();
-    await at("100");
-    await overlap.click();
-    await at("0");
-    await p.goto(link);
-    await files(combined("base"), combined("head"));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await at("0");
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    await pick("Linear rail");
-    await at("100");
-    console.log("the slider returns to the reader's position after a part of one revision");
-    // Only these parts are shown, as the copied link says. None: the whole model.
-    const alone = async () => {
-      await p.locator(".copy-view").click();
-      const view = new URLSearchParams(new URL(await p.evaluate(() => navigator.clipboard.readText())).hash.slice(1));
-      return view.has("hide") ? "hide" : view.get("only");
-    };
-    const caption = (text) => p.locator(".model-caption").filter({ hasText: text }).waitFor();
-    if (!(await change().filter({ hasText: "Nema17 motor" }).count())) await pick("Nema17 motor");
-    await btn("Isolate").click();
-    const motor = await alone();
-    assert.match(motor, /^\d+$/);
-    await p.locator(".placements").getByRole("button", { name: "2", exact: true }).click();
-    const second = await alone();
-    assert.match(second, /^\d+$/);
-    assert.notEqual(second, motor, "the other placement is not shown");
-    await p.locator(".placements").getByRole("button", { name: "1", exact: true }).click();
-    assert.equal(await alone(), motor);
-    await p.waitForTimeout(500);
-    const before = await camera("wipe");
-    await pick("Linear rail");
-    await caption(/^moved: Linear rail$/);
-    const rail = await alone();
-    assert.match(rail, /^\d+$/);
-    assert.notEqual(rail, motor);
-    await p.waitForTimeout(500);
-    assert.notDeepEqual(await camera("wipe"), before, "the next part is not framed");
-    await btn("Clear selection").click();
-    assert.equal(await alone(), rail);
-    await p.getByRole("tab", { name: "Parts", exact: true }).click();
-    await p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: /motor/i }).first().click();
-    const twin = await alone();
-    assert.match(twin, /^\d+$/);
-    assert.notEqual(twin, rail);
-    await p.evaluate(() => navigator.clipboard.readText()).then((url) => p.goto(url));
-    await files(combined("base"), combined("head"));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    assert.equal(await alone(), twin);
-    await pick("Linear rail");
-    assert.equal(await alone(), rail, "a copied link does not go on to the next part");
-    await btn("Show all").click();
-    assert.equal(await alone(), null);
-    await btn("Isolate").click();
-    await pick("Nema17 motor");
-    assert.equal(await alone(), motor);
-    await btn("Hide").click();
-    await pick("Linear rail");
-    await pick("Nema17 motor");
-    await caption(/^Hidden · /);
-    assert.equal(await alone(), rail);
-    await btn("Show").click();
-    assert.equal((await alone()).split(",").length, 2);
-    await btn("Show all").click();
-    await btn("Isolate").click();
-    await pick("Linear rail");
-    await btn("Undo").click();
-    assert.equal(await alone(), null);
-    console.log("after Isolate the next part is shown alone");
-    const desktop = p.viewportSize();
-    await p.setViewportSize({ width: 390, height: 844 });
-    await p.goto(root + "compare/?files=1");
-    await files(combined("base"), combined("head"));
-    await compare().click();
-    await change().waitFor();
-    await isFirst();
-    const [next, list] = [await p.locator(".change").nth(1).boundingBox(), await p.locator(".changes").boundingBox()];
-    assert.ok(next.y + next.height <= list.y + list.height, "the first change hides the list");
-    await closer(() => p.locator(".viewport canvas").click());
     const text = await readFile(base, "utf8");
-    await open();
-    await files(...["same-1.urdf", "same-2.urdf"].map((name) => ({ name, mimeType: "text/xml", buffer: Buffer.from(text) })));
-    await compare().click();
-    const robotScope = /Comparison covers supported robot properties only, not the contents of external meshes\./;
-    await p.locator(".report-title").getByText(robotScope).waitFor();
-    const emptyRobotReview = p.locator("#panel-changes").getByText(/No changes detected in compared data\./);
-    await emptyRobotReview.waitFor();
-    assert.match(await emptyRobotReview.textContent(), robotScope);
-    assert.equal(await btn("Clear selection").count(), 0);
-    await p.setViewportSize(desktop);
-    // Every line of a drawing is a part, so the whole sheet is framed. One click goes to the line, the next one clears.
-    const line = (...at) => "0\nLINE\n8\n0\n" + at.map((v, i) => `${["10", "20", "11", "21"][i]}\n${v}\n`).join("");
-    const sheet = (r) => ({ name: `sheet-${r}.dxf`, mimeType: "text/plain", buffer: Buffer.from("0\nSECTION\n2\nENTITIES\n" +
-      line(0, 0, 200, 0) + line(200, 0, 200, 120) + line(200, 120, 0, 120) + line(0, 120, 0, 0) +
-      `0\nCIRCLE\n8\n0\n10\n60\n20\n60\n40\n${r}\n0\nENDSEC\n0\nEOF\n`) });
-    const openWhole = async (old, next, clicks) => {
-      await open();
-      await files(old, next);
-      await compare().click();
-      await picker().waitFor({ state: "hidden" });
-      await change().waitFor();
-      await p.waitForTimeout(500);
-      const start = await camera("wipe");
-      for (let left = clicks; left; left--) {
-        await change().click();
-        await p.waitForTimeout(500);
-        assert.equal(await change().count(), left > 1 ? 1 : 0, "a click that does nothing");
-        if (left > 1) assert.ok((await camera("wipe")).distance < start.distance * 0.95, "the click does not go closer");
-      }
-      return start.distance / (await camera("wipe")).distance; // cleared, so this is the whole model
-    };
-    assert.ok(Math.abs(await openWhole(sheet(5), sheet(6), 2) - 1) < 0.01, "the drawing is not framed as a whole");
-    // A hole of 1 mm on this sheet of 200 mm: one click goes near enough to see it.
-    await open();
-    await files(sheet(0.5), sheet(0.6));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.waitForTimeout(500);
-    const wholeSheet = await camera("wipe");
-    await change().click();
-    await p.waitForTimeout(500);
-    assert.ok((await camera("wipe")).distance < wholeSheet.distance / 5, "a small hole stays small");
-    assert.ok(await openWhole(base, head, 1) <= 1.001, "farther away than the whole model");
-    console.log("own files open on their first change");
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    assert.equal(await p.locator(".section-heading").count(), 0);
-    // A small block is added behind a rib of the same part, seen from the front.
-    const block = (n, [x, y, z], [a, b, c]) =>
-      [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${x + (i & 1 ? a : 0)} ${y + (i & 2 ? b : 0)} ${z + (i & 4 ? c : 0)}\n`).join("") +
-      ["1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6"]
-        .map((f) => "f " + f.split(" ").map((i) => +i + 8 * n).join(" ") + "\n").join("");
-    // How much of the view is marked, the middle of what is red, and the color at one point.
-    const look = async (point = [0, 0]) => {
-      const image = (await p.locator(".viewport canvas").screenshot()).toString("base64");
-      return p.evaluate(async ([image, [x, y]]) => {
-        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
-        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
-        context.drawImage(bitmap, 0, 0);
-        const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-        let count = 0;
-        const red = [0, 0, 0];
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i] <= data[i + 2] * 1.4 || data[i] <= 60) continue;
-          count++;
-          if (data[i + 1] > data[i + 2] * 1.2) continue;
-          red[0] += (i / 4) % bitmap.width;
-          red[1] += Math.floor(i / 4 / bitmap.width);
-          red[2]++;
-        }
-        return {
-          marked: count / (data.length / 4),
-          red: red[2] ? [red[0] / red[2], red[1] / red[2]].map(Math.round) : null,
-          color: [...context.getImageData(x, y, 1, 1).data.slice(0, 3)],
-        };
-      }, [image, point]);
-    };
-    // Selects the first change between two revisions and says how much of the view is marked.
-    const select = async (before, after) => {
-      await open();
-      await files(...[before, after].map((text, i) =>
-        ({ name: `rib-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
-      await compare().click();
-      await picker().waitFor({ state: "hidden" });
-      await btn("Clear selection").click(); // own files open selected
-      await p.getByLabel("Comparison mode").selectOption("overlay");
-      await p.locator(".change").first().click();
-      await p.waitForTimeout(300);
-      return (await look()).marked;
-    };
-    const stl = (obj) => { // the same triangles as a mesh without parts
-      const at = [...obj.matchAll(/^v (.+)$/gm)].map((m) => m[1]);
-      const triangle = (f) => "facet normal 0 0 0\nouter loop\n" + f.map((i) => `vertex ${at[i - 1]}\n`).join("") + "endloop\nendfacet\n";
-      return "solid x\n" + [...obj.matchAll(/^f (\S+) (\S+) (\S+) (\S+)$/gm)]
-        .map(([, a, b, c, d]) => triangle([a, b, c]) + triangle([a, c, d])).join("") + "endsolid x\n";
-    };
-    const plate = "o plate\n" + block(0, [0, 0, 0], [80, 80, 4]), rib = block(1, [0, 30, 4], [80, 4, 24]);
-    const added = block(2, [38, 38, 4], [4, 4, 4]);
-    const along = ({ x, y, z, distance }) => [x, y, z].map((v) => v / distance);
-    const apart = (a, b) => Math.hypot(...along(a).map((v, i) => v - along(b)[i]));
-    const share = await select(plate + rib, plate + rib + added);
-    assert.ok(share > 0.01, "the selected change is hidden: " + share);
-    const turned = await camera();
-    await cameraDistance(100);
-    const farthest = await cameraDistance(100);
-    await btn("Fit").click();
-    const whole = await camera();
-    assert.ok(farthest >= whole.distance, "zooming out stops before the whole part");
-    assert.ok(apart(turned, whole) > 0.1);
-    // A file with one part opens on the whole model, from a side that shows a change that is not small.
-    await open();
-    const larger = block(2, [34, 38, 4], [12, 12, 12]);
-    await files(...[plate + rib, plate + rib + larger].map((text, i) =>
-      ({ name: `one-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.waitForTimeout(500);
-    const start = await camera("wipe");
-    assert.ok((await look()).marked > 0, "the first change is hidden");
-    assert.ok(Math.abs(start.distance / whole.distance - 1) < 0.01, "the whole model is not framed");
-    assert.ok(apart(start, whole) > 0.1);
-    await p.getByLabel("Comparison mode").selectOption("overlay");
-    await p.waitForTimeout(300);
-    const kept = await camera();
-    assert.ok(apart(kept, start) < 0.01 && Math.abs(kept.distance / start.distance - 1) < 0.01, "another mode moves the camera");
-    await change().click();
-    await p.waitForTimeout(300);
-    assert.ok((await camera()).distance < start.distance / 3, "a click does not go to the change");
-    await change().click();
-    assert.equal(await change().count(), 0);
-    // A file in another unit is a dot beside the old one, so the slider frames the revision that it shows.
-    await p.getByLabel("Comparison mode").selectOption("wipe");
-    await open();
-    await files(...[1, 0.01].map((unit, i) => ({ name: `unit-v${i + 1}.obj`, mimeType: "text/plain",
-      buffer: Buffer.from("o plate\n" + block(0, [0, 0, 0], [80 * unit, 80 * unit, 4 * unit])) })));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    let tiny;
-    for (const [side, size] of [["100", 1], ["0", 100], ["100", 1]]) {
-      await p.locator(".revisions input").fill(side);
-      await p.waitForTimeout(1000);
-      const { distance } = await camera("wipe");
-      tiny ??= distance;
-      assert.ok(Math.abs(distance / tiny / size - 1) < 0.02, "the slider does not frame the revision at " + side);
-      if (side === "0") assert.ok((await look()).marked > 0.05, "the old revision is not in view");
-    }
-    // Two small blocks at the ends of a long plate would be a few pixels on the whole of it. It opens near enough to
-    // one of them to notice it, with some of the plate around, and the click goes closer. Also on a slow computer, where the search takes longer than the page may wait. There the clock runs a thousand times faster.
-    const long = "o plate\n" + block(0, [0, 0, 0], [400, 60, 4]) + block(1, [0, 56, 4], [400, 4, 40]) + block(2, [0, 0, 4], [400, 4, 40]);
-    const ends = block(3, [6, 40, 4], [2, 2, 2]) + block(4, [390, 40, 4], [2, 2, 2]);
-    // Two thin strips nearer to each other would be too small to notice in one picture, so each has its own.
-    const strips = block(3, [180, 40, 4], [6, 0.3, 0.3]) + block(4, [220, 40, 4], [6, 0.3, 0.3]);
-    // Of a long thin strip, the click shows a piece.
-    const strip = block(3, [150, 40, 4], [100, 0.2, 0.2]);
-    for (const [added, speed, large] of [[strips, 1, 0.002], [strip, 1, 0.005], [ends, 1, 0.01], [ends, 1000, 0.01]]) {
-      await p.getByLabel("Comparison mode").selectOption("wipe");
-      await p.evaluate((speed) => {
-        window.now ??= performance.now.bind(performance);
-        performance.now = () => window.now() * speed;
-      }, speed);
-      await open();
-      await files(...[long, long + added].map((text, i) =>
-        ({ name: `long-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
-      await compare().click();
-      await picker().waitFor({ state: "hidden" });
-      await p.waitForTimeout(1500);
-      const opened = (await camera("wipe")).distance;
-      const small = (await look()).marked;
-      assert.ok(small > 0.0005 && small < 0.01, `too small or too large a change on opening, ${small} at ${speed}`);
-      await change().click();
-      await p.waitForTimeout(1500);
-      const near = (await camera("wipe")).distance;
-      assert.ok(near < opened * 0.95, "the click does not go closer " + speed);
-      assert.ok((await look()).marked > large, "the changed place is not in view " + speed);
-      await btn("Fit").click();
-      assert.ok(near < (await camera("wipe")).distance / 20, "the click does not go to one place " + speed);
-      const goes = p.locator(".change[aria-pressed=true] + .evidence .placements");
-      if (added === strip) {
-        assert.equal(await goes.count(), 0, "one place has no list of places");
-        continue;
-      }
-      // The same control as for copies goes from one place to the next.
-      assert.match(await goes.innerText(), /^Place\s+1\s+2$/);
-      const at = [];
-      for (const n of ["1", "2"]) {
-        await goes.getByRole("button", { name: n, exact: true }).click();
-        await p.waitForTimeout(1500);
-        assert.equal(await goes.locator("[aria-pressed=true]").innerText(), n);
-        assert.ok((await look()).marked > large, `place ${n} is not in view ${speed}`);
-        const { target, distance } = await camera("wipe");
-        at.push(target[0]);
-        assert.ok(distance < near * 3, `place ${n} is far away`);
-      }
-      assert.ok(Math.abs(at[0] - at[1]) > 20, "both places are the same");
-      assert.equal(await change().count(), 1, "going to a place clears the selection");
-    }
-    // A slot of 0.1 mm moved by 0.5 mm. Only a thin line of it is seen from outside, so the click shows a piece of it.
-    const slot = (x) => "o plate\n" + block(0, [0, 0, 0], [60, 60, 2]) + block(1, [0, 0, 2], [x, 60, 1]) + block(2, [x + 0.1, 0, 2], [59.9 - x, 60, 1]);
-    await open();
-    await files(...[30, 30.5].map((x, i) => ({ name: `slot-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(slot(x)) })));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.waitForTimeout(1500);
-    await change().click();
-    await p.waitForTimeout(1500);
-    const inSlot = (await look()).marked;
-    assert.ok(inSlot > 0.003 && inSlot < 0.1, "the slot is not in color, or seen from inside the plate: " + inSlot);
-    // From above, from below and from a side.
-    const pane = await p.locator(".viewport canvas").boundingBox();
-    for (const [dx, dy] of [[0, 200], [0, -260], [330, -200]]) {
-      await change().click();
-      await btn("Fit").click();
-      const [x, y] = [pane.x + (pane.width - dx) / 2, pane.y + (pane.height - dy) / 2];
-      await p.mouse.move(x, y);
-      await p.mouse.down();
-      await p.mouse.move(x + dx, y + dy, { steps: 5 });
-      await p.mouse.up();
-      await p.locator(".change").first().click();
-      await p.waitForTimeout(1500);
-      const { marked } = await look();
-      assert.ok(marked > 0.001 && marked < 0.1, `the slot is not in color after a turn by ${dx}, ${dy}: ${marked}`);
-    }
-    // The outline grew, and a small block inside it is new. It has a number too.
-    await open();
-    await files(...[plate, "o plate\n" + block(0, [-1, -1, 0], [82, 82, 4]) + block(1, [55, 60, 4], [4, 4, 4])].map((text, i) =>
-      ({ name: `outline-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.waitForTimeout(1500);
-    const listed = p.locator(".change[aria-pressed=true] + .evidence .placements");
-    assert.match(await listed.innerText(), /^Place\s+1\s+2$/);
-    await listed.getByRole("button", { name: "2", exact: true }).click();
-    await p.waitForTimeout(1500);
-    assert.ok((await camera("wipe")).target.every((v, i) => Math.abs(v - [57, 62, 6][i]) < 1.5), "place 2 is not the small block");
-    // Two large blocks at the corners fill the view already, so the first click goes to one of them, and the next one clears.
-    await open();
-    await files(...[plate, plate + block(1, [0, 0, 4], [20, 20, 20]) + block(2, [60, 60, 4], [20, 20, 20])].map((text, i) =>
-      ({ name: `corners-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.waitForTimeout(1500);
-    const corners = (await camera("wipe")).distance;
-    await change().click();
-    await p.waitForTimeout(1500);
-    assert.equal(await p.locator(".placements [aria-pressed=true]").innerText(), "1");
-    assert.ok((await camera("wipe")).distance < 0.7 * corners, "the first click does not go to a place");
-    await change().click();
-    assert.equal(await change().count(), 0);
-    // Hide while the search goes on: the camera does not turn to the hidden part.
-    await open();
-    await files(...[[plate + rib, 2], [plate + rib + added, 3]].map(([text, n], i) => ({ name: `two-v${i + 1}.obj`, mimeType: "text/plain",
-      buffer: Buffer.from(text + "o post\n" + block(n, [0, 100, 0], [20, 20, 20])) })));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await btn("Clear selection").click();
-    const straight = await camera("wipe");
-    await p.locator(".change").first().evaluate(async (row) => {
-      row.click();
-      await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 20)));
-      [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Hide").click();
-    });
-    await p.waitForTimeout(1500);
-    assert.ok(apart(await camera("wipe"), straight) < 0.001, "the camera turns to a hidden part");
-    await btn("Show all").click();
-    await p.evaluate(() => { performance.now = window.now; });
-    // A block that is gone from the same mesh is marked in the old file only, so that revision is shown. A new one in the new file.
-    for (const [old, next, side] of [[plate + rib + added, plate + rib, "0"], [plate + rib, plate + rib + added, "100"]]) {
-      await p.getByLabel("Comparison mode").selectOption("wipe");
-      await open();
-      await files(...[old, next].map((text, i) => ({ name: `gone-v${i + 1}.stl`, mimeType: "text/plain", buffer: Buffer.from(stl(text)) })));
-      await compare().click();
-      await picker().waitFor({ state: "hidden" });
-      await at(side);
-      await p.waitForTimeout(500);
-      await change().click();
-      await p.waitForTimeout(500);
-      assert.ok((await look()).marked > 0.01, "the change is not in color " + side);
-      await btn("Clear selection").click();
-      await at("100");
-    }
-    // The whole part moved: both revisions lie on each other, so Fit frames one part and the slider keeps it in place.
-    const elsewhere = plate.replace(/^v (\S+)/gm, (_, x) => "v " + (+x + 900));
-    await p.getByLabel("Comparison mode").selectOption("wipe");
-    await open();
-    await files(...[plate, elsewhere].map((text, i) => ({ name: `moved-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(text) })));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await btn("Fit").click();
-    await p.waitForTimeout(500);
-    assert.ok((await camera("wipe")).distance < 1.5 * whole.distance, "Fit frames the place where the part was as well");
-    const shown = [];
-    for (const side of ["100", "0"]) {
-      await p.locator(".revisions input").fill(side);
-      await p.waitForTimeout(300);
-      shown.push((await p.locator(".viewport canvas").screenshot()).toString("base64"));
-    }
-    const jumps = await p.evaluate(async (images) => {
-      const [a, b] = await Promise.all(images.map(async (image) => {
-        const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + image)).blob());
-        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
-        context.drawImage(bitmap, 0, 0);
-        return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-      }));
-      return a.filter((v, i) => Math.abs(v - b[i]) > 60).length / a.length;
-    }, shown);
-    assert.ok(jumps < 0.002, "the part jumps between Before and After: " + jumps);
-    await p.locator(".evidence").getByText("The view lays both files on each other.", { exact: true }).waitFor();
-    // The same for a model of several parts, where no row stands for the move.
-    const threeParts = (x) => [[80, 80, 4], [20, 20, 20], [10, 30, 5]].map((size, n) => `o part${n}\n` + block(n, [x, 100 * n, 0], size)).join("");
-    await open();
-    await files(...[0, 900].map((x, i) => ({ name: `model-v${i + 1}.obj`, mimeType: "text/plain", buffer: Buffer.from(threeParts(x)) })));
-    await compare().click();
-    await p.getByText(/^Whole model moved 900 mm\..* The view lays both files on each other\.$/).waitFor();
-    await picker().waitFor({ state: "hidden" });
-    // The same rib as a part of its own is faded, so it is no reason to turn.
-    await select(plate + "o rib\n" + rib, plate + added.replaceAll(/f .*/g, (f) => f.replaceAll(/\d+/g, (n) => n - 8)) +
-      "o rib\n" + block(2, [0, 30, 4], [80, 4, 24]));
-    assert.ok(apart(await camera(), whole) < 0.001, "turned for a faded part");
-    // The block moved from behind the rib to the front. Overlay only sketches the old one, so it is no reason either.
-    await select(plate + rib + added, plate + rib + block(2, [38, 20, 4], [4, 4, 4]));
-    assert.ok(apart(await camera(), whole) < 0.001, "turned for the faint old shape");
-    // Nothing shows a block inside a closed box, so the whole part does.
-    const box = block(1, [35, 35, 4], [10, 10, 10]);
-    await select(plate + box, plate + box + block(2, [36, 36, 5], [8, 8, 8]));
-    assert.ok((await camera()).distance > whole.distance, "too close to a change that cannot be seen");
-    // An added part deep inside an assembly keeps its color behind twenty faint parts.
-    const shells = Array.from({ length: 20 }, (_, i) => `o shell${i}\n` + block(i, [i, i, i], [80 - 2 * i, 80 - 2 * i, 80 - 2 * i])).join("");
-    await select(shells, shells + "o core\n" + block(20, [30, 30, 30], [20, 20, 20]));
-    await p.getByLabel("Comparison mode").selectOption("wipe");
-    await p.waitForTimeout(500);
-    const middle = await p.locator(".viewport canvas").boundingBox();
-    const { color: core } = await look([middle.width / 2, middle.height / 2].map(Math.round));
-    assert.ok(core[1] > 1.5 * core[0], "the color of an added part is lost: " + core);
-    // In Overlay a removed part is red, and as faint as the old revision while another part is selected.
-    const leg = "o leg\n" + block(1, [160, 0, 0], [40, 40, 40]);
-    await select(plate + leg, plate);
-    await btn("Clear selection").click();
-    await p.waitForTimeout(300);
-    const { red } = await look();
-    assert.ok(red, "a removed part is not red");
-    await p.getByRole("tab", { name: "Parts", exact: true }).click();
-    const part = (name) => p.locator(".tab-panel li button[aria-pressed]").filter({ hasText: name }).first();
-    await part("plate").click();
-    await btn("Fit").click();
-    await p.waitForTimeout(300);
-    const { color } = await look(red);
-    assert.ok(Math.max(...color) < 60 && Math.max(...color) > 0, "a removed part is not faint: " + color);
-    await p.locator(".viewport canvas").click({ position: { x: red[0], y: red[1] } });
-    await p.waitForTimeout(300);
-    assert.equal(await part("leg").getAttribute("aria-pressed"), "true", "a removed part cannot be clicked");
-    await btn("Fit").click();
-    await p.waitForTimeout(300);
-    const again = (await look(red)).color;
-    assert.ok(again[0] > 90 && again[0] > again[1] * 1.3, "a selected removed part is not red: " + again);
-    console.log("a removed part is faint in Overlay while another part is selected");
-    await p.goto(root + "compare/?sample=jubilee-groovemount");
-    await change().filter({ hasText: "Hotend fan" }).waitFor();
-    console.log("a selected change is not hidden behind its own part");
-    // One box per part: some grow, some move and some are left out of the new revision.
-    const boxes = (next, grow) => {
-      const lines = [];
-      for (let i = 0, v = 0; i < 60; i++) {
-        if (next && i >= 45) continue;
-        const [x, y, z] = [i * 40, next && i >= 30 ? i : 0, 0], size = [10 + i / 10, 12, next && grow && i < 30 ? (i === 20 ? 12 : 9) : 6];
-        lines.push("o part_" + i);
-        for (let k = 0; k < 8; k++)
-          lines.push(`v ${x + size[0] * (k & 1)} ${y + size[1] * ((k >> 1) & 1)} ${z + size[2] * (k >> 2)}`);
-        for (const face of [[1, 3, 4, 2], [5, 6, 8, 7], [1, 2, 6, 5], [3, 7, 8, 4], [1, 5, 7, 3], [2, 4, 8, 6]])
-          lines.push("f " + face.map((n) => n + v).join(" "));
-        v += 8;
-      }
-      return Buffer.from(lines.join("\n"));
-    };
-    const headings = p.locator(".section-heading");
-    const inList = (locator) => locator.evaluateAll((all) => all.every((el) => {
-      const row = el.getBoundingClientRect(), list = el.closest(".changes").getBoundingClientRect();
-      return row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
-    }));
-    for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
-      await p.setViewportSize({ width, height });
-      for (const grow of [true, false]) {
-        await open();
-        await files(...[false, true].map((next) => ({ name: next + ".obj", mimeType: "text/plain", buffer: boxes(next, grow) })));
-        await compare().click();
-        await picker().waitFor({ state: "hidden" });
-        await headings.first().waitFor();
-        assert.deepEqual((await headings.allTextContents()).map((text) => text.replace(/\d+/, " $&")),
-          [...(grow ? ["Shape & properties 30"] : []), "Placement 15", "Parts & quantities 15"]);
-        // It opens on the part that changed most. Without a reshaped part it shows the whole model and every group.
-        assert.equal(await change().count(), grow ? 1 : 0);
-        if (grow) assert.match(await change().innerText(), /part.20\b/i);
-        assert.ok(await inList(grow ? change() : headings), "out of view " + width);
-      }
-    }
-    const visitParts = async () => {
-      await p.getByRole("tab", { name: "Parts", exact: true }).click();
-      await p.getByRole("tab", { name: "Changes", exact: true }).click();
-      await headings.first().waitFor();
-    };
-    // No group fits open on this phone. One tap on the first one opens it and shows its largest change.
-    assert.equal(await p.locator(".change").count(), 0);
-    await headings.first().getByRole("button").click();
-    assert.equal(await p.locator(".change").count(), 15);
-    assert.match(await change().innerText(), /part.44\b/i);
-    assert.ok(await inList(change()), "the change is out of view");
-    // With a group open, a heading opens its group and nothing else.
-    await btn("Clear selection").click();
-    await headings.nth(1).getByRole("button").click();
-    assert.equal(await change().count(), 0);
-    await headings.nth(1).getByRole("button").click();
-    await visitParts();
-    assert.equal(await p.locator(".change").count(), 15);
-    await p.goto(root + "compare/?sample=stealthburner-cw2");
-    await change().waitFor();
-    await btn("Clear selection").click();
-    const opened = await p.locator(".change").count();
-    assert.ok(opened > 0);
-    await visitParts();
-    assert.equal(await p.locator(".change").count(), opened);
+    await compareFiles(p, ["same-1.urdf", "same-2.urdf"].map((name, i) => textFile(name, text + "\n".repeat(i))));
+    assert.equal(await p.getByText("Both files are the same, byte for byte.").count(), 0);
+    assert.equal(await rows.count(), 0);
+    await p.getByText(/Comparison covers supported robot properties only/).first().waitFor();
+    console.log("the same file twice is said");
+
+    // STEP files, and what a list says of removed copies and one edit to a repeated part.
+    const combined = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c13_combined/${side}.step`, import.meta.url));
     const hole = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url));
-    await open();
-    await files(hole("base"), hole("head"));
-    await compare().click();
-    await p.getByText("1 design change", { exact: true }).waitFor();
-    await btn("Clear selection").click();
-    await p.locator(".change").filter({ hasText: /2 reshaped/ }).click();
-    await p.locator(".placements").getByRole("button", { name: "2", exact: true }).click();
-    await change().filter({ hasText: "Reshaped" }).waitFor();
-    assert.equal(await p.locator(".placements [aria-pressed=true]").textContent(), "2");
-    console.log("one edit to a repeated part is one row");
     const bearings = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c06_remove_bearing/${side}.step`, import.meta.url));
-    await open();
-    await files(bearings("base"), bearings("head"));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    const only = p.locator(".change"), copy = p.locator(".placements button");
-    const decide = async (i, decision) => {
-      await only.click();
-      if (i) await copy.nth(i).click();
-      await p.locator(".review-state select").selectOption(decision);
-      await btn("Clear selection").click();
-      return only.textContent();
+    const tab = async (name) => {
+      await p.getByRole("tab", { name }).click();
+      return (await p.locator(".studio-report-panel").innerText()).replace(/\s+/g, " ");
     };
-    await btn("Clear selection").click();
-    assert.equal(await only.textContent(), "Rail bearing2 removed");
-    await only.click();
-    assert.deepEqual(await copy.allTextContents(), ["1", "2", "Quantity 8 → 6"]);
-    await btn("Isolate").click();
-    await copy.last().click();
-    await at("0"); // the removed part stays in view
-    await btn("Show all").click();
-    await btn("Clear selection").click();
-    assert.equal(await decide(1, "investigate"), "Rail bearing · Investigate2 removed");
-    assert.equal(await decide(0, "accepted"), "Rail bearing · Investigate2 removed");
-    assert.equal(await decide(1, ""), "Rail bearing · 1 of 2 accepted2 removed");
-    assert.equal(await decide(1, "accepted"), "Rail bearing · Accepted2 removed");
-    await p.getByText("1 design change · 1 reviewed", { exact: true }).waitFor();
-    assert.deepEqual(await p.locator(".review-state option").allTextContents(), []);
-    await only.click();
-    assert.deepEqual((await p.locator(".review-state option").allTextContents()).map((text) => text.trim()), ["Not reviewed", "Accepted", "Investigate"]);
-    await btn("Clear selection").click();
-    // Counted by shape or by name, these bearings are the same line.
-    await p.getByRole("tab", { name: "BOM", exact: true }).click();
-    const tab = p.getByRole("tabpanel");
-    assert.deepEqual(await tab.getByRole("heading").allTextContents(), ["Quantities", "Assemblies with a change"]);
-    assert.equal(await tab.getByRole("table").count(), 1);
-    assert.match(await tab.innerText(), /rail_bearing: removed/);
-    await p.getByRole("tab", { name: "Changes", exact: true }).click();
-    await p.goto(root + "compare/?sample=voron-tap-r6-r8");
-    await change().filter({ hasText: "Belt cover" }).waitFor();
-    await p.locator(".review-state select").selectOption("accepted");
-    await btn("Clear selection").click();
-    await p.locator(".change").filter({ hasText: "Belt cover · AcceptedAdded" }).waitFor();
-    await btn("Filter").click();
-    await p.getByLabel("Review status").selectOption("pending");
-    assert.equal(await p.locator(".change").filter({ hasText: "Accepted" }).count(), 0);
-    await btn("Reset filters").click();
-    console.log("removed copies, their quantity and every decision can be seen");
-    // A link that names a change without a camera shows that change, in every mode. One with a camera keeps it.
-    const isNear = async (link, id) => {
-      await p.goto("about:blank");
-      await p.goto(link);
-      await change().waitFor();
-      await p.waitForTimeout(1500);
-      const { distance } = await camera(id);
-      assert.equal(await change().count(), 1);
-      await btn("Fit").click();
-      return distance < (await camera(id)).distance * 0.95;
+    await compareFiles(p, ["base", "head"].map(combined));
+    assert.deepEqual((await saveReport()).report.changes.length > 4, true);
+    for (const name of ["Leg tube", "Linear rail", "Nema17 motor"]) await row(name).waitFor();
+    await compareFiles(p, ["base", "head"].map(bearings));
+    assert.match(await tab("BOM"), /rail_bearing: removed/);
+    await p.getByRole("tab", { name: /^Changes/ }).click();
+    await p.locator(".studio-group-main-btn, .studio-list-row").filter({ hasText: /Rail bearing/ }).first().waitFor();
+    console.log("quantities are in the inspector");
+
+    // The Report tab says what the page does not say already, and only what concerns the open files.
+    const pyramid = (h) => textFile(`pyramid-${h}.stl`, "solid\n" +
+      [["0 0 0", "0 9 0", "9 0 0"], ["0 0 0", "9 0 0", "0 0 " + h], ["0 0 0", "0 0 " + h, "0 9 0"], ["9 0 0", "0 9 0", "0 0 " + h]]
+        .map((f) => "facet normal 0 0 0\nouter loop\n" + f.map((v) => `vertex ${v}\n`).join("") + "endloop\nendfacet\n").join("") + "endsolid\n");
+    const missed = "Mirrored parts, small reshapes and parts flipped in place can be missed.";
+    const contains = (text, yes, no) => {
+      for (const words of yes) assert.ok(text.includes(words), words + " is missing: " + text);
+      for (const words of no) assert.ok(!text.includes(words), words + " is still there: " + text);
     };
-    const jubilee = JSON.parse(await readFile(new URL("../public/samples/jubilee-groovemount/report.json", import.meta.url), "utf8"));
-    const wedge = jubilee.changes.findIndex((c) => c.name.endsWith("wedge_plate")); // small, so that the view has to go closer
-    for (const [mode, id] of [["wipe", "wipe"], ["overlay", "overlay"], ["split", "head"]])
-      assert.ok(await isNear(root + `compare/?sample=jubilee-groovemount&view=${mode}&change=${wedge}`, id), "a link does not show its change: " + mode);
-    await p.locator(".copy-view").click();
-    const fitted = await p.evaluate(() => navigator.clipboard.readText());
-    assert.match(fitted, new RegExp(`headCam=.*change=${wedge}(&|$)`));
-    assert.equal(await isNear(fitted, "head"), false, "a link does not keep its camera");
-    assert.ok(await isNear(root + "compare/?sample=gantry-review&view=wipe&change=8", "wipe"), "a link does not show its removed part");
-    await at("0"); // where it is
-    // A sample opens on the whole model, with all of its reshaped part in color. One click goes closer to what changed there.
-    await p.goto(root + "compare/?sample=stealthburner-cw2");
-    await change().waitFor();
-    await p.waitForTimeout(1500);
-    const { distance: sampleOpens } = await camera("wipe");
-    assert.ok((await look()).marked > 0.005, "a sample opens without color");
-    await change().click();
-    await p.waitForTimeout(1000);
-    assert.equal(await change().count(), 1, "the first click clears the selection of a sample");
-    assert.ok((await camera("wipe")).distance < sampleOpens / 2, "the click does not go closer to the change of a sample");
-    await btn("Fit").click();
-    assert.ok(Math.abs((await camera("wipe")).distance / sampleOpens - 1) < 0.01, "a sample does not open on the whole model");
-    await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79");
-    await change().waitFor();
-    assert.ok(await inList(change()));
-    await p.locator("canvas").first().waitFor();
-    console.log("long lists show every group and still open the one that a link points to");
-    for (const [width, height] of [
-      [320, 568],
-      [390, 844],
-      [834, 1112],
-      [844, 390],
-      [1280, 720],
-    ]) {
-      await p.setViewportSize({ width, height });
-      await p.waitForTimeout(200);
-      assert.equal(
-        await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-        true,
-        "page overflow " + width,
-      );
-      for (const label of ["Changes", "Parts", "Report"]) {
-        await p.getByRole("tab", { name: label, exact: true }).click();
-        assert.ok((await p.locator("[role=tabpanel]").boundingBox()).height > 60);
-      }
-      await open();
-      const box = await picker().boundingBox();
-      assert.ok(box.x >= 0 && box.x + box.width <= width);
-      await btn("Close").click();
+    await compareFiles(p, [pyramid(5), pyramid(8)]);
+    const small = await tab("Report");
+    contains(small, [missed, "Surface threshold 0.15 mm", "old mm", "Surface samples can miss small changes"],
+      ["pyramid", "records", " ms", "sub-assembly", "STEP, IGES", "3MF", "URDF compares", "DXF", "Exact STEP"]);
+    assert.ok(small.split(" ").length < 130, "the report has " + small.split(" ").length + " words");
+    await btn("Share link").click();
+    assert.match(await readExport("Save Markdown"), /pyramid-5\.stl → pyramid-8\.stl/);
+    await btn("Close share dialog").click();
+    await compareFiles(p, ["base", "head"].map(combined));
+    contains(await tab("Report"), [missed, "a moved sub-assembly shows as each of its parts moving", "Surface samples", "Exact STEP comparison limits"],
+      ["records", "STL, OBJ and BREP default", "3MF", "URDF compares", "DXF"]);
+    await compareFiles(p, [base, head]);
+    contains(await tab("Report"), ["at zero joint angles", "URDF compares declared properties"], [missed, "Surface samples", "STEP", "DXF"]);
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&tab=about");
+    await ready(p);
+    assert.equal(await p.getByRole("tab", { name: "Report" }).getAttribute("aria-selected"), "true");
+    contains(await tab("Report"), ["Five matches need review", "exact STEP pipeline", "1 placement changed", "so it is not listed", "Exact STEP comparison limits", "licensed GPL-3.0"],
+      ["Z probe carriage", "records", missed]);
+    console.log("the Report tab does not repeat the page");
+
+    // A reload asks for the same files, with their units, and the decisions come back.
+    for (const [width, pair, unit] of [[1440, [base, head]], [390, [pyramid(5), pyramid(8)], "in"]]) {
+      await p.setViewportSize({ width, height: 844 });
+      await p.goto(root + "studio/?files=1");
+      await openPicker(p);
+      const units = async () => {
+        const settings = picker(p).locator(".studio-comparison-settings");
+        if (!await settings.evaluate((el) => el.open)) await settings.locator("summary").click();
+        return ["Base file units", "v1 file units"].map((name) => picker(p).getByLabel(name));
+      };
+      for (const [i, file] of pair.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+      for (const side of unit ? await units() : []) await side.selectOption(unit);
+      await compareFiles(p, []);
+      const inspect = async () => {
+        if (width < 700 && !await p.getByRole("dialog", { name: "Inspector" }).count()) await p.getByRole("button", { name: /Open inspector panel/ }).click();
+        await rows.first().click();
+      };
+      await inspect();
+      await btn("Flag").click();
+      await p.reload();
+      await picker(p).waitFor();
+      assert.equal(await p.locator("canvas").count(), 0);
+      for (const [i, file] of pair.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
+      for (const side of unit ? await units() : []) assert.equal(await side.inputValue(), unit);
+      await compareFiles(p, []);
+      await inspect();
+      assert.equal(await flagged(), "true");
     }
-    console.log("five viewport sizes passed");
+    await p.setViewportSize({ width: 1440, height: 900 });
+    console.log("a reload and another link never show the wrong model");
+
+    // A public pull request, by its address.
     await p.goto(root + "compare/?files=1");
-    const address = p.getByLabel(/public pull request/);
-    const said = p.locator(".file-status");
+    const said = (text) => picker(p).locator(".studio-error-line").filter({ hasText: text }).waitFor();
     await p.route("https://api.github.com/**", () => {}); // never answers
-    await address.fill("https://github.com/owner/robot/pull/6");
-    await address.press("Enter");
-    await p.getByText("Reading pull request…").waitFor();
-    await btn("Cancel comparison").click();
-    await change().waitFor();
-    await open();
-    assert.equal(await said.textContent(), "", "a cancelled request leaves an error");
+    await openPull(p, "https://github.com/owner/robot/pull/6");
+    await p.getByText("Resolving GitHub PR…").first().waitFor();
+    await picker(p).getByRole("button", { name: "Close modal" }).click();
+    await p.locator(".studio-progress-cancel").click();
+    await openPicker(p, "Pull request");
+    assert.equal(await picker(p).locator(".studio-error-line").count(), 0, "a cancelled request leaves an error");
     await p.unroute("https://api.github.com/**");
-    await address.fill("owner/robot#6");
-    await btn("Open pull request").click();
-    await p.getByText("Use a github.com pull request URL.").waitFor();
-    await address.fill("");
-    assert.equal(await said.textContent(), "");
+    await openPull(p, "owner/robot#6");
+    await said("Use a github.com pull request URL.");
     await p.route("https://api.github.com/**", (route) => route.fulfill({ status: 404, json: {} }));
-    await address.fill("https://github.com/owner/robot/pull/6/files");
-    await btn("Open pull request").click();
-    await p.getByText(/private or does not exist/).waitFor();
-    await p.locator("input[type=file]").first().setInputFiles(base);
-    await btn("Add the new revision").waitFor();
-    assert.equal(await address.count(), 0);
-    await btn("Remove old revision").click();
-    const [target, fork, tip] = ["a", "c", "b"].map((x) => x.repeat(40));
+    await openPull(p, "https://github.com/owner/robot/pull/6/files");
+    await said(/private or does not exist/);
+    const [target, fork, tip] = ["a", "c", "b"].map((x) => x.repeat(40)), cors = { "access-control-allow-origin": "*" };
     await p.route("https://api.github.com/repos/owner/robot/pulls/6", (route) =>
       route.fulfill({ json: { base: { sha: target }, head: { sha: tip } } }));
     await p.route(`https://api.github.com/repos/owner/robot/compare/${target}...${tip}?per_page=1`, (route) =>
       route.fulfill({ json: { merge_base_commit: { sha: fork }, files: [
         { status: "modified", filename: "cad/arm.urdf" }, { status: "modified", filename: "cad/table.step" }, { status: "added", filename: "cad/<b>new.step" },
       ] } }));
-    for (const [sha, name] of [[fork, base], [tip, head]]) {
-      const text = await readFile(name, "utf8");
-      await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/arm.urdf`, (route) =>
-        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: text }));
+    for (const [sha, name, side] of [[fork, base, "base"], [tip, head, "head"]]) {
+      const urdf = await readFile(name, "utf8"), step = await readFile(hole(side), "utf8");
+      await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/arm.urdf`, (route) => route.fulfill({ headers: cors, body: urdf }));
+      await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/table.step`, (route) => route.fulfill({ headers: cors, body: step }));
     }
-    for (const [sha, side] of [[fork, "base"], [tip, "head"]]) {
-      const step = await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url), "utf8");
-      await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/table.step`, (route) =>
-        route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: step }));
-    }
-    await address.press("Enter");
-    await p.getByText("Showing 2 of 3 CAD files. Not shown: <b>new.step (added).").waitFor();
-    const reasons = p.getByRole("region", { name: "Pull request review scope" });
-    assert.equal(await reasons.getByText("cad/<b>new.step (added)").isVisible(), false);
-    await reasons.getByText("Reasons").click();
-    await reasons.getByText("cad/<b>new.step (added)").waitFor();
-    await reasons.getByText("Reasons").click();
-    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
-    assert.ok(p.url().includes("compare/?preview=1#repo=owner%2Frobot&pr=6&base=" + fork));
+    await openPull(p, "https://github.com/owner/robot/pull/6");
+    await ready(p);
+    const scope = p.getByRole("region", { name: "Pull request review scope" }), file = scope.locator(".studio-pr-scope-file");
+    assert.match(await scope.getByRole("status").textContent(), /of 2 listed · 3 CAD files · 1 not listed/);
+    assert.equal(await scope.getByText("cad/<b>new.step (added)").isVisible(), false);
+    await scope.getByText("Reasons").click();
+    await scope.getByText("cad/<b>new.step (added)").waitFor();
+    await scope.getByText("Reasons").click();
+    const show = async (index, name) => {
+      await openPicker(p, "Pull request");
+      await picker(p).locator("#studio-pr-file").selectOption(index);
+      await file.filter({ hasText: name }).waitFor();
+      if (await picker(p).isVisible()) await picker(p).getByRole("button", { name: "Close modal" }).click();
+    };
+    await show("0", "arm.urdf");
+    await ready(p);
+    await row("mass").waitFor();
+    assert.ok(p.url().startsWith(root + "studio/?preview=1#repo=owner%2Frobot&pr=6&base=" + fork), p.url());
     assert.equal(await p.getByRole("link", { name: "PR #6" }).getAttribute("href"), "https://github.com/owner/robot/pull/6");
-    await p.locator(".copy-view").click();
-    const shared = await p.evaluate(() => navigator.clipboard.readText());
+    const shared = await linkOf(p);
     for (const again of [() => p.reload(), () => p.goto("about:blank").then(() => p.goto(shared))]) {
       await again();
-      await p.locator(".change").filter({ hasText: "mass" }).waitFor();
-      await p.getByText("Showing 2 of 3 CAD files.", { exact: true }).waitFor();
+      await ready(p);
+      await row("mass").waitFor();
+      assert.match(await scope.getByRole("status").textContent(), /3 CAD files · 1 not listed/);
     }
-    await btn("table.step").click();
-    await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
-    const table = p.url();
-    // The link of the comment opens on the first change. A link with a view or a change of its own keeps them.
-    const opens = async (own, view) => {
+    const first = p.url();
+    await show("1", "table.step");
+    await ready(p);
+    await row("plate").waitFor();
+    // The link of a comment, also with a view of the earlier viewer.
+    const table = new URL(p.url()).hash;
+    for (const [own, pressed, selected] of [["", "Single view", 0], ["&view=split", "Side by side", 0], ["&view=wipe&change=1", "Wipe", 1]]) {
       await p.goto("about:blank");
-      await p.goto(table + own);
-      await p.locator(".viewport canvas[data-engine]").first().waitFor();
-      await p.waitForTimeout(1000);
-      assert.equal(await mode.inputValue(), view, "the view of a preview " + own);
-      const selected = await p.locator(".change").evaluateAll((rows) => rows.flatMap((row, i) => row.ariaPressed === "true" ? [i] : []));
-      const { distance } = await camera(view === "split" ? "head" : view);
-      await btn("Fit").click();
-      return { selected, near: distance / (await camera(view === "split" ? "head" : view)).distance };
-    };
-    const comment = await opens("", "wipe");
-    assert.deepEqual(comment.selected, [0]);
-    assert.ok(comment.near < 1.001, "farther away than the whole model");
-    assert.deepEqual((await opens("&view=split", "split")).selected, []);
-    const last = await opens("&change=1", "wipe");
-    assert.equal(last.selected.length, 1);
-    assert.ok(last.near < 0.95, "a preview does not show the change of its link");
-    for (const [run, count] of [["", 0], ["&run=5", 1]]) {
-      await p.goto("about:blank");
-      await p.goto(table + run);
-      await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
-      await p.getByRole("tab", { name: "Report", exact: true }).click();
-      await p.getByText("owner/robot · cad/table.step").waitFor();
-      assert.equal(await p.getByText("See the GitHub report for exact STEP checks.").count(), count);
-      assert.equal(await p.getByRole("link", { name: "Full GitHub report" }).count(), count);
-      assert.equal(await btn("Get this on every pull request").count(), 1 - count);
+      await p.goto(root + "compare/?preview=1" + table + own);
+      await ready(p);
+      await row("plate").waitFor();
+      assert.equal(await btn(pressed).getAttribute("aria-pressed"), "true", "the view of a preview " + own);
+      assert.equal(await rows.and(p.locator("[aria-pressed=true]")).count(), selected);
     }
     console.log("a public pull request opens by its link");
-    const viewport = p.viewportSize();
-    for (const width of [1280, 390]) {
-      await p.setViewportSize({ width, height: 844 });
-      await p.goto("about:blank");
-      await p.goto(table);
-      await change().filter({ hasText: "plate" }).waitFor();
-      await mode.selectOption("split");
-      await p.locator("canvas").first().press("ArrowRight");
-      await p.locator("canvas").first().press("=");
-      await p.waitForTimeout(500);
-      // The copied link holds the file, the selection and both cameras.
-      const state = async () => {
-        await p.evaluate(() => navigator.clipboard.writeText(""));
-        await p.locator(".copy-view").click();
-        await p.waitForFunction(async () => await navigator.clipboard.readText());
-        return p.evaluate(() => navigator.clipboard.readText());
-      };
-      const before = await state();
-      assert.match(before, /index=1.*baseCam=.*headCam=.*change=/);
-      const more = btn("Get this on every pull request"), open = table.replace("preview=1", "preview=1&setup=1");
-      await more.press("Enter");
-      await inSetup(open, true);
-      await btn("Copy workflow").waitFor();
-      await p.keyboard.press("Escape");
-      await inSetup(table, false);
-      assert.equal(await state(), before);
-      await more.click();
-      await inSetup(open, true);
-      await p.reload();
-      await inSetup(open, true);
-      await btn("Close").click();
-      await inSetup(table, false);
-      await p.locator(".change").filter({ hasText: "plate" }).first().waitFor();
-    }
-    await p.setViewportSize(viewport);
-    console.log("a preview leads to the setup and comes back unchanged");
     const body = await readFile(head, "utf8"), size = Buffer.byteLength(body);
-    const cors = { "access-control-allow-origin": "*" };
     const stored = `https://raw.githubusercontent.com/owner/robot/${tip}/cad/arm.urdf`;
     const pointer = (route) => route.fulfill({
       headers: cors, body: `version https://git-lfs.github.com/spec/v1\noid sha256:${"0".repeat(64)}\nsize ${size}\n` });
     await p.route(stored, pointer);
     const media = `https://media.githubusercontent.com/media/owner/robot/${tip}/cad/arm.urdf`;
     await p.route(media, (route) => route.fulfill({ status: 404, headers: cors }));
-    await btn("arm.urdf").click();
-    await p.getByText("GitHub could not provide arm.urdf from Git LFS. Choose the files instead.").waitFor();
-    assert.equal(await btn("Get this on every pull request").count(), 0, "\"this\" is an error here");
-    await btn("Choose files").click();
-    await picker().waitFor();
-    await btn("Close").click();
+    await p.goto("about:blank");
+    await p.goto(first);
+    await p.getByText("GitHub could not provide arm.urdf from Git LFS. Choose the files instead.").first().waitFor();
     await p.unroute(media);
     await p.route(media, (route) => route.fulfill({ headers: cors, body }));
-    await btn("Retry preview").click();
-    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
-    assert.equal(await btn("Get this on every pull request").count(), 1);
+    await p.reload();
+    await ready(p);
+    await row("mass").waitFor();
     await p.unroute(stored, pointer);
     await p.unroute(media);
     console.log("a preview reads files in Git LFS");
     await p.goto(root + "compare/?preview=1#repo=none");
-    await p.getByRole("status").getByRole("button", { name: "Compare files" }).click();
-    await picker().waitFor();
-    await p.goto(table.replace("index=1", "index=0"));
-    await p.locator(".change").filter({ hasText: "mass" }).waitFor();
-    const first = p.url();
-    // The code comes before it is needed: the reader with the file window, the CAD kernel with a file that needs it,
-    // and the 3D view after them. A preview gets the 3D view last, because the list of changes does not need it.
+    await p.getByRole("alert").getByRole("link", { name: "Choose files" }).click();
+    await picker(p).waitFor();
+
+    // Each visit is a page of its own, so nothing is loaded yet.
     const visit = async (url, prepare = () => {}) => {
       const page = await browser.newPage(), asked = [];
       page.setDefaultTimeout(18000);
@@ -2474,44 +1502,23 @@ async function mainReview() {
       await prepare(page);
       await page.goto(url);
       await page.waitForTimeout(1000);
-      const scripts = () => new Set(asked.filter((url) => /\/_next\/.*\.js$/.test(url)));
-      return { page, scripts, reader: () => asked.some((url) => url.endsWith("/parse-worker.js")), kernels: () => asked.filter((url) => url.endsWith(".wasm")).length };
+      return { page, kernels: () => asked.filter((url) => url.endsWith(".wasm")).length };
     };
-    const compareIn = async (page) => {
-      for (const [i, file] of [base, head].entries()) await page.locator("input[type=file]").nth(i).setInputFiles(file);
-      await page.getByRole("button", { name: "Compare in this browser" }).click();
-      await page.locator(".viewport canvas").waitFor();
-    };
-    const local = await visit(root + "compare/?files=1"), early = local.scripts();
-    assert.deepEqual([local.reader(), local.kernels()], [true, 0]);
-    await compareIn(local.page);
-    assert.deepEqual([...local.scripts()], [...early], "the 3D code comes after the comparison");
-    assert.equal(local.kernels(), 0);
-    await local.page.getByRole("button", { name: /Compare files/ }).click();
-    await local.page.locator("input[type=file]").first().setInputFiles({ name: "part.step", mimeType: "text/plain", buffer: Buffer.from("ISO-10303-21;") });
-    await local.page.waitForTimeout(500);
-    assert.equal(local.kernels(), 1, "the CAD kernel waits for the comparison");
+    const local = await visit(root + "studio/?files=1");
+    await compareFiles(local.page, [base, head]);
+    assert.equal(local.kernels(), 0, "a robot needs no CAD kernel");
     await local.page.close();
-    const hang = () => {}, githubFiles = "https://raw.githubusercontent.com/**";
-    const waiting = await visit(first, (page) => page.route(githubFiles, hang)), code = [...early].filter((url) => !waiting.scripts().has(url));
-    assert.ok(code.length > 0, "the 3D code competes with the files of a preview");
-    assert.deepEqual([waiting.reader(), waiting.kernels()], [true, 0]);
-    await waiting.page.close();
-    const step = await visit(first.replaceAll("arm.urdf", "table.step"), (page) => page.route(githubFiles, hang));
-    assert.equal(step.kernels(), 1, "the CAD kernel waits for the files of a preview");
-    await step.page.close();
     // A page with routes has no cache, like a private window. The comparison uses the kernel that is there.
-    const once = await visit(first.replaceAll("arm.urdf", "table.step"), (page) => page.route(githubFiles, async (route) => route.fulfill({ headers: cors,
-      body: await readFile(new URL(`../../fixtures/controlled/c05_add_hole/${route.request().url().includes(fork) ? "base" : "head"}.step`, import.meta.url)) })));
-    await once.page.locator(".change").first().waitFor();
+    const once = await visit(first.replaceAll("arm.urdf", "table.step"), (page) => page.route("https://raw.githubusercontent.com/**", async (route) =>
+      route.fulfill({ headers: cors, body: await readFile(hole(route.request().url().includes(fork) ? "base" : "head")) })));
+    await ready(once.page);
     assert.equal(once.kernels(), 1, "the CAD kernel is downloaded twice");
     await once.page.close();
     // A browser that cannot hand it over compares anyway. One without WebAssembly says that it cannot, and the page stays.
-    const parts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url)));
+    const parts = ["base", "head"].map(hole);
     const compareParts = async (script, files = parts, argument) => {
-      const { page } = await visit(root + "compare/?files=1", (page) => page.addInitScript(script, argument));
-      for (const [i, part] of files.entries()) await page.locator("input[type=file]").nth(i).setInputFiles(part);
-      await page.getByRole("button", { name: "Compare in this browser" }).click();
+      const { page } = await visit(root + "studio/?files=1", (page) => page.addInitScript(script, argument));
+      await chooseFiles(page, files);
       return page;
     };
     const own = await compareParts(() => {
@@ -2521,7 +1528,7 @@ async function mainReview() {
         return postMessage.call(this, data, ...more);
       };
     });
-    await own.locator(".change").first().waitFor();
+    await listed(own).first().waitFor();
     await own.close();
     const bare = await compareParts(() => {
       delete window.WebAssembly;
@@ -2529,14 +1536,14 @@ async function mainReview() {
         constructor(url) { super(URL.createObjectURL(new Blob([`delete self.WebAssembly; importScripts(${JSON.stringify(new URL(url, location.href).href)});`]))); }
       };
     });
-    await bare.locator(".file-status").filter({ hasText: "Could not compare." }).waitFor();
-    assert.equal(await bare.getByRole("button", { name: "Compare in this browser" }).isEnabled(), true);
+    await picker(bare).getByRole("alert").waitFor();
+    assert.equal(await picker(bare).getByRole("button", { name: "Compare", exact: true }).isEnabled(), true);
     await bare.close();
     // Two large single-part files have a reader each, where there is room for two. If the second one fails or is
     // silent, the first one reads both.
     const singleParts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/cad-threshold-uncertainty/${side}.step`, import.meta.url)));
-    const largeSingle = await Promise.all(singleParts.map(async (part, i) => ({ name: `part-${i}.step`, mimeType: "text/plain",
-      buffer: Buffer.from((await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(15000))) })));
+    const largeSingle = await Promise.all(singleParts.map(async (part, i) => textFile(`part-${i}.step`,
+      (await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(15000)))));
     const reading = (files, cores, ...sources) => compareParts(({ cores, sources }) => {
       Object.defineProperty(navigator, "hardwareConcurrency", { value: cores });
       Object.defineProperty(navigator, "deviceMemory", { value: 8 });
@@ -2554,213 +1561,51 @@ async function mainReview() {
     for (const [files, cores, count] of [[largeSingle, 8, 2], [largeSingle, 2, 1], [singleParts, 8, 1]]) {
       const page = await reading(files, cores), warnings = [];
       page.on("console", (message) => warnings.push(message.text()));
-      await page.locator(".change").first().waitFor();
+      await listed(page).first().waitFor();
       assert.deepEqual([await readers(page), warnings.filter((text) => /second reader/.test(text))], [[count, count], []]);
       await page.close();
     }
     for (const second of ["throw new Error('no memory')", ""]) {
       const page = await reading(largeSingle, 8, undefined, second);
-      await page.locator(".change").first().waitFor();
+      await listed(page).first().waitFor();
       assert.deepEqual(await readers(page), [2, 2]);
       await page.close();
     }
     const both = await reading(largeSingle, 8, "", "");
-    await both.getByRole("button", { name: "Cancel comparison" }).click();
-    await both.locator(".file-dialog").waitFor({ state: "hidden" });
+    await both.locator(".studio-progress-cancel").click();
+    await both.locator(".studio-progress-hud").waitFor({ state: "hidden" });
     assert.deepEqual(await readers(both), [2, 2]);
     await both.close();
     // A splittable STEP assembly runs the part-level worker pool and terminates every spawned worker cleanly.
     const splitPage = await reading(parts, 8), splitWarnings = [];
     splitPage.on("console", (message) => splitWarnings.push(message.text()));
-    await splitPage.locator(".change").first().waitFor();
+    await listed(splitPage).first().waitFor();
     const [splitCount, splitStopped] = await readers(splitPage);
     assert.ok(splitCount > 2, `expected STEP split pool (>2 workers), got ${splitCount}`);
     assert.equal(splitStopped, splitCount, "every spawned split worker must terminate");
     assert.deepEqual(splitWarnings.filter((text) => /second reader/.test(text)), []);
     await splitPage.close();
     console.log("two large files are read at the same time, with one reader left if the other fails");
-    // What could not be loaded early is loaded when it is needed.
-    const lost = await visit(root + "compare/?files=1", (page) => page.route((url) => code.includes(url.href) || url.href.includes("/vendor/"), (route) => route.abort()));
-    await lost.page.unrouteAll();
-    await compareIn(lost.page);
-    await lost.page.close();
-    const sample = await visit(root + "compare/");
-    assert.equal(sample.reader(), false);
-    await sample.page.close();
-    console.log("the code for own files and previews is loaded early");
-    await p.getByRole("link", { name: "Skip to review" }).press("Enter");
-    await p.waitForFunction(() => document.activeElement?.id === "result");
-    await p.waitForFunction((url) => location.href === url, first);
-    await p.goto(first.replace("pr=6", "pr=7"));
-    await p.getByRole("link", { name: "PR #7" }).waitFor();
-    await p.goBack();
-    await p.getByRole("link", { name: "PR #6" }).waitFor();
-    // Two sizes of a pyramid. The saved decisions belong to the files and their units.
-    const pyramid = (h) => ({ name: `pyramid-${h}.stl`, mimeType: "text/plain", buffer: Buffer.from("solid\n" +
-      [["0 0 0", "0 9 0", "9 0 0"], ["0 0 0", "9 0 0", "0 0 " + h], ["0 0 0", "0 0 " + h, "0 9 0"], ["9 0 0", "0 9 0", "0 0 " + h]]
-        .map((f) => "facet normal 0 0 0\nouter loop\n" + f.map((v) => `vertex ${v}\n`).join("") + "endloop\nendfacet\n").join("") +
-      "endsolid\n") });
-    // The Report tab says what the page does not say already, and only what concerns the open files.
-    const panel = p.locator("#panel-about");
-    const reported = async () => {
-      await picker().waitFor({ state: "hidden" });
-      await p.getByRole("tab", { name: "Report", exact: true }).click();
-      return (await panel.innerText()).replace(/\s+/g, " ");
-    };
-    const missed = "Mirrored parts, small reshapes and parts flipped in place can be missed.";
-    const contains = (text, yes, no) => {
-      for (const words of yes) assert.ok(text.includes(words), words + " is missing: " + text);
-      for (const words of no) assert.ok(!text.includes(words), words + " is still there: " + text);
-    };
-    await p.setViewportSize({ width: 1280, height: 800 });
-    await p.goto(root + "compare/?files=1");
-    await files(pyramid(5), pyramid(8));
-    await compare().click();
-    const small = await reported();
-    contains(small, [missed, "Surface threshold 0.15 mm", "old mm", "STL, OBJ and BREP default", "Surface samples can miss small changes"],
-      ["pyramid", "records", "Compared on this device", " ms", "sub-assembly", "STEP, IGES", "3MF", "URDF compares", "DXF", "Exact STEP"]);
-    assert.ok(small.split(" ").length < 130, "the report has " + small.split(" ").length + " words");
-    const saved = p.waitForEvent("download");
-    await btn("Save Markdown ↓").click();
-    const markdown = await readFile(await (await saved).path(), "utf8");
-    assert.match(markdown, /pyramid-5\.stl → pyramid-8\.stl[^]*Read both files in [\d.]+ s and compared them in \d+ ms, in this browser\./);
-    await open();
-    await files(combined("base"), combined("head"));
-    await compare().click();
-    contains(await reported(), [missed, "a moved sub-assembly shows as each of its parts moving", "STEP, IGES", "Surface samples", "Exact STEP comparison limits"],
-      ["records", "STL, OBJ and BREP default", "3MF", "URDF compares", "DXF"]);
-    await open();
-    await files(base, head);
-    await compare().click();
-    contains(await reported(), ["at zero joint angles", "URDF compares declared properties"], [missed, "Surface samples", "STEP", "DXF"]);
-    await p.goto(root + "compare/?sample=voron-tap-r6-r8");
-    await change().waitFor();
-    contains(await reported(), ["Five matches need review", "exact STEP pipeline", "1 placement changed", "so it is not listed", "Exact STEP comparison limits", "licensed GPL-3.0"],
-      ["Z probe carriage", "records", missed]);
-    console.log("the Report tab does not repeat the page");
-    for (const [width, old, next, unit] of [[1440, base, head], [390, pyramid(5), pyramid(8), "in"]]) {
-      await p.setViewportSize({ width, height: 844 });
-      await p.goto(root + "compare/");
-      await change().waitFor();
-      await open();
-      await files(old, next);
-      for (const side of unit ? ["Old units", "New units"] : []) await p.getByLabel(side).selectOption(unit);
-      await compare().click();
-      const row = unit ? p.locator(".change") : mass;
-      const verdict = p.locator(".review-state select");
-      const show = async () => {
-        await picker().waitFor({ state: "hidden" });
-        await row.waitFor();
-        if (await row.getAttribute("aria-pressed") === "false") await row.click();
-      };
-      await show();
-      await verdict.selectOption("investigate");
-      await p.reload();
-      await p.getByText("Your files are no longer open. Choose the same revisions and settings to restore saved review decisions on this device.").waitFor();
-      assert.equal(await p.locator("canvas").count(), 0);
-      assert.equal(await p.locator(".report-title h2").textContent(), "Local files");
-      await files(old, next);
-      for (const side of unit ? ["Old units", "New units"] : []) assert.equal(await p.getByLabel(side).inputValue(), unit);
-      await compare().click();
-      await show();
-      assert.equal(await verdict.inputValue(), "investigate");
-    }
-    console.log("a reload and another link never show the wrong model");
-    // Two files of one part. There is nothing to list, to count or to hide around it.
-    for (const [width, height] of [[1280, 800], [390, 844]]) {
-      await p.setViewportSize({ width, height });
-      await p.goto(root + "compare/?files=1");
-      const pair = [pyramid(5), { ...pyramid(8), name: "my_mount-v2.stl" }];
-      await files(...pair);
-      await compare().click();
-      await picker().waitFor({ state: "hidden" });
-      const row = p.locator(".change");
-      await row.filter({ hasText: "my_mount-v2.stl" }).waitFor();
-      if (await row.getAttribute("aria-pressed") === "false") await row.click();
-      await p.locator(".model-caption").filter({ hasText: "reshaped: my_mount-v2.stl" }).waitFor();
-      const tabs = () => p.getByRole("tab").allTextContents();
-      const absent = async (names) => { for (const name of names) assert.equal(await btn(name).count(), 0, name); };
-      assert.deepEqual(await tabs(), ["Changes", "Report"]);
-      await absent(["Fade others", "Hide", "Isolate"]);
-      for (const name of ["Fit", "Clear selection", "Filter"]) assert.ok(await btn(name).isVisible());
-      // A link that was copied from the Parts tab with this part hidden.
-      await p.locator(".copy-view").click();
-      const copied = await p.evaluate(() => navigator.clipboard.readText());
-      for (const [tab, hide] of [["parts", "hide=0"], ["bom", "only="]]) {
-        await p.goto("about:blank");
-        await p.goto(copied.replace("tab=changes", "tab=" + tab + "&" + hide));
-        await files(...pair);
-        await compare().click();
-        await picker().waitFor({ state: "hidden" });
-        await row.waitFor();
-        assert.equal(await p.getByRole("tab", { selected: true }).textContent(), "Changes");
-        assert.equal(await p.getByText("All parts hidden").count(), 0);
-        await absent(["Show all", "Undo"]);
-      }
-    }
-    // The next comparison names a flagged part as the list did.
-    await p.locator(".review-state select").selectOption("investigate");
-    await open();
-    await files({ ...pyramid(8), name: "my_mount-v2.stl" }, pyramid(11));
-    await compare().click();
-    await picker().waitFor({ state: "hidden" });
-    await p.getByRole("tab", { name: "Report", exact: true }).click();
-    await p.getByText("Flagged on the previous revision · my_mount-v2.stl.").waitFor();
-    console.log("one part has no lists or tools for many");
     assert.deepEqual(errors, []);
     console.log("no browser errors and no request to an unknown site");
 
-    // The graphics context goes away and comes back. The camera does not move.
-    await p.setViewportSize({ width: 1440, height: 900 });
-    await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100");
-    await p.locator(".change").first().waitFor();
-    const canvas = p.locator(".viewport canvas"), sentence = p.locator(".viewport [role=status]");
-    await p.waitForTimeout(1000);
-    assert.equal(await sentence.count(), 0);
-    const context = (action) => canvas.first().evaluate((el, action) => {
-      window.lostContext ??= el.getContext("webgl2").getExtension("WEBGL_lose_context");
-      window.lostContext[action]();
-    }, action);
-    await context("loseContext");
-    await sentence.filter({ hasText: "The 3D view has stopped." }).waitFor();
-    await p.locator(".change").first().click();
-    assert.equal(await change().count(), 1);
-    await btn("Clear selection").click();
-    // Overlay keeps this canvas, and side by side has others.
-    await p.getByLabel("Comparison mode").selectOption("overlay");
-    await p.waitForTimeout(200);
-    assert.equal(await sentence.count(), 1);
-    await p.getByLabel("Comparison mode").selectOption("split");
-    await sentence.waitFor({ state: "detached" });
-    // Another sample has a canvas of its own.
-    await p.goto(root + "compare/?sample=jubilee-groovemount&view=wipe&pos=100&again");
-    await p.locator(".change").first().waitFor();
-    await p.waitForTimeout(1000);
-    await context("loseContext");
-    await sentence.waitFor();
-    await btn("Stealthburner").click();
-    await sentence.filter({ hasText: "stopped" }).waitFor({ state: "detached" });
-    await p.waitForTimeout(1000);
-    assert.equal(await sentence.count(), 0);
-    // It is drawn again when the browser gives it back, also when one of two comes first.
-    for (const mode of ["wipe", "split"]) {
-      await p.goto(root + `compare/?sample=jubilee-groovemount&view=${mode}&pos=100&${mode}`);
-      await p.locator(".change").first().waitFor();
+    // The graphics context of a drawing goes away and comes back. The camera does not move.
+    await p.goto(root + "studio/?files=1");
+    await compareFiles(p, drawingPair());
+    for (const layout of ["Single view", "Side by side"]) {
+      await btn(layout).click();
       await p.waitForTimeout(1000);
-      const views = await canvas.count(), before = [];
-      for (let i = 0; i < views; i++) before.push(await canvas.nth(i).screenshot());
-      const all = (action) => canvas.evaluateAll((list, action) => {
-        window.contexts ??= list.map((el) => el.getContext("webgl2").getExtension("WEBGL_lose_context"));
-        for (const one of window.contexts) one[action]();
-      }, action);
-      await all("loseContext");
+      const canvas = p.locator(".studio-drawing canvas"), sentence = p.locator(".studio-stage-fallback"), before = [];
+      for (let i = 0; i < await canvas.count(); i++) before.push(await canvas.nth(i).screenshot());
+      const contexts = await canvas.evaluateAllHandles((list) => list.map((el) => el.getContext("webgl2").getExtension("WEBGL_lose_context")));
+      await contexts.evaluate((list) => list.forEach((one) => one.loseContext()));
       await sentence.waitFor();
-      await all("restoreContext");
+      await contexts.evaluate((list) => list.forEach((one) => one.restoreContext()));
       await sentence.waitFor({ state: "detached" });
       await p.waitForTimeout(500);
-      for (let i = 0; i < views; i++) assert.ok(before[i].equals(await canvas.nth(i).screenshot()), mode + " is not drawn again");
+      for (const [i, image] of before.entries()) assert.ok(image.equals(await canvas.nth(i).screenshot()), layout + " is not drawn again");
     }
-    console.log("a lost 3D view says so and returns");
+    console.log("a lost drawing view says so and returns");
 
     // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
     const site = "https://compair-cad.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
@@ -2820,37 +1665,35 @@ async function mainReview() {
       await btn("Close").click();
       await p.waitForURL(site);
       await expect("setup", "");
+      const files = picker(p), changes = p.getByRole("group", { name: "Detected changes" });
+      const sample = async (name) => {
+        await p.locator(".studio-files-trigger").click();
+        await files.getByRole("region", { name: "Try a sample" }).getByRole("button", { name, exact: true }).click();
+      };
       await p.goto(site + "compare/?sample=voron-tap-r6-r8&view=wipe&change=79&hide=3", { referer: from });
-      await p.locator(".change[aria-pressed=true]").waitFor();
-      for (const name of ["Parts", "Report", "Changes"]) await p.getByRole("tab", { name, exact: true }).click();
-      await expect("compare/sample/voron-tap-r6-r8", "https://github.com/");
-      await btn("Jubilee").click();
-      await p.locator(".change[aria-pressed=true]").filter({ hasText: "Hotend fan" }).waitFor();
-      await expect("compare/sample/jubilee-groovemount");
+      await ready(p);
+      for (const name of [/All parts/, "Report", /Changes/]) await p.getByRole("tab", { name }).click();
+      await expect("studio/sample/voron-tap-r6-r8", "https://github.com/");
+      await sample("Jubilee Extruder");
+      await p.waitForURL(site + "studio/?sample=jubilee-groovemount");
+      await expect("studio/sample/jubilee-groovemount");
       await p.goto(site + "compare/?files=1#source=https://github.com/acme/secret-robot/pull/4821", { referer: from });
-      await expect("compare/files", "https://github.com/");
-      await choose("secret.sldprt");
+      await expect("studio/files", "https://github.com/");
+      await choose("secret-old.sldprt", "secret-new.sldprt");
       await p.getByText(/is unsupported/).waitFor();
-      await choose("secret-old.obj", "secret-new.obj");
-      await btn("Compare in this browser").click();
-      await p.getByText(/Could not compare/).waitFor();
-      await choose(base, head);
-      await btn("Compare in this browser").click();
-      await p.locator(".change").filter({ hasText: "mass" }).click();
-      await expect("compare/own-files");
+      await chooseFiles(p, ["secret-old.obj", "secret-new.obj"].map((name) => textFile(name, "# secret")));
+      await files.getByRole("alert").waitFor();
+      await compareFiles(p, [base, head]);
+      await listed(p).filter({ hasText: "mass" }).click();
+      await expect("studio/own-files");
       const details = "#" + new URLSearchParams({
         repo: "acme/secret-robot", pr: "4821", run: "9911", base: "a".repeat(40), head: "b".repeat(40),
         old: "secret.stl", new: "secret.stl", unit: "mm", t: "0.15",
       });
-      await p.goto(site + "compare/?preview=1&setup=1" + details, { referer: from });
-      await btn("Close").click();
-      await btn("Retry preview").waitFor();
-      await expect("setup", "https://github.com/");
       await p.goto("about:blank");
       await p.goto(site + "compare/?preview=1" + details, { referer: from });
-      await btn("Retry preview").click();
-      await btn("Retry preview").waitFor();
-      await expect("compare/pull-request", "https://github.com/");
+      await p.getByText(/Could not (load|download)/).first().waitFor();
+      await expect("studio/pull-request", "https://github.com/");
       await p.waitForTimeout(300);
       assert.equal(sent.length, blocked ? 0 : views.length);
       assert.ok(referrers.every((address) => address === site), "the address is in a header");
@@ -2858,14 +1701,6 @@ async function mainReview() {
       assert.deepEqual(await p.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]), ["compair:recent-reviews:v1"]);
       assert.deepEqual(errors, []);
 
-      // The workbench has names of its own, also for what it opens in the two-file reader.
-      const files = p.getByRole("dialog", { name: "Files and versions" });
-      const sample = async (name) => {
-        await p.locator(".studio-files-trigger").click();
-        await files.getByRole("region", { name: "Try a sample" }).getByRole("button", { name, exact: true }).click();
-      };
-      const reader = p.locator(".review-shell[data-canonical-review]");
-      const changes = p.getByRole("group", { name: "Detected changes" });
       await p.goto("about:blank");
       await p.goto(site + "studio/?files=1#source=https://github.com/acme/secret-robot/pull/4821", { referer: from });
       await expect("studio/files", "https://github.com/");
@@ -2881,18 +1716,11 @@ async function mainReview() {
       await p.goto(site + "studio/");
       await changes.waitFor();
       await expect("studio/sample/jubilee-groovemount", "");
-      await p.locator(".studio-files-trigger").click();
-      for (const [i, file] of [base, head].entries()) await files.locator("input[type=file]").nth(i).setInputFiles(file);
-      await files.getByRole("button", { name: "Compare", exact: true }).click();
-      await reader.locator(".change").first().waitFor();
+      await compareFiles(p, [base, head]);
       await expect("studio/own-files");
       await p.goto(site + "studio/?sample=doomcube-frame");
-      await reader.locator(".change").first().waitFor();
+      await ready(p);
       await expect("studio/sample/doomcube-frame", "");
-      await btn("GitHub setup").click();
-      await expect("setup");
-      await btn("Close").click();
-      await p.waitForURL((url) => !url.searchParams.has("setup"));
       await p.goto(site + "studio/?preview=1" + details, { referer: from });
       await p.getByText(/Could not (load|download)/).first().waitFor();
       await expect("studio/pull-request", "https://github.com/");
@@ -2900,7 +1728,7 @@ async function mainReview() {
       await changes.waitFor();
       await expect("studio/sample/gantry-3way", "");
       await p.goto(site + "studio/?preview=1" + details.replaceAll("secret.stl", "secret.dxf"), { referer: from });
-      await btn("Retry preview").waitFor();
+      await p.getByText(/Could not (load|download)/).first().waitFor();
       await expect("studio/pull-request", "https://github.com/");
       await p.goto(site + "docs/");
       await expect("docs", "");
@@ -3012,22 +1840,19 @@ async function memoryBudget() {
         terminate() { window.stopped++; super.terminate(); }
       };
     }, device);
-    await p.goto(root + "compare/?files=1");
+    await p.goto(root + "studio/?files=1");
     return p;
   };
-  const compare = async (p, old, now) => {
-    for (const [i, part] of [old, now].entries()) await p.locator("input[type=file]").nth(i).setInputFiles(part);
-    await p.getByRole("button", { name: "Compare in this browser" }).click();
-  };
-  const said = (p, text, timeout) => p.locator(".file-status").filter({ hasText: text }).waitFor({ timeout });
+  const compare = (p, old, now) => chooseFiles(p, [old, now]);
+  const said = (p, text, timeout) => picker(p).getByRole("alert").filter({ hasText: text }).waitFor({ timeout });
   const readers = (p) => p.evaluate(() => [window.readers, window.stopped]);
   const stays = async (p, names) => {
-    assert.equal(await p.locator(".file-dialog").isVisible(), true);
-    for (const name of names) assert.equal(await p.locator(".slots").getByText(name).count(), 1, name);
-    assert.equal(await p.getByRole("button", { name: "Compare in this browser" }).isEnabled(), true);
+    assert.equal(await picker(p).isVisible(), true);
+    for (const name of names) assert.equal(await picker(p).locator(".studio-file-slot").getByText(name).count(), 1, name);
+    assert.equal(await picker(p).getByRole("button", { name: "Compare", exact: true }).isEnabled(), true);
     assert.equal(p.crashed, false);
   };
-  const stop = "Could not compare. Stopped: reading the old file took more than 195 MB of memory, far more than a file with 1 face should need. A shape in it may be very large for its unit. Check the unit in your CAD program and export the file again, or try the GitHub Action.";
+  const stop = "Stopped: reading the old file took more than 195 MB of memory, far more than a file with 1 face should need. A shape in it may be very large for its unit. Check the unit in your CAD program and export the file again, or try the GitHub Action.";
   try {
     // While it reads: the sphere is stopped at its budget, and the next comparison works.
     const p = await open({ memory: 8 });
@@ -3036,25 +1861,24 @@ async function memoryBudget() {
     await stays(p, ["old.step", "new.step"]);
     assert.deepEqual(await readers(p), [1, 1]);
     await compare(p, ...plates);
-    await p.locator(".change").first().waitFor();
+    await listed(p).first().waitFor();
     assert.equal(p.crashed, false);
     await p.close();
     // Two readers: the one that passes its budget ends both.
     const padded = sphere.replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(12000));
     const two = await open({ memory: 8, cores: 8 });
     await compare(two, file("old.step", padded), file("new.step", padded));
-    await said(two, /^Could not compare\. Stopped: reading the (old|new) file took more than 19\d MB of memory, far more than a file with 1 face should need\./, 5000);
+    await said(two, /^Stopped: reading the (old|new) file took more than 19\d MB of memory, far more than a file with 1 face should need\./, 5000);
     await stays(two, ["old.step", "new.step"]);
     assert.deepEqual(await readers(two), [2, 2]);
     await two.close();
     // Before the start: a device that reports little memory still compares small parts, and starts nothing for large ones.
     const little = await open({ memory: 0.25 });
     await compare(little, ...plates);
-    await little.locator(".change").first().waitFor();
-    await little.getByRole("button", { name: /Compare files/ }).click();
+    await listed(little).first().waitFor();
     await little.evaluate(() => (window.readers = window.stopped = 0));
     await compare(little, file("large-old.step", faces), file("large-new.step", faces));
-    await said(little, "Could not compare. These files need about 1 GB of memory to compare, and a comparison on this device may use 450 MB. Nothing was started. Export the changed subassembly from both revisions, or try the GitHub Action.", 2000);
+    await said(little, "These files need about 1 GB of memory to compare, and a comparison on this device may use 450 MB. Nothing was started. Export the changed subassembly from both revisions, or try the GitHub Action.", 2000);
     await stays(little, ["large-old.step", "large-new.step"]);
     assert.deepEqual(await readers(little), [0, 0]);
     await little.close();
@@ -3067,9 +1891,9 @@ async function memoryBudget() {
     ]) {
       const q = await open({ vendor }, options);
       await compare(q, file("large-old.step", faces), file("large-new.step", faces));
-      if (refused) await said(q, vendor ? /^Could not compare\. These files need about [2-9](\.\d)? GB of memory to compare, and a comparison on this device may use 800 MB\. Nothing was started\. .*, or use a computer\.$/
-        : /^Could not compare\. These files need about 1 GB of memory to compare, and a comparison on this device may use 800 MB\. Nothing was started\. .*, or use a computer\.$/);
-      else await q.locator(".file-dialog").waitFor({ state: "hidden" });
+      if (refused) await said(q, vendor ? /^These files need about [2-9](\.\d)? GB of memory to compare, and a comparison on this device may use 800 MB\. Nothing was started\. .*, or use a computer\.$/
+        : /^These files need about 1 GB of memory to compare, and a comparison on this device may use 800 MB\. Nothing was started\. .*, or use a computer\.$/);
+      else await ready(q);
       assert.equal((await readers(q))[0], refused ? 0 : 1);
       await q.close();
     }
@@ -3079,7 +1903,7 @@ async function memoryBudget() {
   }
 }
 
-// The advanced inspector follows the shared preference without recoloring the model viewport.
+// The Report tab follows the shared preference, and its text can be read on both papers.
 async function reviewAppearance() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -3087,10 +1911,8 @@ async function reviewAppearance() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(18000);
-    const url = root + "compare/?sample=jubilee-groovemount";
-    await p.goto(url);
-    await p.locator(".review-shell[data-studio-theme=light]").waitFor();
-    await p.locator(".change").first().waitFor();
+    await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&tab=about");
+    await ready(p);
     const btn = (name) => p.getByRole("button", { name, exact: true });
     const luminance = (rgb) => rgb.map(c => {
       c /= 255;
@@ -3100,7 +1922,6 @@ async function reviewAppearance() {
       const [lo, hi] = [luminance(fg), luminance(bg)].sort((a, b) => a - b);
       return (hi + .05) / (lo + .05);
     };
-    const rgb = (color) => color.match(/[\d.]+/g).map(Number).slice(0, 3);
     // Composite transparent/translucent ancestor backgrounds exactly as painted.
     const contrastAt = async (locator) => {
       const colors = await locator.evaluate(el => {
@@ -3117,60 +1938,44 @@ async function reviewAppearance() {
       });
       return contrast(colors.fg, colors.bg);
     };
+    const report = p.locator(".studio-report-panel"), drawer = p.getByRole("dialog", { name: "Inspector" });
     const verify = async (theme) => {
-      await p.locator(`.review-shell[data-studio-theme=${theme}]`).waitFor();
-      const colors = await p.locator(".review-shell").evaluate(el => {
-        const color = (selector, property) => getComputedStyle(el.querySelector(selector))[property];
-        return {
-          html: document.documentElement.dataset.studioTheme,
-          scheme: getComputedStyle(el).colorScheme,
-          report: color("#result", "backgroundColor"),
-          viewport: color(".viewport", "backgroundColor"),
-          title: color(".report-title h2", "color"),
-          muted: color(".report-title p", "color"),
-        };
-      });
-      assert.equal(colors.html, theme);
-      assert.equal(colors.scheme, theme);
-      assert.equal(colors.viewport, "rgb(0, 0, 0)");
-      assert.equal(colors.report, theme === "dark" ? "rgb(12, 12, 12)" : "rgb(250, 249, 245)");
-      for (const fg of [colors.title, colors.muted]) {
-        assert.ok(contrast(rgb(fg), rgb(colors.report)) >= 4.5, `${theme} report text contrast`);
-      }
-      assert.ok(await p.locator(".studio-topbar").evaluate(el => [...el.querySelectorAll(":scope > div > button")].every(button => {
-        const rect = button.getBoundingClientRect();
-        return rect.left >= 0 && rect.right <= innerWidth + 1;
-      })), `${theme} top bar controls fit`);
+      await p.locator(`.studio-root[data-studio-theme=${theme}]`).waitFor();
+      assert.equal(await p.evaluate(() => document.documentElement.dataset.studioTheme), theme);
+      assert.equal(await report.evaluate(el => getComputedStyle(el).colorScheme), theme);
+      for (const text of [report.locator("p").first(), report.locator(".text-muted").last(), report.locator("h3").first(), report.locator(".link").first(), report.locator("summary").first()])
+        assert.ok(await contrastAt(text) >= 4.5, `${theme} report text contrast: ${await text.textContent()}`);
+      await p.getByRole("tab", { name: "BOM" }).click();
+      for (const cell of await report.locator("th, td").all())
+        assert.ok(await contrastAt(cell) >= 4.5, `${theme} quantities contrast: ${await cell.textContent()}`);
+      await p.getByRole("tab", { name: "Report" }).click();
     };
     for (const theme of ["light", "dark"]) {
       if (theme === "dark") await btn("Dark mode").click();
       for (const width of [320, 390, 1280]) {
         await p.setViewportSize({ width, height: 900 });
+        if (width < 700) await p.getByRole("button", { name: /Open inspector panel/ }).click();
         await verify(theme);
+        // Four tabs and the close button fit.
+        assert.deepEqual(await p.locator(".studio-panel-header").evaluate(el => {
+          const frame = el.getBoundingClientRect();
+          return [...el.querySelectorAll("button")].filter(button => {
+            const box = button.getBoundingClientRect();
+            return box.left < frame.left || box.right > frame.right + 1;
+          }).map(button => button.textContent);
+        }), [], `${theme} inspector tabs fit at ${width}`);
+        if (width < 700) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
       }
-      const sample = p.locator(".models button[aria-pressed=true]");
-      await sample.hover();
-      assert.ok(await contrastAt(sample) >= 4.5, `${theme} selected sample hover contrast`);
-      const mode = p.locator(".mode-select svg");
-      await mode.waitFor();
-      assert.ok(await contrastAt(mode) >= 3, `${theme} mode icon contrast`);
-      const change = p.locator(".change").filter({ hasText: "Hotend fan" });
-      if (await change.getAttribute("aria-pressed") !== "true") await change.click();
-      const state = p.locator(".review-state select");
-      await state.waitFor();
-      assert.ok(await contrastAt(state) >= 4.5, `${theme} closed review state contrast`);
-      const details = p.locator(".evidence summary");
-      await details.hover();
-      assert.ok(await contrastAt(details) >= 4.5, `${theme} evidence hover contrast`);
-      await btn("Change colors").click();
-      await p.locator(".palette-dialog[open]").waitFor();
-      const apply = btn("Apply");
-      await apply.hover();
-      assert.ok(await contrastAt(apply) >= 4.5, `${theme} primary Apply hover contrast`);
-      await p.keyboard.press("Escape");
-      await p.locator(".palette-dialog").waitFor({ state: "hidden" });
       await p.reload();
+      await ready(p);
       await verify(theme);
+      await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&tab=about&setup=1");
+      const setup = p.getByRole("dialog", { name: "GitHub setup" });
+      await setup.waitFor();
+      for (const text of [setup.locator("p").first(), setup.locator(".btn-primary"), setup.locator(".btn-secondary"), setup.locator(".workflow-note a").first()])
+        assert.ok(await contrastAt(text) >= 4.5, `${theme} setup contrast: ${await text.textContent()}`);
+      await setup.getByRole("button", { name: "Close" }).click();
+      await ready(p);
     }
     const other = await context.newPage();
     await other.goto(root + "studio/");
@@ -3179,7 +1984,7 @@ async function reviewAppearance() {
     await other.locator(".studio-root[data-studio-theme=light]").waitFor();
     await verify("light");
     await context.close();
-    console.log("advanced report appearance persists and shares the workbench preference");
+    console.log("the report, the quantities and the setup window can be read in both themes");
   } finally {
     await browser.close();
   }
@@ -3395,9 +2200,8 @@ async function studioVariantExport() {
     preview.set("index", "0");
     preview.set("total", "300+");
     await p.goto("about:blank");
-    // Old Action links still open their original report, then the existing workbench link.
+    // Links of earlier Action comments open here too.
     await p.goto(root + "compare/?preview=1#" + preview);
-    await p.getByRole("link", { name: "Open workbench", exact: true }).click();
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
     await checkScope("plate.step", "Pair 1 of 2 listed · at least 300 CAD files · at least 298 not listed");
     await p.setViewportSize({ width: 320, height: 844 });
@@ -3900,7 +2704,7 @@ async function studioComparisonSettings() {
     assert.ok(correct.notes.includes("Old file units (unitless input): mm."));
     assert.ok(correct.notes.includes("New file units (unitless input): m."));
     assert.deepEqual(correct.review, {});
-    assert.equal(p.url(), root + "studio/?files=1");
+    assert.equal(p.url(), root + "studio/?files=1#units=mm%2Cm%2C0.15%2Cauto");
 
     // Closing the picker after draft name edits must not rename the installed
     // review, even if validation rejects the pending batch.
@@ -4552,7 +3356,7 @@ async function studioLocalHistory() {
     await requestStarted;
     // Old review is still installed, and permitted layout/selection edits
     // must be restored from the successful sample-install boundary.
-    assert.equal(p.url(), root + "studio/?files=1");
+    assert.equal(p.url(), root + "studio/?files=1#units=mm%2Cmm%2C0.15%2Cauto");
     const wipe = p.getByRole("button", { name: "Wipe", exact: true });
     const row = list.locator(".studio-list-row").first();
     assert.equal(await wipe.getAttribute("aria-pressed"), "false");
@@ -4690,8 +3494,8 @@ async function studioLazyPrPairs() {
 }
 
 
-// Switching from a large mixed listing into the separate report viewer
-// preserves the selected pins, but the browser history holds a one-pair link.
+// A robot, a drawing and models in one pull request open in the same page,
+// and the browser history holds a one-pair link.
 async function studioMixedPrPairs() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -4709,72 +3513,65 @@ async function studioMixedPrPairs() {
       return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: body });
     });
     const model = height => `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`;
+    const plates = drawingPair();
     await p.context().route(`https://raw.githubusercontent.com/${repo}/**`, route => {
       const url = route.request().url(); raw.push(url);
       const old = url.includes(base);
       return route.fulfill({ headers: { "access-control-allow-origin": "*" },
-        body: url.endsWith("robot.urdf") ? readFileSync(fixture(old ? "arm-v1.urdf" : "arm-v2.urdf")) : model(old ? 20 : 24) });
+        body: url.endsWith("robot.urdf") ? readFileSync(fixture(old ? "arm-v1.urdf" : "arm-v2.urdf"))
+          : url.endsWith("drawing.dxf") ? plates[old ? 0 : 1].buffer : model(old ? 20 : 24) });
     });
     await p.goto(root + "studio/?files=1");
-    const picker = p.getByRole("dialog", { name: "Files and versions" });
-    await picker.getByRole("tab", { name: "Pull request" }).click();
-    await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(`https://github.com/${repo}/pull/1`);
-    await picker.getByRole("button", { name: "Open pull request" }).click();
-    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
-    const scope = p.getByRole("region", { name: "Pull request review scope" });
+    await openPull(p, `https://github.com/${repo}/pull/1`);
+    await ready(p);
+    const scope = p.getByRole("region", { name: "Pull request review scope" }), file = scope.locator(".studio-pr-scope-file");
     assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
     assert.equal(api.length, 2);
     assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
     const trigger = p.getByRole("button", { name: "Pull request files" });
+    const select = picker(p).locator("#studio-pr-file");
+    const pick = async index => {
+      const before = raw.length;
+      await trigger.click();
+      assert.deepEqual(await select.locator("option").allTextContents(), names);
+      await select.selectOption(String(index));
+      await file.filter({ hasText: names[index] }).waitFor();
+      await ready(p);
+      await listed(p).first().waitFor();
+      if (await picker(p).isVisible()) await picker(p).getByRole("button", { name: "Close modal" }).click();
+      assert.equal(await scope.getByRole("status").textContent(), `Pair ${index + 1} of 5 listed`);
+      assert.deepEqual(raw.slice(before).sort(), pairUrls(names[index]), "only the chosen pair is fetched");
+      const pin = new URLSearchParams(new URL(p.url()).hash.slice(1));
+      assert.deepEqual([pin.getAll("old"), pin.getAll("new")], [[names[index]], [names[index]]]);
+      assert.deepEqual([pin.get("index"), pin.get("total"), pin.get("base"), pin.get("head")], ["0", "5", base, head]);
+      assert.equal(new URL(p.url()).searchParams.get("review"), null);
+    };
     await trigger.click();
-    const select = picker.locator("#studio-pr-file");
-    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
     assert.equal(await select.inputValue(), "2");
-    await picker.getByText("Robot and drawing pairs open a separate one-pair viewer in a new tab. The current model and list stay open.", { exact: true }).waitFor();
-    assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
-    await select.selectOption("0");
-    await picker.getByText("robot.urdf uses the two-file reviewer. Your current comparison stays open.", { exact: true }).waitFor();
-    const separate = picker.getByRole("link", { name: /Open review in Studio/ });
-    await separate.waitFor();
-    const href = new URL(await separate.getAttribute("href"), root);
-    assert.ok(href.pathname.endsWith("/studio/"));
-    assert.equal(href.searchParams.get("review"), "pair");
-    assert.equal(await separate.getAttribute("target"), "_blank");
-    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
-    assert.equal(await select.inputValue(), "2");
-    assert.deepEqual(raw.slice().sort(), pairUrls(names[2]));
-    const [reader] = await Promise.all([
-      p.context().waitForEvent("page"),
-      separate.press("Enter"),
-    ]);
-    await reader.waitForURL(url => url.pathname.endsWith("/studio/") && url.searchParams.get("review") === "pair");
-    const pin = new URLSearchParams(new URL(reader.url()).hash.slice(1));
-    assert.deepEqual(pin.getAll("old"), [names[0]]);
-    assert.deepEqual(pin.getAll("new"), [names[0]]);
-    assert.equal(pin.get("index"), "0");
-    assert.equal(pin.get("total"), "5");
-    assert.equal(pin.get("base"), base);
-    assert.equal(pin.get("head"), head);
-    await reader.getByText("Showing 1 of 5 CAD files.", { exact: true }).waitFor();
-    await reader.locator(".pr-preview .change").first().waitFor();
-    assert.equal(await reader.locator(".report-title h2").textContent(), names[0]);
-    assert.equal(api.length, 2);
-    assert.deepEqual(raw.slice(2).sort(), pairUrls(names[0]));
-    const modelRequests = raw.length;
-    await reader.close();
-    assert.equal(await scope.getByRole("status").textContent(), "Pair 3 of 5 listed");
-    assert.deepEqual(await select.locator("option").allTextContents(), ["robot.urdf (report viewer)", "drawing.dxf (report viewer)", ...names.slice(2)]);
-    assert.equal(await select.inputValue(), "2");
+    await picker(p).getByText("Files load one pair at a time. The shared link includes only the selected pair at these commits.").waitFor();
+    await picker(p).getByRole("button", { name: "Close modal" }).click();
+    const drawing = p.getByRole("region", { name: "Drawing view" });
+    await pick(0);
+    await listed(p).filter({ hasText: "mass" }).waitFor();
+    assert.equal(await drawing.count(), 0);
+    await pick(1);
+    await drawing.waitFor();
+    await pick(2);
+    assert.equal(await drawing.count(), 0);
+    assert.equal(p.context().pages().length, 1, "no other tab opens");
+    await pick(0);
+    const requests = raw.length;
     await p.reload({ waitUntil: "domcontentloaded" });
-    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
+    await ready(p);
     assert.equal(await scope.getByRole("status").textContent(), "Pair 1 of 1 listed · 5 CAD files · 4 not listed");
+    assert.equal(await file.textContent(), names[0]);
     assert.equal(api.length, 2);
-    assert.deepEqual(raw.slice(modelRequests).sort(), pairUrls(names[2]));
+    assert.deepEqual(raw.slice(requests).sort(), pairUrls(names[0]));
     await trigger.click();
-    assert.deepEqual(await select.locator("option").allTextContents(), [names[2]]);
-    await picker.getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
+    assert.deepEqual(await select.locator("option").allTextContents(), [names[0]]);
+    await picker(p).getByText("Only this pinned pair is listed here. Reopen the PR to see which other pairs are available.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
-    console.log("mixed PR robot route retains exact pins, honest coverage and reload listing guidance");
+    console.log("a mixed pull request opens robots, drawings and models in one page, with exact pins");
   } finally { await browser.close(); }
 }
 
@@ -4812,100 +3609,66 @@ async function robotPrPairs() {
         : readFileSync(fixture(old ? "arm-v1.urdf" : "arm-v2.urdf")) });
     });
     const link = pr => `https://github.com/${repo}/pull/${pr}`;
-    const files = p.getByRole("navigation", { name: "Changed files" }).getByRole("button");
     const scope = page => page.getByRole("region", { name: "Pull request review scope" });
     const reasons = async (page, path) => {
       await scope(page).getByText("Reasons").click();
       assert.equal(await scope(page).locator("li bdi").textContent(), path);
       assert.equal(await scope(page).locator("li").textContent(), `${path} (added)`);
     };
-    const target = name => p.getByRole("link", { name }).getAttribute("target");
-    const openReader = async pr => {
-      await p.goto(root + "compare/?files=1");
-      await p.getByLabel(/public pull request/).fill(link(pr));
-      await p.getByLabel(/public pull request/).press("Enter");
-      await p.locator(".change").first().waitFor();
+    const select = picker(p).locator("#studio-pr-file"), file = scope(p).locator(".studio-pr-scope-file");
+    const open = async pr => {
+      await p.goto(root + "studio/?files=1");
+      await openPull(p, link(pr));
+      await ready(p);
+      await listed(p).first().waitFor();
     };
-    const picker = p.getByRole("dialog", { name: "Files and versions" });
-    const select = picker.locator("#studio-pr-file");
-    const paste = async pr => {
-      await picker.getByRole("tab", { name: "Pull request" }).click();
-      await picker.getByRole("textbox", { name: "GitHub pull request URL" }).fill(link(pr));
-      await picker.getByRole("button", { name: "Open pull request" }).click();
+    const trigger = p.getByRole("button", { name: "Pull request files" });
+    const pick = async index => {
+      if (!await picker(p).isVisible()) await trigger.click();
+      const name = await select.locator("option").nth(index).textContent();
+      await select.selectOption(String(index));
+      await file.filter({ hasText: name }).waitFor();
+      await ready(p);
+      await listed(p).first().waitFor();
+      if (await picker(p).isVisible()) await picker(p).getByRole("button", { name: "Close modal" }).click();
     };
 
-    await openReader(1);
-    assert.deepEqual(await files.allTextContents(), names);
+    await open(1);
+    await trigger.click();
+    assert.deepEqual(await select.locator("option").allTextContents(), names);
     assert.deepEqual(raw.slice().sort(), pairUrls(names[0]));
-    await files.nth(3).click();
-    await p.locator(`#result h2[title="${names[3]}"]`).waitFor();
-    await p.locator(".change").first().waitFor();
+    await pick(3);
     assert.deepEqual(raw.slice(2).sort(), pairUrls(names[3]));
     assert.equal(await scope(p).getByRole("status").textContent(), "Pair 4 of 4 listed · 5 CAD files · 1 not listed");
     assert.deepEqual(new URLSearchParams(new URL(p.url()).hash.slice(1)).getAll("new"), [names[3]]);
-    assert.equal(await target("Open review in Studio"), "_blank");
+    await reasons(p, unpaired);
 
-    await p.goto(root + "studio/?files=1");
-    await paste(1);
-    await select.selectOption("3");
-    await picker.getByText("This pull request uses the two-file reviewer.", { exact: true }).waitFor();
-    const separate = picker.getByRole("link", { name: /Open review in Studio/ });
-    const href = new URL(await separate.getAttribute("href"), root);
-    assert.deepEqual(new URLSearchParams(href.hash.slice(1)).getAll("new"), [names[3]]);
-    assert.equal(await select.locator("option").count(), 4);
-    assert.equal(raw.length, 4, "listing a pair does not fetch it");
-    const [tab] = await Promise.all([p.context().waitForEvent("page"), separate.click()]);
-    await tab.locator(".change").first().waitFor();
-    await reasons(tab, unpaired);
-    await tab.close();
-
-    await p.goto(root + "studio/?files=1");
-    await paste(2);
-    await p.locator(".change").first().waitFor();
+    await open(2);
     assert.equal(await scope(p).getByRole("status").textContent(), "Pair 1 of 1 listed · 2 CAD files · 1 not listed");
     await reasons(p, "new/b.urdf");
 
-    // A list that was looked at over an open review does not replace its files.
-    await p.goto(root + "studio/?files=1");
-    await paste(3);
-    await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
-    const trigger = p.getByRole("button", { name: "Pull request files" });
-    await trigger.click();
-    await paste(1);
-    await separate.waitFor();
-    assert.equal(await select.locator("option").count(), 4);
-    await picker.getByRole("button", { name: "Close modal" }).click();
-    await trigger.click();
-    assert.deepEqual(await select.locator("option").allTextContents(), ["one.obj", "two.obj"]);
-    assert.equal(await separate.count(), 0);
-    assert.equal(await picker.getByRole("textbox", { name: "GitHub pull request URL" }).inputValue(), link(3));
-
-    await openReader(4);
-    const inSight = () => p.locator(".preview-files").evaluate(row => {
-      const open = row.querySelector('[aria-pressed="true"]').getBoundingClientRect(), frame = row.getBoundingClientRect();
-      return open.left >= frame.left - 1 && open.right <= frame.right + 1;
-    });
-    const jump = p.getByRole("combobox", { name: "Jump to file" });
-    for (const [width, height, pick] of [[1440, 900, 150], [390, 844, 199]]) {
+    // A long list on a computer and on a phone
+    await open(4);
+    for (const [width, height, index] of [[1440, 900, 150], [390, 844, 199]]) {
       await p.setViewportSize({ width, height });
-      await jump.selectOption(String(pick));
-      await p.locator(`#result h2[title="${many[pick]}"]`).waitFor();
-      assert.ok(await inSight(), `${many[pick]} is in sight at ${width}px`);
-      const box = await jump.boundingBox();
+      await pick(index);
+      assert.equal(await file.textContent(), many[index]);
+      await trigger.click();
+      const box = await select.boundingBox();
       assert.ok(box.width > 40 && box.x >= 0 && box.x + box.width <= width, `the file menu is on the page at ${width}px`);
+      await picker(p).getByRole("button", { name: "Close modal" }).click();
     }
 
-    await openReader(5);
-    assert.equal(await target("Open workbench"), "_blank");
-    // A model review keeps its reasons over a reload and from the recent list.
+    // Models come first where there are any. A review keeps its reasons over a reload and from the recent list.
     await p.setViewportSize({ width: 1440, height: 900 });
-    await p.goto(root + "studio/?files=1");
-    await paste(6);
+    await open(5);
+    assert.equal(await scope(p).getByRole("status").textContent(), "Pair 1 of 4 listed");
+    await open(6);
     await reasons(p, "new/extra.stl");
     await p.reload({ waitUntil: "domcontentloaded" });
     await reasons(p, "new/extra.stl");
     await p.goto(root + "studio/?files=1");
-    await picker.getByRole("tab", { name: /^Recent/ }).click();
+    await picker(p).getByRole("tab", { name: /^Recent/ }).click();
     await p.locator(".studio-recent-review").filter({ hasText: `${repo} #6` }).click();
     await reasons(p, "new/extra.stl");
     console.log("every pair of a long pull request list can be reached, and its reasons follow it");

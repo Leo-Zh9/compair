@@ -106,7 +106,7 @@ export async function checkDialog() {
 
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "no-preference" });
     page.setDefaultTimeout(30000);
-    for (const [path, name, control] of [["?setup", "GitHub setup", "View workflow"], ["compare/?files=1", "Compare your own files", "Comparison limits"]]) {
+    for (const [path, name, control] of [["?setup", "GitHub setup", "View workflow"], ["compare/?files=1", "Files and versions", "Comparison limits"]]) {
       await page.goto(root + path);
       const dialog = page.getByRole("dialog", { name });
       await dialog.locator("summary").filter({ hasText: control }).waitFor();
