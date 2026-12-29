@@ -9,6 +9,7 @@ import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { browserFormats } from "@/formats/registry";
 import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Settings, type Unit } from "@/formats/settings";
+import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
@@ -16,7 +17,7 @@ import { asset } from "@/lib/paths";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, revision, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
-import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
+import { decisionDigest, decisionScope, moveEarlierDecisions, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedReview";
@@ -908,6 +909,7 @@ export function StudioApp() {
         const scope = info.source === "demo" ? null : await decisionScope({
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
+        moveEarlierDecisions(scope, `compair:sample:${info.name}:${revision(info)}`, decisionStorage());
         opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, [rev], [scope])) return;
         resetReviewContext();
@@ -1094,6 +1096,9 @@ export function StudioApp() {
           base: { commit: preview.base, path: pairMeta.old },
           head: { commit: preview.head, path: pairMeta.next }, settings,
         }, rev.report, rev.scene);
+        // The earlier viewer read CAD files less finely, so its rows there can be other changes.
+        if (![oldFile, newFile].some(needsCadPrecision)) moveEarlierDecisions(scope, "compair:github:" +
+          JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]), decisionStorage());
         if (!installReview(abort, { kind: "pr", preview }, [rev], [scope])) return;
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
         if (!opts?.preserveViewPrefs) {
@@ -1286,11 +1291,16 @@ export function StudioApp() {
           );
           abort.signal.throwIfAborted();
           out.scene = completedMeshes.reuse(out.scene, batchMeshScope(baseFile.name, nf.name, settings, out.report));
+          if (baseDigest && baseDigest === headDigest)
+            remark(out.report, { kind: "check_files", text: "Both files are the same, byte for byte.", differs: false });
           const scope = baseDigest && headDigest ? await decisionScope({
             kind: "local", base: { sha256: baseDigest, extension: ext(baseFile.name) },
             head: { sha256: headDigest, extension: ext(nf.name) }, settings,
           }, out.report, out.scene) : null;
           abort.signal.throwIfAborted();
+          const cad = [baseFile, nf].some(needsCadPrecision);
+          moveEarlierDecisions(scope, ["compair:local", baseDigest, headDigest,
+            [settings.base, settings.head, settings.tolerance, ...(cad ? [settings.precision] : [])], "v2"].join(":"), decisionStorage());
           scopes.push(scope);
           results.push({
             id: label,
@@ -1750,8 +1760,11 @@ export function StudioApp() {
       setDecisions(updated);
       // Keep the in-memory decision even if storage or hashing was unavailable.
       writeReviewDecisions(binding.scope, map, decisionStorage());
+      const file = source.kind === "local" && source.digests?.[variants.indexOf(binding.variant) + 1];
+      if (file) writeFlags(file, changeRows(binding.variant.report, binding.variant.scene)
+        .filter(row => map[row.i] === "investigate").map(row => row.file ?? row.name), decisionStorage());
     },
-    [selected, activeVariant, variants],
+    [selected, activeVariant, source, variants],
   );
 
   const fitView = useCallback(() => setFitKey((k) => k + 1), []);
@@ -2201,6 +2214,8 @@ export function StudioApp() {
   const reportSample = source.kind === "sample" ? sampleByName(source.id === "gantry-3way" ? "gantry-review" : source.id) : undefined;
   const reportFormats = source.kind === "local" ? [ext(source.baseName), ext(activeVariant?.fileName ?? "")]
     : source.kind === "pr" ? Object.values(source.preview.files[source.preview.index]).map(ext) : ["step"];
+
+  const flaggedBefore = useMemo(() => source.kind === "local" && source.digests ? readFlags(source.digests[0], decisionStorage()) : [], [source]);
 
   const heroAngle: [number, number, number] =
     STUDIO_SAMPLES.find((s) => s.id === sampleId)?.angle ?? [1, -1.4, 0.9];
@@ -3139,6 +3154,9 @@ export function StudioApp() {
                   </section>
                 )}
 
+                {flaggedBefore.length > 0 && (
+                  <p className="studio-coverage-note">Flagged on the previous revision: {flaggedBefore.join(", ")}.</p>
+                )}
                 {resultOrigin && <p className="studio-coverage-note studio-result-origin">{resultOrigin}</p>}
                 {activeVariant.report.symmetric_spins > 0 && (
                   <p className="studio-coverage-note">

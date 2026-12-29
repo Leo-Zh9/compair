@@ -240,6 +240,43 @@ export function readReviewDecisions(scope: DecisionScope | null, storage?: Store
   }
 }
 
+// The earlier viewer kept each comparison under a key of its own, first with the product's earlier name.
+const earlierNames = (key: string) => [key, key.replace(/^compair:/, "datum:")];
+
+/** Move the decisions of the earlier viewer here, unless this comparison already has some. */
+export function moveEarlierDecisions(scope: DecisionScope | null, key: string, storage?: (Store & Pick<Storage, "removeItem">) | null) {
+  if (!scope || !storage || Object.keys(readReviewDecisions(scope, storage)).length) return;
+  try {
+    const found: unknown = JSON.parse(earlierNames(key).map(name => storage.getItem(name)).find(value => value !== null) ?? "{}");
+    if (!object(found)) return;
+    const valid = Object.fromEntries(Object.entries(found).filter(([row, decision]) => validatedDecisions({ [row]: decision }, scope)));
+    if (!Object.keys(valid).length || !writeReviewDecisions(scope, valid as Decisions, storage)) return;
+    for (const name of earlierNames(key)) storage.removeItem(name);
+  } catch {
+    return; // unreadable, so it stays where it is
+  }
+}
+
+// What was flagged in a file, for a review that has this file as its base. Approvals are never handed on.
+const flagKey = (sha: string) => "compair:check:" + sha;
+
+export function writeFlags(sha: string, names: string[], storage?: Store | null) {
+  try {
+    storage?.setItem(flagKey(sha), JSON.stringify(names));
+  } catch {
+    return; // no room, so the next review has no reminder
+  }
+}
+
+export function readFlags(sha: string, storage?: Store | null): string[] {
+  try {
+    const found: unknown = JSON.parse(earlierNames(flagKey(sha)).map(name => storage?.getItem(name)).find(Boolean) ?? "[]");
+    return Array.isArray(found) ? found.filter(name => typeof name === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 // One bounded, namespaced store; every write promotes that report to the front.
 // Failed storage or validation leaves decisions session-only, not guessed from
 // timestamps, names, or per-report keys. The caller retains its in-memory map.
