@@ -5,7 +5,7 @@ import { browserFormats, formatLabel } from "@/formats/registry";
 
 export function WorkbenchIntro({ pair = false }: { pair?: boolean }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-1">
       <h1 className="text-lg font-semibold">CAD revision workbench</h1>
       <p>
         {pair ? "Compare two revisions of a CAD or mesh model, robot description or DXF drawing."
