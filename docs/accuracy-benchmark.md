@@ -237,8 +237,10 @@ node scripts/accuracy/run.mjs --tolerance 0.15 --json /tmp/accuracy-48-0.15mm.js
 node --test scripts/accuracy.test.mjs
 ```
 
-The newly generated raw diagnostic JSON files are retained locally, not added
-to the protected historical results directory. These are diagnostic results at the tested code revision, not evidence of
+The same 48 cases gave the same counts at
+a89a2c3d7e03bc9a3de24262235fab0679b9855e:
+[0.001 mm threshold](../results/accuracy/browser-a89a2c3-0.001mm.json) and
+[0.15 mm threshold](../results/accuracy/browser-a89a2c3-0.15mm.json). These are diagnostic results at the tested code revision, not evidence of
 deployment, production accuracy percentages or improvement in the underlying
 comparison algorithm.
 
