@@ -5,6 +5,8 @@ import { checkThemeFoundation } from "./check-theme-foundation.mjs";
 // CSS viewport sizes, not a claim of hardware/browser certification. Half-width
 // desktop viewports exercise the reflow expected at 200% browser zoom.
 const touchSizes = [[320, 568], [360, 640], [390, 844], [430, 932], [568, 320], [844, 390], [768, 1024], [834, 1194], [1024, 768]];
+// The format line ends the first screen of the homepage on tablets and desktops.
+const homeSizes = [[820, 1180], [1180, 820], [1280, 720], [1366, 768], [1536, 864], [2560, 1440], [700, 500]];
 const desktopSizes = [[1280, 800], [1440, 900], [1920, 1080], [2560, 1080], [640, 400], [720, 450]];
 
 // A mobile inspector becomes a normal panel rather than closing on desktop.
@@ -114,8 +116,12 @@ export async function checkResponsive() {
           else await toggle.click();
         }
         await p.locator(`.home[data-studio-theme=${theme}]`).waitFor();
-        for (const size of sizes) {
+        for (const size of [...sizes, ...homeSizes]) {
           await resize(size, theme, "Home");
+          if (size[0] >= 700 && size[1] >= 500) {
+            const off = await p.locator(".formats-band").evaluate(el => el.getBoundingClientRect().bottom - innerHeight);
+            assert.ok(Math.abs(off) <= 2, `${context}: format line is ${off}px off the bottom edge`);
+          }
           await fits(".home-bar a, .home-theme-btn");
           await fits(".home-main, .assembly-stage, .formats-band, .pr-actions, .home-footer a", false);
           await contained(".pr-actions");
