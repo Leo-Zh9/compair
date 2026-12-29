@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -168,8 +169,14 @@ type Impact struct {
 }
 
 func Compute(b, h *graph.Assembly, m *match.Result, eq Equivalence) (*Report, error) {
-	r := &Report{Matcher: m.Options.Name, Matches: m, Counts: map[string]int{}}
+	r := &Report{Matcher: m.Options.Name, Matches: m, Changes: []Change{}, Counts: map[string]int{}}
 	add := func(c Change) {
+		// A nil list or map in an any field is written as null instead of being left out.
+		for _, v := range []*any{&c.Before, &c.After, &c.Evidence} {
+			if x := reflect.ValueOf(*v); (x.Kind() == reflect.Slice || x.Kind() == reflect.Map) && x.IsNil() {
+				*v = nil
+			}
+		}
 		r.Changes = append(r.Changes, c)
 		r.Counts[c.Category]++
 	}
@@ -426,7 +433,7 @@ func propSummary(p *extraction.Props) map[string]any {
 
 func bom(b, h *graph.Assembly, m *match.Result) []BOMLine {
 	qb, qh := b.Quantities(), h.Quantities()
-	var out []BOMLine
+	out := []BOMLine{}
 	seenH := map[string]bool{}
 	for _, k := range b.DefKeys() {
 		if k == b.Root {
@@ -466,7 +473,7 @@ func impacted(h *graph.Assembly, changed map[string][]string) []Impact {
 			}
 		}
 	}
-	var out []Impact
+	out := []Impact{}
 	for a, set := range because {
 		var rs []string
 		for r := range set {
@@ -1141,7 +1148,7 @@ func geometryBOM(b, h *graph.Assembly, m *match.Result) []BOMLine {
 		g.hd += qh[k]
 		g.name = shortest(g.name, d.Name)
 	}
-	var out []BOMLine
+	out := []BOMLine{}
 	for _, k := range slices.Sorted(maps.Keys(groups)) {
 		if g := groups[k]; g.base != g.hd {
 			out = append(out, BOMLine{Name: g.name, Kind: "part", BaseQty: g.base, HeadQty: g.hd, Delta: g.hd - g.base})
