@@ -11,6 +11,11 @@
 - [GitHub review guide](https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md): run the Action in a repository and produce review reports.
 - [Source and local usage](https://github.com/Leo-Zh9/compair): source code, license and instructions.
 
+## For coding agents
+
+- [AGENTS.md](https://raw.githubusercontent.com/Leo-Zh9/compair/main/AGENTS.md): add the GitHub Action to a repository or compare two files, with exact steps, checks and limits.
+- [Agent skill](https://raw.githubusercontent.com/Leo-Zh9/compair/main/skills/compair/SKILL.md): the same for agents that load Agent Skills.
+
 ## Accuracy and privacy
 
 - The browser samples surfaces and can miss small edits. The geometry threshold defaults to 0.15 mm, and CAD precision is automatic. Exact geometry checks are available for STEP pairs in the GitHub Action; results can be inconclusive. Verify critical tolerances separately.
