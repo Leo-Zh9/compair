@@ -418,6 +418,26 @@ class CommentTest(unittest.TestCase):
         self.assertIn("without comparison", body)
         self.assertNotIn("no change", body)
 
+    def test_parts_that_only_share_a_name(self):
+        def quantity(before, after, name="bolt"):
+            category = "added" if not before else "removed" if not after else "quantity_changed"
+            return dict(category=category, level="definition", name=name, quantity=[before, after])
+
+        found = [quantity(1, 0), quantity(0, 1), quantity(0, 1), quantity(0, 1, "nut")]
+        for detail in ("standard", "full"):
+            body = render(report(dict(file(), report={"changes": found})), detail, "url")
+            self.assertIn("`bolt` (one of several parts with this name) · removed · quantity | 1 | 0 |", body)
+            self.assertIn("`bolt` (one of several parts with this name) · added · quantity (×2) | 0 | 1 |", body)
+            self.assertIn("`nut` · added · quantity | 0 | 1 |", body)
+
+    def test_a_policy_on_a_deleted_file_says_why(self):
+        deleted = {"fileStatus": "D", "basePath": "gone.step", "headPath": None, "state": "deleted", "reviewRequired": True}
+        for detail in ("brief", "standard", "full"):
+            body = render(report(file(), deleted), detail, "url", True)
+            self.assertIn("**Policy matched on 1 file**", body)
+            self.assertIn("**Review required.** `fail-on` contains `removed`. Deleted: `gone.step`.", body)
+            self.assertNotIn("Check incomplete", body)
+
     def test_bounds_and_markdown(self):
         item = file()
         item["headPath"] = "gear`\n@review"

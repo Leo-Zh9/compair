@@ -232,8 +232,11 @@ func (r *Runner) Extract(step string) (*extraction.Extraction, string, error) {
 		var said struct {
 			Error struct{ Code, Message string }
 		}
-		if json.Unmarshal([]byte(lastLine(out)), &said) == nil && said.Error.Code == "damaged" {
-			return nil, "", &Damaged{step, said.Error.Message}
+		if json.Unmarshal([]byte(lastLine(out)), &said) == nil && said.Error.Message != "" {
+			if said.Error.Code == "damaged" {
+				return nil, "", &Damaged{step, said.Error.Message}
+			}
+			return nil, "", fmt.Errorf("extract %s: %s", filepath.Base(step), said.Error.Message)
 		}
 		return nil, "", fmt.Errorf("extract %s: %w: %s", filepath.Base(step), err, lastLine(out))
 	}

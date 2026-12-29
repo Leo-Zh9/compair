@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from render_comment import summary_settings
-from results import FOLDER, RESULTS, collect, has_policy, read, read_files, write_report
+from results import FOLDER, RESULTS, collect, policy, read, read_files, write_report, wrong_input
 
 KEPT = FOLDER / "compair-comment"  # which comment this run wrote, see comment.sh
 SEND_SECONDS = 60
@@ -39,7 +39,7 @@ def post(token, running=False, send=send):
         return
     done = {i for i in changed if (RESULTS / f"{i}.done").exists()}
     chosen = [(i, file) for i, file in enumerate(files) if not running or i in done or i not in changed]
-    records, _, failed = collect(chosen, has_policy(), not running and bool(os.environ.get("STL_DIR")))
+    records, _, failed = collect(chosen, policy(), not running and bool(os.environ.get("STL_DIR")))
     # Not the folder of the final report, which is uploaded and must have every file.
     folder = FOLDER / "compair-progress"
     folder.mkdir(exist_ok=True)
@@ -54,5 +54,5 @@ def post(token, running=False, send=send):
     send(["bash", Path(__file__).with_name("comment.sh")], env)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and not wrong_input():  # report.sh then started no review, and says why
     post(os.environ.get("COMPAIR_COMMENT_TOKEN", ""))
