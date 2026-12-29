@@ -565,6 +565,31 @@ fi"""
                 self.assertEqual("`fail-on` contains `removed`. Deleted: `gone.step`." in text, "gone.step" in matched)
                 self.assertEqual("`fail-on` contains `added`. Added: `new.stl`." in text, "new.stl" in matched)
 
+    def test_an_exact_copy_is_no_addition_to_a_policy(self):
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "a" * 64 + "\nsize 9\n"
+        self.commit({"a.step": "same", "b.step": pointer, "m.step": "1"})
+        self.commit({"a.step": "same", "b.step": pointer, "m.step": "2", "copy.step": "same", "pointer-copy.step": pointer})
+        # The most files that are inspected for the note do not decide the check.
+        self.with_limits("added_copies.py", CANDIDATES="0")
+        env = dict(self.pull_request(), FAIL_ON="added")
+        self.run_script("*.step", COMPAIR=self.fake("compair", self.DONE), **env)
+        self.assertIn("failed=false", self.output.read_text())
+        # The comments during the review, and after a run that did not reach its end, say the same.
+        self.step("progress.py", env)
+        self.assertGreaterEqual(len(self.bodies()), 1)
+        for body in self.bodies():
+            self.assertNotIn("Policy matched", body)
+            self.assertNotIn("Review required", body)
+        # Neither does a time limit that is used up.
+        self.commit({"a.step": "same"})
+        self.commit({"a.step": "same", "copy.step": "same"})
+        self.run_script("*.step", "--plan", COMPAIR_TIME_LIMIT="10")
+        clock = self.tmp / "compair-started"
+        clock.write_text(str(int(clock.read_text()) - 100))
+        # The second step of the Action gets the commits that the first one found.
+        self.run_script("*.step", FAIL_ON="added", COMPAIR_TIME_LIMIT="10", COMPAIR_PLANNED="true", BASE=self.rev("HEAD~"), HEAD=self.rev("HEAD"))
+        self.assertIn("failed=false", self.output.read_text())
+
     def test_inputs_that_would_switch_the_check_off(self):
         self.commit({"a.stl": "1"})
         self.commit({"a.stl": "2"})

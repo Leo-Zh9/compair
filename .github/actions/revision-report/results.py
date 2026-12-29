@@ -82,6 +82,15 @@ def tool_reason(log):
         return reason[0].upper() + reason[1:].rstrip(".") + "."
 
 
+def copies_among(base, head, files, fail_on):
+    """The added files that are exact copies of unchanged ones. Where that decides the check, the time limit
+    of the review does not end the search."""
+    decides, seconds = "added" in fail_on, added_copies.TIMEOUT
+    if TIME_LIMIT and not decides:
+        seconds = min(seconds, STARTED + TIME_LIMIT - time.time())
+    return added_copies.existing_copies(base, head, [new for status, _, new in files if status == "A"], seconds, decides)
+
+
 def read_files():
     """The changed files as status, old path and new path."""
     fields = iter(os.fsdecode((FOLDER / "compair-files").read_bytes()).split("\0")[:-1])
@@ -250,9 +259,7 @@ def main():
             details = f"## Detailed report of the example\n\nCompared `{shown['base'][:10]}` → `{shown['head'][:10]}`\n\n" + details
         files, records = [], []
     else:
-        seconds = min(added_copies.TIMEOUT, STARTED + TIME_LIMIT - time.time()) if TIME_LIMIT else added_copies.TIMEOUT
-        copies = added_copies.existing_copies(base, head, [new for status, _, new in files if status == "A"], seconds)
-        records, details, failed = collect(enumerate(files), fail_on, prints, copies=copies)
+        records, details, failed = collect(enumerate(files), fail_on, prints, copies=copies_among(base, head, files, fail_on))
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
     if limit := write_report(FOLDER / "compair-report.json", base, head, records).get("timeLimitSeconds"):
         print(f"::warning::The time limit of {limit} seconds was not enough to check everything.", file=sys.stderr)
