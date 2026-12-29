@@ -29,6 +29,8 @@ STARTED = int((FOLDER / "compair-started").read_text())  # seconds since 1970
 WHY = {"65": "It is outside the supported formats.", "66": "a file is damaged",  # unless the tool says more
        "124": "ran out of time", "137": "needed too much memory", "many": "has too many changes to show",
        "": "the run was stopped"}
+SAID = re.compile(r"^(?:The files could not be compared\.|compair:) (.+)$", re.M)  # review.mjs, compare.py and compair
+PATH = re.compile(r"(?<![\w.])[/\\]\w")  # the start of an absolute path
 
 
 def read(path, largest=5_000_000):
@@ -48,8 +50,45 @@ def is_step(*paths):
     return all(re.search(r"\.ste?p$", path, re.I) for path in paths)
 
 
-def has_policy():
-    return bool(re.sub(r"[,\s]", "", os.environ.get("FAIL_ON", "")))
+def policy():
+    """The change categories that fail-on names."""
+    return {name for part in os.environ.get("FAIL_ON", "").split(",") if (name := part.strip())}
+
+
+def wrong_input():
+    """What is wrong with fail-on, unit or surface-threshold, or nothing. Such a value would switch the policy off,
+    or leave every mesh not compared, with a green check."""
+    if unknown := sorted(policy() - result_file.CATEGORIES):
+        return (f"fail-on has no category '{unknown[0]}'. Separate the names with commas: "
+                f"{', '.join(sorted(result_file.CATEGORIES))}.")
+    unit = os.environ.get("COMPAIR_UNIT") or "mm"
+    if unit not in ("mm", "cm", "m", "in"):
+        return f"unit must be mm, cm, m or in. It is '{unit}'."
+    threshold = os.environ.get("COMPAIR_THRESHOLD") or "0.15"
+    try:
+        usable = 0.001 <= float(threshold) <= 100
+    except ValueError:
+        usable = False
+    if not usable:
+        return f"surface-threshold must be a number of millimetres from 0.001 to 100. It is '{threshold}'."
+
+
+def tool_reason(log):
+    """Why a tool failed, from the last line in which it says so, or nothing. The words can come from a file,
+    so only plain ones without a path of the runner are passed on."""
+    said = SAID.findall(log)
+    reason = re.sub(r"^extract .*?\.ste?p: ", "", said[-1].strip(), flags=re.I) if said else ""
+    if result_file.sentence(reason) and not PATH.search(reason):
+        return reason[0].upper() + reason[1:].rstrip(".") + "."
+
+
+def copies_among(base, head, files, fail_on):
+    """The added files that are exact copies of unchanged ones. Where that decides the check, the time limit
+    of the review does not end the search."""
+    decides, seconds = "added" in fail_on, added_copies.TIMEOUT
+    if TIME_LIMIT and not decides:
+        seconds = min(seconds, STARTED + TIME_LIMIT - time.time())
+    return added_copies.existing_copies(base, head, [new for status, _, new in files if status == "A"], seconds, decides)
 
 
 def read_files():
@@ -62,7 +101,7 @@ def read_files():
     return files
 
 
-def collect(files, policy, prints, example=False, copies=()):
+def collect(files, fail_on, prints, example=False, copies=()):
     """Return the record of each file, given with its number, the detailed report, and whether the check fails."""
     records, text, failed = [], [], False
     room = 5 * result_file.LARGEST  # for the reports of all files together, which are in memory at once
@@ -86,6 +125,11 @@ def collect(files, policy, prints, example=False, copies=()):
             text.append(f"- {word} {name(new)}{note}\n")
             if evidence:
                 record["exactExistingBlob"] = True
+            # To a policy a deleted file is removed and a new one is added. A copy of a file that is there adds nothing.
+            category = "added" if status == "A" else "removed"
+            if category in fail_on and not evidence:
+                record["reviewRequired"], failed = True, True
+                text.append(f"**Review required.** `fail-on: {category}` matches this file.\n")
             records.append({**record, gone: None, "state": word.lower()})
             continue
         code, _, attempt = read(RESULTS / f"{i}.done").partition(" ")
@@ -120,11 +164,13 @@ def collect(files, policy, prints, example=False, copies=()):
                 text.append("**Review required.** This revision matches the configured failure policy.\n")
         else:
             # That is no fault of the pull request, unless a policy had to be checked.
-            failed = failed or policy
+            failed = failed or bool(fail_on)
             record["state"] = {"65": "unsupported", "": "not_finished"}.get(code, "comparison_failed")
             record["reason"] = WHY.get(code, "the comparison failed")
             if code in ("65", "66") and result_file.sentence(details.strip()):
                 record["reason"] = details.strip()
+            elif code == "2" and (said := tool_reason(read(RESULTS / f"{i}.{attempt}.log"))):
+                record["reason"] = said
             text.append(f"\n**Not compared:** {name(new)}. {record['reason'][:1].upper()}{record['reason'][1:].removesuffix('.')}.\n")
         if prints and compared and is_step(old, new):
             # No policy is about prints, so a slow Git LFS store does not fail the check.
@@ -166,7 +212,7 @@ def choose_example(examples, files):
     for example in examples:
         found, failed = [], 0
         for i in range(example["first"], example["first"] + example["count"]):
-            records, *_ = collect([(i, files[i])], False, False, example=True)
+            records, *_ = collect([(i, files[i])], (), False, example=True)
             found += [(-tells(record), i) for record in records]
             failed += not records and (RESULTS / f"{i}.done").exists()  # not those that it was not the turn of
         if found and (not shown or min(found)[0] < shown[0][0]):
@@ -198,14 +244,14 @@ def table(failed):
 
 def main():
     base, head = os.environ["BASE"], os.environ["HEAD"]
-    policy, prints = has_policy(), bool(os.environ.get("STL_DIR"))
+    fail_on, prints = policy(), bool(os.environ.get("STL_DIR"))
     files, notes = read_files(), read(FOLDER / "compair-notes")
     setup, example = json.loads(read(FOLDER / "compair-setup.json") or "{}"), FOLDER / "compair-example.json"
     example.write_text("")
     if setup:
         # The files are those of earlier changes, without a policy. This pull request itself has none.
         shown, chosen = choose_example(setup["examples"], files)
-        records, details, failed = collect(chosen, False, False, example=True)
+        records, details, failed = collect(chosen, (), False, example=True)
         if records:
             setup["example"] = shown
             (FOLDER / "compair-setup.json").write_text(json.dumps(setup), encoding="utf-8")
@@ -213,9 +259,7 @@ def main():
             details = f"## Detailed report of the example\n\nCompared `{shown['base'][:10]}` → `{shown['head'][:10]}`\n\n" + details
         files, records = [], []
     else:
-        seconds = min(added_copies.TIMEOUT, STARTED + TIME_LIMIT - time.time()) if TIME_LIMIT else added_copies.TIMEOUT
-        copies = added_copies.existing_copies(base, head, [new for status, _, new in files if status == "A"], seconds)
-        records, details, failed = collect(enumerate(files), policy, prints, copies=copies)
+        records, details, failed = collect(enumerate(files), fail_on, prints, copies=copies_among(base, head, files, fail_on))
         details = f"## Detailed report\n\nCompared `{base[:10]}` → `{head[:10]}`\n\n" + details + notes
     if limit := write_report(FOLDER / "compair-report.json", base, head, records).get("timeLimitSeconds"):
         print(f"::warning::The time limit of {limit} seconds was not enough to check everything.", file=sys.stderr)
@@ -240,4 +284,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--check-inputs" not in sys.argv:
+        main()
+    elif problem := wrong_input():
+        # On one line: GitHub reads a line that starts with :: as a command.
+        sys.exit("::error::" + re.sub(r"[\x00-\x1f\x7f]", " ", problem))

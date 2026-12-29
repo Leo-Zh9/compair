@@ -27,6 +27,8 @@ if [[ "${COMPAIR_PLANNED:-}" != true ]]; then
   # An earlier use in the same job leaves its results and its comment.
   rm -rf "$RUNNER_TEMP/compair-json" "$RUNNER_TEMP/compair-comment"
 fi
+# The plan step of the Action does not get these inputs.
+if [[ "${1:-}" != --plan ]]; then python3 -I "$SCRIPT_DIR/results.py" --check-inputs; fi
 : "${BASE:?Set base when running outside a pull request}" "${HEAD:?Missing head commit}"
 # Resolve refs before passing them to the CLI. A missing revision must fail the job.
 resolve() {

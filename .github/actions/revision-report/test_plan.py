@@ -449,11 +449,11 @@ esac"""
         windows = pointer.replace("\n", "\r\n")
         _, said, states = self.compare({"a.step": windows, "b.stl": windows}, engine, PATH=self.tools())
         self.assertEqual((states, said.count("from the store"), said.count("spec/v1")), (["analyzed"] * 2, 4, 0))
-        for gone in (pointer % "gone", pointer + "x"):
+        for gone, why in ((pointer % "gone", "could not load"), (pointer + "x", "gave a pointer instead of")):
             if gone.endswith("x"):
                 self.fake("git-lfs", "cat")  # as with GIT_LFS_SKIP_SMUDGE
             _, _, states = self.compare({"a.step": gone.replace("%s", "") + "%s", "b.stl": gone.replace("%s", "") + "%s", "c.stl": "%s"}, engine, PATH=self.tools())
-            self.assertEqual(states, ["the comparison failed"] * 2 + ["analyzed"])
+            self.assertEqual(states, [f"Git LFS {why} the old file."] * 2 + ["analyzed"])
 
     def test_the_report_of_a_tool_stays_text(self):
         said = "### `[x](y) @leo`\n\n[x](http://evil.example) ![x](y) <img src=x> @leo owner/repo#1 www.evil.example\n| `a` | **1** → 2<br>mm² |\n"
@@ -547,6 +547,103 @@ fi"""
         self.assertIn("**2 not compared**", table)
         self.assertRegex(table, r"\| \[`a\.step`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, the comparison failed \|")
         self.assertRegex(table, r"\| \[`b\.step`\]\(\S+\)" + self.BEFORE + r" \| \*\*Not compared\*\*, ran out of time \|")
+
+    def test_a_policy_counts_added_and_deleted_files(self):
+        self.commit({"gone.step": "1", "kept.stl": "kept"})
+        self.commit({"kept.stl": "kept", "copy.stl": "kept", "new.stl": "another"})
+        for policy, matched in (("", []), ("geometry_modified", []), ("removed", ["gone.step"]),
+                                ("added", ["new.stl"]), (" added, removed,\n", ["gone.step", "new.stl"])):
+            with self.subTest(policy=policy):
+                (self.tmp / "summary").unlink(missing_ok=True)
+                self.run_script("*", FAIL_ON=policy)
+                files = json.loads((self.tmp / "compair-report.json").read_text())["files"]
+                self.assertEqual([f.get("headPath") or f["basePath"] for f in files if f.get("reviewRequired")], matched)
+                self.assertEqual({f["state"] for f in files}, {"added", "deleted"})
+                self.assertIn(f"failed={'true' if matched else 'false'}\n", self.output.read_text())
+                text = (self.tmp / "summary").read_text()
+                self.assertEqual(text.count("**Review required.** `fail-on: "), len(matched))
+                self.assertEqual("`fail-on` contains `removed`. Deleted: `gone.step`." in text, "gone.step" in matched)
+                self.assertEqual("`fail-on` contains `added`. Added: `new.stl`." in text, "new.stl" in matched)
+
+    def test_an_exact_copy_is_no_addition_to_a_policy(self):
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "a" * 64 + "\nsize 9\n"
+        self.commit({"a.step": "same", "b.step": pointer, "m.step": "1"})
+        self.commit({"a.step": "same", "b.step": pointer, "m.step": "2", "copy.step": "same", "pointer-copy.step": pointer})
+        # The most files that are inspected for the note do not decide the check.
+        self.with_limits("added_copies.py", CANDIDATES="0")
+        env = dict(self.pull_request(), FAIL_ON="added")
+        self.run_script("*.step", COMPAIR=self.fake("compair", self.DONE), **env)
+        self.assertIn("failed=false", self.output.read_text())
+        # The comments during the review, and after a run that did not reach its end, say the same.
+        self.step("progress.py", env)
+        self.assertGreaterEqual(len(self.bodies()), 1)
+        for body in self.bodies():
+            self.assertNotIn("Policy matched", body)
+            self.assertNotIn("Review required", body)
+        # Neither does a time limit that is used up.
+        self.commit({"a.step": "same"})
+        self.commit({"a.step": "same", "copy.step": "same"})
+        self.run_script("*.step", "--plan", COMPAIR_TIME_LIMIT="10")
+        clock = self.tmp / "compair-started"
+        clock.write_text(str(int(clock.read_text()) - 100))
+        # The second step of the Action gets the commits that the first one found.
+        self.run_script("*.step", FAIL_ON="added", COMPAIR_TIME_LIMIT="10", COMPAIR_PLANNED="true", BASE=self.rev("HEAD~"), HEAD=self.rev("HEAD"))
+        self.assertIn("failed=false", self.output.read_text())
+
+    def test_inputs_that_would_switch_the_check_off(self):
+        self.commit({"a.stl": "1"})
+        self.commit({"a.stl": "2"})
+        engine = self.fake("compair", self.DONE)
+        for name, value, said in (
+            ("FAIL_ON", "geometry_modifed", "fail-on has no category 'geometry_modifed'."),
+            ("FAIL_ON", "geometry_modified removed", "fail-on has no category 'geometry_modified removed'."),
+            ("FAIL_ON", "removed,\n::warning::x\ny", "fail-on has no category '::warning::x y'."),
+            ("COMPAIR_UNIT", "inch", "unit must be mm, cm, m or in. It is 'inch'."),
+            ("COMPAIR_THRESHOLD", "0.15mm", "surface-threshold must be a number"),
+            ("COMPAIR_THRESHOLD", "0", "surface-threshold must be a number"),
+            ("COMPAIR_THRESHOLD", "nan", "surface-threshold must be a number"),
+        ):
+            with self.subTest(name=name, value=value):
+                with self.assertRaises(subprocess.CalledProcessError) as stopped:
+                    self.run_script("*", COMPAIR=engine, **{name: value})
+                lines = stopped.exception.stderr.splitlines()
+                self.assertEqual(len(lines), 1, lines)
+                self.assertTrue(lines[0].startswith(f"::error::{said}"), lines)
+                self.assertFalse((self.tmp / "summary").exists())
+                # The step that says what was not compared leaves the pull request alone.
+                self.fake("gh", "")
+                subprocess.run(["python3", "-I", Path(__file__).resolve().with_name("progress.py")], cwd=self.root, check=True,
+                               env=dict(os.environ, PATH=self.tools(), RUNNER_TEMP=str(self.tmp), COMPAIR_COMMENT_TOKEN="token", **{name: value}))
+                self.assertEqual(self.log("gh "), [])
+
+    def test_why_a_file_was_not_compared(self):
+        said = {"a.step": "compair: extract a.step: STEP header section missing",
+                "b.step": "compair: /home/runner/work/_temp/compair-work/1.1/base/b.step: no part",
+                "c.step": "compair: [x](http://example.com) <b>@someone</b>",
+                "d.step": "Traceback: something else"}
+        engine = 'case "${!#}" in ' + " ".join(f"*{name}) echo '{line}' >&2 ;;" for name, line in said.items()) + " esac; exit 2"
+        _, text, states = self.compare(list(said), engine)
+        self.assertEqual(states, ["STEP header section missing.", *["the comparison failed"] * 3])
+        self.assertIn("**Not compared:** `a.step`. STEP header section missing.\n", text)
+        self.assertIn("| **Not compared.** STEP header section missing. |", text)
+        for private in ("/home/runner", "example.com", "@someone", "Traceback"):
+            self.assertNotIn(private, text)
+
+    def test_why_a_file_from_git_lfs_was_not_compared(self):
+        pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "%s" + "0" * 63 + "\nsize 9\n"
+        for store, reason in (
+            ('echo "batch response: This repository is over its data quota." >&2; exit 2',
+             "Git LFS could not load the old file, because the repository is over its data quota."),
+            ('[[ "$(cat)" == *sha256:2* ]] && exit 2; echo "from the store"', "Git LFS could not load the new file."),
+            ("cat", "Git LFS gave a pointer instead of the old file."),
+        ):
+            with self.subTest(reason=reason):
+                self.fake("git-lfs", store)
+                self.commit({"a.step": pointer % "1"})
+                self.commit({"a.step": pointer % "2"})
+                self.run_script("*", COMPAIR=self.fake("compair", self.DONE), PATH=self.tools())
+                file = json.loads((self.tmp / "compair-report.json").read_text())["files"][0]
+                self.assertEqual(file["reason"], reason)
 
     def test_no_changed_files(self):
         self.commit({"a.step": "1"})
@@ -673,7 +770,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             self.git("update-index", "--add", "--cacheinfo", f"160000,{commit * 40},a.step")
             self.git("commit", "-qm", "Next")
         self.run_script("*.step", COMPAIR=self.fake("compair", "exit 2"))
-        self.assertIn("**Not compared:** `a.step`. The comparison failed.", (self.tmp / "summary").read_text())
+        self.assertIn("**Not compared:** `a.step`. Git could not read the old file.", (self.tmp / "summary").read_text())
 
     def test_time_limit_for_the_whole_review(self):
         engine = 'if [[ "$*" == *b.step ]]; then hang; fi; ' + self.DONE
@@ -838,8 +935,8 @@ if [[ $1 == diff ]]; then echo '{"changes": [{"category": "geometry_inconclusive
         self.with_limits(OTHER_LIMIT="2")
         for npm, node, names, installed, want in (
             ("", 'echo "{}" > "${!#}"', ["a.stl", "b.stl"], 1, "analyzed"),
-            ("exit 1", "", ["a.stl", "b.stl"], 1, "the comparison failed"),
-            ("exit 65", "", ["a.stl"], 1, "the comparison failed"),
+            ("exit 1", "", ["a.stl", "b.stl"], 1, "The tools that read this format could not be installed."),
+            ("exit 65", "", ["a.stl"], 1, "The tools that read this format could not be installed."),
             ("hang", "", ["a.stl", "b.stl"], 1, self.LATE),
             # A tool that breaks can end with the number that stands for a policy that matched.
             ("", "exit 1", ["a.stl"], 1, "the comparison failed"),

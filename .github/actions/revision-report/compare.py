@@ -37,6 +37,7 @@ OTHER_LIMIT = 600
 FIRST_TRY = 180
 LATE, MEMORY = 124, 137
 NO_MEMORY = re.compile(rb"out of memory|allocation failed|cannot allocate|bad_alloc|MemoryError", re.I)
+QUOTA = re.compile(rb"over its data quota|exceeded its LFS budget")
 LFS = b"version https://git-lfs.github.com/spec/v1"  # the line can end as on Windows
 POINTER = re.compile(rb"version https://git-lfs\..*size (\d+)\s*", re.S)
 
@@ -156,18 +157,29 @@ class Reader:
             return self.code
 
 
-def take(rev, path, file, log, until, slots):
+def say(log, reason):
+    """Why a file was not compared. results.py reads the last of these lines."""
+    log.write(f"The files could not be compared. {reason}\n".encode())
+
+
+def take(rev, path, file, log, until, slots, which):
     """Copy one version of a file out of Git, and out of Git LFS when it is there. Return the exit code."""
     given = os.devnull
     for command in (["cat-file", "blob", f"{rev}:{path}"], ["lfs", "smudge"]):
         code = run(["git", *command], file, log, until - time.monotonic(), slots, given=given)
         if code:
+            if command[0] != "lfs":
+                say(log, f"Git could not read the {which} file.")
+            else:
+                log.seek(0)  # the reading ends where the next line goes
+                quota = ", because the repository is over its data quota" if QUOTA.search(log.read()) else ""
+                say(log, f"Git LFS could not load the {which} file{quota}.")
             return code
         with file.open("rb") as content:
             if content.read(len(LFS)) != LFS:
                 return 0
         given = file.rename(file.parent.with_suffix(".lfs"))
-    log.write(b"Git LFS gave a pointer instead of the file.\n")
+    say(log, f"Git LFS gave a pointer instead of the {which} file.")
     return 2
 
 
@@ -179,7 +191,7 @@ def versions(i, name, old, new, log, until, slots):
     try:
         for file in files:
             file.parent.mkdir(parents=True)
-        yield take(before, old, base, log, until, slots) or take(after, new, head, log, until, slots), base, head
+        yield take(before, old, base, log, until, slots, "old") or take(after, new, head, log, until, slots, "new"), base, head
     finally:
         shutil.rmtree(WORK / name, ignore_errors=True)  # only to have room for the next one
 
@@ -191,6 +203,7 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
     step = is_step(old, new)
     until = time.monotonic() + min(STEP_LIMIT if step else OTHER_LIMIT, longest)
     if not step and (code := reader.install(log)):
+        say(log, "The tools that read this format could not be installed.")
         return LATE if code == LATE else 2  # the other codes are answers of the comparison
     with versions(i, name, old, new, log, until, slots) as (code, base, head):
         if code:
