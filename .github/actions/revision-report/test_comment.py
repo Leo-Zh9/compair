@@ -1124,6 +1124,9 @@ esac; fi
             env = dict(PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false",
                        REPORT_HEAD="abc123", CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo",
                        PR="5", GITHUB_RUN_ID="1", CURRENT="abc123", STAMP="stamp")
+            sleep = root / "sleep"
+            sleep.write_text('#!/bin/bash\necho "$1" >> "$RUNNER_TEMP/waits"\n')
+            sleep.chmod(0o700)
 
             def run(fail=0, **settings):
                 (root / "fail").write_text(str(fail))
@@ -1139,13 +1142,46 @@ esac; fi
                 self.assertEqual(run(CURRENT=current), (["PATCH"], False))
                 self.assertEqual(run(CURRENT=current, STAMP="of a newer run"), ([], False))
             self.assertEqual(run(fail=2), (["PATCH"] * 3, False))
-            self.assertEqual(run(fail=3), (["PATCH"] * 3, True))
+            # An update during the review gives up after three attempts. The comment step, after which nothing writes, does not.
+            self.assertEqual(run(fail=3, DATUM_COMMENT_KEPT=f"{tmp}/datum-comment"), (["PATCH"] * 3, True))
+            (root / "waits").unlink()
+            self.assertEqual(run(fail=4), (["PATCH"] * 5, False))
+            self.assertEqual((root / "waits").read_text().split(), ["1", "2", "10", "20"])
+            self.assertEqual(run(fail=5), (["PATCH"] * 5, True))
             (root / "datum-comment").unlink()
             # A POST that reports an error may have made the comment, so it is not repeated.
             self.assertEqual(run(fail=1), (["POST"], True))
             self.assertEqual(run(), (["POST"], False))
             (root / "deleted").touch()
             self.assertEqual(run(), (["PATCH", "POST"], False))
+
+    def test_the_comment_of_a_newer_run_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "compair-report.json").write_text(json.dumps(report(file())))
+            gh = root / "gh"
+            gh.write_text("""#!/bin/bash
+case "$2" in
+  */pulls/*) echo abc123 ;;
+  */comments) echo 7 ;;
+  -X) echo "$3" >> "$RUNNER_TEMP/posted"; printf %s "${6#body=}" > "$RUNNER_TEMP/body"; echo "7 stamp" ;;
+  *) printf 'stamp\\n%s\\n' "$THEIRS" ;;
+esac
+""")
+            gh.chmod(0o700)
+            marker = "<!-- datum-revision-report -->"
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", COMMENT_DETAIL="standard", RUNNER_TEMP=tmp, REPORT_FAILED="false",
+                       REPORT_HEAD="abc123", CHANGED_FILES="1", GITHUB_SERVER_URL="https://github.com", REPO="owner/repo",
+                       PR="5", GITHUB_RUN_ID="10", GITHUB_RUN_ATTEMPT="2")
+            for theirs, written in (("11.1", False), ("10.3", False), ("10.2", True), ("10.1", True), ("9.5", True), (None, True)):
+                with self.subTest(theirs=theirs):
+                    line = f"<!-- datum-run {theirs} -->\n" if theirs else ""
+                    for name in ("posted", "datum-comment"):
+                        (root / name).unlink(missing_ok=True)
+                    subprocess.run(["bash", Path(__file__).with_name("comment.sh")], check=True,
+                                   env={**env, "THEIRS": f"{marker}\n{line}**{NAME}**"})
+                    self.assertEqual((root / "posted").exists(), written)
+            self.assertTrue((root / "body").read_text().startswith(f"{marker}\n<!-- datum-run 10.2 -->\n<img "))
 
     def test_comment_with_an_earlier_name_is_updated(self):
         with tempfile.TemporaryDirectory() as tmp:
