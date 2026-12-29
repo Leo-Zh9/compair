@@ -2453,11 +2453,12 @@ export function StudioApp({ away, onPair, linkedPull }:
     setLoading(false);
     setProgress("Loading example…");
     try {
-      const [base, head] = await armExample();
+      const [base, head] = await armExample(abort.signal);
       if (!abort.signal.aborted) onPair({ base, head });
     } catch {
       if (!abort.signal.aborted) showToast("Could not load the example. Try again.");
     } finally {
+      abort.abort();
       if (compareAbortRef.current === abort) {
         compareAbortRef.current = null;
         setProgress(null);

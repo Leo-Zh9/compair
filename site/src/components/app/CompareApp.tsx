@@ -642,7 +642,10 @@ export function CompareApp({ canonical = false, initialFiles, initialSettings, o
       const units = isCadPair
         ? [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance, selectedSettings.precision ?? "auto"].join(",")
         : [selectedSettings.base, selectedSettings.head, selectedSettings.tolerance].join(",");
-      setUrl("?files=1#" + new URLSearchParams({ units }));
+      const address = new URLSearchParams({ units });
+      const source = githubLink(view?.get("source") ?? "");
+      if (source) address.set("source", source);
+      setUrl("?files=1#" + address);
       seen("/compare/own-files");
       saveRecentReview(localReview(base, [head]));
       show(
