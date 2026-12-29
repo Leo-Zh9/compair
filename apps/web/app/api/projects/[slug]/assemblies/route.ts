@@ -1,4 +1,4 @@
-import { schema } from "@datum/db";
+import { schema } from "@compair/db";
 import type { CreateAssemblyRequest, CreateAssemblyResponse } from "@/lib/contracts";
 import { getProject } from "@/lib/data";
 import { db, pgCode } from "@/lib/db";

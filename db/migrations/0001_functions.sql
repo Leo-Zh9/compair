@@ -16,7 +16,7 @@ $$;
 --> statement-breakpoint
 
 -- Reject an edge whose child can already reach its parent in the same revision.
-CREATE FUNCTION datum_reject_cycle() RETURNS trigger
+CREATE FUNCTION compair_reject_cycle() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF EXISTS (
@@ -35,11 +35,11 @@ BEGIN
 END $$;
 --> statement-breakpoint
 CREATE TRIGGER component_instances_no_cycle BEFORE INSERT OR UPDATE ON component_instances
-  FOR EACH ROW EXECUTE FUNCTION datum_reject_cycle();
+  FOR EACH ROW EXECUTE FUNCTION compair_reject_cycle();
 --> statement-breakpoint
 
 -- Every root-to-node path of a revision with its world transform.
-CREATE FUNCTION datum_occurrences(rev bigint)
+CREATE FUNCTION compair_occurrences(rev bigint)
 RETURNS TABLE (path bigint[], version_id bigint, depth int, world float8[])
 LANGUAGE sql STABLE AS $$
   WITH RECURSIVE occ(path, version_id, depth, world) AS (
@@ -56,7 +56,7 @@ $$;
 --> statement-breakpoint
 
 -- Total quantity of every definition under the root (repeated sub-assemblies multiply).
-CREATE FUNCTION datum_bom(rev bigint)
+CREATE FUNCTION compair_bom(rev bigint)
 RETURNS TABLE (version_id bigint, part_id bigint, name text, kind text, quantity bigint)
 LANGUAGE sql STABLE AS $$
   WITH RECURSIVE q(version_id, mult) AS (
@@ -75,7 +75,7 @@ $$;
 
 -- Every assembly that contains a definition, directly or transitively, with the
 -- shortest depth and the number of distinct paths.
-CREATE FUNCTION datum_where_used(rev bigint, target bigint)
+CREATE FUNCTION compair_where_used(rev bigint, target bigint)
 RETURNS TABLE (version_id bigint, name text, min_depth int, paths bigint)
 LANGUAGE sql STABLE AS $$
   WITH RECURSIVE up(version_id, depth) AS (
@@ -94,7 +94,7 @@ $$;
 
 -- Assemblies in the head revision that contain a changed definition. This is
 -- structural dependency: a parent is potentially affected, not known to be wrong.
-CREATE FUNCTION datum_impacted(cmp bigint)
+CREATE FUNCTION compair_impacted(cmp bigint)
 RETURNS TABLE (version_id bigint, name text, changes bigint, categories text[])
 LANGUAGE sql STABLE AS $$
   WITH RECURSIVE c AS (SELECT head_revision_id AS rev FROM comparisons WHERE id = cmp),
@@ -146,7 +146,7 @@ SELECT c.id AS comparison_id, i.version_id AS assembly_version_id, i.name,
        count(*) FILTER (WHERE cr.category = 'unresolved_identity') AS unresolved_identity,
        count(*) FILTER (WHERE cr.category = 'geometry_inconclusive') AS geometry_inconclusive
 FROM comparisons c
-CROSS JOIN LATERAL datum_impacted(c.id) i
+CROSS JOIN LATERAL compair_impacted(c.id) i
 JOIN change_records cr ON cr.comparison_id = c.id AND cr.category::text = ANY (i.categories)
 WHERE cr.category IN ('unresolved_identity', 'geometry_inconclusive')
 GROUP BY c.id, i.version_id, i.name;
@@ -160,20 +160,20 @@ FROM analysis_jobs GROUP BY kind, state;
 --> statement-breakpoint
 
 -- Review history is append-only.
-CREATE FUNCTION datum_append_only() RETURNS trigger
+CREATE FUNCTION compair_append_only() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION '% is append-only', TG_TABLE_NAME USING ERRCODE = 'insufficient_privilege';
 END $$;
 --> statement-breakpoint
 CREATE TRIGGER review_decisions_append_only BEFORE UPDATE OR DELETE ON review_decisions
-  FOR EACH ROW EXECUTE FUNCTION datum_append_only();
+  FOR EACH ROW EXECUTE FUNCTION compair_append_only();
 --> statement-breakpoint
 
 -- Job protocol shared by the Go service and the Python workers.
 -- A claim hands out a fresh owner token; only that token can heartbeat, complete
 -- or fail the job, so a worker whose lease was taken over cannot write.
-CREATE FUNCTION datum_claim_job(kinds text[], worker text, lease_seconds int)
+CREATE FUNCTION compair_claim_job(kinds text[], worker text, lease_seconds int)
 RETURNS SETOF analysis_jobs
 LANGUAGE sql AS $$
   UPDATE analysis_jobs j
@@ -191,7 +191,7 @@ LANGUAGE sql AS $$
 $$;
 --> statement-breakpoint
 
-CREATE FUNCTION datum_heartbeat(job bigint, token uuid, lease_seconds int) RETURNS boolean
+CREATE FUNCTION compair_heartbeat(job bigint, token uuid, lease_seconds int) RETURNS boolean
 LANGUAGE sql AS $$
   WITH u AS (
     UPDATE analysis_jobs SET lease_expires_at = now() + make_interval(secs => lease_seconds)
@@ -201,7 +201,7 @@ LANGUAGE sql AS $$
 $$;
 --> statement-breakpoint
 
-CREATE FUNCTION datum_complete_job(job bigint, token uuid, res jsonb) RETURNS boolean
+CREATE FUNCTION compair_complete_job(job bigint, token uuid, res jsonb) RETURNS boolean
 LANGUAGE sql AS $$
   WITH u AS (
     UPDATE analysis_jobs SET state = 'succeeded', result = res, finished_at = now(), lease_expires_at = NULL
@@ -211,7 +211,7 @@ LANGUAGE sql AS $$
 $$;
 --> statement-breakpoint
 
-CREATE FUNCTION datum_fail_job(job bigint, token uuid, err jsonb, retryable boolean) RETURNS text
+CREATE FUNCTION compair_fail_job(job bigint, token uuid, err jsonb, retryable boolean) RETURNS text
 LANGUAGE sql AS $$
   WITH u AS (
     UPDATE analysis_jobs SET
@@ -227,7 +227,7 @@ $$;
 
 -- Requeue jobs whose worker stopped renewing its lease. Clearing the token is what
 -- locks the old worker out.
-CREATE FUNCTION datum_reap_expired() RETURNS int
+CREATE FUNCTION compair_reap_expired() RETURNS int
 LANGUAGE sql AS $$
   WITH u AS (
     UPDATE analysis_jobs SET

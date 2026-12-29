@@ -4,9 +4,9 @@ Usage: workers/geometry/.venv/bin/python scripts/pair_check.py XDIR PATTERN_A PA
 
 PATTERN_A and PATTERN_B are case-insensitive substrings of an occurrence's assembly path
 (from scripts/step_bom.py --paths). Every A occurrence is checked against every B
-occurrence with datum's own narrow phase (datum_geom.interference.check): minimum
+occurrence with Compair's own narrow phase (compair_geom.interference.check): minimum
 distance, then the boolean common volume. Use it to look at a few pairs without running
-`datum analyze` on a whole large assembly.
+`compair analyze` on a whole large assembly.
 """
 
 from __future__ import annotations
@@ -42,8 +42,8 @@ def occurrences(doc):
 
 
 def main():
-    from datum_geom.extract import load_brep
-    from datum_geom.interference import check
+    from compair_geom.extract import load_brep
+    from compair_geom.interference import check
 
     xdir, pa, pb = sys.argv[1], sys.argv[2].lower(), sys.argv[3].lower()
     doc = json.load(open(os.path.join(xdir, "extraction.json")))

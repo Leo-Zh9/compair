@@ -16,8 +16,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
-	"github.com/Leo-Zh9/datum/services/api/internal/geomexec"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/geomexec"
 )
 
 // A shortlist is advisory, not an assertion of equivalence or permission to print.

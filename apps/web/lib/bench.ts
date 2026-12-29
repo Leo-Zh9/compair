@@ -4,7 +4,7 @@ import { createContext, useContext } from "react";
 // Benchmark E switches (docs/evaluation.md). All of them come from the query string:
 //   render=baseline  one Mesh per occurrence with its own geometry and material, tree not virtualised
 //   tree=expanded    open every node of the structure tree on load
-//   bench=1          publish timings on window.__datumBench
+//   bench=1          publish timings on window.__compairBench
 
 export type RenderVariant = "optimised" | "baseline";
 
@@ -72,7 +72,7 @@ export function benchStart(cfg: BenchConfig) {
     frameStart: 0,
     parts: new Map(),
   };
-  (window as unknown as { __datumBench: BenchState }).__datumBench = state;
+  (window as unknown as { __compairBench: BenchState }).__compairBench = state;
 }
 
 export const benchActive = () => state;

@@ -100,8 +100,8 @@ let store: BlobStore | undefined;
 
 export function blobs(): BlobStore {
   if (store) return store;
-  const raw = process.env.DATUM_STORAGE;
-  if (!raw) throw new Error("DATUM_STORAGE is not set");
+  const raw = process.env.COMPAIR_STORAGE;
+  if (!raw) throw new Error("COMPAIR_STORAGE is not set");
   const u = new URL(raw);
   if (u.protocol === "file:") {
     store = new FileStore(fileURLToPath(u));
@@ -109,7 +109,7 @@ export function blobs(): BlobStore {
     const endpoint = u.searchParams.get("endpoint") ?? "localhost:9000";
     store = new S3Store(u.hostname, endpoint, u.searchParams.get("secure") === "true");
   } else {
-    throw new Error(`unsupported DATUM_STORAGE scheme ${u.protocol}`);
+    throw new Error(`unsupported COMPAIR_STORAGE scheme ${u.protocol}`);
   }
   return store;
 }

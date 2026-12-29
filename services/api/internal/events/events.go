@@ -20,7 +20,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/metrics"
+	"github.com/Leo-Zh9/compair/services/api/internal/metrics"
 )
 
 type Event struct {

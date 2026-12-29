@@ -19,15 +19,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
-	"github.com/Leo-Zh9/datum/services/api/internal/geomexec"
-	"github.com/Leo-Zh9/datum/services/api/internal/report"
-	"github.com/Leo-Zh9/datum/services/api/internal/stl"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/geomexec"
+	"github.com/Leo-Zh9/compair/services/api/internal/report"
+	"github.com/Leo-Zh9/compair/services/api/internal/stl"
 )
 
 // Shape tolerances for pre-filtering STL candidates against a STEP part.
-// Changed candidate STLs are then verified surface-over-surface by datum-geom match-prints.
+// Changed candidate STLs are then verified surface-over-surface by compair-geom match-prints.
 const (
 	stlVolumeTol            = 0.02
 	stlAreaTol              = 0.03
@@ -202,7 +202,7 @@ func (p *prints) measure(folder string) {
 		}
 		f.Shape = shape
 		if err := keep(cached(f.Blob), shape); err != nil {
-			fmt.Fprintln(os.Stderr, "datum: could not keep a shape for later:", err)
+			fmt.Fprintln(os.Stderr, "compair: could not keep a shape for later:", err)
 		}
 	})
 }
@@ -249,7 +249,7 @@ func printsCmd(args []string) {
 	out := fs.String("out", "", "a new folder for the STL files and the list of them")
 	fs.Parse(args)
 	if fs.NArg() != 2 || *dir == "" || *out == "" {
-		fmt.Fprintln(os.Stderr, "usage: datum prints -stl DIR -out FOLDER REV1 REV2")
+		fmt.Fprintln(os.Stderr, "usage: compair prints -stl DIR -out FOLDER REV1 REV2")
 		os.Exit(2)
 	}
 	if err := os.Mkdir(*out, 0o755); err != nil {
@@ -391,7 +391,7 @@ func readReprintSteps(path string) ([]reprintStep, error) {
 func reprintCmd(args []string) {
 	fs := flag.NewFlagSet("reprint", flag.ExitOnError)
 	dir := fs.String("stl", "", "directory of STL files in the repository")
-	folder := fs.String("prints", "", "folder that datum prints made; the STEP files are then given as files")
+	folder := fs.String("prints", "", "folder that compair prints made; the STEP files are then given as files")
 	from := fs.String("report", "", "use this JSON report of the same comparison instead of repeating it")
 	stepsFile := fs.String("steps", "", "JSON file listing STEP pairs (and any uncompared STEP files) for one combined check")
 	incompleteOut := fs.String("incomplete-output", "", "write JSON map of step id to failure reason for any step that failed inside this check")
@@ -417,7 +417,7 @@ func reprintCmd(args []string) {
 			if err != nil {
 				return err
 			}
-			out, err := os.MkdirTemp("", "datum-prints-")
+			out, err := os.MkdirTemp("", "compair-prints-")
 			if err != nil {
 				return err
 			}
@@ -456,10 +456,10 @@ func reprintCmd(args []string) {
 			return p.listAll(out, []reprintStep{{Report: *from, Base: base, Head: head, BasePath: fs.Arg(2), HeadPath: fs.Arg(fs.NArg() - 1)}}, "", *jsonOut, false)
 		})
 	} else {
-		fmt.Fprintln(os.Stderr, "usage: datum reprint -stl DIR [-report FILE] [-json-output FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
-			"       datum reprint -prints FOLDER [-report FILE] [-json-output FILE] BASE.step HEAD.step\n"+
-			"       datum reprint -prints FOLDER -steps MANIFEST.json [-incomplete-output FILE] [-json-output FILE]\n"+
-			"       datum reprint -stl DIR -steps MANIFEST.json [-incomplete-output FILE] [-json-output FILE] REV1 REV2")
+		fmt.Fprintln(os.Stderr, "usage: compair reprint -stl DIR [-report FILE] [-json-output FILE] REV1 REV2 PATH [PATH_AT_REV2]\n"+
+			"       compair reprint -prints FOLDER [-report FILE] [-json-output FILE] BASE.step HEAD.step\n"+
+			"       compair reprint -prints FOLDER -steps MANIFEST.json [-incomplete-output FILE] [-json-output FILE]\n"+
+			"       compair reprint -stl DIR -steps MANIFEST.json [-incomplete-output FILE] [-json-output FILE] REV1 REV2")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -554,7 +554,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut, json
 			continue
 		}
 		if len(unread) == 0 { // the others mostly fail for the same reason
-			fmt.Fprintln(os.Stderr, "datum:", f.Error)
+			fmt.Fprintln(os.Stderr, "compair:", f.Error)
 		}
 		unread = append(unread, f.Path)
 	}
@@ -647,7 +647,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut, json
 				if !multi {
 					return err
 				}
-				fmt.Fprintln(os.Stderr, "datum:", err)
+				fmt.Fprintln(os.Stderr, "compair:", err)
 				lastErr = err
 				reason := "the comparison report could not be read"
 				if evidence != nil {
@@ -665,7 +665,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut, json
 			if !multi {
 				return err
 			}
-			fmt.Fprintln(os.Stderr, "datum:", err)
+			fmt.Fprintln(os.Stderr, "compair:", err)
 			lastErr = err
 			reason := "it failed"
 			if errors.Is(err, geomexec.ErrTime) {
@@ -784,7 +784,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut, json
 			evidence.MatcherAlgorithm = matcher.PrintMatchVersion()
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "datum:", err)
+			fmt.Fprintln(os.Stderr, "compair:", err)
 		}
 	}
 

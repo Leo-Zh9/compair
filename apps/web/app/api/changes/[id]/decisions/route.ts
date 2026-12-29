@@ -1,4 +1,4 @@
-import { schema } from "@datum/db";
+import { schema } from "@compair/db";
 import { and, desc, eq } from "drizzle-orm";
 import {
   DECISIONS,

@@ -30,17 +30,17 @@ from psycopg.types.json import Jsonb
 from . import limits
 from .storage import open_store
 
-LOG = logging.getLogger("datum.worker")
+LOG = logging.getLogger("compair.worker")
 KINDS = ["extract", "geometry_batch", "equivalence"]
-LEASE_S = int(os.environ.get("DATUM_LEASE_S", 60))
+LEASE_S = int(os.environ.get("COMPAIR_LEASE_S", 60))
 
-JOBS = Counter("datum_worker_jobs_total", "Jobs finished", ["kind", "outcome"])
-JOB_SECONDS = Histogram("datum_worker_job_seconds", "Job duration", ["kind"],
+JOBS = Counter("compair_worker_jobs_total", "Jobs finished", ["kind", "outcome"])
+JOB_SECONDS = Histogram("compair_worker_job_seconds", "Job duration", ["kind"],
                         buckets=(0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600))
-IMPORT_SECONDS = Histogram("datum_cad_import_seconds", "STEP extraction duration",
+IMPORT_SECONDS = Histogram("compair_cad_import_seconds", "STEP extraction duration",
                            buckets=(0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300))
-GEOM_FAILURES = Counter("datum_geometry_operation_failures_total", "Inconclusive geometry operations", ["op"])
-RUNNING = Gauge("datum_worker_running_jobs", "Jobs currently running")
+GEOM_FAILURES = Counter("compair_geometry_operation_failures_total", "Inconclusive geometry operations", ["op"])
+RUNNING = Gauge("compair_worker_running_jobs", "Jobs currently running")
 
 
 class JobLost(Exception):
@@ -77,7 +77,7 @@ class Heartbeat(threading.Thread):
     def run(self):
         with psycopg.connect(self.dsn, autocommit=True) as c:
             while not self.stop.wait(LEASE_S / 3):
-                ok = c.execute("select datum_heartbeat(%s, %s, %s)", (self.job_id, self.token, LEASE_S)).fetchone()[0]
+                ok = c.execute("select compair_heartbeat(%s, %s, %s)", (self.job_id, self.token, LEASE_S)).fetchone()[0]
                 if not ok:
                     self.lost = True
                     return
@@ -87,7 +87,7 @@ def finish(conn, job, result, next_job=None, events=(), extra=None):
     """Complete the job, enqueue its follow-up and write events atomically. extra()
     runs in the same transaction after ownership is confirmed."""
     with conn.transaction():
-        ok = conn.execute("select datum_complete_job(%s, %s, %s)", (job["id"], job["owner_token"], Jsonb(result))).fetchone()[0]
+        ok = conn.execute("select compair_complete_job(%s, %s, %s)", (job["id"], job["owner_token"], Jsonb(result))).fetchone()[0]
         if not ok:
             raise JobLost()
         if extra:
@@ -117,7 +117,7 @@ def run_extract(conn, store, job, work):
     t0 = time.perf_counter()
     # Parsing runs in a child process with CPU and memory limits, so a hostile or
     # broken file cannot take the worker down with it.
-    proc = subprocess.run([sys.executable, "-m", "datum_geom.cli", "extract", step, out],
+    proc = subprocess.run([sys.executable, "-m", "compair_geom.cli", "extract", step, out],
                           capture_output=True, text=True, timeout=limits.PARSE_TIMEOUT_S + 30,
                           preexec_fn=limit_resources)
     IMPORT_SECONDS.observe(time.perf_counter() - t0)
@@ -149,7 +149,7 @@ def run_extract(conn, store, job, work):
 
     finish(conn, job, result, extra=link,
            next_job={"kind": "persist", "revision_id": rev, "payload": {"extraction_sha256": ext_sha, "mesh_sha": mesh_sha}},
-           events=[("datum.revisions", str(rev), "geometry.extracted", {"revision_id": rev, **result})])
+           events=[("compair.revisions", str(rev), "geometry.extracted", {"revision_id": rev, **result})])
 
 
 def sha_file(path):
@@ -247,13 +247,13 @@ def run_equivalence(conn, store, job, cache_dir):
 
 def fail(conn, job, code, message, retryable):
     with conn.transaction():
-        state = conn.execute("select datum_fail_job(%s, %s, %s, %s)",
+        state = conn.execute("select compair_fail_job(%s, %s, %s, %s)",
                              (job["id"], job["owner_token"], Jsonb({"code": code, "message": message}), retryable)).fetchone()[0]
         if state == "dead" and job["kind"] == "extract":
             conn.execute("update revisions set status = 'failed', import_error = %s where id = %s",
                          (Jsonb({"code": code, "message": message}), job["revision_id"]))
         if state == "dead":
-            conn.execute("""insert into outbox (topic, key, event_type, schema_version, payload) values ('datum.revisions', %s, 'analysis.failed', 1, %s)""",
+            conn.execute("""insert into outbox (topic, key, event_type, schema_version, payload) values ('compair.revisions', %s, 'analysis.failed', 1, %s)""",
                          (str(job["revision_id"]), Jsonb({"revision_id": job["revision_id"], "job_id": job["id"], "kind": job["kind"], "code": code})))
     return state
 
@@ -261,10 +261,10 @@ def fail(conn, job, code, message, retryable):
 def run():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     dsn = os.environ["DATABASE_URL"]
-    store = open_store(os.environ.get("DATUM_STORAGE", "file:///tmp/datum-blobs"))
-    worker = os.environ.get("DATUM_WORKER_ID", f"{socket.gethostname()}-{os.getpid()}")
-    cache_dir = os.environ.get("DATUM_BREP_CACHE", os.path.join(tempfile.gettempdir(), "datum-brep-cache"))
-    start_http_server(int(os.environ.get("DATUM_METRICS_PORT", 9101)))
+    store = open_store(os.environ.get("COMPAIR_STORAGE", "file:///tmp/compair-blobs"))
+    worker = os.environ.get("COMPAIR_WORKER_ID", f"{socket.gethostname()}-{os.getpid()}")
+    cache_dir = os.environ.get("COMPAIR_BREP_CACHE", os.path.join(tempfile.gettempdir(), "compair-brep-cache"))
+    start_http_server(int(os.environ.get("COMPAIR_METRICS_PORT", 9101)))
     stopping = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stopping.set())
     with psycopg.connect(dsn, autocommit=True) as conn:
@@ -272,7 +272,7 @@ def run():
         log(logging.INFO, "worker started", worker=worker, kinds=KINDS)
         while not stopping.is_set():
             with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
-                job = cur.execute("select * from datum_claim_job(%s, %s, %s)", (KINDS, worker, LEASE_S)).fetchone()
+                job = cur.execute("select * from compair_claim_job(%s, %s, %s)", (KINDS, worker, LEASE_S)).fetchone()
             if job is None:
                 stopping.wait(1.0)
                 continue
@@ -281,7 +281,7 @@ def run():
             hb = Heartbeat(dsn, job["id"], job["owner_token"])
             hb.start()
             RUNNING.inc()
-            work = tempfile.mkdtemp(prefix="datum-job-")
+            work = tempfile.mkdtemp(prefix="compair-job-")
             t0 = time.perf_counter()
             try:
                 if job["kind"] == "extract":

@@ -11,15 +11,15 @@ Follow [Add the GitHub Action](../../AGENTS.md#add-the-github-action), including
 
 ## Compare STEP files on this machine
 
-Use the local `datum` CLI. Check that the executable and `datum-geom` worker are installed before starting, following [the local CLI guide](../../docs/integrations/step-cli.md) from the Compair checkout. If your host loads a copy of this skill, find that guide at `https://github.com/Leo-Zh9/compair/blob/main/docs/integrations/step-cli.md`.
+Use the local `compair` CLI. Check that the executable and `compair-geom` worker are installed before starting, following [the local CLI guide](../../docs/integrations/step-cli.md) from the Compair checkout. If your host loads a copy of this skill, find that guide at `https://github.com/Leo-Zh9/compair/blob/main/docs/integrations/step-cli.md`.
 
 1. Identify the two STEP files or the two Git commits and path(s) the user wants compared. Confirm which is older; use explicit paths or immutable commit IDs. Work in the intended Git repository for revision comparisons.
 2. Use a private, writable output and cache directory. Do not send geometry or derived reports to a remote service by default. A local CLI report may contain part names and dimensions.
 3. Run a bounded comparison:
 
    ```sh
-   datum diff -time-limit 90s -format json /path/old.step /path/new.step
-   datum git -time-limit 90s -format json BASE HEAD CAD/frame.step
+   compair diff -time-limit 90s -format json /path/old.step /path/new.step
+   compair git -time-limit 90s -format json BASE HEAD CAD/frame.step
    ```
 
    For a rename, pass the old and new paths after the two revisions. Replace all example arguments. Save stdout to a fresh file if a durable report is needed; check the exit status and parse the JSON before using it.

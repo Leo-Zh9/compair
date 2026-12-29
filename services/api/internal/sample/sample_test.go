@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
 )
 
 const root = "../../../../"
@@ -26,7 +26,7 @@ func read(t *testing.T, path string, into any) {
 
 // The site shows stored reports. They have to be what this version of the engine says.
 func TestPublishedReports(t *testing.T) {
-	algo, err := Algo(root + "workers/geometry/datum_geom/limits.py")
+	algo, err := Algo(root + "workers/geometry/compair_geom/limits.py")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func (k kernel) Compare(pairs []diff.GeomPair) (map[diff.GeomPair]diff.GeomResul
 // The kernel can take many minutes, so it is only asked what the record cannot answer.
 func TestAnswersAreKept(t *testing.T) {
 	side := func(a, b string) json.RawMessage {
-		return json.RawMessage(`{"format":"datum.extraction/1","roots":["r"],"definitions":[{"key":"r","name":"top","kind":"assembly"},` +
+		return json.RawMessage(`{"format":"compair.extraction/1","roots":["r"],"definitions":[{"key":"r","name":"top","kind":"assembly"},` +
 			`{"key":"a","name":"plate","kind":"part","geometry":"` + a + `"},{"key":"b","name":"bolt","kind":"part","geometry":"` + b + `"}],` +
 			`"instances":[{"key":"i","parent":"r","child":"a","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},` +
 			`{"key":"j","parent":"r","child":"b","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}`)

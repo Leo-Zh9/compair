@@ -25,12 +25,12 @@ def extraction_dir(step):
     sha = hashlib.sha256(open(step, "rb").read()).hexdigest()
     hits = sorted(glob.glob(f".data/cache/extract/*/{sha}/extraction.json"), key=os.path.getmtime)
     if not hits:
-        sys.exit("run `datum analyze` on the STEP file first so its extraction is cached")
+        sys.exit("run `compair analyze` on the STEP file first so its extraction is cached")
     return os.path.dirname(hits[-1])
 
 
 def moved(shape, m):
-    from datum_geom.equivalence import _moved
+    from compair_geom.equivalence import _moved
 
     return _moved(shape, m)
 
@@ -116,8 +116,8 @@ def main():
     from matplotlib.colors import ListedColormap
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 
-    from datum_geom.extract import load_brep
-    from datum_geom.props import mass_props
+    from compair_geom.extract import load_brep
+    from compair_geom.props import mass_props
     from pair_check import occurrences
     from stl_vs_step import align, mesh_props, read_stl, step_part
 

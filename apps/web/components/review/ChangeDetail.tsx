@@ -117,7 +117,7 @@ function History({ changeId, reloadKey }: { changeId: number; reloadKey: unknown
 
 function DecisionForm({ change, acceptBlocked, onSaved }: { change: ChangeRow; acceptBlocked: string | null; onSaved: () => void }) {
   const router = useRouter();
-  const [reviewer, setReviewer] = useLocalStorage("datum.reviewer");
+  const [reviewer, setReviewer] = useLocalStorage("compair.reviewer");
   const [decision, setDecision] = useState<ChangeRow["decision"]>("accepted");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);

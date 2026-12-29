@@ -37,7 +37,7 @@ extract)
   printf mesh > "$3/mesh/$geom.glb"
   src=$(hash_file "$2" | cut -d' ' -f1)
   n=$(wc -c < "$2")
-  printf '{"format":"datum.extraction/1","algo":"4","source":{"sha256":"%s","bytes":%s},"roots":["root"],"definitions":[{"key":"root","kind":"part","geometry":"%s","props":{}}]}' "$src" "$n" "$geom" > "$3/extraction.json"
+  printf '{"format":"compair.extraction/1","algo":"4","source":{"sha256":"%s","bytes":%s},"roots":["root"],"definitions":[{"key":"root","kind":"part","geometry":"%s","props":{}}]}' "$src" "$n" "$geom" > "$3/extraction.json"
   echo '{}'
   ;;
 esac

@@ -1,5 +1,5 @@
 import "server-only";
-import { schema } from "@datum/db";
+import { schema } from "@compair/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type {
   BomDiffLine,
@@ -139,7 +139,7 @@ export async function loadRevisionModel(revisionId: number): Promise<RevisionMod
     p.query(
       `select o.path, o.version_id, o.depth, o.world, pv.name as def_name, pv.kind, pv.part_id, pv.geometry_id,
               ci.name as inst_name
-       from datum_occurrences($1) o
+       from compair_occurrences($1) o
        join part_versions pv on pv.id = o.version_id
        left join component_instances ci on ci.id = o.path[cardinality(o.path)]`,
       [revisionId],
@@ -151,7 +151,7 @@ export async function loadRevisionModel(revisionId: number): Promise<RevisionMod
        where g.id in (select geometry_id from part_versions where revision_id = $1 and geometry_id is not null)`,
       [revisionId],
     ),
-    p.query(`select * from datum_bom($1) order by name`, [revisionId]),
+    p.query(`select * from compair_bom($1) order by name`, [revisionId]),
   ]);
 
   const instKey = new Map<number, string>(inst.rows.map((r) => [Number(r.id), r.inst_key]));
@@ -213,7 +213,7 @@ export async function loadFindings(revisionId: number, states: string[]): Promis
 
 export async function whereUsed(revisionId: number, versionId: number): Promise<WhereUsedRow[]> {
   const { rows } = await pool().query(
-    `select version_id, name, min_depth, paths from datum_where_used($1, $2) order by min_depth, name`,
+    `select version_id, name, min_depth, paths from compair_where_used($1, $2) order by min_depth, name`,
     [revisionId, versionId],
   );
   return rows.map((r) => ({
@@ -328,7 +328,7 @@ export async function loadBomDiff(baseRevisionId: number, headRevisionId: number
   const { rows } = await pool().query(
     `select coalesce(h.part_id, b.part_id) as part_id, coalesce(h.name, b.name) as name, coalesce(h.kind, b.kind) as kind,
             coalesce(b.quantity, 0) as base_qty, coalesce(h.quantity, 0) as head_qty, b.name as base_name, h.name as head_name
-     from datum_bom($1) b full join datum_bom($2) h on h.part_id = b.part_id
+     from compair_bom($1) b full join compair_bom($2) h on h.part_id = b.part_id
      where coalesce(b.quantity, 0) <> coalesce(h.quantity, 0) or b.name is distinct from h.name
      order by 2`,
     [baseRevisionId, headRevisionId],
@@ -346,7 +346,7 @@ export async function loadBomDiff(baseRevisionId: number, headRevisionId: number
 
 export async function loadImpacted(comparisonId: number): Promise<ImpactedRow[]> {
   const { rows } = await pool().query(
-    `select version_id, name, changes, categories from datum_impacted($1) order by changes desc, name`,
+    `select version_id, name, changes, categories from compair_impacted($1) order by changes desc, name`,
     [comparisonId],
   );
   return rows.map((r) => ({

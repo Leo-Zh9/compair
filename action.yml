@@ -84,28 +84,28 @@ runs:
       env:
         PYTHONPATH: ""
       run: |
-        python -I -m venv "$RUNNER_TEMP/datum-venv"
-        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps -r "${{ github.action_path }}/workers/geometry/requirements.lock"
-        "$RUNNER_TEMP/datum-venv/bin/pip" install -q --no-deps "${{ github.action_path }}/workers/geometry"
-        cd "${{ github.action_path }}/services/api" && go build -o "$RUNNER_TEMP/datum" ./cmd/datum
+        python -I -m venv "$RUNNER_TEMP/compair-venv"
+        "$RUNNER_TEMP/compair-venv/bin/pip" install -q --no-deps -r "${{ github.action_path }}/workers/geometry/requirements.lock"
+        "$RUNNER_TEMP/compair-venv/bin/pip" install -q --no-deps "${{ github.action_path }}/workers/geometry"
+        cd "${{ github.action_path }}/services/api" && go build -o "$RUNNER_TEMP/compair" ./cmd/compair
     - id: report
       name: Compare CAD files
       shell: bash
       env:
-        DATUM_UNIT: ${{ inputs.unit }}
-        DATUM_THRESHOLD: ${{ inputs.surface-threshold }}
-        DATUM_GEOM: ${{ runner.temp }}/datum-venv/bin/datum-geom
-        DATUM_CACHE: ${{ runner.temp }}/datum-cache
-        DATUM: ${{ runner.temp }}/datum
+        COMPAIR_UNIT: ${{ inputs.unit }}
+        COMPAIR_THRESHOLD: ${{ inputs.surface-threshold }}
+        COMPAIR_GEOM: ${{ runner.temp }}/compair-venv/bin/compair-geom
+        COMPAIR_CACHE: ${{ runner.temp }}/compair-cache
+        COMPAIR: ${{ runner.temp }}/compair
         BASE: ${{ steps.plan.outputs.base }}
         HEAD: ${{ steps.plan.outputs.head }}
-        DATUM_PLANNED: "true"
+        COMPAIR_PLANNED: "true"
         TIME_LIMIT: ${{ inputs.time-limit }}
         FAIL_ON: ${{ inputs.fail-on }}
         STL_DIR: ${{ inputs.stl-dir }}
-        DATUM_DEFAULT_LIMIT: "0"
+        COMPAIR_DEFAULT_LIMIT: "0"
         # For the comment while files are compared. A fork cannot comment, and the comparison tools do not get the token.
-        DATUM_COMMENT_TOKEN: ${{ inputs.comment == 'true' && github.event.pull_request.head.repo.full_name == github.repository && inputs.github-token || '' }}
+        COMPAIR_COMMENT_TOKEN: ${{ inputs.comment == 'true' && github.event.pull_request.head.repo.full_name == github.repository && inputs.github-token || '' }}
         APP_SLUG: ${{ inputs.app-slug }}
         COMMENT_DETAIL: ${{ inputs.comment-detail }}
       run: bash "${{ github.action_path }}/.github/actions/revision-report/report.sh"
@@ -127,8 +127,8 @@ runs:
         APP_SLUG: ${{ inputs.app-slug }}
         REPO_VISIBILITY: ${{ github.event.repository.visibility }}
         ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
-        DATUM_UNIT: ${{ inputs.unit }}
-        DATUM_THRESHOLD: ${{ inputs.surface-threshold }}
+        COMPAIR_UNIT: ${{ inputs.unit }}
+        COMPAIR_THRESHOLD: ${{ inputs.surface-threshold }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         CHANGED_FILES: ${{ steps.report.outputs.changed-files }}
@@ -141,17 +141,17 @@ runs:
       if: "always() && steps.plan.outputs.head && steps.comment.outcome != 'success' && inputs.comment == 'true' && github.event.pull_request.number && github.event.pull_request.head.repo.full_name == github.repository"
       shell: bash
       env:
-        DATUM_COMMENT_TOKEN: ${{ inputs.github-token }}
+        COMPAIR_COMMENT_TOKEN: ${{ inputs.github-token }}
         APP_SLUG: ${{ inputs.app-slug }}
         COMMENT_DETAIL: ${{ inputs.comment-detail }}
-        DATUM_UNIT: ${{ inputs.unit }}
-        DATUM_THRESHOLD: ${{ inputs.surface-threshold }}
+        COMPAIR_UNIT: ${{ inputs.unit }}
+        COMPAIR_THRESHOLD: ${{ inputs.surface-threshold }}
         BASE: ${{ steps.plan.outputs.base }}
         HEAD: ${{ steps.plan.outputs.head }}
         FAIL_ON: ${{ inputs.fail-on }}
         STL_DIR: ${{ inputs.stl-dir }}
-        DATUM_TIME_LIMIT: ${{ inputs.time-limit || env.DATUM_TIME_LIMIT }}
-        DATUM_DEFAULT_LIMIT: "0"
+        COMPAIR_TIME_LIMIT: ${{ inputs.time-limit || env.COMPAIR_TIME_LIMIT || env.DATUM_TIME_LIMIT }}
+        COMPAIR_DEFAULT_LIMIT: "0"
       run: python3 -I "${{ github.action_path }}/.github/actions/revision-report/progress.py"
     - name: Check review policy
       if: steps.report.outputs.failed == 'true'

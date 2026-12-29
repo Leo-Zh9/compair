@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from result_file import REPORT_TOOL_V1
+from result_file import EARLIER_REPORT_TOOL, REPORT_TOOL_V1
 
 
 SCRIPT = Path(__file__).with_name("followup.py").resolve()
@@ -112,7 +112,7 @@ class FollowupTest(unittest.TestCase):
     def test_pins_actual_action_reports(self):
         # Exercise the existing report pipeline with a stub STEP tool, not a
         # second implementation of the authoritative report producer.
-        tool = self.folder / "datum"
+        tool = self.folder / "compair"
         tool.write_text('#!/bin/bash\n[[ "$1" == diff ]] && echo "{}" > "$5"\n')
         tool.chmod(0o700)
         self.args["time-limit"] = "0"
@@ -128,7 +128,7 @@ class FollowupTest(unittest.TestCase):
                    "GITHUB_EVENT_NAME": "pull_request", "GITHUB_WORKFLOW_REF": "",
                    "GITHUB_SERVER_URL": "https://github.com", "GITHUB_RUN_ID": "7",
                    "BASE": self.base, "HEAD": head, "PATHS": "*.step", "TIME_LIMIT": "0",
-                   "DATUM_PLANNED": "false", "DATUM": str(tool), "FAIL_ON": "", "STL_DIR": ""}
+                   "COMPAIR_PLANNED": "false", "COMPAIR": str(tool), "FAIL_ON": "", "STL_DIR": ""}
             result = subprocess.run(["bash", str(SCRIPT.with_name("report.sh"))], cwd=self.repo,
                                     env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -147,6 +147,13 @@ class FollowupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["baseCommit"], self.previous)
         self.assertEqual(self.current.read_bytes(), overall)
+
+    def test_report_from_before_the_rename(self):
+        self.old_report.write_text(self.old_report.read_text().replace(REPORT_TOOL_V1, EARLIER_REPORT_TOOL))
+        pin = json.loads(self.old_sidecar.read_text())
+        self.old_sidecar.write_text(json.dumps({**pin, "reportSha256": self.sha(self.old_report)}))
+        result = self.invoke("plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_same_head_stays_nonapproval(self):
         self.event_at(self.previous)

@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
-	"github.com/Leo-Zh9/datum/services/api/internal/match"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/match"
 )
 
 const (

@@ -64,12 +64,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", s.Name, stats)
 		pool.Exec(ctx, `analyze`)
 		qs := []struct{ q, variant, sql string }{
-			{"traversal", "recursive", fmt.Sprintf(`select count(*) from datum_occurrences(%d)`, revA)},
-			{"where_used", "recursive", fmt.Sprintf(`select * from datum_where_used(%d, %d)`, revA, leaf)},
-			{"bom", "path_expansion", fmt.Sprintf(`select version_id, quantity from datum_bom(%d)`, revA)},
-			{"bom", "dag_rollup", fmt.Sprintf(`select version_id, quantity from datum_bom_dag(%d)`, revA)},
-			{"revision_comparison", "path_expansion", fmt.Sprintf(`select coalesce(h.part_id, b.part_id), b.quantity, h.quantity from datum_bom(%d) b full join datum_bom(%d) h on h.part_id = b.part_id where b.quantity is distinct from h.quantity`, revA, revB)},
-			{"revision_comparison", "dag_rollup", fmt.Sprintf(`select coalesce(h.part_id, b.part_id), b.quantity, h.quantity from datum_bom_dag(%d) b full join datum_bom_dag(%d) h on h.part_id = b.part_id where b.quantity is distinct from h.quantity`, revA, revB)},
+			{"traversal", "recursive", fmt.Sprintf(`select count(*) from compair_occurrences(%d)`, revA)},
+			{"where_used", "recursive", fmt.Sprintf(`select * from compair_where_used(%d, %d)`, revA, leaf)},
+			{"bom", "path_expansion", fmt.Sprintf(`select version_id, quantity from compair_bom(%d)`, revA)},
+			{"bom", "dag_rollup", fmt.Sprintf(`select version_id, quantity from compair_bom_dag(%d)`, revA)},
+			{"revision_comparison", "path_expansion", fmt.Sprintf(`select coalesce(h.part_id, b.part_id), b.quantity, h.quantity from compair_bom(%d) b full join compair_bom(%d) h on h.part_id = b.part_id where b.quantity is distinct from h.quantity`, revA, revB)},
+			{"revision_comparison", "dag_rollup", fmt.Sprintf(`select coalesce(h.part_id, b.part_id), b.quantity, h.quantity from compair_bom_dag(%d) b full join compair_bom_dag(%d) h on h.part_id = b.part_id where b.quantity is distinct from h.quantity`, revA, revB)},
 			{"review_filter", "view", fmt.Sprintf(`select * from v_review_status where comparison_id = %d and decision = 'pending'`, cmp)},
 		}
 		// Equivalence before speed.
@@ -227,9 +227,9 @@ func build(ctx context.Context, pool *pgxpool.Pool, s size) (revA, revB, leaf, c
 			}
 		}
 		var cnt int64
-		must(tx.QueryRow(ctx, `select count(*) from datum_bom_dag($1)`, revA).Scan(&cnt))
+		must(tx.QueryRow(ctx, `select count(*) from compair_bom_dag($1)`, revA).Scan(&cnt))
 		var occ int64
-		tx.QueryRow(ctx, `select sum(quantity) from datum_bom_dag($1)`, revA).Scan(&occ)
+		tx.QueryRow(ctx, `select sum(quantity) from compair_bom_dag($1)`, revA).Scan(&occ)
 		stats["occurrences"] = occ + 1
 		if err := tx.QueryRow(ctx, `insert into comparisons (base_revision_id, head_revision_id, matcher, algo, summary) values ($1, $2, 'bench', '1', '{}') returning id`,
 			revA, revB).Scan(&cmp); err != nil {

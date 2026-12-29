@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/extraction"
+	"github.com/Leo-Zh9/compair/services/api/internal/extraction"
 )
 
 var genericName = regexp.MustCompile(`^(part|assembly|asm|body|solid|component|comp|link|product|shape|unnamed|nauo|copy of .*)?[\s_\-.]*\d*$`)

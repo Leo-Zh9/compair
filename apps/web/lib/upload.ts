@@ -43,7 +43,7 @@ export interface SpooledUpload {
 // Streams the body to a temporary file while hashing it, so a 200 MB upload is never
 // held in memory. Rejects as soon as the size limit or the STEP prefix check fails.
 export async function spool(body: ReadableStream<Uint8Array>, limit: number): Promise<SpooledUpload> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "datum-upload-"));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "compair-upload-"));
   const cleanup = () => rm(dir, { recursive: true, force: true });
   const file = path.join(dir, "upload.step");
   const out = createWriteStream(file);

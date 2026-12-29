@@ -2,11 +2,11 @@
 
 import os
 
-MAX_STEP_BYTES = int(os.environ.get("DATUM_MAX_STEP_BYTES", 200 * 1024 * 1024))
-MAX_DEFINITIONS = int(os.environ.get("DATUM_MAX_DEFINITIONS", 20000))
-MAX_INSTANCES = int(os.environ.get("DATUM_MAX_INSTANCES", 200000))
-PARSE_TIMEOUT_S = int(os.environ.get("DATUM_PARSE_TIMEOUT_S", 600))
-PARSE_MEMORY_BYTES = int(os.environ.get("DATUM_PARSE_MEMORY_BYTES", 4 * 1024 * 1024 * 1024))
+MAX_STEP_BYTES = int(os.environ.get("COMPAIR_MAX_STEP_BYTES", 200 * 1024 * 1024))
+MAX_DEFINITIONS = int(os.environ.get("COMPAIR_MAX_DEFINITIONS", 20000))
+MAX_INSTANCES = int(os.environ.get("COMPAIR_MAX_INSTANCES", 200000))
+PARSE_TIMEOUT_S = int(os.environ.get("COMPAIR_PARSE_TIMEOUT_S", 600))
+PARSE_MEMORY_BYTES = int(os.environ.get("COMPAIR_PARSE_MEMORY_BYTES", 4 * 1024 * 1024 * 1024))
 
 # Linear tolerance in mm. Distances at or below it count as touching.
 LIN_TOL = 1e-4
@@ -30,7 +30,7 @@ SURFACE_SAMPLES = 400
 # Work budget per part pair, counted in exact distance queries so the result does
 # not depend on machine load. The wall-clock limit is only a safety net.
 EQUIVALENCE_MAX_QUERIES = 4000
-EQUIVALENCE_BUDGET_S = float(os.environ.get("DATUM_EQUIVALENCE_BUDGET_S", 300))
+EQUIVALENCE_BUDGET_S = float(os.environ.get("COMPAIR_EQUIVALENCE_BUDGET_S", 300))
 D2_QUANTILES = 32
 # Face comparison: a point of one part's face that is further (mm) than this from the
 # other part is a difference. The same distance counts as the same placement elsewhere.

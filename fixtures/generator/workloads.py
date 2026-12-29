@@ -1,4 +1,4 @@
-"""Benchmark B workloads (docs/evaluation.md). Run with freecadcmd; DATUM_WORKLOADS_OUT sets
+"""Benchmark B workloads (docs/evaluation.md). Run with freecadcmd; COMPAIR_WORKLOADS_OUT sets
 the output directory. Writes <workload>/base.step, <workload>/<head>.step and manifest.json."""
 
 import copy
@@ -18,8 +18,8 @@ from freecad_build import export  # noqa: E402
 from stamp import pin_timestamp  # noqa: E402
 
 App.ParamGet("User parameter:BaseApp/Preferences/Document").SetBool("DuplicateLabels", True)
-OUT = os.environ.get("DATUM_WORKLOADS_OUT", os.path.join(os.path.dirname(__file__), "..", "..", ".data", "workloads"))
-ONLY = set(filter(None, os.environ.get("DATUM_WORKLOADS", "").split(",")))
+OUT = os.environ.get("COMPAIR_WORKLOADS_OUT", os.path.join(os.path.dirname(__file__), "..", "..", ".data", "workloads"))
+ONLY = set(filter(None, os.environ.get("COMPAIR_WORKLOADS", "").split(",")))
 
 SIZES = {
     "S": (4, 3, 4), "M": (8, 4, 8), "L": (16, 6, 12),
