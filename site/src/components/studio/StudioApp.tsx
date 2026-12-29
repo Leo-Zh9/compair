@@ -1970,7 +1970,17 @@ export function StudioApp({ away, onPair, linkedPull }:
     return () => {
       document.removeEventListener("focusin", containFocus);
       panel.removeEventListener("keydown", trapTab);
-      if (!document.querySelector(".studio-files-modal")) panelTriggerRef.current?.focus();
+      // A breakpoint change can leave the inspector and its focused control
+      // visible. Only restore focus when that control is no longer usable.
+      const active = document.activeElement;
+      const visible = (el: Element | null | undefined) => el instanceof HTMLElement &&
+        el !== document.body && el !== document.documentElement && el.isConnected &&
+        el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible" &&
+        !el.matches(":disabled") && !el.closest("[inert]");
+      if (!document.querySelector(".studio-files-modal") && !visible(active)) {
+        const trigger = panelTriggerRef.current;
+        if (visible(trigger)) trigger?.focus();
+      }
     };
   }, [drawerOpen]);
 

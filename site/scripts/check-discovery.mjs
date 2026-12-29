@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
+import { chromium } from "playwright";
 import { SITE_NAME, SITE_TITLE, SITE_URL, SOURCE_URL } from "../src/lib/site.ts";
 
 const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -21,6 +22,9 @@ const pages = [
   ["compare/?sample=jubilee-groovemount", compare],
   ["studio/", studio],
   ["studio/?files=1", studio],
+  ["studio/?review=pair&files=1", studio],
+  ["studio/?preview=1", studio],
+  ["compare/?preview=1", compare],
   ["docs/", docs],
   ["docs/?ignored=secret", docs],
 ];
@@ -130,6 +134,8 @@ for (const [path, canonical] of pages) {
         assert.ok(intro.textContent.includes(text), path + " " + text);
       }
       assert.ok(intro.querySelector('a[href$="/docs/"]'), path);
+      assert.equal(document.querySelectorAll("button, input, select, #result, a[href='#result']").length, 0, path + " no inactive review controls or sample");
+      assert.equal(document.querySelectorAll("a[href]").length, 3, path + " home and guidance only");
     }
   }
 }
@@ -152,3 +158,59 @@ assert.match(guide, /file contents stay on the device/);
 assert.match(guide, /not an upload API/);
 assert.match(guide, /Exact geometry checks are available for STEP pairs/);
 console.log("Public HTML metadata, query canonicals, robots, sitemap and llms.txt are consistent");
+
+// Exercise the static fallback in a browser without JavaScript and then verify that hydration
+// restores the real reader, including the dialogs that need mounted refs.
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+  args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+});
+try {
+  const pin = new URLSearchParams({
+    repo: "owner/repo", pr: "12", base: "a".repeat(40), head: "b".repeat(40),
+    old: "cad/part.step", new: "cad/part.step", index: "0", unit: "mm", t: "0.15",
+  });
+  const noScript = await browser.newPage({
+    javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  });
+  for (const path of ["studio/", "studio/?files=1", "studio/?review=pair&files=1",
+    "studio/?preview=1#" + pin, "compare/", "compare/?files=1", "compare/?preview=1#" + pin]) {
+    await noScript.goto(root + path);
+    await noScript.getByRole("heading", { level: 1, name: "CAD revision workbench" }).waitFor();
+    assert.equal(await noScript.locator("button, input, select, #result, a[href='#result']").count(), 0, path);
+    const layout = await noScript.evaluate(() => {
+      const box = document.querySelector("h1").getBoundingClientRect();
+      return { headingFits: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+        widthFits: document.documentElement.scrollWidth <= innerWidth };
+    });
+    assert.deepEqual(layout, { headingFits: true, widthFits: true }, path);
+    const tabs = [];
+    for (let i = 0; i < 3; i++) {
+      await noScript.keyboard.press("Tab");
+      tabs.push(await noScript.evaluate(() => document.activeElement.getAttribute("href")));
+    }
+    assert.deepEqual(tabs, ["/", "/docs/", "/docs/#accuracy"], path);
+    assert.equal(await noScript.getByRole("status").count(), 0, path + " no endless loading");
+  }
+  await noScript.close();
+  const live = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  const errors = [];
+  live.on("pageerror", error => errors.push(error.message));
+  await live.addInitScript(() => localStorage.setItem("compair:prefs:v1", JSON.stringify({ theme: "dark" })));
+  await live.goto(root + "compare/?files=1");
+  const picker = live.getByRole("dialog", { name: "Compare your own files" });
+  await picker.waitFor();
+  assert.equal(await live.locator("h1").count(), 0);
+  assert.equal(await live.locator(".review-shell").getAttribute("data-studio-theme"), "dark");
+  assert.equal(await live.locator("a[href='#result']").count(), 1);
+  assert.equal(await live.locator("#result").count(), 1);
+  await live.goto(root + "compare/?setup=1");
+  await live.getByRole("dialog", { name: "GitHub setup" }).waitFor();
+  assert.equal(await live.locator("h1").count(), 0);
+  await live.getByRole("dialog", { name: "GitHub setup" }).getByRole("button", { name: "Close" }).click();
+  assert.equal(await live.getByRole("dialog", { name: "GitHub setup" }).count(), 0);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}
+console.log("Static fallback has only working links; hydrated compatibility review restores its controls");
