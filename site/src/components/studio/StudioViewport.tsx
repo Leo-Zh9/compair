@@ -30,6 +30,7 @@ import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { isRenderedHit, shownMeshes } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
+import { currentGuidedRequest, guidedDistance, type GuidedRequest } from "./guidedReview";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
@@ -639,6 +640,10 @@ export interface StudioViewportProps {
   dragMode?: DragMode;
   fitKey: number;
   focusKey: number;
+  guidedRequest?: GuidedRequest | null;
+  guidedActive?: boolean;
+  onGuidedUnavailable?: () => void;
+  onViewportReady?: (ready: boolean) => void;
   onSelectVariant?: (variantId: string) => void;
   onPickTarget: (target: SelectedTarget | null) => void;
   onHover: (info: HoverInfo | null) => void;
@@ -679,6 +684,10 @@ function StudioEngine({
   dragMode = "orbit",
   fitKey,
   focusKey,
+  guidedRequest,
+  guidedActive,
+  onGuidedUnavailable,
+  onViewportReady,
   resetPaneKey,
   paneElementsRef,
   splitMountSeq,
@@ -1484,12 +1493,36 @@ function StudioEngine({
   }, [dragMode, layout, splitMountSeq]);
 
   useEffect(() => {
-    if (focusKey === 0) return;
+    onViewportReady?.(true);
+    return () => onViewportReady?.(false);
+  }, [onViewportReady]);
+
+  const previousFocusKey = useRef(0);
+  const previousGuidedRequest = useRef(guidedRequest);
+  const guidedGoal = useRef<typeof goalRef.current>(null);
+  useEffect(() => {
+    if (guidedGoal.current && guidedGoal.current === goalRef.current &&
+        (!guidedActive || !guidedRequest || !currentGuidedRequest(guidedRequest, variants, activeVariantId, selected))) {
+      goalRef.current = null;
+      invalidate();
+    }
+    if (guidedGoal.current !== goalRef.current) guidedGoal.current = null;
+  }, [guidedActive, guidedRequest, variants, activeVariantId, selected, invalidate]);
+  useEffect(() => {
+    const ordinary = previousFocusKey.current !== focusKey && focusKey !== 0;
+    const guided = previousGuidedRequest.current !== guidedRequest && guidedRequest != null;
+    previousFocusKey.current = focusKey;
+    previousGuidedRequest.current = guidedRequest;
+    if (!ordinary && !guided) return;
+    if (guided && (!guidedActive || layout !== "single" || !currentGuidedRequest(guidedRequest, variants, activeVariantId, selected))) return;
     const bb = computeSelectionBox();
-    if (!bb) return;
-    wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
+    if (!bb) {
+      if (guided) onGuidedUnavailable?.();
+      return;
+    }
     const target = bb.getCenter(new Vector3());
-    const radius = Math.max(bb.getBoundingSphere(new Sphere()).radius, axisPlan.radius * 0.12);
+    const boxRadius = bb.getBoundingSphere(new Sphere()).radius;
+    const radius = Math.max(boxRadius, axisPlan.radius * 0.12);
     const refCam =
       layout === "split" && paneCamerasRef.current[0] ? paneCamerasRef.current[0] : camera;
     const refTgt =
@@ -1501,10 +1534,16 @@ function StudioEngine({
     if (dir.lengthSq() < 1e-4) dir.set(angle[0], angle[1], angle[2]);
     dir.normalize();
     const autoDist = Math.max(radius * 3.6, axisPlan.radius * 0.52);
-    const dist =
-      userZoomedRef.current || hadSelectionRef.current
-        ? Math.max(currentDist, radius * 1.4)
-        : autoDist;
+    const perspective = camera as PerspectiveCamera;
+    const guidedFit = guided ? guidedDistance(boxRadius, perspective.getEffectiveFOV() * Math.PI / 180,
+      size.width / size.height, Math.max(axisPlan.radius * 0.2, 1), Math.max(axisPlan.radius * 16, 100), perspective.near) : null;
+    if (guided && (guidedFit === null || !singleControlsRef.current)) {
+      onGuidedUnavailable?.();
+      return;
+    }
+    const dist = guidedFit ?? (userZoomedRef.current || hadSelectionRef.current
+      ? Math.max(currentDist, radius * 1.4) : autoDist);
+    wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     hadSelectionRef.current = true;
     const pos = target.clone().addScaledVector(dir, dist);
     lastCamDistRef.current = dist;
@@ -1522,9 +1561,10 @@ function StudioEngine({
       goalRef.current = null;
     } else {
       goalRef.current = { pos, target };
+      if (guided) guidedGoal.current = goalRef.current;
     }
     invalidate();
-  }, [focusKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focusKey, guidedRequest]); // explicit focus requests, not selection or camera changes
 
   // Unified pointer picking & hover (handles BOTH single-pane AND N-up Side-by-Side panes)
   useEffect(() => {

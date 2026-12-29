@@ -19,6 +19,7 @@ import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, rev
 import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
+import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedReview";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
@@ -522,6 +523,9 @@ export function StudioApp({ away, onPair, linkedPull }:
   const [isolated, setIsolated] = useState(false);
   const [fitKey, setFitKey] = useState(0);
   const [focusKey, setFocusKey] = useState(0);
+  const [guidedScope, setGuidedScope] = useState<VariantRevision | null>(null);
+  const [guidedRequest, setGuidedRequest] = useState<GuidedRequest | null>(null);
+  const [viewportReady, setViewportReady] = useState(false);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -2273,6 +2277,18 @@ export function StudioApp({ away, onPair, linkedPull }:
   }, [selectedReviewId, selectedRow, groupedChanges, activeDecisions]);
   const reviewListRef = useRef<HTMLDivElement>(null);
   const pendingReviewScroll = useRef<{ variantId: string; id: number } | null>(null);
+  const guidedReview = !!activeVariant && guidedScope === activeVariant;
+  const guidedSides = guidedWipeSides(singleMode === "wipe", wipe, displayWipe);
+  const guideEligibility = (id: number) => !activeVariant || activeVariant.isDerivedPreview ? "unavailable" :
+    guidedEvidence(activeVariant.scene, activeVariant.report, id, hiddenKeys, identities, activeVariant.id, guidedSides);
+  const guidedActive = guidedReview && layout === "single" && !away && viewportReady && !loading && !progress &&
+    (!guidedRequest || guideEligibility(guidedRequest.changeIndex) === "ready");
+  useEffect(() => {
+    // Do not keep the previous report and its mesh buffers alive after switching reviews.
+    if (guidedScope && !guidedReview) setGuidedScope(null);
+    if (guidedRequest && (!guidedReview || guidedRequest.variant !== activeVariant)) setGuidedRequest(null);
+  }, [guidedReview, guidedScope, guidedRequest, activeVariant]);
+  const guidedUnavailable = useCallback(() => showToast("Could not frame the affected parts in this view. Inspect the report and use the camera controls."), [showToast]);
   const navigateReview = (id: number | null) => {
     if (id === null || !activeVariant) return;
     const group = groupedChanges.find(g => g.items.some(row => row.i === id));
@@ -2281,10 +2297,21 @@ export function StudioApp({ away, onPair, linkedPull }:
       setExpandedGroups(prev => new Set(prev).add(group.key));
     }
     pendingReviewScroll.current = { variantId: activeVariant.id, id };
-    // Navigation changes only the selection; keep the camera and wipe position in place.
+    // Free review leaves the camera and wipe alone. Framing is a separate,
+    // explicitly enabled request bound to this exact installed report.
     setCopied(false);
     setDetailsOpen(false);
     setSelected({ kind: "change", variantId: activeVariant.id, changeIndex: id });
+    if (guidedReview && layout === "single") {
+      const evidence = guideEligibility(id);
+      if (away || !viewportReady || loading || progress || evidence !== "ready") {
+        showToast(evidence === "hidden" ? "Unhide the affected parts to frame this change." :
+          evidence === "other_revision" ? "Move the wipe to the affected revision to frame this change." :
+          "Framing unavailable. Inspect the change report and use the camera controls.");
+      } else {
+        setGuidedRequest({ variant: activeVariant, changeIndex: id });
+      }
+    }
   };
   useEffect(() => {
     const pending = pendingReviewScroll.current;
@@ -2769,6 +2796,10 @@ export function StudioApp({ away, onPair, linkedPull }:
               dragMode={dragMode}
               fitKey={fitKey}
               focusKey={focusKey}
+              guidedRequest={guidedRequest}
+              guidedActive={guidedActive}
+              onGuidedUnavailable={guidedUnavailable}
+              onViewportReady={setViewportReady}
               onSelectVariant={handleSwitchVariant}
               onPickTarget={handleSelectTarget}
               onHover={setHoverInfo}
@@ -3150,6 +3181,19 @@ export function StudioApp({ away, onPair, linkedPull }:
                       <button type="button" aria-label="Next unresolved change" aria-disabled={review.next === null}
                         onClick={() => navigateReview(review.next)}>Next →</button>
                     </div>
+                    {layout === "single" && (
+                      <label className="studio-guided-review">
+                        <input type="checkbox" checked={guidedReview} disabled={away || !viewportReady || loading || !!progress}
+                          onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)}
+                          aria-describedby={guidedReview ? "studio-guided-description" : undefined} />
+                        <span>Frame on Prev / Next</span>
+                      </label>
+                    )}
+                    {layout === "single" && guidedReview && (
+                      <span id="studio-guided-description" className="studio-review-note">
+                        Whole affected parts, not individual edits. Wipe and visibility stay as set; evidence may remain obscured.
+                      </span>
+                    )}
                     <span className="sr-only studio-review-selection" role="status" aria-atomic="true">
                       {reviewSelectionAnnouncement}
                     </span>
