@@ -976,7 +976,7 @@ async function drawings() {
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
     const emptyStage = p.locator(".studio-stage-empty");
     await emptyStage.getByText(/drop them on this page\. Files stay on this device\..* STEP, IGES/).waitFor();
-    assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 5);
+    assert.equal(await emptyStage.getByRole("region", { name: "Try a sample" }).getByRole("button").count(), 6);
     await p.getByRole("button", { name: "Choose files", exact: true }).click();
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
@@ -3278,7 +3278,7 @@ async function studioDecisionPersistence() {
     const intake = p.locator(".studio-files-trigger");
     const intakeDialog = p.getByRole("dialog", { name: "Files and versions" });
     const samples = intakeDialog.getByRole("region", { name: "Try a sample" });
-    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Gantry Assembly", "Stealthburner CW2", "Voron Tap"];
+    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Gantry Assembly", "Stealthburner CW2", "Voron Tap", "Robot Arm · URDF"];
     const installedUrl = p.url();
     let sampleRequests = 0;
     const onSampleRequest = request => { if (request.url().includes("/samples/")) sampleRequests++; };

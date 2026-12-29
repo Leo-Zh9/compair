@@ -47,6 +47,7 @@ import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRe
 import { studioActions, studioHint } from "./studioActions";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
+import { armExample } from "../app/FilesDialog";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -2428,6 +2429,26 @@ export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair:
       changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
   };
 
+  // The two-file reader reads robot descriptions, so the arm example goes to it like chosen files.
+  const openArmExample = async () => {
+    setFilesOpen(false);
+    compareAbortRef.current?.abort();
+    const abort = compareAbortRef.current = new AbortController();
+    setLoading(false);
+    setProgress("Loading example…");
+    try {
+      const [base, head] = await armExample();
+      if (!abort.signal.aborted) onPair({ base, head });
+    } catch {
+      if (!abort.signal.aborted) showToast("Could not load the example. Try again.");
+    } finally {
+      if (compareAbortRef.current === abort) {
+        compareAbortRef.current = null;
+        setProgress(null);
+      }
+    }
+  };
+
   // The files window and the empty stage say the same.
   const intakeNote = (
     <p className="studio-files-note">Choose files or drop them on this page. Files stay on this device. Up to 100 MB each, or about 200 MB for binary STL. STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF.</p>
@@ -2453,6 +2474,11 @@ export function StudioApp({ away, onPair, linkedPull }: { away: boolean; onPair:
             </li>
           );
         })}
+        <li>
+          <button type="button" className="studio-intake-sample" onClick={() => void openArmExample()}>
+            <span>Robot Arm · URDF</span>
+          </button>
+        </li>
       </ul>
     </section>
   );

@@ -337,6 +337,11 @@ export async function checkReviewEntry() {
     await result.waitFor({ state: "detached" });
     await intact();
     assert.deepEqual(samples, [], "leaving the reader never opens a sample");
+    // The arm pair, which only the reader reads, is one of Studio's samples.
+    await files.getByRole("button", { name: "Robot Arm · URDF" }).click();
+    await s.locator('.review-shell #result h2[title="arm-v1.urdf → arm-v2.urdf"]').waitFor();
+    await s.goBack();
+    await s.locator(".review-shell").waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
     console.log("canonical structured and mixed review entry preserves every pinned pair and legacy view links");
   } finally {

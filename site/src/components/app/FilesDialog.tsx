@@ -84,6 +84,15 @@ function DropSlot({ side, file, add, accept }: { side: Side; file?: File; add: A
   );
 }
 
+// The arm pair is authored for this site. Studio offers it among its samples too.
+export const armExample = () => Promise.all(
+  ["arm-v1.urdf", "arm-v2.urdf"].map(async (name) => {
+    const r = await fetch(asset("/examples/" + name));
+    if (!r.ok) throw new Error();
+    return new File([await r.blob()], name);
+  }),
+);
+
 export function FilesDialog({
   open,
   onClose,
@@ -131,13 +140,7 @@ export function FilesDialog({
     setLoading(true);
     setExampleError("");
     try {
-      const pair = await Promise.all(
-        ["arm-v1.urdf", "arm-v2.urdf"].map(async (name) => {
-          const r = await fetch(asset("/examples/" + name));
-          if (!r.ok) throw new Error();
-          return new File([await r.blob()], name);
-        }),
-      );
+      const pair = await armExample();
       if (exampleToken.current === token) pair.forEach((file, i) => add([file], i ? "head" : "base"));
     } catch {
       if (exampleToken.current === token) setExampleError("Could not load the example. Try again.");
