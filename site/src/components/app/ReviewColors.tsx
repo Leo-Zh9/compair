@@ -63,7 +63,7 @@ export function ReviewColors({ colors, save }: ReturnType<typeof useReviewColors
       <form method="dialog" className="dialog-inner" onSubmit={() => save(draft)}>
         <h2 id="palette-title">Change colors</h2>
         <button type="button" className="close" aria-label="Cancel" onClick={() => dialog.current?.close()}>×</button>
-        <p>Use these highlight colors for advanced comparisons in this browser.</p>
+        <p>Use these highlight colors for two-file reviews in this browser.</p>
         <div className="palette-list">
           {groups.map(([label, key, ...aliases]) => (
             <label key={key}>
