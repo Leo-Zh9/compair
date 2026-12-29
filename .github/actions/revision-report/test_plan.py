@@ -930,7 +930,7 @@ esac""")
             self.assertNotIn("print checks", text)
             self.assertNotIn("Skipped", text)
         self.assertTrue(comment.startswith("<!-- datum-revision-report -->\n"))
-        self.assertEqual(comment.count("<!--"), 1)
+        self.assertEqual(comment.count("<!--"), 2)  # the marker and the run, none from a file name
         self.assertIn("## Detailed report of the example\n", summary)
         self.assertEqual((self.tmp / "method").read_text(), "POST\n")
         self.assertEqual((out["changed-files"], out["failed"], out["exact"], out["reader"]), ("0", "false", "true", "false"))
