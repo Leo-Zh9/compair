@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
 )
 
 type Options struct {

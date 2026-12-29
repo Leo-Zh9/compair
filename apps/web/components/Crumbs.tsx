@@ -9,7 +9,7 @@ export default function TopBar({ items, children }: { items: Crumb[]; children?:
   return (
     <header className="topbar">
       <Link href="/" className="brand">
-        datum
+        Compair
       </Link>
       <nav className="crumbs" aria-label="breadcrumbs">
         {items.map((c, i) => (

@@ -17,8 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/events"
-	"github.com/Leo-Zh9/datum/services/api/internal/metrics"
+	"github.com/Leo-Zh9/compair/services/api/internal/events"
+	"github.com/Leo-Zh9/compair/services/api/internal/metrics"
 )
 
 type Server struct {
@@ -273,7 +273,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	brows, err := s.Pool.Query(ctx, `select coalesce(h.name, b.name), coalesce(h.kind, b.kind), coalesce(b.quantity, 0), coalesce(h.quantity, 0)
-		from datum_bom($1) b full join datum_bom($2) h on h.part_id = b.part_id
+		from compair_bom($1) b full join compair_bom($2) h on h.part_id = b.part_id
 		where coalesce(b.quantity, 0) <> coalesce(h.quantity, 0) order by 1`, base, head)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
@@ -288,7 +288,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		Changes    int64    `json:"changes"`
 		Categories []string `json:"categories"`
 	}
-	irows, err := s.Pool.Query(ctx, `select name, changes, categories from datum_impacted($1) order by name`, cmp)
+	irows, err := s.Pool.Query(ctx, `select name, changes, categories from compair_impacted($1) order by name`, cmp)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
@@ -298,6 +298,6 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return x, row.Scan(&x.Name, &x.Changes, &x.Categories)
 	})
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=comparison-%d.json", cmp))
-	writeJSON(w, map[string]any{"format": "datum.report/1", "comparison_id": cmp, "base_revision_id": base,
+	writeJSON(w, map[string]any{"format": "compair.report/1", "comparison_id": cmp, "base_revision_id": base,
 		"head_revision_id": head, "summary": summary, "changes": changes, "bom_changes": bom, "impacted_assemblies": imp})
 }

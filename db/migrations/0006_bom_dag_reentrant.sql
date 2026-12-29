@@ -1,5 +1,5 @@
 -- 0005 left the last frontier table behind, so a second call in one transaction failed.
-CREATE OR REPLACE FUNCTION datum_bom_dag(rev bigint)
+CREATE OR REPLACE FUNCTION compair_bom_dag(rev bigint)
 RETURNS TABLE (version_id bigint, part_id bigint, name text, kind text, quantity bigint)
 LANGUAGE plpgsql AS $$
 DECLARE

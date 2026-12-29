@@ -15,9 +15,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/blob"
-	"github.com/Leo-Zh9/datum/services/api/internal/metrics"
-	"github.com/Leo-Zh9/datum/services/api/internal/store"
+	"github.com/Leo-Zh9/compair/services/api/internal/blob"
+	"github.com/Leo-Zh9/compair/services/api/internal/metrics"
+	"github.com/Leo-Zh9/compair/services/api/internal/store"
 )
 
 type Job struct {
@@ -54,7 +54,7 @@ func (r *Runner) Run(ctx context.Context) {
 		select {
 		case <-reap.C:
 			var n int
-			if err := r.S.Pool.QueryRow(ctx, `select datum_reap_expired()`).Scan(&n); err == nil && n > 0 {
+			if err := r.S.Pool.QueryRow(ctx, `select compair_reap_expired()`).Scan(&n); err == nil && n > 0 {
 				r.Log.Warn("requeued jobs with expired leases", "jobs", n)
 				metrics.LeasesExpired.Add(float64(n))
 			}
@@ -84,7 +84,7 @@ func sleep(ctx context.Context, d time.Duration) {
 func (r *Runner) claim(ctx context.Context) (*Job, error) {
 	j := &Job{}
 	err := r.S.Pool.QueryRow(ctx, `select id, kind, revision_id, comparison_id, payload, attempts, owner_token
-		from datum_claim_job($1, $2, $3)`, Kinds, r.Worker, int(r.Lease.Seconds())).
+		from compair_claim_job($1, $2, $3)`, Kinds, r.Worker, int(r.Lease.Seconds())).
 		Scan(&j.ID, &j.Kind, &j.RevisionID, &j.ComparisonID, &j.Payload, &j.Attempts, &j.Token)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -105,7 +105,7 @@ func (r *Runner) execute(ctx context.Context, j *Job) {
 				return
 			case <-t.C:
 				var ok bool
-				if err := r.S.Pool.QueryRow(hbCtx, `select datum_heartbeat($1, $2, $3)`, j.ID, j.Token, int(r.Lease.Seconds())).Scan(&ok); err == nil && !ok {
+				if err := r.S.Pool.QueryRow(hbCtx, `select compair_heartbeat($1, $2, $3)`, j.ID, j.Token, int(r.Lease.Seconds())).Scan(&ok); err == nil && !ok {
 					log.Warn("lease lost")
 					return
 				}
@@ -138,7 +138,7 @@ func (r *Runner) execute(ctx context.Context, j *Job) {
 	retry := !errors.Is(err, ErrPermanent)
 	var state string
 	msg, _ := json.Marshal(map[string]string{"code": "go_" + j.Kind, "message": err.Error()})
-	if e := r.S.Pool.QueryRow(ctx, `select datum_fail_job($1, $2, $3, $4)`, j.ID, j.Token, msg, retry).Scan(&state); e != nil {
+	if e := r.S.Pool.QueryRow(ctx, `select compair_fail_job($1, $2, $3, $4)`, j.ID, j.Token, msg, retry).Scan(&state); e != nil {
 		log.Error("fail job", "err", e)
 	}
 	metrics.Jobs.WithLabelValues(j.Kind, state).Inc()
@@ -152,7 +152,7 @@ var errLost = errors.New("lease lost")
 func finish(ctx context.Context, tx pgx.Tx, j *Job, result any) error {
 	b, _ := json.Marshal(result)
 	var ok bool
-	if err := tx.QueryRow(ctx, `select datum_complete_job($1, $2, $3)`, j.ID, j.Token, b).Scan(&ok); err != nil {
+	if err := tx.QueryRow(ctx, `select compair_complete_job($1, $2, $3)`, j.ID, j.Token, b).Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {

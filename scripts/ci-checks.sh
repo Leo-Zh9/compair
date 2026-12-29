@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=services/api/bin
-export DATUM_GEOM=${DATUM_GEOM:-$PWD/workers/geometry/.venv/bin/datum-geom}
-export DATUM_CACHE=${DATUM_CACHE:-$PWD/.data/cache}
+export COMPAIR_GEOM=${COMPAIR_GEOM:-$PWD/workers/geometry/.venv/bin/compair-geom}
+export COMPAIR_CACHE=${COMPAIR_CACHE:-$PWD/.data/cache}
 OUT=$(mktemp -d)
 
 echo "== revision comparison against fixture ground truth"
@@ -20,7 +20,7 @@ print("combined matcher matches ground truth on every standard pair")
 PY
 
 echo "== interference on designed cases"
-$BIN/datum analyze -exhaustive fixtures/interference/cases.step > "$OUT/cases.md"
+$BIN/compair analyze -exhaustive fixtures/interference/cases.step > "$OUT/cases.md"
 grep -q "interference 6, inconclusive 0" "$OUT/cases.md" && grep -q "contact 5" "$OUT/cases.md" \
   || { cat "$OUT/cases.md"; echo "designed interference cases changed"; exit 1; }
 echo "6 interference and 5 contact pairs, as designed"
@@ -28,5 +28,5 @@ echo "6 interference and 5 contact pairs, as designed"
 echo "== incremental analysis agrees with full recomputation"
 for p in c13_combined c14_interference c08_move_carriage; do
   printf '%s: ' "$p"
-  $BIN/datum verify-incremental "fixtures/controlled/$p/base.step" "fixtures/controlled/$p/head.step"
+  $BIN/compair verify-incremental "fixtures/controlled/$p/base.step" "fixtures/controlled/$p/head.step"
 done

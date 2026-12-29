@@ -48,11 +48,11 @@ jobs:
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]' &&
-          vars.DATUM_APP_CLIENT_ID != ''
+          (vars.COMPAIR_APP_CLIENT_ID || vars.DATUM_APP_CLIENT_ID) != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ vars.DATUM_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DATUM_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.COMPAIR_APP_CLIENT_ID || vars.DATUM_APP_CLIENT_ID }}
+          private-key: ${{ secrets.COMPAIR_APP_PRIVATE_KEY || secrets.DATUM_APP_PRIVATE_KEY }}
           permission-pull-requests: write
       - uses: Leo-Zh9/compair@5fca06799e823de7de7c088bda34c04ac0e845ba
         with:

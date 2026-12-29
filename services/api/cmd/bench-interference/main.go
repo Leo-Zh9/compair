@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/analysis"
-	"github.com/Leo-Zh9/datum/services/api/internal/geomexec"
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
-	"github.com/Leo-Zh9/datum/services/api/internal/match"
-	"github.com/Leo-Zh9/datum/services/api/internal/report"
+	"github.com/Leo-Zh9/compair/services/api/internal/analysis"
+	"github.com/Leo-Zh9/compair/services/api/internal/geomexec"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/match"
+	"github.com/Leo-Zh9/compair/services/api/internal/report"
 )
 
 type row struct {
@@ -216,16 +216,16 @@ func freecad(a *graph.Assembly, out *analysis.Output) any {
 		if ok && r.State == x.State && math.Abs(r.CommonVolume-x.Vol) <= 1e-6*math.Max(1, x.Vol) {
 			agree++
 		} else {
-			disagree = append(disagree, fmt.Sprintf("%s: freecad %s %.6g, datum %s %.6g", k, x.State, x.Vol, r.State, r.CommonVolume))
+			disagree = append(disagree, fmt.Sprintf("%s: freecad %s %.6g, compair %s %.6g", k, x.State, x.Vol, r.State, r.CommonVolume))
 		}
 	}
 	for k, r := range ours {
 		if !seen[k] {
-			disagree = append(disagree, fmt.Sprintf("%s: datum %s, freecad clear", k, r.State))
+			disagree = append(disagree, fmt.Sprintf("%s: compair %s, freecad clear", k, r.State))
 		}
 	}
 	sort.Strings(disagree)
-	return map[string]any{"freecad_non_clear": len(fc.NonClear), "datum_non_clear": len(ours), "agree": agree, "disagree": disagree}
+	return map[string]any{"freecad_non_clear": len(fc.NonClear), "compair_non_clear": len(ours), "agree": agree, "disagree": disagree}
 }
 
 func write(dir string, rows []row, checks map[string]any, v analysis.Versions) {

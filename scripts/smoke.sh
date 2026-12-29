@@ -10,8 +10,8 @@ SLUG="smoke-$(date +%s)"
 
 post_json() { curl -fsS -X POST -H 'content-type: application/json' -d "$2" "$WEB$1"; }
 upload() {
-  curl -fsS -X POST -H 'content-type: application/octet-stream' -H "x-datum-label: $2" \
-    -H "x-datum-filename: $(basename "$3")" --data-binary @"$3" "$WEB/api/assemblies/$1/revisions"
+  curl -fsS -X POST -H 'content-type: application/octet-stream' -H "x-compair-label: $2" \
+    -H "x-compair-filename: $(basename "$3")" --data-binary @"$3" "$WEB/api/assemblies/$1/revisions"
 }
 
 post_json /api/projects "{\"slug\":\"$SLUG\",\"name\":\"smoke\"}" >/dev/null

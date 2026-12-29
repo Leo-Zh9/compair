@@ -62,13 +62,13 @@ func TestHydrateGitLFSExpandsPointer(t *testing.T) {
 }
 
 func TestTimeLimit(t *testing.T) {
-	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" { // the command under test
-		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+	if args := os.Getenv("TEST_COMPAIR_ARGS"); args != "" { // the command under test
+		os.Args = append([]string{"compair"}, strings.Split(args, " ")...)
 		main()
 		return
 	}
 	root := t.TempDir()
-	tool := filepath.Join(root, "datum-geom")
+	tool := filepath.Join(root, "compair-geom")
 	// The files hold one word. Reading "stuck" hangs, and so does every shape check.
 	script := `#!/bin/sh
 case $1 in
@@ -78,7 +78,7 @@ extract)
   if [ "$shape" = stuck ]; then sleep 300; fi
   if [ "$shape" = lost ]; then echo '{"error": {"code": "damaged", "message": "the file is cut off"}}'; exit 2; fi
   if [ "$shape" = pale ]; then pale='"damaged":true,'; shape=old; fi
-  printf '{"format":"datum.extraction/1",%s"roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":{"volume":1}}]}' "$pale" "$shape" > "$3/extraction.json" ;;
+  printf '{"format":"compair.extraction/1",%s"roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"%s","props":{"volume":1}}]}' "$pale" "$shape" > "$3/extraction.json" ;;
 *) sleep 300 ;;
 esac
 `
@@ -150,7 +150,7 @@ esac
 		{"reprint -stl prints HEAD~ HEAD lfs.step", "\n- `prints/![x](y).stl`\n", 0},
 		{"diff -time-limit 2s -json-output ../b.json -revisions 0123456789abc,HEAD ../old/a.step ../new/a.step", "`a.step` (0123456789) → `a.step` (HEAD)", 0},
 		{"reprint -stl prints -report ../b.json HEAD~ HEAD a.step", "| `cover` | the shape check ran out of time |", 0},
-		{"git -time-limit 2s HEAD~ HEAD b.step", "datum: reading head.step: ran out of time", 124},
+		{"git -time-limit 2s HEAD~ HEAD b.step", "compair: reading head.step: ran out of time", 124},
 		{"git -time-limit -1s HEAD~ HEAD b.step", "ran out of time", 124},
 		{"git damaged damaged old.step lost.step", "the new file is cut off\n", 66},
 		{"git damaged damaged lost.step old.step", "the old file is cut off\n", 66},
@@ -161,7 +161,7 @@ esac
 	} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestTimeLimit$")
 		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS="+c.args, "DATUM_GEOM="+tool, "DATUM_CACHE="+t.TempDir())
+		cmd.Env = append(os.Environ(), "TEST_COMPAIR_ARGS="+c.args, "COMPAIR_GEOM="+tool, "COMPAIR_CACHE="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if exit := (&exec.ExitError{}); err != nil && !errors.As(err, &exit) {
 			t.Fatal(err)
@@ -172,18 +172,18 @@ esac
 	}
 	// Build the command for the format checks so testing's own PASS output
 	// cannot be mistaken for part of the structured report.
-	datum := filepath.Join(t.TempDir(), "datum")
+	compair := filepath.Join(t.TempDir(), "compair")
 	if runtime.GOOS == "windows" {
-		datum += ".exe"
+		compair += ".exe"
 	}
-	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", datum, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build datum: %v\n%s", err, out)
+	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", compair, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build compair: %v\n%s", err, out)
 	}
 	for _, format := range []string{"json", "csv"} {
 		t.Run("output-success-"+format, func(t *testing.T) {
-			cmd := exec.Command(datum, "diff", "-format", format, "../old/a.step", "../old/a.step")
+			cmd := exec.Command(compair, "diff", "-format", format, "../old/a.step", "../old/a.step")
 			cmd.Dir = repo
-			cmd.Env = append(os.Environ(), "DATUM_GEOM="+tool, "DATUM_CACHE="+t.TempDir())
+			cmd.Env = append(os.Environ(), "COMPAIR_GEOM="+tool, "COMPAIR_CACHE="+t.TempDir())
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatal(err)
@@ -211,9 +211,9 @@ esac
 			}
 			readEnd.Close()
 			defer writeEnd.Close()
-			cmd := exec.Command(datum, "diff", "-format", format, "../old/a.step", "../old/a.step")
+			cmd := exec.Command(compair, "diff", "-format", format, "../old/a.step", "../old/a.step")
 			cmd.Dir = repo
-			cmd.Env = append(os.Environ(), "DATUM_GEOM="+tool, "DATUM_CACHE="+t.TempDir())
+			cmd.Env = append(os.Environ(), "COMPAIR_GEOM="+tool, "COMPAIR_CACHE="+t.TempDir())
 			cmd.Stdout = writeEnd
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
@@ -235,13 +235,13 @@ esac
 				if _, err := full.Write([]byte("test")); err == nil {
 					t.Fatal("/dev/full unexpectedly accepted a write")
 				}
-				cmd := exec.Command(datum, "diff", "-format", format, "../old/a.step", "../old/a.step")
+				cmd := exec.Command(compair, "diff", "-format", format, "../old/a.step", "../old/a.step")
 				cmd.Dir = repo
-				cmd.Env = append(os.Environ(), "DATUM_GEOM="+tool, "DATUM_CACHE="+t.TempDir())
+				cmd.Env = append(os.Environ(), "COMPAIR_GEOM="+tool, "COMPAIR_CACHE="+t.TempDir())
 				cmd.Stdout = full
 				var stderr bytes.Buffer
 				cmd.Stderr = &stderr
-				if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(stderr.String(), "datum: write") {
+				if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(stderr.String(), "compair: write") {
 					t.Fatalf("expected report write failure, got %v: %s", err, stderr.String())
 				}
 			})
@@ -267,8 +267,8 @@ func box(a, b, c float32) string {
 }
 
 func TestReprint(t *testing.T) {
-	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" { // the command under test
-		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+	if args := os.Getenv("TEST_COMPAIR_ARGS"); args != "" { // the command under test
+		os.Args = append([]string{"compair"}, strings.Split(args, " ")...)
 		main()
 		return
 	}
@@ -294,10 +294,10 @@ if grep -q sha256:old; then cat '`+root+`/store'; else echo "object does not exi
 `, 0o755)
 	write("store", box(10, 10, 10), 0o644)
 	// A STEP file holds the volume and the area of its part. A second one is not used, but a report can name it.
-	write("bin/datum-geom", `#!/bin/sh
+	write("bin/compair-geom", `#!/bin/sh
 case $1 in
 version) echo '{}' ;;
-extract) printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}},{"key":"d2","name":"lid","kind":"part","geometry":"h","props":{"volume":2000,"area":1000}}]}' $(cat "$2") > "$3/extraction.json" ;;
+extract) printf '{"format":"compair.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"cover","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}},{"key":"d2","name":"lid","kind":"part","geometry":"h","props":{"volume":2000,"area":1000}}]}' $(cat "$2") > "$3/extraction.json" ;;
 match-prints) python3 -c 'import json,sys
 req=json.load(sys.stdin)
 for p in req["pairs"]:
@@ -376,11 +376,11 @@ esac
 				dir = "prints"
 			}
 			cache := t.TempDir()
-			datum := func(folder, args string) ([]byte, error) {
+			compair := func(folder, args string) ([]byte, error) {
 				cmd := exec.Command(os.Args[0], "-test.run=^TestReprint$")
 				cmd.Dir = folder
-				cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS="+args,
-					"DATUM_GEOM="+filepath.Join(root, "bin/datum-geom"), "DATUM_CACHE="+cache)
+				cmd.Env = append(os.Environ(), "TEST_COMPAIR_ARGS="+args,
+					"COMPAIR_GEOM="+filepath.Join(root, "bin/compair-geom"), "COMPAIR_CACHE="+cache)
 				return cmd.CombinedOutput()
 			}
 			// As for two STEP files in one review. The second one gets files and has no repository.
@@ -389,14 +389,14 @@ esac
 				args := "reprint -stl " + dir + options + " HEAD~ HEAD a.step"
 				if files {
 					taken := t.TempDir()
-					if said, err := datum(folder, "prints -stl "+dir+" -out "+taken+"/prints HEAD~ HEAD"); err != nil {
+					if said, err := compair(folder, "prints -stl "+dir+" -out "+taken+"/prints HEAD~ HEAD"); err != nil {
 						t.Fatalf("%v\n%s", err, said)
 					}
 					write("base.step", "1000 600", 0o644)
 					write("head.step", cmp.Or(c.head["a.step"], "2000 1000"), 0o644)
 					args, folder = "reprint -prints "+taken+"/prints"+options+" "+root+"/base.step "+root+"/head.step", taken
 				}
-				out, err := datum(folder, args)
+				out, err := compair(folder, args)
 				if err != nil {
 					t.Fatalf("%v\n%s", err, out)
 				}
@@ -420,8 +420,8 @@ esac
 }
 
 func TestReprintMultiStepAndRenames(t *testing.T) {
-	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" {
-		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+	if args := os.Getenv("TEST_COMPAIR_ARGS"); args != "" {
+		os.Args = append([]string{"compair"}, strings.Split(args, " ")...)
 		main()
 		return
 	}
@@ -438,10 +438,10 @@ func TestReprintMultiStepAndRenames(t *testing.T) {
 		return full
 	}
 	// A STEP file holds: volume area partName
-	tool := write("bin/datum-geom", `#!/bin/sh
+	tool := write("bin/compair-geom", `#!/bin/sh
 case $1 in
 version) echo '{}' ;;
-extract) read vol area name < "$2"; printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"%s","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}}]}' "$name" "$vol" "$area" > "$3/extraction.json" ;;
+extract) read vol area name < "$2"; printf '{"format":"compair.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"%s","kind":"part","geometry":"g","props":{"volume":%s,"area":%s}}]}' "$name" "$vol" "$area" > "$3/extraction.json" ;;
 match-prints) python3 -c 'import json,sys
 req=json.load(sys.stdin)
 for p in req["pairs"]:
@@ -450,11 +450,11 @@ for p in req["pairs"]:
 esac
 `, 0o755)
 	cache := t.TempDir()
-	datum := func(folder string, args ...string) string {
+	compair := func(folder string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintMultiStepAndRenames$")
 		cmd.Dir = folder
-		cmd.Env = append(os.Environ(), "TEST_DATUM_ARGS="+strings.Join(args, " "), "DATUM_GEOM="+tool, "DATUM_CACHE="+cache)
+		cmd.Env = append(os.Environ(), "TEST_COMPAIR_ARGS="+strings.Join(args, " "), "COMPAIR_GEOM="+tool, "COMPAIR_CACHE="+cache)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", args, err, out)
@@ -493,7 +493,7 @@ esac
 		git("add", "-A")
 		git("commit", "-qm", "rename")
 		rep := write("rename-file-report.json", `{"changes":[]}`, 0o644)
-		out := datum(repo, "reprint", "-stl", "prints", "-report", rep, "HEAD~", "HEAD", "a.step")
+		out := compair(repo, "reprint", "-stl", "prints", "-report", rep, "HEAD~", "HEAD", "a.step")
 		if strings.Contains(out, "STL files changed in git") || strings.Contains(out, "new Gehäuse.stl") {
 			t.Fatalf("pure rename should not be listed:\n%s", out)
 		}
@@ -515,7 +515,7 @@ esac
 		git("add", "-A")
 		git("commit", "-qm", "move folder")
 		rep := write("rename-folder-report.json", `{"changes":[]}`, 0o644)
-		out := datum(repo, "reprint", "-stl", "stls", "-report", rep, "HEAD~", "HEAD", "a.step")
+		out := compair(repo, "reprint", "-stl", "stls", "-report", rep, "HEAD~", "HEAD", "a.step")
 		if strings.Contains(out, "STL files changed in git") || strings.Contains(out, "part one.stl") || strings.Contains(out, "Gehäuse.STL") {
 			t.Fatalf("pure folder rename should not be listed:\n%s", out)
 		}
@@ -557,7 +557,7 @@ esac
 			t.Fatalf("expected R0xx rename in git diff, got err=%v out=%s", err, diffOut)
 		}
 		rep := write("rename-modified-report.json", `{"changes":[]}`, 0o644)
-		out := datum(repo, "reprint", "-stl", "stls", "-report", rep, "HEAD~", "HEAD", "a.step")
+		out := compair(repo, "reprint", "-stl", "stls", "-report", rep, "HEAD~", "HEAD", "a.step")
 		if !strings.Contains(out, "- `stls/new.stl`") {
 			t.Fatalf("modified rename should still be listed:\n%s", out)
 		}
@@ -579,7 +579,7 @@ esac
 		git("commit", "-qm", "head")
 
 		taken := filepath.Join(t.TempDir(), "prints")
-		datum(repo, "prints", "-stl", "prints", "-out", taken, "HEAD~", "HEAD")
+		compair(repo, "prints", "-stl", "prints", "-out", taken, "HEAD~", "HEAD")
 		aBase := write("multi/a-base.step", "1000 600 cover", 0o644)
 		aHead := write("multi/a-head.step", "2000 1000 cover", 0o644)
 		bBase := write("multi/b-base.step", "2000 1000 bracket", 0o644)
@@ -593,7 +593,7 @@ esac
 			{Name: "b.step", Report: bRep, Base: bBase, Head: bHead},
 		})
 		manifest := write("multi/steps.json", string(manifestBytes), 0o644)
-		out := datum(root, "reprint", "-prints", taken, "-steps", manifest)
+		out := compair(root, "reprint", "-prints", taken, "-steps", manifest)
 		if count := strings.Count(out, "## Reprint list:"); count != 1 {
 			t.Fatalf("expected 1 Reprint list heading, got %d:\n%s", count, out)
 		}
@@ -613,13 +613,13 @@ esac
 		}
 
 		// Also verify -stl -steps works identically.
-		outGit := datum(repo, "reprint", "-stl", "prints", "-steps", manifest, "HEAD~", "HEAD")
+		outGit := compair(repo, "reprint", "-stl", "prints", "-steps", manifest, "HEAD~", "HEAD")
 		if outGit != out {
 			t.Errorf("-stl -steps output differed from -prints -steps:\n--- git ---\n%s\n--- prints ---\n%s", outGit, out)
 		}
 
 		// Single STEP file keeps exact legacy format (no STEP column).
-		single := datum(root, "reprint", "-prints", taken, "-report", aRep, aBase, aHead)
+		single := compair(root, "reprint", "-prints", taken, "-report", aRep, aBase, aHead)
 		if !strings.Contains(single, "| Part | Why | STL |") || strings.Contains(single, "| STEP |") {
 			t.Errorf("single-STEP output format changed:\n%s", single)
 		}
@@ -633,7 +633,7 @@ esac
 			{Name: "b.step", Reason: "ran out of time"},
 		})
 		partial := write("multi/partial.json", string(partialBytes), 0o644)
-		outPartial := datum(root, "reprint", "-prints", taken, "-steps", partial)
+		outPartial := compair(root, "reprint", "-prints", taken, "-steps", partial)
 		for _, want := range []string{
 			"**Incomplete print check.** Could not check parts from: `b.step` (ran out of time).",
 			"some STEP files were not compared, so these may belong to them",
@@ -652,7 +652,7 @@ esac
 		})
 		badRepManifest := write("multi/bad-report.json", string(badRepBytes), 0o644)
 		incompleteFile := filepath.Join(root, "multi/incomplete.json")
-		outBadRep := datum(root, "reprint", "-prints", taken, "-steps", badRepManifest, "-incomplete-output", incompleteFile)
+		outBadRep := compair(root, "reprint", "-prints", taken, "-steps", badRepManifest, "-incomplete-output", incompleteFile)
 		for _, want := range []string{
 			"`b.step` (the comparison report could not be read)",
 			"`STEP file` (bad  reason  line)",
@@ -680,7 +680,7 @@ esac
 		}
 		nullCmd := exec.Command(os.Args[0], "-test.run=^TestReprintMultiStepAndRenames$")
 		nullCmd.Dir = root
-		nullCmd.Env = append(os.Environ(), "TEST_DATUM_ARGS=reprint -prints "+nullDir+" -steps "+manifest, "DATUM_GEOM="+tool, "DATUM_CACHE="+cache)
+		nullCmd.Env = append(os.Environ(), "TEST_COMPAIR_ARGS=reprint -prints "+nullDir+" -steps "+manifest, "COMPAIR_GEOM="+tool, "COMPAIR_CACHE="+cache)
 		if outNull, err := nullCmd.CombinedOutput(); err == nil || !strings.Contains(string(outNull), "empty prints list") {
 			t.Fatalf("expected empty prints list error for null prints.json, got err=%v out=%s", err, outNull)
 		}
@@ -771,8 +771,8 @@ func openBox(a, b, c float32) string {
 }
 
 func TestReprintSurfaceMatchVerdicts(t *testing.T) {
-	if args := os.Getenv("TEST_DATUM_ARGS"); args != "" {
-		os.Args = append([]string{"datum"}, strings.Split(args, " ")...)
+	if args := os.Getenv("TEST_COMPAIR_ARGS"); args != "" {
+		os.Args = append([]string{"compair"}, strings.Split(args, " ")...)
 		main()
 		return
 	}
@@ -789,11 +789,11 @@ func TestReprintSurfaceMatchVerdicts(t *testing.T) {
 		return full
 	}
 	logFile := write("match.log", "", 0o644)
-	// Mock datum-geom: returns verdicts from MOCK_VERDICT (JSON) and logs each match-prints call.
-	tool := write("bin/datum-geom", `#!/bin/sh
+	// Mock compair-geom: returns verdicts from MOCK_VERDICT (JSON) and logs each match-prints call.
+	tool := write("bin/compair-geom", `#!/bin/sh
 case $1 in
 version) echo '{}' ;;
-extract) read vol area name brep < "$2"; printf '{"format":"datum.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"%s","kind":"part","geometry":"%s","props":{"volume":%s,"area":%s}}]}' "$name" "$brep" "$vol" "$area" > "$3/extraction.json" ;;
+extract) read vol area name brep < "$2"; printf '{"format":"compair.extraction/1","roots":["d1"],"definitions":[{"key":"d1","name":"%s","kind":"part","geometry":"%s","props":{"volume":%s,"area":%s}}]}' "$name" "$brep" "$vol" "$area" > "$3/extraction.json" ;;
 match-prints)
   echo called >> '`+logFile+`'
   if [ "$MOCK_MODE" = "error" ]; then echo "boom" >&2; exit 2; fi
@@ -841,15 +841,15 @@ esac
 			args += " -json-output " + jsonPath[0]
 		}
 		cmd.Env = append(os.Environ(),
-			"TEST_DATUM_ARGS="+args+" HEAD~ HEAD a.step",
-			"DATUM_GEOM="+tool,
-			"DATUM_CACHE="+cache,
+			"TEST_COMPAIR_ARGS="+args+" HEAD~ HEAD a.step",
+			"COMPAIR_GEOM="+tool,
+			"COMPAIR_CACHE="+cache,
 			"MOCK_MODE="+mode,
 			"MOCK_VERDICT="+verdict,
 		)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("datum failed: %v\n%s", err, out)
+			t.Fatalf("compair failed: %v\n%s", err, out)
 		}
 		return string(out)
 	}
@@ -1153,14 +1153,14 @@ esac
 		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintSurfaceMatchVerdicts$")
 		cmd.Dir = repo
 		cmd.Env = append(os.Environ(),
-			"TEST_DATUM_ARGS=reprint -stl prints -report "+rep+" HEAD~2 HEAD a.step",
-			"DATUM_GEOM="+tool,
-			"DATUM_CACHE="+cache,
+			"TEST_COMPAIR_ARGS=reprint -stl prints -report "+rep+" HEAD~2 HEAD a.step",
+			"COMPAIR_GEOM="+tool,
+			"COMPAIR_CACHE="+cache,
 			"MOCK_VERDICT="+`{"state":"matched","max_mm":0.01}`,
 		)
 		outBytes, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("datum failed: %v\n%s", err, outBytes)
+			t.Fatalf("compair failed: %v\n%s", err, outBytes)
 		}
 		out := string(outBytes)
 		if !strings.Contains(out, "`prints/unrelated_open.stl` (has gaps)") {
@@ -1207,14 +1207,14 @@ esac
 		cmd := exec.Command(os.Args[0], "-test.run=^TestReprintSurfaceMatchVerdicts$")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(),
-			"TEST_DATUM_ARGS=reprint -prints "+taken+" -report "+rep+" "+baseStep+" "+headStep,
-			"DATUM_GEOM="+tool,
-			"DATUM_CACHE="+t.TempDir(),
+			"TEST_COMPAIR_ARGS=reprint -prints "+taken+" -report "+rep+" "+baseStep+" "+headStep,
+			"COMPAIR_GEOM="+tool,
+			"COMPAIR_CACHE="+t.TempDir(),
 			"MOCK_VERDICT="+`{"state":"matched","max_mm":0.0}`,
 		)
 		outBytes, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("datum failed: %v\n%s", err, outBytes)
+			t.Fatalf("compair failed: %v\n%s", err, outBytes)
 		}
 		out := string(outBytes)
 		if !strings.Contains(out, "**Not checked**") || !strings.Contains(out, "`prints/huge.stl` (too large)") {

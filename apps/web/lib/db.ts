@@ -1,17 +1,17 @@
 import "server-only";
-import { connect } from "@datum/db";
+import { connect } from "@compair/db";
 
 type Conn = ReturnType<typeof connect>;
 
 // One pool per server process; dev hot reload would otherwise open a new pool per edit.
-const g = globalThis as unknown as { __datumDb?: Conn };
+const g = globalThis as unknown as { __compairDb?: Conn };
 
 export function conn(): Conn {
-  if (!g.__datumDb) {
+  if (!g.__compairDb) {
     if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-    g.__datumDb = connect(process.env.DATABASE_URL);
+    g.__compairDb = connect(process.env.DATABASE_URL);
   }
-  return g.__datumDb;
+  return g.__compairDb;
 }
 
 export const pool = () => conn().pool;

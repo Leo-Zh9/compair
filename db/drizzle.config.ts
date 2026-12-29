@@ -4,7 +4,7 @@ export default defineConfig({
   dialect: "postgresql",
   schema: "./src/schema.ts",
   out: "./migrations",
-  dbCredentials: { url: process.env.DATABASE_URL ?? "postgres://datum@localhost:5432/datum" },
+  dbCredentials: { url: process.env.DATABASE_URL ?? "postgres://compair@localhost:5432/compair" },
   migrations: { table: "__drizzle_migrations", schema: "public" },
   strict: true,
   verbose: false,

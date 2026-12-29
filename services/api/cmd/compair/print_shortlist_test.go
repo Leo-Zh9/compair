@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/stl"
+	"github.com/Leo-Zh9/compair/services/api/internal/stl"
 )
 
 func TestShortlistPinBudgetAndPointer(t *testing.T) {

@@ -1,9 +1,9 @@
 {
-  "name": "datum",
+  "name": "compair",
   "private": true,
   "packageManager": "pnpm@10.20.0",
   "scripts": {
-    "db:generate": "pnpm --filter @datum/db generate",
-    "db:migrate": "pnpm --filter @datum/db migrate"
+    "db:generate": "pnpm --filter @compair/db generate",
+    "db:migrate": "pnpm --filter @compair/db migrate"
   }
 }

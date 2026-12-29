@@ -27,8 +27,8 @@ def main():
     from OCP.TopAbs import TopAbs_SOLID
     from OCP.TopExp import TopExp_Explorer
 
-    from datum_geom.equivalence import _moved
-    from datum_geom.extract import load_brep
+    from compair_geom.equivalence import _moved
+    from compair_geom.extract import load_brep
     from pair_check import occurrences
 
     xdir, pa, pb = sys.argv[1], sys.argv[2].lower(), sys.argv[3].lower()

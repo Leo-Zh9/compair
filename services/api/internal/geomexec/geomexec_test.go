@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/diff"
+	"github.com/Leo-Zh9/compair/services/api/internal/diff"
 )
 
 // write creates an executable file and its folders.
@@ -31,46 +31,46 @@ func TestFindTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built := write(t, filepath.Join(root, "datum/services/api/bin/datum"))
-	installed := write(t, filepath.Join(root, "local/bin/datum"))
+	built := write(t, filepath.Join(root, "compair/services/api/bin/compair"))
+	installed := write(t, filepath.Join(root, "local/bin/compair"))
 	link := filepath.Join(root, "local/bin/linked")
 	if err := os.Symlink(built, link); err != nil {
 		t.Fatal(err)
 	}
 	// A repository under review can hold any file, and the command runs inside it.
 	reviewed := filepath.Join(root, "reviewed")
-	write(t, filepath.Join(reviewed, "datum-geom"))
-	write(t, filepath.Join(reviewed, "workers/geometry/.venv/bin/datum-geom"))
-	copied := write(t, filepath.Join(reviewed, "tools/cad/bin/datum"))
+	write(t, filepath.Join(reviewed, "compair-geom"))
+	write(t, filepath.Join(reviewed, "workers/geometry/.venv/bin/compair-geom"))
+	copied := write(t, filepath.Join(reviewed, "tools/cad/bin/compair"))
 	t.Chdir(reviewed)
-	t.Setenv("DATUM_GEOM", "")
+	t.Setenv("COMPAIR_GEOM", "")
 
-	if got := findTool(built); got != "datum-geom" {
+	if got := findTool(built); got != "compair-geom" {
 		t.Errorf("before setup: got %q", got)
 	}
-	tool := write(t, filepath.Join(root, "datum/workers/geometry/.venv/bin/datum-geom"))
-	for exe, want := range map[string]string{built: tool, link: tool, installed: "datum-geom", copied: "datum-geom", "": "datum-geom"} {
+	tool := write(t, filepath.Join(root, "compair/workers/geometry/.venv/bin/compair-geom"))
+	for exe, want := range map[string]string{built: tool, link: tool, installed: "compair-geom", copied: "compair-geom", "": "compair-geom"} {
 		if got := findTool(exe); got != want {
 			t.Errorf("%q: got %q, want %q", exe, got, want)
 		}
 	}
-	t.Setenv("DATUM_GEOM", "/elsewhere/datum-geom")
-	if got := findTool(built); got != "/elsewhere/datum-geom" {
-		t.Errorf("DATUM_GEOM did not win: got %q", got)
+	t.Setenv("COMPAIR_GEOM", "/elsewhere/compair-geom")
+	if got := findTool(built); got != "/elsewhere/compair-geom" {
+		t.Errorf("COMPAIR_GEOM did not win: got %q", got)
 	}
 }
 
 func TestMissingToolSaysHowToFixIt(t *testing.T) {
 	t.Chdir(t.TempDir())
-	write(t, "datum-geom")
+	write(t, "compair-geom")
 	for _, path := range []string{"/nowhere", ".", ""} {
 		t.Setenv("PATH", path)
-		for _, bin := range []string{"datum-geom", "/nowhere/datum-geom"} {
+		for _, bin := range []string{"compair-geom", "/nowhere/compair-geom"} {
 			_, err := (&Runner{Bin: bin}).Version()
 			if err == nil {
 				t.Fatalf("PATH=%q: ran %s", path, bin)
 			}
-			for _, want := range []string{bin, "DATUM_GEOM", "make setup"} {
+			for _, want := range []string{bin, "COMPAIR_GEOM", "make setup"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("PATH=%q: %q does not mention %s", path, err, want)
 				}
@@ -79,13 +79,13 @@ func TestMissingToolSaysHowToFixIt(t *testing.T) {
 	}
 }
 
-// fakeWorker stands in for datum-geom. Pairs whose base starts with "hang" never finish and
+// fakeWorker stands in for compair-geom. Pairs whose base starts with "hang" never finish and
 // start a child process of their own, "slow" ones take 1.5 seconds. "extract" hangs, or
 // ends and leaves its child running.
 func fakeWorker(t *testing.T) (bin, log string) {
 	t.Helper()
 	dir := t.TempDir()
-	bin, log = filepath.Join(dir, "datum-geom"), filepath.Join(dir, "log")
+	bin, log = filepath.Join(dir, "compair-geom"), filepath.Join(dir, "log")
 	script := `#!/bin/sh
 hang() { sleep 300 & echo "pid $!" >> "` + log + `"; wait; }
 case $1 in

@@ -6,21 +6,26 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 # The formats that can be read. Keep the default of the paths input in action.yml the same.
 FORMATS="step stp iges igs brep stl obj 3mf gltf glb dae urdf xacro dxf"
 # Seconds for the whole review, or 0 for no limit. The clock starts in the --plan step.
-# Workflows from before the input time-limit set DATUM_TIME_LIMIT. The input comes first.
-limit_name=DATUM_TIME_LIMIT
+# Workflows from before the input time-limit set COMPAIR_TIME_LIMIT, or DATUM_TIME_LIMIT before the rename.
+# The input comes first, then COMPAIR_TIME_LIMIT.
+limit_name=COMPAIR_TIME_LIMIT
+if [[ -z "${COMPAIR_TIME_LIMIT:-}" && -n "${DATUM_TIME_LIMIT:-}" ]]; then
+  limit_name=DATUM_TIME_LIMIT
+  export COMPAIR_TIME_LIMIT="$DATUM_TIME_LIMIT"
+fi
 if [[ -n "${TIME_LIMIT:-}" ]]; then
   limit_name=time-limit
-  export DATUM_TIME_LIMIT="$TIME_LIMIT"
+  export COMPAIR_TIME_LIMIT="$TIME_LIMIT"
 fi
-if [[ ! "${DATUM_TIME_LIMIT:-0}" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
+if [[ ! "${COMPAIR_TIME_LIMIT:-0}" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
   # On one line: GitHub reads a line that starts with :: as a command.
-  echo "::error::$limit_name must be a whole number of seconds from 1 to 999999, without a unit, or 0 for no limit. It is '${DATUM_TIME_LIMIT//[[:cntrl:]]/ }'." >&2
+  echo "::error::$limit_name must be a whole number of seconds from 1 to 999999, without a unit, or 0 for no limit. It is '${COMPAIR_TIME_LIMIT//[[:cntrl:]]/ }'." >&2
   exit 1
 fi
-if [[ "${DATUM_PLANNED:-}" != true ]]; then
-  date +%s > "$RUNNER_TEMP/datum-started"
+if [[ "${COMPAIR_PLANNED:-}" != true ]]; then
+  date +%s > "$RUNNER_TEMP/compair-started"
   # An earlier use in the same job leaves its results and its comment.
-  rm -rf "$RUNNER_TEMP/datum-json" "$RUNNER_TEMP/datum-comment"
+  rm -rf "$RUNNER_TEMP/compair-json" "$RUNNER_TEMP/compair-comment"
 fi
 : "${BASE:?Set base when running outside a pull request}" "${HEAD:?Missing head commit}"
 # Resolve refs before passing them to the CLI. A missing revision must fail the job.
@@ -46,11 +51,11 @@ if [[ -f "${GITHUB_EVENT_PATH:-}" ]]; then
 event = json.load(open(sys.argv[1]))
 print(event.get("pull_request", {}).get("base", {}).get("sha", ""))' "$GITHUB_EVENT_PATH")
 fi
-files="$RUNNER_TEMP/datum-files"
-notes="$RUNNER_TEMP/datum-notes"
-setup="$RUNNER_TEMP/datum-setup.json"
-example="$RUNNER_TEMP/datum-example.json"
-if [[ "${DATUM_PLANNED:-}" != true ]]; then
+files="$RUNNER_TEMP/compair-files"
+notes="$RUNNER_TEMP/compair-notes"
+setup="$RUNNER_TEMP/compair-setup.json"
+example="$RUNNER_TEMP/compair-example.json"
+if [[ "${COMPAIR_PLANNED:-}" != true ]]; then
   given=$BASE
   BASE=$(resolve "$BASE")
   HEAD=$(resolve "$HEAD")

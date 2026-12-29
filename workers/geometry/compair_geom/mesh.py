@@ -143,7 +143,7 @@ def glb_bytes(verts: np.ndarray, tris: np.ndarray, color: list[float] | None = N
     hi = pos.max(axis=0).tolist() if len(pos) else [0, 0, 0]
     rgb = color or [0.7, 0.72, 0.75]
     gltf = {
-        "asset": {"version": "2.0", "generator": "datum-geom"},
+        "asset": {"version": "2.0", "generator": "compair-geom"},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": [{"mesh": 0}],

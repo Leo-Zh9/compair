@@ -7,7 +7,7 @@ const config: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: root,
   turbopack: { root },
-  transpilePackages: ["@datum/db"],
+  transpilePackages: ["@compair/db"],
   serverExternalPackages: ["pg", "minio"],
   poweredByHeader: false,
   devIndicators: false,

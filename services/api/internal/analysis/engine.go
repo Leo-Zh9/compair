@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Leo-Zh9/datum/services/api/internal/graph"
+	"github.com/Leo-Zh9/compair/services/api/internal/graph"
 )
 
 // Cache stores results by key. Implementations count their own queries.

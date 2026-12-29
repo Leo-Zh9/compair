@@ -1,13 +1,13 @@
 """Compare the changed files, the smallest first and several at a time.
 
-report.sh starts this with the commits in BASE and HEAD and the list of files in $RUNNER_TEMP/datum-files.
-A file goes by its number in that list. Its result is there as soon as datum-json/NUMBER.done exists. That holds the
+report.sh starts this with the commits in BASE and HEAD and the list of files in $RUNNER_TEMP/compair-files.
+A file goes by its number in that list. Its result is there as soon as compair-json/NUMBER.done exists. That holds the
 exit code and which attempt it is from: 0 or 1 with a report, 2 for an error, 65 for a file in a format that cannot be read,
 66 for a damaged file, 124 when the time ran out and 137 when the memory did. The tool writes
-datum-json/NUMBER.ATTEMPT/report.json and no other result.
+compair-json/NUMBER.ATTEMPT/report.json and no other result.
 A file that fails, never ends or needs too much memory does not stop the others.
-With a token in DATUM_COMMENT_TOKEN the comment on the pull request follows the results, see progress.py.
-Only this program reads the repository. The tools get the two versions of a file in datum-work, and run there.
+With a token in COMPAIR_COMMENT_TOKEN the comment on the pull request follows the results, see progress.py.
+Only this program reads the repository. The tools get the two versions of a file in compair-work, and run there.
 """
 
 import contextlib
@@ -28,7 +28,7 @@ import progress
 from result_file import load
 from results import DEFAULT, FOLDER, PREVIEW, RESULTS, STARTED, TIME_LIMIT, WHY, is_step, read_files, tells, timed_out
 
-WORK = FOLDER / "datum-work"
+WORK = FOLDER / "compair-work"
 SITE = Path(__file__).resolve().parents[3] / "site"
 # Seconds for one file. They are only there for a comparison that would never end.
 STEP_LIMIT = 1800
@@ -48,10 +48,10 @@ EXAMPLE_FILES = 90
 EXAMPLE_LFS = 100_000_000
 
 INTERVAL = 20  # seconds between two updates of the comment, at least
-TOKEN = os.environ.pop("DATUM_COMMENT_TOKEN", "")  # the tools do not get it
+TOKEN = os.environ.pop("COMPAIR_COMMENT_TOKEN", "")  # the tools do not get it
 news, over = threading.Event(), threading.Event()  # a file has a result, and all of them have one
 
-setup = (FOLDER / "datum-setup.json").read_text(encoding="utf-8")
+setup = (FOLDER / "compair-setup.json").read_text(encoding="utf-8")
 examples = json.loads(setup)["examples"] if setup else []
 BASE, HEAD = os.environ["BASE"], os.environ["HEAD"]
 FAIL_ON, STL_DIR = ("" if setup else os.environ.get(key, "") for key in ("FAIL_ON", "STL_DIR"))
@@ -114,7 +114,7 @@ def run(command, output, log, seconds, slots, folder=None, given=os.devnull):
 
 
 def session(leader):
-    """The processes that a tool started, also those in groups of their own, such as the workers of datum."""
+    """The processes that a tool started, also those in groups of their own, such as the workers of compair."""
     found = []
     for path in Path("/proc").glob("[0-9]*/stat"):
         with contextlib.suppress(OSError, ValueError):
@@ -201,7 +201,7 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
         if step:
             # The tool stops a little earlier by itself, to report the parts that are done.
             seconds = max(min(longest, deadline - time.time()), 0)
-            command = [os.environ["DATUM"], "diff", "-time-limit", f"{int(seconds * 900)}ms", "-json-output", report,
+            command = [os.environ["COMPAIR"], "diff", "-time-limit", f"{int(seconds * 900)}ms", "-json-output", report,
                        "-fail-on", FAIL_ON, "-revisions", ",".join(commits(i)), base, head]
         else:
             command = ["node", SITE / "scripts/review.mjs", base, head, old, new, report]
@@ -221,7 +221,7 @@ def compare(reader, i, attempt, old, new, slots, longest, log):
 def check_prints(step_files, log):
     until = time.monotonic() + STEP_LIMIT
     # The STL files are taken out once for all STEP files.
-    code = run([os.environ["DATUM"], "prints", "-stl", STL_DIR, "-out", WORK / "prints", BASE, HEAD], os.devnull, log, STEP_LIMIT, SLOTS)
+    code = run([os.environ["COMPAIR"], "prints", "-stl", STL_DIR, "-out", WORK / "prints", BASE, HEAD], os.devnull, log, STEP_LIMIT, SLOTS)
     if code:
         return code
     with contextlib.ExitStack() as stack:
@@ -246,12 +246,12 @@ def check_prints(step_files, log):
             return last_err
         if len(manifest) == 1:
             only = compared[0]
-            return run([os.environ["DATUM"], "reprint", "-report", only["report"], "-prints", WORK / "prints", only["base"], only["head"]],
+            return run([os.environ["COMPAIR"], "reprint", "-report", only["report"], "-prints", WORK / "prints", only["base"], only["head"]],
                        RESULTS / "reprint", log, until - time.monotonic(), SLOTS, Path(only["base"]).parents[1])
         manifest_path = WORK / "reprint-steps.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         incomplete_out = WORK / "reprint-incomplete.json"
-        reprint_code = run([os.environ["DATUM"], "reprint", "-prints", WORK / "prints", "-steps", manifest_path, "-incomplete-output", incomplete_out],
+        reprint_code = run([os.environ["COMPAIR"], "reprint", "-prints", WORK / "prints", "-steps", manifest_path, "-incomplete-output", incomplete_out],
                            RESULTS / "reprint", log, until - time.monotonic(), SLOTS, WORK)
         if reprint_code == 0 and incomplete_out.is_file():
             try:
@@ -443,7 +443,7 @@ if __name__ == "__main__":
             signal.signal(number, stop)
     os.environ["FAIL_ON"] = FAIL_ON  # review.mjs reads it from here
     # Node keeps what it compiled for the next file. The folder is gone with the machine.
-    os.environ["NODE_COMPILE_CACHE"] = str(FOLDER / "datum-node-cache")
+    os.environ["NODE_COMPILE_CACHE"] = str(FOLDER / "compair-node-cache")
     # The tools can print a file name in an error, and a line that starts with :: is a command to GitHub.
     token = secrets.token_hex(16)
     print(f"::stop-commands::{token}", file=sys.stderr, flush=True)

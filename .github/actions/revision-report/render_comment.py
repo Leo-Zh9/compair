@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-MARK = "<!-- datum-revision-report -->"
+MARK = "<!-- compair-revision-report -->"
 # What readers see, the same as in site/src/lib/site.ts. site/scripts/name.test.mjs finds the rest.
 NAME = "Compair"
 SITE = "https://compair-cad.vercel.app/"
@@ -808,7 +808,7 @@ if __name__ == "__main__":
     data = json.loads((folder / "compair-report.json").read_text())
     # These two are empty, except in the pull request that sets up the review.
     setup, example = (json.loads(path.read_text()) if path.is_file() and path.stat().st_size else None
-                      for path in (folder / "datum-setup.json", folder / "datum-example.json"))
+                      for path in (folder / "compair-setup.json", folder / "compair-example.json"))
     link = None if summary else "{GITHUB_SERVER_URL}/{REPO}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
     if setup:
         print(render_setup(setup, example, os.environ["COMMENT_DETAIL"], link, "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ)))
@@ -816,5 +816,5 @@ if __name__ == "__main__":
     print(render(data, os.environ["COMMENT_DETAIL"], link, os.environ["REPORT_FAILED"] == "true",
                  bool(os.getenv("STL_DIR")) and any(map(prints_checked, data["files"])), "{GITHUB_SERVER_URL}/{REPO}".format_map(os.environ),
                  public=os.getenv("REPO_VISIBILITY") == "public", pr=os.environ["PR"], run=os.environ["GITHUB_RUN_ID"],
-                 unit=os.getenv("DATUM_UNIT", "mm"), tolerance=os.getenv("DATUM_THRESHOLD", "0.15"),
+                 unit=os.getenv("COMPAIR_UNIT", "mm"), tolerance=os.getenv("COMPAIR_THRESHOLD", "0.15"),
                  artifact=os.getenv("ARTIFACT_URL", "")))

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "datum",
+  title: "Compair",
   description: "Compare revisions of a STEP assembly",
 };
 
