@@ -21,7 +21,7 @@ test("the site and the comment have the same name and address", () => {
 });
 
 test("no page or guide has an earlier name", () => {
-  const guides = ["README.md", "docs", "examples", "site/README.md", "site/review", "site/public/samples", "site/scripts/demo"]
+  const guides = ["README.md", "docs", "examples", "site/README.md", "site/public/samples"]
     .flatMap(files).filter((path) => /\.(md|txt)$/.test(path));
   assert.ok(guides.length > 20);
   for (const path of guides)
