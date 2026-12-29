@@ -4,7 +4,7 @@ import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import test from "node:test";
 import {
-  decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions,
+  decisionDigest, decisionScope, moveEarlierDecisions, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions,
 } from "../src/lib/reviewDecisionStore.ts";
 
 const key = "compair:studio-decisions:v1";
@@ -232,4 +232,47 @@ test("same actual OBJ pair recomputed in one process restores the same review id
   assert.ok(first);
   assert.equal(first.key, repeated.key);
   assert.notEqual(first.key, changed.key);
+});
+
+test("decisions of the earlier viewer move here once, without the rows that do not fit", async () => {
+  const s = await scope(), store = memory(), old = "compair:local:a:b:mm,mm,0.15:v2";
+  store.removeItem = name => store.entries.delete(name);
+  store.setItem(old, '{"0":"accepted","1":"accepted","7":"investigate","x":"investigate"}');
+  moveEarlierDecisions(s, old, store);
+  assert.deepEqual(readReviewDecisions(s, store), { 0: "accepted" }); // row 1 is uncertain, so it has no approval
+  assert.equal(store.getItem(old), null);
+  store.setItem(old, '{"0":"investigate"}');
+  moveEarlierDecisions(s, old, store);
+  assert.deepEqual(readReviewDecisions(s, store), { 0: "accepted" }, "newer decisions stay");
+  const earliest = memory();
+  earliest.removeItem = name => earliest.entries.delete(name);
+  earliest.setItem("datum:sample:x:1-2", '{"1":"investigate"}');
+  moveEarlierDecisions(s, "compair:sample:x:1-2", earliest);
+  assert.deepEqual(readReviewDecisions(s, earliest), { 1: "investigate" });
+  assert.equal(earliest.getItem("datum:sample:x:1-2"), null);
+  // What cannot be read or saved stays where it is.
+  for (const [value, failing] of [["{", false], ["[]", false], ['{"0":"maybe"}', false], ['{"0":"accepted"}', true]]) {
+    const kept = memory();
+    kept.removeItem = name => kept.entries.delete(name);
+    kept.setItem(old, value);
+    if (failing) kept.setItem = () => { throw new Error("full"); };
+    moveEarlierDecisions(s, old, kept);
+    assert.equal(kept.getItem(old), value);
+    assert.deepEqual(readReviewDecisions(s, kept), {});
+  }
+  moveEarlierDecisions(null, old, store);
+  moveEarlierDecisions(s, old, null);
+});
+
+test("what was flagged in a file is known when it is the base of the next review", () => {
+  const store = memory();
+  assert.deepEqual(readFlags("abc", store), []);
+  writeFlags("abc", ["Arm", "Base"], store);
+  assert.deepEqual(readFlags("abc", store), ["Arm", "Base"]);
+  store.setItem("datum:check:def", '["Leg",3]');
+  assert.deepEqual(readFlags("def", store), ["Leg"]);
+  store.setItem("compair:check:abc", "{");
+  assert.deepEqual(readFlags("abc", store), []);
+  assert.deepEqual(readFlags("abc", null), []);
+  writeFlags("abc", [], null);
 });

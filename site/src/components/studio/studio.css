@@ -40,9 +40,8 @@
 /* ── Machined Studio (Light — Default) ─────────────────────────────────── */
 .studio-root,
 html[data-studio-theme="light"] .studio-root,
-.studio-root[data-studio-theme="light"],
-.review-shell,
-.review-shell[data-studio-theme="light"] {
+.studio-setup,
+.studio-root[data-studio-theme="light"] {
   color-scheme: light;
   --studio-bg: #F1EFE9;
   --studio-bg-stage: radial-gradient(ellipse 88% 76% at 50% 42%, #FAF9F4 0%, #F1EFE8 58%, #E4E1D7 100%);
@@ -93,10 +92,8 @@ html[data-studio-theme="light"] .studio-root,
 }
 
 /* ── Optical Darkroom (Dark) ────────────────────────────────────────────── */
-html[data-studio-theme="dark"] .studio-root,
-.studio-root[data-studio-theme="dark"],
-html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
-.review-shell[data-studio-theme="dark"] {
+html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
+.studio-root[data-studio-theme="dark"] {
   color-scheme: dark;
   --studio-bg: #050505;
   --studio-bg-stage: #090909;
@@ -640,6 +637,27 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   position: relative;
   width: 100%;
   height: 100%;
+}
+
+/* A drawing has its own view. It takes the stage's paper and ink. */
+.studio-drawing {
+  --color-line: var(--studio-hairline-strong);
+}
+.studio-drawing canvas {
+  cursor: grab;
+}
+.studio-drawing canvas:active {
+  cursor: grabbing;
+}
+.studio-drawing .revision-label {
+  top: 12px;
+  left: 12px;
+  color: var(--studio-ink);
+  background: var(--studio-surface-bar);
+  border-color: var(--studio-hairline-strong);
+}
+.studio-drawing .wipe-divider::before {
+  background: var(--studio-ink-3);
 }
 
 .studio-split-grid {
@@ -1331,6 +1349,24 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   transition: background-color 140ms var(--studio-ease), color 140ms var(--studio-ease);
 }
 
+.studio-panel-header .studio-panel-tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.studio-panel-header .studio-panel-tab {
+  padding-inline: 5px;
+}
+@media (max-width: 359px) {
+  .studio-panel-header {
+    gap: 4px;
+    padding-left: 6px;
+  }
+  .studio-panel-header .studio-panel-tabs {
+    gap: 0;
+  }
+}
+
 .studio-panel-tab:hover {
   color: var(--studio-ink);
 }
@@ -1795,6 +1831,47 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   padding: 6px 0 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--studio-hairline-strong) transparent;
+}
+
+/* The report and quantities use the site's text styles. */
+.studio-report-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-hairline-strong) transparent;
+}
+.studio-report-panel,
+.studio-setup {
+  --color-bg: var(--studio-surface-solid);
+  --color-hover: var(--studio-surface-hover);
+  --color-fg: var(--studio-ink);
+  --color-muted: var(--studio-ink-2);
+  --color-faint: var(--studio-ink-3);
+  --color-line: var(--studio-hairline);
+  --color-line-strong: var(--studio-ink-3);
+  --color-white: var(--studio-ink);
+}
+
+/* The GitHub setup window over the workbench */
+.studio-setup dialog.setup {
+  background: var(--studio-surface-solid);
+  color: var(--studio-ink);
+  border-color: var(--studio-hairline-strong);
+}
+.studio-setup :is(.dialog-inner p, .dialog-inner summary, .dialog-inner .close) {
+  color: var(--studio-ink-2);
+}
+.studio-setup :is(.dialog-inner summary, .dialog-inner .close):hover {
+  color: var(--studio-ink);
+}
+.studio-setup .workflow-detail select {
+  background-color: var(--studio-surface-solid);
+  color: var(--studio-ink);
+  border-color: var(--studio-ink-3);
+}
+.studio-setup .btn-primary:hover:not(:disabled) {
+  background: var(--studio-accent-btn-hover);
 }
 
 .studio-group-wrap {
@@ -2404,6 +2481,13 @@ html[data-studio-theme="dark"] .review-shell:not([data-studio-theme]),
   font-size: 11px;
   color: var(--studio-ink-3);
   margin-top: -4px;
+}
+
+.studio-share-issue {
+  display: grid;
+  gap: 6px;
+  color: var(--studio-ink-2);
+  font-size: 12px;
 }
 
 .studio-export-options {

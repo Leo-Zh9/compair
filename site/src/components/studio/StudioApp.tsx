@@ -10,29 +10,33 @@ import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { assertCadBatchInputMemory } from "@/formats/budget";
 import { browserFormats } from "@/formats/registry";
-import { defaults, ext, extensions, kind, SCALE_BRACKETS, units, unitNames, type Settings, type Unit } from "@/formats/settings";
+import { defaults, ext, extensions, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
+import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
 import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
-import { asset } from "@/lib/paths";
-import { fetchPreview, findPreview, parsePreview, pairPreview, studioPreviewHref, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
-import { facts, githubLink, isUncertain, partName, type Decision, type Decisions } from "@/lib/review";
+import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
+import { facts, githubLink, isUncertain, partName, revision, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
-import { decisionDigest, decisionScope, readReviewDecisions, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
+import { decisionDigest, decisionScope, moveEarlierDecisions, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
 import { reviewProgress } from "./reviewProgress";
 import { guidedEvidence, guidedWipeSides, type GuidedRequest } from "./guidedReview";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
-import { localComparison, localDefaults, needsCadPrecision, readerPair, refitLocalBatch, replaceLocalFile, unitlessModel, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { sampleByName, short } from "@/lib/samples";
+import { indexParts } from "@/lib/visibility";
+import { linkedFiles, linkView, pairUnits, type LinkedFiles, type LinkView } from "./studioLink";
+import { setupInAddress } from "../Integration";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
 import {
   cleanAssemblyPath,
   cleanDisplayName,
   computeOccurrenceDims,
   mostSpecificChangeIndex,
+  partAt,
   statusLabelFor,
   STUDIO_PALETTES,
   studioColorFor,
@@ -70,8 +74,15 @@ const StudioViewport = dynamic(
   },
 );
 
+const AboutPanel = dynamic(() => import("../app/AboutPanel").then(mod => mod.AboutPanel));
+const BomPanel = dynamic(() => import("../app/BomPanel").then(mod => mod.BomPanel));
+const DrawingStage = dynamic(() => import("./DrawingStage").then(mod => mod.DrawingStage), { ssr: false });
+
+type PanelTab = "changes" | "parts" | "bom" | "about";
+
 const NO_DECISIONS: Decisions = {};
-const LOCAL_FORMATS = browserFormats.filter((f) => f.family === "model").flatMap((f) => f.extensions);
+const unlessStated = (file: File | null) => file && ext(file.name) === "dxf" && " (if unspecified)";
+const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
 
 const SHORTCUT_GROUPS = [
   {
@@ -95,10 +106,6 @@ function decisionStorage() {
   try { return window.localStorage; } catch { return null; }
 }
 
-// A long list without a model has no comparison here to hold it, and the address
-// of the two-file reviewer keeps only one pair of it.
-const listedOnlyHere = (p: Preview) => p.files.length > 3 && p.files.every(file => kind(file.next) !== "model");
-
 function roundWipe(v: number): number {
   return Math.round(Math.max(0, Math.min(100, v)) * 10) / 10;
 }
@@ -113,6 +120,10 @@ interface RefLink {
   href: string;
   title: string;
 }
+
+const issueRefLink = (href: string): RefLink => ({
+  label: href.includes("/pull/") ? "Open pull request" : "Open issue", href, title: href,
+});
 
 function sampleRefLink(sampleId: string): RefLink | null {
   if (sampleId === "voron-tap-r6-r8") {
@@ -427,21 +438,9 @@ function precisionMm(v: number | undefined): string {
 
 type SourceMeta =
   | { kind: "empty" }
-  | { kind: "sample"; id: string; label: string }
-  | ({ kind: "local"; baseName: string } & InstalledLocalBatch)
+  | { kind: "sample"; id: string; label: string; issue?: string }
+  | ({ kind: "local"; baseName: string; digests: string[] | null } & InstalledLocalBatch)
   | { kind: "pr"; preview: Preview };
-
-interface PendingUrlRestore {
-  variantId?: string;
-  sel?: string;
-  hide?: string[];
-  isolate?: boolean;
-  names?: Record<string, string>;
-  hasLayoutOverride?: boolean;
-  hasModeOverride?: boolean;
-  hasFadeOverride?: boolean;
-  hasSyncOverride?: boolean;
-}
 
 interface ChangeGroup {
   key: string;
@@ -473,10 +472,7 @@ function selectedDimensions(variant: VariantRevision, index: number) {
   return null;
 }
 
-// While away, the two-file reader is on top and Studio keeps its review but takes no input.
-export function StudioApp({ away, onPair, linkedPull }:
-  { away: boolean; onPair: (pair: { base: File; head: File }, settings?: Settings) => void; linkedPull: string }) {
-  const pullFragment = linkedPull && new URLSearchParams({ source: linkedPull }).toString();
+export function StudioApp() {
   const [theme, setTheme] = useState<StudioTheme>("light");
   const [layout, setLayout] = useState<StudioLayout>("single");
   const [singleMode, setSingleMode] = useState<SingleMode>("standard");
@@ -503,7 +499,7 @@ export function StudioApp({ away, onPair, linkedPull }:
   const panelTriggerRef = useRef<HTMLButtonElement>(null);
   const filesTriggerRef = useRef<HTMLButtonElement>(null);
   const filesModalRef = useRef<HTMLDivElement>(null);
-  const [panelTab, setPanelTab] = useState<"changes" | "parts">("changes");
+  const [panelTab, setPanelTab] = useState<PanelTab>("changes");
   const [partSearch, setPartSearch] = useState("");
   const [filterCat, setFilterCat] = useState<Category | "all">("all");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
@@ -546,7 +542,6 @@ export function StudioApp({ away, onPair, linkedPull }:
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
-  const [pairReview, setPairReview] = useState<Preview | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -570,7 +565,14 @@ export function StudioApp({ away, onPair, linkedPull }:
   const [prefsReady, setPrefsReady] = useState(false);
   const localFileAccept = prefsReady && matchMedia("(pointer: fine)").matches
     ? extensions.map((x) => "." + x).join(",") : undefined;
-  const pendingRestoreRef = useRef<PendingUrlRestore | null>(null);
+  const pendingRestoreRef = useRef<LinkView | null>(null);
+  const [startCamera, setStartCamera] = useState<number[] | null>(null);
+  const cameraRef = useRef<(() => number[] | null) | null>(null);
+  const [sharedCamera, setSharedCamera] = useState<number[] | null>(null);
+  // The files that a link was made with, until the same ones are compared.
+  const [linked, setLinked] = useState<(LinkedFiles & { view: LinkView }) | null>(null);
+  const [issue, setIssue] = useState("");
+  const linkedIssue = githubLink(issue);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -613,6 +615,7 @@ export function StudioApp({ away, onPair, linkedPull }:
     setDecisions(next);
     setSource(nextSource);
     setVariants(revisions);
+    setStartCamera(null);
     setActiveVariantId(revisions[0]?.id ?? "v1");
     return true;
   }, []);
@@ -724,12 +727,12 @@ export function StudioApp({ away, onPair, linkedPull }:
 
   // Sync theme to <html> immediately after hydration
   useEffect(() => {
-    if (!prefsReady || away) return;
+    if (!prefsReady) return;
     const html = document.documentElement;
     html.dataset.studioTheme = theme;
     html.style.backgroundColor = theme === "dark" ? "#050505" : "#F4F3EE";
     html.style.colorScheme = theme;
-  }, [prefsReady, theme, away]);
+  }, [prefsReady, theme]);
 
   // Smooth exponential wipe animation (snaps instantly while dragging or with reduced motion)
   useEffect(() => {
@@ -767,17 +770,12 @@ export function StudioApp({ away, onPair, linkedPull }:
   // Subscribe to cross-tab theme updates
   useEffect(() => subscribeStudioTheme((t) => setTheme(t)), []);
 
-  // The reader has a theme button too.
-  useEffect(() => {
-    if (!away && prefsHydratedRef.current) setTheme(readStudioPrefs().theme);
-  }, [away]);
-
   // Persist user preferences once hydrated (gated on prefsReady state so React batches
   // hydrated values before the writer runs, avoiding overwriting saved dark theme/layout)
   useEffect(() => {
-    if (!prefsReady || away) return;
+    if (!prefsReady) return;
     writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen });
-  }, [prefsReady, away, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
+  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
 
   // Clean up timers on unmount
   useEffect(() => () => {
@@ -785,89 +783,76 @@ export function StudioApp({ away, onPair, linkedPull }:
     if (shareCopyTimerRef.current) window.clearTimeout(shareCopyTimerRef.current);
   }, []);
 
-  // Apply one-shot URL restore params once variants load
-  const applyPendingRestore = useCallback(
-    (loadedVariants: VariantRevision[], targetSourceKey: string) => {
-      const pending = pendingRestoreRef.current;
-      if (!pending) return;
-      pendingRestoreRef.current = null;
+  // Apply the view of a link once, when its revisions are here.
+  const applyPendingRestore = useCallback((loaded: VariantRevision[], targetSourceKey: string) => {
+    const view = pendingRestoreRef.current;
+    pendingRestoreRef.current = null;
+    if (!view) return;
 
-      if (pending.names && Object.keys(pending.names).length > 0) {
-        setVersionNames((prev) => {
-          const next = { ...prev };
-          for (const [k, val] of Object.entries(pending.names!)) {
-            if (typeof val === "string" && val.trim()) {
-              next[`${targetSourceKey}:${k}`] = val.trim().slice(0, 48);
-            }
-          }
-          if (prefsHydratedRef.current) writeStudioPrefs({ versionNames: next });
-          return next;
-        });
-      }
+    if (view.names) {
+      const named = Object.entries(view.names).map(([id, name]) => [`${targetSourceKey}:${id}`, name]);
+      setVersionNames((prev) => {
+        const next = { ...prev, ...Object.fromEntries(named) };
+        if (prefsHydratedRef.current) writeStudioPrefs({ versionNames: next });
+        return next;
+      });
+    }
+    if (view.layout) setLayout(view.layout);
+    if (view.mode) setSingleMode(view.mode);
+    if (view.fade !== undefined) setFadeUnchanged(view.fade);
+    if (view.sync !== undefined) setSynced(view.sync);
+    if (view.tab) setPanelTab(view.tab);
 
-      const targetVariant =
-        (pending.variantId && loadedVariants.find((v) => v.id === pending.variantId)) ||
-        loadedVariants[0];
-      if (targetVariant) {
-        setActiveVariantId(targetVariant.id);
-      }
+    const variant = loaded.find((v) => v.id === view.variantId) ?? loaded[0];
+    setActiveVariantId(variant.id);
+    const keys = buildOccurrenceKeys(loaded);
+    const { parts } = indexParts(variant.scene);
+    const keysOf = (id: number) => (["head", "base"] as const).flatMap(side => {
+      const i = parts[id]?.[side];
+      return i === undefined ? [] : keys.key(variant.id, side, i);
+    });
+    const hidden = new Set([...keys.restoreHidden(view.hide ?? []), ...(view.hideNumbers ?? []).flatMap(keysOf)]);
+    if (view.onlyNumbers) {
+      const shown = new Set(view.onlyNumbers.flatMap(keysOf));
+      for (const part of parts) for (const key of keysOf(part.id)) if (!shown.has(key)) hidden.add(key);
+    }
+    setHiddenKeys(hidden);
 
-      const restoredIdentities = buildOccurrenceKeys(loadedVariants);
-      if (pending.hide && pending.hide.length > 0) {
-        setHiddenKeys(restoredIdentities.restoreHidden(pending.hide));
+    let target: SelectedTarget | null = null;
+    if (view.change !== undefined && variant.report.changes[view.change]) {
+      target = { kind: "change", changeIndex: view.change, variantId: variant.id };
+    } else {
+      const partKey = view.part !== undefined ? keys.resolve(variant.id, view.part)
+        : view.partNumber !== undefined ? keysOf(view.partNumber)[0] : null;
+      for (const side of ["head", "base"] as const) {
+        const i = partKey ? variant.scene[side].findIndex((o, k) => o.g >= 0 && keys.key(variant.id, side, k) === partKey) : -1;
+        if (i >= 0) target ??= partAt(variant, side, i, partKey!);
       }
-
-      if (pending.sel && targetVariant) {
-        if (pending.sel.startsWith("c:")) {
-          const idx = Number(pending.sel.slice(2));
-          if (Number.isInteger(idx) && idx >= 0 && idx < targetVariant.report.changes.length) {
-            setSelected({ kind: "change", changeIndex: idx, variantId: targetVariant.id });
-            setIsolated(!!pending.isolate);
-            setFocusKey((k) => k + 1);
-          }
-        } else if (pending.sel.startsWith("p:")) {
-          const partKey = restoredIdentities.resolve(targetVariant.id, pending.sel.slice(2));
-          if (!partKey) return;
-          for (const side of ["head", "base"] as const) {
-            const idx = targetVariant.scene[side].findIndex(
-              (o, i) => o.g >= 0 && restoredIdentities.key(targetVariant.id, side, i) === partKey,
-            );
-            if (idx >= 0) {
-              const occ = targetVariant.scene[side][idx];
-              setSelected({
-                kind: "part",
-                side,
-                occIndex: idx,
-                variantId: targetVariant.id,
-                name: occ.name || "Unnamed part",
-                path: occ.path || occ.name || "",
-                dimsMm: computeOccurrenceDims(targetVariant.scene, occ),
-                statusLabel: statusLabelFor(occ.s),
-                category: occ.s,
-                partKey,
-              });
-              setIsolated(!!pending.isolate);
-              setFocusKey((k) => k + 1);
-              break;
-            }
-          }
-        }
-      }
-    },
-    [],
-  );
+    }
+    if (target) {
+      setSelected(target);
+      setIsolated(!!view.isolate);
+    }
+    if (typeof view.wipe === "number") setWipe(view.wipe);
+    else if (view.wipe) {
+      const old = target?.kind === "part" ? target.side === "base" : target && !variant.report.changes[target.changeIndex].occ.head.length;
+      setWipe(old ? 0 : 100);
+    }
+    if (view.camera) setStartCamera(view.camera);
+    else if (target) setFocusKey((k) => k + 1);
+  }, []);
 
   // Load sample (including built-in 3-way Gantry showcase)
   // Keep only the last local review while browsing examples. The browser
   // history entry contains an opaque token, never files or geometry.
   const localReturn = useRef<{ token: string; restore: () => void } | null>(null);
   const captureLocalReturn = useRef<(() => () => void) | null>(null);
-  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; beforeInstall?: () => void; onInstall?: () => void }) => {
+  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; issue?: string; beforeInstall?: () => void; onInstall?: () => void }) => {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
     if (!opts || opts.onInstall) pendingRestoreRef.current = null;
-    seen(`/studio/sample/${id}` as Page);
+    if (!setupInAddress()) seen(`/studio/sample/${id}` as Page);
     setProgress("Loading assembly…");
     setCompareError(null);
     setPrError(null);
@@ -886,7 +871,7 @@ export function StudioApp({ away, onPair, linkedPull }:
     };
 
     const meta = STUDIO_SAMPLES.find((s) => s.id === id) ?? STUDIO_SAMPLES[0];
-    const nextSource: SourceMeta = { kind: "sample", id, label: meta.label };
+    const nextSource: SourceMeta = { kind: "sample", id, label: meta.label, issue: opts?.issue };
 
     try {
       if (id === "gantry-3way") {
@@ -918,6 +903,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         const scope = info.source === "demo" ? null : await decisionScope({
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
+        moveEarlierDecisions(scope, `compair:sample:${info.name}:${revision(info)}`, decisionStorage());
         opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, [rev], [scope])) return;
         resetReviewContext();
@@ -929,22 +915,18 @@ export function StudioApp({ away, onPair, linkedPull }:
           setPanelOpen(window.innerWidth > 900);
         }
         setFitKey((k) => k + 1);
+        const { revision: linkedRevision } = pendingRestoreRef.current ?? {};
+        if (linkedRevision && linkedRevision !== revision(info)) {
+          pendingRestoreRef.current = null;
+          showToast("This link is for an older revision. Showing the current one.");
+        }
         applyPendingRestore([rev], `sample:${id}`);
       }
       opts?.onInstall?.();
       setSampleId(id);
-      if (typeof window !== "undefined") {
-        const nextUrl = new URL(window.location.href);
-        if (nextUrl.searchParams.has("preview") || nextUrl.searchParams.get("sample") !== id) {
-          if (nextUrl.searchParams.has("preview")) {
-            nextUrl.search = "";
-            nextUrl.hash = "";
-          }
-          nextUrl.searchParams.set("sample", id);
-          nextUrl.searchParams.delete("files");
-          window.history.replaceState(window.history.state, "", nextUrl.toString());
-        }
-      }
+      // The view in a link belongs to the review that it opened.
+      if (new URLSearchParams(location.search).get("sample") !== id)
+        history.replaceState(history.state, "", "?sample=" + encodeURIComponent(id) + (setupInAddress() ? "&setup=1" : ""));
     } catch (err) {
       if (!abort.signal.aborted && compareAbortRef.current === abort) {
         const message = err instanceof Error ? err.message : "Could not load sample.";
@@ -977,6 +959,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         decisionsRef.current = savedDecisions;
         setDecisions(savedDecisions);
         setVariants(variants);
+        setStartCamera(null);
         setSource(source);
         setSampleId(sampleId);
         setActiveVariantId(activeVariantId);
@@ -1004,7 +987,10 @@ export function StudioApp({ away, onPair, linkedPull }:
     };
   });
 
+  // The open sample stays as it is, unless this cancels something else or repeats what failed.
+  const idle = !loading && !progress && !loadError;
   const openExample = useCallback((id: string, forward = false) => {
+    if (!forward && idle && source.kind === "sample" && source.id === id) return;
     if (!forward && !captureLocalReturn.current) return void fetchSample(id);
     let restore: (() => void) | null = null;
     void fetchSample(id, { beforeInstall() {
@@ -1021,10 +1007,9 @@ export function StudioApp({ away, onPair, linkedPull }:
       history.pushState({ exampleToken: token }, "", "?sample=" + encodeURIComponent(id));
       showToast("Use Back to return to your local review.");
     } });
-  }, [fetchSample, showToast]);
+  }, [fetchSample, showToast, idle, source]);
 
   useEffect(() => {
-    if (away) return;
     const navigate = (event: PopStateEvent) => {
       const saved = localReturn.current;
       if (saved && event.state?.localToken === saved.token) {
@@ -1038,7 +1023,7 @@ export function StudioApp({ away, onPair, linkedPull }:
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [away, openExample]);
+  }, [openExample]);
 
   // Run GitHub PR preview comparison with precision: "auto"
   const loadPrPreview = useCallback(
@@ -1046,27 +1031,6 @@ export function StudioApp({ away, onPair, linkedPull }:
       compareAbortRef.current?.abort();
       const pairMeta = preview.files[preview.index];
       keepOmitted(preview);
-      if (kind(pairMeta.next) !== "model" || (!opts && preview.files.length <= 3 && pairPreview(preview))) {
-        const href = asset(studioPreviewHref(preview));
-        compareAbortRef.current = null;
-        pendingRestoreRef.current = null;
-        setProgress(null);
-        setLoading(false);
-        setPrError(null);
-        // Do not unload an installed comparison before the other reader has
-        // fetched the new pair. An explicit new tab leaves this review intact.
-        // It also keeps a list that is too long for the address of that tab.
-        if (decisionBindings.current.size || listedOnlyHere(preview)) {
-          setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
-          setPairReview(preview);
-          setFilesTab("pr");
-          setFilesOpen(true);
-        } else {
-          window.location.assign(href);
-        }
-        return;
-      }
-      setPairReview(null);
       const abort = new AbortController();
       compareAbortRef.current = abort;
       if (!opts) pendingRestoreRef.current = null;
@@ -1120,6 +1084,10 @@ export function StudioApp({ away, onPair, linkedPull }:
           base: { commit: preview.base, path: pairMeta.old },
           head: { commit: preview.head, path: pairMeta.next }, settings,
         }, rev.report, rev.scene);
+        // The earlier viewer read CAD files less finely, so its rows and parts can be others.
+        const cad = [oldFile, newFile].some(needsCadPrecision);
+        if (!cad) moveEarlierDecisions(scope, "compair:github:" +
+          JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]), decisionStorage());
         if (!installReview(abort, { kind: "pr", preview }, [rev], [scope])) return;
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
         if (!opts?.preserveViewPrefs) {
@@ -1130,12 +1098,17 @@ export function StudioApp({ away, onPair, linkedPull }:
         }
         setFilesOpen(false);
         setFitKey((k) => k + 1);
+        const view = pendingRestoreRef.current;
+        if (cad && view?.earlier)
+          pendingRestoreRef.current = { ...view, change: undefined, partNumber: undefined, hideNumbers: undefined, onlyNumbers: undefined };
         applyPendingRestore([rev], `pr:${preview.repo}#${preview.pr}`);
         rememberReview(pullRequestReview(preview));
         const url = new URL(window.location.href);
-        if (!opts) url.search = "";
+        if (!opts) {
+          url.search = "";
+          url.hash = previewParams(preview).toString();
+        }
         url.searchParams.set("preview", "1");
-        url.hash = previewParams(preview).toString();
         window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
@@ -1163,59 +1136,19 @@ export function StudioApp({ away, onPair, linkedPull }:
     recentRef.current = readRecentReviews();
     setRecent(recentRef.current);
     const params = new URLSearchParams(window.location.search);
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-
-    const urlLayout = params.get("layout");
-    const urlMode = params.get("mode");
-    const urlFade = params.get("fade");
-    const urlSync = params.get("sync");
+    const fragment = window.location.hash;
     const urlSample = params.get("sample");
     const urlPreview = params.get("preview");
-    const urlFiles = params.get("files");
-    const localEntry = urlFiles === "1" && urlPreview !== "1" && !urlSample;
-    const urlV = params.get("v") || undefined;
-    const urlSel = params.get("sel") || undefined;
-    const urlIsolate = params.get("isolate") === "1";
-    const urlHideRaw = params.get("hide");
-    const urlNamesRaw = params.get("names");
-
-    let parsedNames: Record<string, string> | undefined;
-    if (urlNamesRaw) {
-      try {
-        const obj: unknown = JSON.parse(urlNamesRaw);
-        if (obj && typeof obj === "object" && !Array.isArray(obj)) {
-          parsedNames = {};
-          for (const [k, v] of Object.entries(obj)) {
-            if (typeof v === "string" && v.trim()) parsedNames[k] = v.trim().slice(0, 48);
-          }
-        }
-      } catch {
-        /* ignore malformed names param */
-      }
-    }
-
-    const parsedHide = urlHideRaw
-      ? urlHideRaw.split(",").map((s) => s.trim()).filter(Boolean)
-      : undefined;
-
-    const hasLayoutOverride = !localEntry && (urlLayout === "single" || urlLayout === "split");
-    const hasModeOverride = !localEntry && (urlMode === "standard" || urlMode === "wipe" || urlMode === "overlay");
-    const hasFadeOverride = !localEntry && (urlFade === "1" || urlFade === "0");
-    const hasSyncOverride = !localEntry && (urlSync === "1" || urlSync === "0");
+    const linkIssue = githubLink(new URLSearchParams(fragment.replace(/^#/, "")).get("source") ?? "");
+    setIssue(linkIssue);
+    const localEntry = params.get("files") === "1" && urlPreview !== "1" && !urlSample;
 
     setTheme(saved.theme);
     setVersionNames(saved.versionNames);
-    if (hasLayoutOverride) setLayout(urlLayout);
-    else if (saved.layout) setLayout(saved.layout);
-
-    if (hasModeOverride) setSingleMode(urlMode);
-    else if (saved.singleMode) setSingleMode(saved.singleMode);
-
-    if (hasFadeOverride) setFadeUnchanged(urlFade === "1");
-    else if (saved.fadeUnchanged !== undefined) setFadeUnchanged(saved.fadeUnchanged);
-
-    if (hasSyncOverride) setSynced(urlSync === "1");
-    else if (saved.synced !== undefined) setSynced(saved.synced);
+    if (saved.layout) setLayout(saved.layout);
+    if (saved.singleMode) setSingleMode(saved.singleMode);
+    if (saved.fadeUnchanged !== undefined) setFadeUnchanged(saved.fadeUnchanged);
+    if (saved.synced !== undefined) setSynced(saved.synced);
 
     if (window.innerWidth <= 900) setPanelOpen(false);
     else if (saved.panelOpen !== undefined) setPanelOpen(saved.panelOpen);
@@ -1224,30 +1157,17 @@ export function StudioApp({ away, onPair, linkedPull }:
     setPrefsReady(true);
 
     const preserveViewPrefs =
-      hasLayoutOverride ||
-      hasModeOverride ||
-      hasFadeOverride ||
-      hasSyncOverride ||
       saved.layout !== undefined ||
       saved.singleMode !== undefined ||
       saved.fadeUnchanged !== undefined ||
       saved.synced !== undefined;
 
-    pendingRestoreRef.current = localEntry ? null : {
-      variantId: urlV,
-      sel: urlSel,
-      hide: parsedHide,
-      isolate: urlIsolate,
-      names: parsedNames,
-      hasLayoutOverride,
-      hasModeOverride,
-      hasFadeOverride,
-      hasSyncOverride,
-    };
+    const view = linkView(window.location.search, fragment);
+    if (!localEntry) pendingRestoreRef.current = view;
 
     if (urlPreview === "1") {
       try {
-        const parsed = withOmitted(parsePreview(hashParams));
+        const parsed = withOmitted(parsePreview(new URLSearchParams(fragment.replace(/^#/, ""))));
         void loadPrPreview(parsed, { preserveViewPrefs });
         return;
       } catch (err) {
@@ -1260,14 +1180,21 @@ export function StudioApp({ away, onPair, linkedPull }:
       }
     }
 
-    if (urlFiles === "1") {
+    if (params.get("files") === "1") {
       setFilesTab("local");
       setFilesOpen(true);
       if (localEntry) {
-        // Local files are not included or verified by a link. Drop old view parameters.
+        const files = linkedFiles(fragment);
+        if (files) {
+          setLinked({ ...files, view });
+          setBaseUnitDraft({ value: files.base });
+          setLocalOptions(files.options);
+          setLocalNewSlots(files.heads.map(unit => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit })));
+        }
+        // Without the files' fingerprints a link has no view to restore.
         const url = new URL(window.location.href);
         url.search = "?files=1";
-        url.hash = pullFragment;
+        if (!files) url.hash = linkIssue && new URLSearchParams({ source: linkIssue }).toString();
         window.history.replaceState(window.history.state, "", url);
         setLoading(false);
         seen("/studio/files");
@@ -1279,7 +1206,7 @@ export function StudioApp({ away, onPair, linkedPull }:
       urlSample && STUDIO_SAMPLES.some((s) => s.id === urlSample)
         ? urlSample
         : "jubilee-groovemount";
-    void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample) });
+    void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample), issue: linkIssue });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Run one immutable base-to-revisions batch sequentially with explicit pair settings.
@@ -1291,8 +1218,6 @@ export function StudioApp({ away, onPair, linkedPull }:
       pendingRestoreRef.current = null;
       setProgress(null);
       setLoading(false);
-      const pair = readerPair(baseFile, slots);
-      if (pair) return onPair(pair);
       let pairs: ReturnType<typeof localComparison>;
       try {
         // Validate every filled pair before preparing or reading any file.
@@ -1305,6 +1230,14 @@ export function StudioApp({ away, onPair, linkedPull }:
           setFilesTab("local");
           setFilesOpen(true);
         }
+        return;
+      }
+      const expected = refit ? null : linked?.digests;
+      const otherFiles = "This link needs the files that it was made with, in the same order.";
+      if (expected && expected.length !== pairs.length + 1) {
+        setCompareError(otherFiles);
+        setFilesTab("local");
+        setFilesOpen(true);
         return;
       }
       const abort = new AbortController();
@@ -1333,7 +1266,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         const results: VariantRevision[] = [];
         const scopes: (DecisionScope | null)[] = [];
         const completedMeshes = new CompletedBatchMeshes();
-        let baseDigest: string | null | undefined;
+        const digests: (string | null)[] = [];
         for (let i = 0; i < newFiles.length; i++) {
           const { file: nf, settings } = pairs[i];
           const label = `v${i + 1}`;
@@ -1343,10 +1276,12 @@ export function StudioApp({ away, onPair, linkedPull }:
           const pair = await readPair(baseFile, nf, abort.signal);
           // The worker may transfer these buffers, so digest the actual bytes first.
           // Reuse the immutable base File's digest and hash one buffer at a time.
-          if (baseDigest === undefined) baseDigest = await decisionDigest(pair[0].bytes);
+          if (!digests.length) digests.push(await decisionDigest(pair[0].bytes));
           abort.signal.throwIfAborted();
-          const headDigest = baseDigest ? await decisionDigest(pair[1].bytes) : null;
+          const [baseDigest] = digests, headDigest = baseDigest ? await decisionDigest(pair[1].bytes) : null;
+          digests.push(headDigest);
           abort.signal.throwIfAborted();
+          if (expected && digests.some((digest, k) => digest !== expected[k])) throw new Error(otherFiles);
           const out = await compareFiles(
             pair,
             (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
@@ -1356,11 +1291,16 @@ export function StudioApp({ away, onPair, linkedPull }:
           );
           abort.signal.throwIfAborted();
           out.scene = completedMeshes.reuse(out.scene, batchMeshScope(baseFile.name, nf.name, settings, out.report));
+          if (baseDigest && baseDigest === headDigest)
+            remark(out.report, { kind: "check_files", text: "Both files are the same, byte for byte.", differs: false });
           const scope = baseDigest && headDigest ? await decisionScope({
             kind: "local", base: { sha256: baseDigest, extension: ext(baseFile.name) },
             head: { sha256: headDigest, extension: ext(nf.name) }, settings,
           }, out.report, out.scene) : null;
           abort.signal.throwIfAborted();
+          const cad = [baseFile, nf].some(needsCadPrecision);
+          moveEarlierDecisions(scope, ["compair:local", baseDigest, headDigest,
+            [settings.base, settings.head, settings.tolerance, ...(cad ? [settings.precision] : [])], "v2"].join(":"), decisionStorage());
           scopes.push(scope);
           results.push({
             id: label,
@@ -1376,13 +1316,14 @@ export function StudioApp({ away, onPair, linkedPull }:
 
         if (device) assertBatchMemory(device, installed, results.map(result => result.scene));
         const shouldRestoreFocus = refit?.keyboardTrigger && document.activeElement === refit.keyboardTrigger;
-        if (!installReview(abort, {
-          kind: "local", baseName: baseFile.name, baseFile,
-          baseUnit: pairs[0].settings.base, options: Object.freeze({ ...options }),
+        const batch: InstalledLocalBatch = {
+          baseFile, baseUnit: pairs[0].settings.base, options: Object.freeze({ ...options }),
           nameSlots: Object.freeze(pairs.map((pair, i) => Object.freeze({
             id: pair.id, file: pair.file, variantId: results[i].id, unit: pair.settings.head,
           }))),
-        }, results, scopes, !!refit)) return;
+        };
+        const pinned = digests.every(digest => digest !== null) ? digests as string[] : null;
+        if (!installReview(abort, { kind: "local", baseName: baseFile.name, digests: pinned, ...batch }, results, scopes, !!refit)) return;
         setSelected(null);
         setHoverInfo(null);
         setHiddenKeys(new Set());
@@ -1442,13 +1383,17 @@ export function StudioApp({ away, onPair, linkedPull }:
           setWipe(50);
         }
         setFitKey((k) => k + 1);
+        pendingRestoreRef.current = expected ? linked!.view : null;
+        applyPendingRestore(results, localKey);
+        setLinked(null);
         setLoadError(null);
         setRecentLocal(null);
         rememberReview(localReview(baseFile, newFiles));
         seen("/studio/own-files");
         const url = new URL(window.location.href);
         url.search = "?files=1";
-        url.hash = pullFragment;
+        // After a reload the same files are chosen again. With the same settings their decisions come back.
+        url.hash = new URLSearchParams({ units: pairUnits(batch), ...(linkedIssue && { source: linkedIssue }) }).toString();
         window.history.replaceState(window.history.state, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
@@ -1467,13 +1412,12 @@ export function StudioApp({ away, onPair, linkedPull }:
         }
       }
     },
-    [installReview, onPair, pullFragment, rememberReview, showToast, source, variants],
+    [applyPendingRestore, installReview, linked, linkedIssue, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
     const trimmed = prUrlInput.trim();
     if (!trimmed) return;
-    setPairReview(null);
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -1501,11 +1445,6 @@ export function StudioApp({ away, onPair, linkedPull }:
     setProgress(null);
     setLoading(false);
   }, []);
-
-  // Work still running under the reader would finish there and rewrite the reader's address, or leave it.
-  useEffect(() => {
-    if (away) cancelCompare();
-  }, [away, cancelCompare]);
 
   // Precompute rows per variant for accurate revision switcher counts
   const rowsByVariant = useMemo(() => {
@@ -1736,8 +1675,6 @@ export function StudioApp({ away, onPair, linkedPull }:
         handlePickRow(chIdx);
         return;
       }
-      const occ = activeVariant.scene[item.side][item.occIndex];
-      const dimsMm = occ ? computeOccurrenceDims(activeVariant.scene, occ) : ([0, 0, 0] as [number, number, number]);
       setCopied(false);
       setDetailsOpen(false);
       const isSame =
@@ -1749,18 +1686,7 @@ export function StudioApp({ away, onPair, linkedPull }:
         setIsolated(false);
         return;
       }
-      const next: SelectedTarget = {
-        kind: "part",
-        side: item.side,
-        occIndex: item.occIndex,
-        variantId: activeVariant.id,
-        name: item.rawName,
-        path: item.rawPath,
-        dimsMm,
-        statusLabel: item.statusLabel,
-        category: item.category,
-        partKey: item.partKey,
-      };
+      const next = partAt(activeVariant, item.side, item.occIndex, item.partKey);
       setSelected(next);
       autoAdjustWipeForTarget(next);
       setFocusKey((k) => k + 1);
@@ -1834,8 +1760,11 @@ export function StudioApp({ away, onPair, linkedPull }:
       setDecisions(updated);
       // Keep the in-memory decision even if storage or hashing was unavailable.
       writeReviewDecisions(binding.scope, map, decisionStorage());
+      const file = source.kind === "local" && source.digests?.[variants.indexOf(binding.variant) + 1];
+      if (file) writeFlags(file, changeRows(binding.variant.report, binding.variant.scene)
+        .filter(row => map[row.i] === "investigate").map(row => row.file ?? row.name), decisionStorage());
     },
-    [selected, activeVariant, variants],
+    [selected, activeVariant, source, variants],
   );
 
   const fitView = useCallback(() => setFitKey((k) => k + 1), []);
@@ -1874,6 +1803,17 @@ export function StudioApp({ away, onPair, linkedPull }:
 
   const setWipeClamped = useCallback((v: number) => setWipe(roundWipe(v)), []);
 
+  const panelTabs: { id: PanelTab; label: string; count?: number }[] = [
+    { id: "changes", label: "Changes", count: rows.length },
+    { id: "parts", label: "All parts", count: totalPartsList.length },
+    // The derived demo revisions have no result of their own to report.
+    ...(!activeVariant || activeVariant.isDerivedPreview ? [] : [
+      ...(activeVariant.report.bom.length && totalPartsList.length > 1 ? [{ id: "bom" as const, label: "BOM" }] : []),
+      { id: "about" as const, label: "Report" },
+    ]),
+  ];
+  const shownTab = panelTabs.some(tab => tab.id === panelTab) ? panelTab : "changes";
+
   // A link holds only a short list of hidden parts.
   const hiddenList = useMemo(() => [...hiddenKeys].join(","), [hiddenKeys]);
   const hiddenFits = hiddenKeys.size <= 24 && hiddenList.length <= 600;
@@ -1883,22 +1823,31 @@ export function StudioApp({ away, onPair, linkedPull }:
     const url = new URL(window.location.href);
     url.search = "";
     url.hash = "";
-    const params = url.searchParams;
+    const local = source.kind === "local" ? source : null;
+    // What a link says about a visitor's own files stays behind the #, which no server receives.
+    const params = local ? new URLSearchParams() : url.searchParams;
 
     if (source.kind === "sample") {
       params.set("sample", source.id);
+      if (source.issue) url.hash = new URLSearchParams({ source: source.issue }).toString();
     } else if (source.kind === "pr") {
       params.set("preview", "1");
       url.hash = previewParams(source.preview).toString();
     } else {
-      params.set("files", "1");
-      return url.toString();
+      url.searchParams.set("files", "1");
+      if (!local?.digests) return url.toString();
+      params.set("pair", local.digests.join("-"));
+      params.set("units", pairUnits(local));
+      if (linkedIssue) params.set("source", linkedIssue);
     }
 
     params.set("layout", layout);
     params.set("mode", singleMode);
     params.set("fade", fadeUnchanged ? "1" : "0");
     params.set("sync", synced ? "1" : "0");
+    if (layout === "single" && singleMode === "wipe") params.set("pos", String(wipe));
+    if (shownTab !== "changes") params.set("tab", shownTab);
+    if (sharedCamera) params.set("cam", sharedCamera.map(n => +n.toPrecision(6)).join(","));
     if (activeVariant) params.set("v", activeVariant.id);
 
     if (selected) {
@@ -1913,14 +1862,15 @@ export function StudioApp({ away, onPair, linkedPull }:
         customNamesForSource[k.slice(prefix.length)] = val.trim();
       }
     }
-    if (Object.keys(customNamesForSource).length > 0) {
+    if (!local && Object.keys(customNamesForSource).length > 0) {
       params.set("names", JSON.stringify(customNamesForSource));
     }
 
     if (hiddenList && hiddenFits) params.set("hide", hiddenList);
 
+    if (local) url.hash = params.toString();
     return url.toString();
-  }, [source, layout, singleMode, fadeUnchanged, synced, activeVariant, selected, isolated, sourceKey, versionNames, hiddenList, hiddenFits]);
+  }, [source, linkedIssue, sharedCamera, shownTab, layout, singleMode, wipe, fadeUnchanged, synced, activeVariant, selected, isolated, sourceKey, versionNames, hiddenList, hiddenFits]);
 
   const handleCopyShareLink = useCallback(async () => {
     if (!shareUrl) return;
@@ -1941,6 +1891,10 @@ export function StudioApp({ away, onPair, linkedPull }:
     }
   }, [shareUrl, showToast]);
 
+  useLayoutEffect(() => {
+    if (shareOpen) setSharedCamera(cameraRef.current?.() ?? null);
+  }, [shareOpen]);
+
   // Keep the drawer's modal semantics in sync with the CSS breakpoint.
   useEffect(() => {
     const media = window.matchMedia("(max-width: 900px)");
@@ -1950,14 +1904,7 @@ export function StudioApp({ away, onPair, linkedPull }:
     return () => media.removeEventListener("change", sync);
   }, []);
 
-  // A list that was only looked at goes with the dialog, which reopens on the review on screen.
-  useEffect(() => {
-    if (filesOpen || !pairReview || source.kind !== "pr") return;
-    setPairReview(null);
-    setPrUrlInput(`https://github.com/${source.preview.repo}/pull/${source.preview.pr}`);
-  }, [filesOpen, pairReview, source]);
-
-  const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen && !away;
+  const drawerOpen = drawerViewport && panelOpen && !!activeVariant && !filesOpen;
   useEffect(() => {
     if (drawerViewport && filesOpen) setPanelOpen(false);
   }, [drawerViewport, filesOpen]);
@@ -2004,7 +1951,7 @@ export function StudioApp({ away, onPair, linkedPull }:
   }, [drawerOpen]);
 
   useEffect(() => {
-    if (!filesOpen || away) return;
+    if (!filesOpen) return;
     // Drag-and-drop and restored links can open Files without using its trigger.
     // Do not leave an underlying popup active while the dialog owns focus.
     setCatMenuOpen(false);
@@ -2037,7 +1984,7 @@ export function StudioApp({ away, onPair, linkedPull }:
       modal.removeEventListener("keydown", trapTab);
       filesTriggerRef.current?.focus();
     };
-  }, [filesOpen, away]);
+  }, [filesOpen]);
 
   // Open popup choices with focus on the current selection (or first item).
   useEffect(() => {
@@ -2082,7 +2029,6 @@ export function StudioApp({ away, onPair, linkedPull }:
 
   // Global keyboard shortcuts
   useEffect(() => {
-    if (away) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() ?? "";
@@ -2187,7 +2133,6 @@ export function StudioApp({ away, onPair, linkedPull }:
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    away,
     catMenuOpen,
     shareOpen,
     shortcutsOpen,
@@ -2238,33 +2183,39 @@ export function StudioApp({ away, onPair, linkedPull }:
     }
     if (dropped.length >= 2) {
       const base = dropped[0];
-      const slots = dropped.slice(1).map((file, i) => ({ id: i + 1, file, customName: null, unit: defaults.head }));
+      const slots = dropped.slice(1).map((file, i) => ({ id: i + 1, file, customName: null, unit: linked?.heads[i] ?? defaults.head }));
+      const baseUnit = linked?.base ?? defaults.base, options = linked?.options ?? localDefaults;
       setLocalBase(base);
-      setBaseUnitDraft({ value: defaults.base });
+      setBaseUnitDraft({ value: baseUnit });
       const baseNameDraft = { value: null };
       setLocalBaseNameDraft(baseNameDraft);
-      setLocalOptions(localDefaults);
+      setLocalOptions(options);
       setLocalNewSlots(slots);
       nextSlotIdRef.current = slots.length + 1;
-      void runLocalMultiCompare(base, defaults.base, slots, localDefaults, baseNameDraft);
+      void runLocalMultiCompare(base, baseUnit, slots, options, baseNameDraft);
     } else if (dropped.length === 1) {
       setCompareError(null);
       if (!localBase) {
         setLocalBase(dropped[0]);
         setLocalBaseNameDraft(prev => ({ ...prev }));
-        setBaseUnitDraft({ value: defaults.base });
       } else {
         const present = localNewSlots.filter(s => s.file);
         if (present.length >= 4) {
           showToast("Choose one base and up to four revisions.");
           return;
         }
-        setLocalNewSlots([...present, { id: nextSlotIdRef.current++, file: dropped[0], customName: null, unit: defaults.head }]);
+        setLocalNewSlots([...present, { id: nextSlotIdRef.current++, file: dropped[0], customName: null, unit: linked?.heads[present.length] ?? defaults.head }]);
       }
       setFilesTab("local");
       setFilesOpen(true);
     }
   };
+
+  const reportSample = source.kind === "sample" ? sampleByName(source.id === "gantry-3way" ? "gantry-review" : source.id) : undefined;
+  const reportFormats = source.kind === "local" ? [ext(source.baseName), ext(activeVariant?.fileName ?? "")]
+    : source.kind === "pr" ? Object.values(source.preview.files[source.preview.index]).map(ext) : ["step"];
+
+  const flaggedBefore = useMemo(() => source.kind === "local" && source.digests ? readFlags(source.digests[0], decisionStorage()) : [], [source]);
 
   const heroAngle: [number, number, number] =
     STUDIO_SAMPLES.find((s) => s.id === sampleId)?.angle ?? [1, -1.4, 0.9];
@@ -2298,7 +2249,7 @@ export function StudioApp({ away, onPair, linkedPull }:
   const guidedSides = guidedWipeSides(singleMode === "wipe", wipe, displayWipe);
   const guideEligibility = (id: number) => !activeVariant || activeVariant.isDerivedPreview ? "unavailable" :
     guidedEvidence(activeVariant.scene, activeVariant.report, id, hiddenKeys, identities, activeVariant.id, guidedSides);
-  const guidedActive = guidedReview && layout === "single" && !away && viewportReady && !loading && !progress &&
+  const guidedActive = guidedReview && layout === "single" && viewportReady && !loading && !progress &&
     (!guidedRequest || guideEligibility(guidedRequest.changeIndex) === "ready");
   useEffect(() => {
     // Do not keep the previous report and its mesh buffers alive after switching reviews.
@@ -2321,12 +2272,13 @@ export function StudioApp({ away, onPair, linkedPull }:
     setSelected({ kind: "change", variantId: activeVariant.id, changeIndex: id });
     if (guidedReview && layout === "single") {
       const evidence = guideEligibility(id);
-      if (away || !viewportReady || loading || progress || evidence !== "ready") {
+      if (!viewportReady || loading || progress || evidence !== "ready") {
         showToast(evidence === "hidden" ? "Unhide the affected parts to frame this change." :
           evidence === "other_revision" ? "Move the wipe to the affected revision to frame this change." :
           "Framing unavailable. Inspect the change report and use the camera controls.");
       } else {
-        setGuidedRequest({ variant: activeVariant, changeIndex: id });
+        if (activeVariant.scene.flat) setFocusKey(k => k + 1);
+        else setGuidedRequest({ variant: activeVariant, changeIndex: id });
       }
     }
   };
@@ -2363,6 +2315,7 @@ export function StudioApp({ away, onPair, linkedPull }:
     selected?.kind === "part" ? selected.path : selectedRow?.assembly ?? "",
   );
   const bounds = useMemo(() => {
+    if (selectedVariant?.scene.flat) return null; // it would measure the drawn line
     if (selected?.kind === "part" && selected.dimsMm.some((n) => n > 0)) {
       return { label: "Bounds (XYZ)", dims: selected.dimsMm };
     }
@@ -2381,13 +2334,13 @@ export function StudioApp({ away, onPair, linkedPull }:
     const binding = installedLocal?.nameSlots.find(item => item.id === slot.id && item.file === slot.file);
     return binding ? versionNames[`${sourceKey}:${binding.variantId}`] ?? "" : "";
   };
-  const customSettings = localOptions.tolerance !== localDefaults.tolerance ||
+  const pickedModel = [localBase, ...filledNewFiles].some(isModel);
+  const customSettings = (pickedModel && localOptions.tolerance !== localDefaults.tolerance) ||
     ((needsCadPrecision(localBase) || filledNewFiles.some(needsCadPrecision)) && localOptions.precision !== localDefaults.precision) ||
-    (unitlessModel(localBase) && localBaseUnit !== defaults.base) ||
-    filledNewSlots.some(slot => unitlessModel(slot.file) && slot.unit !== defaults.head);
-  const forReader = !!localBase && !!readerPair(localBase, localNewSlots);
+    (canLackUnit(localBase) && localBaseUnit !== defaults.base) ||
+    filledNewSlots.some(slot => canLackUnit(slot.file) && slot.unit !== defaults.head);
   let draftError = "";
-  if (localBase && filledNewFiles.length && !forReader) {
+  if (localBase && filledNewFiles.length) {
     try {
       localComparison(localBase, localBaseUnit, localNewSlots, localOptions);
     } catch (err) {
@@ -2427,11 +2380,8 @@ export function StudioApp({ away, onPair, linkedPull }:
   const paneCount = 1 + variants.length;
   const prPreview = source.kind === "pr" ? source.preview : null;
   const prPath = prPreview?.files[prPreview.index].next;
-  const listing = pairReview && listedOnlyHere(pairReview) ? pairReview : prPreview;
-  const mixedPrListing = !!listing && listing.files.length > 3 &&
-    listing.files.some(file => kind(file.next) === "model") && listing.files.some(file => kind(file.next) !== "model");
-  const pinnedPrListing = !!listing && !listing.run && listing.files.length === 1 &&
-    !!listing.total && parseInt(listing.total, 10) > 3;
+  const pinnedPrListing = !!prPreview && !prPreview.run && prPreview.files.length === 1 &&
+    !!prPreview.total && parseInt(prPreview.total, 10) > 3;
   const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : "v1";
   const intakeName = source.kind === "sample" ? source.label
     : source.kind === "pr" ? source.preview.repo.split("/").at(-1) || source.preview.repo
@@ -2454,10 +2404,10 @@ export function StudioApp({ away, onPair, linkedPull }:
       };
     }
     if (source.kind === "sample") {
-      return sampleRefLink(source.id);
+      return source.issue ? issueRefLink(source.issue) : sampleRefLink(source.id);
     }
-    return linkedPull ? { label: "Open pull request", href: linkedPull, title: linkedPull } : null;
-  }, [linkedPull, source]);
+    return linkedIssue ? issueRefLink(linkedIssue) : null;
+  }, [linkedIssue, source]);
 
   const exportActiveReview = (format: ReviewExportFormat) => {
     if (!activeVariant || loading || progress || source.kind === "empty") return;
@@ -2487,16 +2437,6 @@ export function StudioApp({ away, onPair, linkedPull }:
     const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
     downloadReview(reviewExport(format, { title, notes: [...new Set(notes)], report, scene },
       changeRows(report, scene, fileName), activeDecisions, githubLink(refLink?.href ?? ""), stamp));
-  };
-
-  // Only the two-file reader makes a view link for local files and keeps a linked issue with it.
-  const openViewLink = () => {
-    if (source.kind !== "local") return;
-    const slot = source.nameSlots.find(slot => slot.variantId === activeVariant?.id);
-    if (!slot) return;
-    const [{ settings }] = localComparison(source.baseFile, source.baseUnit, [{ ...slot, customName: null }], source.options);
-    setShareOpen(false);
-    onPair({ base: source.baseFile, head: slot.file }, settings);
   };
 
   // The files window and the empty stage say the same.
@@ -2532,7 +2472,6 @@ export function StudioApp({ away, onPair, linkedPull }:
       className="studio-root"
       data-studio-theme={prefsReady ? theme : undefined}
       data-pr-scope={!!prPreview}
-      style={away ? { visibility: "hidden" } : undefined}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -2672,21 +2611,22 @@ export function StudioApp({ away, onPair, linkedPull }:
                     )}
                   </button>
                 </div>
-                {source.kind !== "local" && !hiddenFits && (
+                {(source.kind !== "local" || source.digests) && !hiddenFits && (
                   <div className="studio-share-caption" role="status">
                     This link shows every part. {hiddenKeys.size} hidden parts are too many for a link to keep.
                   </div>
                 )}
                 {source.kind === "local" && (
                   <>
-                    <div className="studio-share-caption">Opens the file picker. Files and review state are not included.</div>
-                    <div className="studio-export-options">
-                      <p>View link and issue · {activeDisplayLabel}</p>
-                      <p className="studio-share-caption">Compares this pair again in the two-file view. Its link holds file fingerprints and can name a GitHub issue. Decisions stay in Studio.</p>
-                      <div className="studio-export-actions">
-                        <button type="button" disabled={loading || !!progress} onClick={openViewLink}>Open for view link</button>
-                      </div>
+                    <div className="studio-share-caption">
+                      {source.digests ? "Holds this view, not your files. Send the files too." : "Opens the file picker. Files and view are not included."}
                     </div>
+                    <label className="studio-share-issue">
+                      GitHub issue or pull request
+                      <input type="url" className="studio-share-input" placeholder="https://github.com/…" value={issue}
+                        onChange={(e) => setIssue(e.target.value.trim())} />
+                    </label>
+                    {issue && !linkedIssue && <div className="studio-share-caption" role="status">Use a github.com issue or pull request link.</div>}
                   </>
                 )}
                 {source.kind === "pr" && source.preview.files.length > 3 && (
@@ -2774,8 +2714,35 @@ export function StudioApp({ away, onPair, linkedPull }:
       <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
         {/* Main Viewport Cell */}
         <main className="studio-viewport-area">
-          {variants.length > 0 && activeVariant ? (
+          {activeVariant?.scene.flat ? (
+            <DrawingStage
+              key={activeVariant.id}
+              startCamera={startCamera}
+              cameraRef={cameraRef}
+              variant={activeVariant}
+              identities={identities}
+              theme={theme}
+              layout={layout}
+              singleMode={singleMode}
+              overlayFocus={overlayFocus}
+              fadeUnchanged={fadeUnchanged}
+              wipe={displayWipe}
+              onWipe={setWipeClamped}
+              selected={selected}
+              isolated={isolated}
+              hiddenKeys={hiddenKeys}
+              synced={synced}
+              fitKey={fitKey}
+              focusKey={focusKey}
+              onReady={setViewportReady}
+              onPickTarget={handleSelectTarget}
+              onHover={setHoverInfo}
+              labels={{ base: baseDisplayName, head: activeDisplayLabel }}
+            />
+          ) : variants.length > 0 && activeVariant ? (
             <StudioViewport
+              startCamera={startCamera}
+              cameraRef={cameraRef}
               variants={variants}
               activeVariantId={activeVariant.id}
               theme={theme}
@@ -2852,7 +2819,7 @@ export function StudioApp({ away, onPair, linkedPull }:
             synced={synced}
             onToggleSync={toggleSync}
             dragMode={dragMode}
-            onToggleDragMode={() => setDragMode((m) => (m === "orbit" ? "pan" : "orbit"))}
+            onToggleDragMode={activeVariant?.scene.flat ? undefined : () => setDragMode((m) => (m === "orbit" ? "pan" : "orbit"))}
             wipe={displayWipe}
             targetWipe={wipe}
             onWipe={setWipeClamped}
@@ -2882,28 +2849,20 @@ export function StudioApp({ away, onPair, linkedPull }:
             {/* Region 1: Panel Header */}
             <div className="studio-panel-header">
               <div className="studio-panel-tabs" role="tablist" aria-label="Inspector view" onKeyDown={moveTabFocus}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={panelTab === "changes"}
-                  tabIndex={panelTab === "changes" ? 0 : -1}
-                  className="studio-panel-tab"
-                  onClick={() => setPanelTab("changes")}
-                >
-                  <span>Changes</span>
-                  <span className="studio-panel-tab-count">{rows.length}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={panelTab === "parts"}
-                  tabIndex={panelTab === "parts" ? 0 : -1}
-                  className="studio-panel-tab"
-                  onClick={() => setPanelTab("parts")}
-                >
-                  <span>All parts</span>
-                  <span className="studio-panel-tab-count">{totalPartsList.length}</span>
-                </button>
+                {panelTabs.map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={shownTab === tab.id}
+                    tabIndex={shownTab === tab.id ? 0 : -1}
+                    className="studio-panel-tab"
+                    onClick={() => setPanelTab(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== undefined && <span className="studio-panel-tab-count">{tab.count}</span>}
+                  </button>
+                ))}
               </div>
               <button
                 type="button"
@@ -3004,7 +2963,7 @@ export function StudioApp({ away, onPair, linkedPull }:
             )}
 
             {/* Region 2 & 3: Changes Tab OR All Parts Tab */}
-            {panelTab === "changes" ? (
+            {shownTab === "changes" ? (
               <>
                 {categoryCounts.length > 0 && (
                   <div className="studio-filter-area">
@@ -3180,7 +3139,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     </div>
                     {layout === "single" && (
                       <label className="studio-guided-review">
-                        <input type="checkbox" checked={guidedReview} disabled={away || !viewportReady || loading || !!progress}
+                        <input type="checkbox" checked={guidedReview} disabled={!viewportReady || loading || !!progress}
                           onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)}
                           aria-describedby={guidedReview ? "studio-guided-description" : undefined} />
                         <span>Frame on Prev / Next</span>
@@ -3197,6 +3156,9 @@ export function StudioApp({ away, onPair, linkedPull }:
                   </section>
                 )}
 
+                {flaggedBefore.length > 0 && (
+                  <p className="studio-coverage-note">Flagged on the previous revision: {flaggedBefore.join(", ")}.</p>
+                )}
                 {resultOrigin && <p className="studio-coverage-note studio-result-origin">{resultOrigin}</p>}
                 {activeVariant.report.symmetric_spins > 0 && (
                   <p className="studio-coverage-note">
@@ -3389,6 +3351,13 @@ export function StudioApp({ away, onPair, linkedPull }:
                   )}
                 </div>
               </>
+            ) : shownTab === "bom" ? (
+              <div className="studio-report-panel"><BomPanel report={activeVariant.report} /></div>
+            ) : shownTab === "about" ? (
+              <div className="studio-report-panel px-4">
+                <AboutPanel report={activeVariant.report} sample={reportSample} formats={reportFormats}
+                  several={totalPartsList.length > 1} notes={[...new Set(reportNotes(activeVariant.report))]} />
+              </div>
             ) : (
               <>
                 <div className="studio-search-wrap">
@@ -3729,6 +3698,12 @@ export function StudioApp({ away, onPair, linkedPull }:
                       Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
                     </p>
                   )}
+                  {linked?.digests && (
+                    <p className="studio-source-note" role="status">
+                      Choose the files of this link, in the same order, to restore its view.{" "}
+                      <button type="button" className="studio-source-link" onClick={() => { setLinked(null); setCompareError(null); }}>Ignore the link</button>
+                    </p>
+                  )}
                   <div className="studio-file-list">
                     <div className="studio-file-row is-with-name">
                       <input
@@ -3752,7 +3727,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                             setLocalBase(file);
                             e.target.value = "";
                             setLocalBaseNameDraft(prev => ({ ...prev }));
-                            setBaseUnitDraft({ value: defaults.base });
+                            if (localBase) setBaseUnitDraft({ value: defaults.base });
                             setCompareError(null);
                           }}
                         />
@@ -3825,20 +3800,20 @@ export function StudioApp({ away, onPair, linkedPull }:
                     )}
                   </div>
 
-                  {(localBase || filledNewFiles.length > 0) && !forReader && (
+                  {(pickedModel || [localBase, ...filledNewFiles].some(canLackUnit)) && (
                     <details className="studio-comparison-settings">
                       <summary>Comparison settings{customSettings ? " · Custom" : ""}</summary>
                       <fieldset disabled={!!progress}>
                         <p className="studio-source-note">Choose the same files and settings to restore saved decisions.</p>
-                        {unitlessModel(localBase) && (
-                          <label>Base file units
+                        {canLackUnit(localBase) && (
+                          <label>Base file units{unlessStated(localBase)}
                             <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
                               {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
                             </select>
                           </label>
                         )}
-                        {localNewSlots.map((slot, index) => unitlessModel(slot.file) && (
-                          <label key={slot.id}>v{index + 1} file units
+                        {localNewSlots.map((slot, index) => canLackUnit(slot.file) && (
+                          <label key={slot.id}>v{index + 1} file units{unlessStated(slot.file)}
                             <select value={slot.unit} onChange={e => {
                               const unit = e.target.value as Unit;
                               setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));
@@ -3916,7 +3891,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                     placeholder="https://github.com/owner/repo/pull/123"
                     aria-label="GitHub pull request URL"
                     value={prUrlInput}
-                    onChange={(e) => { setPrUrlInput(e.target.value); setPairReview(null); }}
+                    onChange={(e) => setPrUrlInput(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -3927,37 +3902,30 @@ export function StudioApp({ away, onPair, linkedPull }:
 
                   <p className="studio-source-note">Choose a changed file from a public pull request. Added and deleted files stay in the GitHub diff. For private repositories, use local files.</p>
 
-                  {listing && (
+                  {prPreview && (
                     <div className="studio-pr-files">
                       <label htmlFor="studio-pr-file">File to compare</label>
                       <select
                         id="studio-pr-file"
-                        value={listing.index}
+                        value={prPreview.index}
                         disabled={!!progress}
-                        aria-describedby={`studio-pr-file-note${mixedPrListing || pinnedPrListing ? " studio-pr-route-note" : ""}`}
-                        onChange={(event) => void loadPrPreview({ ...listing, index: Number(event.target.value) })}
+                        aria-describedby={`studio-pr-file-note${pinnedPrListing ? " studio-pr-route-note" : ""}`}
+                        onChange={(event) => void loadPrPreview({ ...prPreview, index: Number(event.target.value) })}
                       >
-                        {listing.files.map((file, index) => (
-                          <option key={file.next} value={index}>{file.next}{kind(file.next) === "model" ? "" : " (report viewer)"}</option>
+                        {prPreview.files.map((file, index) => (
+                          <option key={file.next} value={index}>{file.next}</option>
                         ))}
                       </select>
                       <p id="studio-pr-file-note" className="studio-source-note">
-                        {previewNote(listing) || `${listing.files.length} comparable ${listing.files.length === 1 ? "file" : "files"}.`}
+                        {previewNote(prPreview) || `${prPreview.files.length} comparable ${prPreview.files.length === 1 ? "file" : "files"}.`}
                       </p>
-                      {listing.files.length > 3 && <p className="studio-source-note">A shared link includes only the selected pair at these commits.</p>}
-                      {mixedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Robot and drawing pairs open in a new tab.</p>}
+                      {prPreview.files.length > 3 && <p className="studio-source-note">A shared link includes only the selected pair at these commits.</p>}
                       {pinnedPrListing && <p id="studio-pr-route-note" className="studio-source-note">Only this pinned pair is listed. Reopen the PR to see the others.</p>}
-                      <a className="studio-source-link" href={`https://github.com/${listing.repo}/pull/${listing.pr}/files`}>See all changed files on GitHub <IconExternal /></a>
+                      <a className="studio-source-link" href={`https://github.com/${prPreview.repo}/pull/${prPreview.pr}/files`}>See all changed files on GitHub <IconExternal /></a>
                     </div>
                   )}
 
                   {prError && <div className="studio-error-line">{prError}</div>}
-                  {pairReview && (
-                    <div className="studio-source-note" role="status">
-                      <p>{mixedPrListing ? pairReview.files[pairReview.index].next + " uses the two-file reviewer." : "This pull request uses the two-file reviewer."}{activeVariant && " Your current comparison stays open."}</p>
-                      <a className="studio-source-link" href={asset(studioPreviewHref(pairReview))} target="_blank" rel="noopener noreferrer">Open review in Studio (new tab) <IconExternal /></a>
-                    </div>
-                  )}
 
                   <button
                     type="button"
@@ -3985,6 +3953,7 @@ export function StudioApp({ away, onPair, linkedPull }:
                                   void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
                                 } else {
                                   setRecentLocal(review);
+                                  setLinked(null);
                                   setLocalBase(null);
                                   setLocalBaseNameDraft({ value: null });
                                   setBaseUnitDraft({ value: defaults.base });

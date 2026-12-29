@@ -130,7 +130,7 @@ for (const [path, canonical] of pages) {
       // The HTML says what the workbench is before any script runs.
       assert.equal(document.querySelectorAll("h1").length, 1, path);
       const intro = document.querySelector("h1").parentElement;
-      for (const text of [studioPage ? "up to four revisions" : "Compare two revisions", "STEP (.step, .stp)", "ASCII DXF (.dxf)", "not uploaded"]) {
+      for (const text of ["up to four revisions", "robot descriptions or DXF drawings", "STEP (.step, .stp)", "ASCII DXF (.dxf)", "not uploaded"]) {
         assert.ok(intro.textContent.includes(text), path + " " + text);
       }
       assert.ok(intro.querySelector('a[href$="/docs/"]'), path);
@@ -198,12 +198,12 @@ try {
   live.on("pageerror", error => errors.push(error.message));
   await live.addInitScript(() => localStorage.setItem("compair:prefs:v1", JSON.stringify({ theme: "dark" })));
   await live.goto(root + "compare/?files=1");
-  const picker = live.getByRole("dialog", { name: "Compare your own files" });
+  const picker = live.getByRole("dialog", { name: "Files and versions" });
   await picker.waitFor();
+  assert.equal(live.url(), root + "studio/?files=1", "the earlier address leads to Studio");
   assert.equal(await live.locator("h1").count(), 0);
-  assert.equal(await live.locator(".review-shell").getAttribute("data-studio-theme"), "dark");
-  assert.equal(await live.locator("a[href='#result']").count(), 1);
-  assert.equal(await live.locator("#result").count(), 1);
+  assert.equal(await live.locator(".studio-root").getAttribute("data-studio-theme"), "dark");
+  assert.equal(await picker.locator("input[type=file]").count(), 2);
   await live.goto(root + "compare/?setup=1");
   await live.getByRole("dialog", { name: "GitHub setup" }).waitFor();
   assert.equal(await live.locator("h1").count(), 0);
@@ -213,4 +213,4 @@ try {
 } finally {
   await browser.close();
 }
-console.log("Static fallback has only working links; hydrated compatibility review restores its controls");
+console.log("Static fallback has only working links; the earlier address opens Studio with its controls");
