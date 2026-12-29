@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@5fae875ff22c1e30a1cc376bcf7a59f480346a70
+      - uses: Leo-Zh9/compair@3db62bcc123a24ce3271cc3d1e1aa37b46528881
         with:
           time-limit: 3300
 ```
@@ -82,7 +82,7 @@ Add them under the same `with:` as `time-limit`. Add only what the user asked fo
 | `paths` | all readable formats | Git pathspecs of the files to review |
 | `unit` | `mm` | Unit of STL, OBJ, BREP and unitless DXF: `mm`, `cm`, `m` or `in` |
 | `surface-threshold` | `0.15` | Millimetres, for sampled checks. Exact STEP checks ignore it |
-| `time-limit` | 220 s at the pinned commit | Seconds for the whole review, `0` for no limit. Keep 3300 |
+| `time-limit` | no limit | Seconds for the whole review, `0` for no limit. Keep 3300 |
 | `base` | empty | Base commit, instead of the pull request's |
 | `head` | empty | Head commit, instead of the pull request's |
 | `stl-dir` | empty | Folder of print STL files to check against changed STEP files |
@@ -96,10 +96,10 @@ Outputs: `changed-files`, `failed`, `report-json`.
 
 ### The pinned commit
 
-The workflow pins `5fae875`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
+The workflow pins `3db62bc`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
 
-- A review stops after 220 seconds unless `time-limit` is set.
-- The comment is posted once, when the job ends.
+- A review has no time limit of its own. A job that reaches `timeout-minutes` goes red, so keep `time-limit` below it.
+- On pull requests from the same repository, the comment appears with the first finished file and updates as further files finish.
 
 The [review guide](docs/github-review.md) describes `main`, which can be newer.
 
