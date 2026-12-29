@@ -12,7 +12,7 @@ import { compact } from "../approx/precision.ts";
 import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
-import { addPiece, placed, type Unmeasured } from "./helpers.ts";
+import { addPiece, type Unmeasured } from "./helpers.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
@@ -176,12 +176,13 @@ function objWires(text: string, scale: number) {
   if (!/^[ \t]*(?:l|p|curv|curv2)[ \t]/m.test(text)) return all;
   for (const [, kind, rest] of text.matchAll(/^[ \t]*(v|l|p|curv|curv2|cstype|deg|bmat|step|parm)[ \t]+([^#\r\n]*)/gm)) {
     const values = rest.trim().split(/\s+/);
-    const at = (from: string[]) => from.map((v) => vertices[parseInt(v) < 0 ? vertices.length + parseInt(v) : parseInt(v) - 1] ?? []);
-    if (kind === "v") vertices.push(values.slice(0, 3).map((v) => +v * scale));
-    else if (kind === "p") for (const point of at(values)) addPiece(all, "point", placed([point]));
-    else if (kind === "l") at(values).forEach((point, i, line) => i && addPiece(all, "line segment", placed([line[i - 1], point])));
-    else if (kind === "curv") addPiece(all, "curve record", [...values.slice(0, 2), ...at(values.slice(2)).map((p) => placed([p]))].join());
-    else addPiece(all, "curve record", kind + " " + values.join(" "));
+    const at = (from: string[]) => from.map((v) => vertices[parseInt(v) < 0 ? vertices.length + parseInt(v) : parseInt(v) - 1] ?? [NaN, NaN, NaN]);
+    const words = (from: string[]) => from.map((v) => (Number.isFinite(+v) ? +v : v)).join(" ");
+    if (kind === "v") vertices.push([0, 1, 2].map((i) => +values[i] * scale));
+    else if (kind === "p") for (const point of at(values)) addPiece(all, "point", "", point);
+    else if (kind === "l") at(values).forEach((point, i, line) => i && addPiece(all, "line segment", "", [...line[i - 1], ...point]));
+    else if (kind === "curv") addPiece(all, "curve record", `curv ${words(values.slice(0, 2))} of ${values.length - 2}`, at(values.slice(2)).flat());
+    else addPiece(all, "curve record", kind + " " + words(values));
   }
   return all;
 }

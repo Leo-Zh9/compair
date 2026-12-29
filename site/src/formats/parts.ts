@@ -5,7 +5,7 @@ import type { ParsedPart } from "../approx/diff.ts";
 import type { Painted } from "./colors.ts";
 import type { Look } from "./look.ts";
 import { atRest } from "./bones.ts";
-import { addPiece, placed, type Unmeasured } from "./helpers.ts";
+import { piecesOf, type Unmeasured } from "./helpers.ts";
 import { instanceId } from "./shapes.ts";
 import { Unsupported } from "./unsupported.ts";
 
@@ -86,14 +86,24 @@ function morphed(mesh: Mesh, cache: WeakMap<BufferGeometry, Map<string, BufferGe
   return posed;
 }
 
+// The points of a point cloud, or both ends of each segment of a line.
 function addWires(all: Unmeasured, o: Line | Points, scale: number) {
   const at = o.geometry.getAttribute("position"), index = o.geometry.index;
-  const point = (i: number) => new Vector3().fromBufferAttribute(at, index ? index.getX(i) : i).applyMatrix4(o.matrixWorld).multiplyScalar(scale).toArray();
-  const count = index?.count ?? at.count;
-  if (o instanceof Points) for (let i = 0; i < count; i++) addPiece(all, "point", placed([point(i)]));
+  const count = index?.count ?? at.count, v = new Vector3();
+  const pieces = piecesOf(all, o instanceof Points ? "point" : "line segment");
+  const add = (i: number) => {
+    v.fromBufferAttribute(at, index ? index.getX(i) : i).applyMatrix4(o.matrixWorld).multiplyScalar(scale);
+    pieces.values.push(v.x, v.y, v.z);
+  };
+  const segment = (i: number, j: number) => {
+    add(i);
+    add(j);
+    pieces.count++;
+  };
+  if (o instanceof Points) for (let i = 0; i < count; i++, pieces.count++) add(i);
   else {
-    for (let i = 0; i + 1 < count; i += o instanceof LineSegments ? 2 : 1) addPiece(all, "line segment", placed([point(i), point(i + 1)]));
-    if (o instanceof LineLoop && count > 1) addPiece(all, "line segment", placed([point(count - 1), point(0)]));
+    for (let i = 0; i + 1 < count; i += o instanceof LineSegments ? 2 : 1) segment(i, i + 1);
+    if (o instanceof LineLoop && count > 1) segment(count - 1, 0);
   }
 }
 
@@ -104,14 +114,19 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
   let vertices = 0;
   const poses = new WeakMap<BufferGeometry, Map<string, BufferGeometry>>();
   const unmeasured: Unmeasured = new Map();
+  const tooLarge = () => new Error("The scene is too large.");
   root.traverse((o) => {
-    if (o instanceof Line || o instanceof Points) addWires(unmeasured, o, scale);
+    if (o instanceof Line || o instanceof Points) {
+      vertices += o.geometry.index?.count ?? o.geometry.attributes.position.count;
+      if (vertices > 6000000) throw tooLarge();
+      addWires(unmeasured, o, scale);
+    }
     if (!(o instanceof Mesh)) return;
     if ("isInstancedMesh" in o)
       throw new Unsupported("Export the model without morph targets.");
     vertices += o.geometry.attributes.position.count;
     const top = owner(o);
-    if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw new Error("The scene is too large.");
+    if (vertices > 6000000 || (parts.size >= maxParts && !parts.has(top))) throw tooLarge();
     const path: string[] = [];
     for (let node = top.parent; node && node !== root; node = node.parent) if (node.name) path.unshift(node.name);
     const mesh = fromGeometry(morphed(o, poses), top.name || "Mesh", o.matrixWorld, scale, path);
