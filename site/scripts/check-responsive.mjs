@@ -6,7 +6,7 @@ import { checkThemeFoundation } from "./check-theme-foundation.mjs";
 // desktop viewports exercise the reflow expected at 200% browser zoom.
 const touchSizes = [[320, 568], [360, 640], [390, 844], [430, 932], [568, 320], [844, 390], [768, 1024], [834, 1194], [1024, 768]];
 // The format line ends the first screen of the homepage on tablets and desktops.
-const homeSizes = [[820, 1180], [1180, 820], [1280, 720], [1366, 768], [1536, 864], [2560, 1440], [700, 500]];
+const homeSizes = [[820, 1180], [1180, 820], [1280, 720], [1366, 768], [1536, 864], [2560, 1440], [700, 500], [700, 720]];
 const desktopSizes = [[1280, 800], [1440, 900], [1920, 1080], [2560, 1080], [640, 400], [720, 450]];
 
 // A mobile inspector becomes a normal panel rather than closing on desktop.

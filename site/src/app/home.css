@@ -819,7 +819,7 @@ html[data-studio-theme="dark"] .home,
   }
 }
 
-@media (max-width: 860px), (min-width: 700px) and (min-height: 500px) and (orientation: portrait) {
+@media (max-width: 860px), (min-width: 700px) and (min-height: 500px) and (max-aspect-ratio: 5/6) {
   .pitch {
     grid-template-columns: 1fr;
     gap: 32px;
@@ -898,7 +898,7 @@ html[data-studio-theme="dark"] .home,
   }
 }
 
-@media (min-width: 700px) and (min-height: 500px) and (orientation: portrait) {
+@media (min-width: 700px) and (min-height: 500px) and (max-aspect-ratio: 5/6) {
   .home {
     --u: max(1px, min(100vw / 820, 100svh / 1180));
   }
