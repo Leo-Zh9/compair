@@ -82,7 +82,7 @@ A drawing can have up to 5,000 entities and 325,000 preview points. A circle tak
 
 ## Robotics
 
-Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose **Robot Arm · URDF** under **Try a sample**. Select the forearm mass or elbow limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded. Plugins, transmissions, sensors and other elements that are not compared are counted, and the report says when they differ between the files.
+Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm-v1.urdf) and [arm-v2.urdf](../site/public/examples/arm-v2.urdf). Select a mass or a joint limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded. Plugins, transmissions, sensors and other elements that are not compared are counted, and the report says when they differ between the files.
 
 Expand macros in a trusted ROS workspace before review. Xacro, includes and expressions from a pull request are never executed.
 

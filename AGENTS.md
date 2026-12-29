@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@df16adc01e33730bd419d502a733b315ebdedb89
+      - uses: Leo-Zh9/compair@a1bb0ac7137be5aea0e7ced140ae585774e17172
         with:
           time-limit: 3300
 ```
@@ -96,7 +96,7 @@ Outputs: `changed-files`, `failed`, `report-json`.
 
 ### The pinned commit
 
-The workflow pins `df16adc`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
+The workflow pins `a1bb0ac`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
 
 - A review has no time limit of its own. A job that reaches `timeout-minutes` goes red and can leave the comment unfinished, such as at 2 of 7 files compared, so keep `time-limit` below it.
 - On pull requests from the same repository, the comment appears with the first finished file and updates as further files finish.
@@ -168,7 +168,7 @@ This prints Markdown. For JSON as well, repeat both paths as their names and add
 - `remarks`, `undrawn`: what else to tell the user.
 - `coverage`: only on sampled comparisons. Its `state` is `limited`, `partial` or `inconclusive`.
 
-Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed`, `unresolved_identity`. A misspelled name is not rejected and never matches.
+Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed`, `unresolved_identity`. The Action rejects a misspelled name; the commands do not, and it never matches. In the Action, `added` and `removed` also match a CAD file that was added or deleted.
 
 ### Exit codes
 
