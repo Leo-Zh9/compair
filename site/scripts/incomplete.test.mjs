@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { compare } from "../src/formats/compare.ts";
 import { incomplete } from "../src/formats/incomplete.ts";
+process.env.DO_NOT_TRACK = "1"; // review.mjs runs here as a program
 
 const bytes = (text) => new Uint8Array(Buffer.from(text, "latin1"));
 

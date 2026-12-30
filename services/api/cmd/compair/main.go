@@ -130,6 +130,7 @@ func diffCmd(command string, args []string) {
 			fail(err)
 		}
 	}
+	countRun()
 	checkChanges(r, *failOn)
 }
 

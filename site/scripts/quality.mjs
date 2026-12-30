@@ -11,6 +11,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+process.env.DO_NOT_TRACK = "1"; // the exam is no use of the tools
 const self = fileURLToPath(import.meta.url);
 const run = (cmd, argv, { input, ...options } = {}) =>
   new Promise((ok, fail) => {

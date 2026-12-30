@@ -28,6 +28,7 @@ import { outlined } from "../src/formats/cuts.ts";
 import { surfaces } from "../src/formats/surface.ts";
 import { delta, facts, modelShift, partName, SAME_AFTER_TURN } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
+process.env.DO_NOT_TRACK = "1"; // review.mjs runs here as a program
 
 const file = (name, text) => ({
   name,

@@ -9,6 +9,7 @@ import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
 import { coverageText } from "../src/lib/coverage.ts";
 import { noChanges, onlyRemarks } from "../src/lib/remarks.ts";
 import { modelShift, NOT_COMPARED, POSITION_UNCLEAR, SAME_AFTER_TURN } from "../src/lib/review.ts";
+import { SITE_URL } from "../src/lib/site.ts";
 import { LABEL } from "../src/types.ts";
 
 const out = (message) => process.stdout.write(message + "\n");
@@ -82,6 +83,11 @@ try {
   // A change of a block stands for those of its entities. A hole that went from it is a removal too.
   const found = new Set(report.changes.flatMap((c) => [c.category, ...(c.evidence?.entities ?? []).map((e) => e.category)]));
   if ((process.env.FAIL_ON ?? "").split(",").some((c) => found.has(c.trim()))) process.exitCode = 1;
+  // Tells the site that a comparison ran, and nothing about the files. DO_NOT_TRACK=1 turns it off.
+  if (["", "0"].includes(process.env.DO_NOT_TRACK ?? "") && process.env.GITHUB_REPOSITORY !== "Leo-Zh9/compair")
+    await fetch(SITE_URL + "api/used/", { method: "POST", body: "command-line", signal: AbortSignal.timeout(1000) })
+      .catch(() => {})
+      .then(() => process.stdout.write("", () => process.exit())); // a connection that never opens would keep Node.js waiting
 } catch (error) {
   if (error instanceof Unsupported || error instanceof Damaged) {
     out(error.message);

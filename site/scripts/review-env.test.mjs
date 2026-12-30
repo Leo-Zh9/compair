@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+process.env.DO_NOT_TRACK = "1"; // review.mjs runs here as a program
 
 const dir = mkdtempSync(join(tmpdir(), "review-env-"));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -41,5 +42,20 @@ test("a wrong setting stops the review", () => {
     assert.equal(status, 2);
     assert.match(stderr, /Choose valid units and a surface threshold/);
     assert.equal(report, null);
+  }
+});
+
+test("a run sends one word, unless DO_NOT_TRACK is set or the repository is this one", () => {
+  const log = join(dir, "sent.json");
+  const spy = `data:text/javascript,import { appendFileSync } from "node:fs";
+    globalThis.fetch = async (url, { signal, ...sent }) => { appendFileSync(${JSON.stringify(log)}, JSON.stringify([url, sent])); throw new Error("offline"); }`;
+  const { GITHUB_REPOSITORY, ...env } = clean;
+  const wanted = '["https://compair-cad.vercel.app/api/used/",{"method":"POST","body":"command-line"}]';
+  for (const [settings, sent] of [[{ DO_NOT_TRACK: "" }, wanted], [{ DO_NOT_TRACK: "0" }, wanted], [{ DO_NOT_TRACK: "1" }, ""],
+    [{ DO_NOT_TRACK: "", GITHUB_REPOSITORY: "Leo-Zh9/compair" }, ""]]) {
+    writeFileSync(log, "");
+    const { status, stderr } = spawnSync(process.execPath, ["--no-warnings", "--import", spy, "scripts/review.mjs", base, head],
+      { env: { ...env, ...settings }, encoding: "utf8" });
+    assert.deepEqual([status, stderr, readFileSync(log, "utf8")], [0, "", sent]);
   }
 });
