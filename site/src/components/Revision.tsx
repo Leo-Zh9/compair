@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { asset } from "@/lib/paths";
 import { sampleByName } from "@/lib/samples";
 import { DEFAULT_SAMPLE } from "@/lib/site";
@@ -11,6 +11,9 @@ const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(
 const rest = [0, 0, 1];
 // The length of a wipe in milliseconds.
 const WIPE = 560;
+
+// Strokes of the light on the rim, in percent of the way round. The longer ones reach further both ways, so together they fade at both ends.
+const tails = Array.from({ length: 16 }, (_, index) => 1.5 * (index + 1));
 
 export function Revision() {
   const [after, setAfter] = useState(true);
@@ -218,6 +221,10 @@ export function Revision() {
           <a href={"https://github.com/" + sample.repo}>Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
         </small>
       </figcaption>
+      <svg className="assembly-rim" aria-hidden="true">
+        <rect />
+        {tails.map((tail) => <rect key={tail} pathLength={100} strokeDasharray={`${1.25 * tail} ${100 - 1.25 * tail}`} style={{ "--tail": tail } as CSSProperties} />)}
+      </svg>
     </figure>
   );
 }

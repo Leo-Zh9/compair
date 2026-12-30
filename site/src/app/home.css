@@ -416,22 +416,37 @@ html[data-studio-theme="dark"] .home,
   position: relative;
   margin: 0;
   min-width: 0;
-  isolation: isolate;
-  /* The rim that the panel below leaves open. */
+  /* The room of the rim. */
   padding: 1px;
   border-radius: 12px;
-  background: linear-gradient(var(--home-line-strong) 0 0) var(--home-bg);
+  background: var(--home-bg);
   box-shadow: var(--home-card-shadow);
   overflow: hidden;
 }
 
-.assembly::after {
-  content: "";
+.assembly-rim {
   position: absolute;
-  z-index: -1;
-  inset: 1px;
-  border-radius: 11px;
-  background: var(--home-bg);
+  z-index: 3;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--home-line-strong);
+  pointer-events: none;
+}
+
+.assembly-rim rect {
+  x: 0.5px;
+  y: 0.5px;
+  width: calc(100% - 1px);
+  height: calc(100% - 1px);
+  rx: 11.5px;
+}
+
+.assembly-rim rect + rect {
+  display: none;
+  stroke: var(--rim-light);
+  stroke-opacity: 0.14;
 }
 
 .assembly-title,
@@ -1094,21 +1109,13 @@ html[data-studio-theme="dark"] .home,
   .pitch-glass {
     animation: home-light 10s ease-in-out infinite alternate;
   }
-  /* A light behind the panel, seen only as it passes along the rim. */
-  .assembly::before {
-    content: "";
-    position: absolute;
-    z-index: -2;
-    top: 50%;
-    left: 50%;
-    width: 150%;
-    aspect-ratio: 1;
-    margin: -75% 0 0 -75%;
-    background: conic-gradient(transparent 72%, var(--rim-light) 96%, transparent);
+  .assembly-rim rect + rect {
+    display: inline;
     animation: home-rim 12s linear infinite;
   }
   @keyframes home-rim {
-    to { rotate: 1turn; }
+    from { stroke-dashoffset: calc(var(--tail) * 1px); }
+    to { stroke-dashoffset: calc((var(--tail) - 100) * 1px); }
   }
   @keyframes home-light {
     from { rotate: 7deg; }
