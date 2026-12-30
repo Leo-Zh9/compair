@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 BIN=services/api/bin
 export COMPAIR_GEOM=${COMPAIR_GEOM:-$PWD/workers/geometry/.venv/bin/compair-geom}
 export COMPAIR_CACHE=${COMPAIR_CACHE:-$PWD/.data/cache}
+export DO_NOT_TRACK=1
 OUT=$(mktemp -d)
 
 echo "== revision comparison against fixture ground truth"

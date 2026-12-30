@@ -58,7 +58,7 @@ import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { glideHeight } from "../glideHeight";
 import { seen, type Page } from "@/lib/analytics";
-import { notUsed, used } from "@/lib/usage";
+import { used } from "@/lib/usage";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -861,7 +861,7 @@ export function StudioApp() {
   // history entry contains an opaque token, never files or geometry.
   const localReturn = useRef<{ token: string; restore: () => void } | null>(null);
   const captureLocalReturn = useRef<(() => () => void) | null>(null);
-  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; byDefault?: boolean; issue?: string; beforeInstall?: () => void; onInstall?: () => void }) => {
+  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; issue?: string; beforeInstall?: () => void; onInstall?: () => void }) => {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -937,8 +937,7 @@ export function StudioApp() {
         applyPendingRestore([rev], `sample:${id}`);
       }
       opts?.onInstall?.();
-      if (opts?.byDefault) notUsed("sample", id);
-      else if (!setupInAddress()) used("sample", id);
+      used("sample", id);
       setSampleId(id);
       // The view in a link belongs to the review that it opened.
       if (new URLSearchParams(location.search).get("sample") !== id)
@@ -1220,7 +1219,7 @@ export function StudioApp() {
       urlSample && STUDIO_SAMPLES.some((s) => s.id === urlSample)
         ? urlSample
         : "jubilee-groovemount";
-    void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample), byDefault: chosenSample !== urlSample, issue: linkIssue });
+    void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample), issue: linkIssue });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Run one immutable base-to-revisions batch sequentially with explicit pair settings.
