@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
-import { isRenderedHit, pickHit, shownMeshes } from "../src/components/studio/pickVisibility.ts";
+import { drawnDepth, isRenderedHit, pickHit, shownMeshes } from "../src/components/studio/pickVisibility.ts";
 
 const cam = new PerspectiveCamera(60, 1, 1, 20);
 cam.updateMatrixWorld();
@@ -95,4 +95,32 @@ test("a click picks the small part inside faded ones, and nothing behind a solid
   assert.equal(picked([housing, plate]), housing, "the nearer of two alike");
   assert.equal(picked([housing, part(40, -10, 0.05)]).scale.x, 0.05, "sizes are as drawn");
   assert.equal(picked([]), undefined);
+});
+
+test("where parts share a face, a click picks the one drawn in front", () => {
+  const camera = new PerspectiveCamera(35, 1, 60, 340);
+  const place = new Group();
+  place.rotation.set(0.37, -0.61, 1.13);
+  const part = (cells, rank, z = 0) => {
+    const mesh = new Mesh(new BoxGeometry(60, 60, 8, cells, cells, 1), new MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: rank / 8, polygonOffsetUnits: rank * 5 }));
+    mesh.position.z = z;
+    place.add(mesh);
+    return mesh;
+  };
+  const front = part(1, 1), behind = part(13, 2), lower = part(1, -7, -1);
+  place.updateMatrixWorld(true);
+  const near = new Set();
+  for (let i = 0; i < 200; i++) {
+    const up = 0.2 + 1.3 * ((i * 0.618) % 1), turn = i * 2.4;
+    camera.position.set(Math.cos(up) * Math.cos(turn), Math.cos(up) * Math.sin(turn), Math.sin(up)).multiplyScalar(200).applyMatrix4(place.matrixWorld);
+    camera.up.set(0, 0, 1);
+    camera.lookAt(new Vector3(20 * Math.sin(i), 20 * Math.cos(3 * i), 4).applyMatrix4(place.matrixWorld));
+    camera.updateMatrixWorld();
+    ray.setFromCamera(new Vector2(), camera);
+    const cast = ray.intersectObjects([behind, lower, front]);
+    near.add(cast[0].object);
+    const drawn = cast.map((h) => ({ object: h.object, depth: drawnDepth(h, camera, 800) })).sort((a, b) => a.depth - b.depth);
+    assert.equal(pickHit(drawn, () => false).object, front, "view " + i);
+  }
+  assert.ok(near.has(behind), "by distance alone, the other part wins in some views");
 });
