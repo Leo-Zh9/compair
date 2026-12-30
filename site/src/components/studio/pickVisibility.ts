@@ -26,3 +26,17 @@ export function isRenderedHit(hit: Intersection<Mesh>, camera: PerspectiveCamera
   const outside = (plane: NonNullable<Material["clippingPlanes"]>[number]) => plane.distanceToPoint(point) < 0;
   return !(material.clipIntersection ? planes.every(outside) : planes.some(outside));
 }
+
+const sizeOf = ({ geometry, matrixWorld }: Mesh) => geometry.boundingSphere!.radius * matrixWorld.getMaxScaleOnAxis();
+
+// What a click picks from the hits along a ray, nearest first. A solid part hides all behind it. In front of it the
+// smallest faded part wins, a screw and not the housing around it, if it is much smaller than the solid part.
+export function pickHit<T extends { object: Mesh }>(hits: T[], isFaded: (mesh: Mesh) => boolean): T | undefined {
+  let best: T | undefined, smallest = Infinity;
+  for (const hit of hits) {
+    const size = sizeOf(hit.object);
+    if (!isFaded(hit.object)) return smallest < size / 3 ? best : hit;
+    if (size < smallest * 0.99) [best, smallest] = [hit, size]; // of two alike, the nearer
+  }
+  return best;
+}
