@@ -43,7 +43,7 @@ export COMPAIR_GEOM="$PWD/workers/geometry/.venv/bin/compair-geom"
 
 The tool caches geometry locally (under the OS user cache directory unless `COMPAIR_CACHE` is set). Use a private cache directory if the inputs are confidential. Installation downloads dependencies; local file comparison does not require a Compair account or upload.
 
-After `diff`, `git` or `reprint`, the tool sends the word `command-line` to [the usage counter](../../site/README.md#comparisons) of Compair, and nothing about you or your files. It waits one second at most. Set `DO_NOT_TRACK=1` to turn this off.
+After `diff`, `git`, `reprint` or `analyze`, the tool sends the word `command-line` to [the usage counter](../../site/README.md#comparisons) of Compair, and nothing about you or your files. It waits one second at most. Set `DO_NOT_TRACK=1` to turn this off.
 
 ## Verify the installation
 

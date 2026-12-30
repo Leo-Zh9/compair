@@ -256,6 +256,7 @@ func analyzeCmd(args []string) {
 		os.Exit(2)
 	}
 	report.Interference(os.Stdout, a, out)
+	countRun()
 }
 
 // verifyIncremental analyses HEAD from scratch and incrementally after BASE, and

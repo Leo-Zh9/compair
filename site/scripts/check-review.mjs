@@ -632,7 +632,7 @@ async function countedUse() {
         await compareFiles(p, [mesh("secret-1.obj", 20), mesh("secret-2.obj", 24)]);
         await counts(p);
 
-        // Nobody chose the first sample of Studio, or the one behind the setup window.
+        // Nobody chose the first sample of Studio, or the one behind the setup window. It counts once someone works with it.
         const other = await open();
         for (const address of ["studio/?sample=voron-tap-r6-r8&setup=1", "studio/"]) {
           await other.goto(site + address);
@@ -640,13 +640,16 @@ async function countedUse() {
           await other.keyboard.press("Shift");
           await counts(other);
         }
-        await other.waitForURL(site + "studio/?sample=jubilee-groovemount");
-        await other.reload();
-        await ready(other);
-        await other.keyboard.press("Shift");
+        await other.locator(".studio-sample-trigger").click();
         await counts(other);
+        await other.keyboard.press("Escape");
+        await other.mouse.click(700, 450);
+        await counts(other, "sample");
         await other.locator(".studio-sample-trigger").click();
         await other.getByRole("option", { name: "Voron Tap", exact: true }).click();
+        await other.waitForURL(site + "studio/?sample=voron-tap-r6-r8");
+        await ready(other);
+        await listed(other).first().click();
         await counts(other, "sample");
 
         await other.goto("about:blank");
