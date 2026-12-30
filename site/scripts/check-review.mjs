@@ -3492,7 +3492,7 @@ async function studioLocalHistory() {
 
 // While a sample is open, the top bar has a menu of the samples.
 // The edge of the inspector follows a mouse, a finger and the keyboard, leaves room beside it and keeps its place.
-// Pulled well past its smallest width, the inspector closes, and opens again as wide as it was.
+// Dragged under its smallest width, the inspector hides, and a tab brings it back at that width.
 async function studioPanelResize() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
@@ -3512,7 +3512,8 @@ async function studioPanelResize() {
         await panel.waitFor();
       };
       const drag = async by => {
-        const x = await panel.evaluate(el => el.getBoundingClientRect().left) + 2, y = height / 2;
+        const grip = await p.locator(".studio-panel-resizer").boundingBox();
+        const x = grip.x + grip.width - 4, y = grip.y + grip.height / 2;
         const send = (type, at) => touch
           ? input.send("Input.dispatchTouchEvent", { type: { down: "touchStart", move: "touchMove", up: "touchEnd" }[type], touchPoints: type === "up" ? [] : [{ x: at, y }] })
           : type === "move" ? p.mouse.move(at, y) : p.mouse[type]();
@@ -3521,28 +3522,36 @@ async function studioPanelResize() {
         await send("move", x + by / 2);
         await send("move", x + by);
         await send("up", x + by);
-        // Let go past its smallest width, it glides shut or back.
+        // It glides to where it was let go.
         await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
         return await panel.count() ? size() : 0;
       };
       await p.goto(root + "studio/?sample=jubilee-groovemount");
       await open();
       assert.equal(await drag(-width), widest, `the widest inspector at ${width}px`);
-      assert.equal(await drag(widest - 320 + 30), 320, `the narrowest inspector at ${width}px`);
+      assert.equal(await drag(widest - 360 + 20), 360, `the narrowest inspector at ${width}px`);
       const kept = await drag(-30);
-      assert.equal(kept, 350);
+      assert.equal(kept, Math.min(390, widest));
       await p.reload();
       await open();
       assert.equal(await size(), kept, "the width is kept");
-      assert.equal(await drag(kept - 320 + 100), 0, `the inspector is pulled closed at ${width}px`);
-      await open();
-      assert.equal(await size(), kept, "the inspector opens as wide as it was");
+      const tab = p.getByRole("button", { name: "Show inspector" });
+      assert.equal(await drag(kept - 360 + 100), 0, `the inspector hides at ${width}px`);
+      await (touch ? tab.tap() : tab.click());
+      assert.equal(await size(), 360, "the tab brings the inspector back at its smallest width");
+      await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
+      assert.equal(await drag(100), 0);
+      assert.equal(await drag(-60), 360, "the tab can be dragged back too");
       if (!touch) {
         const edge = p.getByRole("separator", { name: "Resize inspector" });
         await edge.press("ArrowLeft");
-        assert.equal(await size(), kept + 16);
+        assert.equal(await size(), 376);
         await edge.dblclick();
-        assert.equal(await size(), 340, "a double click resets the width");
+        assert.equal(await size(), 360, "a double click resets the width");
+        await edge.press("ArrowRight");
+        assert.equal(await panel.count(), 0);
+        await tab.press("Enter");
+        assert.equal(await size(), 360, "the keyboard hides it and brings it back");
       }
       await p.close();
     }

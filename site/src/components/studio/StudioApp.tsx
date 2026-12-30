@@ -2875,7 +2875,10 @@ export function StudioApp() {
           />
         )}
 
-        {panelOpen && activeVariant && <PanelResizer width={panelWidth} drawer={drawerViewport} onResize={setPanelWidth} onClose={() => setPanelOpen(false)} />}
+        {activeVariant && (
+          <PanelResizer open={panelOpen} width={panelWidth} drawer={drawerViewport} onResize={setPanelWidth}
+            onOpen={() => setPanelOpen(true)} onClose={() => setPanelOpen(false)} />
+        )}
 
         {/* Docked Right Inspector Panel (340px desktop, slide-over drawer <= 900px) */}
         {panelOpen && activeVariant && (
