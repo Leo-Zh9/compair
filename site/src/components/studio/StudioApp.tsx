@@ -1936,7 +1936,8 @@ export function StudioApp() {
     )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0);
     focusable()[0]?.focus();
     const containFocus = (e: FocusEvent) => {
-      if (e.target instanceof Node && !panel.contains(e.target)) {
+      // It lets go of the focus as soon as it starts to close.
+      if (e.target instanceof Node && !panel.contains(e.target) && !panel.closest('[data-panel-settling="closed"]')) {
         focusable()[0]?.focus();
       }
     };
