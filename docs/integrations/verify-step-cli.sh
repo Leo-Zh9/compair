@@ -9,7 +9,7 @@ if [[ ! -x "$compair" ]]; then
 fi
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-export COMPAIR_CACHE="$work/cache"
+export COMPAIR_CACHE="$work/cache" DO_NOT_TRACK=1
 base="$root/fixtures/controlled/c04_resize_rail/base.step"
 head="$root/fixtures/controlled/c04_resize_rail/head.step"
 

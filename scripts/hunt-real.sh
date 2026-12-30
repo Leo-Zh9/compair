@@ -4,6 +4,7 @@
 # and the STL folders listed under "stl_checks" in datasets/manifest.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export DO_NOT_TRACK=1
 export COMPAIR_GEOM=${COMPAIR_GEOM:-$PWD/workers/geometry/.venv/bin/compair-geom}
 export COMPAIR_CACHE=${COMPAIR_CACHE:-$PWD/.data/cache}
 D=.data/datasets

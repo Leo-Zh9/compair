@@ -465,6 +465,7 @@ func reprintCmd(args []string) {
 	if err != nil {
 		fail(err)
 	}
+	countRun()
 }
 
 // listAll prints one combined answer across all given STEP files.

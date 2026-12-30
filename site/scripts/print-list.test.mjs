@@ -8,6 +8,7 @@ import { BufferAttribute, BufferGeometry, ExtrudeGeometry, Matrix4, Path, Shape,
 import { strToU8, zipSync } from "fflate";
 import { compare } from "../src/formats/compare.ts";
 import { sameTriangles } from "../src/formats/triangles.ts";
+process.env.DO_NOT_TRACK = "1"; // review.mjs runs here as a program
 
 // What the comment of the Action says about prints, from reports that the engine really makes.
 const noCad = () => assert.fail("asked for the CAD kernel");
