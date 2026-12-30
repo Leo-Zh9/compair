@@ -50,7 +50,7 @@ export function ReviewEntry() {
   return (
     <>
       {error === null ? <Studio /> : (
-        <div className="studio-root studio-entry" data-studio-theme={theme}>
+        <div className={"studio-root studio-entry" + (error ? " studio-entry-message" : "")} data-studio-theme={theme}>
           <header className="studio-topbar"><Brand /></header>
           <main className="studio-stage-loading row-start-2 p-4!">
             {error ? (
