@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SampleMenu } from "./SampleMenu";
 import { STUDIO_SAMPLES } from "./studioSamples";
 import { IconExternal, PrScope } from "@/components/PrScope";
@@ -55,6 +55,7 @@ import { fadeTheme } from "@/lib/themeFade";
 import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRecentReviews, saveRecentReview, withOmitted, type RecentReview } from "@/lib/recentReviews";
 import { studioActions, studioHint } from "./studioActions";
 import { LoadingBar } from "./LoadingBar";
+import { PanelResizer } from "./PanelResizer";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { glideHeight } from "../glideHeight";
@@ -493,6 +494,7 @@ export function StudioApp() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [panelOpen, setPanelOpen] = useState(true);
+  const [panelWidth, setPanelWidth] = useState<number>();
   const [drawerViewport, setDrawerViewport] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const panelTriggerRef = useRef<HTMLButtonElement>(null);
@@ -782,8 +784,8 @@ export function StudioApp() {
   // hydrated values before the writer runs, avoiding overwriting saved dark theme/layout)
   useEffect(() => {
     if (!prefsReady) return;
-    writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen });
-  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
+    writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen, panelWidth });
+  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen, panelWidth]);
 
   // Clean up timers on unmount
   useEffect(() => () => {
@@ -1158,6 +1160,7 @@ export function StudioApp() {
     if (saved.fadeUnchanged !== undefined) setFadeUnchanged(saved.fadeUnchanged);
     if (saved.synced !== undefined) setSynced(saved.synced);
 
+    setPanelWidth(saved.panelWidth);
     if (window.innerWidth <= 900) setPanelOpen(false);
     else if (saved.panelOpen !== undefined) setPanelOpen(saved.panelOpen);
 
@@ -2737,7 +2740,11 @@ export function StudioApp() {
       {prPreview && <PrScope preview={prPreview} />}
 
       {/* ── Row 2: Docked Workspace ── */}
-      <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
+      <div
+        className="studio-workspace"
+        data-panel-open={panelOpen && !!activeVariant}
+        style={panelWidth ? { "--panel-size": `${panelWidth}px` } as CSSProperties : undefined}
+      >
         {/* Main Viewport Cell */}
         <main className="studio-viewport-area">
           {activeVariant?.scene.flat ? (
@@ -2867,6 +2874,8 @@ export function StudioApp() {
             onClick={() => setPanelOpen(false)}
           />
         )}
+
+        {panelOpen && activeVariant && <PanelResizer width={panelWidth} drawer={drawerViewport} onResize={setPanelWidth} />}
 
         {/* Docked Right Inspector Panel (340px desktop, slide-over drawer <= 900px) */}
         {panelOpen && activeVariant && (

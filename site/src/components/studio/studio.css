@@ -477,6 +477,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 .studio-root .studio-share-btn:is(:hover, [aria-expanded="true"]) {
   background: var(--review-action-hover);
+  color: var(--studio-ink-inv);
 }
 
 .studio-group-row[data-selected="true"][data-collapsed] {
@@ -626,7 +627,9 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 .studio-workspace {
   grid-row: 2;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--studio-panel-w);
+  /* The panel is as wide as the reviewer left it, and always leaves room for the model. */
+  --panel-now: min(var(--panel-size, var(--studio-panel-w)), 100% - 420px);
+  grid-template-columns: minmax(0, 1fr) var(--panel-now);
   min-width: 0;
   min-height: 0;
   position: relative;
@@ -1351,7 +1354,49 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   z-index: 25;
 }
 
+.studio-panel-resizer {
+  position: absolute;
+  z-index: 36;
+  inset-block: 0;
+  right: calc(var(--panel-now) - 6px);
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.studio-panel-resizer::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 18px);
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--studio-ink-3);
+  opacity: 0.45;
+  transition: opacity 140ms var(--studio-ease), scale 140ms var(--studio-ease);
+}
+
+.studio-panel-resizer:hover::after,
+.studio-panel-resizer:active::after,
+.studio-panel-resizer:focus-visible::after {
+  opacity: 1;
+  scale: 1 1.25;
+}
+
+@media (pointer: coarse) {
+  .studio-panel-resizer {
+    right: calc(var(--panel-now) - 12px);
+    width: 28px;
+  }
+  .studio-panel-resizer::after {
+    left: 20px;
+    opacity: 0.6;
+  }
+}
+
 .studio-panel-header {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1400,6 +1445,12 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   }
   .studio-panel-header .studio-panel-tabs {
     gap: 0;
+  }
+}
+@container (max-width: 310px) {
+  .studio-panel-header .studio-panel-tab {
+    gap: 3px;
+    padding-inline: 3px;
   }
 }
 
@@ -3277,6 +3328,8 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 @media (max-width: 900px) {
   .studio-workspace {
+    /* A strip stays free, so that the edge can be reached and the drawer closed beside it. */
+    --panel-now: min(var(--panel-size, 360px), max(100vw - 48px, 360px), 100vw);
     grid-template-columns: minmax(0, 1fr);
   }
   .studio-workspace[data-panel-open="false"] {
@@ -3299,7 +3352,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
     right: 0;
     bottom: 0;
     height: auto;
-    width: min(360px, 100vw);
+    width: var(--panel-now);
     z-index: 35;
     box-shadow: var(--studio-shadow-popover);
     animation: studio-drawer-in 200ms var(--studio-ease);
