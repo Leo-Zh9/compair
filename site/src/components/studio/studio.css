@@ -3545,6 +3545,13 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
     grid-column: 2;
     grid-row: 2;
   }
+  /* A message screen has only the name in its bar. */
+  .studio-root.studio-entry-message {
+    --studio-topbar-h: 56px;
+  }
+  .studio-entry-message .studio-topbar {
+    grid-template-rows: 46px;
+  }
   .studio-bottom-bar {
     width: max-content;
   }
