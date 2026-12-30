@@ -50,6 +50,7 @@ html[data-studio-theme="light"] .home,
   --glass-deep: #A29C8C;
   --glass-glow: #B4AE9E;
   --glass-stroke: #FFFFFF;
+  --rim-light: rgb(94 86 66 / 0.75);
   --home-pill-active: #FEFDFB;
   --home-pill-shadow: 0 1px 2px rgba(22, 24, 28, 0.1), 0 0 0 0.5px rgba(22, 24, 28, 0.08);
   --home-card-shadow: 0 1px 2px rgba(22, 24, 28, 0.04), 0 10px 30px -16px rgba(22, 24, 28, 0.14);
@@ -79,6 +80,7 @@ html[data-studio-theme="dark"] .home,
   --glass-deep: #262626;
   --glass-glow: #9A9A9A;
   --glass-stroke: #FFFFFF;
+  --rim-light: #FFFFFF;
   --home-pill-active: rgba(255, 255, 255, 0.06);
   --home-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   --home-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 14px 34px -16px rgba(0, 0, 0, 0.58);
@@ -414,12 +416,22 @@ html[data-studio-theme="dark"] .home,
   position: relative;
   margin: 0;
   min-width: 0;
-  border: 1px solid var(--home-line-strong);
+  isolation: isolate;
+  /* The rim that the panel below leaves open. */
+  padding: 1px;
   border-radius: 12px;
-  /* A tint, not a blur: blurring the moving light is slow without a graphics chip. */
-  background: color-mix(in srgb, var(--home-bg) 85%, transparent);
+  background: linear-gradient(var(--home-line-strong) 0 0) var(--home-bg);
   box-shadow: var(--home-card-shadow);
   overflow: hidden;
+}
+
+.assembly::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px;
+  border-radius: 11px;
+  background: var(--home-bg);
 }
 
 .assembly-title,
@@ -1081,6 +1093,22 @@ html[data-studio-theme="dark"] .home,
   }
   .pitch-glass {
     animation: home-light 10s ease-in-out infinite alternate;
+  }
+  /* A light behind the panel, seen only as it passes along the rim. */
+  .assembly::before {
+    content: "";
+    position: absolute;
+    z-index: -2;
+    top: 50%;
+    left: 50%;
+    width: 150%;
+    aspect-ratio: 1;
+    margin: -75% 0 0 -75%;
+    background: conic-gradient(transparent 72%, var(--rim-light) 96%, transparent);
+    animation: home-rim 12s linear infinite;
+  }
+  @keyframes home-rim {
+    to { rotate: 1turn; }
   }
   @keyframes home-light {
     from { rotate: 7deg; }
