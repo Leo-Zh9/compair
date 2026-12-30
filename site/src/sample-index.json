@@ -169,15 +169,15 @@
    "path": "CAD/VORON_Tap_R8.step"
   },
   "counts": {
-   "added": 44,
-   "geometry_modified": 8,
+   "added": 42,
+   "geometry_modified": 9,
    "hierarchy_changed": 1,
-   "metadata_changed": 24,
+   "metadata_changed": 26,
    "position_modified": 18,
-   "quantity_changed": 40,
-   "removed": 41,
+   "quantity_changed": 38,
+   "removed": 39,
    "unresolved_identity": 5
   },
-  "bytes": 2632250
+  "bytes": 2924878
  }
 ]

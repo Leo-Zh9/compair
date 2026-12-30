@@ -1536,7 +1536,7 @@ async function mainReview() {
     await p.goto(root + "compare/?sample=voron-tap-r6-r8&view=wipe&tab=about");
     await ready(p);
     assert.equal(await p.getByRole("tab", { name: "Report" }).getAttribute("aria-selected"), "true");
-    contains(await tab("Report"), ["Five matches need review", "exact STEP pipeline", "1 placement changed", "so it is not listed", "Exact STEP comparison limits", "licensed GPL-3.0"],
+    contains(await tab("Report"), ["Five matches need review", "exact STEP pipeline", "2 placements changed", "so they are not listed", "Exact STEP comparison limits", "licensed GPL-3.0"],
       ["Z probe carriage", "records", missed]);
     console.log("the Report tab does not repeat the page");
 

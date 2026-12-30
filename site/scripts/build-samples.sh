@@ -17,8 +17,8 @@ export COMPAIR_EQUIVALENCE_BUDGET_S="${COMPAIR_EQUIVALENCE_BUDGET_S:-3000}"
 records="$repo/services/api/internal/sample/testdata"
 data="${COMPAIR_DATASETS:-$repo/.data/datasets}"
 
-# Same key the Go runner uses: first 12 hex of sha256(last line of `compair-geom version`).
-version="$(printf '%s' "$("$COMPAIR_GEOM" version | tail -1)" | shasum -a 256 | cut -c1-12)"
+# Same key the Go runner uses: first 12 hex of sha256(last line of `compair-geom version`) and artifactCacheVersion.
+version="$(printf '%s' "$("$COMPAIR_GEOM" version | tail -1)" | shasum -a 256 | cut -c1-12)-artifacts-v1"
 
 names=("$@")
 if [ ${#names[@]} -eq 0 ]; then

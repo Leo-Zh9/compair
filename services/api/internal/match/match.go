@@ -84,13 +84,14 @@ type Result struct {
 }
 
 type matcher struct {
-	o          Options
-	b, h       *graph.Assembly
-	bh, hb     map[string]string // certain def matches
-	ambiguous  map[string]bool   // def keys (either side) in an ambiguous match
-	out        []DefMatch
-	qb, qh     map[string]int
-	pb, ph     map[string]map[[3]int64]int // def -> world positions of its occurrences
+	o         Options
+	b, h      *graph.Assembly
+	bh, hb    map[string]string // certain def matches
+	ambiguous map[string]bool   // def keys (either side) in an ambiguous match
+	out       []DefMatch
+	qb, qh    map[string]int
+	pb, ph    map[string]map[[3]int64]int // def -> world positions of its occurrences
+	xb, xh    map[string]box              // world box of each part that is there once
 }
 
 const occurrenceLimit = 500000
@@ -113,8 +114,70 @@ func positions(a *graph.Assembly) map[string]map[[3]int64]int {
 	return out
 }
 
-// placementOverlap: share of occurrences that sit at the same world origin.
+type box struct{ lo, hi [3]float64 }
+
+// boxes gives the world box of each part that occurs once. Repeated parts are mostly hardware, where
+// another part in the same place is a replacement.
+func boxes(a *graph.Assembly) map[string]box {
+	out := map[string]box{}
+	occ, err := a.Occurrences(occurrenceLimit)
+	if err != nil {
+		return out
+	}
+	count := map[string]int{}
+	for _, o := range occ {
+		count[o.Def]++
+	}
+	for _, o := range occ {
+		p := a.Defs[o.Def].Props
+		if p == nil || count[o.Def] > 1 {
+			continue
+		}
+		var x box
+		for r := range 3 {
+			x.lo[r], x.hi[r] = o.World[r*4+3], o.World[r*4+3]
+			for c := range 3 {
+				u, v := o.World[r*4+c]*p.BBox[c], o.World[r*4+c]*p.BBox[c+3]
+				x.lo[r] += min(u, v)
+				x.hi[r] += max(u, v)
+			}
+		}
+		out[o.Def] = x
+	}
+	return out
+}
+
+func (x box) volume() float64 {
+	v := 1.0
+	for r := range 3 {
+		v *= max(0, x.hi[r]-x.lo[r])
+	}
+	return v
+}
+
+// samePlace: the two parts fill nearly the same box and have similar shapes. An exporter can move the
+// origin of a part, so the origin alone does not tell. The box alone does not either: a replacement fits
+// where the old part was.
+func (m *matcher) samePlace(bk, hk string) bool {
+	b, inBase := m.xb[bk]
+	h, inHead := m.xh[hk]
+	if !inBase || !inHead {
+		return false
+	}
+	var both box
+	for r := range 3 {
+		both.lo[r], both.hi[r] = max(b.lo[r], h.lo[r]), min(b.hi[r], h.hi[r])
+	}
+	shared := both.volume()
+	return shared > 0.9*(b.volume()+h.volume()-shared) && GeometrySimilarity(m.b.Defs[bk], m.h.Defs[hk]) >= 0.5
+}
+
+// placementOverlap: share of occurrences that sit at the same world origin, or all of them if the part
+// is in the same place with another origin.
 func (m *matcher) placementOverlap(bk, hk string) float64 {
+	if m.samePlace(bk, hk) {
+		return 1
+	}
 	a, b := m.pb[bk], m.ph[hk]
 	na, nb, same := 0, 0, 0
 	for _, v := range a {
@@ -135,6 +198,7 @@ func Match(b, h *graph.Assembly, o Options) *Result {
 		ambiguous: map[string]bool{}, out: []DefMatch{}, qb: b.Quantities(), qh: h.Quantities()}
 	if o.Geometry {
 		m.pb, m.ph = positions(b), positions(h)
+		m.xb, m.xh = boxes(b), boxes(h)
 	}
 	// The two roots are the compared product by definition.
 	if b.Defs[b.Root].Kind == h.Defs[h.Root].Kind && (o.Context || o.Geometry) {
