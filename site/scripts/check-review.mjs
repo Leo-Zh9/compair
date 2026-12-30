@@ -1961,6 +1961,7 @@ const groups = [
     studioLocalHistory,
     studioSampleMenu,
     studioPanelResize,
+    studioLeaves,
     earlierSaves,
     checkResponsive,
     checkCompactSplit,
@@ -3657,6 +3658,42 @@ async function studioPanelResize() {
       await p.close();
     }
     console.log("the edge of the inspector follows a mouse, a finger and the keyboard, and keeps its place");
+  } finally {
+    await browser.close();
+  }
+}
+
+// What closes plays its entrance backwards, and leaves nothing behind. With reduced motion it goes at once.
+async function studioLeaves() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion });
+      p.setDefaultTimeout(18000);
+      await p.goto(root + "studio/?sample=jubilee-groovemount");
+      await p.getByLabel("Inspector", { exact: true }).waitFor();
+      await p.evaluate(() => {
+        window.left = [];
+        new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(n => {
+          if (n.dataset?.leaving !== undefined) window.left.push(n.className.split(" ")[0]);
+        }))).observe(document.body, { subtree: true, childList: true });
+      });
+      const settled = () => p.waitForFunction(() => document.getAnimations().every(a => a.effect.getComputedTiming().endTime === Infinity || a.playState === "finished"));
+      for (const name of [/^Share/, "Keyboard shortcuts", /^Sample/, "Files and versions"]) {
+        const trigger = p.getByRole("button", { name }).first();
+        await trigger.click();
+        await settled();
+        await p.keyboard.press("Escape");
+        await p.waitForFunction(() => !document.querySelector("[data-leaving]"));
+        assert.equal(await p.locator(".studio-popover-surface").count(), 0, `${name} is gone`);
+      }
+      assert.deepEqual(await p.evaluate(() => window.left), reducedMotion === "reduce" ? [] :
+        ["studio-share-popover", "studio-shortcuts-popover", "studio-cat-popover", "studio-modal-backdrop"]);
+      await p.close();
+    }
+    console.log("menus and windows close the way they opened, and at once with reduced motion");
   } finally {
     await browser.close();
   }

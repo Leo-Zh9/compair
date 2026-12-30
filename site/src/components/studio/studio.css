@@ -2569,7 +2569,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   gap: 10px;
   z-index: 50;
   animation: studio-pop-in 160ms var(--studio-ease);
-  transform-origin: top right;
+  transform-origin: calc(100% - 120px) top; /* the Share button */
 }
 
 .studio-share-head {
@@ -2703,7 +2703,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 @keyframes studio-pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-4px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -3222,15 +3222,10 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   color: var(--studio-ink-inv);
   font-size: var(--ui-text-md);
   font-weight: 500;
-  transition: background-color 140ms var(--studio-ease), transform 140ms var(--studio-spring);
 }
 
 .studio-primary-btn:hover:not(:disabled) {
   background: var(--studio-accent-btn-hover);
-}
-
-.studio-primary-btn:active:not(:disabled) {
-  transform: scale(0.985);
 }
 
 .studio-primary-btn:disabled {
@@ -3279,6 +3274,13 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 @keyframes studio-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* Buttons give a little when pressed, and come back as smoothly. Rows as wide as a list stay still. */
+.studio-root button:not(:disabled, [aria-disabled="true"], [role="option"], [class*="-row"], [class*="-main-btn"]) {
+  transition: background-color 140ms var(--studio-ease), color 140ms var(--studio-ease),
+    border-color 140ms var(--studio-ease), opacity 140ms var(--studio-ease), scale 140ms var(--studio-ease);
+  &:active { scale: 0.97; }
 }
 
 /* ── Responsive Breakpoints ────────────────────────────────────────────── */

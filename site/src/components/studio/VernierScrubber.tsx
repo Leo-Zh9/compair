@@ -5,6 +5,7 @@ import type { DragMode, OverlayFocus, SingleMode, StudioLayout } from "./StudioV
 
 import { studioActions, studioHint } from "./studioActions";
 import { LoadingBar } from "./LoadingBar";
+import { leaves } from "./leaves";
 
 const SINGLE_MODES = ["standard", "wipe", "overlay"] as const;
 
@@ -213,13 +214,13 @@ export function VernierScrubber({
     <>
       {/* Secondary Contextual Tray — sits cleanly 8px above the locked primary bottom bar */}
       {hasTray && (
-        <div className="studio-tray-anchor" data-alone={(empty && !!progressMessage) || undefined}>
+        <div ref={leaves} className="studio-tray-anchor" data-alone={(empty && !!progressMessage) || undefined}>
           {progressMessage ? (
             <LoadingBar onCancel={onCancelProgress}>{progressMessage}</LoadingBar>
           ) : (
             <>
               {showWipeTray && (
-                <div className="studio-tray studio-surface-bar" role="toolbar" aria-label="Before and after wipe">
+                <div ref={leaves} className="studio-tray studio-surface-bar" role="toolbar" aria-label="Before and after wipe">
                   <span className="studio-tray-label studio-tray-name">{baseLabel}</span>
                   <div
                     ref={rulerRef}
@@ -311,7 +312,7 @@ export function VernierScrubber({
               )}
 
               {showOverlayTray && (
-                <div className="studio-tray studio-surface-bar" role="toolbar" aria-label="Overlay foreground revision">
+                <div ref={leaves} className="studio-tray studio-surface-bar" role="toolbar" aria-label="Overlay foreground revision">
                   <span className="studio-tray-label">Foreground</span>
                   <div className="studio-overlay-seg" role="group" aria-label="Foreground revision">
                     <button
@@ -337,7 +338,7 @@ export function VernierScrubber({
               )}
 
               {showHiddenBtn && (
-                <div className="studio-tray studio-surface-bar">
+                <div ref={leaves} className="studio-tray studio-surface-bar">
                   <button
                     type="button"
                     className="studio-tray-btn"

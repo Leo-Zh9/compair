@@ -201,31 +201,34 @@
   }
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes fadeSlide {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 .btn:active:not(:disabled) {
   transform: scale(0.98);
 }
 
 dialog::backdrop {
   background: rgb(0 0 0 / 0.7);
+}
+
+/* The same way in and out. */
+dialog,
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity 170ms ease-out,
+    translate 170ms ease-out,
+    display 170ms allow-discrete,
+    overlay 170ms allow-discrete;
+}
+dialog { translate: 0 4px; }
+dialog[open],
+dialog[open]::backdrop {
+  opacity: 1;
+  translate: none;
+}
+@starting-style {
+  dialog[open],
+  dialog[open]::backdrop { opacity: 0; }
+  dialog[open] { translate: 0 4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -271,9 +274,6 @@ dialog.setup {
   max-height: calc(100dvh - var(--modal-top) - 16px);
   overscroll-behavior: contain;
   scrollbar-width: thin;
-}
-dialog[open] {
-  animation: fadeSlide 170ms ease-out;
 }
 .dialog-inner {
   padding: clamp(18px, 3vw, 28px);

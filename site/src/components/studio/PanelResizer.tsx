@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 
 /** The narrowest inspector whose tabs, counts and part names still have room. Also where it starts. */
 const MIN = 360;
@@ -22,13 +22,20 @@ const least = (space: HTMLElement) => Math.min(MIN, space.clientWidth);
 /** The docked panel leaves room for the model, the drawer a strip beside it. As in studio.css. */
 const widest = (space: number, drawer: boolean) => drawer ? Math.min(Math.max(space - 48, MIN), space) : space - 420;
 const slide = (space: HTMLElement, to: "open" | "closed") => {
+  const shown = space.querySelector<HTMLElement>(".studio-panel")!.offsetWidth;
   space.dataset.panelSettling = to;
-  space.style.setProperty("--panel-slide", to === "open" ? "0px" : `${least(space)}px`);
+  space.style.setProperty("--panel-slide", to === "open" ? "0px" : `${shown}px`);
 };
+
+export interface PanelEdge {
+  /** Slides the inspector away, then closes it. A second call on the way brings it back. */
+  hide: () => void;
+}
 
 /** The edge of the inspector. A drag resizes it without a render. Dragged under its smallest width the inspector hides,
  * and leaves a tab to click or drag it back with. */
-export function PanelResizer({ open, width, drawer, onResize, onOpen, onClose }: {
+export function PanelResizer({ ref, open, width, drawer, onResize, onOpen, onClose }: {
+  ref: Ref<PanelEdge>;
   open: boolean;
   width?: number;
   drawer: boolean;
@@ -44,18 +51,26 @@ export function PanelResizer({ open, width, drawer, onResize, onOpen, onClose }:
   const fit = (space: HTMLElement, value: number) =>
     Math.round(Math.max(least(space), Math.min(value, widest(space.clientWidth, drawer))));
   const shown = (space: HTMLElement) => space.querySelector<HTMLElement>(".studio-panel")!.offsetWidth;
-  const hide = () => {
-    onResize(undefined);
-    onClose();
-  };
   const settle = (space: HTMLElement, then?: () => void) => {
     window.clearTimeout(settling.current);
     settling.current = window.setTimeout(() => {
       if (then) return then();
       space.style.removeProperty("--panel-slide");
       delete space.dataset.panelSettling;
-    }, SETTLE_MS);
+    }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : SETTLE_MS);
   };
+  const hide = () => {
+    const space = handle.current!.parentElement!;
+    if (!open) return;
+    if (space.dataset.panelSettling === "closed") {
+      slide(space, "open");
+      settle(space);
+    } else {
+      slide(space, "closed");
+      settle(space, onClose);
+    }
+  };
+  useImperativeHandle(ref, () => ({ hide }));
 
   // The inspector glides in from the edge of the screen when it is opened, not when the page loads.
   useLayoutEffect(() => {
@@ -106,7 +121,10 @@ export function PanelResizer({ open, width, drawer, onResize, onOpen, onClose }:
     const at = drag.current, space = e.currentTarget.parentElement!;
     drag.current = undefined;
     if (!at || !open) return;
-    if (at.hidden) return settle(space, hide);
+    if (at.hidden) return settle(space, () => {
+      onResize(undefined);
+      onClose();
+    });
     if (at.width) onResize(at.width);
     settle(space);
   };
