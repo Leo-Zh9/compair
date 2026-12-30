@@ -3,6 +3,7 @@ import { SITE_URL } from "./site.ts";
 export type Use = "own-files" | "sample" | "pull-request";
 
 const KEY = "compair:used";
+const COPY = "https://leo-zh9.github.io"; // the same site on GitHub Pages
 const ACTIONS = ["pointerdown", "keydown", "wheel"];
 let counted: unknown[] = []; // the UTC day, then what this tab has counted on it
 let waiting: [Use, string] | undefined;
@@ -12,25 +13,18 @@ if (typeof window !== "undefined")
 
 function act(event: Event) {
   if (!event.isTrusted) return;
-  for (const action of ACTIONS) window.removeEventListener(action, act, { capture: true });
   acted = true;
-  count();
+  // Studio opens a sample by itself, so a sample counts when someone works with it.
+  if (waiting && (waiting[0] !== "sample" || (event.target as Element).closest?.(".studio-viewport-area, .studio-panel"))) count();
 }
 
 // Called when a comparison is shown. The kind is all that is sent. What was compared stays in this
 // tab, so that the same comparison counts once a day.
 export function used(kind: Use, thing: string): void {
-  if (!counts()) return;
+  if (navigator.webdriver || ![new URL(SITE_URL).origin, COPY].includes(location.origin)) return;
   waiting = [kind, thing];
-  if (acted) count();
+  if (acted && kind !== "sample") count();
 }
-
-// For a sample that nobody chose. It is in the address afterwards, so a reload would look like a choice.
-export function notUsed(kind: Use, thing: string): void {
-  if (counts()) isNew(`${kind} ${thing}`);
-}
-
-const counts = () => location.origin + "/" === SITE_URL && !navigator.webdriver;
 
 function count() {
   if (waiting && isNew(waiting.join(" "))) void send(waiting[0]);
@@ -63,7 +57,7 @@ function saved(): unknown[] {
 // Whether it arrives changes nothing on the page.
 async function send(kind: Use) {
   try {
-    await fetch("/api/used/", { method: "POST", body: kind, keepalive: true, credentials: "omit", priority: "low" });
+    await fetch(SITE_URL + "api/used/", { method: "POST", body: kind, mode: "no-cors", keepalive: true, credentials: "omit", priority: "low" });
   } catch {
     return;
   }
