@@ -1968,6 +1968,7 @@ const groups = [
     studioSampleMenu,
     studioPanelResize,
     studioTooltips,
+    studioMenusFit,
     studioLeaves,
     earlierSaves,
     checkResponsive,
@@ -3708,6 +3709,38 @@ async function studioLocalHistory() {
 // While a sample is open, the top bar has a menu of the samples.
 // The edge of the inspector follows a mouse, a finger and the keyboard, leaves room beside it and keeps its place.
 // Dragged under its smallest width, the inspector hides, and a tab brings it back at that width.
+async function studioMenusFit() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 844, height: 390 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(18000);
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+    const inside = async (menu, name) => {
+      const box = await menu.boundingBox(), { width, height } = p.viewportSize();
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, `${name} is inside the window`);
+    };
+    for (const [button, menu] of [[/^Sample:/, p.getByRole("listbox", { name: "Samples" })], ["Share link", p.getByRole("dialog", { name: "Share link" })],
+      ["Keyboard shortcuts", p.getByRole("dialog", { name: "Keyboard shortcuts" })]]) {
+      await p.getByRole("button", { name: button }).click();
+      await menu.waitFor();
+      await inside(menu, String(button));
+      await p.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+    }
+    await p.getByRole("button", { name: /^Open inspector/ }).click();
+    const filter = p.getByRole("button", { name: "Filter changes by category" }), categories = p.getByRole("listbox", { name: "Change categories" });
+    await filter.click();
+    await inside(categories, "the change filter");
+    const last = categories.getByRole("option").last(), name = await last.locator(".studio-cat-option-label").textContent();
+    await last.click();
+    await categories.waitFor({ state: "hidden" });
+    assert.ok((await filter.textContent()).includes(name), "the last category can be chosen");
+    console.log("menus stay inside a low window, down to their last choice");
+  } finally { await browser.close(); }
+}
+
 async function studioTooltips() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });

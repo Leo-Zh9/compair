@@ -1718,6 +1718,9 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   left: 10px;
   right: 10px;
   min-width: 0;
+  max-height: calc(100dvh - var(--menu-top, var(--studio-topbar-h)) - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border-radius: var(--studio-radius-card);
   display: grid;
@@ -3199,20 +3202,6 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 .studio-precision-trigger[aria-expanded="true"] {
   border-color: var(--studio-ink-3);
   background: var(--studio-surface-hover);
-}
-
-.studio-precision-popover {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  right: 0;
-  min-width: 152px;
-  padding: 5px;
-  border-radius: var(--studio-radius-ctrl);
-  display: grid;
-  gap: 2px;
-  z-index: 60;
-  animation: studio-pop-in 140ms var(--studio-ease);
-  transform-origin: bottom right;
 }
 
 .studio-root .studio-primary-btn {

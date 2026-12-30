@@ -2010,6 +2010,7 @@ export function StudioApp() {
   useEffect(() => {
     if (catMenuOpen) {
       const menu = catMenuRef.current;
+      menu?.style.setProperty("--menu-top", `${menu.getBoundingClientRect().bottom + 4}px`);
       (menu?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
         ?? menu?.querySelector<HTMLElement>('[role="option"]'))?.focus();
     }
