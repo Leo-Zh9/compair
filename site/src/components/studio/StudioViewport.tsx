@@ -2117,6 +2117,8 @@ export function StudioViewport(props: StudioViewportProps) {
           <Canvas
             frameloop="demand"
             dpr={[1, 2]}
+            // By default the model waits for a resize to end, and trails the edge of the inspector.
+            resize={{ debounce: 0 }}
             gl={{ antialias: true, alpha: true, localClippingEnabled: true, powerPreference: "high-performance" }}
             camera={cameraProps}
             style={{ position: "absolute", inset: 0, touchAction: "none" }}

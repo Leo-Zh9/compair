@@ -623,13 +623,20 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   .studio-root[data-pr-scope="true"] .studio-panel { top: calc(var(--studio-topbar-h) + var(--studio-pr-scope-h)); }
 }
 
+/* How much of the inspector is past the edge of the screen, while it is pulled closed. */
+@property --panel-slide {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* ── Row 2: Docked Workspace Grid ──────────────────────────────────────── */
 .studio-workspace {
   grid-row: 2;
   display: grid;
   /* The panel is as wide as the reviewer left it, and always leaves room for the model. */
   --panel-now: min(var(--panel-size, var(--studio-panel-w)), 100% - 420px);
-  grid-template-columns: minmax(0, 1fr) var(--panel-now);
+  grid-template-columns: minmax(0, 1fr) calc(var(--panel-now) - var(--panel-slide));
   min-width: 0;
   min-height: 0;
   position: relative;
@@ -638,6 +645,16 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 .studio-workspace[data-panel-open="false"] {
   grid-template-columns: minmax(0, 1fr);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-workspace[data-panel-settling] {
+    transition: --panel-slide 180ms var(--studio-ease);
+  }
+  .studio-workspace[data-panel-settling="closed"] .studio-panel-backdrop {
+    opacity: 0;
+    transition: opacity 180ms var(--studio-ease);
+  }
 }
 
 .studio-viewport-area {
@@ -1348,6 +1365,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   min-width: 0;
   min-height: 0;
   height: 100%;
+  margin-right: calc(-1 * var(--panel-slide));
   background: var(--studio-surface-panel);
   border-left: 1px solid var(--studio-hairline-strong);
   overflow: hidden;
@@ -1358,7 +1376,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   position: absolute;
   z-index: 36;
   inset-block: 0;
-  right: calc(var(--panel-now) - 6px);
+  right: calc(var(--panel-now) - var(--panel-slide) - 6px);
   width: 12px;
   cursor: col-resize;
   touch-action: none;
@@ -1386,7 +1404,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 @media (pointer: coarse) {
   .studio-panel-resizer {
-    right: calc(var(--panel-now) - 12px);
+    right: calc(var(--panel-now) - var(--panel-slide) - 12px);
     width: 28px;
   }
   .studio-panel-resizer::after {

@@ -1859,6 +1859,7 @@ const groups = [
     studioUnitRefit,
     studioLocalHistory,
     studioSampleMenu,
+    studioPanelResize,
     earlierSaves,
     checkResponsive,
     checkCompactSplit,
@@ -3490,6 +3491,67 @@ async function studioLocalHistory() {
 }
 
 // While a sample is open, the top bar has a menu of the samples.
+// The edge of the inspector follows a mouse, a finger and the keyboard, leaves room beside it and keeps its place.
+// Pulled well past its smallest width, the inspector closes, and opens again as wide as it was.
+async function studioPanelResize() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const [width, height, touch, widest] of [[1280, 800, false, 860], [820, 1180, true, 772], [390, 844, true, 360]]) {
+      const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
+      p.setDefaultTimeout(18000);
+      const input = await p.context().newCDPSession(p);
+      const panel = p.getByLabel("Inspector", { exact: true });
+      const size = () => panel.evaluate(el => el.offsetWidth);
+      const open = async () => {
+        await p.locator(".studio-files-trigger-ver, .studio-sample-trigger").first().waitFor();
+        const button = p.getByRole("button", { name: /^Open inspector panel/ });
+        await button.or(panel).first().waitFor();
+        if (!await panel.count()) await (touch ? button.tap() : button.click());
+        await panel.waitFor();
+      };
+      const drag = async by => {
+        const x = await panel.evaluate(el => el.getBoundingClientRect().left) + 2, y = height / 2;
+        const send = (type, at) => touch
+          ? input.send("Input.dispatchTouchEvent", { type: { down: "touchStart", move: "touchMove", up: "touchEnd" }[type], touchPoints: type === "up" ? [] : [{ x: at, y }] })
+          : type === "move" ? p.mouse.move(at, y) : p.mouse[type]();
+        if (!touch) await p.mouse.move(x, y);
+        await send("down", x);
+        await send("move", x + by / 2);
+        await send("move", x + by);
+        await send("up", x + by);
+        // Let go past its smallest width, it glides shut or back.
+        await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
+        return await panel.count() ? size() : 0;
+      };
+      await p.goto(root + "studio/?sample=jubilee-groovemount");
+      await open();
+      assert.equal(await drag(-width), widest, `the widest inspector at ${width}px`);
+      assert.equal(await drag(widest - 320 + 30), 320, `the narrowest inspector at ${width}px`);
+      const kept = await drag(-30);
+      assert.equal(kept, 350);
+      await p.reload();
+      await open();
+      assert.equal(await size(), kept, "the width is kept");
+      assert.equal(await drag(kept - 320 + 100), 0, `the inspector is pulled closed at ${width}px`);
+      await open();
+      assert.equal(await size(), kept, "the inspector opens as wide as it was");
+      if (!touch) {
+        const edge = p.getByRole("separator", { name: "Resize inspector" });
+        await edge.press("ArrowLeft");
+        assert.equal(await size(), kept + 16);
+        await edge.dblclick();
+        assert.equal(await size(), 340, "a double click resets the width");
+      }
+      await p.close();
+    }
+    console.log("the edge of the inspector follows a mouse, a finger and the keyboard, and keeps its place");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function studioSampleMenu() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
