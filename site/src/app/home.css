@@ -419,7 +419,8 @@ html[data-studio-theme="dark"] .home,
   /* The room of the rim. */
   padding: 1px;
   border-radius: 12px;
-  background: var(--home-bg);
+  /* A tint, not a blur: blurring the moving light is slow without a graphics chip. */
+  background: color-mix(in srgb, var(--home-bg) 80%, transparent);
   box-shadow: var(--home-card-shadow);
   overflow: hidden;
 }
@@ -446,7 +447,7 @@ html[data-studio-theme="dark"] .home,
 .assembly-rim rect + rect {
   display: none;
   stroke: var(--rim-light);
-  stroke-opacity: 0.14;
+  stroke-opacity: 0.075;
 }
 
 .assembly-title,

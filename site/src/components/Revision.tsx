@@ -13,7 +13,7 @@ const rest = [0, 0, 1];
 const WIPE = 560;
 
 // Strokes of the light on the rim, in percent of the way round. The longer ones reach further both ways, so together they fade at both ends.
-const tails = Array.from({ length: 16 }, (_, index) => 1.5 * (index + 1));
+const tails = Array.from({ length: 32 }, (_, index) => 0.75 * (index + 1));
 
 export function Revision() {
   const [after, setAfter] = useState(true);
