@@ -1606,7 +1606,10 @@ export function StudioApp() {
   const toggleRemoved = useCallback(() => {
     if (!removedKeys.size) return;
     if (!hideRemoved) {
-      const left = selection.filter((target) => !hideKeysOf(target).every((k) => removedKeys.has(k)));
+      const left = selection.filter((target) => {
+        const keys = hideKeysOf(target);
+        return !keys.length || keys.some((k) => !removedKeys.has(k));
+      });
       if (left.length < selection.length) setSelection(left);
       if (!left.length) setIsolated(false);
     }
