@@ -3638,6 +3638,7 @@ async function studioPanelResize() {
       const kept = await drag(-30);
       assert.equal(kept, Math.min(390, widest));
       await p.reload();
+      await p.locator("canvas").first().waitFor(); // the page has read what it saved
       await open();
       assert.equal(await size(), kept, "the width is kept");
       const tab = p.getByRole("button", { name: "Show inspector" });
