@@ -9,7 +9,7 @@ import (
 
 var counter = "https://compair-cad.vercel.app/api/used/"
 
-// countRun tells the site that a comparison ran. It sends the word "command-line" and nothing about the files.
+// countRun tells the site that a command finished. It sends the word "command-line" and nothing about the files.
 // DO_NOT_TRACK=1 turns it off, and the workflows of this repository do not count.
 func countRun() {
 	if off := os.Getenv("DO_NOT_TRACK"); off != "" && off != "0" || os.Getenv("GITHUB_REPOSITORY") == "Leo-Zh9/compair" {
