@@ -425,30 +425,65 @@ html[data-studio-theme="dark"] .home,
   overflow: hidden;
 }
 
+/* A light that runs round the frame: a strip slides along each side (i) and an arc fades at each corner (b). Only
+   transforms and opacity move, so it costs little without a graphics chip too. */
 .assembly-rim {
+  --radius: 12px;
+  --arc: calc((var(--radius) - 0.5px) * 1.5708);
+  --wide: calc(100cqw - 2 * var(--radius));
+  --tall: calc(100cqh - 2 * var(--radius));
+  --round: calc(2 * var(--wide) + 2 * var(--tall) + 4 * var(--arc));
   position: absolute;
   z-index: 3;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: var(--home-line-strong);
+  container-type: size;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--home-line-strong);
   pointer-events: none;
 }
 
-.assembly-rim rect {
-  x: 0.5px;
-  y: 0.5px;
-  width: calc(100% - 1px);
-  height: calc(100% - 1px);
-  rx: 11.5px;
+.assembly-rim > * {
+  display: none;
+  position: absolute;
+  transform-origin: 0 0;
 }
 
-.assembly-rim rect + rect {
-  display: none;
-  stroke: var(--rim-light);
-  stroke-opacity: 0.075;
+.assembly-rim i {
+  width: var(--wide);
+  height: 1px;
+  overflow: hidden;
 }
+
+.assembly-rim i::before {
+  content: "";
+  display: block;
+  width: calc(0.3 * var(--round));
+  height: 100%;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rim-light) 46%, transparent) 20%,
+    color-mix(in srgb, var(--rim-light) 71%, transparent) 40%, color-mix(in srgb, var(--rim-light) 85%, transparent) 60%,
+    color-mix(in srgb, var(--rim-light) 92%, transparent) 80%, color-mix(in srgb, var(--rim-light) 71%, transparent) 90%,
+    color-mix(in srgb, var(--rim-light) 46%, transparent) 95%, transparent);
+}
+
+.assembly-rim b {
+  width: var(--radius);
+  height: var(--radius);
+  border: 0 solid var(--rim-light);
+  border-width: 1px 1px 0 0;
+  border-top-right-radius: var(--radius);
+  opacity: 0;
+}
+
+/* Clockwise from the top left. --from is how far round each piece starts. */
+.assembly-rim > :nth-child(1) { --from: 0px; left: var(--radius); top: 0; }
+.assembly-rim > :nth-child(2) { --from: calc(var(--wide) + var(--arc) / 2); left: calc(100% - var(--radius)); top: 0; }
+.assembly-rim > :nth-child(3) { --from: calc(var(--wide) + var(--arc)); left: 100%; top: var(--radius); width: var(--tall); rotate: 90deg; }
+.assembly-rim > :nth-child(4) { --from: calc(var(--wide) + var(--tall) + 1.5 * var(--arc)); left: 100%; top: calc(100% - var(--radius)); rotate: 90deg; }
+.assembly-rim > :nth-child(5) { --from: calc(var(--wide) + var(--tall) + 2 * var(--arc)); left: calc(100% - var(--radius)); top: 100%; rotate: 180deg; }
+.assembly-rim > :nth-child(6) { --from: calc(2 * var(--wide) + var(--tall) + 2.5 * var(--arc)); left: var(--radius); top: 100%; rotate: 180deg; }
+.assembly-rim > :nth-child(7) { --from: calc(2 * var(--wide) + var(--tall) + 3 * var(--arc)); left: 0; top: calc(100% - var(--radius)); width: var(--tall); rotate: 270deg; }
+.assembly-rim > :nth-child(8) { --from: calc(2 * var(--wide) + 2 * var(--tall) + 3.5 * var(--arc)); left: 0; top: var(--radius); rotate: 270deg; }
 
 .assembly-title,
 .assembly-controls {
@@ -1110,13 +1145,28 @@ html[data-studio-theme="dark"] .home,
   .pitch-glass {
     animation: home-light 10s ease-in-out infinite alternate;
   }
-  .assembly-rim rect + rect {
-    display: inline;
-    animation: home-rim 12s linear infinite;
+  .assembly-rim > * {
+    display: block;
+    /* The share of the way round, as a number: a length cannot be divided by a length in every browser. */
+    --turn: calc((tan(atan2(var(--from), var(--round))) - 1) * 12s);
   }
-  @keyframes home-rim {
-    from { stroke-dashoffset: calc(var(--tail) * 1px); }
-    to { stroke-dashoffset: calc((var(--tail) - 100) * 1px); }
+  .assembly-rim i::before {
+    animation: home-rim-side 12s var(--turn) linear infinite;
+  }
+  .assembly-rim b {
+    animation: home-rim-corner 12s var(--turn) linear infinite;
+  }
+  @keyframes home-rim-side {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(calc(var(--round) - 100%)); }
+  }
+  /* The same rise and fall as the gradient of a side. */
+  @keyframes home-rim-corner {
+    0%, 30%, 100% { opacity: 0; }
+    1.5%, 24% { opacity: 0.46; }
+    3%, 18% { opacity: 0.71; }
+    12% { opacity: 0.85; }
+    6% { opacity: 0.92; }
   }
   @keyframes home-light {
     from { rotate: 7deg; }
