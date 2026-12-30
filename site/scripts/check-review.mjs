@@ -922,7 +922,7 @@ async function drawings() {
       const drawn = async (view = canvas) => {
         await p.waitForTimeout(300);
         const place = await view.boundingBox();
-        const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .revision-label, .wipe-divider { visibility: hidden !important }" });
+        const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .studio-panel-resizer, .revision-label, .wipe-divider { visibility: hidden !important }" });
         const found = await p.evaluate(async ([png, scale]) => {
           const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
           const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
