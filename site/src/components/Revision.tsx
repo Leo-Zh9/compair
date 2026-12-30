@@ -189,7 +189,7 @@ export function Revision() {
             {mode === "static" ? "Static preview" : mode === "loading" ? "Loading preview…" : null}
           </span>
           {mode === "interactive" && (
-            <button ref={resetButton} type="button" className="assembly-reset" aria-label="Reset view" title="Reset view" onClick={() => resetView.current()}>
+            <button ref={resetButton} type="button" className="assembly-reset" aria-label="Reset view" data-tip="Reset view" onClick={() => resetView.current()}>
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 6a5.2 5.2 0 1 1 .5 5M3 2.8V6h3.3" />
               </svg>

@@ -133,7 +133,7 @@ export default function Home() {
               className="home-theme-btn"
               onClick={toggleTheme}
               aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
-              title="Toggle theme (T)"
+              data-tip="Toggle theme" data-key="T"
             >
               {theme === "light" ? <IconMoon /> : <IconSun />}
             </button>

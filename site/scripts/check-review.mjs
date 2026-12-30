@@ -1106,7 +1106,7 @@ async function mainReview() {
     const resetView = btn("Reset view");
     await resetView.waitFor();
     assert.equal((await p.locator(".assembly-controls").textContent()).trim(), "", "no visible hint or button text");
-    assert.equal(await model.getAttribute("title"), null, "no tooltip over the revision toggle");
+    assert.equal(await model.getAttribute("data-tip"), null, "no tooltip over the revision toggle");
     assert.match(await model.getAttribute("aria-label"), /arrow keys to rotate/);
     await model.focus();
     await p.keyboard.press("ArrowLeft");
@@ -1325,7 +1325,7 @@ async function mainReview() {
     }), true, "the full category label fits on a small phone");
     await metadataOption.click();
     const categoryTrigger = p.getByRole("button", { name: "Filter changes by category" });
-    assert.equal(await categoryTrigger.getAttribute("title"), "Renamed, renumbered or recolored");
+    assert.equal(await categoryTrigger.getAttribute("data-tip"), "Renamed, renumbered or recolored");
     assert.equal(await reviewProgress.getByRole("button").evaluateAll(buttons => buttons.every(el => {
       const box = el.getBoundingClientRect();
       return box.left >= 0 && box.right <= innerWidth && box.height >= 40;
@@ -1333,7 +1333,7 @@ async function mainReview() {
     const filteredCount = (await categoryTrigger.locator(".studio-cat-trigger-count").textContent()).trim();
     await reviewProgress.getByText(filteredCount + " unresolved in view", { exact: true }).waitFor();
     await nextUnresolved.click();
-    assert.equal(await categoryTrigger.getAttribute("title"), "Renamed, renumbered or recolored");
+    assert.equal(await categoryTrigger.getAttribute("data-tip"), "Renamed, renumbered or recolored");
     assert.equal(await p.locator(".studio-list-scroll [data-review-change][aria-pressed=true]").count(), 1);
     if (Number(filteredCount) === 1) {
       assert.equal(await nextUnresolved.getAttribute("aria-disabled"), "true");
@@ -1967,6 +1967,7 @@ const groups = [
     studioLocalHistory,
     studioSampleMenu,
     studioPanelResize,
+    studioTooltips,
     studioLeaves,
     earlierSaves,
     checkResponsive,
@@ -2678,13 +2679,13 @@ async function studioDecisionPersistence() {
     await p.getByRole("option", { name: /Reshaped/ }).click();
     await p.getByRole("button", { name: "Hide selected", exact: true }).click();
     if (!await currentRow.count()) await chooseRow();
-    const context = { row: await currentRow.getAttribute("data-review-change"), hidden: await p.locator(".studio-hidden-strip").textContent(), filter: await category.getAttribute("title") };
+    const context = { row: await currentRow.getAttribute("data-review-change"), hidden: await p.locator(".studio-hidden-strip").textContent(), filter: await category.getAttribute("data-tip") };
     const assertContext = async () => {
       assert.equal(p.url(), installedUrl);
       assert.equal(await pressed(), "true");
       assert.equal(await currentRow.getAttribute("data-review-change"), context.row);
       assert.equal(await p.locator(".studio-hidden-strip").textContent(), context.hidden);
-      assert.equal(await category.getAttribute("title"), context.filter);
+      assert.equal(await category.getAttribute("data-tip"), context.filter);
     };
     await trigger.click();
     await picker.getByLabel("Base version name").fill("Draft local label");
@@ -2745,11 +2746,11 @@ async function studioDecisionPersistence() {
     const selectedRow = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row[aria-pressed=true]");
     await p.getByRole("button", { name: "Hide selected", exact: true }).click();
     await chooseRow();
-    const originalContext = { filter: await category.getAttribute("title"),
+    const originalContext = { filter: await category.getAttribute("data-tip"),
       hidden: await hidden.textContent(), row: await selectedRow.getAttribute("data-review-change") };
     const unchanged = async () => {
       assert.equal(p.url(), installedUrl);
-      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await category.getAttribute("data-tip"), originalContext.filter);
       assert.equal(await hidden.textContent(), originalContext.hidden);
       assert.equal(await selectedRow.getAttribute("data-review-change"), originalContext.row);
       assert.equal(await flag.getAttribute("aria-pressed"), "true");
@@ -3297,13 +3298,13 @@ async function studioUnitRefit() {
     const details = p.getByRole("region", { name: "Selected part details" });
     await details.waitFor();
     const originalContext = {
-      filter: await category.getAttribute("title"),
+      filter: await category.getAttribute("data-tip"),
       row: await row.getAttribute("data-review-change"),
       hidden: await p.locator(".studio-hidden-strip").textContent(),
       selected: await details.locator(".studio-inspector-title").textContent(),
     };
     const assertContext = async () => {
-      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await category.getAttribute("data-tip"), originalContext.filter);
       assert.equal(await row.getAttribute("data-review-change"), originalContext.row);
       assert.equal(await row.getAttribute("aria-pressed"), "true");
       assert.equal(await p.locator(".studio-hidden-strip").textContent(), originalContext.hidden);
@@ -3707,6 +3708,58 @@ async function studioLocalHistory() {
 // While a sample is open, the top bar has a menu of the samples.
 // The edge of the inspector follows a mouse, a finger and the keyboard, leaves room beside it and keeps its place.
 // Dragged under its smallest width, the inspector hides, and a tab brings it back at that width.
+async function studioTooltips() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    // Low enough that some controls have room for a tip on one side only.
+    const p = await browser.newPage({ viewport: { width: 1000, height: 480 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(18000);
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+    const tip = p.locator("#tip"), wipe = p.getByRole("button", { name: "Wipe", exact: true });
+    const theme = p.getByRole("button", { name: "Dark mode", exact: true });
+    const rest = async () => { await p.mouse.move(300, 240); await tip.waitFor({ state: "hidden" }); };
+    await wipe.waitFor();
+    await p.locator("[data-review-change]").first().waitFor();
+    for (const [control, text, key] of [[theme, "Dark mode", "T"], [wipe, "Wipe", "2"], [p.locator(".studio-panel-resizer"), "Drag to resize or hide, double-click to reset", ""]]) {
+      await rest();
+      await control.hover();
+      await tip.waitFor();
+      assert.deepEqual(await tip.locator("> *").allTextContents(), [text, key]);
+      assert.equal(await tip.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+      }), true, `${text}: the tip is inside the window`);
+    }
+    await rest();
+    await wipe.hover();
+    await tip.waitFor();
+    await wipe.click();
+    await tip.waitFor({ state: "hidden" });
+    // A name is repeated only when it is cut off.
+    const names = p.locator("[data-review-change] .studio-row-name");
+    const cut = await names.evaluateAll(all => [true, false].map(cut => all.findIndex(el => (el.scrollWidth > el.clientWidth + 1) === cut)));
+    for (const [i, shown] of [[cut[0], true], [cut[1], false]]) {
+      await names.nth(i).scrollIntoViewIfNeeded();
+      await rest();
+      await names.nth(i).hover();
+      await p.waitForTimeout(700);
+      assert.equal(await tip.isVisible(), shown, `${await names.nth(i).textContent()}: ${shown ? "cut off" : "in full"}`);
+    }
+    await rest();
+    await p.getByRole("button", { name: "Share link" }).focus();
+    await p.keyboard.press("Tab");
+    await tip.getByText("Dark mode", { exact: true }).waitFor();
+    await p.keyboard.press("Escape");
+    await tip.waitFor({ state: "hidden" });
+    assert.equal(await p.locator("[title]:visible").count(), 0, "no tooltip of the browser");
+    console.log("tooltips stay inside the window and show the shortcut");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function studioPanelResize() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });

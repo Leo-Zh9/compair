@@ -15,4 +15,4 @@ export const studioActions = {
 } as const;
 
 export const studioHint = ({ label, key }: { label: string; key: string }) =>
-  `${label} (${key === "Escape" ? "Esc" : key})`;
+  ({ "data-tip": label, "data-key": key === "Escape" ? "Esc" : key });

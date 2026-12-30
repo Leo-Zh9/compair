@@ -2529,7 +2529,7 @@ export function StudioApp() {
             detail={activeVariant && (prPath ? prPath.split("/").at(-1) : `${baseDisplayName} → ${versionSummary}`)}
             aria-expanded={filesOpen}
             aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${intakeName}, ${versionSummary})` : "Files and versions"}
-            title={prPath || "Open files, samples or pull requests"}
+            data-tip={prPath || "Open files, samples or pull requests"}
             onClick={() => {
               if (!filesOpen) setFilesTab(prPreview ? "pr" : "local");
               setFilesOpen((v) => !v);
@@ -2545,7 +2545,7 @@ export function StudioApp() {
               target="_blank"
               rel="noopener noreferrer"
               className="studio-pr-chip"
-              title={refLink.title}
+              data-tip={refLink.title}
             >
               <span>{refLink.label}</span>
               <IconExternal />
@@ -2563,7 +2563,7 @@ export function StudioApp() {
               aria-pressed={layout === "single"}
               aria-label="Single view"
               onClick={() => setLayout("single")}
-              title="Single view (L)"
+              data-tip="Single view" data-key="L"
             >
               <span className="studio-layout-full">Single view</span>
               <span className="studio-layout-short">Single</span>
@@ -2574,7 +2574,7 @@ export function StudioApp() {
               aria-pressed={layout === "split"}
               aria-label="Side by side"
               onClick={() => setLayout("split")}
-              title="Side by side (L)"
+              data-tip="Side by side" data-key="L"
             >
               <span className="studio-layout-full">
                 Side by side{variants.length > 1 ? ` (${paneCount})` : ""}
@@ -2603,7 +2603,7 @@ export function StudioApp() {
                 setCatMenuOpen(false);
               }}
               aria-label="Share link"
-              title="Share link"
+              data-tip="Share link"
             >
               <IconShare />
               <span className="studio-share-label">Share</span>
@@ -2684,7 +2684,7 @@ export function StudioApp() {
           <ThemeButton
             dark={theme === "dark"}
             onClick={toggleTheme}
-            title={studioHint(studioActions.theme)}
+            {...studioHint(studioActions.theme)}
             aria-label={studioActions.theme.label}
           />
 
@@ -2694,7 +2694,7 @@ export function StudioApp() {
               className="studio-top-btn is-icon-only studio-shortcuts-btn"
               aria-expanded={shortcutsOpen}
               aria-label="Keyboard shortcuts"
-              title={studioHint(studioActions.shortcuts)}
+              {...studioHint(studioActions.shortcuts)}
               onClick={() => {
                 setShortcutsOpen((v) => !v);
                 setShareOpen(false);
@@ -2734,7 +2734,7 @@ export function StudioApp() {
             disabled={!activeVariant}
             aria-expanded={panelOpen && !!activeVariant}
             aria-label={panelOpen && activeVariant ? "Collapse inspector panel" : `Open inspector panel (${rows.length} changes)`}
-            title={panelOpen && activeVariant ? "Collapse inspector" : "Open inspector"}
+            data-tip={panelOpen && activeVariant ? "Collapse inspector" : "Open inspector"}
             onClick={() => panelOpen ? hidePanel() : setPanelOpen(true)}
           >
             <IconPanelRight />
@@ -2913,7 +2913,7 @@ export function StudioApp() {
                 type="button"
                 className="studio-icon-close"
                 aria-label="Collapse inspector"
-                title="Collapse inspector"
+                data-tip="Collapse inspector"
                 onClick={hidePanel}
               >
                 <IconX />
@@ -2966,7 +2966,7 @@ export function StudioApp() {
                           setRevDraftName(vLabel);
                           setEditingRevId(v.id);
                         }}
-                        title="Double-click to rename"
+                        data-tip="Double-click to rename"
                       >
                         <span>{vLabel}</span>
                         <span className="studio-panel-rev-count">
@@ -2977,7 +2977,7 @@ export function StudioApp() {
                         type="button"
                         className="studio-inline-rename-btn is-rev"
                         aria-label={`Rename ${vLabel}`}
-                        title="Rename"
+                        data-tip="Rename"
                         onClick={(e) => {
                           e.stopPropagation();
                           setRevDraftName(vLabel);
@@ -3030,7 +3030,7 @@ export function StudioApp() {
                             background: palette[cat],
                             opacity: filterCat === "all" || filterCat === cat ? 1 : 0.25,
                           }}
-                          title={`${categoryShortLabel(cat)}: ${count}`}
+                          data-tip={`${categoryShortLabel(cat)}: ${count}`}
                         />
                       ))}
                     </div>
@@ -3042,7 +3042,7 @@ export function StudioApp() {
                           aria-haspopup="listbox"
                           aria-expanded={catMenuOpen}
                           aria-label="Filter changes by category"
-                          title={filterCat === "all" ? "All changes" : categoryShortLabel(filterCat)}
+                          data-tip={filterCat === "all" ? "All changes" : categoryShortLabel(filterCat)}
                           onClick={() => {
                             setCatMenuOpen((v) => !v);
                             setShareOpen(false);
@@ -3078,7 +3078,7 @@ export function StudioApp() {
                             type="button"
                             className="studio-cat-clear"
                             aria-label="Clear category filter"
-                            title="Show all changes"
+                            data-tip="Show all changes"
                             onClick={() => {
                               setFilterCat("all");
                               setCatMenuOpen(false);
@@ -3121,7 +3121,7 @@ export function StudioApp() {
                                 role="option"
                                 aria-selected={filterCat === cat}
                                 className="studio-cat-option"
-                                title={categoryShortLabel(cat)}
+                                data-tip={categoryShortLabel(cat)}
                                 onClick={() => {
                                   setFilterCat(cat);
                                   setCatMenuOpen(false);
@@ -3153,7 +3153,7 @@ export function StudioApp() {
                               type="button"
                               className="studio-cat-quick-btn"
                               aria-pressed={filterCat === cat}
-                              title={`Filter by ${label} (${count})`}
+                              data-tip={`Filter by ${label} (${count})`}
                               aria-label={`Filter by ${label} (${count})`}
                               onClick={() => setFilterCat((prev) => (prev === cat ? "all" : cat))}
                             >
@@ -3247,7 +3247,7 @@ export function StudioApp() {
                             >
                               <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
                               <span className="studio-row-main">
-                                <span className="studio-row-name" title={group.displayName}>{group.displayName}</span>
+                                <span className="studio-row-name" data-tip={group.displayName}>{group.displayName}</span>
                                 <span className="studio-row-sub">
                                   {isRowHidden ? "Hidden" : categoryShortLabel(row.cat)}
                                 </span>
@@ -3258,7 +3258,7 @@ export function StudioApp() {
                                   <span
                                     className="studio-decision-mark"
                                     data-state={decision}
-                                    title={decision === "accepted" ? "Approved" : "Flagged"}
+                                    data-tip={decision === "accepted" ? "Approved" : "Flagged"}
                                   >
                                     {decision === "accepted" ? <IconCheck /> : <IconFlag />}
                                   </span>
@@ -3269,7 +3269,7 @@ export function StudioApp() {
                               <button
                                 type="button"
                                 className="studio-row-unhide"
-                                title="Unhide"
+                                data-tip="Unhide"
                                 aria-label={`Unhide ${group.displayName}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -3304,7 +3304,7 @@ export function StudioApp() {
                               <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
                               <span className="studio-row-main">
                                 <span className="studio-group-name">
-                                  <span className="studio-row-name" title={group.displayName}>{group.displayName}</span>
+                                  <span className="studio-row-name" data-tip={group.displayName}>{group.displayName}</span>
                                   <span className="studio-instance-count" aria-label={`${group.items.length} instances`}>×{group.items.length}</span>
                                 </span>
                                 <span className="studio-row-sub">{categoryShortLabel(group.cat)}</span>
@@ -3329,7 +3329,7 @@ export function StudioApp() {
 
                           {isExpanded && (
                             <div className="studio-group-children" id={instanceListId}>
-                              {sharedPath && <div className="studio-instance-context" title={sharedPath}>{sharedPath}</div>}
+                              {sharedPath && <div className="studio-instance-context" data-tip={sharedPath}>{sharedPath}</div>}
                               {group.items.map((row, idx) => {
                                 const isSelected =
                                   selected?.kind === "change" &&
@@ -3352,7 +3352,7 @@ export function StudioApp() {
                                       <span className="studio-row-main">
                                         <span className="studio-row-name">Instance {idx + 1}</span>
                                         {(isRowHidden || (instPath && !sharedPath)) && (
-                                          <span className="studio-row-sub" title={instPath}>{isRowHidden ? "Hidden" : instPath}</span>
+                                          <span className="studio-row-sub" data-tip={instPath}>{isRowHidden ? "Hidden" : instPath}</span>
                                         )}
                                       </span>
                                       <span className="studio-row-meta">
@@ -3361,7 +3361,7 @@ export function StudioApp() {
                                           <span
                                             className="studio-decision-mark"
                                             data-state={decision}
-                                            title={decision === "accepted" ? "Approved" : "Flagged"}
+                                            data-tip={decision === "accepted" ? "Approved" : "Flagged"}
                                           >
                                             {decision === "accepted" ? <IconCheck /> : <IconFlag />}
                                           </span>
@@ -3372,7 +3372,7 @@ export function StudioApp() {
                                       <button
                                         type="button"
                                         className="studio-row-unhide"
-                                        title="Unhide"
+                                        data-tip="Unhide"
                                         aria-label={`Unhide ${group.displayName} instance ${idx + 1}`}
                                         onClick={(e) => {
                                           e.stopPropagation();
@@ -3492,7 +3492,7 @@ export function StudioApp() {
                             <button
                               type="button"
                               className="studio-row-unhide"
-                              title="Unhide"
+                              data-tip="Unhide"
                               aria-label={`Unhide ${item.displayName}`}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -3524,7 +3524,7 @@ export function StudioApp() {
                     className="studio-icon-close"
                     onClick={clearSelection}
                     aria-label={studioActions.clear.label}
-                    title={studioHint(studioActions.clear)}
+                    {...studioHint(studioActions.clear)}
                   >
                     <IconX />
                   </button>
@@ -3583,7 +3583,7 @@ export function StudioApp() {
                     className="studio-action-btn"
                     aria-pressed={isolated}
                     onClick={() => setIsolated((v) => !v)}
-                    title={studioHint(studioActions.isolate)}
+                    {...studioHint(studioActions.isolate)}
                   >
                     <IconIsolate />
                     <span>{studioActions.isolate.label}</span>
@@ -3593,7 +3593,8 @@ export function StudioApp() {
                     className="studio-action-btn"
                     onClick={toggleHideSelected}
                     aria-label={isSelectedHidden ? "Unhide selected" : "Hide selected"}
-                    title={isSelectedHidden ? "Unhide selected (H)" : "Hide selected (H)"}
+                    data-tip={isSelectedHidden ? "Unhide selected" : "Hide selected"}
+                    data-key={studioActions.hide.key}
                   >
                     {isSelectedHidden ? <IconEye /> : <IconEyeOff />}
                     <span>{isSelectedHidden ? "Unhide" : "Hide"}</span>
@@ -3602,7 +3603,7 @@ export function StudioApp() {
                     type="button"
                     className="studio-action-btn"
                     onClick={fitView}
-                    title={studioHint(studioActions.reset)}
+                    {...studioHint(studioActions.reset)}
                   >
                     <IconFit />
                     <span>{studioActions.reset.label}</span>
@@ -4037,7 +4038,7 @@ export function StudioApp() {
                             <button
                               type="button"
                               className="studio-recent-review"
-                              title={review.files.join("\n")}
+                              data-tip={review.files.join("\n")}
                               onClick={() => {
                                 if (review.kind === "pr") {
                                   void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));

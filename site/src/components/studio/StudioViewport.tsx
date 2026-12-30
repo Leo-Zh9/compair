@@ -2138,7 +2138,7 @@ export function StudioViewport(props: StudioViewportProps) {
                                 setDraftName(p.title);
                                 setEditingPaneId(p.id);
                               }}
-                              title={canRename ? "Double-click to rename" : undefined}
+                              data-tip={canRename ? "Double-click to rename" : undefined}
                             >
                               {p.title}
                             </span>
@@ -2147,7 +2147,7 @@ export function StudioViewport(props: StudioViewportProps) {
                                 type="button"
                                 className="studio-inline-rename-btn"
                                 aria-label={`Rename ${p.title}`}
-                                title="Rename"
+                                data-tip="Rename"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setDraftName(p.title);
@@ -2172,7 +2172,7 @@ export function StudioViewport(props: StudioViewportProps) {
                             e.stopPropagation();
                             setResetPaneKey((prev) => ({ pane: idx, seq: (prev?.seq ?? 0) + 1 }));
                           }}
-                          title={`Reset ${p.title} camera`}
+                          data-tip={`Reset ${p.title} camera`}
                         >
                           Reset
                         </button>
