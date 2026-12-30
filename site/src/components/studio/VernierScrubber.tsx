@@ -4,6 +4,8 @@ import { useCallback, useRef, useState } from "react";
 import type { DragMode, OverlayFocus, SingleMode, StudioLayout } from "./StudioViewport";
 
 import { studioActions, studioHint } from "./studioActions";
+import { LoadingBar } from "./LoadingBar";
+import { leaves } from "./leaves";
 
 const SINGLE_MODES = ["standard", "wipe", "overlay"] as const;
 
@@ -101,6 +103,8 @@ export interface VernierScrubberProps {
   activeLabel: string;
   hiddenCount: number;
   onShowAllHidden: () => void;
+  /** Nothing is open yet, so the loading bar takes the middle of the stage. */
+  empty?: boolean;
   progressMessage?: string | null;
   onCancelProgress?: () => void;
 }
@@ -126,6 +130,7 @@ export function VernierScrubber({
   activeLabel,
   hiddenCount,
   onShowAllHidden,
+  empty,
   progressMessage,
   onCancelProgress,
 }: VernierScrubberProps) {
@@ -209,23 +214,13 @@ export function VernierScrubber({
     <>
       {/* Secondary Contextual Tray — sits cleanly 8px above the locked primary bottom bar */}
       {hasTray && (
-        <div className="studio-tray-anchor">
+        <div ref={leaves} className="studio-tray-anchor" data-alone={(empty && !!progressMessage) || undefined}>
           {progressMessage ? (
-            <div className="studio-progress-hud studio-surface-bar" role="status" aria-live="polite">
-              <span className="studio-progress-text">
-                <span className="studio-spinner" aria-hidden="true" />
-                <span className="studio-tabular">{progressMessage}</span>
-              </span>
-              {onCancelProgress && (
-                <button type="button" className="studio-progress-cancel" onClick={onCancelProgress}>
-                  Cancel
-                </button>
-              )}
-            </div>
+            <LoadingBar onCancel={onCancelProgress}>{progressMessage}</LoadingBar>
           ) : (
             <>
               {showWipeTray && (
-                <div className="studio-tray studio-surface-bar" role="toolbar" aria-label="Before and after wipe">
+                <div ref={leaves} className="studio-tray studio-surface-bar" role="toolbar" aria-label="Before and after wipe">
                   <span className="studio-tray-label studio-tray-name">{baseLabel}</span>
                   <div
                     ref={rulerRef}
@@ -317,7 +312,7 @@ export function VernierScrubber({
               )}
 
               {showOverlayTray && (
-                <div className="studio-tray studio-surface-bar" role="toolbar" aria-label="Overlay foreground revision">
+                <div ref={leaves} className="studio-tray studio-surface-bar" role="toolbar" aria-label="Overlay foreground revision">
                   <span className="studio-tray-label">Foreground</span>
                   <div className="studio-overlay-seg" role="group" aria-label="Foreground revision">
                     <button
@@ -343,7 +338,7 @@ export function VernierScrubber({
               )}
 
               {showHiddenBtn && (
-                <div className="studio-tray studio-surface-bar">
+                <div ref={leaves} className="studio-tray studio-surface-bar">
                   <button
                     type="button"
                     className="studio-tray-btn"

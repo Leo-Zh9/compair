@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HeroLight } from "@/components/HeroLight";
 import { Brand } from "@/components/Brand";
 import { FormatRow } from "@/components/FormatRow";
 import { openSetup, SetupDialog } from "@/components/Integration";
@@ -17,6 +18,7 @@ import { softwareData } from "@/lib/discovery";
 import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
 import { DEFAULT_SAMPLE, SOURCE_URL } from "@/lib/site";
+import { useThemeKey } from "@/lib/useThemeKey";
 import "./home.css";
 
 const studio = asset("/studio/");
@@ -111,25 +113,7 @@ export default function Home() {
     html.style.colorScheme = theme;
   }, [prefsReady, theme]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key.toLowerCase() !== "t") return;
-      const target = e.target;
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        (target instanceof HTMLElement && target.isContentEditable)
-      ) {
-        return;
-      }
-      e.preventDefault();
-      toggleTheme();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleTheme]);
+  useThemeKey(toggleTheme);
 
   return (
     <div className="home" data-studio-theme={prefsReady ? theme : undefined}>
@@ -160,6 +144,7 @@ export default function Home() {
       <main className="home-main">
         <div className="home-screen">
           <section className="pitch">
+            <HeroLight />
             <div className="pitch-copy">
               <h1>Review changes<br />in 3D files.</h1>
               <p>Compare CAD and mesh revisions locally in your browser or on GitHub.</p>

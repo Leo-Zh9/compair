@@ -32,7 +32,7 @@ html[data-studio-theme="light"] .home,
   color-scheme: light;
   --home-bg: #F4F3EE;
   --home-topbar: var(--review-chrome);
-  --home-surface: #FFFFFF;
+  --home-surface: #FDFCFA;
   --home-surface-subtle: rgba(22, 24, 28, 0.045);
   --home-surface-hover: rgba(22, 24, 28, 0.07);
   --home-ink: var(--review-ink);
@@ -42,10 +42,18 @@ html[data-studio-theme="light"] .home,
   --home-line: rgba(22, 24, 28, 0.1);
   --home-line-strong: rgba(22, 24, 28, 0.16);
   --home-accent-blue: #1B63C2;
-  --home-stage: radial-gradient(ellipse 88% 76% at 50% 42%, #FAF9F4 0%, #F1EFE7 60%, #E7E4DC 100%);
-  --home-pill-active: #FFFFFF;
+  --home-stage: radial-gradient(ellipse 88% 76% at 50% 42%, rgb(250 249 244 / 0.86) 0%, rgb(245 243 236 / 0.7) 70%, rgb(243 240 232 / 0.62) 100%);
+  /* Shades of the page background. */
+  --glass-rim: #FFFFFF;
+  --glass-sheen: #FBFAF7;
+  --glass-body: #CFCABD;
+  --glass-deep: #A29C8C;
+  --glass-glow: #B4AE9E;
+  --glass-stroke: #FFFFFF;
+  --rim-light: rgb(94 86 66 / 0.75);
+  --home-pill-active: #FEFDFB;
   --home-pill-shadow: 0 1px 2px rgba(22, 24, 28, 0.1), 0 0 0 0.5px rgba(22, 24, 28, 0.08);
-  --home-card-shadow: 0 1px 2px rgba(22, 24, 28, 0.04), 0 10px 30px -16px rgba(22, 24, 28, 0.14);
+  --home-card-shadow: 0 1px 1px rgba(22, 24, 28, 0.03), 0 4px 8px -2px rgba(22, 24, 28, 0.04), 0 12px 24px -6px rgba(22, 24, 28, 0.06), 0 32px 64px -16px rgba(22, 24, 28, 0.12);
   --home-backdrop: rgba(22, 24, 28, 0.34);
   --home-btn-primary-hover: var(--review-action-hover);
 }
@@ -55,20 +63,27 @@ html[data-studio-theme="dark"] .home,
   color-scheme: dark;
   --home-bg: #050505;
   --home-topbar: var(--review-chrome);
-  --home-surface: #141414;
+  --home-surface: #111111;
   --home-surface-subtle: rgba(255, 255, 255, 0.055);
-  --home-surface-hover: rgba(255, 255, 255, 0.09);
+  --home-surface-hover: rgba(255, 255, 255, 0.077);
   --home-ink: var(--review-ink);
   --home-ink-2: var(--review-secondary);
   --home-ink-3: var(--review-muted);
   --home-ink-inv: var(--review-inverse);
-  --home-line: rgba(255, 255, 255, 0.09);
-  --home-line-strong: rgba(255, 255, 255, 0.16);
+  --home-line: rgba(255, 255, 255, 0.1);
+  --home-line-strong: rgba(255, 255, 255, 0.142);
   --home-accent-blue: #6EA9F5;
-  --home-stage: #090909;
-  --home-pill-active: rgba(255, 255, 255, 0.14);
+  --home-stage: rgb(9 9 9 / 0.72);
+  --glass-rim: #FFFFFF;
+  --glass-sheen: #C4C4C4;
+  --glass-body: #525252;
+  --glass-deep: #262626;
+  --glass-glow: #9A9A9A;
+  --glass-stroke: #FFFFFF;
+  --rim-light: #FFFFFF;
+  --home-pill-active: rgba(255, 255, 255, 0.06);
   --home-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
-  --home-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 14px 34px -16px rgba(0, 0, 0, 0.58);
+  --home-card-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.4), 0 12px 24px -6px rgba(0, 0, 0, 0.5), 0 32px 64px -16px rgba(0, 0, 0, 0.8);
   --home-backdrop: rgba(0, 0, 0, 0.6);
   --home-btn-primary-hover: var(--review-action-hover);
 }
@@ -181,16 +196,13 @@ html[data-studio-theme="dark"] .home,
   height: calc(30 * var(--u));
   margin-left: 4px;
   border-radius: 7px;
-  border: 1px solid var(--home-line);
-  background: var(--home-surface-subtle);
   color: var(--home-ink-2);
-  transition: color 140ms var(--home-ease), background-color 140ms var(--home-ease), border-color 140ms var(--home-ease);
+  transition: color 140ms var(--home-ease), background-color 140ms var(--home-ease);
 }
 
 .home-theme-btn:hover {
   color: var(--home-ink);
   background: var(--home-surface-hover);
-  border-color: var(--home-line-strong);
 }
 
 /* ── Main Container ────────────────────────────────────────────────────── */
@@ -328,17 +340,150 @@ html[data-studio-theme="dark"] .home,
   flex-shrink: 0;
 }
 
+/* A curved band of glass behind the hero. It is part of a ring that is far larger than the screen,
+   so a small turn about its center moves the light along the curve and leaves the curve in place. */
+.pitch {
+  position: relative;
+  isolation: isolate;
+}
+
+.pitch-light {
+  --radius: max(108cqw, 72cqh);
+  --outer: calc(var(--radius) + max(9cqw, 56px));
+  position: absolute;
+  z-index: -1;
+  /* Down behind the format row, where it fades out. */
+  inset-block: 0 calc(-80 * var(--u));
+  left: calc(50% - 50vw);
+  width: 100vw;
+  overflow: hidden;
+  container-type: size;
+  background: var(--home-bg);
+  pointer-events: none;
+}
+
+/* The page color over the light, so that it fades without a mask to compute in every frame. */
+.pitch-light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(transparent 78%, var(--home-bg)),
+    radial-gradient(ellipse 78cqw 92cqh at 92cqw 82cqh, transparent 34%, color-mix(in srgb, var(--home-bg) 45%, transparent) 66%, color-mix(in srgb, var(--home-bg) 88%, transparent) 86%, var(--home-bg));
+}
+
+.pitch-glass {
+  --center-x: 44cqw;
+  --center-y: calc(110cqh - var(--radius));
+  position: absolute;
+  inset: -30cqh -30cqw;
+  transform-origin: var(--center-x) var(--center-y);
+  background: radial-gradient(circle at var(--center-x) var(--center-y) in oklab,
+    transparent calc(var(--radius) - 22cqw),
+    color-mix(in oklab, var(--glass-glow) 14%, transparent) calc(var(--radius) - 7cqw),
+    color-mix(in oklab, var(--glass-glow) 42%, transparent) calc(var(--radius) - 2px),
+    var(--glass-rim) var(--radius),
+    var(--glass-deep) calc(var(--radius) + 3px),
+    var(--glass-deep) calc(var(--radius) + 1cqw),
+    var(--glass-sheen) calc(var(--radius) + 2cqw),
+    var(--glass-body) calc(var(--radius) + 5cqw),
+    var(--glass-sheen) calc(var(--outer) - 3px),
+    var(--glass-rim) var(--outer),
+    var(--glass-glow) calc(var(--outer) + 3px),
+    color-mix(in oklab, var(--glass-glow) 34%, transparent) calc(var(--outer) + 12cqw),
+    transparent calc(var(--outer) + 34cqw));
+}
+
+.pitch-glass svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--glass-stroke);
+}
+
+.pitch-glass circle {
+  cx: var(--center-x);
+  cy: var(--center-y);
+  r: calc(var(--radius) + var(--out) * 1cqw);
+}
+
+.pitch-glass circle:nth-child(3n) {
+  stroke: var(--glass-deep);
+}
+
 /* ── Architectural Preview Card ────────────────────────────────────────── */
 .assembly {
   position: relative;
   margin: 0;
   min-width: 0;
-  border: 1px solid var(--home-line-strong);
+  /* The room of the rim. */
+  padding: 1px;
   border-radius: 12px;
-  background: var(--home-surface);
+  /* A tint, not a blur: blurring the moving light is slow without a graphics chip. */
+  background: color-mix(in srgb, var(--home-bg) 80%, transparent);
   box-shadow: var(--home-card-shadow);
   overflow: hidden;
 }
+
+/* A light that runs round the frame: a strip slides along each side (i) and an arc fades at each corner (b). Only
+   transforms and opacity move, so it costs little without a graphics chip too. */
+.assembly-rim {
+  --radius: 12px;
+  --arc: calc((var(--radius) - 0.5px) * 1.5708);
+  --wide: calc(100cqw - 2 * var(--radius));
+  --tall: calc(100cqh - 2 * var(--radius));
+  --round: calc(2 * var(--wide) + 2 * var(--tall) + 4 * var(--arc));
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  container-type: size;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--home-line-strong);
+  pointer-events: none;
+}
+
+.assembly-rim > * {
+  display: none;
+  position: absolute;
+  transform-origin: 0 0;
+}
+
+.assembly-rim i {
+  width: var(--wide);
+  height: 1px;
+  overflow: hidden;
+}
+
+.assembly-rim i::before {
+  content: "";
+  display: block;
+  width: calc(0.3 * var(--round));
+  height: 100%;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rim-light) 46%, transparent) 20%,
+    color-mix(in srgb, var(--rim-light) 71%, transparent) 40%, color-mix(in srgb, var(--rim-light) 85%, transparent) 60%,
+    color-mix(in srgb, var(--rim-light) 92%, transparent) 80%, color-mix(in srgb, var(--rim-light) 71%, transparent) 90%,
+    color-mix(in srgb, var(--rim-light) 46%, transparent) 95%, transparent);
+}
+
+.assembly-rim b {
+  width: var(--radius);
+  height: var(--radius);
+  border: 0 solid var(--rim-light);
+  border-width: 1px 1px 0 0;
+  border-top-right-radius: var(--radius);
+  opacity: 0;
+}
+
+/* Clockwise from the top left. --from is how far round each piece starts. */
+.assembly-rim > :nth-child(1) { --from: 0px; left: var(--radius); top: 0; }
+.assembly-rim > :nth-child(2) { --from: calc(var(--wide) + var(--arc) / 2); left: calc(100% - var(--radius)); top: 0; }
+.assembly-rim > :nth-child(3) { --from: calc(var(--wide) + var(--arc)); left: 100%; top: var(--radius); width: var(--tall); rotate: 90deg; }
+.assembly-rim > :nth-child(4) { --from: calc(var(--wide) + var(--tall) + 1.5 * var(--arc)); left: 100%; top: calc(100% - var(--radius)); rotate: 90deg; }
+.assembly-rim > :nth-child(5) { --from: calc(var(--wide) + var(--tall) + 2 * var(--arc)); left: calc(100% - var(--radius)); top: 100%; rotate: 180deg; }
+.assembly-rim > :nth-child(6) { --from: calc(2 * var(--wide) + var(--tall) + 2.5 * var(--arc)); left: var(--radius); top: 100%; rotate: 180deg; }
+.assembly-rim > :nth-child(7) { --from: calc(2 * var(--wide) + var(--tall) + 3 * var(--arc)); left: 0; top: calc(100% - var(--radius)); width: var(--tall); rotate: 270deg; }
+.assembly-rim > :nth-child(8) { --from: calc(2 * var(--wide) + 2 * var(--tall) + 3.5 * var(--arc)); left: 0; top: var(--radius); rotate: 270deg; }
 
 .assembly-title,
 .assembly-controls {
@@ -734,7 +879,7 @@ html[data-studio-theme="dark"] .home,
   background: var(--home-surface);
   color: var(--home-ink);
   border: 1px solid var(--home-line-strong);
-  box-shadow: 0 20px 56px -18px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--home-card-shadow);
 }
 
 .home dialog.setup::backdrop {
@@ -996,6 +1141,42 @@ html[data-studio-theme="dark"] .home,
   }
   .assembly-stage {
     animation: home-raise 520ms var(--home-ease) both;
+  }
+  .pitch-glass {
+    animation: home-light 10s ease-in-out infinite alternate;
+  }
+  .assembly-rim > * {
+    display: block;
+    /* The share of the way round, as a number: a length cannot be divided by a length in every browser. */
+    --turn: calc((tan(atan2(var(--from), var(--round))) - 1) * 12s);
+  }
+  .assembly-rim i::before {
+    animation: home-rim-side 12s var(--turn) linear infinite;
+  }
+  .assembly-rim b {
+    animation: home-rim-corner 12s var(--turn) linear infinite;
+  }
+  [data-still] .pitch-glass {
+    animation-play-state: paused;
+  }
+  [data-still] .assembly-rim > *, [data-still] .assembly-rim i::before {
+    animation: none;
+  }
+  @keyframes home-rim-side {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(calc(var(--round) - 100%)); }
+  }
+  /* The same rise and fall as the gradient of a side. */
+  @keyframes home-rim-corner {
+    0%, 30%, 100% { opacity: 0; }
+    1.5%, 24% { opacity: 0.46; }
+    3%, 18% { opacity: 0.71; }
+    12% { opacity: 0.85; }
+    6% { opacity: 0.92; }
+  }
+  @keyframes home-light {
+    from { rotate: 7deg; }
+    to { rotate: -5deg; }
   }
   @keyframes home-raise {
     from {

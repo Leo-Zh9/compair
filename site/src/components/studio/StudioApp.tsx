@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SampleMenu } from "./SampleMenu";
 import { STUDIO_SAMPLES } from "./studioSamples";
 import { IconExternal, PrScope } from "@/components/PrScope";
@@ -54,6 +54,9 @@ import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs } from "./studi
 import { fadeTheme } from "@/lib/themeFade";
 import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRecentReviews, saveRecentReview, withOmitted, type RecentReview } from "@/lib/recentReviews";
 import { studioActions, studioHint } from "./studioActions";
+import { LoadingBar } from "./LoadingBar";
+import { leaves } from "./leaves";
+import { PanelResizer, type PanelEdge } from "./PanelResizer";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { glideHeight } from "../glideHeight";
@@ -67,10 +70,7 @@ const StudioViewport = dynamic(
     ssr: false,
     loading: () => (
       <div className="studio-stage-loading">
-        <div className="studio-loading-pill studio-surface-bar">
-          <span className="studio-spinner" aria-hidden="true" />
-          <span>Initializing viewport…</span>
-        </div>
+        <LoadingBar>Initializing viewport…</LoadingBar>
       </div>
     ),
   },
@@ -496,7 +496,10 @@ export function StudioApp() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [panelOpen, setPanelOpen] = useState(true);
+  const [panelWidth, setPanelWidth] = useState<number>();
   const [drawerViewport, setDrawerViewport] = useState(false);
+  const panelEdge = useRef<PanelEdge>(null);
+  const hidePanel = useCallback(() => panelEdge.current?.hide(), []);
   const panelRef = useRef<HTMLElement>(null);
   const panelTriggerRef = useRef<HTMLButtonElement>(null);
   const filesTriggerRef = useRef<HTMLButtonElement>(null);
@@ -785,8 +788,8 @@ export function StudioApp() {
   // hydrated values before the writer runs, avoiding overwriting saved dark theme/layout)
   useEffect(() => {
     if (!prefsReady) return;
-    writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen });
-  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen]);
+    writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen, panelWidth });
+  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen, panelWidth]);
 
   // Clean up timers on unmount
   useEffect(() => () => {
@@ -1163,6 +1166,7 @@ export function StudioApp() {
     if (saved.fadeUnchanged !== undefined) setFadeUnchanged(saved.fadeUnchanged);
     if (saved.synced !== undefined) setSynced(saved.synced);
 
+    setPanelWidth(saved.panelWidth);
     if (window.innerWidth <= 900) setPanelOpen(false);
     else if (saved.panelOpen !== undefined) setPanelOpen(saved.panelOpen);
 
@@ -2064,7 +2068,7 @@ export function StudioApp() {
         }
         if (shareOpen) return void setShareOpen(false);
         if (shortcutsOpen) return void setShortcutsOpen(false);
-        if (drawerOpen) return void setPanelOpen(false);
+        if (drawerOpen) return void hidePanel();
         if (selected || isolated) return void clearSelection();
         return;
       }
@@ -2318,7 +2322,7 @@ export function StudioApp() {
     if (spot === shownSpot) return setFocusSpot(null);
     setFocusSpot({ key: focusKey + 1, spot });
     setFocusKey(focusKey + 1);
-    if (drawerViewport) setPanelOpen(false); // it covers the model
+    if (drawerViewport) hidePanel(); // it covers the model
   };
 
   const activeBounds = selectedVariant?.report.error_bounds;
@@ -2605,7 +2609,7 @@ export function StudioApp() {
             </button>
 
             {shareOpen && (
-              <div className="studio-share-popover studio-popover-surface" role="dialog" aria-label="Share link">
+              <div ref={leaves} className="studio-share-popover studio-popover-surface" role="dialog" aria-label="Share link">
                 <div className="studio-share-head">
                   <span className="studio-popover-title">Share link</span>
                   <button
@@ -2701,7 +2705,7 @@ export function StudioApp() {
             </button>
 
             {shortcutsOpen && (
-              <div className="studio-shortcuts-popover studio-popover-surface" role="dialog" aria-label="Keyboard shortcuts">
+              <div ref={leaves} className="studio-shortcuts-popover studio-popover-surface" role="dialog" aria-label="Keyboard shortcuts">
                 <div className="studio-popover-title">Shortcuts</div>
                 <div className="studio-shortcut-groups">
                   {SHORTCUT_GROUPS.map((group) => (
@@ -2730,7 +2734,7 @@ export function StudioApp() {
             aria-expanded={panelOpen && !!activeVariant}
             aria-label={panelOpen && activeVariant ? "Collapse inspector panel" : `Open inspector panel (${rows.length} changes)`}
             title={panelOpen && activeVariant ? "Collapse inspector" : "Open inspector"}
-            onClick={() => setPanelOpen((v) => !v)}
+            onClick={() => panelOpen ? hidePanel() : setPanelOpen(true)}
           >
             <IconPanelRight />
             {!panelOpen && activeVariant && (
@@ -2743,7 +2747,11 @@ export function StudioApp() {
       {prPreview && <PrScope preview={prPreview} />}
 
       {/* ── Row 2: Docked Workspace ── */}
-      <div className="studio-workspace" data-panel-open={panelOpen && !!activeVariant}>
+      <div
+        className="studio-workspace"
+        data-panel-open={panelOpen && !!activeVariant}
+        style={panelWidth ? { "--panel-size": `${panelWidth}px` } as CSSProperties : undefined}
+      >
         {/* Main Viewport Cell */}
         <main className="studio-viewport-area">
           {activeVariant?.scene.flat ? (
@@ -2812,11 +2820,8 @@ export function StudioApp() {
                   <strong style={{ fontSize: "var(--ui-text-md)" }}>Could not load assembly</strong>
                   <span style={{ fontSize: "var(--ui-text-md)", color: "var(--studio-ink-2)" }}>{loadError}</span>
                 </div>
-              ) : loading || progress ? (
-                <div className="studio-loading-pill studio-surface-bar">
-                  <span className="studio-spinner" aria-hidden="true" />
-                  <span>{progress ?? "Loading assembly…"}</span>
-                </div>
+              ) : progress ? null : loading ? (
+                <LoadingBar>Loading assembly…</LoadingBar>
               ) : !filesOpen && (
                 <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
                   <strong>Choose files to compare</strong>
@@ -2862,6 +2867,7 @@ export function StudioApp() {
             activeLabel={activeDisplayLabel}
             hiddenCount={panelOpen ? 0 : hiddenKeys.size}
             onShowAllHidden={showAllHidden}
+            empty={!activeVariant}
             progressMessage={progress}
             onCancelProgress={progress ? cancelCompare : undefined}
           />}
@@ -2872,8 +2878,13 @@ export function StudioApp() {
           <div
             className="studio-panel-backdrop"
             aria-hidden="true"
-            onClick={() => setPanelOpen(false)}
+            onClick={hidePanel}
           />
+        )}
+
+        {activeVariant && (
+          <PanelResizer ref={panelEdge} open={panelOpen} width={panelWidth} drawer={drawerViewport} onResize={setPanelWidth}
+            onOpen={() => setPanelOpen(true)} onClose={() => setPanelOpen(false)} />
         )}
 
         {/* Docked Right Inspector Panel (340px desktop, slide-over drawer <= 900px) */}
@@ -2902,7 +2913,7 @@ export function StudioApp() {
                 className="studio-icon-close"
                 aria-label="Collapse inspector"
                 title="Collapse inspector"
-                onClick={() => setPanelOpen(false)}
+                onClick={hidePanel}
               >
                 <IconX />
               </button>
@@ -3078,6 +3089,7 @@ export function StudioApp() {
 
                         {catMenuOpen && (
                           <div
+                            ref={leaves}
                             className="studio-cat-popover studio-popover-surface"
                             role="listbox"
                             aria-label="Change categories"
@@ -3705,6 +3717,7 @@ export function StudioApp() {
       {/* ── Centered Files & Versions Modal ── */}
       {filesOpen && (
         <div
+          ref={leaves}
           className="studio-modal-backdrop"
           role="presentation"
           onMouseDown={(e) => {
@@ -4064,14 +4077,14 @@ export function StudioApp() {
 
       {/* Brief quiet toast */}
       {toast && (
-        <div className="studio-toast studio-surface-bar" role="status" aria-live="polite">
+        <div ref={leaves} className="studio-toast studio-surface-bar" role="status" aria-live="polite">
           {toast}
         </div>
       )}
 
       {/* ── Drop-Anywhere Architectural Frame ── */}
       {dragActive && (
-        <div className="studio-drop-overlay" aria-hidden="true">
+        <div ref={leaves} className="studio-drop-overlay" aria-hidden="true">
           <div className="studio-drop-card studio-surface-bar">
             <div className="studio-drop-title">Drop CAD files to compare</div>
           </div>

@@ -38,7 +38,7 @@ test("browser chrome initializes the same way at the root and under Pages", () =
         assert.equal(html.dataset.studioTheme, theme);
         assert.equal(html.style.colorScheme, theme);
         assert.deepEqual(tags, [
-          { name: "theme-color", content: theme === "light" ? "#FAF9F5" : "#080808" },
+          { name: "theme-color", content: theme === "light" ? "#FAF9F5" : "#050505" },
           { name: "color-scheme", content: theme },
         ]);
         assert.equal(observers.length, 1);
@@ -46,7 +46,7 @@ test("browser chrome initializes the same way at the root and under Pages", () =
         html.dataset.studioTheme = next;
         observers[0]();
         assert.equal(tags.length, 2);
-        assert.equal(tags[0].content, next === "light" ? "#FAF9F5" : "#080808");
+        assert.equal(tags[0].content, next === "light" ? "#FAF9F5" : "#050505");
         assert.equal(tags[1].content, next);
       }
     }

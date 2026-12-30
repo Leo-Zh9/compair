@@ -10,8 +10,8 @@ test("a single reference and revision keep their existing layout", () => {
 
 test("multi-revision view uses the actual stage rather than window or orientation", () => {
   assert.equal(splitArrangement(1440, 852, 5), "all");
-  assert.equal(splitArrangement(1100, 852, 5), "all");
-  assert.equal(splitArrangement(1099, 852, 5), "paired-columns");
+  assert.equal(splitArrangement(1080, 852, 5), "all");
+  assert.equal(splitArrangement(1079, 852, 5), "paired-columns");
   assert.equal(splitArrangement(667, 327, 5), "paired-columns");
   assert.equal(splitArrangement(844, 342, 5), "paired-columns");
   assert.equal(splitArrangement(834, 1146, 5), "paired-columns");

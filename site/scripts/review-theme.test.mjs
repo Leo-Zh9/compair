@@ -45,7 +45,7 @@ test("advanced and studio direct links apply saved appearance before hydration",
     assert.equal(root.style.colorScheme, "dark");
     assert.equal(root.style.backgroundColor, "#050505");
     assert.deepEqual(tags, [
-      { name: "theme-color", content: "#080808" },
+      { name: "theme-color", content: "#050505" },
       { name: "color-scheme", content: "dark" },
     ]);
   }

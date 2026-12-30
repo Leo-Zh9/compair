@@ -46,7 +46,7 @@ export function FilesTrigger({ name, detail, ...button }: { name: string; detail
 
 export function ThemeButton({ dark, ...button }: { dark: boolean } & React.ComponentProps<"button">) {
   return (
-    <button type="button" className="studio-top-btn is-icon-only" aria-pressed={dark} {...button}>
+    <button type="button" className="studio-top-btn is-icon-only studio-theme-btn" aria-pressed={dark} {...button}>
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {dark ? (
           <>

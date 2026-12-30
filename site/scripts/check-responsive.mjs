@@ -92,7 +92,7 @@ export async function checkResponsive() {
           scheme: [...document.querySelectorAll('meta[name="color-scheme"]')].map(meta => meta.content),
           applied: getComputedStyle(document.documentElement).colorScheme,
         }));
-        assert.deepEqual(chrome, { theme: [theme === "dark" ? "#080808" : "#FAF9F5"], scheme: [theme], applied: theme }, `${context}: browser chrome follows review theme`);
+        assert.deepEqual(chrome, { theme: [theme === "dark" ? "#050505" : "#FAF9F5"], scheme: [theme], applied: theme }, `${context}: browser chrome follows review theme`);
         assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${context}: page overflow`);
       };
       const fits = async (selector, vertical = true) => {

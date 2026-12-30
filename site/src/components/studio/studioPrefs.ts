@@ -9,6 +9,7 @@ export interface StudioPrefs {
   fadeUnchanged?: boolean;
   synced?: boolean;
   panelOpen?: boolean;
+  panelWidth?: number;
   versionNames: Record<string, string>;
 }
 
@@ -46,6 +47,7 @@ export function readStudioPrefs(): StudioPrefs {
     if (typeof parsed.fadeUnchanged === "boolean") out.fadeUnchanged = parsed.fadeUnchanged;
     if (typeof parsed.synced === "boolean") out.synced = parsed.synced;
     if (typeof parsed.panelOpen === "boolean") out.panelOpen = parsed.panelOpen;
+    if (typeof parsed.panelWidth === "number" && parsed.panelWidth > 0) out.panelWidth = parsed.panelWidth;
     if (isObject(parsed.versionNames)) {
       const names: Record<string, string> = {};
       for (const [k, v] of Object.entries(parsed.versionNames)) {
