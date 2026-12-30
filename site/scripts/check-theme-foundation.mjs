@@ -57,7 +57,7 @@ export async function checkThemeFoundation() {
           assert.equal(await target.evaluate(el => getComputedStyle(el).outlineColor), expected[theme].ring);
           if (shell === ".studio-root") assert.equal(await target.evaluate(el => getComputedStyle(el).outlineOffset), "-2px");
           assert.equal(await p.locator(mast).evaluate(el => getComputedStyle(el).backgroundColor),
-            theme === "light" ? "rgb(250, 249, 245)" : "rgb(8, 8, 8)");
+            theme === "light" ? "rgb(250, 249, 245)" : "rgb(5, 5, 5)");
           assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), path);
           if (process.env.THEME_SCREENSHOTS) {
             await p.screenshot({ path: `${process.env.THEME_SCREENSHOTS}/${shell.slice(1)}-${theme}-${viewport.width}.png` });

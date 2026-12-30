@@ -61,6 +61,23 @@ const drawingPair = (...radii) => (radii.length ? radii : [10, 15]).map((radius,
   "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n")));
 
 // Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
+// The lowest contrast between a text color and a picture of what is behind the text. Runs in the page.
+async function worstContrast({ ink, png }) {
+  const image = new Image();
+  image.src = "data:image/png;base64," + png;
+  await image.decode();
+  const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+  canvas.drawImage(image, 0, 0);
+  const { data } = canvas.getImageData(0, 0, image.width, image.height);
+  const luminance = rgb => rgb.map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const text = luminance(ink.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number));
+  let worst = 21;
+  for (let i = 0; i < data.length; i += 16) {
+    const behind = luminance([...data.subarray(i, i + 3)]);
+    worst = Math.min(worst, (Math.max(text, behind) + 0.05) / (Math.min(text, behind) + 0.05));
+  }
+  return worst;
+}
 async function homeFormats() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -102,15 +119,16 @@ async function homeFormats() {
           });
         }), `${theme} comparison frame fits at ${width}px`);
         assert.ok(await proof.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${theme} proof fits at ${width}px`);
-        const contrast = await p.evaluate(() => {
-          const rgb = value => value.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number);
-          const luminance = value => rgb(value).map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-          return [[".pitch-proof", ".home"], [".assembly-title", ".assembly"], [".format-suffixes", ".home"], [".assembly figcaption small", ".assembly"]].map(([ink, surface]) => {
-            const a = luminance(getComputedStyle(document.querySelector(ink)).color);
-            const b = luminance(getComputedStyle(document.querySelector(surface)).backgroundColor);
-            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-          });
-        });
+        // The frame is glass over moving light, so the text is measured against the pixels behind it.
+        const contrast = [];
+        for (const selector of [".pitch-proof", ".assembly-title", ".format-suffixes", ".assembly figcaption small"]) {
+          const text = p.locator(selector).first();
+          const ink = await text.evaluate(el => getComputedStyle(el).color);
+          const hidden = await p.addStyleTag({ content: `${selector}, ${selector} * { color: transparent !important; transition: none !important } ${selector} *::before { visibility: hidden }` });
+          const png = (await text.screenshot()).toString("base64");
+          await hidden.evaluate(el => el.remove());
+          contrast.push(await p.evaluate(worstContrast, { ink, png }));
+        }
         assert.ok(contrast.every(ratio => ratio >= 4.5), `${theme} proof and sample credit text contrast: ${contrast}`);
         if (width === 320) assert.ok(await p.locator(".pitch-links .home-btn").evaluateAll(buttons => {
           const boxes = buttons.map(button => button.getBoundingClientRect());
