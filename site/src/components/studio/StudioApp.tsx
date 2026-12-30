@@ -92,7 +92,7 @@ const SHORTCUT_GROUPS = [
   {
     title: "View",
     items: [studioActions.standard, studioActions.wipe, studioActions.overlay, studioActions.layout,
-      studioActions.fade, studioActions.pan, studioActions.sync, studioActions.reset],
+      studioActions.fade, studioActions.hideRemoved, studioActions.pan, studioActions.sync, studioActions.reset],
   },
   {
     title: "Compare",
@@ -518,6 +518,7 @@ export function StudioApp() {
   const hoverTipRef = useRef<HoverTipHandle>(null);
   const setHoverInfo = useCallback((info: HoverInfo | null) => hoverTipRef.current?.show(info), []);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+  const [hideRemoved, setHideRemoved] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, Decisions>>({});
   const [earlierDecisions, setEarlierDecisions] = useState(false);
   const [quarantinedDecisions, setQuarantinedDecisions] = useState(false);
@@ -838,6 +839,7 @@ export function StudioApp() {
       for (const part of parts) for (const key of keysOf(part.id)) if (!shown.has(key)) hidden.add(key);
     }
     setHiddenKeys(hidden);
+    setHideRemoved(view.removed === false);
 
     const targetOf = (change?: number, partKey?: string | null): SelectedTarget | null => {
       if (change !== undefined && variant.report.changes[change]) return { kind: "change", changeIndex: change, variantId: variant.id };
@@ -883,6 +885,7 @@ export function StudioApp() {
       setSelected(null);
       setHoverInfo(null);
       setHiddenKeys(new Set());
+      setHideRemoved(false);
       setIsolated(false);
       setFilterCat("all");
       setPartSearch("");
@@ -990,6 +993,7 @@ export function StudioApp() {
         setActiveVariantId(activeVariantId);
         setSelection(selection);
         setHiddenKeys(hiddenKeys);
+        setHideRemoved(hideRemoved);
         setIsolated(isolated);
         setFilterCat(filterCat);
         setExpandedGroups(expandedGroups);
@@ -1066,6 +1070,7 @@ export function StudioApp() {
       setSelected(null);
       setHoverInfo(null);
       setHiddenKeys(new Set());
+      setHideRemoved(false);
       setIsolated(false);
       setFilterCat("all");
       setPartSearch("");
@@ -1349,6 +1354,7 @@ export function StudioApp() {
         setSelected(null);
         setHoverInfo(null);
         setHiddenKeys(new Set());
+        setHideRemoved(false);
         setIsolated(false);
         setFilterCat("all");
         setPartSearch("");
@@ -1586,10 +1592,26 @@ export function StudioApp() {
   );
 
   // Selected part keys for Hide / Unhide (H)
-  const selectedHideKeys = useMemo(() => selection.flatMap((target) => {
+  const hideKeysOf = useCallback((target: SelectedTarget) => {
     const variant = variants.find((v) => v.id === target.variantId);
     return target.kind === "part" ? [target.partKey] : variant ? changeHideKeys(variant, target.changeIndex, identities) : [];
-  }), [selection, variants, identities]);
+  }, [variants, identities]);
+  const selectedHideKeys = useMemo(() => selection.flatMap(hideKeysOf), [selection, hideKeysOf]);
+
+  const removedKeys = useMemo(() => new Set(activeVariant?.scene.base.flatMap((occ, i) =>
+    occ.s === "removed" && occ.g >= 0 ? identities.key(activeVariant.id, "base", i) : [])), [activeVariant, identities]);
+  const removedHidden = hideRemoved && removedKeys.size > 0;
+  const areHidden = (keys: string[]) => keys.length > 0 && keys.every((k) =>
+    hiddenKeys.has(k) || (removedHidden && removedKeys.has(k) && !selectedHideKeys.includes(k)));
+  const toggleRemoved = useCallback(() => {
+    if (!removedKeys.size) return;
+    if (!hideRemoved) {
+      const left = selection.filter((target) => !hideKeysOf(target).every((k) => removedKeys.has(k)));
+      if (left.length < selection.length) setSelection(left);
+      if (!left.length) setIsolated(false);
+    }
+    setHideRemoved(!hideRemoved);
+  }, [hideRemoved, removedKeys, selection, hideKeysOf]);
 
   const isSelectedHidden = useMemo(
     () => selectedHideKeys.length > 0 && selectedHideKeys.every((k) => hiddenKeys.has(k)),
@@ -1694,6 +1716,12 @@ export function StudioApp() {
     setSelected(null);
     setIsolated(false);
   }, [selectedHideKeys, isSelectedHidden, unhideKeys]);
+
+  // Selecting shows a part that is hidden only because it was removed.
+  const unhideRow = (keys: string[], select: () => void) => {
+    unhideKeys(keys);
+    if (removedHidden && keys.every((k) => removedKeys.has(k))) select();
+  };
 
   const showAllHidden = useCallback(() => {
     setHiddenKeys(new Set());
@@ -1851,10 +1879,11 @@ export function StudioApp() {
     }
 
     if (hiddenList && hiddenFits) params.set("hide", hiddenList);
+    if (removedHidden) params.set("removed", "0");
 
     if (local) url.hash = params.toString();
     return url.toString();
-  }, [source, linkedIssue, sharedCamera, shownTab, layout, singleMode, wipe, fadeUnchanged, synced, activeVariant, selected, selection, isolated, sourceKey, versionNames, hiddenList, hiddenFits]);
+  }, [source, linkedIssue, sharedCamera, shownTab, layout, singleMode, wipe, fadeUnchanged, synced, activeVariant, selected, selection, isolated, sourceKey, versionNames, hiddenList, hiddenFits, removedHidden]);
 
   const handleCopyShareLink = useCallback(async () => {
     if (!shareUrl) return;
@@ -2062,6 +2091,10 @@ export function StudioApp() {
         e.preventDefault();
         return void toggleFade();
       }
+      if (lower === studioActions.hideRemoved.key.toLowerCase()) {
+        e.preventDefault();
+        return void toggleRemoved();
+      }
       if (lower === studioActions.theme.key.toLowerCase()) {
         e.preventDefault();
         return void toggleTheme();
@@ -2128,6 +2161,7 @@ export function StudioApp() {
     clearSelection,
     toggleLayout,
     toggleFade,
+    toggleRemoved,
     toggleSync,
     toggleTheme,
     fitView,
@@ -2621,7 +2655,7 @@ export function StudioApp() {
                 </div>
                 {(source.kind !== "local" || source.digests) && !hiddenFits && (
                   <div className="studio-share-caption" role="status">
-                    This link shows every part. {hiddenKeys.size} hidden parts are too many for a link to keep.
+                    This link shows the {hiddenKeys.size} parts that you hid. They are too many for a link to keep.
                   </div>
                 )}
                 {source.kind === "local" && (
@@ -2743,6 +2777,7 @@ export function StudioApp() {
               selection={selection}
               isolated={isolated}
               hiddenKeys={hiddenKeys}
+              removedHidden={removedHidden}
               synced={synced}
               fitKey={fitKey}
               focusKey={focusKey}
@@ -2768,6 +2803,7 @@ export function StudioApp() {
               selection={selection}
               isolated={isolated}
               hiddenKeys={hiddenKeys}
+              removedHidden={removedHidden}
               synced={synced}
               dragMode={dragMode}
               fitKey={fitKey}
@@ -2826,6 +2862,8 @@ export function StudioApp() {
             onOverlayFocus={(f) => setOverlayFocus(f)}
             fadeUnchanged={fadeUnchanged}
             onToggleFade={toggleFade}
+            removedHidden={removedHidden}
+            onToggleRemoved={removedKeys.size > 0 ? toggleRemoved : undefined}
             synced={synced}
             onToggleSync={toggleSync}
             dragMode={dragMode}
@@ -2964,14 +3002,16 @@ export function StudioApp() {
             )}
 
             {/* Compact hidden parts restore strip */}
-            {hiddenKeys.size > 0 && (
+            {(hiddenKeys.size > 0 || removedHidden) && (
               <div className="studio-hidden-strip">
-                <span className="studio-tabular">{hiddenKeys.size} hidden</span>
+                <span className="studio-tabular">
+                  {[removedHidden && "Removed parts hidden", hiddenKeys.size > 0 && `${hiddenKeys.size} hidden`].filter(Boolean).join(" · ")}
+                </span>
                 <span aria-hidden="true">·</span>
                 <button
                   type="button"
                   className="studio-hidden-show-all"
-                  onClick={showAllHidden}
+                  onClick={() => { showAllHidden(); setHideRemoved(false); }}
                 >
                   Show all
                 </button>
@@ -3203,7 +3243,7 @@ export function StudioApp() {
                         const isSelected = selectedChanges.has(row.i);
                         const decision = activeDecisions[row.i];
                         const rowKeys = changeHideKeys(activeVariant, row.i, identities);
-                        const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
+                        const isRowHidden = areHidden(rowKeys);
                         return (
                           <div key={row.i} className="studio-list-row-wrap" data-hidden={isRowHidden || undefined}>
                             <button
@@ -3241,7 +3281,7 @@ export function StudioApp() {
                                 aria-label={`Unhide ${group.displayName}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  unhideKeys(rowKeys);
+                                  unhideRow(rowKeys, () => handlePickRows([row.i], false));
                                 }}
                               >
                                 <IconEyeOff />
@@ -3255,11 +3295,13 @@ export function StudioApp() {
                       const instancePaths = isExpanded ? group.items.map((row) => cleanAssemblyPath(row.assembly)) : [];
                       const sharedPath = instancePaths.every((path) => path === instancePaths[0]) ? instancePaths[0] : "";
                       const instanceListId = `studio-instances-${group.items[0].i}`;
+                      const isGroupHidden = (removedHidden || hiddenKeys.size > 0) &&
+                        group.items.every((row) => areHidden(changeHideKeys(activeVariant, row.i, identities)));
                       const groupHasSelection = group.items.some((row) => selectedChanges.has(row.i));
 
                       return (
                         <div key={group.key} className="studio-group-wrap">
-                          <div className="studio-group-row" data-selected={groupHasSelection || undefined} data-collapsed={!isExpanded || undefined}>
+                          <div className="studio-group-row" data-selected={groupHasSelection || undefined} data-hidden={isGroupHidden || undefined} data-collapsed={!isExpanded || undefined}>
                             <button
                               type="button"
                               className="studio-group-main-btn"
@@ -3272,7 +3314,7 @@ export function StudioApp() {
                                   <span className="studio-row-name" title={group.displayName}>{group.displayName}</span>
                                   <span className="studio-instance-count" aria-label={`${group.items.length} instances`}>×{group.items.length}</span>
                                 </span>
-                                <span className="studio-row-sub">{categoryShortLabel(group.cat)}</span>
+                                <span className="studio-row-sub">{isGroupHidden ? "Hidden" : categoryShortLabel(group.cat)}</span>
                               </span>
                               <span className="studio-row-meta">
                                 {group.metric && <span className="studio-row-delta">{group.metric}</span>}
@@ -3301,7 +3343,7 @@ export function StudioApp() {
                                 const instPath = instancePaths[idx];
                                 const metric = instanceMetric(row, activeVariant.report);
                                 const rowKeys = changeHideKeys(activeVariant, row.i, identities);
-                                const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
+                                const isRowHidden = areHidden(rowKeys);
                                 return (
                                   <div key={row.i} className="studio-list-row-wrap is-child" data-hidden={isRowHidden || undefined}>
                                     <button
@@ -3338,7 +3380,7 @@ export function StudioApp() {
                                         aria-label={`Unhide ${group.displayName} instance ${idx + 1}`}
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          unhideKeys(rowKeys);
+                                          unhideRow(rowKeys, () => handlePickRows([row.i], false));
                                         }}
                                       >
                                         <IconEyeOff />
@@ -3422,7 +3464,7 @@ export function StudioApp() {
                     <div className="studio-panel-empty">No matching parts.</div>
                   ) : (
                     filteredPartsList.map((item) => {
-                      const isHidden = hiddenKeys.has(item.partKey);
+                      const isHidden = areHidden([item.partKey]);
                       const isSelected = selection.some((target) => target.kind === "part" && target.partKey === item.partKey);
                       const dotColor = studioColorFor(item.category, theme);
                       const matchedViaPath =
@@ -3458,7 +3500,7 @@ export function StudioApp() {
                               aria-label={`Unhide ${item.displayName}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                unhideKeys([item.partKey]);
+                                unhideRow([item.partKey], () => handlePickPartFromList(item, false));
                               }}
                             >
                               <IconEyeOff />

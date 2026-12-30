@@ -1954,6 +1954,7 @@ const groups = [
     studioClippedPicking,
     studioInnerPicking,
     studioSelectSeveral,
+    studioHideRemoved,
     () => import("./check-guided-review.mjs"),
     studioVariantExport,
     studioLazyPrPairs,
@@ -4655,5 +4656,113 @@ async function studioSelectSeveral() {
     await title(/^2 selected$/);
     await btn("Isolate").and(p.locator('[aria-pressed="true"]')).waitFor();
     console.log("Studio selects several parts with Shift-click, and hides, isolates, approves and links them together");
+  } finally { await browser.close(); }
+}
+
+async function studioHideRemoved() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const box = (name, x) => {
+      const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
+      return `o ${name}\n` + vs.map(([a, b, c]) => `v ${x + a * 5} ${b * 5} ${c * 5}\n`).join("") +
+        faces.map((f) => "f " + f.map((i) => i - 9).join(" ") + "\n").join("");
+    };
+    const before = textFile("before.obj", box("housing", 0) + box("bracket", 20)), after = textFile("after.obj", box("housing", 0));
+    const button = p.getByRole("button", { name: "Hide removed", exact: true });
+    const row = p.locator('.studio-list-row[data-review-change="0"]');
+    const strip = p.locator(".studio-hidden-strip");
+    // Whether the canvas has the red of a removed part
+    const red = async (shown, step) => {
+      for (let i = 0; ; i++) {
+        const png = await p.locator(".studio-stage").screenshot();
+        const pixels = await p.evaluate(async (data) => {
+          const image = await createImageBitmap(await (await fetch(data)).blob());
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+          context.drawImage(image, 0, 0);
+          const { data: rgba } = context.getImageData(0, 0, image.width, image.height);
+          let count = 0;
+          for (let k = 0; k < rgba.length; k += 4) if (rgba[k] > 90 && rgba[k] > 2.5 * rgba[k + 1] && rgba[k] > 2.5 * rgba[k + 2]) count++;
+          return count;
+        }, "data:image/png;base64," + png.toString("base64"));
+        if (shown ? pixels > 500 : pixels === 0) return;
+        assert.ok(i < 20, `${step}: ${pixels} red pixels`);
+        await p.waitForTimeout(150);
+      }
+    };
+
+    await p.goto(root + "studio/");
+    await compareFiles(p, [before, after]);
+    assert.equal(await button.getAttribute("aria-pressed"), "false");
+    await red(true, "before");
+    await row.click();
+    await button.click();
+    assert.equal(await p.locator(".studio-inspector").count(), 0, "a part that is hidden does not stay selected");
+    await row.filter({ hasText: "Hidden" }).waitFor();
+    await strip.getByText("Removed parts hidden").waitFor();
+    for (const mode of ["Overlay", "Standard"]) {
+      await p.getByRole("button", { name: mode, exact: true }).click();
+      await red(false, mode);
+    }
+    await p.keyboard.press("l");
+    await red(false, "side by side");
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
+    await p.keyboard.press("l");
+
+    await row.click(); // a selected part shows, so a review can reach it
+    await red(true, "selected");
+    await row.filter({ hasText: "Removed" }).waitFor();
+    await p.keyboard.press("Escape");
+    await red(false, "cleared");
+    await p.getByRole("button", { name: "Unhide Bracket" }).first().click();
+    await red(true, "unhidden");
+    await p.keyboard.press("Escape");
+    assert.match(await linkOf(p), /[#&]removed=0/);
+    await strip.getByRole("button", { name: "Show all" }).click();
+    await red(true, "all shown");
+    assert.doesNotMatch(await linkOf(p), /removed=/);
+
+    await p.keyboard.press("d");
+    await strip.waitFor();
+    await compareFiles(p, [before, after]);
+    assert.equal(await button.getAttribute("aria-pressed"), "false", "each comparison starts with everything shown");
+    await compareFiles(p, [after, before]);
+    await p.locator(".studio-list-row").filter({ hasText: "Added" }).waitFor();
+    assert.equal(await button.count(), 0, "nothing was removed");
+
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8&removed=0");
+    await button.and(p.locator('[aria-pressed="true"]')).waitFor();
+    const fits = () => p.evaluate(() => {
+      const [stage, bar, last] = [".studio-viewport-area", ".studio-bottom-bar", ".studio-bottom-bar > :last-child"].map((s) => document.querySelector(s).getBoundingClientRect());
+      return bar.left >= stage.left && bar.right <= stage.right && last.right <= bar.right;
+    });
+    for (const width of [1100, 901, 700]) {
+      await p.setViewportSize({ width, height: 800 });
+      assert.ok(await fits(), `the bar fits at ${width}px`);
+    }
+
+    // On a phone two fingers pan, and the bar has no button for it.
+    const phone = await browser.newPage({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    phone.setDefaultTimeout(30000);
+    await phone.goto(root + "studio/?sample=gantry-review");
+    await phone.locator(".studio-stage canvas").waitFor();
+    await phone.getByRole("button", { name: "Hide removed", exact: true }).tap();
+    assert.equal(await phone.getByRole("button", { name: "Pan", exact: true }).count(), 0);
+    const touch = await phone.context().newCDPSession(phone);
+    const drag = async (...fingers) => {
+      const send = (type, x) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : fingers.map((at, id) => ({ x: at + x, y: 380, id })) });
+      await send("touchStart", 0);
+      for (let x = 10; x <= 60; x += 10) await send("touchMove", x);
+      await send("touchEnd");
+      await phone.waitForTimeout(600);
+      return new URL(await linkOf(phone)).searchParams.get("cam").split(",").slice(3).map(Number);
+    };
+    const turned = await drag(150), panned = await drag(130, 210);
+    assert.ok(Math.hypot(...turned.map((n, i) => n - panned[i])) > 1, `two fingers pan: ${turned} to ${panned}`);
+    console.log("Studio hides the removed parts in every view, shows one while it is selected, and keeps this in a link");
   } finally { await browser.close(); }
 }

@@ -66,6 +66,15 @@ function IconFade() {
   );
 }
 
+function IconEyeOff() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.2 2.2l11.6 11.6M6.8 6.8a1.7 1.7 0 0 0 2.4 2.4" />
+      <path d="M4 5.2C2.8 6.1 2 7.2 1.6 8c1.1 2.4 3.5 4.2 6.4 4.2 1 0 2-.2 2.8-.6M12 10.6c1.1-.8 1.9-1.7 2.4-2.6C13.3 5.6 10.9 3.8 8 3.8c-.6 0-1.2.1-1.7.2" />
+    </svg>
+  );
+}
+
 function IconLink() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -90,6 +99,9 @@ export interface VernierScrubberProps {
   onOverlayFocus: (focus: OverlayFocus) => void;
   fadeUnchanged: boolean;
   onToggleFade: () => void;
+  removedHidden: boolean;
+  /** Only when this revision has removed parts. */
+  onToggleRemoved?: () => void;
   synced: boolean;
   onToggleSync: () => void;
   dragMode?: DragMode;
@@ -117,6 +129,8 @@ export function VernierScrubber({
   onOverlayFocus,
   fadeUnchanged,
   onToggleFade,
+  removedHidden,
+  onToggleRemoved,
   synced,
   onToggleSync,
   dragMode = "orbit",
@@ -209,6 +223,50 @@ export function VernierScrubber({
   const showOverlayTray = !progressMessage && layout === "single" && singleMode === "overlay";
   const showHiddenBtn = !progressMessage && hiddenCount > 0;
   const hasTray = !!progressMessage || showWipeTray || showOverlayTray || showHiddenBtn;
+
+  const partButtons = (
+    <>
+      <button
+        type="button"
+        className="studio-bar-btn"
+        aria-pressed={fadeUnchanged}
+        onClick={onToggleFade}
+        title={studioHint(studioActions.fade)}
+        aria-label={studioActions.fade.label}
+      >
+        <IconFade />
+        <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
+      </button>
+
+      {onToggleRemoved && (
+        <button
+          type="button"
+          className="studio-bar-btn"
+          aria-pressed={removedHidden}
+          onClick={onToggleRemoved}
+          title={studioHint(studioActions.hideRemoved)}
+          aria-label={studioActions.hideRemoved.label}
+        >
+          <IconEyeOff />
+          <span className="studio-bar-fade-label-full">{studioActions.hideRemoved.label}</span>
+        </button>
+      )}
+
+      {onToggleDragMode && (
+        <button
+          type="button"
+          className="studio-bar-btn studio-pan-btn"
+          aria-pressed={dragMode === "pan"}
+          onClick={onToggleDragMode}
+          title={studioHint(studioActions.pan)}
+          aria-label={studioActions.pan.label}
+        >
+          <IconPan />
+          <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
+        </button>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -387,31 +445,7 @@ export function VernierScrubber({
 
             <span className="studio-tray-sep" aria-hidden="true" />
 
-            <button
-              type="button"
-              className="studio-bar-btn"
-              aria-pressed={fadeUnchanged}
-              onClick={onToggleFade}
-              title={studioHint(studioActions.fade)}
-              aria-label={studioActions.fade.label}
-            >
-              <IconFade />
-              <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
-            </button>
-
-            {onToggleDragMode && (
-              <button
-                type="button"
-                className="studio-bar-btn"
-                aria-pressed={dragMode === "pan"}
-                onClick={onToggleDragMode}
-                title={studioHint(studioActions.pan)}
-                aria-label={studioActions.pan.label}
-              >
-                <IconPan />
-                <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
-              </button>
-            )}
+            {partButtons}
 
             <span className="studio-tray-sep" aria-hidden="true" />
 
@@ -440,31 +474,7 @@ export function VernierScrubber({
               <span>{studioActions.sync.label}</span>
             </button>
 
-            <button
-              type="button"
-              className="studio-bar-btn"
-              aria-pressed={fadeUnchanged}
-              onClick={onToggleFade}
-              title={studioHint(studioActions.fade)}
-              aria-label={studioActions.fade.label}
-            >
-              <IconFade />
-              <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
-            </button>
-
-            {onToggleDragMode && (
-              <button
-                type="button"
-                className="studio-bar-btn"
-                aria-pressed={dragMode === "pan"}
-                onClick={onToggleDragMode}
-                title={studioHint(studioActions.pan)}
-                aria-label={studioActions.pan.label}
-              >
-                <IconPan />
-                <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
-              </button>
-            )}
+            {partButtons}
 
             <span className="studio-tray-sep" aria-hidden="true" />
 

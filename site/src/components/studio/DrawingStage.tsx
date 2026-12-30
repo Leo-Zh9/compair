@@ -36,6 +36,7 @@ export interface DrawingStageProps {
   selection: SelectedTarget[];
   isolated: boolean;
   hiddenKeys: Set<string>;
+  removedHidden: boolean;
   synced: boolean;
   fitKey: number;
   focusKey: number;
@@ -49,7 +50,7 @@ export interface DrawingStageProps {
 
 export function DrawingStage({
   variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selection, isolated,
-  hiddenKeys, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
+  hiddenKeys, removedHidden, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
 }: DrawingStageProps) {
   const { report, scene } = variant;
   const { model, stacks } = useMemo(() => partChanges(scene, report), [scene, report]);
@@ -81,11 +82,11 @@ export function DrawingStage({
       const picked = own.length > 0 || parts.has(key);
       // The standard view is the new revision, with what was removed and where the selected part was.
       const old = standard && side === "base" && occ.s !== "removed" && !own.some(change => change.category === "position_modified");
-      if (hiddenKeys.has(key) || old || (isolated && selection.length > 0 && !picked)) hidden[side].add(i);
+      if (hiddenKeys.has(key) || old || (!picked && ((isolated && selection.length > 0) || (removedHidden && occ.s === "removed")))) hidden[side].add(i);
       else if (picked) chosen[side].add(i);
     });
     return [chosen, hidden];
-  }, [scene, variant.id, identities, selection, report, standard, isolated, hiddenKeys]);
+  }, [scene, variant.id, identities, selection, report, standard, isolated, hiddenKeys, removedHidden]);
 
   useImperativeHandle(cameraRef, () => () => pair.current.cameras[mode === "split" ? "head" : mode]?.slice(0, 6) ?? null, [mode]);
 

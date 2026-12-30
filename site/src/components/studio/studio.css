@@ -658,6 +658,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 }
 
 .studio-viewport-area {
+  container: studio-stage / inline-size;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -1356,6 +1357,13 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 .studio-bar-btn[aria-pressed="true"] {
   background: var(--studio-surface-active);
   color: var(--studio-ink);
+}
+
+/* The panel can leave the bar less room than the window has. */
+@container studio-stage (max-width: 759px) {
+  .studio-bar-fade-label-full {
+    display: none;
+  }
 }
 
 /* ── Docked Right Inspector Panel (docked, a drawer <= 900px) ─────── */
@@ -2095,7 +2103,8 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 .studio-list-row-wrap.is-child { margin: 1px 0; }
 
-.studio-list-row-wrap[data-hidden="true"] .studio-list-row {
+.studio-list-row-wrap[data-hidden="true"] .studio-list-row,
+.studio-group-row[data-hidden="true"] .studio-group-main-btn {
   opacity: 0.56;
 }
 
@@ -3563,6 +3572,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
     padding: 0;
   }
   .studio-bar-btn > span,
+  .studio-pan-btn, /* two fingers pan */
   .studio-bottom-bar .studio-tray-sep {
     display: none;
   }
@@ -3578,7 +3588,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   }
 }
 
-@media (max-width: 359px) {
+@media (max-width: 374px) {
   .studio-bottom-bar {
     gap: 0;
   }

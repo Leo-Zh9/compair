@@ -4,6 +4,7 @@ export const studioActions = {
   overlay: { label: "Overlay", key: "3" },
   layout: { label: "Single view / Side by side", key: "L" },
   fade: { label: "Fade unchanged", key: "F" },
+  hideRemoved: { label: "Hide removed", key: "D" },
   pan: { label: "Pan", key: "P" },
   sync: { label: "Sync views", key: "S" },
   reset: { label: "Reset view", key: "R" },

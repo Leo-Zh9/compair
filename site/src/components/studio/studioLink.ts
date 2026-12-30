@@ -16,6 +16,7 @@ export interface LinkView {
   part?: string;
   also?: { change?: number; part?: string }[]; // what else is selected
   hide?: string[];
+  removed?: boolean; // whether the removed parts are shown
   isolate?: boolean;
   revision?: string; // of the sample that the link was made for
   earlier?: true; // made by the earlier viewer, which numbered the parts
@@ -106,6 +107,7 @@ export function linkView(search: string, fragment: string): LinkView {
     ...first,
     ...(also.length > 0 && { also }),
     hide: list(q.get("hide")),
+    removed: flag(q.get("removed")),
     isolate: q.get("isolate") === "1",
   };
 }
