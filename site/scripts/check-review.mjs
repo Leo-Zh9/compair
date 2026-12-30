@@ -3638,8 +3638,8 @@ async function studioPanelResize() {
       assert.equal(await drag(widest - 360 + 20), 360, `the narrowest inspector at ${width}px`);
       const kept = await drag(-30);
       assert.equal(kept, Math.min(390, widest));
+      await p.waitForFunction(w => JSON.parse(localStorage.getItem("compair:prefs:v1")).panelWidth === w, kept);
       await p.reload();
-      await p.locator("canvas").first().waitFor(); // the page has read what it saved
       await open();
       assert.equal(await size(), kept, "the width is kept");
       const tab = p.getByRole("button", { name: "Show inspector" });
@@ -3656,7 +3656,7 @@ async function studioPanelResize() {
         await edge.dblclick();
         assert.equal(await size(), 360, "a double click resets the width");
         await edge.press("ArrowRight");
-        assert.equal(await panel.count(), 0);
+        await panel.waitFor({ state: "detached" });
         await tab.press("Enter");
         assert.equal(await size(), 360, "the keyboard hides it and brings it back");
       }
