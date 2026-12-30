@@ -54,6 +54,7 @@ import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs } from "./studi
 import { fadeTheme } from "@/lib/themeFade";
 import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRecentReviews, saveRecentReview, withOmitted, type RecentReview } from "@/lib/recentReviews";
 import { studioActions, studioHint } from "./studioActions";
+import { LoadingBar } from "./LoadingBar";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { glideHeight } from "../glideHeight";
@@ -66,10 +67,7 @@ const StudioViewport = dynamic(
     ssr: false,
     loading: () => (
       <div className="studio-stage-loading">
-        <div className="studio-loading-pill studio-surface-bar">
-          <span className="studio-spinner" aria-hidden="true" />
-          <span>Initializing viewport…</span>
-        </div>
+        <LoadingBar>Initializing viewport…</LoadingBar>
       </div>
     ),
   },
@@ -2808,11 +2806,8 @@ export function StudioApp() {
                   <strong style={{ fontSize: "var(--ui-text-md)" }}>Could not load assembly</strong>
                   <span style={{ fontSize: "var(--ui-text-md)", color: "var(--studio-ink-2)" }}>{loadError}</span>
                 </div>
-              ) : loading || progress ? (
-                <div className="studio-loading-pill studio-surface-bar">
-                  <span className="studio-spinner" aria-hidden="true" />
-                  <span>{progress ?? "Loading assembly…"}</span>
-                </div>
+              ) : progress ? null : loading ? (
+                <LoadingBar>Loading assembly…</LoadingBar>
               ) : !filesOpen && (
                 <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
                   <strong>Choose files to compare</strong>
@@ -2858,6 +2853,7 @@ export function StudioApp() {
             activeLabel={activeDisplayLabel}
             hiddenCount={panelOpen ? 0 : hiddenKeys.size}
             onShowAllHidden={showAllHidden}
+            empty={!activeVariant}
             progressMessage={progress}
             onCancelProgress={progress ? cancelCompare : undefined}
           />}

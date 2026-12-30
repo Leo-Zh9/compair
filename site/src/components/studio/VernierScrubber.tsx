@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import type { DragMode, OverlayFocus, SingleMode, StudioLayout } from "./StudioViewport";
 
 import { studioActions, studioHint } from "./studioActions";
+import { LoadingBar } from "./LoadingBar";
 
 const SINGLE_MODES = ["standard", "wipe", "overlay"] as const;
 
@@ -101,6 +102,8 @@ export interface VernierScrubberProps {
   activeLabel: string;
   hiddenCount: number;
   onShowAllHidden: () => void;
+  /** Nothing is open yet, so the loading bar takes the middle of the stage. */
+  empty?: boolean;
   progressMessage?: string | null;
   onCancelProgress?: () => void;
 }
@@ -126,6 +129,7 @@ export function VernierScrubber({
   activeLabel,
   hiddenCount,
   onShowAllHidden,
+  empty,
   progressMessage,
   onCancelProgress,
 }: VernierScrubberProps) {
@@ -209,19 +213,9 @@ export function VernierScrubber({
     <>
       {/* Secondary Contextual Tray — sits cleanly 8px above the locked primary bottom bar */}
       {hasTray && (
-        <div className="studio-tray-anchor">
+        <div className="studio-tray-anchor" data-alone={(empty && !!progressMessage) || undefined}>
           {progressMessage ? (
-            <div className="studio-progress-hud studio-surface-bar" role="status" aria-live="polite">
-              <span className="studio-progress-text">
-                <span className="studio-spinner" aria-hidden="true" />
-                <span className="studio-tabular">{progressMessage}</span>
-              </span>
-              {onCancelProgress && (
-                <button type="button" className="studio-progress-cancel" onClick={onCancelProgress}>
-                  Cancel
-                </button>
-              )}
-            </div>
+            <LoadingBar onCancel={onCancelProgress}>{progressMessage}</LoadingBar>
           ) : (
             <>
               {showWipeTray && (

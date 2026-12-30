@@ -74,6 +74,14 @@ html[data-studio-theme="light"] .studio-root,
   --studio-btn-disabled-fg: #4E525B;
   --studio-btn-disabled-border: rgba(23, 24, 27, 0.12);
 
+  --studio-light-edge: rgb(27 99 194 / 0.55);
+  --studio-light-far: rgb(110 169 245 / 0.12);
+  --studio-light-near: rgb(110 169 245 / 0.36);
+  --studio-light-glow: rgb(255 255 255 / 0.9);
+  --studio-light-teal: rgb(76 195 155 / 0.5);
+  --studio-light-blue: rgb(110 169 245 / 0.45);
+  --studio-light-violet: rgb(178 156 230 / 0.4);
+
   --studio-added: #0D7A57;
   --studio-removed: #C43B35;
   --studio-modified: #B85E00;
@@ -125,6 +133,14 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   --studio-btn-disabled-bg: #252525;
   --studio-btn-disabled-fg: #A6AEBC;
   --studio-btn-disabled-border: rgba(255, 255, 255, 0.12);
+
+  --studio-light-edge: rgb(255 255 255 / 0.6);
+  --studio-light-far: rgb(110 169 245 / 0.08);
+  --studio-light-near: rgb(140 184 245 / 0.28);
+  --studio-light-glow: rgb(214 230 255 / 0.3);
+  --studio-light-teal: rgb(76 195 155 / 0.34);
+  --studio-light-blue: rgb(110 169 245 / 0.36);
+  --studio-light-violet: rgb(178 156 230 / 0.42);
 
   --studio-added: #4CC39B;
   --studio-removed: #F0716B;
@@ -892,22 +908,6 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   color: var(--studio-ink-2);
 }
 
-.studio-spinner {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.5px solid var(--studio-hairline-strong);
-  border-top-color: var(--studio-ink);
-  animation: studio-spin 750ms linear infinite;
-  flex-shrink: 0;
-}
-
-@keyframes studio-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* Wipe optical readout pill (only visible while actively scrubbing) */
 .studio-wipe-readout {
   position: absolute;
@@ -1172,27 +1172,60 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   box-shadow: var(--studio-pill-shadow);
 }
 
-/* Progress HUD inside tray */
+/* Loading bar. It waits a moment, so a quick load does not flash. */
 .studio-progress-hud {
   pointer-events: auto;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding: 0 6px 0 12px;
-  border-radius: var(--studio-radius-card);
-  font-size: var(--ui-text-sm);
+  justify-content: space-between;
+  gap: 12px;
+  min-width: min(300px, 80vw);
+  height: 44px;
+  padding: 0 8px 0 16px;
+  border-radius: 12px;
+  font-size: var(--ui-text-md);
   color: var(--studio-ink);
+  animation: studio-progress-in 180ms 200ms var(--studio-ease) both;
+}
+
+/* A band of light with a curved, glowing front edge. */
+.studio-progress-light {
+  position: absolute;
+  z-index: -1;
+  inset: -30% 0;
+  border-right: 1.5px solid var(--studio-light-edge);
+  border-radius: 0 40px 40px 0 / 0 50% 50% 0;
+  background: linear-gradient(90deg, transparent, var(--studio-light-far) 35%, var(--studio-light-near) 93%, var(--studio-light-glow));
+  box-shadow: 3px 0 10px var(--studio-light-teal), 9px 0 20px var(--studio-light-blue), 18px 0 32px var(--studio-light-violet);
+  /* Only the front edge glows. */
+  clip-path: inset(0 -60px 0 0);
+  transform: translateX(-45%);
+  animation: studio-progress-sweep 1.8s cubic-bezier(0.4, 0.1, 0.6, 0.9) infinite;
+}
+
+@keyframes studio-progress-in {
+  from { opacity: 0; }
+}
+
+@keyframes studio-progress-sweep {
+  from { transform: translateX(-112%); }
+  to { transform: translateX(88%); }
+}
+
+.studio-tray-anchor[data-alone] {
+  bottom: auto;
+  top: 50%;
+  transform: translate(-50%, -50%);
 }
 
 .studio-progress-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  max-width: min(65vw, 400px);
+  max-width: min(60vw, 440px);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .studio-progress-cancel {
