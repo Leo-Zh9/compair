@@ -6,6 +6,9 @@ const entrances = (el: Element) => el.getAnimations({ subtree: true })
  * backwards, so that opening and closing always match. Without an entrance, or with reduced motion, it goes at once. */
 export function leaves(el: HTMLElement | null) {
   if (!el) return;
+  // One loading message replaces another without both on the screen.
+  const message = el.role === "status" ? `.${el.classList[0]}` : null;
+  if (message) document.querySelector(`${message}[data-leaving]`)?.remove();
   return () => {
     const parent = el.parentElement, next = el.nextSibling, box = el.getBoundingClientRect();
     const scrolled = [el, ...el.querySelectorAll("*")].filter(e => e.scrollTop).map(e => [e, e.scrollTop] as const);
@@ -14,8 +17,7 @@ export function leaves(el: HTMLElement | null) {
     const unseen = entrance.some(a => Number(a.currentTime) <= (a.effect?.getComputedTiming().delay ?? 0));
     queueMicrotask(() => {
       if (el.isConnected || !parent?.isConnected || unseen) return;
-      // One loading message replaces another without both on the screen.
-      if (el.role === "status" && document.querySelector(`.${el.classList[0]}`)) return;
+      if (message && document.querySelector(message)) return;
       el.inert = true;
       el.setAttribute("aria-hidden", "true");
       parent.insertBefore(el, next?.parentNode === parent ? next : null);
