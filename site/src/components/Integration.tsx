@@ -41,7 +41,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@433cde04d6834a0becdc3b7e6f6203077d80b16d
+      - uses: Leo-Zh9/compair@a1bb0ac7137be5aea0e7ced140ae585774e17172
         with:
           time-limit: 3300
           ${detail === "quiet" ? 'comment: "false"' : "comment-detail: " + detail}

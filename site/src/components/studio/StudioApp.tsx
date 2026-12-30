@@ -58,6 +58,7 @@ import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { glideHeight } from "../glideHeight";
 import { seen, type Page } from "@/lib/analytics";
+import { notUsed, used } from "@/lib/usage";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -860,7 +861,7 @@ export function StudioApp() {
   // history entry contains an opaque token, never files or geometry.
   const localReturn = useRef<{ token: string; restore: () => void } | null>(null);
   const captureLocalReturn = useRef<(() => () => void) | null>(null);
-  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; issue?: string; beforeInstall?: () => void; onInstall?: () => void }) => {
+  const fetchSample = useCallback(async (id: string, opts?: { preserveViewPrefs?: boolean; byDefault?: boolean; issue?: string; beforeInstall?: () => void; onInstall?: () => void }) => {
     compareAbortRef.current?.abort();
     const abort = new AbortController();
     compareAbortRef.current = abort;
@@ -936,6 +937,8 @@ export function StudioApp() {
         applyPendingRestore([rev], `sample:${id}`);
       }
       opts?.onInstall?.();
+      if (opts?.byDefault) notUsed("sample", id);
+      else if (!setupInAddress()) used("sample", id);
       setSampleId(id);
       // The view in a link belongs to the review that it opened.
       if (new URLSearchParams(location.search).get("sample") !== id)
@@ -1102,6 +1105,7 @@ export function StudioApp() {
         }, rev.report, rev.scene);
         const earlierKey = "compair:github:" + JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]);
         if (!installReview(abort, { kind: "pr", preview }, [rev], [scope], false, [earlierKey])) return;
+        used("pull-request", JSON.stringify([preview.repo, preview.base, preview.head, pairMeta.old, pairMeta.next]));
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
@@ -1216,7 +1220,7 @@ export function StudioApp() {
       urlSample && STUDIO_SAMPLES.some((s) => s.id === urlSample)
         ? urlSample
         : "jubilee-groovemount";
-    void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample), issue: linkIssue });
+    void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample), byDefault: chosenSample !== urlSample, issue: linkIssue });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Run one immutable base-to-revisions batch sequentially with explicit pair settings.
@@ -1401,6 +1405,7 @@ export function StudioApp() {
         setRecentLocal(null);
         rememberReview(localReview(baseFile, newFiles));
         seen("/studio/own-files");
+        used("own-files", [...digests].sort().join(" "));
         const url = new URL(window.location.href);
         url.search = "?files=1";
         // After a reload the same files are chosen again. With the same settings their decisions come back.

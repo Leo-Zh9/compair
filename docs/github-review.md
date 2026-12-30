@@ -122,6 +122,15 @@ Also set `time-limit`, which is recommended. The review then ends by itself befo
 
 The current supplied workflow pins `a1bb0ac`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Update workflows that pin an earlier commit.
 
+## Usage count
+
+A run sends the word `action` to [the usage counter](../site/README.md#comparisons) of Compair, and nothing about the repository, its files or its people. A run in a private repository does too. Commit `a1bb0ac` and older ones send nothing. To turn this off, add this at the top level of the workflow:
+
+```yaml
+env:
+  DO_NOT_TRACK: "1"
+```
+
 ## Custom author
 
 By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
@@ -211,6 +220,7 @@ For workflows that pin `dbc9f4d` or an older commit. Existing inputs, their defa
 
 From `ee09b75`, existing inputs, outputs and categories are the same. These inputs and file names changed:
 
+- **Usage count.** Every run sends one word to Compair's counter ([turn it off](#usage-count)).
 - **New `time-limit` input.** Set the review limit under `with:` ([example](#give-a-review-more-time)). Without one, a review has no limit, where it had 220 seconds.
 - **Progress.** The comment appears with the first finished file and is updated while the review runs.
 - **Artifact and JSON file names (breaking).** The uploaded artifact is now `compair-cad-review-...`, and the JSON file is `$RUNNER_TEMP/compair-report.json`. Callers that read `outputs.report-json` are unaffected.
