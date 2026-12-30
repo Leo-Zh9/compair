@@ -1953,6 +1953,7 @@ const groups = [
     studioSampleAbort,
     studioClippedPicking,
     studioInnerPicking,
+    studioSelectSeveral,
     () => import("./check-guided-review.mjs"),
     studioVariantExport,
     studioLazyPrPairs,
@@ -4594,5 +4595,65 @@ async function studioInnerPicking() {
     await p.locator(".studio-pane-canvas").last().waitFor();
     await names(/^Screw$/, await center(".studio-pane-canvas"), "side by side");
     console.log("Studio picks the screw inside a faded housing, and the housing when it is solid");
+  } finally { await browser.close(); }
+}
+
+// Shift-click adds to the selection in the lists and in the model. Hide, Isolate, Approve and links then apply to all of it.
+async function studioSelectSeveral() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const cube = (name, [x, y, z], r) => {
+      const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
+      return `o ${name}\n` + vs.map(([a, b, c]) => `v ${x + a * r} ${y + b * r} ${z + c * r}\n`).join("") +
+        faces.map((f) => "f " + f.map((i) => i - 9).join(" ") + "\n").join("");
+    };
+    const housing = cube("housing", [0, 0, 0], 6);
+    await p.goto(root + "studio/");
+    await compareFiles(p, [textFile("before.obj", housing),
+      textFile("after.obj", housing + cube("left", [10, -14.5, 0], 2) + cube("right", [-10, 14.5, 0], 3))]);
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const row = (name) => p.locator(".studio-list-row").filter({ hasText: name }).filter({ hasText: "Added" });
+    const title = (text) => p.locator(".studio-inspector-title").filter({ hasText: text }).waitFor();
+    const shift = { modifiers: ["Shift"] };
+    const pressed = async (...names) => assert.deepEqual((await p.locator('.studio-list-row[aria-pressed="true"] .studio-row-name').allInnerTexts()).sort(), names);
+
+    await row("Left").click();
+    await row("Right").click(shift);
+    await title(/^2 selected$/);
+    await pressed("Left", "Right");
+    assert.equal(await p.evaluate(() => getSelection().toString()), "", "Shift-click marks no text");
+    await btn("Approve").click();
+    assert.equal(await p.locator('.studio-decision-mark[data-state="accepted"]').count(), 2);
+    await btn("Approve").click();
+    assert.equal(await p.locator(".studio-decision-mark").count(), 0, "approving again takes both back");
+
+    await btn("Reset view").first().click();
+    await p.waitForTimeout(500);
+    const stage = await p.locator(".studio-stage canvas").boundingBox();
+    const middle = { position: { x: stage.width / 2, y: stage.height / 2 }, force: true, ...shift };
+    await p.locator(".studio-stage canvas").click(middle);
+    await title(/^3 selected$/);
+    await p.locator(".studio-stage canvas").click({ ...middle, position: { x: 30, y: stage.height / 2 } });
+    await title(/^3 selected$/); // beside the model
+    await p.locator(".studio-stage canvas").click(middle);
+    await title(/^2 selected$/);
+    await row("Left").click(shift);
+    await title(/^Right$/);
+    await row("Left").click(shift);
+
+    await p.keyboard.press("h");
+    for (const name of ["left", "right"]) await p.getByRole("button", { name: `Unhide ${name}` }).first().waitFor();
+    assert.equal(await p.locator(".studio-inspector").count(), 0);
+    await p.keyboard.press("Escape");
+
+    await p.goto(root + "studio/?sample=gantry-review&sel=c:0&sel=c:1&isolate=1");
+    await title(/^2 selected$/);
+    await btn("Isolate").and(p.locator('[aria-pressed="true"]')).waitFor();
+    console.log("Studio selects several parts with Shift-click, and hides, isolates, approves and links them together");
   } finally { await browser.close(); }
 }
