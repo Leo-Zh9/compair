@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HeroLight } from "@/components/HeroLight";
 import { Brand } from "@/components/Brand";
 import { FormatRow } from "@/components/FormatRow";
 import { openSetup, SetupDialog } from "@/components/Integration";
@@ -160,6 +161,7 @@ export default function Home() {
       <main className="home-main">
         <div className="home-screen">
           <section className="pitch">
+            <HeroLight />
             <div className="pitch-copy">
               <h1>Review changes<br />in 3D files.</h1>
               <p>Compare CAD and mesh revisions locally in your browser or on GitHub.</p>

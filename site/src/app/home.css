@@ -42,7 +42,14 @@ html[data-studio-theme="light"] .home,
   --home-line: rgba(22, 24, 28, 0.1);
   --home-line-strong: rgba(22, 24, 28, 0.16);
   --home-accent-blue: #1B63C2;
-  --home-stage: radial-gradient(ellipse 88% 76% at 50% 42%, #FAF9F4 0%, #F1EFE7 60%, #E7E4DC 100%);
+  --home-stage: radial-gradient(ellipse 88% 76% at 50% 42%, rgb(250 249 244 / 0.86) 0%, rgb(245 243 236 / 0.7) 70%, rgb(243 240 232 / 0.62) 100%);
+  /* Shades of the page background. */
+  --glass-rim: #FFFFFF;
+  --glass-sheen: #FBFAF7;
+  --glass-body: #CFCABD;
+  --glass-deep: #A29C8C;
+  --glass-glow: #B4AE9E;
+  --glass-stroke: #FFFFFF;
   --home-pill-active: #FFFFFF;
   --home-pill-shadow: 0 1px 2px rgba(22, 24, 28, 0.1), 0 0 0 0.5px rgba(22, 24, 28, 0.08);
   --home-card-shadow: 0 1px 2px rgba(22, 24, 28, 0.04), 0 10px 30px -16px rgba(22, 24, 28, 0.14);
@@ -65,7 +72,13 @@ html[data-studio-theme="dark"] .home,
   --home-line: rgba(255, 255, 255, 0.09);
   --home-line-strong: rgba(255, 255, 255, 0.16);
   --home-accent-blue: #6EA9F5;
-  --home-stage: #090909;
+  --home-stage: rgb(9 9 9 / 0.72);
+  --glass-rim: #FFFFFF;
+  --glass-sheen: #C4C4C4;
+  --glass-body: #525252;
+  --glass-deep: #262626;
+  --glass-glow: #9A9A9A;
+  --glass-stroke: #FFFFFF;
   --home-pill-active: rgba(255, 255, 255, 0.14);
   --home-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   --home-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 14px 34px -16px rgba(0, 0, 0, 0.58);
@@ -328,6 +341,69 @@ html[data-studio-theme="dark"] .home,
   flex-shrink: 0;
 }
 
+/* A curved band of glass behind the hero. It is part of a ring that is far larger than the screen,
+   so a small turn about its center moves the light along the curve and leaves the curve in place. */
+.pitch {
+  position: relative;
+  isolation: isolate;
+}
+
+.pitch-light {
+  --radius: max(108cqw, 72cqh);
+  --outer: calc(var(--radius) + max(9cqw, 56px));
+  position: absolute;
+  z-index: -1;
+  /* Down behind the format row, where it fades out. */
+  inset-block: 0 calc(-80 * var(--u));
+  left: calc(50% - 50vw);
+  width: 100vw;
+  overflow: hidden;
+  container-type: size;
+  background: var(--home-bg);
+  mask-image: linear-gradient(#000 78%, transparent);
+  pointer-events: none;
+}
+
+.pitch-glass {
+  --center-x: 44cqw;
+  --center-y: calc(110cqh - var(--radius));
+  position: absolute;
+  inset: -30cqh -30cqw;
+  transform-origin: var(--center-x) var(--center-y);
+  background: radial-gradient(circle at var(--center-x) var(--center-y) in oklab,
+    transparent calc(var(--radius) - 22cqw),
+    color-mix(in oklab, var(--glass-glow) 14%, transparent) calc(var(--radius) - 7cqw),
+    color-mix(in oklab, var(--glass-glow) 42%, transparent) calc(var(--radius) - 2px),
+    var(--glass-rim) var(--radius),
+    var(--glass-deep) calc(var(--radius) + 3px),
+    var(--glass-deep) calc(var(--radius) + 1cqw),
+    var(--glass-sheen) calc(var(--radius) + 2cqw),
+    var(--glass-body) calc(var(--radius) + 5cqw),
+    var(--glass-sheen) calc(var(--outer) - 3px),
+    var(--glass-rim) var(--outer),
+    var(--glass-glow) calc(var(--outer) + 3px),
+    color-mix(in oklab, var(--glass-glow) 34%, transparent) calc(var(--outer) + 12cqw),
+    transparent calc(var(--outer) + 34cqw));
+  mask-image: radial-gradient(ellipse 78cqw 92cqh at 122cqw 112cqh, #000 34%, rgb(0 0 0 / 0.6) 68%, transparent 100%);
+}
+
+.pitch-glass svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--glass-stroke);
+}
+
+.pitch-glass circle {
+  cx: var(--center-x);
+  cy: var(--center-y);
+  r: calc(var(--radius) + var(--out) * 1cqw);
+}
+
+.pitch-glass circle:nth-child(3n) {
+  stroke: var(--glass-deep);
+}
+
 /* ── Architectural Preview Card ────────────────────────────────────────── */
 .assembly {
   position: relative;
@@ -335,8 +411,8 @@ html[data-studio-theme="dark"] .home,
   min-width: 0;
   border: 1px solid var(--home-line-strong);
   border-radius: 12px;
-  background: var(--home-surface);
   box-shadow: var(--home-card-shadow);
+  backdrop-filter: blur(20px) saturate(1.2);
   overflow: hidden;
 }
 
@@ -996,6 +1072,13 @@ html[data-studio-theme="dark"] .home,
   }
   .assembly-stage {
     animation: home-raise 520ms var(--home-ease) both;
+  }
+  .pitch-glass {
+    animation: home-light 10s ease-in-out infinite alternate;
+  }
+  @keyframes home-light {
+    from { rotate: 7deg; }
+    to { rotate: -5deg; }
   }
   @keyframes home-raise {
     from {
