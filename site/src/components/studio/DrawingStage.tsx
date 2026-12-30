@@ -33,7 +33,7 @@ export interface DrawingStageProps {
   fadeUnchanged: boolean;
   wipe: number;
   onWipe: (value: number) => void;
-  selected: SelectedTarget | null;
+  selection: SelectedTarget[];
   isolated: boolean;
   hiddenKeys: Set<string>;
   synced: boolean;
@@ -43,12 +43,12 @@ export interface DrawingStageProps {
   startCamera: number[] | null;
   cameraRef: React.Ref<() => number[] | null>;
   onReady: (ready: boolean) => void;
-  onPickTarget: (target: SelectedTarget | null) => void;
+  onPickTarget: (target: SelectedTarget | null, add: boolean) => void;
   onHover: (info: HoverInfo | null) => void;
 }
 
 export function DrawingStage({
-  variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selected, isolated,
+  variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selection, isolated,
   hiddenKeys, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
 }: DrawingStageProps) {
   const { report, scene } = variant;
@@ -68,20 +68,24 @@ export function DrawingStage({
   const [stopped, setStopped] = useState(false);
   const mode: ViewMode = layout === "split" ? "split" : singleMode === "wipe" ? "wipe" : "overlay";
   const standard = layout === "single" && singleMode === "standard";
-  const change = selected?.kind === "change" ? report.changes[selected.changeIndex] : undefined;
+  const last = selection.at(-1);
+  const change = last?.kind === "change" ? report.changes[last.changeIndex] : undefined;
 
   const [chosen, hidden] = useMemo(() => {
     const chosen: Mask = { base: new Set(), head: new Set() }, hidden: Mask = { base: new Set(), head: new Set() };
+    const changes = selection.flatMap(target => target.kind === "change" ? report.changes[target.changeIndex] ?? [] : []);
+    const parts = new Set(selection.flatMap(target => target.kind === "part" ? [target.partKey] : []));
     for (const side of sides) scene[side].forEach((occ, i) => {
       const key = identities.key(variant.id, side, i);
-      const picked = change ? change.occ[side].includes(i) : selected?.kind === "part" && selected.partKey === key;
+      const own = changes.filter(change => change.occ[side].includes(i));
+      const picked = own.length > 0 || parts.has(key);
       // The standard view is the new revision, with what was removed and where the selected part was.
-      const old = standard && side === "base" && occ.s !== "removed" && !(picked && change?.category === "position_modified");
-      if (hiddenKeys.has(key) || old || (isolated && selected && !picked)) hidden[side].add(i);
+      const old = standard && side === "base" && occ.s !== "removed" && !own.some(change => change.category === "position_modified");
+      if (hiddenKeys.has(key) || old || (isolated && selection.length > 0 && !picked)) hidden[side].add(i);
       else if (picked) chosen[side].add(i);
     });
     return [chosen, hidden];
-  }, [scene, variant.id, identities, selected, change, standard, isolated, hiddenKeys]);
+  }, [scene, variant.id, identities, selection, report, standard, isolated, hiddenKeys]);
 
   useImperativeHandle(cameraRef, () => () => pair.current.cameras[mode === "split" ? "head" : mode]?.slice(0, 6) ?? null, [mode]);
 
@@ -121,7 +125,7 @@ export function DrawingStage({
           front={mode === "overlay" && !standard && overlayFocus === "old" ? "base" : "head"}
           labels={labels}
           linked={synced}
-          dim={!!selected || fadeUnchanged}
+          dim={selection.length > 0 || fadeUnchanged}
           active={change?.category}
           wipe={wipe}
           onWipe={onWipe}
@@ -130,7 +134,7 @@ export function DrawingStage({
           hidden={hidden}
           frameKey={focusKey}
           fitKey={fitKey}
-          onPick={(side, i) => onPickTarget(i === null ? null : targetAt(variant, side, i, identities.key(variant.id, side, i)))}
+          onPick={(side, i, add) => onPickTarget(i === null ? null : targetAt(variant, side, i, identities.key(variant.id, side, i)), add)}
           onHover={(side, i) => {
             if (i === null) return onHover(null);
             const target = targetAt(variant, side, i, identities.key(variant.id, side, i));

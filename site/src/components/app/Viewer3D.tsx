@@ -38,6 +38,7 @@ import type { Body, Subject } from "@/lib/clearView";
 import { markedGeometry } from "@/lib/marks";
 import { centerLine, constantWidth, pickLine, viewHeight } from "@/lib/lines";
 import type { Mask } from "@/lib/visibility";
+import { addsToSelection } from "@/components/studio/studioActions";
 import type { Category, Occurrence, Scene, Side } from "@/types";
 
 export type ViewMode = "overlay" | "split" | "wipe";
@@ -62,7 +63,7 @@ export interface ViewerProps {
   hidden: Mask;
   frameKey: number; // changes when the selection should be framed, 0 for a new result and after a fit
   fitKey: number; // changes when the whole model should be framed, 0 for a new result
-  onPick: (side: Side, index: number | null) => void;
+  onPick: (side: Side, index: number | null, add: boolean) => void;
   onHover: (side: Side, index: number | null) => void; // the part under the mouse, for the caption
 }
 
@@ -783,7 +784,7 @@ function PaneScene({
     const it = e.object.userData.item as Item | undefined;
     if (!it) return;
     e.stopPropagation();
-    onPick(it.side, it.index);
+    onPick(it.side, it.index, addsToSelection(e.nativeEvent));
   };
 
   // hover is a mouse hint only: no touch, and nothing while a drag turns the view
@@ -889,7 +890,7 @@ function View({
         gl={{ antialias: true, alpha: true, stencil: true, powerPreference: "high-performance" }}
         camera={{ fov: 35, near: 0.1, far: 1e6, up: [0, 0, 1], position: [100, -140, 90] }}
         onPointerMissed={(e) => {
-          if (e.type === "click") onPick("head", null);
+          if (e.type === "click") onPick("head", null, addsToSelection(e));
         }}
         style={{ position: "absolute", inset: 0, touchAction: "none" }}
         aria-hidden="true"
