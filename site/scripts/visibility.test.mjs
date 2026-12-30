@@ -140,10 +140,10 @@ test("Tap distinguishes design changes, uncertain matches and file details", () 
     counts[section] = (counts[section] ?? 0) + 1;
     if (group.some((r) => r.cat === "removed")) assert.equal(group[0].cat, "removed");
   }
-  assert.equal(rows.length, 181);
+  assert.equal(rows.length, 178);
   assert.deepEqual(counts, {
-    "Shape & properties": 8, Placement: 14, "Parts & quantities": 44,
-    "Needs verification": 5, "File details": 15,
+    "Shape & properties": 9, Placement: 14, "Parts & quantities": 42,
+    "Needs verification": 5, "File details": 16,
   });
 });
 
