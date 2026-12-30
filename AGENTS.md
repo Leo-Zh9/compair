@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@a1bb0ac7137be5aea0e7ced140ae585774e17172
+      - uses: Leo-Zh9/compair@433cde04d6834a0becdc3b7e6f6203077d80b16d
         with:
           time-limit: 3300
 ```
@@ -96,7 +96,7 @@ Outputs: `changed-files`, `failed`, `report-json`.
 
 ### The pinned commit
 
-The workflow pins `a1bb0ac`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
+The workflow pins `433cde0`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
 
 - A review has no time limit of its own. A job that reaches `timeout-minutes` goes red and can leave the comment unfinished, such as at 2 of 7 files compared, so keep `time-limit` below it.
 - On pull requests from the same repository, the comment appears with the first finished file and updates as further files finish.
