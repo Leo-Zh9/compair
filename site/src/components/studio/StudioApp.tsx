@@ -2416,6 +2416,12 @@ export function StudioApp() {
       : source.kind === "sample" && source.id.startsWith("gantry")
         ? "Generated demo assembly. Prepared result from an exact STEP comparison."
         : "Prepared sample result from an exact STEP comparison.";
+  // What limits a result stays above the changes. These notes sit under them.
+  const resultNotes = activeVariant ? [
+    activeVariant.isDerivedPreview ? null : resultOrigin,
+    activeVariant.report.symmetric_spins > 0
+      ? `Excluded rotations with fixed centres: ${activeVariant.report.symmetric_spins}. Symmetry was not checked.` : null,
+  ].filter(note => note !== null) : [];
 
   const refLink: RefLink | null = useMemo(() => {
     if (source.kind === "pr") {
@@ -2673,10 +2679,10 @@ export function StudioApp() {
             aria-label={studioActions.theme.label}
           />
 
-          <div ref={shortcutsRef} className="studio-hide-mobile">
+          <div ref={shortcutsRef}>
             <button
               type="button"
-              className="studio-top-btn is-icon-only"
+              className="studio-top-btn is-icon-only studio-shortcuts-btn"
               aria-expanded={shortcutsOpen}
               aria-label="Keyboard shortcuts"
               title={studioHint(studioActions.shortcuts)}
@@ -2799,8 +2805,8 @@ export function StudioApp() {
             <div className="studio-stage-loading">
               {loadError ? (
                 <div className="studio-stage-fallback-card studio-surface-bar">
-                  <strong style={{ fontSize: 13.5 }}>Could not load assembly</strong>
-                  <span style={{ fontSize: 12.5, color: "var(--studio-ink-2)" }}>{loadError}</span>
+                  <strong style={{ fontSize: "var(--ui-text-md)" }}>Could not load assembly</strong>
+                  <span style={{ fontSize: "var(--ui-text-md)", color: "var(--studio-ink-2)" }}>{loadError}</span>
                 </div>
               ) : loading || progress ? (
                 <div className="studio-loading-pill studio-surface-bar">
@@ -3160,27 +3166,14 @@ export function StudioApp() {
                           ].filter(Boolean).join(" · ")}
                         </span>
                       )}
+                      {filterCat !== "all" && <span className="studio-review-note">{review.inView} unresolved in view</span>}
                     </div>
                     <div className="studio-review-nav" role="group" aria-label="Navigate unresolved changes">
-                      <span>{review.inView} unresolved in view</span>
                       <button type="button" aria-label="Previous unresolved change" aria-disabled={review.previous === null}
                         onClick={() => navigateReview(review.previous)}>← Prev</button>
                       <button type="button" aria-label="Next unresolved change" aria-disabled={review.next === null}
                         onClick={() => navigateReview(review.next)}>Next →</button>
                     </div>
-                    {layout === "single" && (
-                      <label className="studio-guided-review">
-                        <input type="checkbox" checked={guidedReview} disabled={!viewportReady || loading || !!progress}
-                          onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)}
-                          aria-describedby={guidedReview ? "studio-guided-description" : undefined} />
-                        <span>Frame on Prev / Next</span>
-                      </label>
-                    )}
-                    {layout === "single" && guidedReview && (
-                      <span id="studio-guided-description" className="studio-review-note">
-                        Frames whole parts, not single edits. Wipe and hidden parts can still cover the change.
-                      </span>
-                    )}
                     <span className="sr-only studio-review-selection" role="status" aria-atomic="true">
                       {reviewSelectionAnnouncement}
                     </span>
@@ -3196,12 +3189,7 @@ export function StudioApp() {
                 {flaggedBefore.length > 0 && (
                   <p className="studio-coverage-note">Flagged on the previous revision: {flaggedBefore.join(", ")}.</p>
                 )}
-                {resultOrigin && <p className="studio-coverage-note studio-result-origin">{resultOrigin}</p>}
-                {activeVariant.report.symmetric_spins > 0 && (
-                  <p className="studio-coverage-note">
-                    Excluded rotations with fixed centres: {activeVariant.report.symmetric_spins}. Symmetry was not checked.
-                  </p>
-                )}
+                {resultOrigin && activeVariant.isDerivedPreview && <p className="studio-coverage-note studio-result-origin">{resultOrigin}</p>}
                 {rows.length > 0 && activeVariant.report.coverage && (
                   <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
                 )}
@@ -3387,6 +3375,31 @@ export function StudioApp() {
                     })
                   )}
                 </div>
+                {(review.total > 0 || resultNotes.length > 0) && (
+                  <div className="studio-list-foot">
+                    {review.total > 0 && layout === "single" && (
+                      <label className="studio-guided-review">
+                        <input type="checkbox" checked={guidedReview} disabled={!viewportReady || loading || !!progress}
+                          onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)}
+                          aria-describedby={guidedReview ? "studio-guided-description" : undefined} />
+                        <span>Frame on Prev / Next</span>
+                      </label>
+                    )}
+                    {review.total > 0 && layout === "single" && guidedReview && (
+                      <span id="studio-guided-description" className="studio-review-note">
+                        Frames whole parts, not single edits. Wipe and hidden parts can still cover the change.
+                      </span>
+                    )}
+                    {resultNotes.length > 0 && (
+                      <details className="studio-result-notes" open={rows.length === 0}>
+                        <summary>Notes on this result ({resultNotes.length}) <IconChevronDown /></summary>
+                        {resultNotes.map(note => (
+                          <p key={note} className={`studio-coverage-note${note === resultOrigin ? " studio-result-origin" : ""}`}>{note}</p>
+                        ))}
+                      </details>
+                    )}
+                  </div>
+                )}
               </>
             ) : shownTab === "bom" ? (
               <div className="studio-report-panel"><BomPanel report={activeVariant.report} /></div>
