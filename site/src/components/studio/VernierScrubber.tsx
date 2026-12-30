@@ -283,7 +283,9 @@ export function VernierScrubber({
                         setPctDraft(formatWipe(effectiveTarget));
                         const input = e.currentTarget;
                         input.select();
-                        requestAnimationFrame(() => input.select());
+                        requestAnimationFrame(() => { // selecting takes the focus back
+                          if (document.activeElement === input) input.select();
+                        });
                       }}
                       onChange={(e) => {
                         const raw = e.target.value;
