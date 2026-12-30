@@ -32,7 +32,7 @@ html[data-studio-theme="light"] .home,
   color-scheme: light;
   --home-bg: #F4F3EE;
   --home-topbar: var(--review-chrome);
-  --home-surface: #FFFFFF;
+  --home-surface: #FDFCFA;
   --home-surface-subtle: rgba(22, 24, 28, 0.045);
   --home-surface-hover: rgba(22, 24, 28, 0.07);
   --home-ink: var(--review-ink);
@@ -50,7 +50,7 @@ html[data-studio-theme="light"] .home,
   --glass-deep: #A29C8C;
   --glass-glow: #B4AE9E;
   --glass-stroke: #FFFFFF;
-  --home-pill-active: #FFFFFF;
+  --home-pill-active: #FEFDFB;
   --home-pill-shadow: 0 1px 2px rgba(22, 24, 28, 0.1), 0 0 0 0.5px rgba(22, 24, 28, 0.08);
   --home-card-shadow: 0 1px 2px rgba(22, 24, 28, 0.04), 0 10px 30px -16px rgba(22, 24, 28, 0.14);
   --home-backdrop: rgba(22, 24, 28, 0.34);
@@ -194,16 +194,13 @@ html[data-studio-theme="dark"] .home,
   height: calc(30 * var(--u));
   margin-left: 4px;
   border-radius: 7px;
-  border: 1px solid var(--home-line);
-  background: var(--home-surface-subtle);
   color: var(--home-ink-2);
-  transition: color 140ms var(--home-ease), background-color 140ms var(--home-ease), border-color 140ms var(--home-ease);
+  transition: color 140ms var(--home-ease), background-color 140ms var(--home-ease);
 }
 
 .home-theme-btn:hover {
   color: var(--home-ink);
   background: var(--home-surface-hover);
-  border-color: var(--home-line-strong);
 }
 
 /* ── Main Container ────────────────────────────────────────────────────── */
@@ -412,7 +409,7 @@ html[data-studio-theme="dark"] .home,
   border: 1px solid var(--home-line-strong);
   border-radius: 12px;
   box-shadow: var(--home-card-shadow);
-  backdrop-filter: blur(20px) saturate(1.2);
+  backdrop-filter: blur(20px);
   overflow: hidden;
 }
 

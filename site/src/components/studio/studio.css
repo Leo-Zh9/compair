@@ -43,18 +43,18 @@ html[data-studio-theme="light"] .studio-root,
 .studio-setup,
 .studio-root[data-studio-theme="light"] {
   color-scheme: light;
-  --studio-bg: #F1EFE9;
-  --studio-bg-stage: radial-gradient(ellipse 88% 76% at 50% 42%, #FAF9F4 0%, #F1EFE8 58%, #E4E1D7 100%);
+  --studio-bg: #F4F3EE;
+  --studio-bg-stage: radial-gradient(ellipse 88% 76% at 50% 42%, #FAF9F4 0%, #F4F3EE 58%, #E8E5DC 100%);
   --studio-surface-panel: #FAF9F5;
   --studio-surface-topbar: var(--review-chrome);
-  --studio-surface-pane-head: #F4F2EC;
-  --studio-surface-bar: rgba(255, 255, 255, 0.94);
-  --studio-surface-popover: #FFFFFF;
-  --studio-surface-solid: #FFFFFF;
+  --studio-surface-pane-head: #F6F5F0;
+  --studio-surface-bar: rgb(253 252 250 / 0.94);
+  --studio-surface-popover: #FEFDFB;
+  --studio-surface-solid: #FDFCFA;
   --studio-surface-subtle: rgba(22, 24, 28, 0.048);
   --studio-surface-hover: rgba(22, 24, 28, 0.075);
   --studio-surface-active: rgba(22, 24, 28, 0.105);
-  --studio-pill-active: #FFFFFF;
+  --studio-pill-active: #FEFDFB;
   --studio-pill-shadow: 0 1px 2px rgba(22, 24, 28, 0.1), 0 0 0 0.5px rgba(22, 24, 28, 0.08);
   --studio-hairline: rgba(22, 24, 28, 0.09);
   --studio-hairline-strong: rgba(22, 24, 28, 0.15);
@@ -492,8 +492,9 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   background: var(--studio-surface-hover);
 }
 
+/* The theme button has no frame in either theme, since its icon already shows which one is on. */
 .studio-top-btn[aria-expanded="true"],
-.studio-top-btn[aria-pressed="true"] {
+.studio-top-btn[aria-pressed="true"]:not(.studio-theme-btn) {
   color: var(--studio-ink);
   background: var(--studio-surface-active);
 }
