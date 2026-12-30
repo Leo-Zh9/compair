@@ -19,6 +19,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   MOUSE,
+  NeutralToneMapping,
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
@@ -33,9 +34,11 @@ import { drawnDepth, isRenderedHit, pickHit, shownMeshes } from "./pickVisibilit
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
 import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
+import { FloorShadow, SOLID, studioReflections } from "./studioLight";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
+import { creases } from "@/lib/creases";
 import { markedGeometry } from "@/lib/marks";
 import type { Settings } from "@/formats/settings";
 import type { UnitFit } from "./localComparison";
@@ -298,11 +301,12 @@ function makeStandardMat(
   },
 ) {
   const opacity = opts.opacity ?? 1;
-  const isLight = opts.theme === "light";
+  // Unchanged parts look like satin metal, changed parts like painted metal.
+  const [roughness, metalness] = opacity < 1 ? [0.55, 0.15] : opts.semantic ? [0.42, 0.3] : [0.38, 0.6];
   const material = new MeshStandardMaterial({
     color: new Color(hex),
-    roughness: opts.semantic ? (isLight ? 0.46 : 0.40) : isLight ? 0.58 : 0.48,
-    metalness: opts.semantic ? (isLight ? 0.10 : 0.14) : isLight ? 0.14 : 0.16,
+    roughness,
+    metalness,
     transparent: opacity < 1,
     opacity,
     depthWrite: opacity >= 1,
@@ -310,6 +314,14 @@ function makeStandardMat(
     clipShadows: false,
   });
   setDepthRank(material, opts.rank);
+  const { r, g, b } = material.color;
+  if (opts.semantic && Math.min(r, g, b) < 0.55 * Math.max(r, g, b)) { // not a gray
+    // Half of a change color shines by itself, so that it stays close to the color in the list on faces turned away
+    // from the light.
+    material.emissive.copy(material.color);
+    material.emissiveIntensity = 0.5;
+    material.color.multiplyScalar(opts.theme === "light" ? 0.6 : 0.7);
+  }
   return material;
 }
 
@@ -325,7 +337,7 @@ function makeLineMat(hex: string, opacity: number, clippingPlanes?: Plane[]) {
 
 interface BuiltGeometry {
   mesh: BufferGeometry;
-  edges: EdgesGeometry;
+  edges: BufferGeometry;
   marked: boolean;
 }
 
@@ -366,7 +378,7 @@ function buildGeometries(scene: Scene): BuiltGeometry[] {
 
     finalGeo.computeBoundingSphere();
     finalGeo.computeBoundingBox();
-    const edges = new EdgesGeometry(edgeSource, 34);
+    const edges = creases(edgeSource, 34);
     if (edgeSource !== finalGeo) edgeSource.dispose();
 
     return { mesh: finalGeo, edges, marked };
@@ -850,6 +862,21 @@ function StudioEngine({
 
   const hasSelection = selected !== null;
 
+  useEffect(() => {
+    const reflections = studioReflections(gl, theme === "light");
+    threeScene.environment = reflections.texture;
+    threeScene.environmentIntensity = theme === "light" ? 0.7 : 0.85;
+    invalidate();
+    return () => {
+      threeScene.environment = null;
+      reflections.dispose();
+    };
+  }, [gl, threeScene, theme, invalidate]);
+
+  const floor = useMemo(() => new FloorShadow(axisPlan.bounds, axisPlan.radius, theme === "light"), [axisPlan, theme]);
+  useEffect(() => () => floor.dispose(), [floor]);
+  const shownRef = useRef(false);
+
   // Apply materials, fadeUnchanged, overlay z-fighting separation, isolate, and hidden keys
   useEffect(() => {
     const isOverlay = layout === "single" && singleMode === "overlay";
@@ -974,6 +1001,8 @@ function StudioEngine({
         meta.isGhost = isGhost;
         mesh.material = mat;
         mesh.visible = true;
+        if (isGhost) mesh.layers.disable(SOLID);
+        else mesh.layers.enable(SOLID);
         mesh.renderOrder = isSelectedMovedBase ? 1 : isOverlayBg ? (isGhost ? 1 : 2) : isOverlayFg ? 3 : 0;
         pane.edges[idx].material = edgeMat;
         pane.edges[idx].visible = true;
@@ -987,9 +1016,11 @@ function StudioEngine({
       if (d !== sceneGroups.baseData) applyToPane(d, isSplit && d === activeRefBase);
     });
     sceneGroups.heads.forEach((d) => applyToPane(d, false));
+    floor.forget();
     invalidate();
   }, [
     sceneGroups,
+    floor,
     activeVariant.id,
     baseBank,
     headBank,
@@ -1746,6 +1777,12 @@ function StudioEngine({
     const allGroups: Group[] = [sceneGroups.baseData.group];
     sceneGroups.activeBases.forEach((d) => allGroups.push(d.group));
     sceneGroups.heads.forEach((d) => allGroups.push(d.group));
+    // The parts come first and their shadow a frame later, so that it does not hold up the first picture.
+    const shadow = shownRef.current;
+    if (!shadow) {
+      shownRef.current = true;
+      invalidate();
+    }
     const hideAll = () => allGroups.forEach((g) => { g.visible = false; });
 
     if (layout === "split") {
@@ -1789,6 +1826,7 @@ function StudioEngine({
           if (headD) headD.group.visible = true;
         }
 
+        if (shadow) floor.show(gl, threeScene, `pane ${i}`);
         gl.setViewport(x, y, w, h);
         gl.setScissor(x, y, w, h);
         gl.render(threeScene, pCam);
@@ -1821,6 +1859,7 @@ function StudioEngine({
       if (cutGrp) cutGrp.visible = false;
     }
 
+    if (shadow) floor.show(gl, threeScene, `${activeBase.group.visible} ${activeHead.group.visible}`);
     gl.setScissorTest(false);
     gl.setViewport(0, 0, size.width, size.height);
     fitCameraDepth(camera as PerspectiveCamera);
@@ -1841,29 +1880,13 @@ function StudioEngine({
 
   return (
     <>
-      <hemisphereLight
-        args={[
-          isLight ? "#FFFFFF" : "#E8EEF8",
-          isLight ? "#D8D3C8" : "#4A5263",
-          isLight ? 1.15 : 1.45,
-        ]}
-      />
       <directionalLight
         position={[cx + r * 2.2, cy - r * 1.9, cz + r * 2.8]}
-        intensity={isLight ? 1.55 : 1.85}
-        color={isLight ? "#FFF9F0" : "#FFF8EE"}
+        intensity={isLight ? 1.35 : 1.7}
       />
-      <directionalLight
-        position={[cx - r * 2.4, cy + r * 1.4, cz + r * 1.2]}
-        intensity={isLight ? 0.65 : 1.05}
-        color={isLight ? "#E4ECF7" : "#C4D6F0"}
-      />
-      <directionalLight
-        position={[cx - r * 0.6, cy + r * 2.4, cz - r * 1.2]}
-        intensity={isLight ? 0.4 : 0.78}
-        color={isLight ? "#FFFFFF" : "#AFC2DC"}
-      />
+      <directionalLight position={[cx - r * 2.4, cy + r * 1.4, cz + r * 1.2]} intensity={0.3} />
 
+      <primitive object={floor.mesh} />
       <group ref={mountedRootRef} />
 
       <group ref={cutPlaneGroupRef} position={cutPos} rotation={cutRot} visible={false} renderOrder={20}>
@@ -2042,7 +2065,7 @@ export function StudioViewport(props: StudioViewportProps) {
             dpr={[1, 2]}
             // By default the model waits for a resize to end, and trails the edge of the inspector.
             resize={{ debounce: 0 }}
-            gl={{ antialias: true, alpha: true, localClippingEnabled: true, powerPreference: "high-performance" }}
+            gl={{ antialias: true, alpha: true, localClippingEnabled: true, toneMapping: NeutralToneMapping, powerPreference: "high-performance" }}
             camera={cameraProps}
             style={{ position: "absolute", inset: 0, touchAction: "none" }}
           >
