@@ -558,6 +558,108 @@ async function previewNames() {
     await browser.close();
   }
 }
+
+// A finished comparison counts once in a tab, after an action, by its kind alone. The real address is answered by the local build.
+async function countedUse() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/"), site = "https://compair-cad.vercel.app/";
+  const mesh = (name, height) => textFile(name, `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`);
+  try {
+    for (const answer of ["counted", "blocked", "failed", "silent"]) {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+      await context.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+      const sent = [], headers = [], errors = [];
+      await context.route("**/*", async (route) => {
+        const request = route.request(), url = request.url();
+        if (url.startsWith("https://raw.githubusercontent.com/acme/secret-robot/"))
+          return route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: mesh("", url.includes("aaaa") ? 20 : 24).buffer });
+        if (!url.startsWith(site)) return url.startsWith("http") ? (errors.push(url), route.abort()) : route.continue();
+        const path = url.slice(site.length);
+        if (path.startsWith("_vercel/")) return route.abort();
+        if (!path.startsWith("api/")) return route.fulfill({ response: await route.fetch({ url: root + path }) });
+        assert.equal(request.method() + " " + path, "POST api/used/");
+        headers.push(await request.allHeaders());
+        sent.push(request.postData());
+        if (answer === "blocked") return route.abort("blockedbyclient");
+        if (answer !== "silent") return route.fulfill({ status: answer === "failed" ? 500 : 204 });
+      });
+      const open = async () => {
+        const p = await context.newPage();
+        p.setDefaultTimeout(18000);
+        p.on("pageerror", (e) => errors.push(e.message));
+        return p;
+      };
+      const expected = [];
+      const counts = async (p, ...kinds) => {
+        expected.push(...kinds);
+        for (let i = 0; i < 100 && sent.length < expected.length; i++) await p.waitForTimeout(50);
+        if (!kinds.length) await p.waitForTimeout(200);
+        assert.deepEqual(sent, expected);
+      };
+      const p = await open();
+      await p.goto(site + "studio/?sample=voron-tap-r6-r8");
+      await ready(p);
+      await counts(p);
+      await p.mouse.click(700, 450);
+      await counts(p, "sample");
+      if (answer === "counted") {
+        await p.reload();
+        await ready(p);
+        await p.mouse.click(700, 450);
+        await counts(p);
+      }
+      await compareFiles(p, [mesh("secret-old.obj", 20), mesh("secret-new.obj", 24)]);
+      await listed(p).first().waitFor();
+      await counts(p, "own-files");
+      if (answer === "counted") {
+        await compareFiles(p, [mesh("secret-1.obj", 20), mesh("secret-2.obj", 24)]);
+        await counts(p);
+
+        // Nobody chose the first sample of Studio, or the one behind the setup window. It counts once someone works with it.
+        const other = await open();
+        for (const address of ["studio/?sample=voron-tap-r6-r8&setup=1", "studio/"]) {
+          await other.goto(site + address);
+          await ready(other);
+          await other.keyboard.press("Shift");
+          await counts(other);
+        }
+        await other.locator(".studio-sample-trigger").click();
+        await counts(other);
+        await other.keyboard.press("Escape");
+        await other.mouse.click(700, 450);
+        await counts(other, "sample");
+        await other.locator(".studio-sample-trigger").click();
+        await other.getByRole("option", { name: "Voron Tap", exact: true }).click();
+        await other.waitForURL(site + "studio/?sample=voron-tap-r6-r8");
+        await ready(other);
+        await listed(other).first().click();
+        await counts(other, "sample");
+
+        await other.goto("about:blank");
+        await other.goto(site + "studio/?preview=1#" + new URLSearchParams({
+          repo: "acme/secret-robot", pr: "4821", run: "9911", base: "a".repeat(40), head: "b".repeat(40),
+          old: "secret.obj", new: "secret.obj", unit: "mm", t: "0.15",
+        }));
+        await listed(other).first().waitFor();
+        await ready(other);
+        await counts(other);
+        await other.keyboard.press("Shift");
+        await counts(other, "pull-request");
+        // Another link in the same tab only changes the fragment, and the page reloads itself.
+        await other.evaluate(() => { location.hash = location.hash.replace("pr=4821", "pr=4822").replace("base=a", "base=c"); });
+        await other.waitForLoadState("load");
+        await listed(other).first().waitFor();
+        await ready(other);
+        await other.keyboard.press("Shift");
+        await counts(other, "pull-request");
+      }
+      assert.ok(headers.every((all) => all.referer === site && !all.cookie && !/secret|sample/.test(JSON.stringify(all))), "a header names what was compared");
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    console.log("a comparison counts once by its kind, after an action, and does not need the counter");
+  } finally { await browser.close(); }
+}
 // The CAD kernel never ends on some damaged BREP files. This worker stays silent in the same way.
 async function endlessBrep() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
@@ -1693,6 +1795,7 @@ async function mainReview() {
           referrers.push((await request.allHeaders()).referer);
           return route.fulfill({ body: "OK" });
         }
+        if (path.startsWith("api/")) return errors.push("a browser run by a script is counted"), route.abort();
         return route.fulfill({ response: await route.fetch({ url: root + path }) });
       });
       const p = await context.newPage();
@@ -1818,6 +1921,7 @@ const groups = [
     homeFormatRow,
     touchFiles,
     previewNames,
+    countedUse,
     endlessBrep,
     refusedWebGL,
     withoutWebGL,

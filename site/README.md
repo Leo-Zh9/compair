@@ -34,8 +34,28 @@ The [browser evaluation](../docs/browser-evaluation.md) covers controlled fixtur
 `src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), only on compair-cad.vercel.app and the two earlier addresses in `src/lib/site.ts`. It lists every page name that can be sent.
 
 - A page is a state with its own address, such as a sample or a pull request. It counts when it starts to open, even if loading fails, and twice in a row counts once.
-- Your own files count once the comparison succeeds. Clicks and windows are not counted.
-- Queries, fragments, file names and repository names are never sent. Of the referring address only the site is sent. No cookies are set.
+- Your own files count once the comparison succeeds. Clicks and windows are not counted. Finished comparisons have their own [counter](#comparisons).
+- Queries, fragments, file names and repository names are not sent. Of the referring address only the site is sent. No cookies are set.
+
+## Comparisons
+
+The site counts finished comparisons by kind (`own-files`, `sample` or `pull-request`) and UTC day. Runs of the Action (`action`) and of `compair diff`, `git`, `reprint`, `analyze` and `review.mjs` (`command-line`) are added to the same counter. It stores only that and a number, in the Redis hash `usage` with fields such as `2026-12-30 sample`.
+
+- **Counted on the site:** a comparison that has finished and is shown, once per browser tab and day, after the first click, scroll or key press on the page. A sample, also the one that Studio opens by itself, counts after an action on the model or its list of changes. The copy on GitHub Pages counts too. Several revisions compared together are one. Other units or settings do not make it a new one.
+- **Counted elsewhere:** every run of the Action that finishes its review, once however many files it has, and every finished run on the command line. Only the one word is sent. `DO_NOT_TRACK=1` turns it off. Tests and the GitHub Actions of this repository do not count, but your own runs of the tools do, unless you set it. Older versions send nothing, also the Action at a commit from before the counter.
+- **Filtered out on the site:** known bots, headless browsers, more than 10 counts a minute from one address, visits without an action on the page, and other addresses of the site, previews and localhost. The address is held only in the memory of the function. From the Action and the command line it takes 60 a minute from one address. No counter can prove that a visitor is a person, and anyone can send a false run.
+
+The function that counts is in `api/`, because the static export of Next.js has no route for POST. Vercel serves `site/api` beside the export.
+
+It does nothing until an Upstash Redis store is connected to the project under Storage in the Vercel dashboard. Connect it for Production only.
+
+To read the numbers, run this from `site/`, linked with the Vercel CLI and with `gh` signed in. It also lists the public repositories that use the Action. If the variables of the store are marked Sensitive, the script cannot read them.
+
+```sh
+vercel env run -e production -- node scripts/usage.mjs
+```
+
+Or open the store under Storage in the Vercel dashboard and look at the hash `usage`. Upstash [deletes a free database](https://upstash.com/docs/redis/help/faq) after about 30 days without requests. It sends warnings first and keeps a backup that can be restored.
 
 ## Assets and deployment
 

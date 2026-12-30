@@ -58,6 +58,7 @@ import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
 import { glideHeight } from "../glideHeight";
 import { seen, type Page } from "@/lib/analytics";
+import { used } from "@/lib/usage";
 import "./studio.css";
 
 const StudioViewport = dynamic(
@@ -936,6 +937,7 @@ export function StudioApp() {
         applyPendingRestore([rev], `sample:${id}`);
       }
       opts?.onInstall?.();
+      used("sample", id);
       setSampleId(id);
       // The view in a link belongs to the review that it opened.
       if (new URLSearchParams(location.search).get("sample") !== id)
@@ -1102,6 +1104,7 @@ export function StudioApp() {
         }, rev.report, rev.scene);
         const earlierKey = "compair:github:" + JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]);
         if (!installReview(abort, { kind: "pr", preview }, [rev], [scope], false, [earlierKey])) return;
+        used("pull-request", JSON.stringify([preview.repo, preview.base, preview.head, pairMeta.old, pairMeta.next]));
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
         if (!opts?.preserveViewPrefs) {
           setLayout("single");
@@ -1401,6 +1404,7 @@ export function StudioApp() {
         setRecentLocal(null);
         rememberReview(localReview(baseFile, newFiles));
         seen("/studio/own-files");
+        used("own-files", [...digests].sort().join(" "));
         const url = new URL(window.location.href);
         url.search = "?files=1";
         // After a reload the same files are chosen again. With the same settings their decisions come back.

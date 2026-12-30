@@ -43,6 +43,8 @@ export COMPAIR_GEOM="$PWD/workers/geometry/.venv/bin/compair-geom"
 
 The tool caches geometry locally (under the OS user cache directory unless `COMPAIR_CACHE` is set). Use a private cache directory if the inputs are confidential. Installation downloads dependencies; local file comparison does not require a Compair account or upload.
 
+After `diff`, `git`, `reprint` or `analyze`, the tool sends the word `command-line` to [the usage counter](../../site/README.md#comparisons) of Compair, and nothing about you or your files. It waits one second at most. Set `DO_NOT_TRACK=1` to turn this off.
+
 ## Verify the installation
 
 From the Compair checkout, run:
@@ -71,7 +73,7 @@ compair git -time-limit 90s -format json BASE HEAD CAD/frame.step
 compair git -time-limit 90s -format json BASE HEAD CAD/old.step CAD/new.step
 ```
 
-Replace BASE and HEAD with the intended revisions. The second form supplies an old and new path for a rename. Put options before the positional arguments. Git comparisons may download missing Git LFS objects from the repository’s remote; for strictly offline comparisons use materialized local STEP files.
+Replace BASE and HEAD with the intended revisions. The second form supplies an old and new path for a rename. Put options before the positional arguments. Git comparisons may download missing Git LFS objects from the repository’s remote; for strictly offline comparisons use materialized local STEP files and set `DO_NOT_TRACK=1`.
 
 ## Read the result
 

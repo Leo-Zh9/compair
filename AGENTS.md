@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@a1bb0ac7137be5aea0e7ced140ae585774e17172
+      - uses: Leo-Zh9/compair@b3982feef399606891e77d87b92f75519abebb53
         with:
           time-limit: 3300
 ```
@@ -96,7 +96,7 @@ Outputs: `changed-files`, `failed`, `report-json`.
 
 ### The pinned commit
 
-The workflow pins `a1bb0ac`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
+The workflow pins `b3982fe`. Keep the full SHA; do not replace it with a branch or a tag. At this commit:
 
 - A review has no time limit of its own. A job that reaches `timeout-minutes` goes red and can leave the comment unfinished, such as at 2 of 7 files compared, so keep `time-limit` below it.
 - On pull requests from the same repository, the comment appears with the first finished file and updates as further files finish.
@@ -159,6 +159,8 @@ node scripts/review.mjs /path/old.stl /path/new.stl
 ```
 
 This prints Markdown. For JSON as well, repeat both paths as their names and add an output file: `node scripts/review.mjs OLD NEW OLD NEW report.json`. Environment variables: `COMPAIR_UNIT`, `COMPAIR_BASE_UNIT`, `COMPAIR_HEAD_UNIT`, `COMPAIR_THRESHOLD`, `FAIL_ON`.
+
+After a comparison, this and `compair` send the word `command-line` to Compair's usage counter, and nothing about the files. Tell the user; `DO_NOT_TRACK=1` turns it off.
 
 ## Read a report
 
