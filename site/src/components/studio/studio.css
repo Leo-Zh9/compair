@@ -1195,7 +1195,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 }
 
 /* Loading bar. It waits a moment, so a quick load does not flash. */
-.studio-progress-hud {
+.studio-loading-bar {
   pointer-events: auto;
   position: relative;
   isolation: isolate;
@@ -1211,6 +1211,10 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   font-size: var(--ui-text-md);
   color: var(--studio-ink);
   animation: studio-progress-in 180ms 200ms var(--studio-ease) both;
+}
+/* The step that can be cancelled says it all. */
+.studio-root:has(.studio-progress-hud) .studio-stage-loading .studio-loading-bar {
+  display: none;
 }
 
 /* A band of light with a curved, glowing front edge. */
@@ -3596,7 +3600,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   .studio-filter-bar,
   .studio-mode-group,
   .studio-tray,
-  .studio-progress-hud {
+  .studio-loading-bar {
     height: auto;
   }
   .studio-layout-switch,
