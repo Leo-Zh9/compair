@@ -28,7 +28,7 @@ import {
   Vector3,
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
-import { isRenderedHit, shownMeshes } from "./pickVisibility";
+import { isRenderedHit, pickHit, shownMeshes } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
 import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
@@ -623,16 +623,12 @@ function buildGroupForSide(
   };
 }
 
-function solidFirstPick(raycaster: Raycaster, targets: Group[], camera: PerspectiveCamera, localClipping: boolean): PickMeta | null {
-  const hits = raycaster.intersectObjects<Mesh>(shownMeshes(targets), false);
-  let ghostFallback: PickMeta | null = null;
-  for (const h of hits) {
-    const meta = h.object.userData.pick as PickMeta | undefined;
-    if (!meta || !isRenderedHit(h, camera, localClipping)) continue;
-    if (!meta.isGhost) return meta;
-    if (!ghostFallback) ghostFallback = meta;
-  }
-  return ghostFallback;
+function pickPart(raycaster: Raycaster, targets: Group[], camera: PerspectiveCamera, localClipping: boolean): PickMeta | null {
+  const metaOf = (mesh: Mesh) => mesh.userData.pick as PickMeta | undefined;
+  const hits = raycaster.intersectObjects<Mesh>(shownMeshes(targets), false)
+    .filter((h) => metaOf(h.object) && isRenderedHit(h, camera, localClipping));
+  const hit = pickHit(hits, (mesh) => metaOf(mesh)!.isGhost);
+  return hit ? metaOf(hit.object)! : null;
 }
 
 // ------------------------------------------------------------------ props
@@ -1667,7 +1663,7 @@ function StudioEngine({
         const prev = grp.visible;
         grp.visible = true;
         raycaster.setFromCamera(ndc, cam);
-        const hit = solidFirstPick(raycaster, [grp], cam, gl.localClippingEnabled);
+        const hit = pickPart(raycaster, [grp], cam, gl.localClippingEnabled);
         grp.visible = prev;
         return hit;
       }
@@ -1681,7 +1677,7 @@ function StudioEngine({
       );
       raycaster.setFromCamera(ndc, camera);
       const targets = activeSingleTargets();
-      return solidFirstPick(raycaster, targets, camera as PerspectiveCamera, gl.localClippingEnabled);
+      return pickPart(raycaster, targets, camera as PerspectiveCamera, gl.localClippingEnabled);
     };
 
     let downX = 0;
