@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
-import { isRenderedHit, shownMeshes } from "../src/components/studio/pickVisibility.ts";
+import { isRenderedHit, pickHit, shownMeshes } from "../src/components/studio/pickVisibility.ts";
 
 const cam = new PerspectiveCamera(60, 1, 1, 20);
 cam.updateMatrixWorld();
@@ -74,4 +74,25 @@ test("hidden meshes are not raycast, and the other hits keep their order", () =>
   const cast = ray.intersectObjects(shownMeshes(targets), false);
   assert.ok(cast.length > 3);
   assert.deepEqual(cast.map((h) => [h.object.id, h.distance]), all.map((h) => [h.object.id, h.distance]));
+});
+
+test("a click picks the small part inside faded ones, and nothing behind a solid one", () => {
+  const part = (size, z, scale = 1) => {
+    const mesh = new Mesh(new BoxGeometry(size, size, size), new MeshBasicMaterial());
+    mesh.position.z = z;
+    mesh.scale.setScalar(scale);
+    mesh.updateMatrixWorld();
+    return mesh;
+  };
+  const housing = part(4, -10), screw = part(0.5, -10), sleeve = part(2, -10), plate = part(4, -15);
+  const picked = (parts, ...solid) => pickHit(ray.intersectObjects(parts), (mesh) => !solid.includes(mesh))?.object;
+  const all = [housing, sleeve, screw, plate];
+  assert.equal(picked(all), screw);
+  assert.equal(picked(all, plate), screw, "in front of a large solid part");
+  assert.equal(picked(all, housing), housing, "inside a solid part");
+  assert.equal(picked(all, sleeve), sleeve, "a solid part is seen through the housing and hides the screw");
+  assert.equal(picked([housing, sleeve, plate], plate), plate, "the sleeve is not much smaller than the solid part");
+  assert.equal(picked([housing, plate]), housing, "the nearer of two alike");
+  assert.equal(picked([housing, part(40, -10, 0.05)]).scale.x, 0.05, "sizes are as drawn");
+  assert.equal(picked([]), undefined);
 });
