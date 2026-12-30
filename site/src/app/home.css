@@ -357,8 +357,17 @@ html[data-studio-theme="dark"] .home,
   overflow: hidden;
   container-type: size;
   background: var(--home-bg);
-  mask-image: linear-gradient(#000 78%, transparent);
   pointer-events: none;
+}
+
+/* The page color over the light, so that it fades without a mask to compute in every frame. */
+.pitch-light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(transparent 78%, var(--home-bg)),
+    radial-gradient(ellipse 78cqw 92cqh at 92cqw 82cqh, transparent 34%, color-mix(in srgb, var(--home-bg) 45%, transparent) 66%, color-mix(in srgb, var(--home-bg) 88%, transparent) 86%, var(--home-bg));
 }
 
 .pitch-glass {
@@ -381,7 +390,6 @@ html[data-studio-theme="dark"] .home,
     var(--glass-glow) calc(var(--outer) + 3px),
     color-mix(in oklab, var(--glass-glow) 34%, transparent) calc(var(--outer) + 12cqw),
     transparent calc(var(--outer) + 34cqw));
-  mask-image: radial-gradient(ellipse 78cqw 92cqh at 122cqw 112cqh, #000 34%, rgb(0 0 0 / 0.6) 68%, transparent 100%);
 }
 
 .pitch-glass svg {
@@ -408,8 +416,9 @@ html[data-studio-theme="dark"] .home,
   min-width: 0;
   border: 1px solid var(--home-line-strong);
   border-radius: 12px;
+  /* A tint, not a blur: blurring the moving light is slow without a graphics chip. */
+  background: color-mix(in srgb, var(--home-bg) 85%, transparent);
   box-shadow: var(--home-card-shadow);
-  backdrop-filter: blur(20px);
   overflow: hidden;
 }
 
