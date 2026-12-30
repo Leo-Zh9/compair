@@ -61,6 +61,23 @@ const drawingPair = (...radii) => (radii.length ? radii : [10, 15]).map((radius,
   "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n")));
 
 // Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
+// The lowest contrast between a text color and a picture of what is behind the text. Runs in the page.
+async function worstContrast({ ink, png }) {
+  const image = new Image();
+  image.src = "data:image/png;base64," + png;
+  await image.decode();
+  const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+  canvas.drawImage(image, 0, 0);
+  const { data } = canvas.getImageData(0, 0, image.width, image.height);
+  const luminance = rgb => rgb.map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const text = luminance(ink.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number));
+  let worst = 21;
+  for (let i = 0; i < data.length; i += 16) {
+    const behind = luminance([...data.subarray(i, i + 3)]);
+    worst = Math.min(worst, (Math.max(text, behind) + 0.05) / (Math.min(text, behind) + 0.05));
+  }
+  return worst;
+}
 async function homeFormats() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -102,15 +119,16 @@ async function homeFormats() {
           });
         }), `${theme} comparison frame fits at ${width}px`);
         assert.ok(await proof.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${theme} proof fits at ${width}px`);
-        const contrast = await p.evaluate(() => {
-          const rgb = value => value.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number);
-          const luminance = value => rgb(value).map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-          return [[".pitch-proof", ".home"], [".assembly-title", ".assembly"], [".format-suffixes", ".home"], [".assembly figcaption small", ".assembly"]].map(([ink, surface]) => {
-            const a = luminance(getComputedStyle(document.querySelector(ink)).color);
-            const b = luminance(getComputedStyle(document.querySelector(surface)).backgroundColor);
-            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-          });
-        });
+        // The frame is glass over moving light, so the text is measured against the pixels behind it.
+        const contrast = [];
+        for (const selector of [".pitch-proof", ".assembly-title", ".format-suffixes", ".assembly figcaption small"]) {
+          const text = p.locator(selector).first();
+          const ink = await text.evaluate(el => getComputedStyle(el).color);
+          const hidden = await p.addStyleTag({ content: `${selector}, ${selector} * { color: transparent !important; transition: none !important } ${selector} *::before { visibility: hidden }` });
+          const png = (await text.screenshot()).toString("base64");
+          await hidden.evaluate(el => el.remove());
+          contrast.push(await p.evaluate(worstContrast, { ink, png }));
+        }
         assert.ok(contrast.every(ratio => ratio >= 4.5), `${theme} proof and sample credit text contrast: ${contrast}`);
         if (width === 320) assert.ok(await p.locator(".pitch-links .home-btn").evaluateAll(buttons => {
           const boxes = buttons.map(button => button.getBoundingClientRect());
@@ -904,7 +922,7 @@ async function drawings() {
       const drawn = async (view = canvas) => {
         await p.waitForTimeout(300);
         const place = await view.boundingBox();
-        const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .revision-label, .wipe-divider { visibility: hidden !important }" });
+        const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .studio-panel-resizer, .revision-label, .wipe-divider { visibility: hidden !important }" });
         const found = await p.evaluate(async ([png, scale]) => {
           const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
           const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
@@ -1946,6 +1964,8 @@ const groups = [
     studioUnitRefit,
     studioLocalHistory,
     studioSampleMenu,
+    studioPanelResize,
+    studioLeaves,
     earlierSaves,
     checkResponsive,
     checkCompactSplit,
@@ -3577,6 +3597,113 @@ async function studioLocalHistory() {
 }
 
 // While a sample is open, the top bar has a menu of the samples.
+// The edge of the inspector follows a mouse, a finger and the keyboard, leaves room beside it and keeps its place.
+// Dragged under its smallest width, the inspector hides, and a tab brings it back at that width.
+async function studioPanelResize() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const [width, height, touch, widest] of [[1280, 800, false, 860], [820, 1180, true, 772], [390, 844, true, 360]]) {
+      const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
+      p.setDefaultTimeout(18000);
+      const input = await p.context().newCDPSession(p);
+      const panel = p.getByLabel("Inspector", { exact: true });
+      const size = () => panel.evaluate(el => el.offsetWidth);
+      const open = async () => {
+        await p.locator(".studio-files-trigger-ver, .studio-sample-trigger").first().waitFor();
+        const button = p.getByRole("button", { name: /^Open inspector panel/ });
+        await button.or(panel).first().waitFor();
+        if (!await panel.count()) await (touch ? button.tap() : button.click());
+        await panel.waitFor();
+      };
+      const drag = async by => {
+        const grip = await p.locator(".studio-panel-resizer").boundingBox();
+        const x = grip.x + grip.width - 4, y = grip.y + grip.height / 2;
+        const send = (type, at) => touch
+          ? input.send("Input.dispatchTouchEvent", { type: { down: "touchStart", move: "touchMove", up: "touchEnd" }[type], touchPoints: type === "up" ? [] : [{ x: at, y }] })
+          : type === "move" ? p.mouse.move(at, y) : p.mouse[type]();
+        if (!touch) await p.mouse.move(x, y);
+        await send("down", x);
+        await send("move", x + by / 2);
+        await send("move", x + by);
+        await send("up", x + by);
+        // It glides to where it was let go.
+        await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
+        return await panel.count() ? size() : 0;
+      };
+      await p.goto(root + "studio/?sample=jubilee-groovemount");
+      await open();
+      assert.equal(await drag(-width), widest, `the widest inspector at ${width}px`);
+      assert.equal(await drag(widest - 360 + 20), 360, `the narrowest inspector at ${width}px`);
+      const kept = await drag(-30);
+      assert.equal(kept, Math.min(390, widest));
+      await p.waitForFunction(w => JSON.parse(localStorage.getItem("compair:prefs:v1")).panelWidth === w, kept);
+      await p.reload();
+      await open();
+      assert.equal(await size(), kept, "the width is kept");
+      const tab = p.getByRole("button", { name: "Show inspector" });
+      assert.equal(await drag(kept - 360 + 100), 0, `the inspector hides at ${width}px`);
+      await (touch ? tab.tap() : tab.click());
+      assert.equal(await size(), 360, "the tab brings the inspector back at its smallest width");
+      await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
+      assert.equal(await drag(100), 0);
+      assert.equal(await drag(-60), 360, "the tab can be dragged back too");
+      if (!touch) {
+        const edge = p.getByRole("separator", { name: "Resize inspector" });
+        await edge.press("ArrowLeft");
+        assert.equal(await size(), 376);
+        await edge.dblclick();
+        assert.equal(await size(), 360, "a double click resets the width");
+        await edge.press("ArrowRight");
+        await panel.waitFor({ state: "detached" });
+        await tab.press("Enter");
+        assert.equal(await size(), 360, "the keyboard hides it and brings it back");
+      }
+      await p.close();
+    }
+    console.log("the edge of the inspector follows a mouse, a finger and the keyboard, and keeps its place");
+  } finally {
+    await browser.close();
+  }
+}
+
+// What closes plays its entrance backwards, and leaves nothing behind. With reduced motion it goes at once.
+async function studioLeaves() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion });
+      p.setDefaultTimeout(18000);
+      await p.goto(root + "studio/?sample=jubilee-groovemount");
+      await p.getByLabel("Inspector", { exact: true }).waitFor();
+      await p.evaluate(() => {
+        window.left = [];
+        new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(n => {
+          if (n.dataset?.leaving !== undefined) window.left.push(n.className.split(" ")[0]);
+        }))).observe(document.body, { subtree: true, childList: true });
+      });
+      const settled = () => p.waitForFunction(() => document.getAnimations().every(a => a.effect.getComputedTiming().endTime === Infinity || a.playState === "finished"));
+      for (const name of [/^Share/, "Keyboard shortcuts", /^Sample/, "Files and versions"]) {
+        const trigger = p.getByRole("button", { name }).first();
+        await trigger.click();
+        await settled();
+        await p.keyboard.press("Escape");
+        await p.waitForFunction(() => !document.querySelector("[data-leaving]"));
+        assert.equal(await p.locator(".studio-popover-surface").count(), 0, `${name} is gone`);
+      }
+      assert.deepEqual(await p.evaluate(() => window.left), reducedMotion === "reduce" ? [] :
+        ["studio-share-popover", "studio-shortcuts-popover", "studio-cat-popover", "studio-modal-backdrop"]);
+      await p.close();
+    }
+    console.log("menus and windows close the way they opened, and at once with reduced motion");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function studioSampleMenu() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });

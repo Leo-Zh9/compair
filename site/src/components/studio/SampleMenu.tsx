@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { IconCheck, IconChevronDown } from "../TopBar";
 import { STUDIO_SAMPLES } from "./studioSamples";
+import { leaves } from "./leaves";
 
 export function SampleMenu({ current, onOpen }: { current: string; onOpen: (id: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +48,7 @@ export function SampleMenu({ current, onOpen }: { current: string; onOpen: (id: 
         <span className="studio-chevron" aria-hidden="true"><IconChevronDown /></span>
       </button>
       {open && (
-        <div className="studio-cat-popover studio-popover-surface" role="listbox" aria-label="Samples">
+        <div ref={leaves} className="studio-cat-popover studio-popover-surface" role="listbox" aria-label="Samples">
           {STUDIO_SAMPLES.filter(sample => !sample.unlisted).map(({ id, label }) => (
             <button key={id} type="button" role="option" aria-selected={id === current} className="studio-cat-option"
               onClick={() => {

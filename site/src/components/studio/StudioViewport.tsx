@@ -2009,6 +2009,10 @@ export function StudioViewport(props: StudioViewportProps) {
   } = props;
   const [contextLost, setContextLost] = useState(false);
   const paneElementsRef = useRef<(HTMLDivElement | null)[]>([]);
+  // The same functions in every render. Others would empty the list while the model starts within the same commit.
+  const paneRefs = useMemo(() => Array.from({ length: variants.length + 1 }, (_, i) => (el: HTMLDivElement | null) => {
+    paneElementsRef.current[i] = el;
+  }), [variants.length]);
   const [splitMountSeq, setSplitMountSeq] = useState(0);
   const [resetPaneKey, setResetPaneKey] = useState<{ pane: number; seq: number } | null>(null);
   const [editingPaneId, setEditingPaneId] = useState<string | null>(null);
@@ -2113,6 +2117,8 @@ export function StudioViewport(props: StudioViewportProps) {
           <Canvas
             frameloop="demand"
             dpr={[1, 2]}
+            // By default the model waits for a resize to end, and trails the edge of the inspector.
+            resize={{ debounce: 0 }}
             gl={{ antialias: true, alpha: true, localClippingEnabled: true, powerPreference: "high-performance" }}
             camera={cameraProps}
             style={{ position: "absolute", inset: 0, touchAction: "none" }}
@@ -2250,9 +2256,7 @@ export function StudioViewport(props: StudioViewportProps) {
                       )}
                     </div>
                     <div
-                      ref={(el) => {
-                        paneElementsRef.current[idx] = el;
-                      }}
+                      ref={paneRefs[idx]}
                       className="studio-pane-canvas"
                     />
                   </div>

@@ -218,6 +218,9 @@ export function Revision() {
           <a href={"https://github.com/" + sample.repo}>Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
         </small>
       </figcaption>
+      <div className="assembly-rim" aria-hidden="true">
+        <i /><b /><i /><b /><i /><b /><i /><b />
+      </div>
     </figure>
   );
 }
