@@ -1014,7 +1014,7 @@ html[data-studio-theme="dark"] .home,
   .pitch {
     grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
     gap: clamp(32px, 5vw, calc(64 * var(--u)));
-    padding-block: clamp(24px, 5.5svh, calc(64 * var(--u)));
+    padding-block: clamp(16px, 8svh - 20px, calc(64 * var(--u)));
   }
 
   .home :is(.home-btn, .home-theme-btn, .assembly-reset) svg {
