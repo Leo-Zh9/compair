@@ -115,7 +115,7 @@ export function BomPanel({ report }: { report: Report }) {
   const impacted = report.impacted_assemblies ?? [];
 
   return (
-    <div className="space-y-10 px-4 py-6 sm:px-6">
+    <div className="space-y-10 px-4 py-6">
       {!single && (
         <section className="space-y-3">
           <h3 className="font-medium">By identical geometry</h3>
@@ -170,7 +170,7 @@ export function BomPanel({ report }: { report: Report }) {
               ? "These contain a changed part or placement. Review them. It does not mean that they are wrong."
               : "Top-level components with a change. Detail depends on the file format."}
           </p>
-          <ul className="space-y-3 text-sm">
+          <ul className="space-y-3 text-sm wrap-anywhere">
             {impacted.map((a) => (
               <li key={a.head + a.name}>
                 <p className="font-medium">{a.name}</p>
