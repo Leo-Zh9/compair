@@ -160,6 +160,8 @@ node scripts/review.mjs /path/old.stl /path/new.stl
 
 This prints Markdown. For JSON as well, repeat both paths as their names and add an output file: `node scripts/review.mjs OLD NEW OLD NEW report.json`. Environment variables: `COMPAIR_UNIT`, `COMPAIR_BASE_UNIT`, `COMPAIR_HEAD_UNIT`, `COMPAIR_THRESHOLD`, `FAIL_ON`.
 
+After a comparison, this and `compair` send the word `command-line` to Compair's usage counter, and nothing about the files. Tell the user; `DO_NOT_TRACK=1` turns it off.
+
 ## Read a report
 
 - `counts`: number of changes by category.
