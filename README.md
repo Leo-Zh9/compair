@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
-      - uses: Leo-Zh9/compair@a1bb0ac7137be5aea0e7ced140ae585774e17172
+      - uses: Leo-Zh9/compair@b3982feef399606891e77d87b92f75519abebb53
         with:
           time-limit: 3300
 ```

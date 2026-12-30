@@ -120,7 +120,7 @@ Also set `time-limit`, which is recommended. The review then ends by itself befo
 
 `time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0, the default, means no limit. When the time was not enough, the comment and the job summary say so near the top, also when the check is green.
 
-The current supplied workflow pins `a1bb0ac`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Update workflows that pin an earlier commit.
+The current supplied workflow pins `b3982fe`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Update workflows that pin an earlier commit.
 
 ## Usage count
 
