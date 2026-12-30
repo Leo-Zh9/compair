@@ -1932,6 +1932,7 @@ const groups = [
     studioNativeIntake,
     studioSampleAbort,
     studioClippedPicking,
+    studioInnerPicking,
     () => import("./check-guided-review.mjs"),
     studioVariantExport,
     studioLazyPrPairs,
@@ -4299,5 +4300,63 @@ async function studioClippedPicking() {
     assert.equal(await frontRow.getAttribute("aria-pressed"),"false");
     assert.equal(await rearRow.getAttribute("aria-pressed"),"true");
     console.log("Studio wipe picks the visible rear object, not the clipped front object");
+  } finally { await browser.close(); }
+}
+
+// A screw in the middle of a housing. While they are faded it is seen through the housing, and a click must reach it.
+async function studioInnerPicking() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", hasTouch: true });
+    p.setDefaultTimeout(30000);
+    const cube = (name, [x, y, z], r) => {
+      const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
+      return `o ${name}\n` + vs.map(([a, b, c]) => `v ${x + a * r} ${y + b * r} ${z + c * r}\n`).join("") +
+        faces.map((f) => "f " + f.map((i) => i - 9).join(" ") + "\n").join("");
+    };
+    const inside = cube("housing", [0, 0, 0], 6) + cube("screw", [0, 0, 0], 1);
+    await p.goto(root + "studio/");
+    await compareFiles(p, [textFile("before.obj", inside),
+      textFile("after.obj", inside + cube("left", [10, -14.5, 0], 2) + cube("right", [-10, 14.5, 0], 2))]);
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const center = async (sel = ".studio-stage canvas") => {
+      const b = await p.locator(sel).last().boundingBox();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    };
+    const names = async (name, [x, y], why) => {
+      // The scene is drawn some time after the button is pressed, so point again until the label follows.
+      for (let i = 0; i < 40; i++) {
+        await p.mouse.move(x - 1, y);
+        await p.mouse.move(x, y);
+        await p.waitForTimeout(100);
+        if (await p.locator(".studio-hover-tip-name").filter({ hasText: name }).count()) return;
+      }
+      assert.fail(why);
+    };
+    const selected = (name) => p.locator(".studio-inspector-title").filter({ hasText: name }).waitFor();
+    await names(/^Housing$/, await center(), "a solid housing hides the screw");
+    await btn("Fade unchanged").click();
+    await names(/^Screw$/, await center(), "the screw inside a faded housing");
+    const [x, y] = await center();
+    await names(/^Housing$/, [x + 60, y], "the housing beside the screw");
+    await p.mouse.click(x, y);
+    await selected("Screw");
+    await p.keyboard.press("Escape");
+    await btn("Reset view").click();
+    for (const view of ["Wipe", "Overlay"]) {
+      await btn(view).click();
+      await names(/^Screw$/, await center(), view);
+    }
+    await btn("Standard").click();
+    await p.touchscreen.tap(...await center());
+    await selected("Screw");
+    await p.keyboard.press("Escape");
+    await btn("Side by side").click();
+    await p.locator(".studio-pane-canvas").last().waitFor();
+    await names(/^Screw$/, await center(".studio-pane-canvas"), "side by side");
+    console.log("Studio picks the screw inside a faded housing, and the housing when it is solid");
   } finally { await browser.close(); }
 }
