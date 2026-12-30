@@ -19,6 +19,8 @@ from added_copies import existing_copies
 from result_file import CATEGORIES, check, load_contents, plain, sentence
 from test_followup import FollowupTest
 
+os.environ["DO_NOT_TRACK"] = "1"  # some tests run the real tools
+
 
 def running(pid):
     """Whether the process still runs. One that ended but was not collected yet does not."""
@@ -27,6 +29,26 @@ def running(pid):
 
 
 class PlanTest(unittest.TestCase):
+    def test_a_run_counts_once(self):
+        action = (Path(__file__).resolve().parents[3] / "action.yml").read_text()
+        report, count = (next(s for s in action.split("\n    - ") if part in s) for part in ("id: report", "name: Count this run"))
+        self.assertIn('DO_NOT_TRACK: "1"', report)
+        self.assertIn("github.repository != 'Leo-Zh9/compair'", count)
+        script = re.search(r"run: \|\n(.*?)(?=\n {4}\S|\Z)", count, re.S)[1]
+        self.assertNotIn("${{", script)
+        with tempfile.TemporaryDirectory() as tmp:
+            log, curl = Path(tmp, "log"), Path(tmp, "curl")
+            curl.write_text('#!/bin/sh\necho "$*" >> "$LOG"\nexit 28\n')
+            curl.chmod(0o755)
+            for off, times in ((None, 1), ("", 1), ("0", 1), ("1", 0), ("true", 0)):
+                log.write_text("")
+                env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", LOG=str(log), **({} if off is None else {"DO_NOT_TRACK": off}))
+                if off is None:
+                    del env["DO_NOT_TRACK"]
+                subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True, capture_output=True)
+                self.assertEqual(log.read_text().splitlines(), [
+                    "-s -o /dev/null -m 3 -H Content-Type: text/plain -d action https://compair-cad.vercel.app/api/used/"] * times, off)
+
     def test_required_engines(self):
         script = Path(__file__).resolve().with_name("report.sh")
         with tempfile.TemporaryDirectory() as tmp:
