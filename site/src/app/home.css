@@ -62,15 +62,15 @@ html[data-studio-theme="dark"] .home,
   color-scheme: dark;
   --home-bg: #050505;
   --home-topbar: var(--review-chrome);
-  --home-surface: #141414;
+  --home-surface: #111111;
   --home-surface-subtle: rgba(255, 255, 255, 0.055);
-  --home-surface-hover: rgba(255, 255, 255, 0.09);
+  --home-surface-hover: rgba(255, 255, 255, 0.077);
   --home-ink: var(--review-ink);
   --home-ink-2: var(--review-secondary);
   --home-ink-3: var(--review-muted);
   --home-ink-inv: var(--review-inverse);
-  --home-line: rgba(255, 255, 255, 0.09);
-  --home-line-strong: rgba(255, 255, 255, 0.16);
+  --home-line: rgba(255, 255, 255, 0.1);
+  --home-line-strong: rgba(255, 255, 255, 0.142);
   --home-accent-blue: #6EA9F5;
   --home-stage: rgb(9 9 9 / 0.72);
   --glass-rim: #FFFFFF;
@@ -79,7 +79,7 @@ html[data-studio-theme="dark"] .home,
   --glass-deep: #262626;
   --glass-glow: #9A9A9A;
   --glass-stroke: #FFFFFF;
-  --home-pill-active: rgba(255, 255, 255, 0.14);
+  --home-pill-active: rgba(255, 255, 255, 0.06);
   --home-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   --home-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 14px 34px -16px rgba(0, 0, 0, 0.58);
   --home-backdrop: rgba(0, 0, 0, 0.6);

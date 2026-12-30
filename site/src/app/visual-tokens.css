@@ -32,10 +32,11 @@
 }
 
 [data-studio-theme="dark"] {
-  --review-chrome: #080808;
+  /* Each layer is lighter than the page by the same contrast ratio as in the light theme. */
+  --review-chrome: #050505;
   --review-ink: #F2F4F8;
   --review-secondary: #C0C0C0;
   --review-muted: #AAA;
-  --review-inverse: #080808;
+  --review-inverse: #050505;
   --review-action-hover: #DDE1E8;
 }

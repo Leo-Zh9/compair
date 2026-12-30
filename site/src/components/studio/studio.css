@@ -96,20 +96,20 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 .studio-root[data-studio-theme="dark"] {
   color-scheme: dark;
   --studio-bg: #050505;
-  --studio-bg-stage: #090909;
-  --studio-surface-panel: #0c0c0c;
+  --studio-bg-stage: #050505;
+  --studio-surface-panel: #0E0E0E;
   --studio-surface-topbar: var(--review-chrome);
-  --studio-surface-pane-head: #0f0f0f;
+  --studio-surface-pane-head: #080808;
   --studio-surface-bar: #111;
-  --studio-surface-popover: #141414;
-  --studio-surface-solid: #191919;
-  --studio-surface-subtle: rgba(255, 255, 255, 0.06);
-  --studio-surface-hover: rgba(255, 255, 255, 0.095);
-  --studio-surface-active: rgba(255, 255, 255, 0.13);
-  --studio-pill-active: rgba(255, 255, 255, 0.14);
+  --studio-surface-popover: #131313;
+  --studio-surface-solid: #111;
+  --studio-surface-subtle: rgba(255, 255, 255, 0.046);
+  --studio-surface-hover: rgba(255, 255, 255, 0.068);
+  --studio-surface-active: rgba(255, 255, 255, 0.09);
+  --studio-pill-active: rgba(255, 255, 255, 0.06);
   --studio-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
   --studio-hairline: rgba(255, 255, 255, 0.08);
-  --studio-hairline-strong: rgba(255, 255, 255, 0.14);
+  --studio-hairline-strong: rgba(255, 255, 255, 0.12);
   --studio-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 12px 28px -12px rgba(0, 0, 0, 0.56);
   --studio-shadow-popover: 0 6px 16px rgba(0, 0, 0, 0.4), 0 20px 44px -12px rgba(0, 0, 0, 0.65);
   --studio-backdrop: rgba(0, 0, 0, 0.52);
@@ -122,7 +122,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   --studio-link-hover: #79C0FF;
   --studio-accent-btn: #F2F4F8;
   --studio-accent-btn-hover: var(--review-action-hover);
-  --studio-btn-disabled-bg: #232323;
+  --studio-btn-disabled-bg: #252525;
   --studio-btn-disabled-fg: #A6AEBC;
   --studio-btn-disabled-border: rgba(255, 255, 255, 0.12);
 
@@ -2516,7 +2516,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 }
 
 .studio-root[data-studio-theme="dark"] .studio-share-copy-btn[data-copied="true"] {
-  color: #080808;
+  color: var(--studio-ink-inv);
 }
 
 .studio-share-caption {

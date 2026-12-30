@@ -10,7 +10,7 @@ export async function checkThemeFoundation() {
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   const expected = {
     light: { color: "#FAF9F5", ring: "rgb(120, 124, 133)" },
-    dark: { color: "#080808", ring: "rgb(120, 124, 133)" },
+    dark: { color: "#050505", ring: "rgb(120, 124, 133)" },
   };
   const routes = [
     ["", ".home", ".home-bar", ".home-bar nav a"],
