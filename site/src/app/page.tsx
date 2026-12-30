@@ -18,6 +18,7 @@ import { softwareData } from "@/lib/discovery";
 import { previewHref } from "@/lib/githubPreview";
 import { asset } from "@/lib/paths";
 import { DEFAULT_SAMPLE, SOURCE_URL } from "@/lib/site";
+import { useThemeKey } from "@/lib/useThemeKey";
 import "./home.css";
 
 const studio = asset("/studio/");
@@ -112,25 +113,7 @@ export default function Home() {
     html.style.colorScheme = theme;
   }, [prefsReady, theme]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key.toLowerCase() !== "t") return;
-      const target = e.target;
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        (target instanceof HTMLElement && target.isContentEditable)
-      ) {
-        return;
-      }
-      e.preventDefault();
-      toggleTheme();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleTheme]);
+  useThemeKey(toggleTheme);
 
   return (
     <div className="home" data-studio-theme={prefsReady ? theme : undefined}>
