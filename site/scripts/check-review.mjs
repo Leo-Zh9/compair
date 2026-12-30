@@ -3753,6 +3753,12 @@ async function studioTooltips() {
     await tip.getByText("Dark mode", { exact: true }).waitFor();
     await p.keyboard.press("Escape");
     await tip.waitFor({ state: "hidden" });
+    await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByRole("button", { name: "Side by side", exact: true }).click();
+    await p.getByRole("button", { name: "Sync views", exact: true }).waitFor();
+    assert.deepEqual(await p.locator("button:visible").evaluateAll(all => all.filter(el => !el.ariaLabel && !el.innerText.trim()).map(el => el.className)), [],
+      "a button with only an icon has a name of its own");
     assert.equal(await p.locator("[title]:visible").count(), 0, "no tooltip of the browser");
     console.log("tooltips stay inside the window and show the shortcut");
   } finally {

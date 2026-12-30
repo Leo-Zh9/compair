@@ -436,6 +436,7 @@ export function VernierScrubber({
               aria-pressed={synced}
               aria-keyshortcuts={studioActions.sync.key}
               {...studioHint(studioActions.sync)}
+              aria-label={studioActions.sync.label}
               onClick={onToggleSync}
             >
               {synced ? <IconLink /> : <IconUnlink />}

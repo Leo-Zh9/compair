@@ -11,7 +11,7 @@ export function Tooltip() {
   useEffect(() => {
     const tip = ref.current!, [text, key] = tip.children as unknown as HTMLElement[];
     const listeners = new AbortController(), on = { signal: listeners.signal, capture: true, passive: true };
-    let owner: HTMLElement | null = null, timer = 0, closed = -Infinity, x = 0, y = 0;
+    let owner: HTMLElement | null = null, timer = 0, closed = -Infinity, tabbed = false, x = 0, y = 0;
 
     const close = () => {
       clearTimeout(timer);
@@ -52,8 +52,11 @@ export function Tooltip() {
     addEventListener("pointerover", e => { if (e.pointerType !== "touch") reach(e.target as Element, false); }, on);
     addEventListener("pointermove", e => { x = e.clientX; y = e.clientY; }, on);
     document.documentElement.addEventListener("pointerleave", () => reach(null, false), { signal: on.signal });
-    addEventListener("focusin", e => { if ((e.target as Element).matches(":focus-visible") && !("pointer" in document.documentElement.dataset)) reach(e.target as Element, true); }, on);
+    addEventListener("focusin", e => { if (tabbed) reach(e.target as Element, true); }, on);
     addEventListener("focusout", () => reach(null, true), on);
+    // Not where the focus returns to when a window closes.
+    addEventListener("keydown", e => { tabbed = e.key === "Tab"; }, on);
+    addEventListener("pointerdown", () => { tabbed = false; }, on);
     // What was pressed is known, so its tip stays away until the next visit.
     for (const event of ["pointerdown", "keydown", "wheel", "scroll", "blur"]) addEventListener(event, close, on);
     return () => { listeners.abort(); close(); };
