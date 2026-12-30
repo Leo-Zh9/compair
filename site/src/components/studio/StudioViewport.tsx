@@ -32,6 +32,7 @@ import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { drawnDepth, isRenderedHit, pickHit, shownMeshes } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
+import { addsToSelection } from "./studioActions";
 import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
@@ -76,6 +77,9 @@ export type SelectedTarget =
       category?: Category;
       partKey: string;
     };
+
+export const sameTarget = (a: SelectedTarget, b: SelectedTarget) => a.variantId === b.variantId &&
+  (a.kind === "change" ? b.kind === "change" && a.changeIndex === b.changeIndex : b.kind === "part" && a.partKey === b.partKey);
 
 export interface HoverInfo {
   name: string;
@@ -577,7 +581,7 @@ export interface StudioViewportProps {
   wipe: number;
   scrubbing: boolean;
   angle: [number, number, number];
-  selected: SelectedTarget | null;
+  selection: SelectedTarget[]; // the last one is the one in the panel
   isolated: boolean;
   hiddenKeys: Set<string>;
   synced: boolean;
@@ -592,7 +596,7 @@ export interface StudioViewportProps {
   startCamera?: number[] | null; // where new revisions open, instead of on the whole model
   cameraRef?: React.Ref<() => number[] | null>; // reads where the camera is now, or null while it shows the whole model
   onSelectVariant?: (variantId: string) => void;
-  onPickTarget: (target: SelectedTarget | null) => void;
+  onPickTarget: (target: SelectedTarget | null, add: boolean) => void;
   onHover: (info: HoverInfo | null) => void;
   baseName?: string;
   variantLabels?: Record<string, string>;
@@ -624,7 +628,7 @@ function StudioEngine({
   scrubbing,
   angle,
   axisPlan,
-  selected,
+  selection,
   isolated,
   hiddenKeys,
   synced,
@@ -647,6 +651,7 @@ function StudioEngine({
   onContextLost,
   onContextRestored,
 }: EngineProps) {
+  const selected = selection.at(-1) ?? null;
   const { camera, gl, scene: threeScene, size, invalidate } = useThree();
   const depthScratch = useMemo(() => new Vector3(), []);
   const singleControlsRef = useRef<ThreeOrbitControls | null>(null);
@@ -803,36 +808,21 @@ function StudioEngine({
   }, [cutFillMat, cutLineMat]);
 
   // Selection match helper (matches consistently across ALL panes/revisions)
-  const selectedMatch = useMemo(() => {
-    if (!selected) return null;
-    if (selected.kind === "part") {
-      return {
-        keys: new Set<string>([selected.partKey]),
-        exactBase: new Set<number>(),
-        exactHead: new Set<number>(),
-      };
-    }
-    const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
-    const ch = v.report.changes[selected.changeIndex];
-    const keys = new Set<string>();
-    const exactBase = new Set<number>(ch?.occ.base ?? []);
-    const exactHead = new Set<number>(ch?.occ.head ?? []);
-    if (ch) {
-      for (const bi of ch.occ.base) {
-        const occ = v.scene.base[bi];
-        if (occ) {
-          keys.add(identities.key(v.id, "base", bi));
-        }
-      }
-      for (const hi of ch.occ.head) {
-        const occ = v.scene.head[hi];
-        if (occ) {
-          keys.add(identities.key(v.id, "head", hi));
-        }
-      }
-    }
-    return { keys, exactBase, exactHead };
-  }, [selected, variants, activeVariant, identities]);
+  const selectedMatches = useMemo(() => selection.map((target) => {
+    const v = variants.find((x) => x.id === target.variantId) ?? activeVariant;
+    const ch = target.kind === "change" ? v.report.changes[target.changeIndex] : undefined;
+    const base = ch?.occ.base ?? [], head = ch?.occ.head ?? [];
+    return {
+      variantId: target.kind === "change" ? target.variantId : null,
+      moved: ch?.category === "position_modified",
+      base: new Set(base),
+      head: new Set(head),
+      keys: new Set(target.kind === "part" ? [target.partKey] : [
+        ...base.filter((i) => v.scene.base[i]).map((i) => identities.key(v.id, "base", i)),
+        ...head.filter((i) => v.scene.head[i]).map((i) => identities.key(v.id, "head", i)),
+      ]),
+    };
+  }), [selection, variants, activeVariant, identities]);
 
   // Precompute clean display labels matching the Changes panel for hover tooltips
   const changeLabelCache = useMemo(() => {
@@ -862,8 +852,6 @@ function StudioEngine({
     const applyToPane = (pane: BuiltPaneData, isReferencePane: boolean) => {
       const bank = pane.side === "base" ? baseBank : headBank;
       const geoms = geomCache.get(pane.scene)!;
-      const isSelectedVariant =
-        selected?.kind === "change" && selected.variantId === pane.variantId;
       const isOverlayBg =
         isOverlay &&
         ((overlayFocus === "new" && pane.side === "base") ||
@@ -880,16 +868,8 @@ function StudioEngine({
           return;
         }
 
-        let isSel = false;
-        if (selectedMatch) {
-          if (isSelectedVariant) {
-            isSel =
-              (pane.side === "base" && selectedMatch.exactBase.has(meta.occIndex)) ||
-              (pane.side === "head" && selectedMatch.exactHead.has(meta.occIndex));
-          } else {
-            isSel = selectedMatch.keys.has(meta.partKey);
-          }
-        }
+        const isSel = selectedMatches.some((match) =>
+          match.variantId === pane.variantId ? match[pane.side].has(meta.occIndex) : match.keys.has(meta.partKey));
 
         if (isolated && hasSelection && !isSel) {
           mesh.visible = false;
@@ -900,11 +880,7 @@ function StudioEngine({
         const isSelectedMovedBase =
           isStandard &&
           pane.side === "base" &&
-          selected?.kind === "change" &&
-          isSelectedVariant &&
-          selectedMatch !== null &&
-          selectedMatch.exactBase.has(meta.occIndex) &&
-          activeVariant.report.changes[selected.changeIndex]?.category === "position_modified";
+          selectedMatches.some((match) => match.moved && match.variantId === pane.variantId && match.base.has(meta.occIndex));
 
         // In Standard single mode, show base ONLY for removed parts (red) and selected Moved change (ghost)
         if (isStandard && pane.side === "base" && occ.s !== "removed" && !isSelectedMovedBase) {
@@ -998,8 +974,7 @@ function StudioEngine({
     singleMode,
     overlayFocus,
     fadeUnchanged,
-    selected,
-    selectedMatch,
+    selectedMatches,
     hasSelection,
     isolated,
     hiddenKeys,
@@ -1087,7 +1062,6 @@ function StudioEngine({
 
   // Compute selected target bounding box in world frame
   const computeSelectionBox = useCallback((): Box3 | null => {
-    if (!selected) return null;
     const box = new Box3();
     const tmp = new Box3();
     const m4 = new Matrix4();
@@ -1108,19 +1082,18 @@ function StudioEngine({
       box.union(tmp);
     };
 
-    if (selected.kind === "part") {
-      const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
-      expandOcc(v.scene, selected.side, selected.occIndex);
-    } else {
-      const v = variants.find((x) => x.id === selected.variantId) ?? activeVariant;
-      const ch = v.report.changes[selected.changeIndex];
-      if (ch) {
-        ch.occ.base.forEach((bi) => expandOcc(v.scene, "base", bi));
-        ch.occ.head.forEach((hi) => expandOcc(v.scene, "head", hi));
+    for (const target of selection) {
+      const v = variants.find((x) => x.id === target.variantId) ?? activeVariant;
+      if (target.kind === "part") {
+        expandOcc(v.scene, target.side, target.occIndex);
+        continue;
       }
+      const ch = v.report.changes[target.changeIndex];
+      ch?.occ.base.forEach((bi) => expandOcc(v.scene, "base", bi));
+      ch?.occ.head.forEach((hi) => expandOcc(v.scene, "head", hi));
     }
     return box.isEmpty() ? null : box;
-  }, [selected, variants, activeVariant, geomCache]);
+  }, [selection, variants, activeVariant, geomCache]);
 
   // ── Shared camera pose across Single view ↔ Side-by-Side
   const sharedPoseRef = useRef<{ pos: Vector3; target: Vector3 } | null>(null);
@@ -1646,7 +1619,7 @@ function StudioEngine({
         if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
         if (activePaneIdx !== paneIdx) return;
         const hit = pickAt(e.clientX, e.clientY, paneIdx);
-        onPickTarget(hit ? metaToTarget(hit) : null);
+        onPickTarget(hit ? metaToTarget(hit) : null, addsToSelection(e));
       };
       const onMove = (e: PointerEvent) => {
         if (e.buttons !== 0) { clearHover(); return; }

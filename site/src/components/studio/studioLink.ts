@@ -14,6 +14,7 @@ export interface LinkView {
   names?: Record<string, string>;
   change?: number;
   part?: string;
+  also?: { change?: number; part?: string }[]; // what else is selected
   hide?: string[];
   isolate?: boolean;
   revision?: string; // of the sample that the link was made for
@@ -84,11 +85,14 @@ export function safeLinkedView(view: LinkView): { view: LinkView; omittedEarlier
     wipe: view.wipe === "selection" ? undefined : view.wipe } };
 }
 
+const picked = (sel: string) =>
+  sel.startsWith("c:") ? { change: index(sel.slice(2)) } : sel.startsWith("p:") ? { part: sel.slice(2) } : {};
+
 export function linkView(search: string, fragment: string): LinkView {
   const q = new URLSearchParams(search);
   new URLSearchParams(fragment.replace(/^#/, "")).forEach((value, key) => { if (!q.has(key)) q.append(key, value); });
   if (q.has("view") || q.has("change")) return earlierView(q);
-  const sel = q.get("sel") ?? "";
+  const [first, ...also] = q.getAll("sel").map(picked);
   return {
     layout: oneOf(q.get("layout"), "single", "split"),
     mode: oneOf(q.get("mode"), "standard", "wipe", "overlay"),
@@ -99,7 +103,8 @@ export function linkView(search: string, fragment: string): LinkView {
     camera: camera(q.get("cam")),
     variantId: q.get("v") ?? undefined,
     names: names(q.get("names")),
-    ...(sel.startsWith("c:") ? { change: index(sel.slice(2)) } : sel.startsWith("p:") ? { part: sel.slice(2) } : {}),
+    ...first,
+    ...(also.length > 0 && { also }),
     hide: list(q.get("hide")),
     isolate: q.get("isolate") === "1",
   };
