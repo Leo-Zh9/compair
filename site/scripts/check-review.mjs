@@ -3644,6 +3644,7 @@ async function studioPanelResize() {
       assert.equal(await size(), kept, "the width is kept");
       const tab = p.getByRole("button", { name: "Show inspector" });
       assert.equal(await drag(kept - 360 + 100), 0, `the inspector hides at ${width}px`);
+      if (touch) await p.waitForTimeout(300); // the browser drops a tap that comes right after a fling
       await (touch ? tab.tap() : tab.click());
       assert.equal(await size(), 360, "the tab brings the inspector back at its smallest width");
       await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
