@@ -377,6 +377,18 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   min-height: 40px;
 }
 
+.studio-cat-option[aria-selected="true"] {
+  background: var(--studio-surface-active);
+  color: var(--studio-ink);
+}
+
+.studio-cat-option-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--studio-ink);
+}
+
 .studio-files-trigger-ver {
   max-width: min(17vw, 150px);
   min-width: 0;
@@ -658,6 +670,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 }
 
 .studio-viewport-area {
+  container: studio-stage / inline-size;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -1358,6 +1371,13 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   color: var(--studio-ink);
 }
 
+/* The panel can leave the bar less room than the window has. */
+@container studio-stage (max-width: 759px) {
+  .studio-bar-fade-label-full {
+    display: none;
+  }
+}
+
 /* ── Docked Right Inspector Panel (docked, a drawer <= 900px) ─────── */
 .studio-panel-backdrop {
   display: none;
@@ -1732,7 +1752,9 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 .studio-cat-option {
   display: grid;
-  grid-template-columns: 7px minmax(0, 1fr) auto 14px;
+  grid-template-columns: 14px 7px minmax(0, 1fr) auto;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   min-height: 30px;
@@ -1750,9 +1772,109 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   color: var(--studio-ink);
 }
 
-.studio-cat-option[aria-selected="true"] {
-  background: var(--studio-surface-active);
+.studio-cat-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+/* "All changes" has no color. */
+.studio-cat-row:first-child .studio-cat-option {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+}
+
+.studio-cat-option[aria-checked="false"] > :not(.studio-check) {
+  opacity: 0.55;
+}
+
+/* Takes the place of the count under the pointer. A finger has both. */
+.studio-cat-only {
+  position: absolute;
+  right: 2px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
   color: var(--studio-ink);
+  opacity: 0;
+  transition: opacity 120ms var(--studio-ease), background-color 120ms var(--studio-ease);
+}
+
+.studio-cat-only:hover {
+  background: var(--studio-surface-active);
+}
+
+.studio-cat-only:focus-visible {
+  opacity: 1;
+}
+
+.studio-cat-option-count {
+  transition: opacity 120ms var(--studio-ease);
+}
+
+@media (hover: hover) {
+  .studio-cat-row:hover .studio-cat-only { opacity: 1; }
+  .studio-cat-row:hover:has(.studio-cat-only) .studio-cat-option-count { opacity: 0; }
+}
+
+.studio-cat-row:has(.studio-cat-only:focus-visible) .studio-cat-option-count { opacity: 0; }
+
+@media (hover: none) {
+  .studio-cat-only {
+    position: static;
+    min-width: 48px;
+    height: 44px;
+    opacity: 1;
+  }
+}
+
+.studio-check {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--tick, var(--studio-ink-3));
+  border-radius: 4px;
+  color: var(--studio-surface-panel);
+  transition: transform 140ms var(--studio-ease), border-radius 140ms var(--studio-ease), background-color 140ms var(--studio-ease), border-color 140ms var(--studio-ease);
+}
+
+.studio-check[data-on] {
+  background: var(--tick, var(--studio-ink));
+  border-color: var(--tick, var(--studio-ink));
+}
+
+.studio-check svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.6;
+}
+
+.studio-check-some {
+  width: 6px;
+  height: 1.5px;
+  background: currentColor;
+}
+
+/* The first line of a row has the dot in its middle. */
+.studio-row-tick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  justify-content: center;
+  width: 23px;
+  height: 100%;
+  padding-top: 9.5px;
+}
+
+@media (hover: hover) {
+  :is(.studio-list-row-wrap, .studio-group-row):not(:hover) > .studio-row-tick:not(:focus-visible) .studio-check:not([data-on]) {
+    background: var(--tick);
+    border-radius: 50%;
+    transform: scale(0.5);
+  }
 }
 
 .studio-cat-option-label {
@@ -1765,13 +1887,6 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   font-variant-numeric: tabular-nums;
   color: var(--studio-ink-3);
   text-align: right;
-}
-
-.studio-cat-option-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--studio-ink);
 }
 
 .studio-cat-quick {
@@ -1799,10 +1914,9 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   color: var(--studio-ink);
 }
 
-.studio-cat-quick-btn[aria-pressed="true"] {
-  background: var(--studio-surface-active);
-  border-color: var(--studio-hairline-strong);
-  color: var(--studio-ink);
+.studio-cat-quick-btn[aria-pressed="false"] {
+  opacity: 0.45;
+  text-decoration: line-through;
 }
 
 .studio-cat-quick-count {
@@ -2032,6 +2146,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 }
 
 .studio-group-row {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 26px;
   align-items: center;
@@ -2148,7 +2263,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 }
 
 .studio-group-children .studio-list-row {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
   align-items: baseline;
   min-height: 32px;
   padding: 6px 30px 6px 8px;
@@ -2287,6 +2402,10 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   font-size: var(--ui-text-md);
   color: var(--studio-ink-3);
   line-height: 1.45;
+}
+
+.studio-panel-empty button {
+  margin-left: 6px;
 }
 
 .studio-coverage-note {
@@ -3552,6 +3671,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
     padding: 0;
   }
   .studio-bar-btn > span,
+  .studio-pan-btn, /* two fingers pan */
   .studio-bottom-bar .studio-tray-sep {
     display: none;
   }
@@ -3567,7 +3687,10 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   }
 }
 
-@media (max-width: 359px) {
+@media (max-width: 374px) {
+  .studio-cat-quick-btn:nth-child(4) {
+    display: none;
+  }
   .studio-bottom-bar {
     gap: 0;
   }
@@ -3584,6 +3707,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 /* Controls are 44px where a finger uses them. */
 @media (max-width: 900px), (pointer: coarse) {
+  .studio-cat-unit { display: none; }
   .studio-layout-switch,
   .studio-panel-header,
   .studio-filter-bar,

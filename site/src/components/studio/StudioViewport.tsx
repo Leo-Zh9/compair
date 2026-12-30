@@ -584,6 +584,7 @@ export interface StudioViewportProps {
   selection: SelectedTarget[]; // the last one is the one in the panel
   isolated: boolean;
   hiddenKeys: Set<string>;
+  hiddenCats: Set<Category>;
   synced: boolean;
   dragMode?: DragMode;
   fitKey: number;
@@ -631,6 +632,7 @@ function StudioEngine({
   selection,
   isolated,
   hiddenKeys,
+  hiddenCats,
   synced,
   dragMode = "orbit",
   fitKey,
@@ -871,7 +873,8 @@ function StudioEngine({
         const isSel = selectedMatches.some((match) =>
           match.variantId === pane.variantId ? match[pane.side].has(meta.occIndex) : match.keys.has(meta.partKey));
 
-        if (isolated && hasSelection && !isSel) {
+        // A part goes with the group of its color, and shows while it is selected.
+        if (!isSel && ((isolated && hasSelection) || (occ.s && hiddenCats.has(occ.s)))) {
           mesh.visible = false;
           pane.edges[idx].visible = false;
           return;
@@ -978,6 +981,7 @@ function StudioEngine({
     hasSelection,
     isolated,
     hiddenKeys,
+    hiddenCats,
     invalidate,
   ]);
 

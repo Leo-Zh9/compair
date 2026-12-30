@@ -1,5 +1,6 @@
 // The view that an address asks for. The earlier viewer named the same things differently, and its links still open.
 import { defaults, units, validate, type Settings, type Unit } from "../../formats/settings.ts";
+import { PRIORITY, type Category } from "../../types.ts";
 import { localDefaults, type InstalledLocalBatch, type LocalOptions } from "./localComparison.ts";
 
 export interface LinkView {
@@ -16,6 +17,7 @@ export interface LinkView {
   part?: string;
   also?: { change?: number; part?: string }[]; // what else is selected
   hide?: string[];
+  without?: Category[]; // the groups of changes that are off
   isolate?: boolean;
   revision?: string; // of the sample that the link was made for
   earlier?: true; // made by the earlier viewer, which numbered the parts
@@ -106,6 +108,7 @@ export function linkView(search: string, fragment: string): LinkView {
     ...first,
     ...(also.length > 0 && { also }),
     hide: list(q.get("hide")),
+    without: list(q.get("without"))?.flatMap(item => PRIORITY.find(cat => cat === item) ?? []),
     isolate: q.get("isolate") === "1",
   };
 }

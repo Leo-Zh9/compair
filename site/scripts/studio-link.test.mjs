@@ -16,6 +16,7 @@ test("a Studio link keeps its layout, selection, hidden parts, wipe and camera",
   assert.deepEqual(view("?sample=x&sel=p:Frame/c:1&names=" + encodeURIComponent('{"v1":" New ","v2":3}'), ""),
     { names: { v1: "New" }, part: "Frame/c:1", isolate: false });
   assert.deepEqual(view("?sample=x&sel=c:3&sel=p:Frame/c:1&sel=c:7", ""), { change: 3, also: [{ part: "Frame/c:1" }, { change: 7 }], isolate: false });
+  assert.deepEqual(view("?sample=x&without=removed,other,added", ""), { without: ["removed", "added"], isolate: false });
   assert.deepEqual(view("?sample=x&layout=wide&mode=x&sel=c:-1&cam=1,2,3,1,2,3&pos=&names=[1]", ""), { isolate: false });
 });
 

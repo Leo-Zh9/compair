@@ -50,6 +50,13 @@ const collapse = async (p) => { // the inspector covers a phone after the window
   if (await drawer.isVisible()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
 };
 const textFile = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+/** Shows only one group of changes. */
+const onlyGroup = async (p, name) => {
+  await p.getByRole("button", { name: "Filter changes by category" }).click();
+  await p.getByRole("button", { name: `Only ${name}`, exact: true }).click();
+  await p.keyboard.press("Escape");
+  await p.getByRole("dialog", { name: "Change categories" }).waitFor({ state: "hidden" });
+};
 const linkOf = async (p) => {
   await p.locator(".studio-share-btn").click();
   const link = await p.getByLabel("Shareable link").inputValue();
@@ -1314,16 +1321,18 @@ async function mainReview() {
     await p.getByRole("button", { name: /Open inspector panel/ }).click();
     await p.getByRole("dialog", { name: "Inspector" }).waitFor();
     await p.getByRole("button", { name: "Filter changes by category" }).click();
-    const categories = p.getByRole("listbox", { name: "Change categories" });
+    const categories = p.getByRole("dialog", { name: "Change categories" });
     await categories.waitFor();
-    const metadataOption = categories.getByRole("option", { name: /Renamed, renumbered or recolored/ });
+    const metadataOption = categories.getByRole("checkbox", { name: /Renamed, renumbered or recolored/ });
     await metadataOption.waitFor();
     assert.equal(await metadataOption.locator(".studio-cat-option-label").evaluate(el => {
       const box = el.getBoundingClientRect();
       return box.left >= 0 && box.right <= innerWidth &&
         el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
     }), true, "the full category label fits on a small phone");
-    await metadataOption.click();
+    await categories.getByRole("button", { name: "Only Renamed, renumbered or recolored" }).click();
+    await p.keyboard.press("Escape");
+    await categories.waitFor({ state: "hidden" });
     const categoryTrigger = p.getByRole("button", { name: "Filter changes by category" });
     assert.equal(await categoryTrigger.getAttribute("data-tip"), "Renamed, renumbered or recolored");
     assert.equal(await reviewProgress.getByRole("button").evaluateAll(buttons => buttons.every(el => {
@@ -1954,6 +1963,7 @@ const groups = [
     studioClippedPicking,
     studioInnerPicking,
     studioSelectSeveral,
+    studioChangeGroups,
     () => import("./check-guided-review.mjs"),
     studioVariantExport,
     studioLazyPrPairs,
@@ -2677,8 +2687,6 @@ async function studioDecisionPersistence() {
     const trigger = p.getByRole("button", { name: /^Files and versions/ });
     const category = p.getByRole("button", { name: "Filter changes by category" });
     const currentRow = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row[aria-pressed=true]");
-    await category.click();
-    await p.getByRole("option", { name: /Reshaped/ }).click();
     await p.getByRole("button", { name: "Hide selected", exact: true }).click();
     if (!await currentRow.count()) await chooseRow();
     const context = { row: await currentRow.getAttribute("data-review-change"), hidden: await p.locator(".studio-hidden-strip").textContent(), filter: await category.getAttribute("data-tip") };
@@ -2708,7 +2716,6 @@ async function studioDecisionPersistence() {
     await picker.getByRole("button", { name: "Close modal" }).click();
     await assertContext();
     await p.getByRole("button", { name: "Show all", exact: true }).click();
-    await p.getByRole("button", { name: "Clear category filter", exact: true }).click();
     }
     await runLocal([24]);
     // Both local files and prepared samples are accessible in the same dialog.
@@ -2925,7 +2932,7 @@ async function studioDecisionPersistence() {
     const chooseUncertain = async () => {
       await p.goto(root + "studio/?sample=voron-tap-r6-r8");
       await ready();
-      await p.getByRole("button", { name: /Filter by Match inconclusive/ }).click();
+      await onlyGroup(p, "Match inconclusive");
       await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row, .studio-group-main-btn").first().click();
       await flag.waitFor();
       assert.ok(await p.getByRole("button", { name: "Approve", exact: true }).isDisabled());
@@ -3289,10 +3296,9 @@ async function studioUnitRefit() {
     await files.getByLabel("Surface threshold (mm)").fill("0.25");
     await files.getByRole("button", { name: "Close modal" }).click();
 
-    // Preserve a real selection, filter and hidden part on the installed
+    // Preserve a real selection and hidden part on the installed
     // comparison while the replacement is pending or does not install.
     const category = p.getByRole("button", { name: "Filter changes by category" });
-    await p.getByRole("button", { name: /^Filter by / }).first().click();
     const row = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first();
     await row.click();
     await p.getByRole("button", { name: "Hide selected", exact: true }).click();
@@ -3731,13 +3737,12 @@ async function studioMenusFit() {
       await menu.waitFor({ state: "hidden" });
     }
     await p.getByRole("button", { name: /^Open inspector/ }).click();
-    const filter = p.getByRole("button", { name: "Filter changes by category" }), categories = p.getByRole("listbox", { name: "Change categories" });
+    const filter = p.getByRole("button", { name: "Filter changes by category" }), categories = p.getByRole("dialog", { name: "Change categories" });
     await filter.click();
     await inside(categories, "the change filter");
-    const last = categories.getByRole("option").last(), name = await last.locator(".studio-cat-option-label").textContent();
+    const last = categories.getByRole("checkbox").last();
     await last.click();
-    await categories.waitFor({ state: "hidden" });
-    assert.ok((await filter.textContent()).includes(name), "the last category can be chosen");
+    assert.equal(await last.getAttribute("aria-checked"), "false", "the last category can be chosen");
     console.log("menus stay inside a low window, down to their last choice");
   } finally { await browser.close(); }
 }
@@ -4747,5 +4752,136 @@ async function studioSelectSeveral() {
     await title(/^2 selected$/);
     await btn("Isolate").and(p.locator('[aria-pressed="true"]')).waitFor();
     console.log("Studio selects several parts with Shift-click, and hides, isolates, approves and links them together");
+  } finally { await browser.close(); }
+}
+
+async function studioChangeGroups() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const box = (name, x, size = 5) => {
+      const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
+      return `o ${name}\n` + vs.map(([a, b, c]) => `v ${x + a * size} ${b * size} ${c * size}\n`).join("") +
+        faces.map((f) => "f " + f.map((i) => i - 9).join(" ") + "\n").join("");
+    };
+    const before = textFile("before.obj", box("housing", 0) + box("bracket", 20));
+    const after = textFile("after.obj", box("housing", 0) + box("cover", -20, 3) + box("clip", -40, 2));
+    const trigger = p.getByRole("button", { name: "Filter changes by category" });
+    const group = (name) => p.getByRole("checkbox", { name: new RegExp(`^${name}`) });
+    const rows = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row");
+    const title = p.locator(".studio-inspector-title");
+    // Whether the canvas has the red of a removed part, which has as much blue as green. Orange has more green.
+    const red = async (shown, step) => {
+      for (let i = 0; ; i++) {
+        const png = await p.locator(".studio-stage").screenshot();
+        const pixels = await p.evaluate(async (data) => {
+          const image = await createImageBitmap(await (await fetch(data)).blob());
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+          context.drawImage(image, 0, 0);
+          const { data: rgba } = context.getImageData(0, 0, image.width, image.height);
+          let count = 0;
+          for (let k = 0; k < rgba.length; k += 4) if (rgba[k] > 90 && rgba[k] > 2.5 * rgba[k + 1] && rgba[k] > 2.5 * rgba[k + 2] && rgba[k + 1] < rgba[k + 2] + 20) count++;
+          return count;
+        }, "data:image/png;base64," + png.toString("base64"));
+        if (shown ? pixels > 500 : pixels === 0) return;
+        assert.ok(i < 20, `${step}: ${pixels} red pixels`);
+        await p.waitForTimeout(150);
+      }
+    };
+
+    await p.goto(root + "studio/");
+    await compareFiles(p, [before, after]);
+    await red(true, "before");
+    assert.equal(await rows.count(), 6, "each part has a row for itself and one for its quantity");
+    await rows.filter({ hasText: "Removed" }).click();
+    await trigger.click();
+    await group("Removed").click();
+    assert.equal(await group("All changes").getAttribute("aria-checked"), "mixed");
+    assert.equal(await group("Added").getAttribute("aria-checked"), "true", "the menu stays open for the next group");
+    assert.equal(await title.count(), 0, "what left the view does not stay selected");
+    await p.keyboard.press("Escape");
+    assert.equal(await rows.count(), 5);
+    await p.locator(".studio-review-progress").getByText("0 of 6").waitFor();
+    for (const mode of ["Overlay", "Standard"]) {
+      await p.getByRole("button", { name: mode, exact: true }).click();
+      await red(false, mode);
+    }
+    await p.keyboard.press("l");
+    await red(false, "side by side");
+    await p.keyboard.press("l");
+    assert.match(await linkOf(p), /[#&]without=removed(&|$)/);
+    // A comparison that fails leaves the groups as they were.
+    const label = await trigger.getAttribute("data-tip");
+    await chooseFiles(p, [before, textFile("broken.obj", "invalid model")]);
+    await picker(p).locator(".studio-error-line").waitFor();
+    await picker(p).getByRole("button", { name: "Close modal" }).click();
+    assert.notEqual(label, "All changes");
+    assert.equal(await trigger.getAttribute("data-tip"), label);
+    assert.equal(await rows.count(), 5);
+
+    // The boxes of the rows select several, and leave out what is ticked already.
+    for (const name of ["Cover", "Clip"]) await p.getByRole("checkbox", { name: `Select ${name}`, exact: true }).first().click();
+    await title.filter({ hasText: /^2 selected$/ }).waitFor();
+    await p.getByRole("checkbox", { name: "Select Clip", exact: true }).first().click();
+    await title.filter({ hasText: /^Cover$/ }).waitFor();
+    await p.keyboard.press("Escape");
+
+    // A part of a hidden group shows while it is selected.
+    await p.getByRole("tab", { name: /^All parts/ }).click();
+    const part = p.locator(".studio-list-row-wrap").filter({ hasText: "Bracket" });
+    await part.filter({ hasText: "Hidden" }).waitFor();
+    await part.getByRole("checkbox").click();
+    await red(true, "selected");
+    assert.equal(await part.getByRole("checkbox").getAttribute("aria-checked"), "true");
+    await p.keyboard.press("Escape");
+    await red(false, "cleared");
+    await p.getByRole("tab", { name: /^Changes/ }).click();
+
+    await p.getByRole("button", { name: /Collapse inspector/ }).first().click();
+    await p.getByRole("button", { name: "Removed hidden · Show" }).click();
+    await red(true, "all shown");
+    await p.getByRole("button", { name: /^Open inspector/ }).click();
+    assert.doesNotMatch(await linkOf(p), /without=/);
+    await onlyGroup(p, "Added");
+    assert.equal(await trigger.getAttribute("data-tip"), "Added");
+    await red(false, "only added");
+    await compareFiles(p, [before, after]);
+    assert.equal(await trigger.getAttribute("data-tip"), "All changes", "each comparison starts with everything shown");
+
+    // One part can be in several groups, such as a removed screw whose quantity changed too. Its color decides.
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8&without=removed,nonsense");
+    await trigger.and(p.locator('[data-tip="7 of 8 groups"]')).waitFor();
+    await red(false, "a link");
+    const fits = () => p.evaluate(() => {
+      const [stage, bar, last] = [".studio-viewport-area", ".studio-bottom-bar", ".studio-bottom-bar > :last-child"].map((s) => document.querySelector(s).getBoundingClientRect());
+      return bar.left >= stage.left && bar.right <= stage.right && last.right <= bar.right;
+    });
+    for (const width of [1100, 901, 700]) {
+      await p.setViewportSize({ width, height: 800 });
+      assert.ok(await fits(), `the bar fits at ${width}px`);
+    }
+
+    // On a phone two fingers pan, and the bar has no button for it.
+    const phone = await browser.newPage({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    phone.setDefaultTimeout(30000);
+    await phone.goto(root + "studio/?sample=gantry-review");
+    await phone.locator(".studio-stage canvas").waitFor();
+    assert.equal(await phone.getByRole("button", { name: "Pan", exact: true }).count(), 0);
+    const touch = await phone.context().newCDPSession(phone);
+    const drag = async (...fingers) => {
+      const send = (type, x) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : fingers.map((at, id) => ({ x: at + x, y: 380, id })) });
+      await send("touchStart", 0);
+      for (let x = 10; x <= 60; x += 10) await send("touchMove", x);
+      await send("touchEnd");
+      await phone.waitForTimeout(600);
+      return new URL(await linkOf(phone)).searchParams.get("cam").split(",").slice(3).map(Number);
+    };
+    const turned = await drag(150), panned = await drag(130, 210);
+    assert.ok(Math.hypot(...turned.map((n, i) => n - panned[i])) > 1, `two fingers pan: ${turned} to ${panned}`);
+    console.log("Studio shows the chosen groups in the list and in every view, keeps them in a link, and selects parts with their boxes");
   } finally { await browser.close(); }
 }

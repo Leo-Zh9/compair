@@ -5,7 +5,7 @@ import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, u
 import { SampleMenu } from "./SampleMenu";
 import { STUDIO_SAMPLES } from "./studioSamples";
 import { IconExternal, PrScope } from "@/components/PrScope";
-import { FilesTrigger, IconCheck, IconChevronDown, StudioBrand, ThemeButton } from "../TopBar";
+import { FilesTrigger, IconCheck, IconChevronDown, IconX, StudioBrand, ThemeButton } from "../TopBar";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
 import { assertCadBatchInputMemory } from "@/formats/budget";
@@ -58,6 +58,7 @@ import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRe
 import { addsToSelection, studioActions, studioHint } from "./studioActions";
 import { LoadingBar } from "./LoadingBar";
 import { leaves } from "./leaves";
+import { categoryShortLabel, ChangeGroups, RowTick } from "./ChangeGroups";
 import { PanelResizer, type PanelEdge } from "./PanelResizer";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
@@ -300,14 +301,6 @@ function IconPanelRight() {
   );
 }
 
-function IconX() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 4l8 8M12 4l-8 8" />
-    </svg>
-  );
-}
-
 function IconFlag() {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -398,11 +391,6 @@ function fmtDelta(row: ChangeRow, report: Report): string {
     return `${row.numbers.count}`;
   }
   return "";
-}
-
-function categoryShortLabel(cat: Category): string {
-  const label = LABEL[cat];
-  return label[0].toUpperCase() + label.slice(1);
 }
 
 function cliCommandFor(
@@ -508,7 +496,7 @@ export function StudioApp() {
   const filesModalRef = useRef<HTMLDivElement>(null);
   const [panelTab, setPanelTab] = useState<PanelTab>("changes");
   const [partSearch, setPartSearch] = useState("");
-  const [filterCat, setFilterCat] = useState<Category | "all">("all");
+  const [hiddenCats, setHiddenCats] = useState<Set<Category>>(() => new Set());
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -838,6 +826,7 @@ export function StudioApp() {
       for (const part of parts) for (const key of keysOf(part.id)) if (!shown.has(key)) hidden.add(key);
     }
     setHiddenKeys(hidden);
+    setHiddenCats(new Set(view.without));
 
     const targetOf = (change?: number, partKey?: string | null): SelectedTarget | null => {
       if (change !== undefined && variant.report.changes[change]) return { kind: "change", changeIndex: change, variantId: variant.id };
@@ -884,7 +873,7 @@ export function StudioApp() {
       setHoverInfo(null);
       setHiddenKeys(new Set());
       setIsolated(false);
-      setFilterCat("all");
+      setHiddenCats(new Set());
       setPartSearch("");
       setExpandedGroups(new Set());
       setDetailsOpen(false);
@@ -991,7 +980,7 @@ export function StudioApp() {
         setSelection(selection);
         setHiddenKeys(hiddenKeys);
         setIsolated(isolated);
-        setFilterCat(filterCat);
+        setHiddenCats(hiddenCats);
         setExpandedGroups(expandedGroups);
         setPanelTab(panelTab);
         setPanelOpen(panelOpen);
@@ -1067,7 +1056,7 @@ export function StudioApp() {
       setHoverInfo(null);
       setHiddenKeys(new Set());
       setIsolated(false);
-      setFilterCat("all");
+      setHiddenCats(new Set());
       setPartSearch("");
       setExpandedGroups(new Set());
       setDetailsOpen(false);
@@ -1350,7 +1339,7 @@ export function StudioApp() {
         setHoverInfo(null);
         setHiddenKeys(new Set());
         setIsolated(false);
-        setFilterCat("all");
+        setHiddenCats(new Set());
         setPartSearch("");
         setExpandedGroups(new Set());
         setDetailsOpen(false);
@@ -1490,9 +1479,8 @@ export function StudioApp() {
   }, [rows]);
 
   const visibleRows = useMemo(() => {
-    const list = filterCat === "all" ? rows : rows.filter((r) => r.cat === filterCat);
-    return [...list].sort((a, b) => a.rank - b.rank || (b.peak ?? b.movedMm ?? 0) - (a.peak ?? a.movedMm ?? 0));
-  }, [rows, filterCat]);
+    return rows.filter((r) => !hiddenCats.has(r.cat)).sort((a, b) => a.rank - b.rank || (b.peak ?? b.movedMm ?? 0) - (a.peak ?? a.movedMm ?? 0));
+  }, [rows, hiddenCats]);
 
   // Smart grouping of repeated identical changes: (cat, cleanDisplayName, metric)
   const groupedChanges = useMemo((): ChangeGroup[] => {
@@ -1596,6 +1584,22 @@ export function StudioApp() {
     [selectedHideKeys, hiddenKeys],
   );
 
+  const chooseGroups = (next: Set<Category>) => {
+    // What a group takes out of the view does not stay selected.
+    const gone = (target: SelectedTarget, cats: Set<Category>) => {
+      if (target.kind === "part") return !!target.category && cats.has(target.category);
+      const variant = variants.find((v) => v.id === target.variantId), change = variant?.report.changes[target.changeIndex];
+      if (!variant || !change) return false;
+      const parts = (["base", "head"] as const).flatMap((side) => change.occ[side].map((i) => variant.scene[side][i]?.s));
+      return cats.has(change.category) || (parts.length > 0 && parts.every((s) => s && cats.has(s)));
+    };
+    const left = selection.filter((target) => !gone(target, next) || gone(target, hiddenCats));
+    if (left.length < selection.length) setSelection(left);
+    if (!left.length) setIsolated(false);
+    setHiddenCats(next);
+  };
+  const hiddenGroups = categoryCounts.filter(({ cat }) => hiddenCats.has(cat));
+
   const autoAdjustWipeForTarget = useCallback(
     (target: SelectedTarget, force = false) => {
       if (!force && (layout !== "single" || singleMode !== "wipe")) return;
@@ -1619,7 +1623,6 @@ export function StudioApp() {
     setActiveVariantId(variantId);
     setSelected(null);
     setIsolated(false);
-    setFilterCat("all");
     setExpandedGroups(new Set());
     setDetailsOpen(false);
   }, []);
@@ -1851,10 +1854,11 @@ export function StudioApp() {
     }
 
     if (hiddenList && hiddenFits) params.set("hide", hiddenList);
+    if (hiddenCats.size) params.set("without", [...hiddenCats].join(","));
 
     if (local) url.hash = params.toString();
     return url.toString();
-  }, [source, linkedIssue, sharedCamera, shownTab, layout, singleMode, wipe, fadeUnchanged, synced, activeVariant, selected, selection, isolated, sourceKey, versionNames, hiddenList, hiddenFits]);
+  }, [source, linkedIssue, sharedCamera, shownTab, layout, singleMode, wipe, fadeUnchanged, synced, activeVariant, selected, selection, isolated, sourceKey, versionNames, hiddenList, hiddenFits, hiddenCats]);
 
   const handleCopyShareLink = useCallback(async () => {
     if (!shareUrl) return;
@@ -1976,8 +1980,7 @@ export function StudioApp() {
     if (catMenuOpen) {
       const menu = catMenuRef.current;
       menu?.style.setProperty("--menu-top", `${menu.getBoundingClientRect().bottom + 4}px`);
-      (menu?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
-        ?? menu?.querySelector<HTMLElement>('[role="option"]'))?.focus();
+      menu?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
     }
   }, [catMenuOpen]);
 
@@ -2744,6 +2747,7 @@ export function StudioApp() {
               selection={selection}
               isolated={isolated}
               hiddenKeys={hiddenKeys}
+              hiddenCats={hiddenCats}
               synced={synced}
               fitKey={fitKey}
               focusKey={focusKey}
@@ -2769,6 +2773,7 @@ export function StudioApp() {
               selection={selection}
               isolated={isolated}
               hiddenKeys={hiddenKeys}
+              hiddenCats={hiddenCats}
               synced={synced}
               dragMode={dragMode}
               fitKey={fitKey}
@@ -2839,6 +2844,8 @@ export function StudioApp() {
             baseLabel={baseDisplayName}
             activeLabel={activeDisplayLabel}
             hiddenCount={panelOpen ? 0 : hiddenKeys.size}
+            hiddenGroups={panelOpen || !hiddenGroups.length ? "" : hiddenGroups.length === 1 ? categoryShortLabel(hiddenGroups[0].cat) : `${hiddenGroups.length} groups`}
+            onShowAllGroups={() => setHiddenCats(new Set())}
             onShowAllHidden={showAllHidden}
             empty={!activeVariant}
             progressMessage={progress}
@@ -3000,145 +3007,21 @@ export function StudioApp() {
                           style={{
                             flex: count,
                             background: palette[cat],
-                            opacity: filterCat === "all" || filterCat === cat ? 1 : 0.25,
+                            opacity: hiddenCats.has(cat) ? 0.25 : 1,
                           }}
                           data-tip={`${categoryShortLabel(cat)}: ${count}`}
                         />
                       ))}
                     </div>
                     <div className="studio-filter-bar" ref={catMenuRef}>
-                      <div className="studio-filter-left">
-                        <button
-                          type="button"
-                          className="studio-cat-trigger"
-                          aria-haspopup="listbox"
-                          aria-expanded={catMenuOpen}
-                          aria-label="Filter changes by category"
-                          data-tip={filterCat === "all" ? "All changes" : categoryShortLabel(filterCat)}
-                          onClick={() => {
-                            setCatMenuOpen((v) => !v);
-                            setShareOpen(false);
-                            setShortcutsOpen(false);
-                            setFilesOpen(false);
-                          }}
-                        >
-                          {filterCat === "all" ? (
-                            <>
-                              <span className="studio-cat-trigger-label">All changes</span>
-                              <span className="studio-cat-trigger-count">{rows.length}</span>
-                            </>
-                          ) : (
-                            <>
-                              <span
-                                className="studio-cat-swatch"
-                                style={{ background: palette[filterCat] }}
-                                aria-hidden="true"
-                              />
-                              <span className="studio-cat-trigger-label">{categoryShortLabel(filterCat)}</span>
-                              <span className="studio-cat-trigger-count">
-                                {categoryCounts.find((c) => c.cat === filterCat)?.count ?? 0}
-                              </span>
-                            </>
-                          )}
-                          <span className="studio-chevron" aria-hidden="true">
-                            <IconChevronDown />
-                          </span>
-                        </button>
-
-                        {filterCat !== "all" && (
-                          <button
-                            type="button"
-                            className="studio-cat-clear"
-                            aria-label="Clear category filter"
-                            data-tip="Show all changes"
-                            onClick={() => {
-                              setFilterCat("all");
-                              setCatMenuOpen(false);
-                            }}
-                          >
-                            <IconX />
-                          </button>
-                        )}
-
-                        {catMenuOpen && (
-                          <div
-                            ref={leaves}
-                            className="studio-cat-popover studio-popover-surface"
-                            role="listbox"
-                            aria-label="Change categories"
-                            onKeyDown={e => moveRowFocus(e, '[role="option"]')}
-                          >
-                            <button
-                              type="button"
-                              role="option"
-                              aria-selected={filterCat === "all"}
-                              className="studio-cat-option"
-                              onClick={() => {
-                                setFilterCat("all");
-                                setCatMenuOpen(false);
-                                catMenuRef.current?.querySelector<HTMLButtonElement>(".studio-cat-trigger")?.focus();
-                              }}
-                            >
-                              <span className="studio-cat-swatch-spacer" aria-hidden="true" />
-                              <span className="studio-cat-option-label">All changes</span>
-                              <span className="studio-cat-option-count">{rows.length}</span>
-                              <span className="studio-cat-option-check" aria-hidden="true">
-                                {filterCat === "all" ? <IconCheck /> : null}
-                              </span>
-                            </button>
-                            {categoryCounts.map(({ cat, count }) => (
-                              <button
-                                key={cat}
-                                type="button"
-                                role="option"
-                                aria-selected={filterCat === cat}
-                                className="studio-cat-option"
-                                data-tip={categoryShortLabel(cat)}
-                                onClick={() => {
-                                  setFilterCat(cat);
-                                  setCatMenuOpen(false);
-                                  catMenuRef.current?.querySelector<HTMLButtonElement>(".studio-cat-trigger")?.focus();
-                                }}
-                              >
-                                <span
-                                  className="studio-cat-swatch"
-                                  style={{ background: palette[cat] }}
-                                  aria-hidden="true"
-                                />
-                                <span className="studio-cat-option-label">{categoryShortLabel(cat)}</span>
-                                <span className="studio-cat-option-count">{count}</span>
-                                <span className="studio-cat-option-check" aria-hidden="true">
-                                  {filterCat === cat ? <IconCheck /> : null}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="studio-cat-quick" role="group" aria-label="Quick category filters">
-                        {categoryCounts.slice(0, 4).map(({ cat, count }) => {
-                          const label = categoryShortLabel(cat);
-                          return (
-                            <button
-                              key={cat}
-                              type="button"
-                              className="studio-cat-quick-btn"
-                              aria-pressed={filterCat === cat}
-                              data-tip={`Filter by ${label} (${count})`}
-                              aria-label={`Filter by ${label} (${count})`}
-                              onClick={() => setFilterCat((prev) => (prev === cat ? "all" : cat))}
-                            >
-                              <span
-                                className="studio-cat-swatch"
-                                style={{ background: palette[cat] }}
-                                aria-hidden="true"
-                              />
-                              <span className="studio-cat-quick-count">{count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <ChangeGroups groups={categoryCounts} hidden={hiddenCats} colors={palette} open={catMenuOpen} onChange={chooseGroups}
+                        onOpen={(open) => {
+                          setCatMenuOpen(open);
+                          setShareOpen(false);
+                          setShortcutsOpen(false);
+                          setFilesOpen(false);
+                        }}
+                        onKeyDown={e => moveRowFocus(e, '[role="checkbox"]')} />
                     </div>
                   </div>
                 )}
@@ -3155,7 +3038,7 @@ export function StudioApp() {
                           ].filter(Boolean).join(" · ")}
                         </span>
                       )}
-                      {filterCat !== "all" && <span className="studio-review-note">{review.inView} unresolved in view</span>}
+                      {hiddenGroups.length > 0 && <span className="studio-review-note">{review.inView} unresolved in view</span>}
                     </div>
                     <div className="studio-review-nav" role="group" aria-label="Navigate unresolved changes">
                       <button type="button" aria-label="Previous unresolved change" aria-disabled={review.previous === null}
@@ -3194,7 +3077,8 @@ export function StudioApp() {
                   )}
                   {groupedChanges.length === 0 ? (
                     <div className="studio-panel-empty">
-                      {rows.length === 0 ? withoutChanges(activeVariant.report) : "No matching changes."}
+                      {rows.length === 0 ? withoutChanges(activeVariant.report) : "No group is shown."}
+                      {rows.length > 0 && <button type="button" className="studio-hidden-show-all" onClick={() => setHiddenCats(new Set())}>Show all</button>}
                     </div>
                   ) : (
                     groupedChanges.map((group) => {
@@ -3214,7 +3098,7 @@ export function StudioApp() {
                               data-review-change={row.i}
                               onClick={(e) => handlePickRows([row.i], addsToSelection(e))}
                             >
-                              <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
+                              <span />
                               <span className="studio-row-main">
                                 <span className="studio-row-name" data-tip={group.displayName}>{group.displayName}</span>
                                 <span className="studio-row-sub">
@@ -3234,6 +3118,7 @@ export function StudioApp() {
                                 )}
                               </span>
                             </button>
+                            <RowTick on={isSelected} color={rowColor} name={group.displayName} onToggle={() => handlePickRows([row.i], true)} />
                             {isRowHidden && (
                               <button
                                 type="button"
@@ -3267,7 +3152,7 @@ export function StudioApp() {
                               aria-pressed={groupHasSelection}
                               onClick={(e) => handlePickRows((addsToSelection(e) ? group.items : group.items.slice(0, 1)).map((row) => row.i), addsToSelection(e))}
                             >
-                              <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
+                              <span />
                               <span className="studio-row-main">
                                 <span className="studio-group-name">
                                   <span className="studio-row-name" data-tip={group.displayName}>{group.displayName}</span>
@@ -3279,6 +3164,8 @@ export function StudioApp() {
                                 {group.metric && <span className="studio-row-delta">{group.metric}</span>}
                               </span>
                             </button>
+                            <RowTick on={group.items.every((row) => selectedChanges.has(row.i)) || (groupHasSelection && "mixed")} color={rowColor}
+                              name={`all ${group.items.length} of ${group.displayName}`} onToggle={() => handlePickRows(group.items.map((row) => row.i), true)} />
                             <button
                               type="button"
                               className="studio-group-toggle"
@@ -3312,6 +3199,7 @@ export function StudioApp() {
                                       data-review-change={row.i}
                                       onClick={(e) => handlePickRows([row.i], addsToSelection(e))}
                                     >
+                                      <span />
                                       <span className="studio-row-main">
                                         <span className="studio-row-name">Instance {idx + 1}</span>
                                         {(isRowHidden || (instPath && !sharedPath)) && (
@@ -3331,6 +3219,7 @@ export function StudioApp() {
                                         )}
                                       </span>
                                     </button>
+                                    <RowTick on={isSelected} color={rowColor} name={`${group.displayName} instance ${idx + 1}`} onToggle={() => handlePickRows([row.i], true)} />
                                     {isRowHidden && (
                                       <button
                                         type="button"
@@ -3424,7 +3313,10 @@ export function StudioApp() {
                   ) : (
                     filteredPartsList.map((item) => {
                       const isHidden = hiddenKeys.has(item.partKey);
-                      const isSelected = selection.some((target) => target.kind === "part" && target.partKey === item.partKey);
+                      const change = mostSpecificChangeIndex(activeVariant, item.side, item.occIndex);
+                      const isSelected = selection.some((target) => target.kind === "part" ? target.partKey === item.partKey
+                        : target.variantId === activeVariant.id && target.changeIndex === change);
+                      const inHiddenGroup = !isSelected && !!item.category && hiddenCats.has(item.category);
                       const dotColor = studioColorFor(item.category, theme);
                       const matchedViaPath =
                         !!trimmedSearch &&
@@ -3432,18 +3324,18 @@ export function StudioApp() {
                         !item.statusLabel.toLowerCase().includes(trimmedSearch) &&
                         item.cleanPath.length > 0;
                       return (
-                        <div key={item.partKey} className="studio-list-row-wrap" data-hidden={isHidden || undefined}>
+                        <div key={item.partKey} className="studio-list-row-wrap" data-hidden={isHidden || inHiddenGroup || undefined}>
                           <button
                             type="button"
                             aria-pressed={isSelected}
                             className="studio-list-row"
                             onClick={(e) => handlePickPartFromList(item, addsToSelection(e))}
                           >
-                            <span className="studio-row-dot" style={{ background: dotColor }} aria-hidden="true" />
+                            <span />
                             <span className="studio-row-main">
                               <span className="studio-row-name">{item.displayName}</span>
                               <span className="studio-row-sub">
-                                {isHidden
+                                {isHidden || inHiddenGroup
                                   ? "Hidden"
                                   : matchedViaPath
                                     ? item.cleanPath
@@ -3451,6 +3343,7 @@ export function StudioApp() {
                               </span>
                             </span>
                           </button>
+                          <RowTick on={isSelected} color={dotColor} name={item.displayName} onToggle={() => handlePickPartFromList(item, true)} />
                           {isHidden && (
                             <button
                               type="button"

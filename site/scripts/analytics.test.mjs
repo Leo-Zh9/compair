@@ -16,7 +16,7 @@ const secrets = new URLSearchParams([
   `source=https://github.com/acme/secret-robot/pull/4821&rev=${hash("a", 12)}-${hash("b", 12)}`,
   `pair=${hash("c", 64)}-${hash("d", 64)}&units=mm,mm,0.15&tab=parts&pos=40&part=3&only=1,2&hide=3,4&held=5,6&unlinked=1&solid=1`,
   "baseCam=1,2,3&headCam=1,2,3&wipeCam=1,2,3&overlayCam=1,2,3&cam=1,2,3",
-  "layout=split&mode=overlay&fade=40&sync=1&v=1&sel=7&isolate=1&names=secret",
+  "layout=split&mode=overlay&fade=40&without=removed&sync=1&v=1&sel=7&isolate=1&names=secret",
 ].join("&"));
 
 test("the list of address parameters is complete", () => {
