@@ -1156,6 +1156,12 @@ html[data-studio-theme="dark"] .home,
   .assembly-rim b {
     animation: home-rim-corner 12s var(--turn) linear infinite;
   }
+  [data-still] .pitch-glass {
+    animation-play-state: paused;
+  }
+  [data-still] .assembly-rim > *, [data-still] .assembly-rim i::before {
+    animation: none;
+  }
   @keyframes home-rim-side {
     from { transform: translateX(-100%); }
     to { transform: translateX(calc(var(--round) - 100%)); }

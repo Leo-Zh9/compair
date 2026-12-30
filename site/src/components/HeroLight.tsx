@@ -1,4 +1,6 @@
-import type { CSSProperties } from "react";
+"use client";
+
+import { useEffect, type CSSProperties } from "react";
 
 // Fixed sequence, so every build draws the same strokes.
 function sequence(seed: number) {
@@ -20,8 +22,35 @@ const strokes = Array.from({ length: 150 }, (_, index) => {
   } as CSSProperties;
 });
 
+/** Rests the lights of the page if it is slow with them, as without a graphics chip. */
+function restWhenSlow() {
+  const page = document.documentElement;
+  let start = 0, frames = 0, checks = 0, request = 0;
+  const again = () => { start = 0; };
+  const count = (now: number) => {
+    if (!start) [start, frames] = [now, 0];
+    else if (frames++, now - start > 1500) {
+      if (frames / (now - start) < 0.024) return void (page.dataset.still = "");
+      if (++checks === 4) return;
+      start = 0;
+    }
+    request = requestAnimationFrame(count);
+  };
+  // Loading is slow on every computer.
+  const loaded = setTimeout(() => { request = requestAnimationFrame(count); }, 2000);
+  // A hidden page has no frames.
+  document.addEventListener("visibilitychange", again);
+  return () => {
+    clearTimeout(loaded);
+    cancelAnimationFrame(request);
+    document.removeEventListener("visibilitychange", again);
+    delete page.dataset.still;
+  };
+}
+
 /** A curved band of glass behind the hero, with brush strokes that follow the curve. */
 export function HeroLight() {
+  useEffect(restWhenSlow, []);
   return (
     <div className="pitch-light" aria-hidden="true">
       <div className="pitch-glass">
