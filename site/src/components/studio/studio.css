@@ -15,7 +15,8 @@
   --studio-panel-w: 340px;
   --studio-ctrl-h: 32px;
   --studio-bar-h: 40px;
-  --studio-radius-card: 10px;
+  /* The radius of the controls plus the gap around them, so both corners share a center. */
+  --studio-radius-card: 12px;
   --studio-radius-ctrl: 7px;
   --studio-radius-pill: 9999px;
 
@@ -58,8 +59,8 @@ html[data-studio-theme="light"] .studio-root,
   --studio-pill-shadow: 0 1px 2px rgba(22, 24, 28, 0.1), 0 0 0 0.5px rgba(22, 24, 28, 0.08);
   --studio-hairline: rgba(22, 24, 28, 0.09);
   --studio-hairline-strong: rgba(22, 24, 28, 0.15);
-  --studio-shadow: 0 1px 2px rgba(22, 24, 28, 0.05), 0 8px 24px -10px rgba(22, 24, 28, 0.14);
-  --studio-shadow-popover: 0 4px 12px rgba(22, 24, 28, 0.08), 0 18px 40px -12px rgba(22, 24, 28, 0.2);
+  --studio-shadow: 0 1px 1px rgba(22, 24, 28, 0.03), 0 3px 6px -2px rgba(22, 24, 28, 0.05), 0 12px 24px -8px rgba(22, 24, 28, 0.1);
+  --studio-shadow-popover: 0 1px 1px rgba(22, 24, 28, 0.03), 0 4px 8px -2px rgba(22, 24, 28, 0.05), 0 12px 24px -6px rgba(22, 24, 28, 0.08), 0 32px 64px -16px rgba(22, 24, 28, 0.16);
   --studio-backdrop: rgba(0, 0, 0, 0.28);
 
   --studio-ink: var(--review-ink);
@@ -118,8 +119,9 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   --studio-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
   --studio-hairline: rgba(255, 255, 255, 0.08);
   --studio-hairline-strong: rgba(255, 255, 255, 0.12);
-  --studio-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 12px 28px -12px rgba(0, 0, 0, 0.56);
-  --studio-shadow-popover: 0 6px 16px rgba(0, 0, 0, 0.4), 0 20px 44px -12px rgba(0, 0, 0, 0.65);
+  /* Black hides a shadow, so a faint light on the top edge lifts the surface too. */
+  --studio-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 3px 6px -2px rgba(0, 0, 0, 0.4), 0 12px 24px -8px rgba(0, 0, 0, 0.6);
+  --studio-shadow-popover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 8px -2px rgba(0, 0, 0, 0.4), 0 12px 24px -6px rgba(0, 0, 0, 0.5), 0 32px 64px -16px rgba(0, 0, 0, 0.8);
   --studio-backdrop: rgba(0, 0, 0, 0.52);
 
   --studio-ink: var(--review-ink);
@@ -411,7 +413,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   grid-template-columns: 112px 132px;
   height: 32px;
   padding: 3px;
-  border-radius: var(--studio-radius-ctrl);
+  border-radius: 9px;
   background: var(--studio-surface-subtle);
   border: 1px solid var(--studio-hairline);
   align-items: center;
@@ -1184,8 +1186,8 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   gap: 12px;
   min-width: min(300px, 80vw);
   height: 44px;
-  padding: 0 8px 0 16px;
-  border-radius: 12px;
+  padding: 0 6px 0 16px;
+  border-radius: var(--studio-radius-card);
   font-size: var(--ui-text-md);
   color: var(--studio-ink);
   animation: studio-progress-in 180ms 200ms var(--studio-ease) both;
@@ -1254,7 +1256,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   align-items: center;
   gap: 6px;
   height: var(--studio-bar-h);
-  padding: 4px 6px;
+  padding: 4px;
   border-radius: var(--studio-radius-card);
   max-width: calc(100% - 24px);
 }
