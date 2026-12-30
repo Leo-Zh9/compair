@@ -2255,7 +2255,7 @@ async function studioDepthPrecision() {
 }
 
 // Two parts can share a face, with other triangles on it. Each face then has one colour from every angle: that of the
-// more important change, or in Overlay that of the version in front. A part right behind a wall stays hidden.
+// more important change, or in Overlay that of the version in front. The pointer names the part with that colour. A part right behind a wall stays hidden.
 async function studioSharedFaces() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -2323,6 +2323,7 @@ async function studioSharedFaces() {
           camera.lookAt(target);
           camera.updateMatrixWorld();
           const at = spots.map((spot) => spot.at.clone().project(camera)).map(({ x, y }) => [(x + 1) / 2 * clip.width, (1 - y) / 2 * clip.height]);
+          places = at.map(([x, y]) => [clip.x + x, clip.y + y]);
           return p.evaluate(async ([png, at]) => {
             const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
             const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
@@ -2338,17 +2339,22 @@ async function studioSharedFaces() {
             });
           }, [(await p.screenshot({ clip })).toString("base64"), at]);
         };
-        let wrong;
+        let wrong, places, seen;
         for (let tries = 0; tries < 20 && wrong?.length !== 0; tries++) { // the first frames can be empty, or have another size
           await p.waitForTimeout(250);
-          const seen = await read();
+          seen = await read();
           assert.ok(seen.filter(Boolean).length >= spots.length / 2, "most of the plates are in view");
           wrong = spots.flatMap((spot, i) => (!seen[i] || seen[i] === spot[mode] ? [] : [`${spot[mode]} is ${seen[i]}`]));
         }
         assert.deepEqual([...new Set(wrong)], [], `${mode} from ${height} degrees: ${wrong.length} of ${spots.length} spots`);
+        for (let i = 6; i < spots.length; i += 23) if (seen[i]) {
+          const name = { red: "Old", green: "New", purple: "Unsure", orange: "Reshaped", grey: "Wall" }[seen[i]];
+          await p.mouse.move(...places[i]);
+          await p.locator(".studio-hover-tip-name").filter({ hasText: new RegExp(`^${name}$`) }).waitFor();
+        }
       }
     }
-    console.log("parts that share a face have one colour there from every angle, and a wall hides what is behind it");
+    console.log("parts that share a face have one colour and one name there from every angle, and a wall hides what is behind it");
   } finally {
     await browser.close();
   }

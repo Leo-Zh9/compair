@@ -26,9 +26,10 @@ import {
   Sphere,
   Vector2,
   Vector3,
+  type WebGLRenderer,
 } from "three";
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
-import { isRenderedHit, pickHit, shownMeshes } from "./pickVisibility";
+import { drawnDepth, isRenderedHit, pickHit, shownMeshes } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
 import { cameraDepthRange } from "./cameraDepth";
 import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
@@ -553,10 +554,12 @@ function buildGroupForSide(
   };
 }
 
-function pickPart(raycaster: Raycaster, targets: Group[], camera: PerspectiveCamera, localClipping: boolean): PickMeta | null {
+function pickPart(raycaster: Raycaster, targets: Group[], camera: PerspectiveCamera, gl: WebGLRenderer, height: number): PickMeta | null {
   const metaOf = (mesh: Mesh) => mesh.userData.pick as PickMeta | undefined;
   const hits = raycaster.intersectObjects<Mesh>(shownMeshes(targets), false)
-    .filter((h) => metaOf(h.object) && isRenderedHit(h, camera, localClipping));
+    .filter((h) => metaOf(h.object) && isRenderedHit(h, camera, gl.localClippingEnabled))
+    .map((h) => ({ object: h.object, depth: drawnDepth(h, camera, height * gl.getPixelRatio()) }))
+    .sort((a, b) => a.depth - b.depth);
   const hit = pickHit(hits, (mesh) => metaOf(mesh)!.isGhost);
   return hit ? metaOf(hit.object)! : null;
 }
@@ -1583,7 +1586,7 @@ function StudioEngine({
         const prev = grp.visible;
         grp.visible = true;
         raycaster.setFromCamera(ndc, cam);
-        const hit = pickPart(raycaster, [grp], cam, gl.localClippingEnabled);
+        const hit = pickPart(raycaster, [grp], cam, gl, rect.height);
         grp.visible = prev;
         return hit;
       }
@@ -1597,7 +1600,7 @@ function StudioEngine({
       );
       raycaster.setFromCamera(ndc, camera);
       const targets = activeSingleTargets();
-      return pickPart(raycaster, targets, camera as PerspectiveCamera, gl.localClippingEnabled);
+      return pickPart(raycaster, targets, camera as PerspectiveCamera, gl, rect.height);
     };
 
     let downX = 0;
