@@ -14,6 +14,8 @@ export function leaves(el: HTMLElement | null) {
     const unseen = entrance.some(a => Number(a.currentTime) <= (a.effect?.getComputedTiming().delay ?? 0));
     queueMicrotask(() => {
       if (el.isConnected || !parent?.isConnected || unseen) return;
+      // One loading message replaces another without both on the screen.
+      if (el.role === "status" && document.querySelector(`.${el.classList[0]}`)) return;
       el.inert = true;
       el.setAttribute("aria-hidden", "true");
       parent.insertBefore(el, next?.parentNode === parent ? next : null);
