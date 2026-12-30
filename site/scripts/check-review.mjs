@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { BoxGeometry, Euler, Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
@@ -1824,6 +1825,7 @@ const groups = [
     memoryBudget,
     reviewAppearance,
     studioDepthPrecision,
+    studioSharedFaces,
     studioHoverCoalescing,
     studioNativeIntake,
     studioSampleAbort,
@@ -2115,9 +2117,9 @@ async function studioDepthPrecision() {
     assert.equal(far.length, 2);
     for (const [i, depth] of far.entries()) {
       assert.ok(depth.near > fit[i].near && depth.near > 1000 && depth.far < 10000 && depth.far / depth.near < 2, "far camera must not retain the original tiny near plane");
-      // Conservative upper bound on the world-space displacement of 32 depth units.
+      // Conservative upper bound on the world-space displacement of 70 depth units, the most between two solid parts.
       const unit = depth.far * (depth.far - depth.near) / (depth.near * 2 ** depth.bits);
-      assert.ok(unit * 32 < 0.05, "polygon offset must not hide a solid part several mm away");
+      assert.ok(unit * 70 < 0.05, "polygon offset must not hide a solid part several mm away");
     }
     assert.ok(Math.abs(far[0].near - far[1].near) < 0.05, "synced panes preserve the same depth interval");
     assert.equal(await changes.innerText(), report);
@@ -2142,6 +2144,106 @@ async function studioDepthPrecision() {
     assert.equal(await changes.innerText(), report);
     assert.equal(await p.getByText("WebGL could not be initialized or was lost", { exact: false }).count(), 0);
     console.log("Studio depth precision across synced, independent, close, wipe and overlay passed");
+  } finally {
+    await browser.close();
+  }
+}
+
+// Two parts can share a face, with other triangles on it. Each face then has one colour from every angle: that of the
+// more important change, or in Overlay that of the version in front. A part right behind a wall stays hidden.
+async function studioSharedFaces() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const place = new Matrix4().makeRotationFromEuler(new Euler(0.37, -0.61, 1.13)).setPosition(13.37, -8.21, 31.7);
+    const chunks = [], meshes = [];
+    let size = 0;
+    const put = (array) => {
+      const bytes = Buffer.from(array.buffer, array.byteOffset, array.byteLength), at = size;
+      chunks.push(bytes, Buffer.alloc(-bytes.length & 3));
+      size += bytes.length + (-bytes.length & 3);
+      return at;
+    };
+    // A plate of 30 x 30 x 6 with `cells` squares along each side. Its marks are on the half with x > 0.
+    const plate = (cells, top = 0, side = 30, marked = false) => {
+      const { attributes: { position }, index } = new BoxGeometry(side, side, 6, cells, cells, 1).translate(0, 0, top);
+      const right = (i) => position.getX(index.array[i]) > 1e-3;
+      const faces = Uint8Array.from({ length: index.count / 3 }, (_, i) => Number(right(3 * i) || right(3 * i + 1) || right(3 * i + 2)));
+      meshes.push({ v: position.count, i: index.count, po: put(position.array), io: put(Uint32Array.from(index.array)), u16: false,
+        ...(marked && { marks: { fo: put(faces), co: 0, c: 0 } }) });
+      return meshes.length - 1;
+    };
+    const part = (name, x, g, s) => ({ id: name, def: name, name, path: name, g, s,
+      m: place.clone().multiply(new Matrix4().makeTranslation(x, 0, 0)).transpose().elements.slice(0, 12) });
+    const base = [part("old", -36, plate(1), "removed")];
+    const head = [
+      part("new", -36, plate(7), "added"),
+      part("reshaped", 0, plate(10, 0, 30, true), "geometry_modified"),
+      part("unsure", 0, plate(1), "unresolved_identity"),
+      part("wall", 36, plate(1)),
+      part("hidden", 36, plate(7, -0.12, 26), "added"),
+    ];
+    const changes = [...base.map((o, i) => ({ o, occ: { base: [i], head: [] } })), ...head.map((o, i) => ({ o, occ: { base: [], head: [i] } }))]
+      .filter(({ o }) => o.s).map(({ o, occ }) => ({ category: o.s, level: "definition", name: o.name, occ }));
+    const report = { mode: "exact", registration: null, reframed_placements: 0, symmetric_spins: 0, bom: [], geometry_bom: null, impacted_assemblies: [], changes,
+      counts: Object.fromEntries(changes.map((c) => [c.category, changes.filter((d) => d.category === c.category).length])) };
+
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    const sample = "**/samples/gantry-review/";
+    await p.route(sample + "scene.json", (route) => route.fulfill({ json: { units: "mm", pairs: [], registration: null, meshes, base, head } }));
+    await p.route(sample + "report.json", (route) => route.fulfill({ json: report }));
+    await p.route(sample + "geometry.bin", (route) => route.fulfill({ body: Buffer.concat(chunks) }));
+
+    // Each spot on the upper faces: which plate, and the colour there in Standard and in Overlay.
+    const spots = [];
+    for (const [plateX, x0, x1, standard, overlay] of [[-36, -13, 13, "red", "green"], [0, -13, -2, "purple", "purple"], [0, 2, 13, "orange", "orange"], [36, -13, 13, "grey", "grey"]])
+      for (let i = 0; i <= 12; i++) for (let j = 0; j <= 12; j++)
+        spots.push({ at: new Vector3(plateX + x0 + (x1 - x0) * i / 12, -13 + 26 * j / 12, 3).applyMatrix4(place), standard, overlay });
+    const target = new Vector3().applyMatrix4(place);
+    // The last camera is so close that one depth unit is hundreds of times larger, and the wall is the farthest plate.
+    for (const [height, turn, distance] of [[89, 0.3, 170], [55, 1.2, 170], [35, 2.6, 170], [20, 4.4, 170], [12, 5.7, 170], [20, 3.1, 64]]) {
+      const up = height * Math.PI / 180;
+      const eye = new Vector3(Math.cos(up) * Math.cos(turn), Math.cos(up) * Math.sin(turn), Math.sin(up)).multiplyScalar(distance).applyMatrix4(place);
+      for (const mode of height === 55 || height === 20 ? ["standard", "overlay"] : ["standard"]) {
+        await p.goto(`${root}studio/?sample=gantry-review&mode=${mode}&cam=${[...eye, ...target].join(",")}`);
+        await p.getByRole("group", { name: "Detected changes" }).waitFor();
+        await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar { visibility: hidden !important }" });
+        const canvas = p.locator(".studio-stage canvas");
+        await canvas.waitFor();
+        const read = async () => {
+          const clip = await canvas.boundingBox();
+          const camera = new PerspectiveCamera(35, clip.width / clip.height, 1, 1000);
+          camera.up.set(0, 0, 1);
+          camera.position.copy(eye);
+          camera.lookAt(target);
+          camera.updateMatrixWorld();
+          const at = spots.map((spot) => spot.at.clone().project(camera)).map(({ x, y }) => [(x + 1) / 2 * clip.width, (1 - y) / 2 * clip.height]);
+          return p.evaluate(async ([png, at]) => {
+            const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
+            const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
+            c.drawImage(image, 0, 0);
+            const { data } = c.getImageData(0, 0, image.width, image.height);
+            return at.map(([x, y]) => {
+              if (x < 0 || y < 0 || x >= image.width || y >= image.height) return null;
+              const [r, g, b] = data.subarray(4 * (Math.floor(y) * image.width + Math.floor(x))), most = Math.max(r, g, b), range = most - Math.min(r, g, b);
+              if (range < most * 0.25) return "grey";
+              if (g === most) return "green";
+              if (b === most) return "purple";
+              return g - b < range * 0.25 ? "red" : "orange";
+            });
+          }, [(await p.screenshot({ clip })).toString("base64"), at]);
+        };
+        let wrong;
+        for (let tries = 0; tries < 20 && wrong?.length !== 0; tries++) { // the first frames can be empty, or have another size
+          await p.waitForTimeout(250);
+          const seen = await read();
+          assert.ok(seen.filter(Boolean).length >= spots.length / 2, "most of the plates are in view");
+          wrong = spots.flatMap((spot, i) => (!seen[i] || seen[i] === spot[mode] ? [] : [`${spot[mode]} is ${seen[i]}`]));
+        }
+        assert.deepEqual([...new Set(wrong)], [], `${mode} from ${height} degrees: ${wrong.length} of ${spots.length} spots`);
+      }
+    }
+    console.log("parts that share a face have one colour there from every angle, and a wall hides what is behind it");
   } finally {
     await browser.close();
   }

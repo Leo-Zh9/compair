@@ -273,37 +273,43 @@ class CanvasErrorBoundary extends Component<
 
 // ------------------------------------------------------------------ geometry & material helpers
 
-const depthBias = (category?: Category) =>
-  category ? 2 + 3 * PRIORITY.indexOf(category) : 2 + 3 * PRIORITY.length;
+// Where surfaces share a plane, the lower rank is drawn in front, without moving the geometry. There is one rank for
+// each colour. Two triangulations of a plane differ in depth by a fraction of its slope per pixel, so the offset follows
+// the slope. The constant part is only for rounding: zoomed in, one unit is far more than it is from a distance. Both
+// stay small, or a hidden surface would show through a thin wall.
+const RANKS = [...new Set([...PRIORITY.map((category) => STUDIO_PALETTES.light[category]), STUDIO_PALETTES.light.neutral])];
+const depthRank = (category?: Category) => 1 + RANKS.indexOf(studioColorFor(category, "light"));
+
+function setDepthRank(material: MeshStandardMaterial, rank: number) {
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = rank / 8;
+  material.polygonOffsetUnits = rank * 5;
+}
 
 function makeStandardMat(
   hex: string,
   opts: {
     theme: StudioTheme;
     opacity?: number;
-    bias?: number;
-    factor?: number;
-    vertexColors?: boolean;
+    rank: number;
     clippingPlanes?: Plane[];
     semantic?: boolean;
   },
 ) {
   const opacity = opts.opacity ?? 1;
   const isLight = opts.theme === "light";
-  return new MeshStandardMaterial({
-    color: opts.vertexColors ? new Color(0xffffff) : new Color(hex),
-    vertexColors: !!opts.vertexColors,
+  const material = new MeshStandardMaterial({
+    color: new Color(hex),
     roughness: opts.semantic ? (isLight ? 0.46 : 0.40) : isLight ? 0.58 : 0.48,
     metalness: opts.semantic ? (isLight ? 0.10 : 0.14) : isLight ? 0.14 : 0.16,
     transparent: opacity < 1,
     opacity,
     depthWrite: opacity >= 1,
-    polygonOffset: opacity < 1 || (opts.bias ?? 0) !== 0 || (opts.factor ?? 0) !== 0,
-    polygonOffsetFactor: opts.factor ?? (opacity < 1 ? 2 : 0),
-    polygonOffsetUnits: opts.bias ?? 0,
     clippingPlanes: opts.clippingPlanes ?? [],
     clipShadows: false,
   });
+  setDepthRank(material, opts.rank);
+  return material;
 }
 
 function makeLineMat(hex: string, opacity: number, clippingPlanes?: Plane[]) {
@@ -319,14 +325,10 @@ function makeLineMat(hex: string, opacity: number, clippingPlanes?: Plane[]) {
 interface BuiltGeometry {
   mesh: BufferGeometry;
   edges: EdgesGeometry;
-  hotMask?: Uint8Array;
+  marked: boolean;
 }
 
-function buildGeometries(scene: Scene, theme: StudioTheme): BuiltGeometry[] {
-  const p = STUDIO_PALETTES[theme];
-  const hotCol = new Color(p.geometry_modified);
-  const coldCol = new Color(p.neutral);
-
+function buildGeometries(scene: Scene): BuiltGeometry[] {
   return scene.meshes.map((m) => {
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(m.positions, 3));
@@ -338,27 +340,22 @@ function buildGeometries(scene: Scene, theme: StudioTheme): BuiltGeometry[] {
 
     let finalGeo: BufferGeometry = g;
     let edgeSource: BufferGeometry = g;
-    let hotMask: Uint8Array | undefined;
 
-    if (m.changedFaces && m.changedFaces.some((v) => v === 1)) {
-      const marked = markedGeometry(g, m);
-      finalGeo = marked.geometry;
-      hotMask = marked.hot;
-      const colors = new Float32Array(hotMask.length * 9);
-      for (let i = 0; i < hotMask.length; i++) {
-        const col = hotMask[i] ? hotCol : coldCol;
-        const base = i * 9;
-        colors[base] = col.r;
-        colors[base + 1] = col.g;
-        colors[base + 2] = col.b;
-        colors[base + 3] = col.r;
-        colors[base + 4] = col.g;
-        colors[base + 5] = col.b;
-        colors[base + 6] = col.r;
-        colors[base + 7] = col.g;
-        colors[base + 8] = col.b;
+    const marked = !!m.changedFaces?.some((v) => v === 1);
+    if (marked) {
+      const { geometry, hot } = markedGeometry(g, m);
+      finalGeo = geometry;
+      // Unchanged faces first, then the changed ones, so that each kind has its own material.
+      const order = new Uint32Array(hot.length * 3);
+      let n = 0;
+      for (const changed of [false, true]) {
+        const start = n;
+        hot.forEach((h, i) => {
+          if (!!h === changed) for (let k = 0; k < 3; k++) order[n++] = 3 * i + k;
+        });
+        geometry.addGroup(start, n - start, Number(changed));
       }
-      finalGeo.setAttribute("color", new BufferAttribute(colors, 3));
+      geometry.setIndex(new BufferAttribute(order, 1));
       if (m.changedCuts) edgeSource = g;
       else {
         g.dispose();
@@ -371,50 +368,22 @@ function buildGeometries(scene: Scene, theme: StudioTheme): BuiltGeometry[] {
     const edges = new EdgesGeometry(edgeSource, 34);
     if (edgeSource !== finalGeo) edgeSource.dispose();
 
-    return { mesh: finalGeo, edges, hotMask };
+    return { mesh: finalGeo, edges, marked };
   });
-}
-
-function recolorSurfaceGeometries(geoms: BuiltGeometry[], theme: StudioTheme) {
-  const p = STUDIO_PALETTES[theme];
-  const hotCol = new Color(p.geometry_modified);
-  const coldCol = new Color(p.neutral);
-
-  for (const bg of geoms) {
-    if (!bg.hotMask) continue;
-    const attr = bg.mesh.getAttribute("color") as BufferAttribute | undefined;
-    if (!attr) continue;
-    const arr = attr.array as Float32Array;
-    const mask = bg.hotMask;
-    for (let i = 0; i < mask.length; i++) {
-      const col = mask[i] ? hotCol : coldCol;
-      const base = i * 9;
-      arr[base] = col.r;
-      arr[base + 1] = col.g;
-      arr[base + 2] = col.b;
-      arr[base + 3] = col.r;
-      arr[base + 4] = col.g;
-      arr[base + 5] = col.b;
-      arr[base + 6] = col.r;
-      arr[base + 7] = col.g;
-      arr[base + 8] = col.b;
-    }
-    attr.needsUpdate = true;
-  }
 }
 
 interface MaterialBank {
   neutral: MeshStandardMaterial;
   ghost: MeshStandardMaterial;
   overlayGhost: MeshStandardMaterial;
-  surface: MeshStandardMaterial;
+  surface: MeshStandardMaterial[];
   byCat: Map<Category, MeshStandardMaterial>;
   edgeSolid: LineBasicMaterial;
   edgeFaint: LineBasicMaterial;
   edgeSemantic: LineBasicMaterial;
   edgeSelected: LineBasicMaterial;
   setPlanes: (planes: Plane[]) => void;
-  setOverlayRole: (role: "none" | "fg" | "bg") => void;
+  setFront: (front: boolean) => void; // in front of the other version and its outlines, whatever the change
   dispose: () => void;
 }
 
@@ -422,17 +391,12 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
   const p = STUDIO_PALETTES[theme];
   const byCat = new Map<Category, MeshStandardMaterial>();
   for (const cat of PRIORITY) {
-    byCat.set(cat, makeStandardMat(p[cat], { theme, bias: depthBias(cat), semantic: true }));
+    byCat.set(cat, makeStandardMat(p[cat], { theme, rank: depthRank(cat), semantic: true }));
   }
-  const neutral = makeStandardMat(p.neutral, { theme, bias: depthBias() });
-  const ghost = makeStandardMat(p.ghost, { theme, opacity: 0.14, factor: 2, bias: depthBias() + 8 });
-  const overlayGhost = makeStandardMat(p.ghost, { theme, opacity: 0.22, factor: 2, bias: 4 });
-  const surface = makeStandardMat("#ffffff", {
-    theme,
-    vertexColors: true,
-    bias: depthBias("geometry_modified"),
-    semantic: true,
-  });
+  const neutral = makeStandardMat(p.neutral, { theme, rank: depthRank() });
+  const ghost = makeStandardMat(p.ghost, { theme, opacity: 0.14, rank: RANKS.length + 1 });
+  const overlayGhost = makeStandardMat(p.ghost, { theme, opacity: 0.22, rank: RANKS.length + 1 });
+  const surface = [neutral, byCat.get("geometry_modified")!];
   const edgeSolid = makeLineMat(p.edge, theme === "light" ? 0.38 : 0.34);
   const edgeFaint = makeLineMat(p.edgeFaint, 0.15);
   const edgeSemantic = makeLineMat(
@@ -443,7 +407,7 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
     theme === "light" ? "#2A2D34" : "#ECEFF5",
     theme === "light" ? 0.38 : 0.50,
   );
-  const all = [neutral, ghost, overlayGhost, surface, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected];
+  const all = [neutral, ghost, overlayGhost, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected];
   return {
     neutral,
     ghost,
@@ -457,44 +421,10 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
     setPlanes(planes: Plane[]) {
       for (const m of all) m.clippingPlanes = planes;
     },
-    setOverlayRole(role: "none" | "fg" | "bg") {
-      if (role === "fg") {
-        neutral.polygonOffset = true;
-        neutral.polygonOffsetFactor = -1;
-        neutral.polygonOffsetUnits = -2;
-        surface.polygonOffset = true;
-        surface.polygonOffsetFactor = -1;
-        surface.polygonOffsetUnits = -2;
-        byCat.forEach((m) => {
-          m.polygonOffset = true;
-          m.polygonOffsetFactor = -1;
-          m.polygonOffsetUnits = -2;
-        });
-      } else if (role === "bg") {
-        neutral.polygonOffset = true;
-        neutral.polygonOffsetFactor = 2;
-        neutral.polygonOffsetUnits = 4;
-        surface.polygonOffset = true;
-        surface.polygonOffsetFactor = 2;
-        surface.polygonOffsetUnits = 4;
-        byCat.forEach((m) => {
-          m.polygonOffset = true;
-          m.polygonOffsetFactor = 2;
-          m.polygonOffsetUnits = 4;
-        });
-      } else {
-        neutral.polygonOffset = true;
-        neutral.polygonOffsetFactor = 0;
-        neutral.polygonOffsetUnits = depthBias();
-        surface.polygonOffset = true;
-        surface.polygonOffsetFactor = 0;
-        surface.polygonOffsetUnits = depthBias("geometry_modified");
-        byCat.forEach((m, cat) => {
-          m.polygonOffset = true;
-          m.polygonOffsetFactor = 0;
-          m.polygonOffsetUnits = depthBias(cat);
-        });
-      }
+    setFront(front: boolean) {
+      const shift = front ? -RANKS.length - 1 : 0;
+      setDepthRank(neutral, shift + depthRank());
+      byCat.forEach((m, cat) => setDepthRank(m, shift + depthRank(cat)));
     },
     dispose() {
       for (const m of all) m.dispose();
@@ -751,15 +681,10 @@ function StudioEngine({
   const geomCache = useMemo(() => {
     const map = new Map<Scene, BuiltGeometry[]>();
     for (const v of variants) {
-      if (!map.has(v.scene)) map.set(v.scene, buildGeometries(v.scene, theme));
+      if (!map.has(v.scene)) map.set(v.scene, buildGeometries(v.scene));
     }
     return map;
   }, [variants]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    for (const geoms of geomCache.values()) recolorSurfaceGeometries(geoms, theme);
-    invalidate();
-  }, [geomCache, theme, invalidate]);
 
   useEffect(() => {
     return () => {
@@ -932,13 +857,8 @@ function StudioEngine({
     const isStandard = layout === "single" && singleMode === "standard";
     const isSplit = layout === "split";
 
-    if (isOverlay) {
-      baseBank.setOverlayRole(overlayFocus === "old" ? "fg" : "bg");
-      headBank.setOverlayRole(overlayFocus === "new" ? "fg" : "bg");
-    } else {
-      baseBank.setOverlayRole("none");
-      headBank.setOverlayRole("none");
-    }
+    baseBank.setFront(isOverlay && overlayFocus === "old");
+    headBank.setFront(isOverlay && overlayFocus === "new");
 
     const applyToPane = (pane: BuiltPaneData, isReferencePane: boolean) => {
       const bank = pane.side === "base" ? baseBank : headBank;
@@ -1023,7 +943,7 @@ function StudioEngine({
         }
 
         const bg = geoms[occ.g];
-        let mat: MeshStandardMaterial;
+        let mat: MeshStandardMaterial | MeshStandardMaterial[];
         let edgeMat: LineBasicMaterial;
 
         if (isGhost) {
@@ -1039,7 +959,7 @@ function StudioEngine({
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSolid;
           }
         } else {
-          const useSurface = occ.s === "geometry_modified" && !!bg?.hotMask;
+          const useSurface = occ.s === "geometry_modified" && !!bg?.marked;
           if (useSurface) {
             mat = bank.surface;
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
