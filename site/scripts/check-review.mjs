@@ -4771,10 +4771,26 @@ async function studioSelectSeveral() {
     const shift = { modifiers: ["Shift"] };
     const pressed = async (...names) => assert.deepEqual((await p.locator('.studio-list-row[aria-pressed="true"] .studio-row-name').allInnerTexts()).sort(), names);
 
+    // The camera looks at the middle of what is selected, from as near as shows it all.
+    const camera = async () => {
+      const url = new URL(await linkOf(p));
+      const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get("cam").split(",").map(Number);
+      return { target: cam.slice(3), distance: Math.hypot(...cam.slice(0, 3).map((n, k) => n - cam[k + 3])) };
+    };
+    const looksAt = async (x, y) => {
+      const { target, distance } = await camera();
+      assert.ok(Math.hypot(target[0] - x, target[1] - y, target[2]) < 0.2, `the camera looks at ${target}, not at ${x}, ${y}`);
+      return distance;
+    };
     await row("Left").click();
+    const near = await looksAt(10, -14.5);
     await row("Right").click(shift);
     await title(/^2 selected$/);
     await pressed("Left", "Right");
+    assert.ok(await looksAt(-0.5, 0.5) > near * 1.2, "both fit");
+    await row("Right").click(shift);
+    assert.ok(Math.abs(await looksAt(10, -14.5) - near) < near * 0.05, "one part is near again");
+    await row("Right").click(shift);
     assert.equal(await p.evaluate(() => getSelection().toString()), "", "Shift-click marks no text");
     await btn("Approve").click();
     assert.equal(await p.locator('.studio-decision-mark[data-state="accepted"]').count(), 2);
@@ -4803,6 +4819,30 @@ async function studioSelectSeveral() {
     await p.goto(root + "studio/?sample=gantry-review&sel=c:0&sel=c:1&isolate=1");
     await title(/^2 selected$/);
     await btn("Isolate").and(p.locator('[aria-pressed="true"]')).waitFor();
+    // Each line of a drawing keeps its own color.
+    const drawn = (name, shape, x) => textFile(name, ["0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "0", "10", "0", "20", "0", "11", "100", "21", "0",
+      "0", shape, "8", "0", "10", x, "20", "30", "40", "10", ...(shape === "ARC" ? ["50", "0", "51", "180"] : []), "0", "ENDSEC", "0", "EOF"].join("\n"));
+    await p.goto(root + "studio/");
+    await compareFiles(p, [drawn("old.dxf", "CIRCLE", "20"), drawn("new.dxf", "ARC", "70")]);
+    const lines = p.locator(".studio-list-row");
+    await lines.filter({ hasText: "Removed" }).click();
+    await lines.filter({ hasText: "Added" }).click(shift);
+    await title(/^2 selected$/);
+    await p.waitForTimeout(800);
+    const png = await p.locator(".studio-stage").screenshot();
+    const counts = await p.evaluate(async (src) => {
+      const image = await createImageBitmap(await (await fetch(src)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let red = 0, green = 0;
+      for (let k = 0; k < data.length; k += 4) {
+        if (data[k] > data[k + 1] + 60) red++;
+        if (data[k + 1] > data[k] + 40) green++;
+      }
+      return { red, green };
+    }, "data:image/png;base64," + png.toString("base64"));
+    assert.ok(counts.red > 100 && counts.green > 100, JSON.stringify(counts));
     console.log("Studio selects several parts with Shift-click, and hides, isolates, approves and links them together");
   } finally { await browser.close(); }
 }

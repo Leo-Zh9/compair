@@ -127,7 +127,7 @@ export function DrawingStage({
           labels={labels}
           linked={synced}
           dim={selection.length > 0 || fadeUnchanged}
-          active={change?.category}
+          active={selection.length === 1 ? change?.category : undefined} // several keep their own colors
           wipe={wipe}
           onWipe={onWipe}
           cameras={pair.current.cameras}

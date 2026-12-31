@@ -1628,6 +1628,7 @@ export function StudioApp() {
     const left = selection.filter((target) => !gone(target, next) || gone(target, hiddenCats));
     if (left.length < selection.length) setSelection(left);
     if (!left.length) setIsolated(false);
+    else if (left.length < selection.length) setFocusKey((k) => k + 1);
     setHiddenCats(next);
   };
   const hiddenGroups = categoryCounts.filter(({ cat }) => hiddenCats.has(cat));
@@ -1672,8 +1673,7 @@ export function StudioApp() {
       const last = next.at(-1);
       if (!last) return void setIsolated(false);
       if (last.variantId !== activeVariantId) setActiveVariantId(last.variantId);
-      if (add) return; // the view stays where the next part can be clicked
-      autoAdjustWipeForTarget(last);
+      if (!add) autoAdjustWipeForTarget(last);
       setFocusKey((k) => k + 1);
     },
     [selection, activeVariantId, autoAdjustWipeForTarget],
@@ -1714,7 +1714,8 @@ export function StudioApp() {
     setCopied(false);
     setDetailsOpen(false);
     setSelection(next);
-    if (!next.length) setIsolated(false);
+    if (next.length) setFocusKey((k) => k + 1);
+    else setIsolated(false);
   };
   const changeDrag = useRowDrag((ids, off) => {
     if (activeVariant) dragSelect(ids.map((id) => ({ kind: "change", changeIndex: Number(id), variantId: activeVariant.id })), off);

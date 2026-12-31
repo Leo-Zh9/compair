@@ -1477,6 +1477,7 @@ function StudioEngine({
   }, [spotOutline, invalidate]);
 
   const previousFocusKey = useRef(0);
+  const framedCount = useRef(0);
   const previousGuidedRequest = useRef(guidedRequest);
   const guidedGoal = useRef<typeof goalRef.current>(null);
   useEffect(() => {
@@ -1531,8 +1532,11 @@ function StudioEngine({
       onGuidedUnavailable?.();
       return;
     }
+    // Several parts are framed again as each one comes or goes. A single part keeps the distance from before.
+    const several = selection.length > 1 || framedCount.current > 1;
+    framedCount.current = selection.length;
     // A tall view shows little across, so a distance kept from before must still fit the whole selection.
-    const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : userZoomedRef.current || hadSelectionRef.current
+    const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : !several && (userZoomedRef.current || hadSelectionRef.current)
       ? Math.max(currentDist, aspect < 1 ? autoDist : radius * 1.4) : autoDist);
     wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     hadSelectionRef.current = true;

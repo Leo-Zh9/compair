@@ -2406,6 +2406,8 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   line-height: 1.4;
 }
 
+.studio-coverage-note:has(+ .studio-list-scroll) { border-bottom: 0; }
+
 /* Integrated Selected-Part Inspector Section (docked bottom of right panel) */
 .studio-inspector {
   flex-shrink: 0;
