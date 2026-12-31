@@ -24,11 +24,12 @@ export function occurrenceChanges(scene: Scene, report: Report) {
 }
 
 // The changes that the color of a part shows. Only a reshaped part that also moved shows two: one is where its surface
-// changed, the other is the rest of it.
-export function paintedChanges(changes: Category[]) {
+// changed, the other is the rest of it. A part whose changes are all hidden has none left to show.
+export function paintedChanges(changes: Category[], hidden: ReadonlySet<Category> = new Set()): Category[] {
   const [first] = changes;
   if (!first || UNPAINTED.includes(first)) return [];
-  return first === "geometry_modified" && changes.includes("position_modified") ? [first, "position_modified" as const] : [first];
+  const both = first === "geometry_modified" && changes.includes("position_modified");
+  return (both ? [first, "position_modified" as const] : [first]).filter((category) => !hidden.has(category));
 }
 
 // Some assemblies include alternate hardware at the same location. Group only
