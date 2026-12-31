@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { marked, marksOf } from "./mark-samples.ts";
 import { CUT, packCuts, unpack } from "../src/lib/packed.ts";
 
@@ -39,10 +39,19 @@ test("the marks in the samples are those of their meshes", () => {
     assert.deepEqual([...found.keys()].sort(), [...scene.meshes.keys()].filter((g) => scene.meshes[g].marks).sort());
     for (const [g, part] of found) assert.ok(Math.abs(marked(part) - marked(meshes[g])) < 0.002, name);
   }
-  // Nearly all of this part changed, so its color says it.
-  const { shape, meshes } = sample("voron-tap-r6-r8");
-  assert.equal(meshes[shape("head", "Center-left")].changedFaces, undefined);
-  assert.ok(meshes[shape("head", "MGN9 cutting tool")].changedFaces);
+});
+
+test("every reshaped part of a sample shows where it changed, and its other faces stay unmarked", () => {
+  for (const name of readdirSync(new URL("../public/samples/", import.meta.url))) {
+    const { scene, meshes } = sample(name);
+    for (const { s, g, name: part } of [...scene.base, ...scene.head]) {
+      if (s !== "geometry_modified" || g < 0) continue;
+      assert.ok(meshes[g].changedFaces, `${name}: ${part}`);
+      assert.ok(marked(meshes[g]) < 0.99, `${name}: ${part}`);
+    }
+  }
+  const { shape, meshes } = sample("voron-tap-r6-r8"), share = marked(meshes[shape("head", "Tap_Center_6mm_rods")]);
+  assert.ok(share > 0.3 && share < 0.5, `${share}`);
 });
 
 test("the pieces of a cut triangle take two bytes for each number", () => {

@@ -11,8 +11,6 @@ import type { MeshData, Occurrence } from "../src/types.ts";
 
 type Packed = { meshes: PackedMesh[]; pairs: [number, number][]; registration: number[] | null; base: Occurrence[]; head: Occurrence[] };
 
-const MOST = 0.4; // where more of a part changed, its color says it, and the marks would make the file much larger
-
 const matrix = (m: number[]) => new Matrix4().set(...([...m, 0, 0, 0, 1] as Parameters<Matrix4["set"]>));
 const part = ({ positions, index }: MeshData, at = new Matrix4()) => {
   const moved = positions.slice(), v = new Vector3();
@@ -54,7 +52,7 @@ export function marksOf({ meshes: packed, pairs, registration, base, head }: Pac
     }).sort((a, b) => Math.max(...a.map(marked)) - Math.max(...b.map(marked)));
     for (const p of [old, now]) Object.assign(p, p.outline?.());
     const most = Math.max(marked(old), marked(now));
-    if (most && most <= MOST) marks.set(one.g, old).set(two.g, now); // none at all is a change too small for the marks
+    if (most) marks.set(one.g, old).set(two.g, now); // none at all is a change too small for the marks
   }
   return marks;
 }
@@ -71,9 +69,9 @@ export function markSample(dir: string) {
     end = at + bytes.length;
     return at;
   };
+  for (const mesh of scene.meshes) delete mesh.marks;
   const marks = [...marksOf(scene, bin)];
   if (!marks.length && size === file.length) return;
-  for (const mesh of scene.meshes) delete mesh.marks;
   for (const [g, { changedFaces, changedCuts }] of marks.sort(([a], [b]) => a - b)) {
     const cuts = packCuts(changedCuts);
     scene.meshes[g].marks = { fo: add(changedFaces!), co: add(new Uint8Array(cuts.buffer)), c: cuts.length };
