@@ -4985,10 +4985,11 @@ async function studioRowDrag() {
     await p.locator(".studio-inspector").waitFor();
     const run = await on();
     assert.ok(run.length > 10 && run[0] === 2 && run.at(-1) - run[0] === run.length - 1, `one run of rows: ${run}`);
-    assert.ok(await rows.nth(run.at(-1)).evaluate((row) => {
-      const a = row.getBoundingClientRect(), b = row.closest(".studio-list-scroll").getBoundingClientRect();
+    await p.waitForFunction((i) => { // the last row stays in the list
+      const row = document.querySelectorAll(".studio-list-scroll [data-rows]")[i], a = row.getBoundingClientRect();
+      const b = row.closest(".studio-list-scroll").getBoundingClientRect();
       return a.top >= b.top && a.bottom <= b.bottom + 1;
-    }), "the last row stays in the list");
+    }, run.at(-1), { timeout: 5000 });
     await p.keyboard.press("Escape");
     await p.getByRole("tab", { name: /^All parts/ }).click();
     await rows.first().waitFor();

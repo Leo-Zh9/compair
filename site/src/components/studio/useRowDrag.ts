@@ -2,15 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const EDGE = 32; // px at the ends of the list where a drag scrolls it
 
-/** Keeps a row in the list when the details open below it. */
+let watch: ResizeObserver | undefined;
+
+/** Keeps a row in the list while the details open below it, which makes the list shorter. */
 function keepInView(row: Element) {
-  requestAnimationFrame(() => {
-    const list = row.closest(".studio-list-scroll");
-    if (!list) return;
+  const list = row.closest(".studio-list-scroll");
+  watch?.disconnect();
+  if (!list) return;
+  const observer = watch = new ResizeObserver(() => {
     const box = list.getBoundingClientRect(), { top, bottom } = row.getBoundingClientRect();
     if (bottom > box.bottom) list.scrollTop += bottom - box.bottom + 8;
     else if (top < box.top + EDGE) list.scrollTop += top - box.top - EDGE;
   });
+  observer.observe(list); // it also reports the size at the start
+  setTimeout(() => observer.disconnect(), 1000);
 }
 
 /**
