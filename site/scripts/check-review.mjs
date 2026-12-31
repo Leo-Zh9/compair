@@ -50,6 +50,13 @@ const collapse = async (p) => { // the inspector covers a phone after the window
   if (await drawer.isVisible()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
 };
 const textFile = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+/** Shows only one group of changes. */
+const onlyGroup = async (p, name) => {
+  await p.getByRole("button", { name: "Filter changes by category" }).click();
+  await p.getByRole("button", { name: `Only ${name}`, exact: true }).click();
+  await p.keyboard.press("Escape");
+  await p.getByRole("dialog", { name: "Change categories" }).waitFor({ state: "hidden" });
+};
 const linkOf = async (p) => {
   await p.locator(".studio-share-btn").click();
   const link = await p.getByLabel("Shareable link").inputValue();
@@ -1106,7 +1113,7 @@ async function mainReview() {
     const resetView = btn("Reset view");
     await resetView.waitFor();
     assert.equal((await p.locator(".assembly-controls").textContent()).trim(), "", "no visible hint or button text");
-    assert.equal(await model.getAttribute("title"), null, "no tooltip over the revision toggle");
+    assert.equal(await model.getAttribute("data-tip"), null, "no tooltip over the revision toggle");
     assert.match(await model.getAttribute("aria-label"), /arrow keys to rotate/);
     await model.focus();
     await p.keyboard.press("ArrowLeft");
@@ -1314,18 +1321,20 @@ async function mainReview() {
     await p.getByRole("button", { name: /Open inspector panel/ }).click();
     await p.getByRole("dialog", { name: "Inspector" }).waitFor();
     await p.getByRole("button", { name: "Filter changes by category" }).click();
-    const categories = p.getByRole("listbox", { name: "Change categories" });
+    const categories = p.getByRole("dialog", { name: "Change categories" });
     await categories.waitFor();
-    const metadataOption = categories.getByRole("option", { name: /Renamed, renumbered or recolored/ });
+    const metadataOption = categories.getByRole("checkbox", { name: /Renamed, renumbered or recolored/ });
     await metadataOption.waitFor();
     assert.equal(await metadataOption.locator(".studio-cat-option-label").evaluate(el => {
       const box = el.getBoundingClientRect();
       return box.left >= 0 && box.right <= innerWidth &&
         el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
     }), true, "the full category label fits on a small phone");
-    await metadataOption.click();
+    await categories.getByRole("button", { name: "Only Renamed, renumbered or recolored" }).click();
+    await p.keyboard.press("Escape");
+    await categories.waitFor({ state: "hidden" });
     const categoryTrigger = p.getByRole("button", { name: "Filter changes by category" });
-    assert.equal(await categoryTrigger.getAttribute("title"), "Renamed, renumbered or recolored");
+    assert.equal(await categoryTrigger.getAttribute("data-tip"), "Renamed, renumbered or recolored");
     assert.equal(await reviewProgress.getByRole("button").evaluateAll(buttons => buttons.every(el => {
       const box = el.getBoundingClientRect();
       return box.left >= 0 && box.right <= innerWidth && box.height >= 40;
@@ -1333,7 +1342,7 @@ async function mainReview() {
     const filteredCount = (await categoryTrigger.locator(".studio-cat-trigger-count").textContent()).trim();
     await reviewProgress.getByText(filteredCount + " unresolved in view", { exact: true }).waitFor();
     await nextUnresolved.click();
-    assert.equal(await categoryTrigger.getAttribute("title"), "Renamed, renumbered or recolored");
+    assert.equal(await categoryTrigger.getAttribute("data-tip"), "Renamed, renumbered or recolored");
     assert.equal(await p.locator(".studio-list-scroll [data-review-change][aria-pressed=true]").count(), 1);
     if (Number(filteredCount) === 1) {
       assert.equal(await nextUnresolved.getAttribute("aria-disabled"), "true");
@@ -1956,6 +1965,8 @@ const groups = [
     studioInnerPicking,
     studioTwoColors,
     studioSelectSeveral,
+    studioChangeGroups,
+    studioRowDrag,
     () => import("./check-guided-review.mjs"),
     studioVariantExport,
     studioLazyPrPairs,
@@ -1970,6 +1981,8 @@ const groups = [
     studioLocalHistory,
     studioSampleMenu,
     studioPanelResize,
+    studioTooltips,
+    studioMenusFit,
     studioLeaves,
     earlierSaves,
     checkResponsive,
@@ -2677,17 +2690,15 @@ async function studioDecisionPersistence() {
     const trigger = p.getByRole("button", { name: /^Files and versions/ });
     const category = p.getByRole("button", { name: "Filter changes by category" });
     const currentRow = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row[aria-pressed=true]");
-    await category.click();
-    await p.getByRole("option", { name: /Reshaped/ }).click();
     await p.getByRole("button", { name: "Hide selected", exact: true }).click();
     if (!await currentRow.count()) await chooseRow();
-    const context = { row: await currentRow.getAttribute("data-review-change"), hidden: await p.locator(".studio-hidden-strip").textContent(), filter: await category.getAttribute("title") };
+    const context = { row: await currentRow.getAttribute("data-review-change"), hidden: await p.locator(".studio-hidden-strip").textContent(), filter: await category.getAttribute("data-tip") };
     const assertContext = async () => {
       assert.equal(p.url(), installedUrl);
       assert.equal(await pressed(), "true");
       assert.equal(await currentRow.getAttribute("data-review-change"), context.row);
       assert.equal(await p.locator(".studio-hidden-strip").textContent(), context.hidden);
-      assert.equal(await category.getAttribute("title"), context.filter);
+      assert.equal(await category.getAttribute("data-tip"), context.filter);
     };
     await trigger.click();
     await picker.getByLabel("Base version name").fill("Draft local label");
@@ -2708,7 +2719,6 @@ async function studioDecisionPersistence() {
     await picker.getByRole("button", { name: "Close modal" }).click();
     await assertContext();
     await p.getByRole("button", { name: "Show all", exact: true }).click();
-    await p.getByRole("button", { name: "Clear category filter", exact: true }).click();
     }
     await runLocal([24]);
     // Both local files and prepared samples are accessible in the same dialog.
@@ -2748,11 +2758,11 @@ async function studioDecisionPersistence() {
     const selectedRow = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row[aria-pressed=true]");
     await p.getByRole("button", { name: "Hide selected", exact: true }).click();
     await chooseRow();
-    const originalContext = { filter: await category.getAttribute("title"),
+    const originalContext = { filter: await category.getAttribute("data-tip"),
       hidden: await hidden.textContent(), row: await selectedRow.getAttribute("data-review-change") };
     const unchanged = async () => {
       assert.equal(p.url(), installedUrl);
-      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await category.getAttribute("data-tip"), originalContext.filter);
       assert.equal(await hidden.textContent(), originalContext.hidden);
       assert.equal(await selectedRow.getAttribute("data-review-change"), originalContext.row);
       assert.equal(await flag.getAttribute("aria-pressed"), "true");
@@ -2925,7 +2935,7 @@ async function studioDecisionPersistence() {
     const chooseUncertain = async () => {
       await p.goto(root + "studio/?sample=voron-tap-r6-r8");
       await ready();
-      await p.getByRole("button", { name: /Filter by Match inconclusive/ }).click();
+      await onlyGroup(p, "Match inconclusive");
       await p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row, .studio-group-main-btn").first().click();
       await flag.waitFor();
       assert.ok(await p.getByRole("button", { name: "Approve", exact: true }).isDisabled());
@@ -3289,10 +3299,9 @@ async function studioUnitRefit() {
     await files.getByLabel("Surface threshold (mm)").fill("0.25");
     await files.getByRole("button", { name: "Close modal" }).click();
 
-    // Preserve a real selection, filter and hidden part on the installed
+    // Preserve a real selection and hidden part on the installed
     // comparison while the replacement is pending or does not install.
     const category = p.getByRole("button", { name: "Filter changes by category" });
-    await p.getByRole("button", { name: /^Filter by / }).first().click();
     const row = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row").first();
     await row.click();
     await p.getByRole("button", { name: "Hide selected", exact: true }).click();
@@ -3300,13 +3309,13 @@ async function studioUnitRefit() {
     const details = p.getByRole("region", { name: "Selected part details" });
     await details.waitFor();
     const originalContext = {
-      filter: await category.getAttribute("title"),
+      filter: await category.getAttribute("data-tip"),
       row: await row.getAttribute("data-review-change"),
       hidden: await p.locator(".studio-hidden-strip").textContent(),
       selected: await details.locator(".studio-inspector-title").textContent(),
     };
     const assertContext = async () => {
-      assert.equal(await category.getAttribute("title"), originalContext.filter);
+      assert.equal(await category.getAttribute("data-tip"), originalContext.filter);
       assert.equal(await row.getAttribute("data-review-change"), originalContext.row);
       assert.equal(await row.getAttribute("aria-pressed"), "true");
       assert.equal(await p.locator(".studio-hidden-strip").textContent(), originalContext.hidden);
@@ -3710,6 +3719,95 @@ async function studioLocalHistory() {
 // While a sample is open, the top bar has a menu of the samples.
 // The edge of the inspector follows a mouse, a finger and the keyboard, leaves room beside it and keeps its place.
 // Dragged under its smallest width, the inspector hides, and a tab brings it back at that width.
+async function studioMenusFit() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 844, height: 390 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(18000);
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+    const inside = async (menu, name) => {
+      const box = await menu.boundingBox(), { width, height } = p.viewportSize();
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, `${name} is inside the window`);
+    };
+    for (const [button, menu] of [[/^Sample:/, p.getByRole("listbox", { name: "Samples" })], ["Share link", p.getByRole("dialog", { name: "Share link" })],
+      ["Keyboard shortcuts", p.getByRole("dialog", { name: "Keyboard shortcuts" })]]) {
+      await p.getByRole("button", { name: button }).click();
+      await menu.waitFor();
+      await inside(menu, String(button));
+      await p.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+    }
+    await p.getByRole("button", { name: /^Open inspector/ }).click();
+    const filter = p.getByRole("button", { name: "Filter changes by category" }), categories = p.getByRole("dialog", { name: "Change categories" });
+    await filter.click();
+    await inside(categories, "the change filter");
+    const last = categories.getByRole("checkbox").last();
+    await last.click();
+    assert.equal(await last.getAttribute("aria-checked"), "false", "the last category can be chosen");
+    console.log("menus stay inside a low window, down to their last choice");
+  } finally { await browser.close(); }
+}
+
+async function studioTooltips() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    // Low enough that some controls have room for a tip on one side only.
+    const p = await browser.newPage({ viewport: { width: 1000, height: 480 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(18000);
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+    const tip = p.locator("#tip"), wipe = p.getByRole("button", { name: "Wipe", exact: true });
+    const theme = p.getByRole("button", { name: "Dark mode", exact: true });
+    const rest = async () => { await p.mouse.move(300, 240); await tip.waitFor({ state: "hidden" }); };
+    await wipe.waitFor();
+    await p.locator("[data-review-change]").first().waitFor();
+    for (const [control, text, key] of [[theme, "Dark mode", "T"], [wipe, "Wipe", "2"], [p.locator(".studio-panel-resizer"), "Drag to resize or hide, double-click to reset", ""]]) {
+      await rest();
+      await control.hover();
+      await tip.waitFor();
+      assert.deepEqual(await tip.locator("> *").allTextContents(), [text, key]);
+      assert.equal(await tip.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+      }), true, `${text}: the tip is inside the window`);
+    }
+    await rest();
+    await wipe.hover();
+    await tip.waitFor();
+    await wipe.click();
+    await tip.waitFor({ state: "hidden" });
+    // A name is repeated only when it is cut off.
+    const names = p.locator("[data-review-change] .studio-row-name");
+    const cut = await names.evaluateAll(all => [true, false].map(cut => all.findIndex(el => (el.scrollWidth > el.clientWidth + 1) === cut)));
+    for (const [i, shown] of [[cut[0], true], [cut[1], false]]) {
+      await names.nth(i).scrollIntoViewIfNeeded();
+      await rest();
+      await names.nth(i).hover();
+      await p.waitForTimeout(700);
+      assert.equal(await tip.isVisible(), shown, `${await names.nth(i).textContent()}: ${shown ? "cut off" : "in full"}`);
+    }
+    await rest();
+    await p.getByRole("button", { name: "Share link" }).focus();
+    await p.keyboard.press("Tab");
+    await tip.getByText("Dark mode", { exact: true }).waitFor();
+    await p.keyboard.press("Escape");
+    await tip.waitFor({ state: "hidden" });
+    await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByRole("button", { name: "Side by side", exact: true }).click();
+    await p.getByRole("button", { name: "Sync views", exact: true }).waitFor();
+    assert.deepEqual(await p.locator("button:visible").evaluateAll(all => all.filter(el => !el.ariaLabel && !el.innerText.trim()).map(el => el.className)), [],
+      "a button with only an icon has a name of its own");
+    assert.equal(await p.locator("[title]:visible").count(), 0, "no tooltip of the browser");
+    console.log("tooltips stay inside the window and show the shortcut");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function studioPanelResize() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
@@ -4673,10 +4771,26 @@ async function studioSelectSeveral() {
     const shift = { modifiers: ["Shift"] };
     const pressed = async (...names) => assert.deepEqual((await p.locator('.studio-list-row[aria-pressed="true"] .studio-row-name').allInnerTexts()).sort(), names);
 
+    // The camera looks at the middle of what is selected, from as near as shows it all.
+    const camera = async () => {
+      const url = new URL(await linkOf(p));
+      const cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get("cam").split(",").map(Number);
+      return { target: cam.slice(3), distance: Math.hypot(...cam.slice(0, 3).map((n, k) => n - cam[k + 3])) };
+    };
+    const looksAt = async (x, y) => {
+      const { target, distance } = await camera();
+      assert.ok(Math.hypot(target[0] - x, target[1] - y, target[2]) < 0.2, `the camera looks at ${target}, not at ${x}, ${y}`);
+      return distance;
+    };
     await row("Left").click();
+    const near = await looksAt(10, -14.5);
     await row("Right").click(shift);
     await title(/^2 selected$/);
     await pressed("Left", "Right");
+    assert.ok(await looksAt(-0.5, 0.5) > near * 1.2, "both fit");
+    await row("Right").click(shift);
+    assert.ok(Math.abs(await looksAt(10, -14.5) - near) < near * 0.05, "one part is near again");
+    await row("Right").click(shift);
     assert.equal(await p.evaluate(() => getSelection().toString()), "", "Shift-click marks no text");
     await btn("Approve").click();
     assert.equal(await p.locator('.studio-decision-mark[data-state="accepted"]').count(), 2);
@@ -4705,6 +4819,275 @@ async function studioSelectSeveral() {
     await p.goto(root + "studio/?sample=gantry-review&sel=c:0&sel=c:1&isolate=1");
     await title(/^2 selected$/);
     await btn("Isolate").and(p.locator('[aria-pressed="true"]')).waitFor();
+    // Each line of a drawing keeps its own color.
+    const drawn = (name, shape, x) => textFile(name, ["0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "0", "10", "0", "20", "0", "11", "100", "21", "0",
+      "0", shape, "8", "0", "10", x, "20", "30", "40", "10", ...(shape === "ARC" ? ["50", "0", "51", "180"] : []), "0", "ENDSEC", "0", "EOF"].join("\n"));
+    await p.goto(root + "studio/");
+    await compareFiles(p, [drawn("old.dxf", "CIRCLE", "20"), drawn("new.dxf", "ARC", "70")]);
+    const lines = p.locator(".studio-list-row");
+    await lines.filter({ hasText: "Removed" }).click();
+    await lines.filter({ hasText: "Added" }).click(shift);
+    await title(/^2 selected$/);
+    await p.waitForTimeout(800);
+    const png = await p.locator(".studio-stage").screenshot();
+    const counts = await p.evaluate(async (src) => {
+      const image = await createImageBitmap(await (await fetch(src)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let red = 0, green = 0;
+      for (let k = 0; k < data.length; k += 4) {
+        if (data[k] > data[k + 1] + 60) red++;
+        if (data[k + 1] > data[k] + 40) green++;
+      }
+      return { red, green };
+    }, "data:image/png;base64," + png.toString("base64"));
+    assert.ok(counts.red > 100 && counts.green > 100, JSON.stringify(counts));
     console.log("Studio selects several parts with Shift-click, and hides, isolates, approves and links them together");
+  } finally { await browser.close(); }
+}
+
+async function studioChangeGroups() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const box = (name, x, size = 5) => {
+      const vs = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const faces = [[1,4,3,2],[5,6,7,8],[1,2,6,5],[2,3,7,6],[3,4,8,7],[4,1,5,8]];
+      return `o ${name}\n` + vs.map(([a, b, c]) => `v ${x + a * size} ${b * size} ${c * size}\n`).join("") +
+        faces.map((f) => "f " + f.map((i) => i - 9).join(" ") + "\n").join("");
+    };
+    const before = textFile("before.obj", box("housing", 0) + box("bracket", 20));
+    const after = textFile("after.obj", box("housing", 0) + box("cover", -20, 3) + box("clip", -40, 2));
+    const trigger = p.getByRole("button", { name: "Filter changes by category" });
+    const group = (name) => p.getByRole("checkbox", { name: new RegExp(`^${name}`) });
+    const rows = p.getByRole("group", { name: "Detected changes" }).locator(".studio-list-row");
+    const title = p.locator(".studio-inspector-title");
+    // Whether the canvas has the red of a removed part, which has as much blue as green. Orange has more green.
+    const red = async (shown, step) => {
+      for (let i = 0; ; i++) {
+        const png = await p.locator(".studio-stage").screenshot();
+        const pixels = await p.evaluate(async (data) => {
+          const image = await createImageBitmap(await (await fetch(data)).blob());
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+          context.drawImage(image, 0, 0);
+          const { data: rgba } = context.getImageData(0, 0, image.width, image.height);
+          let count = 0;
+          for (let k = 0; k < rgba.length; k += 4) if (rgba[k] > 90 && rgba[k] > 2.5 * rgba[k + 1] && rgba[k] > 2.5 * rgba[k + 2] && rgba[k + 1] < rgba[k + 2] + 20) count++;
+          return count;
+        }, "data:image/png;base64," + png.toString("base64"));
+        if (shown ? pixels > 500 : pixels === 0) return;
+        assert.ok(i < 20, `${step}: ${pixels} red pixels`);
+        await p.waitForTimeout(150);
+      }
+    };
+
+    await p.goto(root + "studio/");
+    await compareFiles(p, [before, after]);
+    await red(true, "before");
+    assert.equal(await rows.count(), 6, "each part has a row for itself and one for its quantity");
+    await rows.filter({ hasText: "Removed" }).click();
+    await trigger.click();
+    await group("Removed").click();
+    assert.equal(await group("All changes").getAttribute("aria-checked"), "mixed");
+    assert.equal(await group("Added").getAttribute("aria-checked"), "true", "the menu stays open for the next group");
+    assert.equal(await title.count(), 0, "what left the view does not stay selected");
+    await p.keyboard.press("Escape");
+    assert.equal(await rows.count(), 5);
+    await p.locator(".studio-review-progress").getByText("0 of 6").waitFor();
+    for (const mode of ["Overlay", "Standard"]) {
+      await p.getByRole("button", { name: mode, exact: true }).click();
+      await red(false, mode);
+    }
+    await p.keyboard.press("l");
+    await red(false, "side by side");
+    await p.keyboard.press("l");
+    assert.match(await linkOf(p), /[#&]without=removed(&|$)/);
+    // A comparison that fails leaves the groups as they were.
+    const label = await trigger.getAttribute("data-tip");
+    await chooseFiles(p, [before, textFile("broken.obj", "invalid model")]);
+    await picker(p).locator(".studio-error-line").waitFor();
+    await picker(p).getByRole("button", { name: "Close modal" }).click();
+    assert.notEqual(label, "All changes");
+    assert.equal(await trigger.getAttribute("data-tip"), label);
+    assert.equal(await rows.count(), 5);
+
+    // The boxes of the rows select several, and leave out what is ticked already.
+    for (const name of ["Cover", "Clip"]) await p.getByRole("checkbox", { name: `Select ${name}`, exact: true }).first().click();
+    await title.filter({ hasText: /^2 selected$/ }).waitFor();
+    await p.getByRole("checkbox", { name: "Select Clip", exact: true }).first().click();
+    await title.filter({ hasText: /^Cover$/ }).waitFor();
+    await p.keyboard.press("Escape");
+
+    // A part of a hidden group shows while it is selected.
+    await p.getByRole("tab", { name: /^All parts/ }).click();
+    const part = p.locator(".studio-list-row-wrap").filter({ hasText: "Bracket" });
+    await part.filter({ hasText: "Hidden" }).waitFor();
+    await part.getByRole("checkbox").click();
+    await red(true, "selected");
+    assert.equal(await part.getByRole("checkbox").getAttribute("aria-checked"), "true");
+    await p.keyboard.press("Escape");
+    await red(false, "cleared");
+    await p.getByRole("tab", { name: /^Changes/ }).click();
+
+    await p.getByRole("button", { name: /Collapse inspector/ }).first().click();
+    await p.getByRole("button", { name: "Removed hidden · Show" }).click();
+    await red(true, "all shown");
+    await p.getByRole("button", { name: /^Open inspector/ }).click();
+    assert.doesNotMatch(await linkOf(p), /without=/);
+    await onlyGroup(p, "Added");
+    assert.equal(await trigger.getAttribute("data-tip"), "Added");
+    await red(false, "only added");
+    await compareFiles(p, [before, after]);
+    assert.equal(await trigger.getAttribute("data-tip"), "All changes", "each comparison starts with everything shown");
+
+    // One part can be in several groups, such as a removed screw whose quantity changed too. Its color decides.
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8&without=removed,nonsense");
+    await trigger.and(p.locator('[data-tip="7 of 8 groups"]')).waitFor();
+    await red(false, "a link");
+    const fits = () => p.evaluate(() => {
+      const [stage, bar, last] = [".studio-viewport-area", ".studio-bottom-bar", ".studio-bottom-bar > :last-child"].map((s) => document.querySelector(s).getBoundingClientRect());
+      return bar.left >= stage.left && bar.right <= stage.right && last.right <= bar.right;
+    });
+    for (const width of [1100, 901, 700]) {
+      await p.setViewportSize({ width, height: 800 });
+      assert.ok(await fits(), `the bar fits at ${width}px`);
+    }
+
+    // On a phone two fingers pan, and the bar has no button for it.
+    const phone = await browser.newPage({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    phone.setDefaultTimeout(30000);
+    await phone.goto(root + "studio/?sample=gantry-review");
+    await phone.locator(".studio-stage canvas").waitFor();
+    assert.equal(await phone.getByRole("button", { name: "Pan", exact: true }).count(), 0);
+    const touch = await phone.context().newCDPSession(phone);
+    const drag = async (...fingers) => {
+      const send = (type, x) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : fingers.map((at, id) => ({ x: at + x, y: 380, id })) });
+      await send("touchStart", 0);
+      for (let x = 10; x <= 60; x += 10) await send("touchMove", x);
+      await send("touchEnd");
+      await phone.waitForTimeout(600);
+      return new URL(await linkOf(phone)).searchParams.get("cam").split(",").slice(3).map(Number);
+    };
+    const turned = await drag(150), panned = await drag(130, 210);
+    assert.ok(Math.hypot(...turned.map((n, i) => n - panned[i])) > 1, `two fingers pan: ${turned} to ${panned}`);
+    console.log("Studio shows the chosen groups in the list and in every view, keeps them in a link, and selects parts with their boxes");
+  } finally { await browser.close(); }
+}
+
+async function studioRowDrag() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const list = p.locator(".studio-list-scroll"), rows = list.locator("[data-rows]");
+    const on = () => rows.evaluateAll((all) => all.flatMap((row, i) => row.querySelector(".studio-row-tick").ariaChecked === "true" ? [i] : []));
+    const middle = async (row, tick) => {
+      const box = await row.boundingBox();
+      return [box.x + (tick ? 12 : 120), box.y + box.height / 2];
+    };
+    const drag = async (from, to, { tick = false, up = true } = {}) => {
+      await p.mouse.move(...await middle(rows.nth(from), tick));
+      await p.mouse.down();
+      for (const row of [to].flat()) await p.mouse.move(...await middle(rows.nth(row), tick), { steps: 5 });
+      if (up) await p.mouse.up();
+    };
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+    await rows.first().waitFor();
+    await drag(1, 4);
+    assert.deepEqual(await on(), [1, 2, 3, 4], "down");
+    await p.locator(".studio-inspector-title").filter({ hasText: /^4 selected$/ }).waitFor();
+    await drag(7, 6);
+    assert.deepEqual(await on(), [1, 2, 3, 4, 6, 7], "up, added to the rest");
+    await drag(2, 3, { tick: true });
+    assert.deepEqual(await on(), [1, 4, 6, 7], "from a box that is on, it takes out");
+    await drag(2, [5, 3]);
+    assert.deepEqual(await on(), [1, 2, 3, 4, 6, 7], "back over a row leaves it as it was");
+    await drag(5, [6, 5]);
+    assert.ok((await on()).includes(5), "the end of a drag on its first row is not a click");
+    await rows.nth(0).locator(".studio-list-row, .studio-group-main-btn").click();
+    assert.deepEqual(await on(), [0], "a click selects one");
+    await p.keyboard.press("Enter");
+    assert.deepEqual(await on(), [], "the keyboard still works after a drag");
+
+    // The list scrolls at its end, and the details wait until the drag is over.
+    await drag(2, 5, { up: false });
+    assert.equal(await p.locator(".studio-inspector").count(), 0);
+    const box = await list.boundingBox();
+    await p.mouse.move(box.x + 120, box.y + box.height + 20, { steps: 3 });
+    await p.waitForFunction(() => document.querySelector(".studio-list-scroll").scrollTop > 200);
+    await p.mouse.up();
+    await p.locator(".studio-inspector").waitFor();
+    const run = await on();
+    assert.ok(run.length > 10 && run[0] === 2 && run.at(-1) - run[0] === run.length - 1, `one run of rows: ${run}`);
+    await p.waitForFunction((i) => { // the last row stays in the list
+      const row = document.querySelectorAll(".studio-list-scroll [data-rows]")[i], a = row.getBoundingClientRect();
+      const b = row.closest(".studio-list-scroll").getBoundingClientRect();
+      return a.top >= b.top && a.bottom <= b.bottom + 1;
+    }, run.at(-1), { timeout: 5000 });
+    await p.keyboard.press("Escape");
+    await p.getByRole("tab", { name: /^All parts/ }).click();
+    await rows.first().waitFor();
+    await drag(0, 2);
+    assert.deepEqual(await on(), [0, 1, 2], "all parts");
+
+    // A finger selects along the boxes and scrolls the names.
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    phone.setDefaultTimeout(30000);
+    await phone.goto(root + "studio/?sample=voron-tap-r6-r8");
+    await phone.locator(".studio-topbar").waitFor();
+    if (!await phone.locator(".studio-cat-trigger").isVisible()) await phone.getByRole("button", { name: /^Open inspector/ }).tap();
+    const ticks = phone.locator(".studio-list-scroll .studio-row-tick");
+    await ticks.first().waitFor();
+    await phone.waitForTimeout(500);
+    const touch = await phone.context().newCDPSession(phone);
+    const swipe = async (x, from, to) => {
+      const send = (type, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await send("touchStart", from);
+      for (let i = 1; i <= 8; i++) await send("touchMove", from + (to - from) * i / 8);
+      await send("touchEnd");
+    };
+    const [first, last] = [await ticks.nth(1).boundingBox(), await ticks.nth(3).boundingBox()];
+    await swipe(first.x + 10, first.y + 20, last.y + 20);
+    await phone.locator(".studio-inspector-title").filter({ hasText: /^3 selected$/ }).waitFor();
+    await swipe(first.x + 150, last.y, first.y - 60);
+    await phone.waitForFunction(() => document.querySelector(".studio-list-scroll").scrollTop > 40);
+    assert.equal(await phone.locator(".studio-inspector-title").textContent(), "3 selected");
+    await phone.close();
+
+    // A part that was reshaped and moved shows until both groups are hidden, in the colors of the groups left.
+    const colors = async () => {
+      const png = await p.locator(".studio-stage").screenshot();
+      return p.evaluate(async (src) => {
+        const image = await createImageBitmap(await (await fetch(src)).blob());
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, image.width, image.height);
+        let orange = 0, blue = 0;
+        for (let k = 0; k < data.length; k += 4) {
+          if (data[k] > 1.5 * data[k + 1] && data[k + 1] > 1.5 * data[k + 2]) orange++;
+          if (data[k + 2] > 1.4 * data[k + 1] && data[k + 1] > data[k]) blue++;
+        }
+        return { orange, blue };
+      }, "data:image/png;base64," + png.toString("base64"));
+    };
+    const shown = async (without) => {
+      await p.goto(root + `studio/?sample=gantry-review${without ? `&without=${without}` : ""}`);
+      await rows.first().waitFor();
+      await p.waitForTimeout(1500);
+      return colors();
+    };
+    const all = await shown(""), unmoved = await shown("position_modified"), unshaped = await shown("geometry_modified");
+    const none = await shown("position_modified,geometry_modified");
+    assert.ok(all.orange > 50 && all.blue > 50);
+    assert.ok(unmoved.orange > 50 && unmoved.blue < all.blue / 20, "without Moved the reshaped surface stays");
+    assert.ok(unshaped.blue > 50 && unshaped.orange < all.orange / 20, "without Reshaped the move stays");
+    assert.ok(none.blue < all.blue / 20 && none.orange < all.orange / 20);
+    console.log("a drag selects rows with a mouse or a finger, and a part with two colors goes only with both");
   } finally { await browser.close(); }
 }

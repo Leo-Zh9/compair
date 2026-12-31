@@ -134,13 +134,14 @@ export async function checkResponsive() {
       await p.goto(root + "studio/?sample=jubilee-groovemount");
       await p.getByRole("region", { name: "Review progress" }).waitFor();
       const btn = name => p.getByRole("button", { name, exact: true });
+      const bar = ".studio-bottom-bar button:not(.studio-pan-btn), .studio-pan-btn:visible"; // phones have no Pan
       await btn("Collapse inspector").click();
       for (const theme of ["dark", "light"]) {
         if (theme === "light") await btn("Dark mode").click();
         await p.locator(`.studio-root[data-studio-theme=${theme}]`).waitFor();
         for (const size of sizes) {
           await resize(size, theme, "Studio");
-          await fits(".studio-topbar-left button, .studio-topbar-right button:visible, .studio-layout-btn, .studio-bottom-bar button");
+          await fits(".studio-topbar-left button, .studio-topbar-right button:visible, .studio-layout-btn, " + bar);
           await contained(".studio-topbar-left");
           await contained(".studio-mode-group");
           assert.ok(await p.locator(".studio-files-trigger").evaluate(el => el.clientWidth >= 28), `${context}: file intake collapsed`);
@@ -153,7 +154,7 @@ export async function checkResponsive() {
             await btn("Keyboard shortcuts").click();
           }
           if (touch || size[0] <= 900) {
-            const small = await p.locator(".studio-topbar :is(a, button):visible, .studio-bottom-bar button").evaluateAll(nodes => nodes.flatMap(el => {
+            const small = await p.locator(".studio-topbar :is(a, button):visible, " + bar).evaluateAll(nodes => nodes.flatMap(el => {
               const b = el.getBoundingClientRect();
               return Math.min(b.width, b.height) < 43.5 ? [`${el.getAttribute("aria-label") || el.textContent}: ${b.width}x${b.height}`] : [];
             }));
@@ -167,7 +168,7 @@ export async function checkResponsive() {
           await fits(".studio-tray, .studio-ruler, .studio-vernier-input");
           await btn("Standard").click();
           await btn("Side by side").click();
-          await fits(".studio-bottom-bar button");
+          await fits(bar);
           await btn("Single view").click();
           await p.getByRole("button", { name: /Open inspector panel/ }).click();
           await fits(".studio-panel");

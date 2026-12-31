@@ -103,6 +103,9 @@ export interface VernierScrubberProps {
   activeLabel: string;
   hiddenCount: number;
   onShowAllHidden: () => void;
+  /** Names the hidden groups of changes. */
+  hiddenGroups: string;
+  onShowAllGroups: () => void;
   /** Nothing is open yet, so the loading bar takes the middle of the stage. */
   empty?: boolean;
   progressMessage?: string | null;
@@ -130,6 +133,8 @@ export function VernierScrubber({
   activeLabel,
   hiddenCount,
   onShowAllHidden,
+  hiddenGroups,
+  onShowAllGroups,
   empty,
   progressMessage,
   onCancelProgress,
@@ -208,7 +213,38 @@ export function VernierScrubber({
   const showWipeTray = !progressMessage && layout === "single" && singleMode === "wipe";
   const showOverlayTray = !progressMessage && layout === "single" && singleMode === "overlay";
   const showHiddenBtn = !progressMessage && hiddenCount > 0;
-  const hasTray = !!progressMessage || showWipeTray || showOverlayTray || showHiddenBtn;
+  const showGroupsBtn = !progressMessage && !!hiddenGroups;
+  const hasTray = !!progressMessage || showWipeTray || showOverlayTray || showHiddenBtn || showGroupsBtn;
+
+  const partButtons = (
+    <>
+      <button
+        type="button"
+        className="studio-bar-btn"
+        aria-pressed={fadeUnchanged}
+        onClick={onToggleFade}
+        {...studioHint(studioActions.fade)}
+        aria-label={studioActions.fade.label}
+      >
+        <IconFade />
+        <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
+      </button>
+
+      {onToggleDragMode && (
+        <button
+          type="button"
+          className="studio-bar-btn studio-pan-btn"
+          aria-pressed={dragMode === "pan"}
+          onClick={onToggleDragMode}
+          {...studioHint(studioActions.pan)}
+          aria-label={studioActions.pan.label}
+        >
+          <IconPan />
+          <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
+        </button>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -322,7 +358,8 @@ export function VernierScrubber({
                       className="studio-overlay-btn"
                       aria-pressed={overlayFocus === "new"}
                       onClick={() => onOverlayFocus("new")}
-                      title={`Bring ${activeLabel} to front (Space)`}
+                      data-tip={`Bring ${activeLabel} to front`}
+                      data-key="Space"
                     >
                       {activeLabel}
                     </button>
@@ -331,11 +368,21 @@ export function VernierScrubber({
                       className="studio-overlay-btn"
                       aria-pressed={overlayFocus === "old"}
                       onClick={() => onOverlayFocus("old")}
-                      title={`Bring ${baseLabel} to front (Space)`}
+                      data-tip={`Bring ${baseLabel} to front`}
+                      data-key="Space"
                     >
                       {baseLabel}
                     </button>
                   </div>
+                </div>
+              )}
+
+              {showGroupsBtn && (
+                <div ref={leaves} className="studio-tray studio-surface-bar">
+                  <button type="button" className="studio-tray-btn" onClick={onShowAllGroups} data-tip="Show all changes">
+                    <IconEye />
+                    <span className="studio-tabular">{hiddenGroups} hidden · Show</span>
+                  </button>
                 </div>
               )}
 
@@ -345,7 +392,7 @@ export function VernierScrubber({
                     type="button"
                     className="studio-tray-btn"
                     onClick={onShowAllHidden}
-                    title="Restore all hidden parts"
+                    data-tip="Restore all hidden parts"
                   >
                     <IconEye />
                     <span className="studio-tabular">Show {hiddenCount} hidden</span>
@@ -377,7 +424,7 @@ export function VernierScrubber({
                   className="studio-mode-btn"
                   aria-pressed={singleMode === m}
                   onClick={() => onSingleMode(m)}
-                  title={studioHint(studioActions[m])}
+                  {...studioHint(studioActions[m])}
                   aria-keyshortcuts={studioActions[m].key}
                 >
                   {studioActions[m].label}
@@ -387,31 +434,7 @@ export function VernierScrubber({
 
             <span className="studio-tray-sep" aria-hidden="true" />
 
-            <button
-              type="button"
-              className="studio-bar-btn"
-              aria-pressed={fadeUnchanged}
-              onClick={onToggleFade}
-              title={studioHint(studioActions.fade)}
-              aria-label={studioActions.fade.label}
-            >
-              <IconFade />
-              <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
-            </button>
-
-            {onToggleDragMode && (
-              <button
-                type="button"
-                className="studio-bar-btn"
-                aria-pressed={dragMode === "pan"}
-                onClick={onToggleDragMode}
-                title={studioHint(studioActions.pan)}
-                aria-label={studioActions.pan.label}
-              >
-                <IconPan />
-                <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
-              </button>
-            )}
+            {partButtons}
 
             <span className="studio-tray-sep" aria-hidden="true" />
 
@@ -419,7 +442,7 @@ export function VernierScrubber({
               type="button"
               className="studio-bar-btn"
               onClick={onFitAll}
-              title={studioHint(studioActions.reset)}
+              {...studioHint(studioActions.reset)}
               aria-label={studioActions.reset.label}
             >
               <IconFit />
@@ -433,38 +456,15 @@ export function VernierScrubber({
               className="studio-bar-btn studio-sync-btn"
               aria-pressed={synced}
               aria-keyshortcuts={studioActions.sync.key}
-              title={studioHint(studioActions.sync)}
+              {...studioHint(studioActions.sync)}
+              aria-label={studioActions.sync.label}
               onClick={onToggleSync}
             >
               {synced ? <IconLink /> : <IconUnlink />}
               <span>{studioActions.sync.label}</span>
             </button>
 
-            <button
-              type="button"
-              className="studio-bar-btn"
-              aria-pressed={fadeUnchanged}
-              onClick={onToggleFade}
-              title={studioHint(studioActions.fade)}
-              aria-label={studioActions.fade.label}
-            >
-              <IconFade />
-              <span className="studio-bar-fade-label-full">{studioActions.fade.label}</span>
-            </button>
-
-            {onToggleDragMode && (
-              <button
-                type="button"
-                className="studio-bar-btn"
-                aria-pressed={dragMode === "pan"}
-                onClick={onToggleDragMode}
-                title={studioHint(studioActions.pan)}
-                aria-label={studioActions.pan.label}
-              >
-                <IconPan />
-                <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
-              </button>
-            )}
+            {partButtons}
 
             <span className="studio-tray-sep" aria-hidden="true" />
 
@@ -472,7 +472,7 @@ export function VernierScrubber({
               type="button"
               className="studio-bar-btn"
               onClick={onFitAll}
-              title={studioHint(studioActions.reset)}
+              {...studioHint(studioActions.reset)}
               aria-label={studioActions.reset.label}
             >
               <IconFit />

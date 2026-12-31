@@ -15,7 +15,7 @@ export const studioActions = {
 } as const;
 
 export const studioHint = ({ label, key }: { label: string; key: string }) =>
-  `${label} (${key === "Escape" ? "Esc" : key})`;
+  ({ "data-tip": label, "data-key": key === "Escape" ? "Esc" : key });
 
 // Whether a click adds to the selection instead of replacing it.
 export const addsToSelection = (e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => e.shiftKey || e.metaKey || e.ctrlKey;

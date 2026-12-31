@@ -32,6 +32,16 @@ export function paintedChanges(changes: Category[], hidden: ReadonlySet<Category
   return (both ? [first, "position_modified" as const] : [first]).filter((category) => !hidden.has(category));
 }
 
+// Whether the hidden groups take a part out of the view. A part shows until all its colors are hidden. One without a color
+// always shows. A line of a drawing has a single color.
+export function inHiddenGroups(scene: Scene, report: Report, side: Side, i: number, hidden: ReadonlySet<Category>) {
+  if (!hidden.size) return false;
+  const { s } = scene[side][i];
+  if (scene.flat) return !!s && hidden.has(s);
+  const changes = occurrenceChanges(scene, report)[side][i];
+  return paintedChanges(changes).length > 0 && !paintedChanges(changes, hidden).length;
+}
+
 // Some assemblies include alternate hardware at the same location. Group only
 // matching shapes with coincident world bounds in the same revision. Keep the
 // report, placement IDs and per-face comparisons independent of this display rule.

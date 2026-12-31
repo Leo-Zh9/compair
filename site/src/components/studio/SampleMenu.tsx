@@ -42,7 +42,7 @@ export function SampleMenu({ current, onOpen }: { current: string; onOpen: (id: 
   return (
     <div className="studio-sample-menu" ref={root} onKeyDown={onKeyDown}>
       <button type="button" ref={trigger} className="studio-sample-trigger" aria-haspopup="listbox" aria-expanded={open}
-        title="Switch sample" onClick={() => setOpen(v => !v)}>
+        data-tip="Switch sample" onClick={() => setOpen(v => !v)}>
         <span className="sr-only">Sample: </span>
         <span className="studio-files-trigger-name">{STUDIO_SAMPLES.find(sample => sample.id === current)?.label}</span>
         <span className="studio-chevron" aria-hidden="true"><IconChevronDown /></span>

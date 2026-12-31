@@ -588,8 +588,8 @@ function pickPart(raycaster: Raycaster, targets: Group[], camera: PerspectiveCam
 }
 
 // The change that the color under the pointer stands for.
-const shownChange = ({ changes, surface }: PickMeta) => {
-  const [first, rest] = paintedChanges(changes);
+const shownChange = ({ changes, surface }: PickMeta, hidden: ReadonlySet<Category>) => {
+  const [first, rest] = paintedChanges(changes, hidden);
   return surface === "same" ? rest ?? first : first;
 };
 
@@ -617,6 +617,7 @@ export interface StudioViewportProps {
   selection: SelectedTarget[]; // the last one is the one in the panel
   isolated: boolean;
   hiddenKeys: Set<string>;
+  hiddenCats: Set<Category>;
   synced: boolean;
   dragMode?: DragMode;
   fitKey: number;
@@ -664,6 +665,7 @@ function StudioEngine({
   selection,
   isolated,
   hiddenKeys,
+  hiddenCats,
   synced,
   dragMode = "orbit",
   fitKey,
@@ -905,7 +907,9 @@ function StudioEngine({
         const isSel = selectedMatches.some((match) =>
           match.variantId === pane.variantId ? match[pane.side].has(meta.occIndex) : match.keys.has(meta.partKey));
 
-        if (isolated && hasSelection && !isSel) {
+        // A part goes with the groups of its colors, and shows while it is selected.
+        const shownChanges = paintedChanges(meta.changes, isSel ? undefined : hiddenCats);
+        if (!isSel && ((isolated && hasSelection) || (!shownChanges.length && paintedChanges(meta.changes).length > 0))) {
           mesh.visible = false;
           pane.edges[idx].visible = false;
           return;
@@ -968,7 +972,7 @@ function StudioEngine({
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSolid;
           }
         } else {
-          const [painted, rest] = paintedChanges(meta.changes);
+          const [painted, rest] = shownChanges;
           if (painted === "geometry_modified") {
             mat = !bg.marked ? bank.byCat.get(painted)! : rest ? bank.reshapedMoved : bank.reshaped;
             edgeMat = isSel ? bank.edgeSelected : bank.edgeReshaped;
@@ -1012,6 +1016,7 @@ function StudioEngine({
     hasSelection,
     isolated,
     hiddenKeys,
+    hiddenCats,
     invalidate,
   ]);
 
@@ -1472,6 +1477,7 @@ function StudioEngine({
   }, [spotOutline, invalidate]);
 
   const previousFocusKey = useRef(0);
+  const framedCount = useRef(0);
   const previousGuidedRequest = useRef(guidedRequest);
   const guidedGoal = useRef<typeof goalRef.current>(null);
   useEffect(() => {
@@ -1526,8 +1532,11 @@ function StudioEngine({
       onGuidedUnavailable?.();
       return;
     }
+    // Several parts are framed again as each one comes or goes. A single part keeps the distance from before.
+    const several = selection.length > 1 || framedCount.current > 1;
+    framedCount.current = selection.length;
     // A tall view shows little across, so a distance kept from before must still fit the whole selection.
-    const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : userZoomedRef.current || hadSelectionRef.current
+    const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : !several && (userZoomedRef.current || hadSelectionRef.current)
       ? Math.max(currentDist, aspect < 1 ? autoDist : radius * 1.4) : autoDist);
     wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     hadSelectionRef.current = true;
@@ -1572,7 +1581,7 @@ function StudioEngine({
     };
 
     const metaToTarget = (hit: PickMeta) =>
-      targetAt(variants.find((x) => x.id === hit.variantId) ?? activeVariant, hit.side, hit.occIndex, hit.partKey, shownChange(hit));
+      targetAt(variants.find((x) => x.id === hit.variantId) ?? activeVariant, hit.side, hit.occIndex, hit.partKey, shownChange(hit, hiddenCats));
 
     const pickAt = (clientX: number, clientY: number, paneIdx: number | null): PickMeta | null => {
       if (layout === "split" && paneIdx !== null) {
@@ -1632,7 +1641,7 @@ function StudioEngine({
       el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
       if (!hit) { onHover(null); return; }
       const v = variants.find((variant) => variant.id === hit.variantId) ?? activeVariant;
-      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex, shownChange(hit));
+      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex, shownChange(hit, hiddenCats));
       const resolvedName = chIdx >= 0
         ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
         : cleanDisplayName(hit.name);
@@ -2145,7 +2154,7 @@ export function StudioViewport(props: StudioViewportProps) {
                                 setDraftName(p.title);
                                 setEditingPaneId(p.id);
                               }}
-                              title={canRename ? "Double-click to rename" : undefined}
+                              data-tip={canRename ? "Double-click to rename" : undefined}
                             >
                               {p.title}
                             </span>
@@ -2154,7 +2163,7 @@ export function StudioViewport(props: StudioViewportProps) {
                                 type="button"
                                 className="studio-inline-rename-btn"
                                 aria-label={`Rename ${p.title}`}
-                                title="Rename"
+                                data-tip="Rename"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setDraftName(p.title);
@@ -2179,7 +2188,7 @@ export function StudioViewport(props: StudioViewportProps) {
                             e.stopPropagation();
                             setResetPaneKey((prev) => ({ pane: idx, seq: (prev?.seq ?? 0) + 1 }));
                           }}
-                          title={`Reset ${p.title} camera`}
+                          data-tip={`Reset ${p.title} camera`}
                         >
                           Reset
                         </button>
