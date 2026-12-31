@@ -18,9 +18,7 @@ async function open({ href = site + "/studio/", acted = true, webdriver = false,
   const page = {
     sent, tab, day, listeners,
     kinds: () => sent.map(([, options]) => options.body),
-    act(name = "pointerdown", isTrusted = true, on = ".studio-viewport-area") {
-      listeners.get(name)?.({ isTrusted, target: { closest: (places) => places.split(", ").includes(on) || null } });
-    },
+    act: (name = "pointerdown", isTrusted = true) => listeners.get(name)?.({ isTrusted }),
   };
   const values = {
     window: {
@@ -60,14 +58,14 @@ test("nothing is counted at another address or for a script", async () => {
     "https://compair-git-main-leo.vercel.app/", "http://compair-cad.vercel.app/", "https://compair-cad.vercel.app.evil.com/",
     "https://compair-cad.vercel.app:8443/"]) {
     const page = await open({ href });
-    page.used("sample", "a");
+    page.used("pull-request", "a");
     assert.deepEqual(page.sent, [], href);
   }
   const copy = await open({ href: "https://leo-zh9.github.io/compair/studio/" });
   copy.used("own-files", "a");
   assert.equal(copy.sent[0][0], site + "/api/used/", "the copy on GitHub Pages counts at the site");
   const page = await open({ webdriver: true, acted: false });
-  page.used("sample", "a");
+  page.used("pull-request", "a");
   page.act();
   assert.deepEqual([page.sent, page.tab.map.size], [[], 0]);
 });
@@ -75,15 +73,12 @@ test("nothing is counted at another address or for a script", async () => {
 test("a comparison waits for the first action, and only the latest one waits", async () => {
   for (const action of ["pointerdown", "keydown", "wheel"]) {
     const page = await open({ acted: false });
-    page.used("sample", "a");
+    page.used("pull-request", "a");
     page.used("own-files", "b");
     page.act(action, false);
     assert.deepEqual([page.sent, page.tab.map.size], [[], 0], "an event from a script is no action");
     page.act(action);
     assert.deepEqual(page.kinds(), ["own-files"]);
-    page.used("sample", "a");
-    page.act(action);
-    assert.deepEqual(page.kinds(), ["own-files", "sample"]);
   }
 });
 
@@ -93,19 +88,6 @@ test("after an action nothing waits", async () => {
   page.act();
   page.used("own-files", "b");
   assert.deepEqual(page.kinds(), ["pull-request", "own-files"]);
-});
-
-test("a sample counts when someone works with the model or its changes", async () => {
-  for (const place of [".studio-viewport-area", ".studio-panel"]) {
-    const page = await open();
-    page.used("sample", "a");
-    page.act("pointerdown", true, "header");
-    page.act("keydown", true, "body");
-    assert.deepEqual(page.sent, []);
-    page.act("wheel", true, place);
-    page.act("wheel", true, place);
-    assert.deepEqual(page.kinds(), ["sample"]);
-  }
 });
 
 test("a comparison that waited over a reload counts at the first action", async () => {
@@ -120,36 +102,36 @@ test("a comparison that waited over a reload counts at the first action", async 
 
 test("the same comparison counts once in a tab and a day", async () => {
   const first = await open();
-  for (const [kind, thing] of [["sample", "a"], ["sample", "a"], ["own-files", "a"], ["sample", "b"], ["sample", "a"]]) first.used(kind, thing), first.act();
-  assert.deepEqual(first.kinds(), ["sample", "own-files", "sample"]);
-  assert.deepEqual(JSON.parse(first.tab.map.get("compair:used")), ["2026-01-02", "sample a", "own-files a", "sample b"]);
+  for (const [kind, thing] of [["pull-request", "a"], ["pull-request", "a"], ["own-files", "a"], ["pull-request", "b"], ["pull-request", "a"]]) first.used(kind, thing);
+  assert.deepEqual(first.kinds(), ["pull-request", "own-files", "pull-request"]);
+  assert.deepEqual(JSON.parse(first.tab.map.get("compair:used")), ["2026-01-02", "pull-request a", "own-files a", "pull-request b"]);
 
   const next = await open({ tab: first.tab });
-  next.used("sample", "a"), next.act();
+  next.used("pull-request", "a");
   assert.deepEqual(next.sent, []);
   next.day = "2026-01-03";
-  next.used("sample", "a"), next.act();
-  next.used("sample", "a"), next.act();
-  assert.deepEqual(next.kinds(), ["sample"]);
-  assert.deepEqual(JSON.parse(next.tab.map.get("compair:used")), ["2026-01-03", "sample a"]);
+  next.used("pull-request", "a");
+  next.used("pull-request", "a");
+  assert.deepEqual(next.kinds(), ["pull-request"]);
+  assert.deepEqual(JSON.parse(next.tab.map.get("compair:used")), ["2026-01-03", "pull-request a"]);
 
   const other = await open();
-  other.used("sample", "a"), other.act();
-  assert.deepEqual(other.kinds(), ["sample"], "another tab counts again");
+  other.used("pull-request", "a");
+  assert.deepEqual(other.kinds(), ["pull-request"], "another tab counts again");
 });
 
 test("without storage the page itself remembers", async () => {
   const fail = () => { throw new Error("blocked"); };
-  const full = { ...storage('["2026-01-02","sample b"]'), setItem: fail };
+  const full = { ...storage('["2026-01-02","pull-request b"]'), setItem: fail };
   for (const tab of [{ getItem: fail, setItem: fail }, full, storage("{"), storage("null"), storage("7"), storage('{"0":"2026-01-02"}')]) {
     const page = await open({ tab });
-    for (let i = 0; i < 2; i++) page.used("sample", "a"), page.act();
-    assert.deepEqual(page.kinds(), ["sample"]);
+    for (let i = 0; i < 2; i++) page.used("pull-request", "a");
+    assert.deepEqual(page.kinds(), ["pull-request"]);
   }
   const page = await open();
   Object.defineProperty(globalThis, "sessionStorage", { get: fail, configurable: true });
-  for (let i = 0; i < 2; i++) page.used("sample", "a"), page.act();
-  assert.deepEqual(page.kinds(), ["sample"]);
+  for (let i = 0; i < 2; i++) page.used("pull-request", "a");
+  assert.deepEqual(page.kinds(), ["pull-request"]);
 });
 
 test("a request that fails changes nothing", async () => {

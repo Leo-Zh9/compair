@@ -6,21 +6,21 @@ const cells = (text) => text.split("\n").map((line) => line.trim().split(/\s{2,}
 
 test("a line for each day with a comparison, newest last, and the totals", () => {
   const text = table([
-    "2027-01-09 sample", "4", "2026-12-30 own-files", "12", "2027-01-09 pull-request", "1", "2026-12-30 sample", "3",
+    "2027-01-09 own-files", "4", "2026-12-30 own-files", "12", "2027-01-09 pull-request", "1",
     "2027-01-09 action", "7", "2027-01-09 command-line", "2",
   ]);
   assert.deepEqual(cells(text), [
-    ["day (UTC)", "own files", "samples", "pull requests", "Action", "command line", "total"],
-    ["2026-12-30", "12", "3", "0", "0", "0", "15"],
-    ["2027-01-09", "0", "4", "1", "7", "2", "14"],
-    ["total", "12", "7", "1", "7", "2", "29"],
+    ["day (UTC)", "own files", "pull requests", "Action", "command line", "total"],
+    ["2026-12-30", "12", "0", "0", "0", "12"],
+    ["2027-01-09", "4", "1", "7", "2", "14"],
+    ["total", "16", "1", "7", "2", "26"],
   ]);
   assert.equal(new Set(text.split("\n").map((line) => line.length)).size, 1);
 });
 
 test("unknown fields are ignored", () => {
-  const known = ["2026-12-30 sample", "3"];
-  const unknown = ["2026-12-30 other", "9", "2026-12-31 constructor", "9", "sample", "9", "2026-12-30 sample x", "9", "", "9"];
+  const known = ["2026-12-30 own-files", "3"];
+  const unknown = ["2026-12-30 other", "9", "2026-12-31 constructor", "9", "own-files", "9", "2026-12-30 own-files x", "9", "2026-12-30 sample", "9", "", "9"];
   assert.equal(table([...unknown, ...known]), table(known));
 });
 

@@ -1,6 +1,6 @@
 import { SITE_URL } from "./site.ts";
 
-export type Use = "own-files" | "sample" | "pull-request";
+export type Use = "own-files" | "pull-request";
 
 const KEY = "compair:used";
 const COPY = "https://leo-zh9.github.io"; // the same site on GitHub Pages
@@ -14,16 +14,15 @@ if (typeof window !== "undefined")
 function act(event: Event) {
   if (!event.isTrusted) return;
   acted = true;
-  // Studio opens a sample by itself, so a sample counts when someone works with it.
-  if (waiting && (waiting[0] !== "sample" || (event.target as Element).closest?.(".studio-viewport-area, .studio-panel"))) count();
+  count();
 }
 
-// Called when a comparison is shown. The kind is all that is sent. What was compared stays in this
-// tab, so that the same comparison counts once a day.
+// Called when a comparison of someone's own files or of a pull request is shown. Samples do not count.
+// The kind is all that is sent. What was compared stays in this tab, so that the same comparison counts once a day.
 export function used(kind: Use, thing: string): void {
   if (navigator.webdriver || ![new URL(SITE_URL).origin, COPY].includes(location.origin)) return;
   waiting = [kind, thing];
-  if (acted && kind !== "sample") count();
+  if (acted) count();
 }
 
 function count() {

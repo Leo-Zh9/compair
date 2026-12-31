@@ -1,7 +1,7 @@
 // Counts finished comparisons and runs by kind and day. Only the kind, the day and the count are stored.
 // The site and its copy on GitHub Pages
 const SITES = ["https://compair-cad.vercel.app", "https://leo-zh9.github.io"];
-const PAGES = ["own-files", "sample", "pull-request"] as const;
+const PAGES = ["own-files", "pull-request"] as const;
 // The GitHub Action, the compair program and review.mjs. They are no browsers and send no origin.
 const TOOLS = ["action", "command-line"] as const;
 const LONGEST = 12;

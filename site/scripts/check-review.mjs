@@ -577,7 +577,7 @@ async function previewNames() {
   }
 }
 
-// A finished comparison counts once in a tab, after an action, by its kind alone. The real address is answered by the local build.
+// A finished comparison of own files or a pull request counts once in a tab, after an action, by its kind alone. A sample does not count. The real address is answered by the local build.
 async function countedUse() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/"), site = "https://compair-cad.vercel.app/";
@@ -619,13 +619,8 @@ async function countedUse() {
       await ready(p);
       await counts(p);
       await p.mouse.click(700, 450);
-      await counts(p, "sample");
-      if (answer === "counted") {
-        await p.reload();
-        await ready(p);
-        await p.mouse.click(700, 450);
-        await counts(p);
-      }
+      await listed(p).first().click();
+      await counts(p);
       await compareFiles(p, [mesh("secret-old.obj", 20), mesh("secret-new.obj", 24)]);
       await listed(p).first().waitFor();
       await counts(p, "own-files");
@@ -633,25 +628,15 @@ async function countedUse() {
         await compareFiles(p, [mesh("secret-1.obj", 20), mesh("secret-2.obj", 24)]);
         await counts(p);
 
-        // Nobody chose the first sample of Studio, or the one behind the setup window. It counts once someone works with it.
         const other = await open();
-        for (const address of ["studio/?sample=voron-tap-r6-r8&setup=1", "studio/"]) {
-          await other.goto(site + address);
-          await ready(other);
-          await other.keyboard.press("Shift");
-          await counts(other);
-        }
-        await other.locator(".studio-sample-trigger").click();
-        await counts(other);
-        await other.keyboard.press("Escape");
-        await other.mouse.click(700, 450);
-        await counts(other, "sample");
+        await other.goto(site + "studio/");
+        await ready(other);
         await other.locator(".studio-sample-trigger").click();
         await other.getByRole("option", { name: "Voron Tap", exact: true }).click();
         await other.waitForURL(site + "studio/?sample=voron-tap-r6-r8");
         await ready(other);
         await listed(other).first().click();
-        await counts(other, "sample");
+        await counts(other);
 
         await other.goto("about:blank");
         await other.goto(site + "studio/?preview=1#" + new URLSearchParams({
