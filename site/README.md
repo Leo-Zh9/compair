@@ -2,7 +2,7 @@
 
 The [homepage](https://compair-cad.vercel.app/) introduces Compair with a before-and-after example. [Studio](https://compair-cad.vercel.app/studio/) is the viewer for samples, local files and public pull requests. Local files stay on the device.
 
-The samples are Jubilee Extruder (the default), Gantry · 3 Versions, Stealthburner CW2 and Voron Tap. Their reports come from the exact STEP pipeline and are stored in `public/samples/`. The three gantry versions are made in the browser from one designed pair.
+The samples are Tourniquet · 3MF (the default), Rover Mount · STL, Satellite Frame · STEP and House Floor · DXF. Their reports come from the comparison that runs in the browser and are stored in `public/samples/`. The earlier samples, with reports from the exact STEP pipeline, open only from a link.
 
 ## Development
 
@@ -72,6 +72,14 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 
 ## Maintain the samples
 
+The samples in the menu come from `scripts/file-samples.json`, which names two public commits for each. To add one:
+
+1. Add it to that file. Its license needs a text in `licenses/`.
+2. Run `node scripts/build-file-samples.ts <name>` from `site/`. It fetches both files, compares them as Studio does and writes the sample.
+3. List it in `src/components/studio/studioSamples.ts` and in `src/lib/analytics.ts`.
+
+### Samples of the exact STEP pipeline
+
 Run these commands from the repository root.
 
 1. Add the sample to `site/scripts/samples.json` and its revision pair to `datasets/manifest.json`.
@@ -96,7 +104,7 @@ To remove a sample, remove its configuration, its directory and its file in `tes
 python3 site/scripts/build_index.py site/scripts/samples.json datasets/manifest.json site/public/samples site/src/sample-index.json
 ```
 
-Publish only samples whose licenses allow redistribution. The public hardware samples are GPL-3.0 or CC-BY-4.0. The generated gantry has the repository's MIT license. Source notices and full license texts stay beside each sample.
+Publish only samples whose licenses allow redistribution. The public hardware samples are Apache-2.0, CC-BY-4.0, CC-BY-SA-4.0, CERN-OHL-S-2.0 or GPL-3.0. The generated gantry has the repository's MIT license. Source notices and full license texts stay beside each sample.
 
 ## Licenses
 

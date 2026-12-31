@@ -52,6 +52,7 @@ export async function loadSample(name: string, signal?: AbortSignal): Promise<{ 
   ]);
   signal?.throwIfAborted();
   const scene: Scene = {
+    flat: sceneJson.flat,
     pairs: sceneJson.pairs,
     registration: sceneJson.registration,
     meshes: unpack(sceneJson.meshes, bin),

@@ -14,10 +14,14 @@ export const pages = [
   "/studio/sample/doomcube-frame",
   "/studio/sample/gantry-3way",
   "/studio/sample/gantry-review",
+  "/studio/sample/glia-tourniquet",
   "/studio/sample/jubilee-groovemount",
+  "/studio/sample/oresat-3u-frame",
+  "/studio/sample/rover-encoder-mount",
   "/studio/sample/stealthburner-cw2",
   "/studio/sample/stealthchanger-sb-backplate",
   "/studio/sample/voron-tap-r6-r8",
+  "/studio/sample/wikihouse-floor",
 ] as const;
 export type Page = (typeof pages)[number];
 

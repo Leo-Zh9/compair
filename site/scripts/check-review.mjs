@@ -654,8 +654,8 @@ async function countedUse() {
         await other.mouse.click(700, 450);
         await counts(other, "sample");
         await other.locator(".studio-sample-trigger").click();
-        await other.getByRole("option", { name: "Voron Tap", exact: true }).click();
-        await other.waitForURL(site + "studio/?sample=voron-tap-r6-r8");
+        await other.getByRole("option", { name: "House Floor · DXF", exact: true }).click();
+        await other.waitForURL(site + "studio/?sample=wikihouse-floor");
         await ready(other);
         await listed(other).first().click();
         await counts(other, "sample");
@@ -1440,9 +1440,9 @@ async function mainReview() {
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.locator(".studio-files-trigger").click();
-    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Jubilee Extruder" }).click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Tourniquet · 3MF" }).click();
     await p.getByRole("group", { name: "Detected changes" }).waitFor();
-    assert.equal(p.url(), root + "studio/?sample=jubilee-groovemount");
+    assert.equal(p.url(), root + "studio/?sample=glia-tourniquet");
     assert.equal(await p.getByText("Unrelated local label", { exact: true }).count(), 0);
     assert.equal(await p.getByRole("region", { name: "Selected part details" }).count(), 0);
     // A link of the earlier viewer opens in Studio, without guessing its numbered change.
@@ -1859,9 +1859,9 @@ async function mainReview() {
       await ready(p);
       for (const name of [/All parts/, "Report", /Changes/]) await p.getByRole("tab", { name }).click();
       await expect("studio/sample/voron-tap-r6-r8", "https://github.com/");
-      await sample("Jubilee Extruder");
-      await p.waitForURL(site + "studio/?sample=jubilee-groovemount");
-      await expect("studio/sample/jubilee-groovemount");
+      await sample("Tourniquet · 3MF");
+      await p.waitForURL(site + "studio/?sample=glia-tourniquet");
+      await expect("studio/sample/glia-tourniquet");
       await p.goto(site + "compare/?files=1#source=https://github.com/acme/secret-robot/pull/4821", { referer: from });
       await expect("studio/files", "https://github.com/");
       await choose("secret-old.sldprt", "secret-new.sldprt");
@@ -1895,12 +1895,12 @@ async function mainReview() {
       await files.getByRole("button", { name: "Compare", exact: true }).click();
       await changes.waitFor();
       await expect("studio/own-files");
-      await sample("Voron Tap");
-      await p.waitForURL(site + "studio/?sample=voron-tap-r6-r8");
-      await expect("studio/sample/voron-tap-r6-r8");
+      await sample("House Floor · DXF");
+      await p.waitForURL(site + "studio/?sample=wikihouse-floor");
+      await expect("studio/sample/wikihouse-floor");
       await p.goto(site + "studio/");
       await changes.waitFor();
-      await expect("studio/sample/jubilee-groovemount", "");
+      await expect("studio/sample/glia-tourniquet", "");
       await compareFiles(p, [base, head]);
       await expect("studio/own-files");
       await p.goto(site + "studio/?sample=doomcube-frame");
@@ -2725,7 +2725,7 @@ async function studioDecisionPersistence() {
     const intake = p.locator(".studio-files-trigger");
     const intakeDialog = p.getByRole("dialog", { name: "Files and versions" });
     const samples = intakeDialog.getByRole("region", { name: "Try a sample" });
-    const sampleNames = ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"];
+    const sampleNames = ["Tourniquet · 3MF", "Rover Mount · STL", "Satellite Frame · STEP", "House Floor · DXF"];
     const installedUrl = p.url();
     let sampleRequests = 0;
     const onSampleRequest = request => { if (request.url().includes("/samples/")) sampleRequests++; };
@@ -2767,19 +2767,19 @@ async function studioDecisionPersistence() {
       assert.equal(await selectedRow.getAttribute("data-review-change"), originalContext.row);
       assert.equal(await flag.getAttribute("aria-pressed"), "true");
     };
-    const failedSample = "**/samples/voron-tap-r6-r8/report.json";
+    const failedSample = "**/samples/wikihouse-floor/report.json";
     let release, started;
     const gate = new Promise(resolve => { release = resolve; });
     const requested = new Promise(resolve => { started = resolve; });
     await p.route(failedSample, async () => { started(); await gate; });
     await intake.click();
-    await samples.getByRole("button", { name: "Voron Tap" }).focus();
-    await samples.getByRole("button", { name: "Voron Tap" }).press("Enter");
+    await samples.getByRole("button", { name: "House Floor · DXF" }).focus();
+    await samples.getByRole("button", { name: "House Floor · DXF" }).press("Enter");
     await requested;
     await intakeDialog.waitFor({ state: "hidden" });
     assert.equal(await intake.evaluate(el => document.activeElement === el), true);
     await unchanged();
-    const sampleResponse = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/voron-tap-r6-r8/report.json"));
+    const sampleResponse = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/wikihouse-floor/report.json"));
     await p.getByRole("button", { name: "Cancel", exact: true }).click();
     await unchanged();
     release();
@@ -2787,7 +2787,7 @@ async function studioDecisionPersistence() {
     await p.unroute(failedSample);
     await p.route(failedSample, route => route.fulfill({ status: 500, body: "" }));
     await intake.click();
-    await samples.getByRole("button", { name: "Voron Tap" }).click();
+    await samples.getByRole("button", { name: "House Floor · DXF" }).click();
     await p.getByText("Could not load sample. Previous review is unchanged.").waitFor();
     await unchanged();
     await p.unroute(failedSample);
@@ -2827,19 +2827,19 @@ async function studioDecisionPersistence() {
     let releaseSample, sampleRequested;
     const sampleGate = new Promise(resolve => { releaseSample = resolve; });
     const sampleStarted = new Promise(resolve => { sampleRequested = resolve; });
-    const delayedSample = "**/samples/stealthburner-cw2/report.json";
+    const delayedSample = "**/samples/oresat-3u-frame/report.json";
     await p.route(delayedSample, async () => {
       sampleRequested();
       await sampleGate;
       // The aborted intercepted request is never completed by this handler.
     });
     await assembly.click();
-    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Stealthburner CW2" }).click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Satellite Frame · STEP" }).click();
     await sampleStarted;
     assert.equal(p.url(), originalUrl);
-    assert.doesNotMatch(await assembly.innerText(), /Stealthburner/);
+    assert.doesNotMatch(await assembly.innerText(), /Satellite/);
     assert.equal(await assembly.innerText(), originalAssembly);
-    const sampleCancelled = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/stealthburner-cw2/report.json"));
+    const sampleCancelled = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/oresat-3u-frame/report.json"));
     await p.evaluate(() => {
       const transfer = new DataTransfer();
       transfer.items.add(new File([""], "broken-base.obj"));
@@ -3404,11 +3404,11 @@ async function studioUnitRefit() {
     await action.click();
     await p.getByText(/Holding refit for cancellation/).waitFor();
     await p.locator(".studio-files-trigger").click();
-    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Jubilee Extruder" }).click();
+    await p.getByRole("region", { name: "Try a sample" }).getByRole("button", { name: "Tourniquet · 3MF" }).click();
     await p.unroute(worker);
-    await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
+    await p.waitForURL(root + "studio/?sample=glia-tourniquet");
     await hint.waitFor({ state: "hidden" });
-    assert.match((await download()).title, /Jubilee/);
+    assert.match((await download()).title, /Tourniquet/);
 
     await batch(base, first, second);
     await revisions.nth(1).click();
@@ -3607,7 +3607,7 @@ async function studioSampleAbort() {
         window.sampleFetches = [];
         const fetch = window.fetch;
         window.fetch = function(url, init) {
-          if (typeof url==="string" && url.includes("/samples/voron-tap-r6-r8/")) {
+          if (typeof url==="string" && url.includes("/samples/wikihouse-floor/")) {
             const signal=init?.signal;
             const item={url,aborted:signal?.aborted??false,hasSignal:!!signal};
             signal?.addEventListener("abort",()=>{item.aborted=true;},{once:true});
@@ -3617,26 +3617,26 @@ async function studioSampleAbort() {
         };
       });
       // Keep intercepted asset bodies pending until the browser cancels them.
-      await p.route("**/samples/voron-tap-r6-r8/**",()=>{});
+      await p.route("**/samples/wikihouse-floor/**",()=>{});
       await p.goto(root+"studio/?files=1");
       await p.getByRole("dialog",{name:"Files and versions"}).waitFor();
       await p.keyboard.press("Escape");
       await p.locator(".studio-files-trigger").click();
-      await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Voron Tap",exact:true}).click();
+      await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"House Floor · DXF",exact:true}).click();
       await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.hasSignal&&!e.aborted));
       const files=["scene.json","report.json","geometry.bin"];
-      const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/voron-tap-r6-r8/"+file)}));
+      const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/wikihouse-floor/"+file)}));
       if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
       if(action==="replace"){
         await p.locator(".studio-files-trigger").click();
-        await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Jubilee Extruder",exact:true}).click();
+        await p.getByRole("region",{name:"Try a sample"}).getByRole("button",{name:"Tourniquet · 3MF",exact:true}).click();
       }
       if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
       await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.aborted));
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
-        assert.match(await p.locator(".studio-sample-trigger").innerText(), /Jubilee Extruder/);
+        assert.match(await p.locator(".studio-sample-trigger").innerText(), /Tourniquet · 3MF/);
       }
       if(action==="leave") await p.waitForURL(root);
       await p.close();
@@ -3669,8 +3669,8 @@ async function studioLocalHistory() {
     assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
     let releaseReport;
     const held = new Promise(resolve => { releaseReport = resolve; });
-    const requestStarted = p.waitForRequest(url => url.url().endsWith("/samples/jubilee-groovemount/report.json"));
-    await p.route("**/samples/jubilee-groovemount/report.json", async route => {
+    const requestStarted = p.waitForRequest(url => url.url().endsWith("/samples/glia-tourniquet/report.json"));
+    await p.route("**/samples/glia-tourniquet/report.json", async route => {
       await held;
       await route.continue();
     });
@@ -3688,8 +3688,8 @@ async function studioLocalHistory() {
     assert.equal(await wipe.getAttribute("aria-pressed"), "true");
     assert.equal(await row.getAttribute("aria-pressed"), "false");
     releaseReport();
-    await p.waitForURL(root + "studio/?sample=jubilee-groovemount");
-    await list.getByText("19.6 mm · 180°").waitFor();
+    await p.waitForURL(root + "studio/?sample=glia-tourniquet");
+    await list.getByText("65.6 mm").waitFor();
     await p.goBack();
     await row.waitFor();
     assert.equal(await wipe.getAttribute("aria-pressed"), "true");
@@ -3705,7 +3705,7 @@ async function studioLocalHistory() {
     assert.equal(await wipe.getAttribute("aria-pressed"), "false");
     const edited = await list.innerText();
     await p.goForward();
-    await list.getByText("19.6 mm · 180°").waitFor();
+    await list.getByText("65.6 mm").waitFor();
     await p.goBack();
     await flag.waitFor();
     assert.equal(await flag.getAttribute("aria-pressed"), "false");
@@ -3935,11 +3935,11 @@ async function studioSampleMenu() {
         assert.equal(await menu.count(), 0);
       };
       await p.goto(root + "studio/");
-      await opened("jubilee-groovemount", "Jubilee Extruder");
+      await opened("glia-tourniquet", "Tourniquet · 3MF");
       await press(trigger);
       assert.deepEqual(await menu.getByRole("option").allTextContents(),
-        ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"]);
-      assert.equal(await menu.locator("[aria-selected=true]").textContent(), "Jubilee Extruder");
+        ["Tourniquet · 3MF", "Rover Mount · STL", "Satellite Frame · STEP", "House Floor · DXF"]);
+      assert.equal(await menu.locator("[aria-selected=true]").textContent(), "Tourniquet · 3MF");
       assert.ok(await menu.evaluate(el => {
         const box = el.getBoundingClientRect(), last = el.lastElementChild.getBoundingClientRect();
         return box.left >= 0 && box.right <= innerWidth && last.height >= 40 &&
@@ -3951,10 +3951,10 @@ async function studioSampleMenu() {
       await p.keyboard.press("Escape");
 
       const entries = await p.evaluate(() => history.length);
-      await choose("Voron Tap");
-      await opened("voron-tap-r6-r8", "Voron Tap");
-      await choose("Gantry · 3 Versions");
-      await opened("gantry-3way", "Gantry · 3 Versions");
+      await choose("House Floor · DXF");
+      await opened("wikihouse-floor", "House Floor · DXF");
+      await choose("Rover Mount · STL");
+      await opened("rover-encoder-mount", "Rover Mount · STL");
       assert.equal(await p.evaluate(() => history.length), entries, "switching samples adds no history entry");
       if (touch) {
         await p.close();
@@ -3963,7 +3963,7 @@ async function studioSampleMenu() {
 
       await trigger.focus();
       for (const key of ["Enter", "Home", "ArrowDown", "ArrowDown", "Enter"]) await p.keyboard.press(key);
-      await opened("stealthburner-cw2", "Stealthburner CW2");
+      await opened("oresat-3u-frame", "Satellite Frame · STEP");
       assert.ok(await trigger.evaluate(el => el === document.activeElement));
       await p.keyboard.press("Enter");
       await menu.waitFor();
@@ -3975,7 +3975,7 @@ async function studioSampleMenu() {
       const again = [], note = request => { if (request.url().includes("/samples/")) again.push(request.url()); };
       await listed(p).first().click();
       p.on("request", note);
-      await choose("Stealthburner CW2");
+      await choose("Satellite Frame · STEP");
       await p.waitForTimeout(500);
       p.off("request", note);
       assert.deepEqual(again, []);
@@ -3984,20 +3984,20 @@ async function studioSampleMenu() {
       // The current sample, chosen while another one loads, stays.
       let release;
       const held = new Promise(resolve => { release = resolve; });
-      const slow = "**/samples/voron-tap-r6-r8/report.json";
+      const slow = "**/samples/wikihouse-floor/report.json";
       await p.route(slow, async route => { await held; await route.continue(); });
       const asked = p.waitForRequest(slow);
-      await choose("Voron Tap");
+      await choose("House Floor · DXF");
       await asked;
-      await choose("Stealthburner CW2");
+      await choose("Satellite Frame · STEP");
       release();
       await p.waitForTimeout(2000);
-      await opened("stealthburner-cw2", "Stealthburner CW2");
+      await opened("oresat-3u-frame", "Satellite Frame · STEP");
       await p.unroute(slow);
 
       // The inspector stays closed here, so its count takes room in the top bar too.
       await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
-      for (const label of ["Jubilee Extruder", "Gantry · 3 Versions", "Stealthburner CW2", "Voron Tap"]) {
+      for (const label of ["Tourniquet · 3MF", "Rover Mount · STL", "Satellite Frame · STEP", "House Floor · DXF"]) {
         await p.setViewportSize({ width: 700, height });
         await choose(label);
         await trigger.getByText(label, { exact: true }).waitFor();

@@ -179,5 +179,106 @@
    "unresolved_identity": 5
   },
   "bytes": 2924878
+ },
+ {
+  "name": "rover-encoder-mount",
+  "project": "Open Source Rover",
+  "title": "Rover encoder mount",
+  "summary": "Two notches were cut into the mount, so that the clamping screw can tighten it.",
+  "hook": "Two notches let the clamp close.",
+  "label": "Rover Mount",
+  "repo": "nasa-jpl/open-source-rover",
+  "license": "Apache-2.0",
+  "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+  "upstream_label": "Updating the Encoder mount to have notches for clamping screw tightenting",
+  "base": {
+   "commit": "5b05854513252c4031d952c9629394b1d8180fdc",
+   "path": "Mechanical/Corner Steering/CAD/3D Printed Parts/Encoder mount.STL"
+  },
+  "head": {
+   "commit": "b441a83c82498513b61260dd79068bb3b2afc41f",
+   "path": "Mechanical/Corner Steering/CAD/3D Printed Parts/Encoder mount.STL"
+  },
+  "counts": {
+   "geometry_modified": 1
+  },
+  "bytes": 1206020
+ },
+ {
+  "name": "glia-tourniquet",
+  "project": "Glia tourniquet",
+  "title": "Tourniquet print plate",
+  "summary": "The windlass, buckle and backing plate were replaced by their second versions. The clip lies elsewhere on the plate.",
+  "hook": "Three printed parts were replaced.",
+  "label": "Tourniquet",
+  "repo": "GliaX/tourniquet",
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "upstream_label": "Uploading updated tourniquet 3mf file for printing",
+  "base": {
+   "commit": "d9078dcbf78d41fd4fd98efcf3cf5cf72766b857",
+   "path": "tourniquet.3mf"
+  },
+  "head": {
+   "commit": "4ce5a52e9dec64f1357e4ef3e25fc67fe167041e",
+   "path": "tourniquet.3mf"
+  },
+  "counts": {
+   "position_modified": 1,
+   "metadata_changed": 1,
+   "removed": 3,
+   "added": 3,
+   "quantity_changed": 6
+  },
+  "bytes": 129777
+ },
+ {
+  "name": "oresat-3u-frame",
+  "project": "OreSat",
+  "title": "OreSat 3U satellite frame",
+  "summary": "Two grooves across the panel were widened from 10 to 14 mm. The new file also names a color.",
+  "hook": "Two grooves are 4 mm wider.",
+  "label": "Satellite Frame",
+  "repo": "oresat/oresat-structure",
+  "license": "CERN-OHL-S-2.0",
+  "license_url": "https://ohwr.org/cern_ohl_s_v2.txt",
+  "upstream_label": "Updated 3U STEP files",
+  "base": {
+   "commit": "f83577b96b40a6b0c79901186457560ebdbafbcc",
+   "path": "Frames/build/3U/3U_plusX.STEP"
+  },
+  "head": {
+   "commit": "54a80e72d8325e70fbcbf0c74fd7decaa7d77b35",
+   "path": "Frames/build/3U/3U_plusX.STEP"
+  },
+  "counts": {
+   "geometry_modified": 1,
+   "metadata_changed": 1
+  },
+  "bytes": 2604181
+ },
+ {
+  "name": "wikihouse-floor",
+  "project": "WikiHouse Skylark",
+  "title": "WikiHouse floor web",
+  "summary": "One cut-out was removed from a floor web, to correct a clash between parts.",
+  "hook": "One cut-out was removed.",
+  "label": "House Floor",
+  "repo": "wikihouseproject/Skylark",
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "upstream_label": "Minor clash corrected in F-S and F-L webs",
+  "base": {
+   "commit": "4295e66d11ce6bfea133048dc7236090b81e475f",
+   "path": "SKYLARK150/Floors/F-L/F-L_cnc/F-L-H.dxf"
+  },
+  "head": {
+   "commit": "40b627c58185bbab646734be2f2f73ee81863a91",
+   "path": "SKYLARK150/Floors/F-L/F-L_cnc/F-L-H.dxf"
+  },
+  "counts": {
+   "removed": 1
+  },
+  "bytes": 197026
  }
 ]

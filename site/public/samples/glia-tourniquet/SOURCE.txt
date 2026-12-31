@@ -1,0 +1,7 @@
+Glia tourniquet
+License: CC-BY-SA-4.0 (see LICENSE.txt)
+
+Changed from the public source files below: converted to meshes or lines, compared and packed for this viewer. The result keeps the design licence.
+
+base: https://raw.githubusercontent.com/GliaX/tourniquet/d9078dcbf78d41fd4fd98efcf3cf5cf72766b857/tourniquet.3mf
+head: https://raw.githubusercontent.com/GliaX/tourniquet/4ce5a52e9dec64f1357e4ef3e25fc67fe167041e/tourniquet.3mf

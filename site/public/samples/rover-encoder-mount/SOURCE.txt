@@ -1,0 +1,7 @@
+Open Source Rover
+License: Apache-2.0 (see LICENSE.txt)
+
+Changed from the public source files below: converted to meshes or lines, compared and packed for this viewer. The result keeps the design licence.
+
+base: https://raw.githubusercontent.com/nasa-jpl/open-source-rover/5b05854513252c4031d952c9629394b1d8180fdc/Mechanical/Corner%20Steering/CAD/3D%20Printed%20Parts/Encoder%20mount.STL
+head: https://raw.githubusercontent.com/nasa-jpl/open-source-rover/b441a83c82498513b61260dd79068bb3b2afc41f/Mechanical/Corner%20Steering/CAD/3D%20Printed%20Parts/Encoder%20mount.STL

@@ -159,20 +159,20 @@ function sample(name) {
   const dir = `../public/samples/${name}/`, json = (part) => JSON.parse(new TextDecoder().decode(read(dir + part)));
   const stored = json("scene.json"), bin = read(dir + "geometry.bin");
   // As the page loads it.
-  const shown = { pairs: stored.pairs, registration: stored.registration, meshes: unpack(stored.meshes, bin.buffer), base: stored.base, head: stored.head };
+  const shown = { flat: stored.flat, pairs: stored.pairs, registration: stored.registration, meshes: unpack(stored.meshes, bin.buffer), base: stored.base, head: stored.head };
   return { stored, bin, was: scene([], { title: name, report: { mode: "exact", ...json("report.json") }, scene: shown }) };
 }
 const samples = readdirSync(new URL("../public/samples", import.meta.url));
 
 test("every sample of the site packs to its own geometry.bin and comes back as the page shows it", () => {
-  assert.equal(samples.length, 6);
+  assert.equal(samples.length, 10);
   for (const name of samples) {
     const { stored, bin, was } = sample(name), block = pack(was), { head, bin: geometry } = parse(block), meshes = head.scene.meshes;
-    // The file of the sample byte for byte. Where the sample has the same mesh twice, the second one is left out.
-    const twice = meshes.length - new Set(meshes.map((m) => [m.po, m.v, m.i].join())).size;
+    // The file of the sample byte for byte. Where the file holds the same mesh twice, the second one is left out.
+    const kept = (all) => new Set(all.map((m) => [m.po, m.v, m.i].join())).size, twice = kept(stored.meshes) - kept(meshes);
     assert.equal(Buffer.from(geometry).equals(Buffer.from(bin)), !twice, name);
     assert.equal(geometry.byteLength < bin.length, twice > 0, name);
-    assert.ok(meshes.every((m) => !m.marks?.exact), name);
+    assert.ok(meshes.every((m, i) => m.marks?.exact === stored.meshes[i].marks?.exact), name);
     same(unpack(meshes, geometry), unpack(stored.meshes, bin.buffer), name);
     assert.ok(same(open(block), was) > 10_000, name);
   }
