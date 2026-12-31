@@ -1655,7 +1655,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.gltf", gltf({ buffers: [{ uri: "arm.bin" }] }), /^External assets/],
       // The file may call these optional. The page would still show another shape, or another place, than the file.
       ...["extensionsUsed", "extensionsRequired"].flatMap((list) => [
-        ...["KHR_draco_mesh_compression", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod"]
+        ...["EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod"]
           .map((name) => ["arm.glb", glb(gltf({ [list]: ["KHR_materials_unlit", name] })), new RegExp(`^Export the glTF without the extension ${name}\\.$`)]),
         ["arm.gltf", gltf({ [list]: ["ACME_[link](x)"] }), /^Export the glTF without extensions\. It uses one that is not supported, listed under extensionsUsed in the file\.$/],
       ]),

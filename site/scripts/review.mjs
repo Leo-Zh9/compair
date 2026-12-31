@@ -1,8 +1,6 @@
 // review.mjs OLD NEW [OLD_NAME NEW_NAME REPORT.json]. The names are those in the repository.
 import { readFileSync, writeFileSync } from "node:fs";
-import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
-import { freshWhenFull } from "../src/formats/model.ts";
 import { count } from "../src/formats/remarks.ts";
 import { Damaged, Unsupported } from "../src/formats/unsupported.ts";
 import { measurementPair, propertyDisplay } from "../src/lib/format.ts";
@@ -11,6 +9,7 @@ import { noChanges, onlyRemarks } from "../src/lib/remarks.ts";
 import { modelShift, NOT_COMPARED, POSITION_UNCLEAR, SAME_AFTER_TURN } from "../src/lib/review.ts";
 import { SITE_URL } from "../src/lib/site.ts";
 import { LABEL } from "../src/types.ts";
+import { readers } from "./readers.mjs";
 
 const out = (message) => process.stdout.write(message + "\n");
 const quote = (value) =>
@@ -31,7 +30,7 @@ try {
     head: process.env.COMPAIR_HEAD_UNIT || unit,
     tolerance: Number(process.env.COMPAIR_THRESHOLD || 0.15),
   };
-  const cad = freshWhenFull(occt);
+  const cad = readers();
   const run = (a, b) => compare(a, b, cad, settings);
   const files = [[old, base], [next, head]].map(([name, path]) => ({ name, bytes: new Uint8Array(readFileSync(path)) }));
   const { report } = await run(...files).catch(async (error) => {

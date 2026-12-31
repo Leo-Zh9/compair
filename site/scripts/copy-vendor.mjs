@@ -23,6 +23,10 @@ const files = [
     "license." + name + ".txt",
   ]),
   ...["saxes", "meshoptimizer"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
+  // The reader of compressed glTF shapes. The page gets it only for a file that has some.
+  [join(site, "node_modules/draco3d/draco_decoder_nodejs.js"), "draco_decoder.js"],
+  [join(site, "node_modules/draco3d/draco_decoder.wasm"), "draco_decoder.wasm"],
+  [join(site, "licenses/Apache-2.0.txt"), "license.draco3d.txt"],
   ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [
     join(lib, "dist", f),
     f,

@@ -25,7 +25,7 @@ type LimitCfg = { bytes: number; said: [string, string] };
 let cachedSplitLoader: { key: string; vendor: string; kernel: WebAssembly.Module | undefined; load: Reader } | undefined;
 
 function createKernelLoader(vendor: string, kernel?: WebAssembly.Module): Reader {
-  return freshWhenFull(() => {
+  const load = freshWhenFull(() => {
     if (!self.occtimportjs) importScripts(vendor + "occt-import-js.js");
     return new Promise((resolve, reject) => {
       // The page has the kernel already, unless its download failed.
@@ -34,6 +34,11 @@ function createKernelLoader(vendor: string, kernel?: WebAssembly.Module): Reader
       self.occtimportjs({ locateFile: (file: string) => vendor + file, ...(kernel && { instantiateWasm }) }).then(resolve, reject);
     });
   });
+  const draco = async () => {
+    if (!self.DracoDecoderModule) importScripts(vendor + "draco_decoder.js");
+    return self.DracoDecoderModule({ locateFile: (file: string) => vendor + file });
+  };
+  return Object.assign(load, { draco });
 }
 
 function getWarmSplitLoader(vendor: string, kernel?: WebAssembly.Module): Reader {
