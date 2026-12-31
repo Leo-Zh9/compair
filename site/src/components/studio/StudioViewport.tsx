@@ -419,7 +419,13 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
     theme === "light" ? "#2A2D34" : "#ECEFF5",
     theme === "light" ? 0.38 : 0.50,
   );
-  const edgeReshaped = makeLineMat(p.geometry_modified, 1);
+  const edgeReshaped = makeLineMat(p.geometry_modified, 1), pull = { value: 1 };
+  // Lines have no polygon offset. Without this, the outline sinks into the surfaces that setFront brings forward, and flickers.
+  edgeReshaped.onBeforeCompile = (shader) => {
+    shader.uniforms.pull = pull;
+    shader.vertexShader = "uniform float pull;\n" + shader.vertexShader.replace("#include <project_vertex>",
+      "#include <project_vertex>\n  gl_Position = projectionMatrix * vec4(mvPosition.xyz * pull, 1.0);");
+  };
   const all = [neutral, ghost, overlayGhost, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected, edgeReshaped];
   return {
     neutral,
@@ -439,6 +445,7 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
     setFront(front: boolean) {
       const shift = front ? -RANKS.length - 1 : 0;
       setDepthRank(neutral, shift + depthRank());
+      pull.value = front ? 0.9997 : 1;
       byCat.forEach((m, cat) => setDepthRank(m, shift + depthRank(cat)));
     },
     dispose() {
