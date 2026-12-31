@@ -4698,11 +4698,20 @@ async function studioInnerPicking() {
   } finally { await browser.close(); }
 }
 
-const pixel = (p, png) => p.evaluate(async (url) => {
-  const context = new OffscreenCanvas(1, 1).getContext("2d");
-  context.drawImage(await createImageBitmap(await (await fetch(url)).blob()), 0, 0);
-  return [...context.getImageData(0, 0, 1, 1).data];
-}, "data:image/png;base64," + png.toString("base64"));
+// Up to 40 points of a picture that lie well inside an area of one color. White paper is not gray.
+const areasOf = (p, png, color) => p.evaluate(async ([url, color]) => {
+  const image = await createImageBitmap(await (await fetch(url)).blob()), { width, height } = image, found = [];
+  const context = new OffscreenCanvas(width, height).getContext("2d");
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  const seen = (x, y) => {
+    const [r, g, b] = data.subarray(4 * (y * width + x));
+    return r > b + 40 ? "orange" : b > r + 40 ? "blue" : g < 215 ? "gray" : "";
+  };
+  for (let y = 4; y < height - 4; y += 4) for (let x = 4; x < width - 4; x += 4)
+    if ([[0, 0], [-4, -4], [4, -4], [-4, 4], [4, 4]].every(([a, b]) => seen(x + a, y + b) === color)) found.push([x, y]);
+  return found.filter((_, i) => i % Math.ceil(found.length / 40) === 0);
+}, ["data:image/png;base64," + png.toString("base64"), color]);
 
 // A part that was reshaped and moved is orange where its surface changed and blue elsewhere, and each color leads to its own change.
 async function studioTwoColors() {
@@ -4720,20 +4729,16 @@ async function studioTwoColors() {
       await p.locator(".studio-inspector-title").waitFor();
       await p.waitForTimeout(800);
       const stage = await p.locator(".studio-stage canvas").boundingBox(), tip = p.locator(".studio-hover-tip-status");
-      const found = await (async () => {
-        for (let y = 0.2; y < 0.8; y += 0.025) for (let x = 0.2; x < 0.8; x += 0.025) {
-          const at = [stage.x + x * stage.width, stage.y + y * stage.height];
-          await p.mouse.move(...at);
-          await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-          if (await tip.count() && (await tip.textContent()) === `· ${status}`) return at;
-        }
-      })();
-      assert.ok(found, `no surface says "${status}"`);
-      await p.mouse.move(stage.x + 5, stage.y + 5);
-      const [x, y] = found.map(Math.round);
-      const [r, , b] = await pixel(p, await p.screenshot({ clip: { x, y, width: 1, height: 1 } }));
-      assert.equal(r > b + 40 ? "orange" : b > r + 40 ? "blue" : "gray", color, `"${status}": ${r}, ${b}`);
-      await p.mouse.click(...found);
+      let found = false;
+      for (const [x, y] of await areasOf(p, await p.screenshot({ clip: stage }), color)) {
+        await p.mouse.move(stage.x + x, stage.y + y);
+        await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        found = await tip.count() && (await tip.textContent()) === `· ${status}`;
+        if (!found) continue;
+        await p.mouse.click(stage.x + x, stage.y + y);
+        break;
+      }
+      assert.ok(found, `no ${color} surface says "${status}"`);
       await p.waitForTimeout(300);
       // A click on the selected change clears the selection.
       assert.deepEqual(new URL(await linkOf(p)).searchParams.getAll("sel"), row === reshaped ? [] : [`c:${row}`], color);
