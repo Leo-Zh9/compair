@@ -1957,6 +1957,7 @@ const groups = [
     reviewAppearance,
     studioDepthPrecision,
     studioSharedFaces,
+    () => import("./check-flicker.mjs"),
     studioHoverCoalescing,
     studioNativeIntake,
     studioSampleAbort,
