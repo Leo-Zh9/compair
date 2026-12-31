@@ -307,7 +307,7 @@ html[data-studio-theme="dark"] .home,
   line-height: 1.5;
   letter-spacing: -0.015em;
   max-width: 38ch;
-  text-wrap: pretty;
+  text-wrap: balance;
   margin-top: calc(24 * var(--u));
 }
 
