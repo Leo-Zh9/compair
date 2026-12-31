@@ -1,0 +1,7 @@
+WikiHouse Skylark
+License: CC-BY-SA-4.0 (see LICENSE.txt)
+
+Changed from the public source files below: converted to meshes or lines, compared and packed for this viewer. The result keeps the design licence.
+
+base: https://raw.githubusercontent.com/wikihouseproject/Skylark/4295e66d11ce6bfea133048dc7236090b81e475f/SKYLARK150/Floors/F-L/F-L_cnc/F-L-H.dxf
+head: https://raw.githubusercontent.com/wikihouseproject/Skylark/40b627c58185bbab646734be2f2f73ee81863a91/SKYLARK150/Floors/F-L/F-L_cnc/F-L-H.dxf

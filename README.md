@@ -8,7 +8,7 @@ Compair shows what changed between two versions of a CAD file, in the browser or
 
 ## In the browser
 
-[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro or DXF files, or the files of a public pull request. Check the units for STL, OBJ and BREP. To look around first, open a sample: Jubilee Extruder, Gantry · 3 Versions, Stealthburner CW2 or Voron Tap.
+[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro or DXF files, or the files of a public pull request. Check the units for STL, OBJ and BREP. To look around first, open a sample: Tourniquet · 3MF, Rover Mount · STL, Satellite Frame · STEP or House Floor · DXF.
 
 Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, a public pull request's repository and paths, and any issue or pull request you linked.
 
@@ -103,4 +103,4 @@ Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP co
 
 ## License
 
-The code is [MIT licensed](LICENSE). Sample CAD data keeps its GPL-3.0 or CC-BY-4.0 license, with source and attribution beside each sample. The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files.
+The code is [MIT licensed](LICENSE). Sample files keep the license of their design, with source and attribution beside each sample. The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files.

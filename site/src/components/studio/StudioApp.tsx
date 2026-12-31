@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SampleMenu } from "./SampleMenu";
-import { STUDIO_SAMPLES } from "./studioSamples";
+import { OWN_FILES_ANGLE, STUDIO_SAMPLES } from "./studioSamples";
 import { IconExternal, PrScope } from "@/components/PrScope";
 import { FilesTrigger, IconCheck, IconChevronDown, IconX, StudioBrand, ThemeButton } from "../TopBar";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
@@ -147,17 +147,13 @@ function sampleRefLink(sampleId: string): RefLink | null {
       title: "VoronDesign/Voron-Stealthburner issue #24",
     };
   }
-  if (sampleId === "jubilee-groovemount") {
-    const info = sampleByName("jubilee-groovemount");
-    if (info?.repo && info.base.commit.length >= 7 && info.head.commit.length >= 7) {
-      return {
-        label: `${short(info.base.commit)} → ${short(info.head.commit)}`,
-        href: `https://github.com/${info.repo}/compare/${info.base.commit}...${info.head.commit}`,
-        title: `${info.repo} commit comparison`,
-      };
-    }
-  }
-  return null;
+  const info = sampleByName(sampleId);
+  if (info.name !== sampleId || info.source === "demo") return null;
+  return {
+    label: `${short(info.base.commit)} → ${short(info.head.commit)}`,
+    href: `https://github.com/${info.repo}/compare/${info.base.commit}...${info.head.commit}`,
+    title: `${info.repo} commit comparison`,
+  };
 }
 
 function changeHideKeys(v: VariantRevision, changeIndex: number, identities: OccurrenceKeys): string[] {
@@ -496,7 +492,6 @@ export function StudioApp() {
   const [synced, setSynced] = useState(true);
   const [dragMode, setDragMode] = useState<DragMode>("orbit");
 
-  const [sampleId, setSampleId] = useState<string>("jubilee-groovemount");
   const [source, setSource] = useState<SourceMeta>({ kind: "empty" });
   const [variants, setVariants] = useState<VariantRevision[]>([]);
   const [activeVariantId, setActiveVariantId] = useState<string>("v1");
@@ -954,7 +949,6 @@ export function StudioApp() {
       }
       opts?.onInstall?.();
       used("sample", id);
-      setSampleId(id);
       // The view in a link belongs to the review that it opened.
       if (new URLSearchParams(location.search).get("sample") !== id)
         history.replaceState(history.state, "", "?sample=" + encodeURIComponent(id) + (setupInAddress() ? "&setup=1" : ""));
@@ -995,7 +989,6 @@ export function StudioApp() {
         setVariants(variants);
         setStartCamera(null);
         setSource(source);
-        setSampleId(sampleId);
         setActiveVariantId(activeVariantId);
         setSelection(selection);
         setHiddenKeys(hiddenKeys);
@@ -1235,7 +1228,7 @@ export function StudioApp() {
     const chosenSample =
       urlSample && STUDIO_SAMPLES.some((s) => s.id === urlSample)
         ? urlSample
-        : "jubilee-groovemount";
+        : STUDIO_SAMPLES[0].id;
     void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample), issue: linkIssue });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2253,13 +2246,13 @@ export function StudioApp() {
 
   const reportSample = source.kind === "sample" ? sampleByName(source.id === "gantry-3way" ? "gantry-review" : source.id) : undefined;
   const reportFormats = source.kind === "local" ? [ext(source.baseName), ext(activeVariant?.fileName ?? "")]
-    : source.kind === "pr" ? Object.values(source.preview.files[source.preview.index]).map(ext) : ["step"];
+    : source.kind === "pr" ? Object.values(source.preview.files[source.preview.index]).map(ext)
+    : reportSample ? [ext(reportSample.base.path), ext(reportSample.head.path)] : [];
 
   const flaggedBefore = useMemo(() => source.kind === "local" && source.digests ? readFlags(source.digests[0], decisionStorage()) : [], [source]);
   const earlierFlags = useMemo(() => source.kind === "local" && !!source.digests && hasEarlierFlags(source.digests[0], decisionStorage()), [source]);
 
-  const heroAngle: [number, number, number] =
-    STUDIO_SAMPLES.find((s) => s.id === sampleId)?.angle ?? [1, -1.4, 0.9];
+  const heroAngle = (source.kind === "sample" && STUDIO_SAMPLES.find((s) => s.id === source.id)?.angle) || OWN_FILES_ANGLE;
   const palette = STUDIO_PALETTES[theme];
   const activeDecisions = decisions[activeVariant?.id ?? ""] ?? NO_DECISIONS;
   const selectedChanges = useMemo(() => new Set(selection.flatMap((target) =>
@@ -3571,17 +3564,19 @@ export function StudioApp() {
                           )}
                         </dl>
 
-                        <div className="studio-cli-box">
-                          <div className="studio-cli-head">
-                            <span className="studio-cli-label">CLI command</span>
-                            <button type="button" className="studio-copy-btn" onClick={handleCopyCli}>
-                              {copied ? "Copied" : "Copy"}
-                            </button>
+                        {reportFormats.every((format) => format === "step" || format === "stp") && (
+                          <div className="studio-cli-box">
+                            <div className="studio-cli-head">
+                              <span className="studio-cli-label">CLI command</span>
+                              <button type="button" className="studio-copy-btn" onClick={handleCopyCli}>
+                                {copied ? "Copied" : "Copy"}
+                              </button>
+                            </div>
+                            <pre className="studio-cli-pre" tabIndex={0}>
+                              <code>{cliCommand}</code>
+                            </pre>
                           </div>
-                          <pre className="studio-cli-pre" tabIndex={0}>
-                            <code>{cliCommand}</code>
-                          </pre>
-                        </div>
+                        )}
                       </div>
                     )}
                   </div>

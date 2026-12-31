@@ -18,7 +18,7 @@ const reference = ({ report, scene }, side, occurrence) => {
   return best;
 };
 
-for (const sample of ["gantry-review", "doomcube-frame", "jubilee-groovemount", "stealthburner-cw2", "voron-tap-r6-r8", "stealthchanger-sb-backplate"]) {
+for (const sample of ["gantry-review", "doomcube-frame", "jubilee-groovemount", "stealthburner-cw2", "voron-tap-r6-r8", "stealthchanger-sb-backplate", "glia-tourniquet", "rover-encoder-mount", "oresat-3u-frame", "wikihouse-floor"]) {
   test(`identical most-specific change for ${sample}`, () => {
     const dir = new URL(`../public/samples/${sample}/`, import.meta.url);
     const report = JSON.parse(readFileSync(new URL("report.json", dir), "utf8"));

@@ -58,6 +58,9 @@ def main(samples_path, manifest_path, out_dir, index_path):
             "counts": report.get("counts") or {},
             "bytes": size,
         })
+    # build-file-samples.ts writes the entries of the other samples.
+    others = {s["name"] for s in json.loads(Path(__file__).with_name("file-samples.json").read_text())}
+    index += [s for s in json.loads(Path(index_path).read_text()) if s["name"] in others]
     Path(index_path).write_text(json.dumps(index, indent=1, ensure_ascii=False) + "\n")
     print(f"index: {len(index)} samples", file=sys.stderr)
 

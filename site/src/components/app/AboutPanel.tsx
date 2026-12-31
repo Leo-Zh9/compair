@@ -142,7 +142,7 @@ export function AboutPanel({
           <p className="text-muted">
             {sample.source === "demo"
               ? "Designed for demonstration. These are generated revisions of a gantry assembly, compared with the same pipeline as the public hardware samples."
-              : "The meshes are derived from the STEP revisions above."}
+              : "What you see is derived from the files above."}
           </p>
         </section>
       )}

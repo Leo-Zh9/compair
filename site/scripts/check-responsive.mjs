@@ -131,7 +131,7 @@ export async function checkResponsive() {
       // Use a real sample so the comparison controls, report download, and
       // inspector exist, not just the empty upload shell.
       await p.setViewportSize({ width: 1280, height: 800 });
-      await p.goto(root + "studio/?sample=jubilee-groovemount");
+      await p.goto(root + "studio/?sample=glia-tourniquet");
       await p.getByRole("region", { name: "Review progress" }).waitFor();
       const btn = name => p.getByRole("button", { name, exact: true });
       const bar = ".studio-bottom-bar button:not(.studio-pan-btn), .studio-pan-btn:visible"; // phones have no Pan
@@ -181,7 +181,7 @@ export async function checkResponsive() {
             return b.top >= Math.max(panel.top, list.top) - 1 && b.bottom <= Math.min(panel.bottom, list.bottom) + 1;
           }), `${context}: last change is clipped`);
           if (size[1] <= 390) {
-            const row = p.locator(".studio-list-row, .studio-group-main-btn").filter({ hasText: /Hotend fan/i }).first();
+            const row = p.locator(".studio-list-row, .studio-group-main-btn").filter({ hasText: /Windlass/i }).first();
             await row.click();
             const details = p.getByRole("region", { name: "Selected part details" });
             await details.waitFor();

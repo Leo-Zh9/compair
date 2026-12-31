@@ -51,7 +51,7 @@ function legacyBounds(scenes) {
   return bounds;
 }
 
-const sampleNames = ["gantry-review", "doomcube-frame", "jubilee-groovemount", "stealthburner-cw2", "voron-tap-r6-r8", "stealthchanger-sb-backplate"];
+const sampleNames = ["gantry-review", "doomcube-frame", "jubilee-groovemount", "stealthburner-cw2", "voron-tap-r6-r8", "stealthchanger-sb-backplate", "glia-tourniquet", "rover-encoder-mount", "oresat-3u-frame", "wikihouse-floor"];
 function sampleScene(name) {
   const dir = new URL(`../public/samples/${name}/`, import.meta.url);
   const scene = JSON.parse(readFileSync(new URL("scene.json", dir), "utf8"));

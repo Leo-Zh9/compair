@@ -156,12 +156,12 @@ const samples = readdirSync(new URL("../public/samples", import.meta.url));
 // What a sample has and the page does not read, so no review has a place for it.
 const without = (thing, names) => Object.fromEntries(Object.entries(thing).filter(([name]) => !names.includes(name)));
 test("every sample of the site passes the check and comes back as the page shows it", () => {
-  assert.equal(samples.length, 6);
+  assert.equal(samples.length, 10);
   let left = 0;
   for (const name of samples) {
     const dir = `../public/samples/${name}/`, json = (from) => JSON.parse(new TextDecoder().decode(read(dir + from)));
     const stored = json("scene.json"), bin = read(dir + "geometry.bin"), report = { mode: "exact", ...json("report.json") };
-    const shown = { pairs: stored.pairs, registration: stored.registration, meshes: unpack(stored.meshes, bin.buffer), base: stored.base, head: stored.head };
+    const shown = { flat: stored.flat, pairs: stored.pairs, registration: stored.registration, meshes: unpack(stored.meshes, bin.buffer), base: stored.base, head: stored.head };
     const was = scene([], { title: name, report, scene: shown }), block = pack(was), now = opens(block);
     const kept = {
       ...without(report, ["defs", "match_summary", "matcher"]),

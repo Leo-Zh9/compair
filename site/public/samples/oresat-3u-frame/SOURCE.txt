@@ -1,0 +1,7 @@
+OreSat
+License: CERN-OHL-S-2.0 (see LICENSE.txt)
+
+Changed from the public source files below: converted to meshes or lines, compared and packed for this viewer. The result keeps the design licence.
+
+base: https://raw.githubusercontent.com/oresat/oresat-structure/f83577b96b40a6b0c79901186457560ebdbafbcc/Frames/build/3U/3U_plusX.STEP
+head: https://raw.githubusercontent.com/oresat/oresat-structure/54a80e72d8325e70fbcbf0c74fd7decaa7d77b35/Frames/build/3U/3U_plusX.STEP
