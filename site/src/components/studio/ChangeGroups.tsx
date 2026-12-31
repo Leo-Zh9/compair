@@ -55,7 +55,7 @@ export function ChangeGroups({ groups, hidden, colors, open, onOpen, onChange, o
           aria-label={`Filter changes by category: ${label}`} data-tip={label} onClick={() => onOpen(!open)}>
           {one && <span className="studio-cat-swatch" style={{ background: colors[one] }} aria-hidden="true" />}
           <span className="studio-cat-trigger-label">{all || one ? label : <>{shown.length} of {groups.length}<span className="studio-cat-unit"> groups</span></>}</span>
-          <span className="studio-cat-trigger-count">{sum(shown)}</span>
+          {!all && <span className="studio-cat-trigger-count">{sum(shown)}</span>}
           <span className="studio-chevron" aria-hidden="true"><IconChevronDown /></span>
         </button>
         {!all && (

@@ -14,7 +14,7 @@ const openPair = async p => {
   assert.match(await p.getByRole("group", { name: "Detected changes" }).innerText(), /Reshaped/);
 };
 const checkProgress = async p => {
-  assert.match(await p.getByRole("region", { name: "Review progress" }).innerText(), /0 of 1 approved · 1 unresolved/);
+  assert.match(await p.getByRole("region", { name: "Review progress" }).innerText(), /0 of 1 approved\s*1 unresolved/);
 };
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,

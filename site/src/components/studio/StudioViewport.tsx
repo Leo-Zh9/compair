@@ -588,8 +588,8 @@ function pickPart(raycaster: Raycaster, targets: Group[], camera: PerspectiveCam
 }
 
 // The change that the color under the pointer stands for.
-const shownChange = ({ changes, surface }: PickMeta) => {
-  const [first, rest] = paintedChanges(changes);
+const shownChange = ({ changes, surface }: PickMeta, hidden: ReadonlySet<Category>) => {
+  const [first, rest] = paintedChanges(changes, hidden);
   return surface === "same" ? rest ?? first : first;
 };
 
@@ -907,8 +907,9 @@ function StudioEngine({
         const isSel = selectedMatches.some((match) =>
           match.variantId === pane.variantId ? match[pane.side].has(meta.occIndex) : match.keys.has(meta.partKey));
 
-        // A part goes with the group of its color, and shows while it is selected.
-        if (!isSel && ((isolated && hasSelection) || (occ.s && hiddenCats.has(occ.s)))) {
+        // A part goes with the groups of its colors, and shows while it is selected.
+        const shownChanges = paintedChanges(meta.changes, isSel ? undefined : hiddenCats);
+        if (!isSel && ((isolated && hasSelection) || (!shownChanges.length && paintedChanges(meta.changes).length > 0))) {
           mesh.visible = false;
           pane.edges[idx].visible = false;
           return;
@@ -971,7 +972,7 @@ function StudioEngine({
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSolid;
           }
         } else {
-          const [painted, rest] = paintedChanges(meta.changes);
+          const [painted, rest] = shownChanges;
           if (painted === "geometry_modified") {
             mat = !bg.marked ? bank.byCat.get(painted)! : rest ? bank.reshapedMoved : bank.reshaped;
             edgeMat = isSel ? bank.edgeSelected : bank.edgeReshaped;
@@ -1576,7 +1577,7 @@ function StudioEngine({
     };
 
     const metaToTarget = (hit: PickMeta) =>
-      targetAt(variants.find((x) => x.id === hit.variantId) ?? activeVariant, hit.side, hit.occIndex, hit.partKey, shownChange(hit));
+      targetAt(variants.find((x) => x.id === hit.variantId) ?? activeVariant, hit.side, hit.occIndex, hit.partKey, shownChange(hit, hiddenCats));
 
     const pickAt = (clientX: number, clientY: number, paneIdx: number | null): PickMeta | null => {
       if (layout === "split" && paneIdx !== null) {
@@ -1636,7 +1637,7 @@ function StudioEngine({
       el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
       if (!hit) { onHover(null); return; }
       const v = variants.find((variant) => variant.id === hit.variantId) ?? activeVariant;
-      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex, shownChange(hit));
+      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex, shownChange(hit, hiddenCats));
       const resolvedName = chIdx >= 0
         ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
         : cleanDisplayName(hit.name);

@@ -45,7 +45,7 @@ import {
   type HoverInfo,
   type OverlayFocus,
   type SelectedTarget,
-  sameTarget,
+  sameTarget, statusLabelFor,
   targetAt,
   type SingleMode,
   type StudioLayout,
@@ -59,6 +59,8 @@ import { addsToSelection, studioActions, studioHint } from "./studioActions";
 import { LoadingBar } from "./LoadingBar";
 import { leaves } from "./leaves";
 import { categoryShortLabel, ChangeGroups, RowTick } from "./ChangeGroups";
+import { useRowDrag } from "./useRowDrag";
+import { inHiddenGroups } from "@/lib/partChanges";
 import { PanelResizer, type PanelEdge } from "./PanelResizer";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
@@ -274,6 +276,23 @@ function buildGantry3WayVariants(loaded: { scene: Scene; report: Report }): Vari
 }
 
 // ------------------------------------------------------------------ inline icons (strokeWidth 1.6)
+
+function IconArrow({ back }: { back?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={back ? "M13 8H3m4-4L3 8l4 4" : "M3 8h10M9 4l4 4-4 4"} />
+    </svg>
+  );
+}
+
+function IconTarget() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+      <circle cx="8" cy="8" r="4.5" />
+      <path d="M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4" />
+    </svg>
+  );
+}
 
 function IconPlus() {
   return (
@@ -502,6 +521,7 @@ export function StudioApp() {
 
   const [selection, setSelection] = useState<SelectedTarget[]>([]);
   const selected = selection.at(-1) ?? null; // the panel shows the last one
+  const [dragFromNone, setDragFromNone] = useState(false); // the details then wait for the end, or they would cover the rows
   const setSelected = useCallback((target: SelectedTarget | null) => setSelection(target ? [target] : []), []);
   const hoverTipRef = useRef<HoverTipHandle>(null);
   const setHoverInfo = useCallback((info: HoverInfo | null) => hoverTipRef.current?.show(info), []);
@@ -1502,6 +1522,15 @@ export function StudioApp() {
     return order.map((k) => map.get(k)!);
   }, [visibleRows, activeVariant]);
 
+  const changeSections = useMemo(() => {
+    const sections: { cat: Category; groups: ChangeGroup[] }[] = [];
+    for (const group of groupedChanges) {
+      if (sections.at(-1)?.cat !== group.cat) sections.push({ cat: group.cat, groups: [] });
+      sections.at(-1)!.groups.push(group);
+    }
+    return sections;
+  }, [groupedChanges]);
+
   // Full unfiltered All Parts list (total badge count NEVER mutates during search)
   const totalPartsList = useMemo(() => {
     if (!activeVariant) return [];
@@ -1587,11 +1616,14 @@ export function StudioApp() {
   const chooseGroups = (next: Set<Category>) => {
     // What a group takes out of the view does not stay selected.
     const gone = (target: SelectedTarget, cats: Set<Category>) => {
-      if (target.kind === "part") return !!target.category && cats.has(target.category);
-      const variant = variants.find((v) => v.id === target.variantId), change = variant?.report.changes[target.changeIndex];
-      if (!variant || !change) return false;
-      const parts = (["base", "head"] as const).flatMap((side) => change.occ[side].map((i) => variant.scene[side][i]?.s));
-      return cats.has(change.category) || (parts.length > 0 && parts.every((s) => s && cats.has(s)));
+      const variant = variants.find((v) => v.id === target.variantId);
+      if (!variant) return false;
+      const out = (side: "base" | "head", i: number) => inHiddenGroups(variant.scene, variant.report, side, i, cats);
+      if (target.kind === "part") return out(target.side, target.occIndex);
+      const change = variant.report.changes[target.changeIndex];
+      if (!change) return false;
+      const parts = (["base", "head"] as const).flatMap((side) => change.occ[side].map((i) => out(side, i)));
+      return cats.has(change.category) || (parts.length > 0 && parts.every(Boolean));
     };
     const left = selection.filter((target) => !gone(target, next) || gone(target, hiddenCats));
     if (left.length < selection.length) setSelection(left);
@@ -1673,6 +1705,24 @@ export function StudioApp() {
     },
     [activeVariant, handleSelect],
   );
+
+  // A drag starts from what is selected then, so going back over a row leaves it as it was.
+  const dragSelect = (targets: SelectedTarget[], off: boolean) => {
+    const rest = selection.filter((s) => !targets.some((t) => sameTarget(s, t)));
+    const next = off ? rest : [...selection, ...targets.filter((t) => !selection.some((s) => sameTarget(s, t)))];
+    setDragFromNone(!selection.length);
+    setCopied(false);
+    setDetailsOpen(false);
+    setSelection(next);
+    if (!next.length) setIsolated(false);
+  };
+  const changeDrag = useRowDrag((ids, off) => {
+    if (activeVariant) dragSelect(ids.map((id) => ({ kind: "change", changeIndex: Number(id), variantId: activeVariant.id })), off);
+  });
+  const partDrag = useRowDrag((ids, off) => {
+    if (activeVariant) dragSelect(ids.map((id) => filteredPartsList[Number(id)]).map((item) =>
+      targetAt(activeVariant, item.side, item.occIndex, item.partKey)), off);
+  });
 
   const unhideKeys = useCallback((keys: string[]) => {
     if (!keys.length) return;
@@ -2221,6 +2271,7 @@ export function StudioApp() {
     activeDecisions,
     selectedReviewId,
   ), [rows, groupedChanges, activeDecisions, selectedReviewId]);
+  const reviewDetail = `${review.unresolved} unresolved${review.uncertain > 0 ? `, ${review.uncertain} need verification` : ""}`;
   const reviewSelectionAnnouncement = useMemo(() => {
     if (selection.length > 1) return `${selection.length} selected.`;
     if (selectedReviewId === null || !selectedRow) return "No change selected.";
@@ -2999,20 +3050,6 @@ export function StudioApp() {
               <>
                 {categoryCounts.length > 0 && (
                   <div className="studio-filter-area">
-                    <div className="studio-cat-spectrum" aria-hidden="true">
-                      {categoryCounts.map(({ cat, count }) => (
-                        <span
-                          key={cat}
-                          className="studio-cat-spectrum-seg"
-                          style={{
-                            flex: count,
-                            background: palette[cat],
-                            opacity: hiddenCats.has(cat) ? 0.25 : 1,
-                          }}
-                          data-tip={`${categoryShortLabel(cat)}: ${count}`}
-                        />
-                      ))}
-                    </div>
                     <div className="studio-filter-bar" ref={catMenuRef}>
                       <ChangeGroups groups={categoryCounts} hidden={hiddenCats} colors={palette} open={catMenuOpen} onChange={chooseGroups}
                         onOpen={(open) => {
@@ -3029,22 +3066,29 @@ export function StudioApp() {
                 {review.total > 0 && (
                   <section className="studio-review-progress" aria-label="Review progress">
                     <div className="studio-review-count" role="status">
-                      <span><strong>{review.approved} of {review.total}</strong> approved · {review.unresolved} unresolved</span>
-                      {(review.flagged > 0 || review.uncertain > 0) && (
-                        <span className="studio-review-note">
-                          {[
-                            review.flagged > 0 ? `${review.flagged} flagged` : "",
-                            review.uncertain > 0 ? `${review.uncertain} need verification` : "",
-                          ].filter(Boolean).join(" · ")}
-                        </span>
-                      )}
-                      {hiddenGroups.length > 0 && <span className="studio-review-note">{review.inView} unresolved in view</span>}
+                      <span data-tip={reviewDetail}>
+                        <strong>{review.approved} of {review.total}</strong> approved
+                        {review.flagged > 0 && ` · ${review.flagged} flagged`}
+                      </span>
+                      <span className="sr-only">{reviewDetail}</span>
+                      {hiddenGroups.length > 0 && <span className="sr-only">{review.inView} unresolved in view</span>}
                     </div>
                     <div className="studio-review-nav" role="group" aria-label="Navigate unresolved changes">
-                      <button type="button" aria-label="Previous unresolved change" aria-disabled={review.previous === null}
-                        onClick={() => navigateReview(review.previous)}>← Prev</button>
-                      <button type="button" aria-label="Next unresolved change" aria-disabled={review.next === null}
-                        onClick={() => navigateReview(review.next)}>Next →</button>
+                      {layout === "single" && (
+                        <label className="studio-guided-review" data-tip={guidedReview ? "Stop framing each change" : "Frame each change"}>
+                          <input type="checkbox" checked={guidedReview} disabled={!viewportReady || loading || !!progress}
+                            aria-label="Frame on Prev / Next" aria-describedby="studio-guided-description"
+                            onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)} />
+                          <IconTarget />
+                          <span id="studio-guided-description" className="sr-only">
+                            Frames whole parts, not single edits. Wipe and hidden parts can still cover the change.
+                          </span>
+                        </label>
+                      )}
+                      <button type="button" aria-label="Previous unresolved change" data-tip="Previous unresolved change" aria-disabled={review.previous === null}
+                        onClick={() => navigateReview(review.previous)}><IconArrow back /></button>
+                      <button type="button" aria-label="Next unresolved change" data-tip="Next unresolved change" aria-disabled={review.next === null}
+                        onClick={() => navigateReview(review.next)}><IconArrow /></button>
                     </div>
                     <span className="sr-only studio-review-selection" role="status" aria-atomic="true">
                       {reviewSelectionAnnouncement}
@@ -3065,7 +3109,8 @@ export function StudioApp() {
                 {rows.length > 0 && activeVariant.report.coverage && (
                   <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
                 )}
-                <div ref={reviewListRef} className="studio-list-scroll" role="group" aria-label="Detected changes" onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
+                <div ref={reviewListRef} className="studio-list-scroll" role="group" aria-label="Detected changes" {...changeDrag.handlers}
+                  onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
                   {unitRefit && unitHint && activeVariant.unitFit && (
                     <div className="studio-unit-fit" role="group" aria-label="Suggested units">
                       <p>{unitHint.text}</p>
@@ -3081,7 +3126,10 @@ export function StudioApp() {
                       {rows.length > 0 && <button type="button" className="studio-hidden-show-all" onClick={() => setHiddenCats(new Set())}>Show all</button>}
                     </div>
                   ) : (
-                    groupedChanges.map((group) => {
+                    changeSections.map(({ cat, groups }) => (
+                    <section key={cat} aria-label={categoryShortLabel(cat)}>
+                    {(changeSections.length > 1 || categoryCounts.length === 1) && <h3 className="studio-list-head">{categoryShortLabel(cat)}</h3>}
+                    {groups.map((group) => {
                       const rowColor = studioColorFor(group.cat, theme);
                       if (group.items.length === 1) {
                         const row = group.items[0];
@@ -3090,7 +3138,7 @@ export function StudioApp() {
                         const rowKeys = changeHideKeys(activeVariant, row.i, identities);
                         const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
                         return (
-                          <div key={row.i} className="studio-list-row-wrap" data-hidden={isRowHidden || undefined}>
+                          <div key={row.i} className="studio-list-row-wrap" data-rows={row.i} data-hidden={isRowHidden || undefined}>
                             <button
                               type="button"
                               aria-pressed={isSelected}
@@ -3101,9 +3149,7 @@ export function StudioApp() {
                               <span />
                               <span className="studio-row-main">
                                 <span className="studio-row-name" data-tip={group.displayName}>{group.displayName}</span>
-                                <span className="studio-row-sub">
-                                  {isRowHidden ? "Hidden" : categoryShortLabel(row.cat)}
-                                </span>
+                                <span className="sr-only">{isRowHidden ? "Hidden" : categoryShortLabel(row.cat)}</span>
                               </span>
                               <span className="studio-row-meta">
                                 {group.metric && <span className="studio-row-delta">{group.metric}</span>}
@@ -3145,7 +3191,7 @@ export function StudioApp() {
 
                       return (
                         <div key={group.key} className="studio-group-wrap">
-                          <div className="studio-group-row" data-selected={groupHasSelection || undefined} data-collapsed={!isExpanded || undefined}>
+                          <div className="studio-group-row" data-rows={isExpanded ? undefined : group.items.map((row) => row.i).join(" ")} data-selected={groupHasSelection || undefined} data-collapsed={!isExpanded || undefined}>
                             <button
                               type="button"
                               className="studio-group-main-btn"
@@ -3158,7 +3204,7 @@ export function StudioApp() {
                                   <span className="studio-row-name" data-tip={group.displayName}>{group.displayName}</span>
                                   <span className="studio-instance-count" aria-label={`${group.items.length} instances`}>×{group.items.length}</span>
                                 </span>
-                                <span className="studio-row-sub">{categoryShortLabel(group.cat)}</span>
+                                <span className="sr-only">{categoryShortLabel(group.cat)}</span>
                               </span>
                               <span className="studio-row-meta">
                                 {group.metric && <span className="studio-row-delta">{group.metric}</span>}
@@ -3191,7 +3237,7 @@ export function StudioApp() {
                                 const rowKeys = changeHideKeys(activeVariant, row.i, identities);
                                 const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
                                 return (
-                                  <div key={row.i} className="studio-list-row-wrap is-child" data-hidden={isRowHidden || undefined}>
+                                  <div key={row.i} className="studio-list-row-wrap is-child" data-rows={row.i} data-hidden={isRowHidden || undefined}>
                                     <button
                                       type="button"
                                       aria-pressed={isSelected}
@@ -3202,9 +3248,8 @@ export function StudioApp() {
                                       <span />
                                       <span className="studio-row-main">
                                         <span className="studio-row-name">Instance {idx + 1}</span>
-                                        {(isRowHidden || (instPath && !sharedPath)) && (
-                                          <span className="studio-row-sub" data-tip={instPath}>{isRowHidden ? "Hidden" : instPath}</span>
-                                        )}
+                                        {isRowHidden && <span className="sr-only">Hidden</span>}
+                                        {instPath && !sharedPath && <span className="studio-row-sub" data-tip={instPath}>{instPath}</span>}
                                       </span>
                                       <span className="studio-row-meta">
                                         {metric && <span className="studio-row-delta">{metric}</span>}
@@ -3241,32 +3286,19 @@ export function StudioApp() {
                           )}
                         </div>
                       );
-                    })
+                    })}
+                    </section>
+                    ))
                   )}
                 </div>
-                {(review.total > 0 || resultNotes.length > 0) && (
+                {resultNotes.length > 0 && (
                   <div className="studio-list-foot">
-                    {review.total > 0 && layout === "single" && (
-                      <label className="studio-guided-review">
-                        <input type="checkbox" checked={guidedReview} disabled={!viewportReady || loading || !!progress}
-                          onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)}
-                          aria-describedby={guidedReview ? "studio-guided-description" : undefined} />
-                        <span>Frame on Prev / Next</span>
-                      </label>
-                    )}
-                    {review.total > 0 && layout === "single" && guidedReview && (
-                      <span id="studio-guided-description" className="studio-review-note">
-                        Frames whole parts, not single edits. Wipe and hidden parts can still cover the change.
-                      </span>
-                    )}
-                    {resultNotes.length > 0 && (
-                      <details className="studio-result-notes" open={rows.length === 0}>
-                        <summary>Notes on this result ({resultNotes.length}) <IconChevronDown /></summary>
-                        {resultNotes.map(note => (
-                          <p key={note} className={`studio-coverage-note${note === resultOrigin ? " studio-result-origin" : ""}`}>{note}</p>
-                        ))}
-                      </details>
-                    )}
+                    <details className="studio-result-notes" open={rows.length === 0}>
+                      <summary>Notes on this result ({resultNotes.length}) <IconChevronDown /></summary>
+                      {resultNotes.map(note => (
+                        <p key={note} className={`studio-coverage-note${note === resultOrigin ? " studio-result-origin" : ""}`}>{note}</p>
+                      ))}
+                    </details>
                   </div>
                 )}
               </>
@@ -3307,16 +3339,16 @@ export function StudioApp() {
                   )}
                 </div>
 
-                <div className="studio-list-scroll" role="group" aria-label="All parts in assembly" onKeyDown={e => moveRowFocus(e, ".studio-list-row")}>
+                <div className="studio-list-scroll" role="group" aria-label="All parts in assembly" {...partDrag.handlers} onKeyDown={e => moveRowFocus(e, ".studio-list-row")}>
                   {filteredPartsList.length === 0 ? (
                     <div className="studio-panel-empty">No matching parts.</div>
                   ) : (
-                    filteredPartsList.map((item) => {
+                    filteredPartsList.map((item, index) => {
                       const isHidden = hiddenKeys.has(item.partKey);
                       const change = mostSpecificChangeIndex(activeVariant, item.side, item.occIndex);
                       const isSelected = selection.some((target) => target.kind === "part" ? target.partKey === item.partKey
                         : target.variantId === activeVariant.id && target.changeIndex === change);
-                      const inHiddenGroup = !isSelected && !!item.category && hiddenCats.has(item.category);
+                      const inHiddenGroup = !isSelected && inHiddenGroups(activeVariant.scene, activeVariant.report, item.side, item.occIndex, hiddenCats);
                       const dotColor = studioColorFor(item.category, theme);
                       const matchedViaPath =
                         !!trimmedSearch &&
@@ -3324,7 +3356,7 @@ export function StudioApp() {
                         !item.statusLabel.toLowerCase().includes(trimmedSearch) &&
                         item.cleanPath.length > 0;
                       return (
-                        <div key={item.partKey} className="studio-list-row-wrap" data-hidden={isHidden || inHiddenGroup || undefined}>
+                        <div key={item.partKey} className="studio-list-row-wrap" data-rows={index} data-hidden={isHidden || inHiddenGroup || undefined}>
                           <button
                             type="button"
                             aria-pressed={isSelected}
@@ -3334,13 +3366,10 @@ export function StudioApp() {
                             <span />
                             <span className="studio-row-main">
                               <span className="studio-row-name">{item.displayName}</span>
-                              <span className="studio-row-sub">
-                                {isHidden || inHiddenGroup
-                                  ? "Hidden"
-                                  : matchedViaPath
-                                    ? item.cleanPath
-                                    : item.statusLabel}
-                              </span>
+                              {matchedViaPath && <span className="studio-row-sub">{item.cleanPath}</span>}
+                            </span>
+                            <span className={!isHidden && !inHiddenGroup && item.statusLabel === statusLabelFor(undefined) ? "sr-only" : "studio-row-status"}>
+                              {isHidden || inHiddenGroup ? "Hidden" : item.statusLabel}
                             </span>
                           </button>
                           <RowTick on={isSelected} color={dotColor} name={item.displayName} onToggle={() => handlePickPartFromList(item, true)} />
@@ -3367,13 +3396,16 @@ export function StudioApp() {
             )}
 
             {/* Region 4: Integrated Selected-Part Inspector Section */}
-            {selected && selectedVariant && (
+            {selected && selectedVariant && !(dragFromNone && (changeDrag.dragging || partDrag.dragging)) && (
               <section className="studio-inspector" aria-label="Selected part details">
-                <div className="studio-inspector-head">
-                  <span className="studio-row-dot" style={{ background: inspectorColor }} aria-hidden="true" />
-                  <div style={{ minWidth: 0 }}>
+                <div className="studio-inspector-head" data-several={several || undefined}>
+                  <div>
                     <h2 className="studio-inspector-title">{several ? `${selection.length} selected` : inspectorTitle}</h2>
-                    <div className="studio-inspector-sub">{several ? `Last: ${inspectorTitle}` : inspectorSubtitle}</div>
+                    {!several && (
+                      <div className="studio-inspector-sub">
+                        <span className="studio-row-dot" style={{ background: inspectorColor }} aria-hidden="true" />{inspectorSubtitle}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -3432,8 +3464,7 @@ export function StudioApp() {
                   </div>
                 )}
 
-                {/* Equal-width Action Grid Row 1 */}
-                <div className="studio-action-grid-3">
+                <div className="studio-action-grid-2">
                   <button
                     type="button"
                     className="studio-action-btn"
@@ -3455,18 +3486,8 @@ export function StudioApp() {
                     {isSelectedHidden ? <IconEye /> : <IconEyeOff />}
                     <span>{isSelectedHidden ? "Unhide" : "Hide"}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="studio-action-btn"
-                    onClick={fitView}
-                    {...studioHint(studioActions.reset)}
-                  >
-                    <IconFit />
-                    <span>{studioActions.reset.label}</span>
-                  </button>
                 </div>
 
-                {/* Equal-width Action Grid Row 2 (Decisions) */}
                 {selectedChangeRows.length > 0 && (
                   <div className="studio-action-grid-2">
                     <button

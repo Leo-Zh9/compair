@@ -1966,6 +1966,7 @@ const groups = [
     studioTwoColors,
     studioSelectSeveral,
     studioChangeGroups,
+    studioRowDrag,
     () => import("./check-guided-review.mjs"),
     studioVariantExport,
     studioLazyPrPairs,
@@ -4929,5 +4930,118 @@ async function studioChangeGroups() {
     const turned = await drag(150), panned = await drag(130, 210);
     assert.ok(Math.hypot(...turned.map((n, i) => n - panned[i])) > 1, `two fingers pan: ${turned} to ${panned}`);
     console.log("Studio shows the chosen groups in the list and in every view, keeps them in a link, and selects parts with their boxes");
+  } finally { await browser.close(); }
+}
+
+async function studioRowDrag() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const list = p.locator(".studio-list-scroll"), rows = list.locator("[data-rows]");
+    const on = () => rows.evaluateAll((all) => all.flatMap((row, i) => row.querySelector(".studio-row-tick").ariaChecked === "true" ? [i] : []));
+    const middle = async (row, tick) => {
+      const box = await row.boundingBox();
+      return [box.x + (tick ? 12 : 120), box.y + box.height / 2];
+    };
+    const drag = async (from, to, { tick = false, up = true } = {}) => {
+      await p.mouse.move(...await middle(rows.nth(from), tick));
+      await p.mouse.down();
+      for (const row of [to].flat()) await p.mouse.move(...await middle(rows.nth(row), tick), { steps: 5 });
+      if (up) await p.mouse.up();
+    };
+    await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+    await rows.first().waitFor();
+    await drag(1, 4);
+    assert.deepEqual(await on(), [1, 2, 3, 4], "down");
+    await p.locator(".studio-inspector-title").filter({ hasText: /^4 selected$/ }).waitFor();
+    await drag(7, 6);
+    assert.deepEqual(await on(), [1, 2, 3, 4, 6, 7], "up, added to the rest");
+    await drag(2, 3, { tick: true });
+    assert.deepEqual(await on(), [1, 4, 6, 7], "from a box that is on, it takes out");
+    await drag(2, [5, 3]);
+    assert.deepEqual(await on(), [1, 2, 3, 4, 6, 7], "back over a row leaves it as it was");
+    await drag(5, [6, 5]);
+    assert.ok((await on()).includes(5), "the end of a drag on its first row is not a click");
+    await rows.nth(0).locator(".studio-list-row, .studio-group-main-btn").click();
+    assert.deepEqual(await on(), [0], "a click selects one");
+    await p.keyboard.press("Enter");
+    assert.deepEqual(await on(), [], "the keyboard still works after a drag");
+
+    // The list scrolls at its end, and the details wait until the drag is over.
+    await drag(2, 5, { up: false });
+    assert.equal(await p.locator(".studio-inspector").count(), 0);
+    const box = await list.boundingBox();
+    await p.mouse.move(box.x + 120, box.y + box.height + 20, { steps: 3 });
+    await p.waitForFunction(() => document.querySelector(".studio-list-scroll").scrollTop > 200);
+    await p.mouse.up();
+    await p.locator(".studio-inspector").waitFor();
+    const run = await on();
+    assert.ok(run.length > 10 && run[0] === 2 && run.at(-1) - run[0] === run.length - 1, `one run of rows: ${run}`);
+    assert.ok(await rows.nth(run.at(-1)).evaluate((row) => {
+      const a = row.getBoundingClientRect(), b = row.closest(".studio-list-scroll").getBoundingClientRect();
+      return a.top >= b.top && a.bottom <= b.bottom + 1;
+    }), "the last row stays in the list");
+    await p.keyboard.press("Escape");
+    await p.getByRole("tab", { name: /^All parts/ }).click();
+    await rows.first().waitFor();
+    await drag(0, 2);
+    assert.deepEqual(await on(), [0, 1, 2], "all parts");
+
+    // A finger selects along the boxes and scrolls the names.
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    phone.setDefaultTimeout(30000);
+    await phone.goto(root + "studio/?sample=voron-tap-r6-r8");
+    await phone.locator(".studio-topbar").waitFor();
+    if (!await phone.locator(".studio-cat-trigger").isVisible()) await phone.getByRole("button", { name: /^Open inspector/ }).tap();
+    const ticks = phone.locator(".studio-list-scroll .studio-row-tick");
+    await ticks.first().waitFor();
+    await phone.waitForTimeout(500);
+    const touch = await phone.context().newCDPSession(phone);
+    const swipe = async (x, from, to) => {
+      const send = (type, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await send("touchStart", from);
+      for (let i = 1; i <= 8; i++) await send("touchMove", from + (to - from) * i / 8);
+      await send("touchEnd");
+    };
+    const [first, last] = [await ticks.nth(1).boundingBox(), await ticks.nth(3).boundingBox()];
+    await swipe(first.x + 10, first.y + 20, last.y + 20);
+    await phone.locator(".studio-inspector-title").filter({ hasText: /^3 selected$/ }).waitFor();
+    await swipe(first.x + 150, last.y, first.y - 60);
+    await phone.waitForFunction(() => document.querySelector(".studio-list-scroll").scrollTop > 40);
+    assert.equal(await phone.locator(".studio-inspector-title").textContent(), "3 selected");
+    await phone.close();
+
+    // A part that was reshaped and moved shows until both groups are hidden, in the colors of the groups left.
+    const colors = async () => {
+      const png = await p.locator(".studio-stage").screenshot();
+      return p.evaluate(async (src) => {
+        const image = await createImageBitmap(await (await fetch(src)).blob());
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, image.width, image.height);
+        let orange = 0, blue = 0;
+        for (let k = 0; k < data.length; k += 4) {
+          if (data[k] > 1.5 * data[k + 1] && data[k + 1] > 1.5 * data[k + 2]) orange++;
+          if (data[k + 2] > 1.4 * data[k + 1] && data[k + 1] > data[k]) blue++;
+        }
+        return { orange, blue };
+      }, "data:image/png;base64," + png.toString("base64"));
+    };
+    const shown = async (without) => {
+      await p.goto(root + `studio/?sample=gantry-review${without ? `&without=${without}` : ""}`);
+      await rows.first().waitFor();
+      await p.waitForTimeout(1500);
+      return colors();
+    };
+    const all = await shown(""), unmoved = await shown("position_modified"), unshaped = await shown("geometry_modified");
+    const none = await shown("position_modified,geometry_modified");
+    assert.ok(all.orange > 50 && all.blue > 50);
+    assert.ok(unmoved.orange > 50 && unmoved.blue < all.blue / 20, "without Moved the reshaped surface stays");
+    assert.ok(unshaped.blue > 50 && unshaped.orange < all.orange / 20, "without Reshaped the move stays");
+    assert.ok(none.blue < all.blue / 20 && none.orange < all.orange / 20);
+    console.log("a drag selects rows with a mouse or a finger, and a part with two colors goes only with both");
   } finally { await browser.close(); }
 }
