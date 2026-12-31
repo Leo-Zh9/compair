@@ -38,7 +38,7 @@ import {
   computeOccurrenceDims,
   mostSpecificChangeIndex,
   partAt,
-  statusLabelFor,
+  partStatus,
   STUDIO_PALETTES,
   studioColorFor,
   type DragMode,
@@ -1547,7 +1547,7 @@ export function StudioApp() {
           cleanPath: cleanAssemblyPath(rawPath),
           rawPath,
           category: occ.s,
-          statusLabel: statusLabelFor(occ.s),
+          statusLabel: partStatus(activeVariant, side, idx),
         });
       });
     };

@@ -1,4 +1,4 @@
-import type { Report, Scene, Side } from "../../types.ts";
+import type { Category, Report, Scene, Side } from "../../types.ts";
 import { UNPAINTED } from "../../lib/partChanges.ts";
 
 type Entry = { index: number; count: number };
@@ -33,6 +33,12 @@ export function prepareChangeIndex({ report, scene }: Reviewed): ChangeIndex {
   return index;
 }
 
-export function occurrenceChangeIndex(reviewed: Reviewed, side: Side, occurrence: number): number {
-  return prepareChangeIndex(reviewed)[side].get(occurrence)?.index ?? -1;
+// With a category, the change of that kind.
+export function occurrenceChangeIndex(reviewed: Reviewed, side: Side, occurrence: number, category?: Category): number {
+  let best = -1, least = Infinity;
+  if (category) reviewed.report.changes.forEach(({ category: kind, occ }, row) => {
+    const count = occ.base.length + occ.head.length;
+    if (kind === category && count < least && occ[side].includes(occurrence)) [best, least] = [row, count];
+  });
+  return best >= 0 ? best : prepareChangeIndex(reviewed)[side].get(occurrence)?.index ?? -1;
 }

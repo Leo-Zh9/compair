@@ -1954,6 +1954,7 @@ const groups = [
     studioSampleAbort,
     studioClippedPicking,
     studioInnerPicking,
+    studioTwoColors,
     studioSelectSeveral,
     () => import("./check-guided-review.mjs"),
     studioVariantExport,
@@ -4596,6 +4597,55 @@ async function studioInnerPicking() {
     await p.locator(".studio-pane-canvas").last().waitFor();
     await names(/^Screw$/, await center(".studio-pane-canvas"), "side by side");
     console.log("Studio picks the screw inside a faded housing, and the housing when it is solid");
+  } finally { await browser.close(); }
+}
+
+// Up to 40 points of a picture that lie well inside an area of one color. White paper is not gray.
+const areasOf = (p, png, color) => p.evaluate(async ([url, color]) => {
+  const image = await createImageBitmap(await (await fetch(url)).blob()), { width, height } = image, found = [];
+  const context = new OffscreenCanvas(width, height).getContext("2d");
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  const seen = (x, y) => {
+    const [r, g, b] = data.subarray(4 * (y * width + x));
+    return r > b + 40 ? "orange" : b > r + 40 ? "blue" : g < 215 ? "gray" : "";
+  };
+  for (let y = 4; y < height - 4; y += 4) for (let x = 4; x < width - 4; x += 4)
+    if ([[0, 0], [-4, -4], [4, -4], [-4, 4], [4, 4]].every(([a, b]) => seen(x + a, y + b) === color)) found.push([x, y]);
+  return found.filter((_, i) => i % Math.ceil(found.length / 40) === 0);
+}, ["data:image/png;base64," + png.toString("base64"), color]);
+
+// A part that was reshaped and moved is orange where its surface changed and blue elsewhere, and each color leads to its own change.
+async function studioTwoColors() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    const { changes } = JSON.parse(await readFile(new URL("../public/samples/gantry-review/report.json", import.meta.url), "utf8"));
+    const [reshaped, moved] = ["geometry_modified", "position_modified"].map((category) => changes.findIndex((c) => c.category === category));
+    // Two plates have the same new hole, and one of them also moved.
+    for (const [color, status, row] of [["orange", "Reshaped · Moved", reshaped], ["blue", "Moved · Reshaped elsewhere", moved], ["gray", "Unchanged here · Reshaped elsewhere", reshaped]]) {
+      await p.goto(`${root}studio/?sample=gantry-review&sel=c:${reshaped}&isolate=1`);
+      await p.locator(".studio-inspector-title").waitFor();
+      await p.waitForTimeout(800);
+      const stage = await p.locator(".studio-stage canvas").boundingBox(), tip = p.locator(".studio-hover-tip-status");
+      let found = false;
+      for (const [x, y] of await areasOf(p, await p.screenshot({ clip: stage }), color)) {
+        await p.mouse.move(stage.x + x, stage.y + y);
+        await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        found = await tip.count() && (await tip.textContent()) === `· ${status}`;
+        if (!found) continue;
+        await p.mouse.click(stage.x + x, stage.y + y);
+        break;
+      }
+      assert.ok(found, `no ${color} surface says "${status}"`);
+      await p.waitForTimeout(300);
+      // A click on the selected change clears the selection.
+      assert.deepEqual(new URL(await linkOf(p)).searchParams.getAll("sel"), row === reshaped ? [] : [`c:${row}`], color);
+    }
+    console.log("Studio colors a reshaped and moved part by surface, and each color selects its own change");
   } finally { await browser.close(); }
 }
 

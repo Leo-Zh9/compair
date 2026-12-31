@@ -38,6 +38,7 @@ import { assemblyBounds, registrationInverse } from "./assemblyBounds";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
 import { markedGeometry } from "@/lib/marks";
+import { occurrenceChanges, paintedChanges } from "@/lib/partChanges";
 import type { Settings } from "@/formats/settings";
 import type { UnitFit } from "./localComparison";
 import { partName } from "@/lib/review";
@@ -211,13 +212,16 @@ export function statusLabelFor(cat: Category | undefined): string {
   return raw ? raw[0].toUpperCase() + raw.slice(1) : "Changed";
 }
 
-export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
-  return occurrenceChangeIndex(v, side, occIndex);
+export const partStatus = (v: VariantRevision, side: Side, occIndex: number) =>
+  occurrenceChanges(v.scene, v.report)[side][occIndex].map(statusLabelFor).join(" · ") || statusLabelFor(undefined);
+
+export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number, category?: Category): number {
+  return occurrenceChangeIndex(v, side, occIndex, category);
 }
 
 // What a click on an occurrence selects: its own change, or else the part.
-export function targetAt(v: VariantRevision, side: Side, occIndex: number, partKey: string): SelectedTarget {
-  const changeIndex = mostSpecificChangeIndex(v, side, occIndex);
+export function targetAt(v: VariantRevision, side: Side, occIndex: number, partKey: string, category?: Category): SelectedTarget {
+  const changeIndex = mostSpecificChangeIndex(v, side, occIndex, category);
   return changeIndex >= 0 ? { kind: "change", changeIndex, variantId: v.id } : partAt(v, side, occIndex, partKey);
 }
 
@@ -226,7 +230,7 @@ export function partAt(v: VariantRevision, side: Side, occIndex: number, partKey
   return {
     kind: "part", side, occIndex, variantId: v.id, partKey,
     name: occ.name || "Unnamed part", path: occ.path || occ.name || "",
-    dimsMm: computeOccurrenceDims(v.scene, occ), statusLabel: statusLabelFor(occ.s), category: occ.s,
+    dimsMm: computeOccurrenceDims(v.scene, occ), statusLabel: partStatus(v, side, occIndex), category: occ.s,
   };
 }
 
@@ -381,12 +385,14 @@ interface MaterialBank {
   neutral: MeshStandardMaterial;
   ghost: MeshStandardMaterial;
   overlayGhost: MeshStandardMaterial;
-  surface: MeshStandardMaterial[];
+  reshaped: MeshStandardMaterial[]; // what stayed the same, then what changed
+  reshapedMoved: MeshStandardMaterial[];
   byCat: Map<Category, MeshStandardMaterial>;
   edgeSolid: LineBasicMaterial;
   edgeFaint: LineBasicMaterial;
   edgeSemantic: LineBasicMaterial;
   edgeSelected: LineBasicMaterial;
+  edgeReshaped: LineBasicMaterial; // small changes are easy to miss without it
   setPlanes: (planes: Plane[]) => void;
   setFront: (front: boolean) => void; // in front of the other version and its outlines, whatever the change
   dispose: () => void;
@@ -401,7 +407,8 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
   const neutral = makeStandardMat(p.neutral, { theme, rank: depthRank() });
   const ghost = makeStandardMat(p.ghost, { theme, opacity: 0.14, rank: RANKS.length + 1 });
   const overlayGhost = makeStandardMat(p.ghost, { theme, opacity: 0.22, rank: RANKS.length + 1 });
-  const surface = [neutral, byCat.get("geometry_modified")!];
+  const [changed, moved] = [byCat.get("geometry_modified")!, byCat.get("position_modified")!];
+  const reshaped = [neutral, changed], reshapedMoved = [moved, changed];
   const edgeSolid = makeLineMat(p.edge, theme === "light" ? 0.38 : 0.34);
   const edgeFaint = makeLineMat(p.edgeFaint, 0.15);
   const edgeSemantic = makeLineMat(
@@ -412,23 +419,33 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
     theme === "light" ? "#2A2D34" : "#ECEFF5",
     theme === "light" ? 0.38 : 0.50,
   );
-  const all = [neutral, ghost, overlayGhost, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected];
+  const edgeReshaped = makeLineMat(p.geometry_modified, 1), pull = { value: 1 };
+  // Lines have no polygon offset. Without this, the outline sinks into the surfaces that setFront brings forward, and flickers.
+  edgeReshaped.onBeforeCompile = (shader) => {
+    shader.uniforms.pull = pull;
+    shader.vertexShader = "uniform float pull;\n" + shader.vertexShader.replace("#include <project_vertex>",
+      "#include <project_vertex>\n  gl_Position = projectionMatrix * vec4(mvPosition.xyz * pull, 1.0);");
+  };
+  const all = [neutral, ghost, overlayGhost, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected, edgeReshaped];
   return {
     neutral,
     ghost,
     overlayGhost,
-    surface,
+    reshaped,
+    reshapedMoved,
     byCat,
     edgeSolid,
     edgeFaint,
     edgeSemantic,
     edgeSelected,
+    edgeReshaped,
     setPlanes(planes: Plane[]) {
       for (const m of all) m.clippingPlanes = planes;
     },
     setFront(front: boolean) {
       const shift = front ? -RANKS.length - 1 : 0;
       setDepthRank(neutral, shift + depthRank());
+      pull.value = front ? 0.9997 : 1;
       byCat.forEach((m, cat) => setDepthRank(m, shift + depthRank(cat)));
     },
     dispose() {
@@ -490,8 +507,8 @@ interface PickMeta {
   side: Side;
   occIndex: number;
   name: string;
-  category?: Category;
-  statusLabel: string;
+  changes: Category[]; // the most important first
+  surface?: "changed" | "same"; // of a reshaped part, where the pointer is
   partKey: string;
   isGhost: boolean;
 }
@@ -500,6 +517,7 @@ function buildGroupForSide(
   variantId: string,
   side: Side,
   scene: Scene,
+  report: Report,
   geoms: BuiltGeometry[],
   bank: MaterialBank,
   applyRegInv: boolean,
@@ -510,7 +528,7 @@ function buildGroupForSide(
     group.matrixAutoUpdate = false;
     group.matrix.copy(registrationInverse(scene.registration));
   }
-  const occs = scene[side];
+  const occs = scene[side], changes = occurrenceChanges(scene, report)[side];
   const meshes: Mesh[] = [];
   const edges: LineSegments[] = [];
 
@@ -528,8 +546,7 @@ function buildGroupForSide(
       side,
       occIndex,
       name: occ.name || "Unnamed part",
-      category: occ.s,
-      statusLabel: statusLabelFor(occ.s),
+      changes: changes[occIndex],
       partKey: identities.key(variantId, side, occIndex),
       isGhost: false,
     };
@@ -562,10 +579,26 @@ function pickPart(raycaster: Raycaster, targets: Group[], camera: PerspectiveCam
   const metaOf = (mesh: Mesh) => mesh.userData.pick as PickMeta | undefined;
   const hits = raycaster.intersectObjects<Mesh>(shownMeshes(targets), false)
     .filter((h) => metaOf(h.object) && isRenderedHit(h, camera, gl.localClippingEnabled))
-    .map((h) => ({ object: h.object, depth: drawnDepth(h, camera, height * gl.getPixelRatio()) }))
+    .map((h) => ({ object: h.object, group: h.face!.materialIndex, depth: drawnDepth(h, camera, height * gl.getPixelRatio()) }))
     .sort((a, b) => a.depth - b.depth);
   const hit = pickHit(hits, (mesh) => metaOf(mesh)!.isGhost);
-  return hit ? metaOf(hit.object)! : null;
+  if (!hit) return null;
+  const meta = metaOf(hit.object)!, marked = hit.object.geometry.groups.length > 0;
+  return marked && meta.changes[0] === "geometry_modified" ? { ...meta, surface: hit.group ? "changed" : "same" } : meta;
+}
+
+// The change that the color under the pointer stands for.
+const shownChange = ({ changes, surface }: PickMeta) => {
+  const [first, rest] = paintedChanges(changes);
+  return surface === "same" ? rest ?? first : first;
+};
+
+function pointerStatus({ changes, surface }: PickMeta) {
+  const labels = changes.map(statusLabelFor);
+  if (changes[0] !== "geometry_modified" || surface === "changed") return labels.join(" · ");
+  if (!surface) return [...labels, "exact place unknown"].join(" · ");
+  const [reshaped, ...others] = labels;
+  return [...(others.length ? others : ["Unchanged here"]), `${reshaped} elsewhere`].join(" · ");
 }
 
 // ------------------------------------------------------------------ props
@@ -722,6 +755,7 @@ function StudioEngine({
       baseVariant.id,
       "base",
       baseVariant.scene,
+      baseVariant.report,
       geomCache.get(baseVariant.scene)!,
       baseBank,
       false,
@@ -731,12 +765,12 @@ function StudioEngine({
     const activeBases = new Map<string, BuiltPaneData>();
     for (const v of variants) {
       const geoms = geomCache.get(v.scene)!;
-      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, geoms, headBank, true, identities));
+      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, v.report, geoms, headBank, true, identities));
       activeBases.set(
         v.id,
         v === baseVariant
           ? baseData
-          : buildGroupForSide(v.id, "base", v.scene, geoms, baseBank, false, identities),
+          : buildGroupForSide(v.id, "base", v.scene, v.report, geoms, baseBank, false, identities),
       );
     }
     return { baseData, heads, activeBases };
@@ -934,12 +968,12 @@ function StudioEngine({
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSolid;
           }
         } else {
-          const useSurface = occ.s === "geometry_modified" && !!bg?.marked;
-          if (useSurface) {
-            mat = bank.surface;
-            edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
-          } else if (occ.s && bank.byCat.has(occ.s)) {
-            mat = bank.byCat.get(occ.s)!;
+          const [painted, rest] = paintedChanges(meta.changes);
+          if (painted === "geometry_modified") {
+            mat = !bg.marked ? bank.byCat.get(painted)! : rest ? bank.reshapedMoved : bank.reshaped;
+            edgeMat = isSel ? bank.edgeSelected : bank.edgeReshaped;
+          } else if (painted) {
+            mat = bank.byCat.get(painted)!;
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
           } else {
             mat = bank.neutral;
@@ -1537,8 +1571,8 @@ function StudioEngine({
       return [headD.group, baseD.group];
     };
 
-    const metaToTarget = ({ variantId, side, occIndex, partKey }: PickMeta) =>
-      targetAt(variants.find((x) => x.id === variantId) ?? activeVariant, side, occIndex, partKey);
+    const metaToTarget = (hit: PickMeta) =>
+      targetAt(variants.find((x) => x.id === hit.variantId) ?? activeVariant, hit.side, hit.occIndex, hit.partKey, shownChange(hit));
 
     const pickAt = (clientX: number, clientY: number, paneIdx: number | null): PickMeta | null => {
       if (layout === "split" && paneIdx !== null) {
@@ -1598,11 +1632,11 @@ function StudioEngine({
       el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
       if (!hit) { onHover(null); return; }
       const v = variants.find((variant) => variant.id === hit.variantId) ?? activeVariant;
-      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex);
+      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex, shownChange(hit));
       const resolvedName = chIdx >= 0
         ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
         : cleanDisplayName(hit.name);
-      const resolvedStatus = chIdx >= 0 ? statusLabelFor(v.report.changes[chIdx]?.category) : hit.statusLabel;
+      const resolvedStatus = pointerStatus(hit) || statusLabelFor(v.report.changes[chIdx]?.category);
       const r = el.getBoundingClientRect();
       onHover({ name: resolvedName, statusLabel: resolvedStatus, x, y,
         bounds: layout === "split" && paneIdx !== null ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : undefined });
