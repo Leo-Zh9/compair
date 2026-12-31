@@ -206,13 +206,18 @@ export async function compare(
       },
       (old, now) => {
         const rounded = sameDecimals(old, now), { a, b, found } = rounded ? { ...rounded, found: undefined } : laidOut(old, now);
-        const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
+        const matched = matchDrawings(a, b), near = matched.noise.length;
+        const result = records(rounded ? old.drawing : a, matched),
           left = comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
         if (found) tellSheet(result, found);
         if (rounded) {
           const { side, count: n, most } = rounded;
           const text = `The ${side} file has fewer decimals. ${count(n, "shape")} ${n === 1 ? "differs" : "differ"} only by that, up to ${+most.toPrecision(2)} mm, and ${n === 1 ? "is" : "are"} not listed. An edit as small as this would not show.`;
+          remark(result.report, { kind: "fewer_decimals", text, differs: true });
+        }
+        if (near) {
+          const text = `${count(near, "shape")} ${near === 1 ? "differs" : "differ"} by up to ${+matched.noise.reduce((x, y) => Math.max(x, y)).toPrecision(2)} mm, as two exports of one shape can, and ${near === 1 ? "is" : "are"} not listed. An edit as small as this would not show.`;
           remark(result.report, { kind: "fewer_decimals", text, differs: true });
         }
         if (left) remark(result.report, left);

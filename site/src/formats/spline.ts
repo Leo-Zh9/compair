@@ -947,6 +947,11 @@ function stray(
   return { far: most, incomplete: budget.incomplete || overSampled };
 }
 
+// Whether two curves can only differ in the places of their control points
+export function sameBasis({ points, curve: a }: Shape, { points: others, curve: b }: Shape) {
+  return !!a!.degree && a!.degree === b!.degree && points.length === others.length && sameNums(a!.knots, b!.knots) && sameNums(a!.weights, b!.weights);
+}
+
 // Fast exact equality check used during entity pairing: returns true only when
 // curveLike(a, b) is guaranteed to equal describeCurve(a).
 export function sameCurve(a: Shape, b: Shape): boolean {

@@ -3,6 +3,7 @@ import type { Joined, Document, RecordItem } from "./records.ts";
 import type { EntityChange } from "../types.ts";
 import { outlineChange } from "./corners.ts";
 import { count } from "./remarks.ts";
+import { noise } from "./noise.ts";
 import { bounds, marks, pairEqual, pairRest, Pairs, valuesOf, type Drawing, type Entity, type Point } from "./entities.ts";
 
 // A block that is placed in the drawing itself, not in another block.
@@ -17,6 +18,7 @@ export type Placement = {
   scale: Point;
   grid: string; // rows and columns, or empty
   members: Entity[];
+  noise?: number; // as of an entity
   exact?: Placement; // as its file has it, when this one was rounded for the comparison
 };
 
@@ -60,10 +62,10 @@ function twins(base: Drawing["definitions"], head: Drawing["definitions"]) {
 }
 
 // A placement as an entity: its origin and both axes, as long as the block is wide.
-function asEntity({ handle, layer, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
+function asEntity({ handle, layer, noise, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
   const points: Point[] = [[e, f], [e + a * reach, f + b * reach], [e + c * reach, f + d * reach]];
   const fields = new Map(points.map((p, i) => ["point " + (i + 1) + " (mm)", p.join(", ")]));
-  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points }, course: () => points };
+  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, noise, shape: { kind: "INSERT " + key, points }, course: () => points };
 }
 function reach(list: Entity[]) {
   const [low, high] = bounds(list.flatMap(({ shape }) => marks(shape)));
@@ -84,11 +86,12 @@ function placeWords(p: Placement, q: Placement) {
     ].filter(Boolean).join(", "));
 }
 
-export function matchDrawings(base: Drawing, head: Drawing): Document {
+export function matchDrawings(base: Drawing, head: Drawing): Document & { noise: number[] } {
   const old = [...base.items.values()],
     now = [...head.items.values()],
     pairs = new Pairs(),
     known = twins(base.definitions, head.definitions);
+  const offs: number[] = []; // how far each shape went that differs only by noise
   const joins: { p: Placement; q: Placement; twin: Twin; moved: boolean }[] = [];
   const keyed = (list: Placement) => new Map(list.members.map((e) => [inBlock(e), e]));
   function join(p: Placement, q: Placement, moved: boolean) {
@@ -100,6 +103,8 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
         const [x, y] = [from.get(cell + "|" + a.handle), to.get(cell + "|" + b.handle)];
         if (x && y) pairs.add(x, y);
       }
+    // The shapes of a block that moved are listed with it, so what is noise in them is told for the block itself.
+    if (moved) offs.push(...[...twin.pairs].flatMap(([a, b]) => valuesOf(a, b).off ?? []));
     joins.push({ p, q, twin, moved: moved || p.grid !== q.grid });
   }
 
@@ -133,7 +138,7 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
     if (p.members.some((e) => pairs.get(e) && !to.has(pairs.get(e)!)) || q.members.some((e) => pairs.old(e) && !from.has(pairs.old(e)!)))
       continue;
     for (const e of p.members) pairs.remove(e);
-    join(p, q, true);
+    join(p, q, noise(a, b) === undefined);
   }
 
   // A placement of which nothing is left came or went as a whole.
@@ -147,7 +152,10 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   const items = new Map<string, RecordItem>();
   for (const [key, a] of base.items) {
     const b = pairs.get(a);
-    if (b) items.set(key, { ...(b.exact ?? b), fields: valuesOf(a, b).after });
+    if (!b) continue;
+    const { after, off } = valuesOf(a, b);
+    if (off !== undefined) offs.push(off);
+    items.set(key, { ...(b.exact ?? b), fields: after });
   }
   for (const b of now) if (!pairs.old(b)) items.set("new " + b.handle, b.exact ?? b);
 
@@ -225,5 +233,5 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
     const thickness = values.find(({ field }) => field === "thickness (mm)");
     if (thickness) joined.push({ ...thickness, ids: [key], entities: [] });
   }
-  return { items, notes: head.notes, joined };
+  return { items, notes: head.notes, joined, noise: offs };
 }

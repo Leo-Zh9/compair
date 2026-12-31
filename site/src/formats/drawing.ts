@@ -5,6 +5,7 @@ import { behind, blockName, counter, placed, places, polyline, tooMany, turned, 
 import { maxParts } from "./limits.ts";
 import { ellipse } from "./ellipse.ts";
 import { fitted, spline } from "./spline.ts";
+import { computed, furthest } from "./noise.ts";
 import { middle, outline, trace, turn } from "./outline.ts";
 import { units, type Unit } from "./settings.ts";
 import type { Long, Piece } from "./remarks.ts";
@@ -316,6 +317,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       layer,
       shape,
       cuts: cuts.get(raw.data),
+      noise: computed(raw) ? furthest * Math.min(1, scale) : undefined,
       course,
       cell: at?.cell,
       local: at && at.inner + own,
@@ -370,6 +372,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       angle: +turn(angle).toPrecision(12),
       grid: columns * rows > 1 ? `${columns} × ${rows} every ${gap.join(", ")}` : "",
       members,
+      noise: computed(raw) ? furthest * Math.min(1, scale) : undefined,
     });
     if (!definitions.has(key)) definitions.set(key, define(definition!, placed.base));
   }
