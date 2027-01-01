@@ -94,8 +94,9 @@ export async function checkDialog() {
       });
       assert.ok(short.bottom <= 520 && short.scrolled > 0 && short.scrollers === 1, JSON.stringify(short));
       await settle(dialog);
-      const next = await change(dialog, "Your files");
+      const next = await change(dialog, "Pull request");
       assert.equal(next.after.scrolled, 0);
+      assert.equal((await change(dialog, "Your files")).after.scrolled, 0);
       assert.equal(next.after.head, next.before.head, "the tabs stay when the old tab was scrolled");
 
       await page.emulateMedia({ reducedMotion: "reduce" });
