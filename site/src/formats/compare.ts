@@ -434,9 +434,17 @@ async function compareOnce(
     }
     return surface(one, two, shift, quick);
   }, lookAgain, exactSphere);
-  for (const change of solids ? result.report.changes : []) {
+  for (const change of result.report.changes) {
     const pair = change.category === "geometry_modified" && !change.evidence?.mirrored && edited.get(b.parts[change.occ.head[0]]?.positions);
-    const said = pair && changedHoles(solids!)(...pair);
+    const { meshes, base: before, head: after } = result.scene, mm = Number(change.evidence?.max_sample_mm);
+    // Nothing of a tiny part may reach the threshold. Without marks all of it would look changed.
+    const bare = pair && mm <= settings.tolerance && [before[change.occ.base[0]], after[change.occ.head[0]]].map(({ g }) => meshes[g]);
+    if (bare && bare.every((mesh) => !mesh.changedFaces)) {
+      const [one, two] = [{ ...pair[0] }, { ...pair[1] }];
+      surfaces(mm / 4, 1)(one, two, pair[2]);
+      [one, two].forEach(({ changedFaces, outline }, i) => Object.assign(bare[i], { changedFaces, outline }));
+    }
+    const said = pair && solids && changedHoles(solids)(...pair);
     if (said) change.evidence = { ...change.evidence, round_faces: said.faces, ...(said.others && { other_changes: true }) };
   }
   result.report.threshold_mm = settings.tolerance;

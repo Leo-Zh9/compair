@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { SphereGeometry } from "three";
 import { compare } from "../src/formats/compare.ts";
 
 const N = 24, SIZE = 60;
@@ -58,4 +59,20 @@ test("a surface that the reader lost without a word is no change of shape", asyn
   };
   assert.deepEqual(await run("CLOSED_SHELL"), ["geometry_inconclusive"]);
   assert.deepEqual(await run("OPEN_SHELL"), ["geometry_modified"]);
+});
+
+test("a dent in a part hardly larger than the threshold marks the dent, not the whole part", async () => {
+  const ball = (dent) => {
+    const { attributes, index } = new SphereGeometry(1, 32, 24), p = [...attributes.position.array];
+    for (let i = 1; i < p.length; i += 3) if (p[i] > 0.85) p[i] -= dent;
+    const rows = (letter, list, by = 0) => Array.from({ length: list.length / 3 }, (_, i) => `${letter} ${[...list.slice(3 * i, 3 * i + 3)].map((v) => v + by).join(" ")}`);
+    return { name: "ball.obj", bytes: new TextEncoder().encode(["o ball", ...rows("v", p), ...rows("f", index.array, 1), ""].join("\n")) };
+  };
+  const { report, scene } = await compare(ball(0), ball(0.12), async () => assert.fail());
+  assert.deepEqual(report.changes.map((c) => c.category), ["geometry_modified"]);
+  for (const { positions, index, changedFaces } of scene.meshes) {
+    const high = [0, 1].map((hot) => [...changedFaces].flatMap((mark, i) => (mark === hot ? [positions[3 * index[3 * i] + 1]] : [])));
+    assert.ok(high[0].length > 2 * high[1].length && high[1].length, `${high.map((h) => h.length)}`);
+    assert.ok(high[1].every((y) => y > 0.6), "only the top");
+  }
 });
