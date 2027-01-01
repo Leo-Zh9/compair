@@ -63,6 +63,8 @@ const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", 
 const printed = /\.(stl|3mf|obj|ply)$/i,
   single = /\.(stl|ply)$/i; // one mesh for the whole model
 
+const far = (v: number) => Math.abs(v) > 1e18; // in mm, far beyond the last planet: damaged bytes
+
 export function check(parsed: Parsed, name: string) {
   if (parsed.disabledItems && !parsed.parts.length) return;
   if (!parsed.parts.some((part) => part.index.length)) throw new Error(`No surface or solid was found in this ${ext(name).toUpperCase()} file. Export the part again.`);
@@ -78,8 +80,8 @@ export function check(parsed: Parsed, name: string) {
       !index.length ||
       positions.length % 3 ||
       index.length % 3 ||
-      !positions.every((v) => Math.abs(v) < 1e15) || // also not a number. In mm, farther than the sun: damaged bytes
-      index.some((i) => i >= positions.length / 3)
+      !positions.every(Number.isFinite) ||
+      index.some((i) => i >= positions.length / 3 || far(positions[3 * i]) || far(positions[3 * i + 1]) || far(positions[3 * i + 2]))
     )
       throw new Error("Invalid vertices or triangles. Export the file again.");
   }

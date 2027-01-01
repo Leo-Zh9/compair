@@ -2930,8 +2930,8 @@ test("the volume finds a sheet that got thicker, and says nothing about a flat o
 });
 
 test("a vertex that no triangle uses does not count", async () => {
-  // A triangle whose corners are the vertices that order names. The other vertices are 300 away.
-  const corners = [[0, 0, 0], [40, 0, 0], [0, 40, 0]], far = [300, 0, 0];
+  // A triangle whose corners are the vertices that order names. The other vertices are farther away than any part can be.
+  const corners = [[0, 0, 0], [40, 0, 0], [0, 40, 0]], far = [1e25, 0, 0];
   const vertices = (count, order) => Array.from({ length: count }, (_, i) => corners[order.indexOf(i)] ?? far);
   const threeMF = (count, order) => file("part.3mf", zipSync({ "3D/3dmodel.model": strToU8(
     `<model unit="millimeter"><resources><object id="1" name="part"><mesh><vertices>${vertices(count, order).map(([x, y, z]) =>
