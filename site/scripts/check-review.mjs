@@ -15,7 +15,7 @@ import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
 // Studio's window for files and pull requests, and the state after it has compared.
 // The samples that the menu lists, in its order. The first one opens when an address names none.
-const SAMPLES = ["Satellite Board", "RC Car", "Server Board", "Prosthetic Hand"];
+const SAMPLES = ["Satellite Circuit", "RC Race Car", "Blade Server", "Bionic Hand"];
 const picker = (p) => p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
 const ready = async (p) => {
   await p.locator(".studio-progress-hud").waitFor({ state: "hidden" });
@@ -101,6 +101,19 @@ async function worstContrast({ ink, png }) {
   }
   return worst;
 }
+
+// How many color values the text clearly changes, from a picture with it and one without it. Runs in the page.
+async function inked(pngs) {
+  const [shown, bare] = await Promise.all(pngs.map(async png => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + png;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    return canvas.getImageData(0, 0, image.width, image.height).data;
+  }));
+  return shown.filter((value, i) => Math.abs(value - bare[i]) > 60).length;
+}
 async function homeFormats() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -147,10 +160,12 @@ async function homeFormats() {
         for (const selector of [".pitch-proof", ".assembly-title", ".format-suffixes", ".assembly figcaption small"]) {
           const text = p.locator(selector).first();
           const ink = await text.evaluate(el => getComputedStyle(el).color);
+          const shown = (await text.screenshot()).toString("base64");
           const hidden = await p.addStyleTag({ content: `${selector}, ${selector} * { color: transparent !important; transition: none !important } ${selector} *::before { visibility: hidden }` });
           const png = (await text.screenshot()).toString("base64");
           await hidden.evaluate(el => el.remove());
           contrast.push(await p.evaluate(worstContrast, { ink, png }));
+          assert.ok(await p.evaluate(inked, [shown, png]) > 300, `${theme} ${selector} is painted at ${width}px`);
         }
         assert.ok(contrast.every(ratio => ratio >= 4.5), `${theme} proof and sample credit text contrast: ${contrast}`);
         if (width === 320) assert.ok(await p.locator(".pitch-links .home-btn").evaluateAll(buttons => {
@@ -669,7 +684,7 @@ async function countedUse() {
         await other.mouse.click(700, 450);
         await counts(other, "sample");
         await opened(other).click();
-        await openMenu(other).getByRole("menuitemradio", { name: "Prosthetic Hand", exact: true }).click();
+        await openMenu(other).getByRole("menuitemradio", { name: "Bionic Hand", exact: true }).click();
         await other.waitForURL(site + "studio/?sample=openhand-prosthetic");
         await ready(other);
         await listed(other).first().click();
@@ -1460,7 +1475,7 @@ async function mainReview() {
     await filesDialog.waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
-    await chooseSample(p, "Satellite Board");
+    await chooseSample(p, "Satellite Circuit");
     await p.getByRole("group", { name: "Detected changes" }).waitFor();
     await p.waitForURL(root + "studio/?sample=upsat-power-board");
 
@@ -1888,7 +1903,7 @@ async function mainReview() {
       await ready(p);
       for (const name of [/All parts/, "Report", /Changes/]) await p.getByRole("tab", { name }).click();
       await expect("studio/sample/voron-tap-r6-r8", "https://github.com/");
-      await chooseSample(p, "Satellite Board");
+      await chooseSample(p, "Satellite Circuit");
       await p.waitForURL(site + "studio/?sample=upsat-power-board");
       await expect("studio/sample/upsat-power-board");
       await p.goto(site + "compare/?files=1#source=https://github.com/acme/secret-robot/pull/4821", { referer: from });
@@ -1925,7 +1940,7 @@ async function mainReview() {
       await files.getByRole("button", { name: "Compare", exact: true }).click();
       await changes.waitFor();
       await expect("studio/own-files");
-      await chooseSample(p, "Prosthetic Hand");
+      await chooseSample(p, "Bionic Hand");
       await p.waitForURL(site + "studio/?sample=openhand-prosthetic");
       await expect("studio/sample/openhand-prosthetic");
       await p.goto(site + "studio/");
@@ -1994,6 +2009,7 @@ const groups = [
     studioClippedPicking,
     studioInnerPicking,
     studioTwoColors,
+    studioPartSize,
     studioSelectSeveral,
     studioChangeGroups,
     studioRowDrag,
@@ -2798,7 +2814,7 @@ async function studioDecisionPersistence() {
     const requested = new Promise(resolve => { started = resolve; });
     await p.route(failedSample, async () => { started(); await gate; });
     await intake.click();
-    await samples.filter({ hasText: "Prosthetic Hand" }).press("Enter");
+    await samples.filter({ hasText: "Bionic Hand" }).press("Enter");
     await requested;
     await intakeDialog.waitFor({ state: "hidden" });
     assert.equal(await intake.evaluate(el => document.activeElement === el), true);
@@ -2811,7 +2827,7 @@ async function studioDecisionPersistence() {
     await p.unroute(failedSample);
     await p.route(failedSample, route => route.fulfill({ status: 500, body: "" }));
     await intake.click();
-    await samples.filter({ hasText: "Prosthetic Hand" }).click();
+    await samples.filter({ hasText: "Bionic Hand" }).click();
     await p.getByText("Could not load sample. Previous review is unchanged.").waitFor();
     await unchanged();
     await p.unroute(failedSample);
@@ -2856,10 +2872,10 @@ async function studioDecisionPersistence() {
       await sampleGate;
       // The aborted intercepted request is never completed by this handler.
     });
-    await chooseSample(p, "Server Board");
+    await chooseSample(p, "Blade Server");
     await sampleStarted;
     assert.equal(p.url(), originalUrl);
-    assert.doesNotMatch(await assembly.innerText(), /Server Board/);
+    assert.doesNotMatch(await assembly.innerText(), /Blade Server/);
     assert.equal(await assembly.innerText(), originalAssembly);
     const sampleCancelled = p.waitForEvent("requestfailed", request => request.url().endsWith("/samples/compute-blade/report.json"));
     await p.evaluate(() => {
@@ -3425,7 +3441,7 @@ async function studioUnitRefit() {
     await holdReader();
     await action.click();
     await p.locator(".studio-progress-hud").getByText("Working…").first().waitFor();
-    await chooseSample(p, "Satellite Board");
+    await chooseSample(p, "Satellite Circuit");
     await p.unroute(worker);
     await p.waitForURL(root + "studio/?sample=upsat-power-board");
     await hint.waitFor({ state: "hidden" });
@@ -3642,18 +3658,18 @@ async function studioSampleAbort() {
       await p.goto(root+"studio/?files=1");
       await p.getByRole("dialog",{name:/^(New comparison|Change files)$/}).waitFor();
       await p.keyboard.press("Escape");
-      await chooseSample(p,"Prosthetic Hand");
+      await chooseSample(p,"Bionic Hand");
       await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.hasSignal&&!e.aborted));
       const files=["scene.json","report.json","geometry.bin"];
       const failed=files.map(file=>p.waitForEvent("requestfailed",{predicate:r=>r.url().endsWith("/openhand-prosthetic/"+file)}));
       if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
-      if(action==="replace") await chooseSample(p,"Satellite Board");
+      if(action==="replace") await chooseSample(p,"Satellite Circuit");
       if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
       await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.aborted));
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
-        assert.match(await opened(p).innerText(), /Satellite Board/);
+        assert.match(await opened(p).innerText(), /Satellite Circuit/);
       }
       if(action==="leave") await p.waitForURL(root);
       await p.close();
@@ -3707,7 +3723,7 @@ async function studioLocalHistory() {
     assert.equal(await row.getAttribute("aria-pressed"), "false");
     releaseReport();
     await p.waitForURL(root + "studio/?sample=upsat-power-board");
-    await opened(p).getByText("Satellite Board", { exact: true }).waitFor();
+    await opened(p).getByText("Satellite Circuit", { exact: true }).waitFor();
     await p.goBack();
     await row.waitFor();
     assert.equal(await wipe.getAttribute("aria-pressed"), "true");
@@ -3723,7 +3739,7 @@ async function studioLocalHistory() {
     assert.equal(await wipe.getAttribute("aria-pressed"), "false");
     const edited = await list.innerText();
     await p.goForward();
-    await opened(p).getByText("Satellite Board", { exact: true }).waitFor();
+    await opened(p).getByText("Satellite Circuit", { exact: true }).waitFor();
     await p.goBack();
     await flag.waitFor();
     assert.equal(await flag.getAttribute("aria-pressed"), "false");
@@ -3738,7 +3754,7 @@ async function studioLocalHistory() {
     const turned = await stands();
     assert.ok(turned);
     await p.goForward();
-    await opened(p).getByText("Satellite Board", { exact: true }).waitFor();
+    await opened(p).getByText("Satellite Circuit", { exact: true }).waitFor();
     await p.waitForTimeout(1200);
     await p.goBack();
     await flag.waitFor();
@@ -3966,10 +3982,10 @@ async function studioSampleMenu() {
         assert.equal(await menu.count(), 0);
       };
       await p.goto(root + "studio/");
-      await shows("upsat-power-board", "Satellite Board");
+      await shows("upsat-power-board", "Satellite Circuit");
       await press(trigger);
       assert.deepEqual(await samples.allTextContents(), SAMPLES);
-      assert.equal(await menu.locator("[aria-checked=true]").textContent(), "Satellite Board");
+      assert.equal(await menu.locator("[aria-checked=true]").textContent(), "Satellite Circuit");
       assert.ok(await menu.evaluate(el => {
         const box = el.getBoundingClientRect(), last = el.lastElementChild.getBoundingClientRect();
         return box.left >= 0 && box.right <= innerWidth && last.height >= 40 &&
@@ -3982,10 +3998,10 @@ async function studioSampleMenu() {
       await p.keyboard.press("Escape");
 
       const entries = await p.evaluate(() => history.length);
-      await choose("Prosthetic Hand");
-      await shows("openhand-prosthetic", "Prosthetic Hand");
-      await choose("RC Car");
-      await shows("easyrc-car", "RC Car");
+      await choose("Bionic Hand");
+      await shows("openhand-prosthetic", "Bionic Hand");
+      await choose("RC Race Car");
+      await shows("easyrc-car", "RC Race Car");
       assert.equal(await p.evaluate(() => history.length), entries, "switching samples adds no history entry");
       if (touch) {
         await p.close();
@@ -3994,7 +4010,7 @@ async function studioSampleMenu() {
 
       await trigger.focus();
       for (const key of ["Enter", "End", "ArrowUp", "ArrowUp", "Enter"]) await p.keyboard.press(key);
-      await shows("compute-blade", "Server Board");
+      await shows("compute-blade", "Blade Server");
       assert.ok(await trigger.evaluate(el => el === document.activeElement));
       await p.keyboard.press("Enter");
       await menu.waitFor();
@@ -4006,7 +4022,7 @@ async function studioSampleMenu() {
       const again = [], note = request => { if (request.url().includes("/samples/")) again.push(request.url()); };
       await listed(p).first().click();
       p.on("request", note);
-      await choose("Server Board");
+      await choose("Blade Server");
       await p.waitForTimeout(500);
       p.off("request", note);
       assert.deepEqual(again, []);
@@ -4020,12 +4036,12 @@ async function studioSampleMenu() {
       const asked = p.waitForRequest(slow);
       await p.goto(root + "studio/?sample=compute-blade"); // samples that were loaded early open at once
       await listed(p).first().waitFor();
-      await choose("Prosthetic Hand");
+      await choose("Bionic Hand");
       await asked;
-      await choose("Server Board");
+      await choose("Blade Server");
       release();
       await p.waitForTimeout(2000);
-      await shows("compute-blade", "Server Board");
+      await shows("compute-blade", "Blade Server");
       await p.unroute(slow);
 
       // The inspector stays closed here, so its count takes room in the top bar too.
@@ -4853,6 +4869,38 @@ const areasOf = (p, png, color) => p.evaluate(async ([url, color]) => {
     if ([[0, 0], [-4, -4], [4, -4], [-4, 4], [4, 4]].every(([a, b]) => seen(x + a, y + b) === color)) found.push([x, y]);
   return found.filter((_, i) => i % Math.ceil(found.length / 40) === 0);
 }, ["data:image/png;base64," + png.toString("base64"), color]);
+
+// The size of the one selected part is in the inspector and at the edges of the part, and goes with the selection.
+async function studioPartSize() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    await p.goto(root + "studio/?sample=openhand-prosthetic");
+    await ready(p);
+    const chip = p.locator(".studio-list-scroll").getByText("LQFP 64", { exact: false }).first();
+    const size = p.getByRole("group", { name: "Size in mm" }), lines = p.locator(".studio-size-lines"), labels = lines.locator("g[data-seen] text");
+    assert.equal(await lines.getAttribute("data-on"), null);
+    await chip.click();
+    // The board stands at an angle in the file. The chip is measured along its own edges.
+    assert.equal((await size.innerText()).replace(/\s+/g, " "), "L 12 W 12 H 1.5 mm");
+    await p.locator(".studio-size-lines[data-on] g[data-seen]").first().waitFor({ state: "attached" });
+    await p.waitForTimeout(800);
+    const shown = await labels.evaluateAll(all => all.map(label => [label.textContent, label.getBoundingClientRect().toJSON()]));
+    assert.ok(shown.length >= 2 && shown.every(([text]) => ["L 12 mm", "W 12 mm", "H 1.5 mm"].includes(text)), JSON.stringify(shown));
+    const stage = await p.locator(".studio-stage").boundingBox();
+    shown.forEach(([text, a], i) => {
+      assert.ok(a.left >= stage.x && a.right <= stage.x + stage.width && a.top >= stage.y && a.bottom <= stage.y + stage.height, text + " is outside the view");
+      shown.slice(i + 1).forEach(([other, b]) => assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${text} covers ${other}`));
+    });
+    await chip.click();
+    await size.waitFor({ state: "detached" });
+    assert.equal(await lines.getAttribute("data-on"), null, "the lines go with the selection");
+    console.log("the selected part shows its own size in the inspector and on the model");
+  } finally { await browser.close(); }
+}
 
 // A part that was reshaped and moved is orange where its surface changed and blue elsewhere, and each color leads to its own change.
 async function studioTwoColors() {

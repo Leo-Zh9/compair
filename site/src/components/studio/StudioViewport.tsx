@@ -39,7 +39,9 @@ import { cameraDepthRange } from "./cameraDepth";
 import { type Orientation, quarterTurn, toModel } from "./orientation";
 import { addsToSelection } from "./studioActions";
 import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
+import type { PartSize } from "../../lib/partSize";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
+import { SizeLines, SizeOverlay } from "./SizeLines";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
 import { occurrenceChanges, paintedChanges } from "@/lib/partChanges";
@@ -77,7 +79,6 @@ export type SelectedTarget =
       variantId: string;
       name: string;
       path: string;
-      dimsMm: [number, number, number];
       statusLabel: string;
       category?: Category;
       partKey: string;
@@ -249,34 +250,8 @@ export function partAt(v: VariantRevision, side: Side, occIndex: number, partKey
   return {
     kind: "part", side, occIndex, variantId: v.id, partKey,
     name: occ.name || "Unnamed part", path: occ.path || occ.name || "",
-    dimsMm: computeOccurrenceDims(v.scene, occ), statusLabel: partStatus(v, side, occIndex), category: occ.s,
+    statusLabel: partStatus(v, side, occIndex), category: occ.s,
   };
-}
-
-export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
-  if (occ.g < 0 || !scene.meshes[occ.g]) return [0, 0, 0];
-  const pos = scene.meshes[occ.g].positions;
-  if (pos.length < 3) return [0, 0, 0];
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-  const r = occ.m;
-  for (let i = 0; i < pos.length; i += 3) {
-    const px = pos[i], py = pos[i + 1], pz = pos[i + 2];
-    const x = r[0] * px + r[1] * py + r[2] * pz + r[3];
-    const y = r[4] * px + r[5] * py + r[6] * pz + r[7];
-    const z = r[8] * px + r[9] * py + r[10] * pz + r[11];
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (z < minZ) minZ = z;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-    if (z > maxZ) maxZ = z;
-  }
-  return [
-    Math.max(0, +(maxX - minX).toFixed(1)),
-    Math.max(0, +(maxY - minY).toFixed(1)),
-    Math.max(0, +(maxZ - minZ).toFixed(1)),
-  ];
 }
 
 // ------------------------------------------------------------------ error guard
@@ -591,6 +566,7 @@ export interface StudioViewportProps {
   orientation: Orientation;
   quarterRef?: React.Ref<(way: "toward" | "right") => Orientation>; // how the model stands after a quarter turn, as seen now
   selection: SelectedTarget[]; // the last one is the one in the panel
+  measured?: { variantId: string; side: Side; size: PartSize } | null; // the part whose size is drawn
   isolated: boolean;
   hiddenKeys: Set<string>;
   hiddenCats: Set<Category>;
@@ -622,6 +598,7 @@ export interface StudioViewportProps {
 interface EngineProps extends StudioViewportProps {
   angle: [number, number, number];
   paneElementsRef: React.MutableRefObject<(HTMLDivElement | null)[]>;
+  sizeRef: React.RefObject<SVGSVGElement | null>;
   splitMountSeq: number;
   arrangement: SplitArrangement;
   resetPaneKey: { pane: number; seq: number } | null;
@@ -645,6 +622,7 @@ function StudioEngine({
   quarterRef,
   axisPlan,
   selection,
+  measured,
   isolated,
   hiddenKeys,
   hiddenCats,
@@ -664,6 +642,7 @@ function StudioEngine({
   cameraRef,
   resetPaneKey,
   paneElementsRef,
+  sizeRef,
   splitMountSeq,
   arrangement,
   onPickTarget,
@@ -1565,6 +1544,10 @@ function StudioEngine({
     return () => spotOutline?.dispose();
   }, [spotOutline, invalidate]);
 
+  const measuredScene = variants.find((v) => v.id === measured?.variantId)?.scene;
+  const measuredPlace = useMemo(() => measuredScene && measured?.side === "head"
+    ? registrationInverse(measuredScene.registration) : new Matrix4(), [measuredScene, measured?.side]);
+
   const framedCount = useRef(0);
   const travel = (pos: Vector3, target: Vector3) => {
     endTurn();
@@ -2014,6 +1997,7 @@ function StudioEngine({
         <lineSegments geometry={cutPlaneGeom.frameEdges} material={cutLineMat} raycast={() => {}} />
       </group>
 
+      {layout === "single" && <SizeLines size={measured?.size ?? null} place={measuredPlace} overlay={sizeRef} />}
       {spotOutline && <primitive object={spotOutline} raycast={() => {}} />}
 
       <OrbitControls
@@ -2078,6 +2062,7 @@ export function StudioViewport(props: StudioViewportProps) {
   } = props;
   const [contextLost, setContextLost] = useState(false);
   const paneElementsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const sizeRef = useRef<SVGSVGElement>(null);
   // The same functions in every render. Others would empty the list while the model starts within the same commit.
   const paneRefs = useMemo(() => Array.from({ length: variants.length + 1 }, (_, i) => (el: HTMLDivElement | null) => {
     paneElementsRef.current[i] = el;
@@ -2199,6 +2184,7 @@ export function StudioViewport(props: StudioViewportProps) {
               angle={angle}
               resetPaneKey={resetPaneKey}
               paneElementsRef={paneElementsRef}
+              sizeRef={sizeRef}
               splitMountSeq={splitMountSeq}
               arrangement={arrangement}
               axisPlan={axisPlan}
@@ -2206,6 +2192,7 @@ export function StudioViewport(props: StudioViewportProps) {
               onContextRestored={handleRestored}
             />
           </Canvas>
+          {layout === "single" && <SizeOverlay ref={sizeRef} />}
 
           {layout === "split" && paired && variants.length > 1 && (
             <div className="studio-split-revisions">
