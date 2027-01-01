@@ -53,7 +53,7 @@ export function gds(bytes: Uint8Array): Layout {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), start = words(bytes, 0, 13);
   if (start.startsWith("%SEMI-OASIS")) throw new Unsupported("The file is an OASIS layout. Save it as GDSII first.");
   if (start.startsWith("\x1f\x8b")) throw new Unsupported("The file is compressed. Unpack it first.");
-  if (view.byteLength < 4 || view.getUint16(2) !== 0x0002) throw new Error("Expected a GDSII layout. The file does not begin like one.");
+  if (view.byteLength < 4 || view.getUint16(2) !== 0x0002) throw new Error("This is not a GDSII layout. Export it as GDSII again.");
   const cells = new Map<string, Cell>(), left: Layout["left"] = new Map();
   const leave = (noun: string, what: string) => {
     if (!left.has(noun)) left.set(noun, new Map());

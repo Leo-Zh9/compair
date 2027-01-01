@@ -93,7 +93,7 @@ test("damaged, endless and foreign files are refused in one sentence", async () 
   await refused(Buffer.concat([layout({ a: [] }).subarray(0, -4), layout({ a: [] }).subarray(-42)]), /defines a cell twice/);
   await refused(Buffer.from("%SEMI-OASIS\r\n"), /Save it as GDSII first/);
   await refused(Buffer.from([0x1f, 0x8b, 8, 0, 0, 0]), /Unpack it first/);
-  await refused(Buffer.from("ISO-10303-21;"), /does not begin like one/);
+  await refused(Buffer.from("ISO-10303-21;"), /not a GDSII layout/);
   const named = (name) => pairError({ base: { name, size: 9 } }, {});
   assert.match(named("chip.oas"), /^Save chip\.oas as GDSII first/);
   assert.match(named("chip.gds.gz"), /^Unpack chip\.gds\.gz first/);
