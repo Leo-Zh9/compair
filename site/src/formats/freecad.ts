@@ -1,7 +1,7 @@
-import { unzipSync } from "fflate";
 import { SaxesParser } from "saxes";
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { Damaged, Unsupported } from "./unsupported.ts";
+import { unzip } from "./unzip.ts";
 
 // A FreeCAD file is a zip with a list of objects and a shape for most of them. The shapes of the steps that made a part
 // are in it too, so the file is read as FreeCAD shows it: an object that is hidden there is left out.
@@ -58,7 +58,7 @@ export function freecadShown(bytes: Uint8Array) {
 function open(bytes: Uint8Array) {
   let size = 0, files: Record<string, Uint8Array>;
   try {
-    files = unzipSync(bytes, { filter: ({ name, originalSize }) => /^(?:Gui)?Document\.xml$|\.brp$/i.test(name) && (size += originalSize) <= limit });
+    files = unzip(bytes, ({ name, originalSize }) => /^(?:Gui)?Document\.xml$|\.brp$/i.test(name) && (size += originalSize) <= limit);
   } catch {
     throw damaged();
   }

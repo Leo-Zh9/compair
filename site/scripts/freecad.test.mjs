@@ -63,6 +63,8 @@ test("a FreeCAD file that cannot be read in full is refused", async () => {
   for (const [bytes, why] of [
     [whole.slice(0, -40), /damaged/],
     [strToU8("<html>"), /damaged/],
+    [whole.with(whole.length - 22 - 8, 1), /damaged/], // a name in the list at the end
+    [whole.with(Buffer.from(whole).lastIndexOf("PK\x01\x02") + 16, 7), /damaged/], // a checksum
     [file([["Box", "Part::Box", shape("lost.brp"), true]]), /damaged/],
     [file([["Box", "Part::Box", shape("cut.brp"), true]], { "cut.brp": fixture("box").slice(0, 2000) }), /damaged/],
     [file([["Box", "Part::Box", shape("box.bin"), true]]), /as STEP/],

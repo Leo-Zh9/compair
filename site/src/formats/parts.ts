@@ -141,7 +141,7 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
 
 export function numbers(value: string | undefined, n: number) {
   const v = value?.trim().split(/\s+/).map(Number);
-  if (!value?.trim() || !v || v.length !== n || !v.every(Number.isFinite))
+  if (!value?.trim() || /[^-+.\deE\s]/.test(value) || !v || v.length !== n || !v.every(Number.isFinite))
     throw new Error("Missing or invalid numeric value. Correct the file or export it again.");
   return v;
 }

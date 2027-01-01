@@ -354,10 +354,8 @@ export async function model(
         : /<(?:\w+:)?morph\b/i.test(text) ? "Export the DAE without morph targets."
         : bones.some((n) => +n > 4) ? "Export the model with at most four bones for each corner."
         : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
-      if (refused) {
-        new SaxesParser().write(meshText(bytes)).close(); // throws when the file is damaged, and names the line
-        throw new Unsupported(refused);
-      }
+      new SaxesParser().write(meshText(bytes)).close(); // throws when the file is damaged, and names the line. The loader would skip that part
+      if (refused) throw new Unsupported(refused);
       // The loader needs this element, but not what is in it. The standard has a value for each part of it.
       if (!/<asset\b/.test(text)) text = text.replace(/<COLLADA\b[^>]*>/, "$&<asset/>");
       const unit = /<unit\b[^>]*/.exec(/<asset\b[^>]*(?<!\/)>[^]*?<\/asset>/.exec(text)?.[0] ?? "")?.[0] ?? "";
