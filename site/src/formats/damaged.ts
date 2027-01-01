@@ -2,15 +2,13 @@
 // A file is refused only for what no sound one holds: zero bytes in a text, a list that is shorter than it says, a
 // last line without its numbers, or a long run of zero bytes that does not fit the rest of the file.
 
-import { Damaged } from "./unsupported.ts";
-
 type Gltf = {
   meshes?: { primitives: { attributes?: { POSITION?: number }; indices?: number }[] }[];
   accessors?: { count?: number; bufferView?: number; byteOffset?: number; type?: string; componentType?: number; min?: number[]; max?: number[] }[];
   bufferViews?: { buffer?: number; byteOffset?: number; byteStride?: number; extensions?: object }[];
 };
 
-export const damaged = (type: string) => new Damaged(`This ${type} file is damaged, and parts may be missing from it. Download or export it again.`);
+export const damaged = (type: string) => new Error(`This ${type} file is damaged, and parts may be missing from it. Download or export it again.`);
 
 // Zeros after the end do no harm. In UTF-16 every other byte is one, from the first letter on.
 function zeros(text: string) {
