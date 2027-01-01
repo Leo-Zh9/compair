@@ -496,7 +496,7 @@ async function touchFiles() {
         assert.equal(await compare.isDisabled(), true);
       };
       await said("notes.txt is unsupported.", textFile("notes.txt", "a"), textFile("new.obj", "a"));
-      await said("Select two 3D models, two robot descriptions, two drawings, two KiCad boards or two KiCad schematics.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
+      await said("Select two 3D models, two robot descriptions, two drawings, two KiCad boards, two KiCad schematics or two GDSII layouts.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
       await p.close();
     }
     console.log("a touch screen offers all files");

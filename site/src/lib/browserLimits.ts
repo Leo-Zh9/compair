@@ -40,6 +40,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "DWG files of AutoCAD 2000 to 2018 formats are turned into DXF first and compared like one. 3D solids are refused. Texts, dimensions, leaders and filled areas are left out and counted. Files go up to 20 MB."],
   [any(/^kicad_sch$/),
     "KiCad schematics from version 6 or later are compared one sheet at a time: symbols, fields, labels, wires, texts and the pins that are connected on the sheet. Other sheets are not opened."],
+  [any(/^(gds|gdsii|gds2)$/),
+    "GDSII layouts are compared for each cell and layer: shapes, paths, texts and placed cells. The same area cut into other shapes is no change. Attributes, element flags and library settings are left out and counted."],
   [(formats) => formats.some((x) => /^(Gerber|Excellon)/.test(formatForExtension(x)?.name ?? "")),
     "Gerber and drill files compare one layer with the same layer: pads, tracks, areas, holes and slots. What another shape covers is listed too. Names of nets and parts, and the plating of holes, are not compared."],
 ];

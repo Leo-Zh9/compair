@@ -20,6 +20,7 @@ export interface ChangeRow {
   volAfter?: number;
   facesBefore?: number;
   facesAfter?: number;
+  moved?: string; // how far, in words, where millimeters are too large
   movedMm?: number;
   movedDeg?: number;
   mirrored?: boolean; // the new shape is the old one's mirror image
@@ -103,6 +104,7 @@ function detail(c: Change): string {
     case "unresolved_identity":
       return "This may be the same part or another one. Several parts fit. Check which part it is.";
     case "position_modified":
+      if (ev.moved) return [c.before, c.after].filter(Boolean).join(" → ");
       if (typeof ev.world_translation_mm !== "number" && typeof ev.centroid_moved_mm !== "number") {
         return `${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`;
       }
@@ -168,7 +170,8 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
     if (c.category === "position_modified") {
       row.whole = scene.base.length === 1 && scene.head.length === 1;
       const ev = (c.evidence ?? {}) as Record<string, unknown>;
-      if (typeof ev.world_translation_mm === "number") {
+      if (typeof ev.moved === "string") row.moved = ev.moved;
+      else if (typeof ev.world_translation_mm === "number") {
         row.movedMm = ev.world_translation_mm;
         row.movedDeg = typeof ev.world_rotation_deg === "number" ? ev.world_rotation_deg : 0;
       } else if (typeof ev.centroid_moved_mm === "number") {

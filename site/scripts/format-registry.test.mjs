@@ -6,8 +6,8 @@ import { pairError } from "../src/lib/filePair.ts";
 
 const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae", "3dm", "ifc"];
 const robots = ["urdf", "xacro", "sdf", "xml"];
-const drawings = ["dxf", "dwg", "svg", "lbrn2", "lbrn", "gbr", "ger", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "g1", "g2", "g3", "g4", "drl", "xln"], boards = ["kicad_pcb"], schematics = ["kicad_sch"];
-const all = [...models, ...robots, ...drawings, ...boards, ...schematics];
+const drawings = ["dxf", "dwg", "svg", "lbrn2", "lbrn", "gbr", "ger", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "g1", "g2", "g3", "g4", "drl", "xln"], boards = ["kicad_pcb"], schematics = ["kicad_sch"], layouts = ["gds", "gdsii", "gds2"];
+const all = [...models, ...robots, ...drawings, ...boards, ...schematics, ...layouts];
 const input = (extension, size = 100) => ({ name: "model." + extension, size });
 
 test("format registry names all accepted suffixes once, preserving picker order", () => {
@@ -26,7 +26,7 @@ test("format registry names all accepted suffixes once, preserving picker order"
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {
-  for (const [family, list] of [["model", models], ["robot", robots], ["drawing", drawings], ["board", boards], ["schematic", schematics]]) {
+  for (const [family, list] of [["model", models], ["robot", robots], ["drawing", drawings], ["board", boards], ["schematic", schematics], ["layout", layouts]]) {
     for (const extension of list) {
       assert.equal(kind("model." + extension), family);
       for (const other of all) {

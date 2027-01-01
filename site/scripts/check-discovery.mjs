@@ -132,7 +132,7 @@ export async function checkPageData() {
         // The HTML says what the workbench is before any script runs.
         assert.equal(document.querySelectorAll("h1").length, 1, path);
         const intro = document.querySelector("h1").parentElement;
-        for (const text of ["up to four revisions", "robot descriptions, drawings (DXF, SVG, LightBurn, DWG, Gerber), KiCad boards or KiCad schematics", "STEP (.step, .stp)", "ASCII DXF (.dxf)", "SVG (.svg)", "LightBurn Beta (.lbrn2, .lbrn)", "AutoCAD DWG Beta (.dwg)", "Rhino Beta (.3dm)", "IFC Beta (.ifc)", "Beta, still being tested: Rhino, IFC, AutoCAD DWG, LightBurn.", "KiCad board (.kicad_pcb)", "KiCad schematic (.kicad_sch)", "not uploaded"]) {
+        for (const text of ["up to four revisions", "robot descriptions, drawings (DXF, SVG, LightBurn, DWG, Gerber), KiCad boards, KiCad schematics or GDSII layouts", "GDSII (.gds, .gdsii, .gds2)", "STEP (.step, .stp)", "ASCII DXF (.dxf)", "SVG (.svg)", "LightBurn Beta (.lbrn2, .lbrn)", "AutoCAD DWG Beta (.dwg)", "Rhino Beta (.3dm)", "IFC Beta (.ifc)", "Beta, still being tested: Rhino, IFC, AutoCAD DWG, LightBurn.", "KiCad board (.kicad_pcb)", "KiCad schematic (.kicad_sch)", "not uploaded"]) {
           assert.ok(intro.textContent.includes(text), path + " " + text);
         }
         assert.ok(intro.querySelector('a[href$="/docs/"]'), path);

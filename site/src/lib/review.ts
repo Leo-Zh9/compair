@@ -40,6 +40,7 @@ export function delta(row: ChangeRow): string {
   ].filter(Boolean);
   switch (row.cat) {
     case "position_modified":
+      if (row.moved) return row.moved;
       return !movedMm && (row.movedDeg || row.turned)
         ? (row.whole ? "Whole model turned" : "Turned") + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
         : (row.whole ? "Whole model moved" : "Moved") + (move.length ? " " + move.join(" · ") : "");
