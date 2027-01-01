@@ -1,3 +1,4 @@
+import { lacksUnit } from "../formats/registry.ts";
 import { defaults, ext, extensions, kind, validate, type Settings, type Unit } from "../formats/settings.ts";
 
 export type Preview = {
@@ -182,8 +183,8 @@ export function previewScope({ files, index, total }: Preview) {
 
 export function previewNote({ note, run, files, settings, index }: Preview) {
   const { old, next } = files[index];
-  const unitless = !run && [old, next].some((path) => /\.(stl|obj|brep)$/i.test(path));
-  return [note, unitless && `STL, OBJ and BREP are read in ${settings.base === "in" ? "inches" : settings.base}.`].filter(Boolean).join(" ");
+  const unitless = !run && [old, next].some(lacksUnit);
+  return [note, unitless && `Files without a unit are read in ${settings.base === "in" ? "inches" : settings.base}.`].filter(Boolean).join(" ");
 }
 
 export async function findPreview(text: string, signal: AbortSignal): Promise<Preview> {

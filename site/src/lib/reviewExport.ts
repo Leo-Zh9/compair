@@ -1,3 +1,4 @@
+import { lacksUnit } from "../formats/registry.ts";
 import { markdown } from "./markdown.ts";
 import { previewNote, type Preview } from "./githubPreview.ts";
 import { kind, type Settings } from "../formats/settings.ts";
@@ -17,9 +18,8 @@ export function reportNotes(report: Report) {
 // State requested settings only where they apply, separately from measured report bounds.
 export function pairSettingsNotes(report: Report, settings: Settings, old: string, next: string) {
   const notes: string[] = [];
-  const unitless = (name: string) => /\.(stl|obj|brep)$/i.test(name);
-  if (unitless(old)) notes.push(`Old file units (unitless input): ${settings.base}.`);
-  if (unitless(next)) notes.push(`New file units (unitless input): ${settings.head}.`);
+  if (lacksUnit(old)) notes.push(`Old file units (unitless input): ${settings.base}.`);
+  if (lacksUnit(next)) notes.push(`New file units (unitless input): ${settings.head}.`);
   const threshold = report.error_bounds?.significanceThresholdMm ?? report.threshold_mm;
   if (threshold !== undefined) {
     notes.push(`Surface threshold requested: ${settings.tolerance} mm. Reported: ${threshold} mm.`);
