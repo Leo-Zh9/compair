@@ -1,89 +1,30 @@
-import { checkDocs } from "./check-docs.mjs";
-import { checkDialog } from "./check-dialog.mjs";
-import { checkResponsive } from "./check-responsive.mjs";
 import { checkCompactSplit } from "./check-compact-split.mjs";
+import { checkCutFiles } from "./check-cut-files.mjs";
+import { checkDialog } from "./check-dialog.mjs";
+import { checkPageData, checkWithoutScript } from "./check-discovery.mjs";
+import { checkDocs } from "./check-docs.mjs";
+import { checkFlicker } from "./check-flicker.mjs";
+import { checkGuidedReview } from "./check-guided-review.mjs";
+import { checkLocalReviewVault } from "./check-local-review-vault.mjs";
+import { checkPortableReview } from "./check-portable-review.mjs";
+import { checkResponsive } from "./check-responsive.mjs";
 import { checkReviewEntry } from "./check-review-entry.mjs";
-import { chromium } from "playwright";
+import { checkThemeFoundation } from "./check-theme-foundation.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { BoxGeometry, Euler, Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
 import { browserFormats } from "../src/formats/registry.ts";
+import {
+  changeFiles, chooseFiles, chooseSample, collapse, compareFiles, drawingPair, fixture, found, inBrowser,
+  linkOf, listed, newFile, NO_3D, onlyGroup, opened, openMenu, openPicker, openPull,
+  picker, ready, root, SAMPLES, SOFTWARE_3D, still, textFile,
+} from "./browser.mjs";
 
-const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
-// Studio's window for files and pull requests, and the state after it has compared.
-// The samples that the menu lists, in its order. The first one opens when an address names none.
-const SAMPLES = ["Satellite Circuit", "RC Race Car", "Blade Server", "Bionic Hand"];
-const picker = (p) => p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
-const ready = async (p) => {
-  await p.locator(".studio-progress-hud").waitFor({ state: "hidden" });
-  await p.locator(".studio-share-btn:enabled").waitFor();
-};
-// The menu under the name of what is open: its files, recent comparisons and samples.
-const opened = (p) => p.locator(".studio-open-trigger");
-const openMenu = (p) => p.getByRole("menu", { name: "Recent and samples" });
-const changeFiles = async (p) => {
-  await opened(p).click();
-  await openMenu(p).getByRole("menuitem", { name: /^(Change files|Choose another file)/ }).click();
-};
-const chooseSample = async (p, name) => {
-  await opened(p).click();
-  await openMenu(p).getByRole("menuitemradio", { name, exact: true }).click();
-};
-const openPicker = async (p, tab = "Your files") => {
-  await p.locator(".studio-topbar").waitFor();
-  await p.locator(".studio-new-btn").waitFor();
-  await p.waitForTimeout(300); // an address can open the window itself
-  if (!await picker(p).isVisible()) await p.locator(".studio-new-btn").click();
-  await picker(p).getByRole("tab", { name: tab }).click();
-};
-const chooseFiles = async (p, files) => {
-  await openPicker(p);
-  for (const [i, file] of files.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
-  await picker(p).getByRole("button", { name: /^Compare( \d versions)?$/ }).click();
-};
-const compareFiles = async (p, files) => {
-  await chooseFiles(p, files);
-  await picker(p).waitFor({ state: "hidden" });
-  await ready(p);
-};
-const openPull = async (p, link) => {
-  await openPicker(p, "Pull request");
-  await picker(p).getByRole("textbox", { name: "GitHub pull request URL" }).fill(link);
-  await picker(p).getByRole("button", { name: "Open pull request" }).click();
-};
-/** The label of a new file: one of them is "After", several are numbered. */
-const newFile = (i, what) => new RegExp(`^${i === 1 ? "(After|Version 1)" : `Version ${i}`} ${what}`);
-// A row of the list, or the row of a group that is closed
-const found = (p) => p.locator(".studio-list-scroll").locator(".studio-list-row, .studio-group-main-btn").first();
-const listed = (p) => p.getByRole("group", { name: "Detected changes" }).locator("[data-review-change]");
-const collapse = async (p) => { // the inspector covers a phone after the window becomes small
-  const drawer = p.getByRole("dialog", { name: "Inspector" });
-  await p.waitForTimeout(300);
-  if (await drawer.isVisible()) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
-};
-const textFile = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
-/** Shows only one group of changes. */
-const onlyGroup = async (p, name) => {
-  await p.getByRole("button", { name: "Filter changes by category" }).click();
-  await p.getByRole("button", { name: `Only ${name}`, exact: true }).click();
-  await p.keyboard.press("Escape");
-  await p.getByRole("dialog", { name: "Change categories" }).waitFor({ state: "hidden" });
-};
-const linkOf = async (p) => {
-  await p.locator(".studio-share-btn").click();
-  const link = await p.getByLabel("Shareable link").inputValue();
-  await p.getByRole("button", { name: "Close share dialog" }).click();
-  return link;
-};
-// A plate, 200 x 100, with one hole that grows
 const FORMATS = browserFormats.flatMap(({ extensions, beta }) => extensions.map((extension) => "." + extension + (beta ? " Beta" : "")));
-const drawingPair = (...radii) => (radii.length ? radii : [10, 15]).map((radius, i) => textFile(`plate-${i + 1}.dxf`, ["0", "SECTION", "2", "ENTITIES",
-  "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100",
-  "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n")));
 
 // Every accepted suffix is discoverable on the homepage, without claiming native CAD support.
 // The lowest contrast between a text color and a picture of what is behind the text. Runs in the page.
@@ -117,9 +58,7 @@ async function inked(pngs) {
   return shown.filter((value, i) => Math.abs(value - bare[i]) > 60).length;
 }
 async function homeFormats() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(18000);
     await p.goto(root);
@@ -205,10 +144,8 @@ async function homeFormats() {
     await formatsTitle.waitFor();
     assert.ok(await formatsTitle.evaluate(el => el.getBoundingClientRect().top >= 48 &&
       el.getBoundingClientRect().top < innerHeight), "format details anchor is visible below the mast");
-    console.log("all 15 format extensions visible in both themes, with local format details");
-  } finally {
-    await browser.close();
-  }
+    console.log(`all ${FORMATS.length} format extensions visible in both themes, with local format details`);
+  });
 }
 // A last frame can land after what should end all motion, so two readings must agree before the check. Two frames of
 // the page pass before each one, so a loop that still runs shows, however slow the machine is.
@@ -276,9 +213,7 @@ async function observeAssembly(p) {
 }
 
 async function homeWipe() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference" });
     await observeAssembly(p);
     await p.goto(root);
@@ -400,14 +335,10 @@ async function homeWipe() {
     assert.equal(await touch.getByRole("link", { name: "Open this review" }).count(), 1);
     await touch.close();
     console.log("home wipe: real complementary meshes, keyboard/reversal, reduced motion and static touch passed");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 // The row of suffixes moves by itself, is half as fast under a mouse pointer, follows a hand and never runs out.
 async function homeFormatRow() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   const offset = (p) => p.locator(".format-track").evaluate(el => -new DOMMatrix(getComputedStyle(el).transform).m41);
   const width = (p) => p.locator(".format-suffixes ul").first().evaluate(el => el.getBoundingClientRect().width);
   // How far the row has moved since, the short way round its loop.
@@ -432,7 +363,7 @@ async function homeFormatRow() {
     const value = await speed(p);
     assert.ok(value > 34 && value < 46, `${why}: ${value} px/s`);
   };
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference" });
     p.setDefaultTimeout(18000);
     await p.goto(root);
@@ -542,16 +473,12 @@ async function homeFormatRow() {
     await moves(touch, "the row carries on after a vertical swipe");
     await touch.close();
     console.log("format row: endless loop, hover, drag, wheel, keyboard, off screen, reduced motion and touch passed");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // An iPhone cannot choose a STEP file while the file field names endings.
 async function touchFiles() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     for (const touch of [true, false]) {
       const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: touch, hasTouch: touch });
       p.setDefaultTimeout(18000);
@@ -572,15 +499,11 @@ async function touchFiles() {
       await p.close();
     }
     console.log("a touch screen offers all files");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 // The names of three changed files are longer than a phone is wide. They scroll, and the menu stays on the page.
 async function previewNames() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage();
     p.setDefaultTimeout(18000);
     const [old, next] = ["a", "b"].map((c) => c.repeat(40));
@@ -611,17 +534,14 @@ async function previewNames() {
     await select.selectOption("2");
     await file.filter({ hasText: "gripper_with_camera_and_light.urdf" }).waitFor();
     console.log("the names of the changed files fit on a phone");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // A finished comparison counts once in a tab, after an action, by its kind alone. The real address is answered by the local build.
 async function countedUse() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/"), site = "https://compair-cad.vercel.app/";
+  const site = "https://compair-cad.vercel.app/";
   const mesh = (name, height) => textFile(name, `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`);
-  try {
+  await inBrowser([], async (browser) => {
     for (const answer of ["counted", "blocked", "failed", "silent"]) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
       await context.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
@@ -715,13 +635,11 @@ async function countedUse() {
       await context.close();
     }
     console.log("a comparison counts once by its kind, after an action, and does not need the counter");
-  } finally { await browser.close(); }
+  });
 }
 // The CAD kernel never ends on some damaged BREP files. This worker stays silent in the same way.
 async function endlessBrep() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     for (const [type, progress, step, message] of [
       ["brep", "Reading the new revision…", "Reading the new file…", "The BREP files could not be read in time. One of them may be damaged. Export it again."],
       ["brep", "Comparing revisions…", "Comparing the files…", "Comparison timed out. Try a smaller model."],
@@ -742,38 +660,31 @@ async function endlessBrep() {
       await p.close();
     }
     console.log("a BREP file that is never read ends with a reason");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 // Locked-down computers and virtual machines have no 3D graphics. The review does not need them.
 async function refusedWebGL() {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-  });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  const open = async (fault) => {
-    const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    p.setDefaultTimeout(18000);
-    await p.addInitScript((fault) => {
-      window.fault = fault;
-      window.requests = 0;
-      const { getContext } = HTMLCanvasElement.prototype;
-      HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
-        window.requests += /webgl/.test(kind);
-        if (/webgl/.test(kind) && window.fault === "refused") return null;
-        if (/webgl/.test(kind) && window.fault === "throws") throw new DOMException("Not allowed", "SecurityError");
-        return getContext.call(this, kind, ...more);
-      };
-      if (fault === "other") WebGL2RenderingContext.prototype.getExtension = () => { throw new Error("WebGLExtensions failed"); };
-    }, fault);
-    await p.goto(root + "studio/?files=1");
-    await chooseFiles(p, drawingPair());
-    return { p, sentence: p.locator(".studio-stage-fallback"), canvas: p.locator(".studio-drawing canvas"),
-      mode: (name) => p.getByRole("button", { name, exact: true }).click() };
-  };
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
+    const open = async (fault) => {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      p.setDefaultTimeout(18000);
+      await p.addInitScript((fault) => {
+        window.fault = fault;
+        window.requests = 0;
+        const { getContext } = HTMLCanvasElement.prototype;
+        HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
+          window.requests += /webgl/.test(kind);
+          if (/webgl/.test(kind) && window.fault === "refused") return null;
+          if (/webgl/.test(kind) && window.fault === "throws") throw new DOMException("Not allowed", "SecurityError");
+          return getContext.call(this, kind, ...more);
+        };
+        if (fault === "other") WebGL2RenderingContext.prototype.getExtension = () => { throw new Error("WebGLExtensions failed"); };
+      }, fault);
+      await p.goto(root + "studio/?files=1");
+      await chooseFiles(p, drawingPair());
+      return { p, sentence: p.locator(".studio-stage-fallback"), canvas: p.locator(".studio-drawing canvas"),
+        mode: (name) => p.getByRole("button", { name, exact: true }).click() };
+    };
     for (const fault of ["refused", "throws"]) {
       const { p, sentence, canvas, mode } = await open(fault);
       await sentence.filter({ hasText: "Drawing view unavailable" }).waitFor();
@@ -798,19 +709,12 @@ async function refusedWebGL() {
     await p.getByText(/page couldn.t load/i).waitFor();
     assert.equal(await p.getByText("Drawing view unavailable").count(), 0);
     console.log("a refused drawing view is tried again, and other faults show");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 async function withoutWebGL() {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"],
-  });
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 720 }, acceptDownloads: true });
     p.setDefaultTimeout(18000);
-    const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     const btn = (name) => p.getByRole("button", { name, exact: true });
@@ -859,18 +763,14 @@ async function withoutWebGL() {
     await review(["All parts", "Report"]);
     assert.deepEqual(errors, []);
     console.log("the review works without WebGL");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 // Earlier row numbers do not identify this report. Keep them in storage, and restore only new report-bound decisions.
 async function earlierSaves() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     p.setDefaultTimeout(18000);
-    const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-    const tip = (height) => textFile("tip.obj", `o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n`);
+        const tip = (height) => textFile("tip.obj", `o tip\nv 0 0 0\nv 9 0 0\nv 0 9 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n`);
     const sha = (file) => createHash("sha256").update(file.buffer).digest("hex");
     const pair = [1, 2].map(tip), [base, head] = pair.map(sha);
     const flag = p.getByRole("button", { name: "Flag", exact: true });
@@ -925,19 +825,12 @@ async function earlierSaves() {
     await compareFiles(p, [tip(2), tip(3)]);
     assert.equal(await p.getByText("Flagged on the previous revision").count(), 0);
     console.log("old row numbers remain in storage without becoming decisions; new decisions restore safely");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 // A drawing is flat. It is seen from straight above, with lines of the same width at every zoom.
 async function drawings() {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-  });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   const [old, next] = ["a", "b"].map((c) => c.repeat(40));
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     for (const deviceScaleFactor of [1, 2]) {
       // Give the fitted plate room vertically after a downward drag and zoom.
       const p = await browser.newPage({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor, reducedMotion: "reduce" });
@@ -948,7 +841,7 @@ async function drawings() {
         headers: { "access-control-allow-origin": "*" }, body: (route.request().url().includes(old) ? thin : thick).buffer }));
       const canvas = p.locator(".studio-drawing canvas");
       const link = async () => {
-        await p.waitForTimeout(300);
+        await still(p);
         return linkOf(p);
       };
       const camera = async () => {
@@ -960,7 +853,7 @@ async function drawings() {
       };
       // Where the plate is on the page, and the least width of its lines, both in CSS pixels
       const drawn = async (view = canvas) => {
-        await p.waitForTimeout(300);
+        await still(p);
         const place = await view.boundingBox();
         const hidden = await p.addStyleTag({ content: ".studio-bottom-dock, .studio-stage-dock, .studio-surface-bar, .studio-panel-resizer, .revision-label, .wipe-divider { visibility: hidden !important }" });
         const found = await p.evaluate(async ([png, scale]) => {
@@ -991,12 +884,11 @@ async function drawings() {
         unit: "mm", t: "0.15", index: "0", old: "plate.dxf", new: "plate.dxf" });
       await p.goto(url);
       await ready(p);
-      await p.getByRole("region", { name: "Drawing view" }).waitFor();
-      await p.waitForTimeout(700);
+      await canvas.waitFor();
+      await still(p);
       await btn("Wipe").click();
       await p.getByRole("application", { name: /Drawing, arrow keys move/ }).press("ArrowRight");
       await btn("Reset view").click();
-      await p.waitForTimeout(500);
       const start = await drawn(), whole = await camera();
       assert.ok(start.line >= 1, "a line is " + start.line + " pixels wide");
       near(start.right - start.left, start.place.width / 1.06, 4);
@@ -1007,7 +899,6 @@ async function drawings() {
       await p.mouse.down();
       await p.mouse.move(start.left + 130, start.bottom + 70, { steps: 5 });
       await p.mouse.up();
-      await p.waitForTimeout(1500);
       const moved = await drawn();
       near(moved.left - start.left, 70, 3);
       near(moved.top - start.top, 40, 3);
@@ -1015,7 +906,6 @@ async function drawings() {
       await p.mouse.move(moved.left, moved.top);
       for (let i = 0; i < 4; i++) await p.mouse.wheel(0, -100);
       await p.mouse.move(0, 0); // the name of the line under the pointer is in the view
-      await p.waitForTimeout(700);
       const zoomed = await drawn();
       near(zoomed.left, moved.left, 3);
       near(zoomed.top, moved.top, 3);
@@ -1028,7 +918,7 @@ async function drawings() {
       await p.getByRole("application", { name: /Drawing, arrow keys move/ }).press("ArrowRight");
       assert.ok((await camera()).target[0] > whole.target[0] + 5);
       await btn("Reset view").click();
-      await p.waitForTimeout(300);
+      await still(p);
 
       // Clicking near a line selects it.
       const scale = (start.right - start.left) / 200;
@@ -1051,14 +941,13 @@ async function drawings() {
         await p.getByRole("application", { name: /Drawing, arrow keys move/ }).last().press("ArrowRight");
         await camera();
         await btn("Reset view").click();
-        await p.waitForTimeout(300);
       }
 
       // A link from before drawings were flat has a camera at the side.
       await p.goto("about:blank");
       await p.goto(url + "&view=wipe&pos=50&change=0&wipeCam=" + encodeURIComponent("300,-200,150,100,50,0,0"));
       await ready(p);
-      await p.waitForTimeout(700);
+      await canvas.waitFor();
       assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
       near((await camera()).distance, Math.hypot(200, 250, 150), 1);
       assert.ok((await drawn()).right > 0);
@@ -1093,37 +982,37 @@ async function drawings() {
       await p.close();
     }
     console.log("a drawing is seen from straight above");
-  } finally {
-    await browser.close();
-  }
-}
-async function mainReview() {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
-  try {
-    const p = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-      reducedMotion: "reduce",
-      acceptDownloads: true,
-      permissions: ["clipboard-write", "clipboard-read"],
-    });
-    const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-    const errors = [];
-    p.on("pageerror", (e) => errors.push(e.message));
-    p.on("request", (request) => {
-      const { protocol, origin, hostname, pathname } = new URL(request.url());
-      const known = origin === new URL(root).origin || ["api.github.com", "raw.githubusercontent.com", "media.githubusercontent.com"].includes(hostname);
-      if (protocol.startsWith("http") && (!known || pathname.includes("insights"))) errors.push(request.url());
-    });
-    p.setDefaultTimeout(18000);
+}
+/** Runs a check on a page that asks only this site and GitHub, and has no errors. */
+const onPage = (check) => inBrowser(SOFTWARE_3D, async (browser) => {
+  const p = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+    acceptDownloads: true,
+    permissions: ["clipboard-write", "clipboard-read"],
+  });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  p.on("request", (request) => {
+    const { protocol, origin, hostname, pathname } = new URL(request.url());
+    const known = origin === new URL(root).origin || ["api.github.com", "raw.githubusercontent.com", "media.githubusercontent.com"].includes(hostname);
+    if (protocol.startsWith("http") && (!known || pathname.includes("insights"))) errors.push(request.url());
+  });
+  p.setDefaultTimeout(18000);
+  await check(p, browser);
+  assert.deepEqual(errors, [], "browser errors and requests to unknown sites");
+});
+const revisions = (folder) => ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/${folder}/${side}.step`, import.meta.url)));
+const readExport = async (p, name) => {
+  const saved = p.waitForEvent("download");
+  await p.getByRole("dialog", { name: "Share link" }).getByRole("button", { name, exact: true }).click();
+  return readFile(await (await saved).path(), "utf8");
+};
+
+async function homeReview() {
+  await onPage(async (p, browser) => {
     const btn = (name) => p.getByRole("button", { name, exact: true });
-    async function files(a, b) {
-      for (const [i, name] of [a, b].entries()) await p.locator("input[type=file]").nth(i).setInputFiles(name);
-    }
-    const base = fixture("arm-v1.urdf"),
-      head = fixture("arm-v2.urdf");
     await observeAssembly(p);
     await p.goto(root);
     await p.getByRole("heading", { level: 1 }).waitFor();
@@ -1264,8 +1153,14 @@ async function mainReview() {
     await picker(p).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
     assert.equal(await setup.isVisible(), false);
-    await p.goto(root);
     console.log("Homepage, workflow settings and downloads passed");
+  });
+}
+
+async function studioReview() {
+  await onPage(async (p) => {
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    await p.goto(root);
     await p.getByRole("link", { name: "Explore sample" }).click();
     await p.locator("canvas").first().waitFor();
     assert.ok(p.url().includes("studio/?sample=upsat-power-board"));
@@ -1331,20 +1226,14 @@ async function mainReview() {
     assert.match(await announced.textContent(), /Selected Hotend fan.*Flagged/i);
     await p.getByRole("button", { name: "Share link", exact: true }).click();
     const sharePanel = p.getByRole("dialog", { name: "Share link" });
-    const readExport = async (name) => {
-      const saved = p.waitForEvent("download");
-      await sharePanel.getByRole("button", { name, exact: true }).click();
-      const download = await saved;
-      return readFile(await download.path(), "utf8");
-    };
-    const studioReport = JSON.parse(await readExport("Save JSON"));
+    const studioReport = JSON.parse(await readExport(p, "Save JSON"));
     assert.match(studioReport.title, /Jubilee/);
     assert.ok(studioReport.notes.some(note => note.startsWith("Sample source: ")));
     assert.ok(studioReport.notes.some(note => note.startsWith("Base: ") && /@[ ]*[a-f0-9]+$/.test(note)));
     assert.ok(studioReport.report.changes.length > 0);
     assert.ok(Object.values(studioReport.review).includes("investigate"));
     assert.equal(Object.hasOwn(studioReport, "scene"), false);
-    assert.match(await readExport("Save Markdown"), /investigate/);
+    assert.match(await readExport(p, "Save Markdown"), /investigate/);
     await sharePanel.getByRole("button", { name: "Close share dialog" }).click();
     await flag.click();
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "studio overflow");
@@ -1405,7 +1294,7 @@ async function mainReview() {
       return dt;
     });
     await p.locator(".studio-root").dispatchEvent("drop", { dataTransfer: dropped });
-    const mobileFiles = p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
+    const mobileFiles = picker(p);
     await mobileFiles.waitFor();
     assert.equal(await p.getByRole("dialog", { name: "Inspector" }).count(), 0);
     await categories.waitFor({ state: "hidden" });
@@ -1433,7 +1322,7 @@ async function mainReview() {
     assert.match(await compareFilesLink.getAttribute("href"), /studio\/\?files=1$/);
     await compareFilesLink.click();
     await p.waitForURL(/\/studio\//);
-    const filesDialog = p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
+    const filesDialog = picker(p);
     await filesDialog.waitFor();
     await filesDialog.getByRole("tab", { name: "Your files" }).waitFor();
     assert.equal(p.url(), root + "studio/?files=1");
@@ -1454,7 +1343,7 @@ async function mainReview() {
       name: `local-${height}.obj`, mimeType: "text/plain",
       buffer: Buffer.from(`v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`),
     });
-    await files(localMesh(20), localMesh(24));
+    for (const [i, height] of [20, 24].entries()) await p.locator("input[type=file]").nth(i).setInputFiles(localMesh(height));
     await filesDialog.getByRole("button", { name: "Compare", exact: true }).click();
     await filesDialog.waitFor({ state: "hidden" });
     const localShare = p.getByRole("button", { name: "Share link", exact: true });
@@ -1464,13 +1353,13 @@ async function mainReview() {
     assert.match(localLink, /\/studio\/\?files=1#pair=[0-9a-f]{64}-[0-9a-f]{64}&units=mm%2Cmm%2C0\.15%2Cauto&/);
     assert.doesNotMatch(localLink, /local-2/);
     await p.getByText("Holds this view, not your files. Send the files too.").waitFor();
-    const localReport = JSON.parse(await readExport("Save JSON"));
+    const localReport = JSON.parse(await readExport(p, "Save JSON"));
     assert.equal(localReport.title, "local-20.obj → local-24.obj");
     assert.equal(localReport.source, "");
     assert.ok(localReport.notes.includes("Report covers the base and revision 1 of 1."));
     assert.ok(localReport.notes.includes("Old file units (unitless input): mm."));
     assert.equal(Object.hasOwn(localReport, "scene"), false);
-    assert.match(await readExport("Save Markdown"), /local-20\.obj → local-24\.obj/);
+    assert.match(await readExport(p, "Save Markdown"), /local-20\.obj → local-24\.obj/);
     // Older links may contain names and selection; do not apply them to a later sample.
     const stale = new URLSearchParams({ files: "1", layout: "split", mode: "wipe", sel: "c:0", names: JSON.stringify({ v1: "Unrelated local label" }) });
     await p.goto(root + "studio/?" + stale);
@@ -1490,13 +1379,19 @@ async function mainReview() {
     assert.equal(await btn("Wipe").getAttribute("aria-pressed"), "true");
     assert.equal(await listed(p).and(p.locator("[aria-pressed=true]")).count(), 0);
     await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
+  });
+}
 
+async function ownFiles() {
+  await onPage(async (p) => {
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const [base, head] = ["arm-v1.urdf", "arm-v2.urdf"].map(fixture);
     // A robot in Studio: its rows, values and report.
     const rows = listed(p), row = (name) => rows.filter({ hasText: name }).first(), details = p.getByRole("region", { name: "Selected part details" });
     const flagged = () => btn("Flag").getAttribute("aria-pressed");
     const saveReport = async () => {
       await btn("Share link").click();
-      const json = JSON.parse(await readExport("Save JSON"));
+      const json = JSON.parse(await readExport(p, "Save JSON"));
       await btn("Close share dialog").click();
       return json;
     };
@@ -1543,18 +1438,16 @@ async function mainReview() {
     console.log("the same file twice is said");
 
     // STEP files, and what a list says of removed copies and one edit to a repeated part.
-    const combined = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c13_combined/${side}.step`, import.meta.url));
-    const hole = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c05_add_hole/${side}.step`, import.meta.url));
-    const bearings = (side) => fileURLToPath(new URL(`../../fixtures/controlled/c06_remove_bearing/${side}.step`, import.meta.url));
+    const combined = revisions("controlled/c13_combined"), bearings = revisions("controlled/c06_remove_bearing");
     const tab = async (name) => {
       await p.getByRole("tab", { name }).click();
       return (await p.locator(".studio-report-panel").innerText()).replace(/\s+/g, " ");
     };
-    await compareFiles(p, ["base", "head"].map(combined));
+    await compareFiles(p, combined);
     assert.deepEqual((await saveReport()).report.changes.length > 4, true);
     for (const name of ["Leg tube", "Linear rail"]) await row(name).waitFor();
     await p.locator(".studio-group-main-btn").filter({ hasText: "Nema17 motor" }).getByText("×2").waitFor();
-    await compareFiles(p, ["base", "head"].map(bearings));
+    await compareFiles(p, bearings);
     assert.match(await tab("BOM"), /rail_bearing: removed/);
     await p.getByRole("tab", { name: /^Changes/ }).click();
     await p.locator(".studio-group-main-btn, .studio-list-row").filter({ hasText: /Rail bearing/ }).first().waitFor();
@@ -1575,9 +1468,9 @@ async function mainReview() {
       ["pyramid", "records", " ms", "sub-assembly", "STEP, IGES", "3MF", "URDF compares", "SDF compares", "DXF", "Exact STEP"]);
     assert.ok(small.split(" ").length < 130, "the report has " + small.split(" ").length + " words");
     await btn("Share link").click();
-    assert.match(await readExport("Save Markdown"), /pyramid-5\.stl → pyramid-8\.stl/);
+    assert.match(await readExport(p, "Save Markdown"), /pyramid-5\.stl → pyramid-8\.stl/);
     await btn("Close share dialog").click();
-    await compareFiles(p, ["base", "head"].map(combined));
+    await compareFiles(p, combined);
     contains(await tab("Report"), [missed, "a moved sub-assembly shows as each of its parts moving", "Surface samples", "Exact STEP comparison limits"],
       ["records", "STL, OBJ and BREP default", "3MF", "URDF compares", "DXF"]);
     await compareFiles(p, [base, head]);
@@ -1629,7 +1522,15 @@ async function mainReview() {
     }
     await p.setViewportSize({ width: 1440, height: 900 });
     console.log("a reload and another link never show the wrong model");
+  });
+}
 
+async function publicPull() {
+  await onPage(async (p) => {
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const [base, head] = ["arm-v1.urdf", "arm-v2.urdf"].map(fixture);
+    const holes = revisions("controlled/c05_add_hole");
+    const row = (name) => listed(p).filter({ hasText: name }).first(), details = p.getByRole("region", { name: "Selected part details" });
     // A public pull request, by its address.
     await p.goto(root + "compare/?files=1");
     const said = (text) => picker(p).locator(".studio-error-line").filter({ hasText: text }).waitFor();
@@ -1653,8 +1554,8 @@ async function mainReview() {
       route.fulfill({ json: { merge_base_commit: { sha: fork }, files: [
         { status: "modified", filename: "cad/arm.urdf" }, { status: "modified", filename: "cad/table.step" }, { status: "added", filename: "cad/<b>new.step" },
       ] } }));
-    for (const [sha, name, side] of [[fork, base, "base"], [tip, head, "head"]]) {
-      const urdf = await readFile(name, "utf8"), step = await readFile(hole(side), "utf8");
+    for (const [sha, name, side] of [[fork, base, 0], [tip, head, 1]]) {
+      const urdf = await readFile(name, "utf8"), step = await readFile(holes[side], "utf8");
       await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/arm.urdf`, (route) => route.fulfill({ headers: cors, body: urdf }));
       await p.route(`https://raw.githubusercontent.com/owner/robot/${sha}/cad/table.step`, (route) => route.fulfill({ headers: cors, body: step }));
     }
@@ -1721,7 +1622,11 @@ async function mainReview() {
     await p.goto(root + "compare/?preview=1#repo=none");
     await p.getByRole("alert").getByRole("link", { name: "Choose files" }).click();
     await picker(p).waitFor();
+  });
+}
 
+async function cadReaders() {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     // Each visit is a page of its own, so nothing is loaded yet.
     const visit = async (url, prepare = () => {}) => {
       const page = await browser.newPage(), asked = [];
@@ -1729,21 +1634,22 @@ async function mainReview() {
       page.on("request", (r) => asked.push(r.url()));
       await prepare(page);
       await page.goto(url);
-      await page.waitForTimeout(1000);
       return { page, kernels: () => asked.filter((url) => url.endsWith(".wasm")).length };
     };
+    const parts = revisions("controlled/c05_add_hole"), [old, next] = ["a", "b"].map((c) => c.repeat(40));
+    const pinned = root + "studio/?preview=1#" + new URLSearchParams({ repo: "owner/robot", pr: "6", base: old, head: next, unit: "mm", t: "0.15",
+      old: "table.step", new: "table.step" });
     const local = await visit(root + "studio/?files=1");
-    await compareFiles(local.page, [base, head]);
+    await compareFiles(local.page, ["arm-v1.urdf", "arm-v2.urdf"].map(fixture));
     assert.equal(local.kernels(), 0, "a robot needs no CAD kernel");
     await local.page.close();
     // A page with routes has no cache, like a private window. The comparison uses the kernel that is there.
-    const once = await visit(first.replaceAll("arm.urdf", "table.step"), (page) => page.route("https://raw.githubusercontent.com/**", async (route) =>
-      route.fulfill({ headers: cors, body: await readFile(hole(route.request().url().includes(fork) ? "base" : "head")) })));
+    const once = await visit(pinned, (page) => page.route("https://raw.githubusercontent.com/**", async (route) =>
+      route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: await readFile(parts[route.request().url().includes(old) ? 0 : 1]) })));
     await ready(once.page);
     assert.equal(once.kernels(), 1, "the CAD kernel is downloaded twice");
     await once.page.close();
     // A browser that cannot hand it over compares anyway. One without WebAssembly says that it cannot, and the page stays.
-    const parts = ["base", "head"].map(hole);
     const compareParts = async (script, files = parts, argument) => {
       const { page } = await visit(root + "studio/?files=1", (page) => page.addInitScript(script, argument));
       await chooseFiles(page, files);
@@ -1769,7 +1675,7 @@ async function mainReview() {
     await bare.close();
     // Two large single-part files have a reader each, where there is room for two. If the second one fails or is
     // silent, the first one reads both.
-    const singleParts = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/cad-threshold-uncertainty/${side}.step`, import.meta.url)));
+    const singleParts = revisions("cad-threshold-uncertainty");
     const largeSingle = await Promise.all(singleParts.map(async (part, i) => textFile(`part-${i}.step`,
       (await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(15000)))));
     const reading = (files, cores, ...sources) => compareParts(({ cores, sources }) => {
@@ -1814,16 +1720,20 @@ async function mainReview() {
     assert.deepEqual(splitWarnings.filter((text) => /second reader/.test(text)), []);
     await splitPage.close();
     console.log("two large files are read at the same time, with one reader left if the other fails");
-    assert.deepEqual(errors, []);
-    console.log("no browser errors and no request to an unknown site");
+  });
+}
 
+async function lostDrawingView() {
+  await onPage(async (p) => {
+    const btn = (name) => p.getByRole("button", { name, exact: true });
     // The graphics context of a drawing goes away and comes back. The camera does not move.
     await p.goto(root + "studio/?files=1");
     await compareFiles(p, drawingPair());
     for (const layout of ["Single view", "Side by side"]) {
       await btn(layout).click();
-      await p.waitForTimeout(1000);
       const canvas = p.locator(".studio-drawing canvas"), sentence = p.locator(".studio-stage-fallback"), before = [];
+      await canvas.nth(layout === "Single view" ? 0 : 1).waitFor();
+      await still(p);
       for (let i = 0; i < await canvas.count(); i++) before.push(await canvas.nth(i).screenshot());
       const contexts = await p.evaluateHandle(() => [...document.querySelectorAll(".studio-drawing canvas")].map((el) => el.getContext("webgl2").getExtension("WEBGL_lose_context")));
       await contexts.evaluate((list) => list.forEach((one) => one.loseContext()));
@@ -1840,7 +1750,11 @@ async function mainReview() {
       }
     }
     console.log("a lost drawing view says so and returns");
+  });
+}
 
+async function pageViews() {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
     const site = "https://compair-cad.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
     const script = `(() => {
@@ -1857,6 +1771,8 @@ async function mainReview() {
       };
       window.vaq.forEach((call) => window.va(...call));
     })()`;
+    const errors = [];
+    const [base, head] = ["arm-v1.urdf", "arm-v2.urdf"].map(fixture);
     for (const blocked of [false, true]) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
       const sent = [], referrers = [];
@@ -1976,132 +1892,59 @@ async function mainReview() {
       await context.close();
     }
     console.log("page views hold only page names, and the site works without the script");
-  } finally {
-    await browser.close();
-  }
+  });
 }
-// CI runs each group in its own job, as SHARD=1/2 and 2/2. Without SHARD, all of them run.
-const groups = [
-  // The main review takes longer than all the others together.
-  [
-    () => import("./check-discovery.mjs"),
-    mainReview,
-  ],
-  [
-    checkDocs,
-    checkDialog,
-    homeFormats,
-    homeWipe,
-    homeFormatRow,
-    touchFiles,
-    previewNames,
-    countedUse,
-    endlessBrep,
-    refusedWebGL,
-    withoutWebGL,
-    drawings,
-    memoryBudget,
-    reviewAppearance,
-    studioDepthPrecision,
-    studioSharedFaces,
-    () => import("./check-flicker.mjs"),
-    studioHoverCoalescing,
-    studioNativeIntake,
-    studioSampleAbort,
-    studioClippedPicking,
-    studioInnerPicking,
-    studioTwoColors,
-    studioPartSize,
-    studioSelectSeveral,
-    studioChangeGroups,
-    studioRowDrag,
-    () => import("./check-guided-review.mjs"),
-    studioVariantExport,
-    studioLazyPrPairs,
-    studioMixedPrPairs,
-    robotPrPairs,
-    studioWholeFitResize,
-    studioDecisionPersistence,
-    studioBatchMemoryReservation,
-    studioOccurrenceIdentity,
-    studioComparisonSettings,
-    studioUnitRefit,
-    studioLocalHistory,
-    studioSampleMenu,
-    studioRecent,
-    studioPanelResize,
-    studioTooltips,
-    studioMenusFit,
-    studioLeaves,
-    earlierSaves,
-    checkResponsive,
-    checkCompactSplit,
-    async () => (await import("./check-cut-files.mjs")).checkCutFiles(),
-    () => import("./check-local-review-vault.mjs"),
-    () => import("./check-portable-review.mjs"),
-    checkReviewEntry,
-  ],
-];
-(async () => {
-  const [shard, total] = (process.env.SHARD || "").split("/").map(Number);
-  assert.ok(!process.env.SHARD || (total === groups.length && groups[shard - 1]), "SHARD does not match the groups");
-  for (const check of process.env.SHARD ? groups[shard - 1] : groups.flat()) await check();
-})().catch((e) => {
-  console.error(e);
-  process.exitCode = 1;
-});
+
 // The CAD kernel takes 2 GB for a sphere with a radius of 10 m, in a file of 2 KB. Each comparison has a budget for its
 // memory: it is refused before it starts, or the reader is stopped, and the page stays as it was.
 async function memoryBudget() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  const sphere = ["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION((''),'2;1');", "FILE_NAME('','',(''),(''),'','','');", "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", "ENDSEC;", "DATA;",
-    "#1=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#2);", "#2=APPLICATION_CONTEXT('core data for automotive mechanical design processes');",
-    "#3=SHAPE_DEFINITION_REPRESENTATION(#4,#10);", "#4=PRODUCT_DEFINITION_SHAPE('','',#5);", "#5=PRODUCT_DEFINITION('design','',#6,#9);", "#6=PRODUCT_DEFINITION_FORMATION('','',#7);",
-    "#7=PRODUCT('ball','ball','',(#8));", "#8=PRODUCT_CONTEXT('',#2,'mechanical');", "#9=PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');",
-    "#10=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11,#15),#27);", "#11=AXIS2_PLACEMENT_3D('',#12,#13,#14);", "#12=CARTESIAN_POINT('',(0.,0.,0.));", "#13=DIRECTION('',(0.,0.,1.));", "#14=DIRECTION('',(1.,0.,-0.));",
-    "#15=MANIFOLD_SOLID_BREP('',#16);", "#16=CLOSED_SHELL('',(#17));", "#17=ADVANCED_FACE('',(#18),#22,.T.);", "#18=FACE_BOUND('',#19,.T.);", "#19=VERTEX_LOOP('',#20);", "#20=VERTEX_POINT('',#21);",
-    "#21=CARTESIAN_POINT('',(6.123233995737E-13,-1.499759782662E-28,-1.E+04));", "#22=SPHERICAL_SURFACE('',#23,1.E+04);", "#23=AXIS2_PLACEMENT_3D('',#24,#25,#26);", "#24=CARTESIAN_POINT('',(0.,0.,0.));",
-    "#25=DIRECTION('',(0.,0.,1.));", "#26=DIRECTION('',(1.,0.,0.));",
-    "#27=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#31)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#28,#29,#30)) REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'));",
-    "#28=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));", "#29=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));", "#30=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());",
-    "#31=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#28,'distance_accuracy_value','confusion accuracy');", "#32=PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));", "ENDSEC;", "END-ISO-10303-21;", ""].join("\n");
-  const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
-  const plates = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/controlled/c16_hole_shift/${side}.step`, import.meta.url)));
-  // Only the count of the faces matters before the start: 7,000 of them need about 1 GB. These belong to no solid, and
-  // the sphere is small, so the file itself is read in a moment.
-  const faces = sphere.replaceAll("1.E+04", "1.E+01").replace("#17=", Array.from({ length: 6999 }, (_, i) => `#${1000 + i}=ADVANCED_FACE('',(#18),#22,.T.);`).join("\n") + "\n#17=");
-  // What the browser tells about the device is set here. The page counts its readers and the ones that it ended.
-  const open = async (device, options = {}) => {
-    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...options });
-    p.setDefaultTimeout(18000);
-    p.crashed = false;
-    p.on("crash", () => (p.crashed = true));
-    await p.addInitScript(({ memory, cores = 2, vendor }) => {
-      Object.defineProperty(Navigator.prototype, "deviceMemory", { get: () => memory });
-      Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { get: () => cores });
-      if (vendor) Object.defineProperty(Navigator.prototype, "vendor", { get: () => vendor });
-      window.readers = 0;
-      window.stopped = 0;
-      window.Worker = class extends Worker {
-        constructor(url) { super(url); window.readers++; }
-        terminate() { window.stopped++; super.terminate(); }
-      };
-    }, device);
-    await p.goto(root + "studio/?files=1");
-    return p;
-  };
-  const compare = (p, old, now) => chooseFiles(p, [old, now]);
-  const said = (p, text, timeout) => picker(p).getByRole("alert").filter({ hasText: text }).waitFor({ timeout });
-  const readers = (p) => p.evaluate(() => [window.readers, window.stopped]);
-  const stays = async (p, names) => {
-    assert.equal(await picker(p).isVisible(), true);
-    for (const name of names) assert.equal(await picker(p).locator(".studio-file-slot").getByText(name).count(), 1, name);
-    assert.equal(await picker(p).getByRole("button", { name: "Compare", exact: true }).isEnabled(), true);
-    assert.equal(p.crashed, false);
-  };
-  const stop = "Stopped: reading the old file took more than 195 MB of memory, far more than a file with 1 face should need. A shape in it may be very large for its unit. Check the unit in your CAD program and export the file again, or try the GitHub Action.";
-  try {
+  await inBrowser([], async (browser) => {
+    const sphere = ["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION((''),'2;1');", "FILE_NAME('','',(''),(''),'','','');", "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", "ENDSEC;", "DATA;",
+      "#1=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#2);", "#2=APPLICATION_CONTEXT('core data for automotive mechanical design processes');",
+      "#3=SHAPE_DEFINITION_REPRESENTATION(#4,#10);", "#4=PRODUCT_DEFINITION_SHAPE('','',#5);", "#5=PRODUCT_DEFINITION('design','',#6,#9);", "#6=PRODUCT_DEFINITION_FORMATION('','',#7);",
+      "#7=PRODUCT('ball','ball','',(#8));", "#8=PRODUCT_CONTEXT('',#2,'mechanical');", "#9=PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');",
+      "#10=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11,#15),#27);", "#11=AXIS2_PLACEMENT_3D('',#12,#13,#14);", "#12=CARTESIAN_POINT('',(0.,0.,0.));", "#13=DIRECTION('',(0.,0.,1.));", "#14=DIRECTION('',(1.,0.,-0.));",
+      "#15=MANIFOLD_SOLID_BREP('',#16);", "#16=CLOSED_SHELL('',(#17));", "#17=ADVANCED_FACE('',(#18),#22,.T.);", "#18=FACE_BOUND('',#19,.T.);", "#19=VERTEX_LOOP('',#20);", "#20=VERTEX_POINT('',#21);",
+      "#21=CARTESIAN_POINT('',(6.123233995737E-13,-1.499759782662E-28,-1.E+04));", "#22=SPHERICAL_SURFACE('',#23,1.E+04);", "#23=AXIS2_PLACEMENT_3D('',#24,#25,#26);", "#24=CARTESIAN_POINT('',(0.,0.,0.));",
+      "#25=DIRECTION('',(0.,0.,1.));", "#26=DIRECTION('',(1.,0.,0.));",
+      "#27=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#31)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#28,#29,#30)) REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'));",
+      "#28=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));", "#29=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));", "#30=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());",
+      "#31=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#28,'distance_accuracy_value','confusion accuracy');", "#32=PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));", "ENDSEC;", "END-ISO-10303-21;", ""].join("\n");
+    const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+    const plates = ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/controlled/c16_hole_shift/${side}.step`, import.meta.url)));
+    // Only the count of the faces matters before the start: 7,000 of them need about 1 GB. These belong to no solid, and
+    // the sphere is small, so the file itself is read in a moment.
+    const faces = sphere.replaceAll("1.E+04", "1.E+01").replace("#17=", Array.from({ length: 6999 }, (_, i) => `#${1000 + i}=ADVANCED_FACE('',(#18),#22,.T.);`).join("\n") + "\n#17=");
+    // What the browser tells about the device is set here. The page counts its readers and the ones that it ended.
+    const open = async (device, options = {}) => {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...options });
+      p.setDefaultTimeout(18000);
+      p.crashed = false;
+      p.on("crash", () => (p.crashed = true));
+      await p.addInitScript(({ memory, cores = 2, vendor }) => {
+        Object.defineProperty(Navigator.prototype, "deviceMemory", { get: () => memory });
+        Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { get: () => cores });
+        if (vendor) Object.defineProperty(Navigator.prototype, "vendor", { get: () => vendor });
+        window.readers = 0;
+        window.stopped = 0;
+        window.Worker = class extends Worker {
+          constructor(url) { super(url); window.readers++; }
+          terminate() { window.stopped++; super.terminate(); }
+        };
+      }, device);
+      await p.goto(root + "studio/?files=1");
+      return p;
+    };
+    const compare = (p, old, now) => chooseFiles(p, [old, now]);
+    const said = (p, text, timeout) => picker(p).getByRole("alert").filter({ hasText: text }).waitFor({ timeout });
+    const readers = (p) => p.evaluate(() => [window.readers, window.stopped]);
+    const stays = async (p, names) => {
+      assert.equal(await picker(p).isVisible(), true);
+      for (const name of names) assert.equal(await picker(p).locator(".studio-file-slot").getByText(name).count(), 1, name);
+      assert.equal(await picker(p).getByRole("button", { name: "Compare", exact: true }).isEnabled(), true);
+      assert.equal(p.crashed, false);
+    };
+    const stop = "Stopped: reading the old file took more than 195 MB of memory, far more than a file with 1 face should need. A shape in it may be very large for its unit. Check the unit in your CAD program and export the file again, or try the GitHub Action.";
     // While it reads: the sphere is stopped at its budget, and the next comparison works.
     const p = await open({ memory: 8 });
     await compare(p, file("old.step", sphere), file("new.step", sphere));
@@ -2146,16 +1989,12 @@ async function memoryBudget() {
       await q.close();
     }
     console.log("a comparison keeps to its memory budget, and the page says why it did not start or was stopped");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // The Report tab follows the shared preference, and its text can be read on both papers.
 async function reviewAppearance() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(18000);
@@ -2186,7 +2025,7 @@ async function reviewAppearance() {
       });
       return contrast(colors.fg, colors.bg);
     };
-    const report = p.locator(".studio-report-panel"), drawer = p.getByRole("dialog", { name: "Inspector" });
+    const report = p.locator(".studio-report-panel");
     const verify = async (theme) => {
       await p.locator(`.studio-root[data-studio-theme=${theme}]`).waitFor();
       assert.equal(await p.evaluate(() => document.documentElement.dataset.studioTheme), theme);
@@ -2202,8 +2041,7 @@ async function reviewAppearance() {
       if (theme === "dark") await btn("Dark mode").click();
       for (const width of [320, 390, 1280]) {
         await p.setViewportSize({ width, height: 900 });
-        await p.waitForTimeout(300);
-        if (!await p.locator(".studio-panel").isVisible()) await p.getByRole("button", { name: /Open inspector panel/ }).click();
+        if (!await p.locator(".studio-panel").count()) await p.getByRole("button", { name: /Open inspector panel/ }).click();
         await verify(theme);
         // Four tabs and the close button fit.
         assert.deepEqual(await p.locator(".studio-panel-header").evaluate(el => {
@@ -2213,7 +2051,7 @@ async function reviewAppearance() {
             return box.left < frame.left || box.right > frame.right + 1;
           }).map(button => button.textContent);
         }), [], `${theme} inspector tabs fit at ${width}`);
-        if (width < 700) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+        if (width < 700) await collapse(p);
       }
       await p.reload();
       await ready(p);
@@ -2234,16 +2072,12 @@ async function reviewAppearance() {
     await verify("light");
     await context.close();
     console.log("the report, the quantities and the setup window can be read in both themes");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // Actual Studio draw calls use camera-relative clipping at every zoom level.
 async function studioDepthPrecision() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await p.addInitScript(() => {
       const proto = WebGL2RenderingContext.prototype;
@@ -2335,17 +2169,13 @@ async function studioDepthPrecision() {
     assert.equal(await changes.innerText(), report);
     assert.equal(await p.getByText("WebGL could not be initialized or was lost", { exact: false }).count(), 0);
     console.log("Studio depth precision across synced, independent, close, wipe and overlay passed");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // Two parts can share a face, with other triangles on it. Each face then has one colour from every angle: that of the
 // more important change, or in Overlay that of the version in front. The pointer names the part with that colour. A part right behind a wall stays hidden.
 async function studioSharedFaces() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const place = new Matrix4().makeRotationFromEuler(new Euler(0.37, -0.61, 1.13)).setPosition(13.37, -8.21, 31.7);
     const chunks = [], meshes = [];
     let size = 0;
@@ -2441,16 +2271,12 @@ async function studioSharedFaces() {
       }
     }
     console.log("parts that share a face have one colour and one name there from every angle, and a wall hides what is behind it");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // Exports follow the selected revision rather than the full multi-view layout.
 async function studioVariantExport() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(18000);
     await p.goto(root + "studio/?sample=gantry-3way");
@@ -2569,17 +2395,12 @@ async function studioVariantExport() {
     assert.equal(actionReport.title, "cad/plate.step → cad/plate.step");
     assert.ok(actionReport.notes.includes("See the GitHub report for exact STEP checks."));
     assert.ok(actionReport.notes.includes("https://github.com/owner/repo/actions/runs/123"));
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // Repeated identical OBJ names are not a single physical part.
 async function studioOccurrenceIdentity() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true });
     p.setDefaultTimeout(30000);
     // Count actual triangles rendered in each scissored Studio pane, not CSS
@@ -2658,14 +2479,12 @@ async function studioOccurrenceIdentity() {
     assert.deepEqual(exported.report.changes[0].occ,{base:[7],head:[7]});
     assert.deepEqual(Object.values(exported.review),["investigate"]);
     console.log("Studio repeated-name occurrence identity, rendered hide/isolate and decision scope passed");
-  } finally { await browser.close(); }
+  });
 }
 
 // Decisions belong to the exact report and pair, not a file name, slot, or URL.
 async function studioDecisionPersistence() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
     await p.addInitScript(() => {
@@ -2995,16 +2814,12 @@ async function studioDecisionPersistence() {
     await chooseUncertain();
     assert.equal(await pressed(), "false");
     assert.equal(await p.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-pressed"), "false");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // Local settings apply to the next immutable batch, never the installed report.
 async function studioComparisonSettings() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
     const files = p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
@@ -3232,19 +3047,14 @@ async function studioComparisonSettings() {
     assert.ok(cad.notes.some(note => note.startsWith("Requested CAD precision: high.")));
     assert.ok(cad.notes.every(note => !note.includes("unitless input")));
     assert.equal(cad.report.threshold_mm, 0.15);
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // Suggested units rerun the installed local batch, not unsaved picker files.
 async function studioUnitRefit() {
   // The full viewer suite exercises WebGL separately; this test covers the
   // actual comparison worker, installed report and controls without GPU rendering.
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
     await p.addInitScript(() => {
@@ -3487,15 +3297,11 @@ async function studioUnitRefit() {
     await p.waitForFunction(() => document.querySelector(".studio-share-btn:enabled"));
     await hint.waitFor({ state: "hidden" });
     assert.ok((await download()).notes.includes("New file units (unitless input): mm."));
-  } finally {
-    await browser.close();
-  }
+  });
 }
 // Hover work follows the newest pointer position, but selecting is immediate.
 async function studioHoverCoalescing() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await p.addInitScript(() => {
       const rect = HTMLElement.prototype.getBoundingClientRect;
@@ -3580,9 +3386,7 @@ async function studioHoverCoalescing() {
     await tip.waitFor({ state: "hidden" });
     assert.equal(await p.getByText("WebGL could not be initialized or was lost", { exact: false }).count(), 0);
     console.log("Studio hover coalescing, selection, hide, keyboard, wipe and narrow layout passed");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 
@@ -3590,9 +3394,7 @@ async function studioHoverCoalescing() {
 // Use the actual browser file picker: keyboard on desktop and a touch tap on
 // a coarse-pointer viewport. The selected local draft survives an empty event.
 async function studioNativeIntake() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     for (const touch of [false,true]) {
       const p = await browser.newPage({ viewport: {width:touch?390:1280,height:844}, isMobile:touch, hasTouch:touch });
       await p.goto(root+"studio/?files=1");
@@ -3631,16 +3433,13 @@ async function studioNativeIntake() {
       await p.close();
     }
     console.log("Studio file slots open the actual native picker from keyboard and touch");
-  } finally { await browser.close(); }
+  });
 }
 
 // Hold the three public assets before any data can load. Observe every real
 // fetch signal and browser request failure for cancel, replacement and route exit.
 async function studioSampleAbort() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args:["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     for (const action of ["cancel","replace","leave"]) {
       const p = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:"reduce"});
       await p.addInitScript(() => {
@@ -3668,7 +3467,8 @@ async function studioSampleAbort() {
       if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
       if(action==="replace") await chooseSample(p,"Satellite Circuit");
       if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
-      await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.aborted));
+      // After Cancel the pointer can be over the list of samples, which loads them again.
+      await p.waitForFunction(()=>window.sampleFetches.length>=3 && window.sampleFetches.slice(0,3).every(e=>e.aborted));
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
@@ -3678,14 +3478,11 @@ async function studioSampleAbort() {
       await p.close();
     }
     console.log("Cancel, replacement and route exit abort all three actual sample requests");
-  } finally { await browser.close(); }
+  });
 }
 
 async function studioLocalHistory() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await p.goto(root + "studio/?files=1");
     const files = p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
@@ -3752,29 +3549,27 @@ async function studioLocalHistory() {
 
     // The sample stands another way up. That must not turn the visitor's own model.
     const stands = () => p.evaluate(() => JSON.parse(localStorage.getItem("compair:views:v1") ?? "[]").find(([key]) => !key.includes("sample"))?.[1].orientation);
+    const kept = async () => { await still(p); await p.waitForTimeout(400); }; // Studio keeps a view 300 ms after it stops
     await p.keyboard.press("y");
-    await p.waitForTimeout(1200);
+    await kept();
     const turned = await stands();
     assert.ok(turned);
     await p.goForward();
     await opened(p).getByText("Satellite Circuit", { exact: true }).waitFor();
-    await p.waitForTimeout(1200);
+    await kept();
     await p.goBack();
     await flag.waitFor();
-    await p.waitForTimeout(1200);
+    await kept();
     assert.equal(await stands(), turned);
     console.log("Local review restores selection/layout edits during sample loading and later Back/Forward selection/layout/decision edits");
-  } finally { await browser.close(); }
+  });
 }
 
 // While a sample is open, the top bar has a menu of the samples.
 // The edge of the inspector follows a mouse, a finger and the keyboard, leaves room beside it and keeps its place.
 // Dragged under its smallest width, the inspector hides, and a tab brings it back at that width.
 async function studioMenusFit() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 844, height: 390 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(18000);
     await p.goto(root + "studio/?sample=voron-tap-r6-r8");
@@ -3798,14 +3593,11 @@ async function studioMenusFit() {
     await last.click();
     assert.equal(await last.getAttribute("aria-checked"), "false", "the last category can be chosen");
     console.log("menus stay inside a low window, down to their last choice");
-  } finally { await browser.close(); }
+  });
 }
 
 async function studioTooltips() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     // Low enough that some controls have room for a tip on one side only.
     const p = await browser.newPage({ viewport: { width: 1000, height: 480 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(18000);
@@ -3854,16 +3646,11 @@ async function studioTooltips() {
       "a button with only an icon has a name of its own");
     assert.equal(await p.locator("[title]:visible").count(), 0, "no tooltip of the browser");
     console.log("tooltips stay inside the window and show the shortcut");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 async function studioPanelResize() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     for (const [width, height, touch, widest] of [[1280, 800, false, 860], [820, 1180, true, 772], [390, 844, true, 360]]) {
       const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
       p.setDefaultTimeout(18000);
@@ -3924,17 +3711,12 @@ async function studioPanelResize() {
       await p.close();
     }
     console.log("the edge of the inspector follows a mouse, a finger and the keyboard, and keeps its place");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // What closes plays its entrance backwards, and leaves nothing behind. With reduced motion it goes at once.
 async function studioLeaves() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     for (const reducedMotion of ["no-preference", "reduce"]) {
       const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion });
       p.setDefaultTimeout(18000);
@@ -3960,16 +3742,11 @@ async function studioLeaves() {
       await p.close();
     }
     console.log("menus and windows close the way they opened, and at once with reduced motion");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 async function studioSampleMenu() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     for (const [width, height, touch] of [[1280, 800, false], [820, 1180, true], [390, 844, true], [320, 568, true]]) {
       const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
       p.setDefaultTimeout(18000);
@@ -4077,15 +3854,12 @@ async function studioSampleMenu() {
       await p.close();
     }
     console.log("the menu of samples names the sample at every width and switches by mouse, touch and keyboard");
-  } finally { await browser.close(); }
+  });
 }
 
 // Recent comparisons are folded away while one is open. Each can be opened again or removed.
 async function studioRecent() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     for (const [width, height, touch] of [[1280, 800, false], [320, 568, true]]) {
       const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
       p.setDefaultTimeout(18000);
@@ -4176,15 +3950,13 @@ async function studioRecent() {
       await p.close();
     }
     console.log("recent comparisons fold, open again and can be removed one by one");
-  } finally { await browser.close(); }
+  });
 }
 
 // A directly resolved public PR lists all known pairs, but links retain only
 // the selected pair and the original commits when the list is large.
 async function studioLazyPrPairs() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
     const [base, head] = ["a", "b"].map(c => c.repeat(40));
@@ -4274,16 +4046,14 @@ async function studioLazyPrPairs() {
     assert.ok(after.notes.includes("Report covers file pair 1 of 1 shown in this preview."));
     assert.ok(after.notes.some(note => note.includes("Showing 1 of 4 CAD files.")));
     console.log("direct public PR fourth pair, exact pinned reload and review decision passed");
-  } finally { await browser.close(); }
+  });
 }
 
 
 // A robot, a drawing and models in one pull request open in the same page,
 // and the browser history holds a one-pair link.
 async function studioMixedPrPairs() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
     const [base, head] = ["a", "b"].map(c => c.repeat(40));
@@ -4355,14 +4125,12 @@ async function studioMixedPrPairs() {
     await picker(p).getByText("Only this pinned pair is listed. Reopen the PR to see the others.", { exact: true }).waitFor();
     assert.match(await select.getAttribute("aria-describedby"), /studio-pr-route-note/);
     console.log("a mixed pull request opens robots, drawings and models in one page, with exact pins");
-  } finally { await browser.close(); }
+  });
 }
 
 // Every pair of a list without a model can be picked, and only the picked one is fetched.
 async function robotPrPairs() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     p.setDefaultTimeout(30000);
     const base = "a".repeat(40), headOf = pr => String(pr).repeat(40);
@@ -4455,14 +4223,12 @@ async function robotPrPairs() {
     await openMenu(p).getByRole("menuitemradio", { name: `${repo} #6` }).click();
     await reasons(p, "new/extra.stl");
     console.log("every pair of a long pull request list can be reached, and its reasons follow it");
-  } finally { await browser.close(); }
+  });
 }
 
 // Resize an untouched whole-assembly view, not a reviewer's chosen camera.
 async function studioWholeFitResize() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const init = async (viewport, reducedMotion = "reduce") => {
       const page = await browser.newPage({ viewport, reducedMotion });
       page.setDefaultTimeout(30000);
@@ -4493,7 +4259,7 @@ async function studioWholeFitResize() {
       await picker.locator("input[type=file]").nth(1).setInputFiles(mesh("head.obj", 24));
       await picker.getByRole("button", { name: "Compare", exact: true }).click();
       await page.waitForFunction(() => window.studioCameraProof.view?.length === 16 && window.studioCameraProof.draws > 0);
-      await page.waitForTimeout(300);
+      await still(page);
       return page;
     };
     const p = await init({ width: 1440, height: 900 });
@@ -4503,17 +4269,8 @@ async function studioWholeFitResize() {
     const near = (a, b) => a.every((value, i) => Math.abs(value - b[i]) <= 0.0005 * Math.max(1, Math.abs(value), Math.abs(b[i])));
     const settle = async before => {
       await p.waitForFunction(n => window.studioCameraProof.draws > n, before);
-      // No frame is requested by an idle viewport. Wait until damping stops.
-      let previous = await pose(p), lastDraws = await draws(), idle = 0;
-      for (let i = 0; i < 60; i++) {
-        await p.waitForTimeout(180);
-        const next = await pose(p), count = await draws();
-        idle = count === lastDraws && near(previous, next) ? idle + 1 : 0;
-        if (idle >= 4) return next;
-        previous = next;
-        lastDraws = count;
-      }
-      return previous;
+      await still(p); // until damping stops
+      return pose(p);
     };
     const resize = async (width, height) => {
       const before = await draws();
@@ -4596,14 +4353,12 @@ async function studioWholeFitResize() {
       Math.abs(value - expected[i]) <= 0.0002 * Math.max(1, Math.abs(value), Math.abs(expected[i]))), phone);
     await animated.close();
     console.log("Studio whole-fit resize, reverse, click, orbit, pan, zoom, focus and animated Reset passed");
-  } finally { await browser.close(); }
+  });
 }
 
 // A multi-CAD comparison reserves the current scene before a reader starts.
 async function studioBatchMemoryReservation() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser([], async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     p.setDefaultTimeout(30000);
     await p.addInitScript(() => {
@@ -4687,18 +4442,13 @@ async function studioBatchMemoryReservation() {
     assert.match(report.title, /Jubilee/i);
     assert.deepEqual(Object.values(report.review), ["investigate"]);
     console.log("CAD batch reservation refuses before worker start and retains the current review on refusal/cancel");
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 // Two added objects overlap in the default camera. The nearer object is
 // clipped at the middle of the wipe; picking must reach the visible rear.
 async function studioClippedPicking() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
     // A visible canvas or a changed slider value does not establish that
@@ -4782,15 +4532,12 @@ async function studioClippedPicking() {
     assert.equal(await frontRow.getAttribute("aria-pressed"),"false");
     assert.equal(await rearRow.getAttribute("aria-pressed"),"true");
     console.log("Studio wipe picks the visible rear object, not the clipped front object");
-  } finally { await browser.close(); }
+  });
 }
 
 // A screw in the middle of a housing. While they are faded it is seen through the housing, and a click must reach it.
 async function studioInnerPicking() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", hasTouch: true });
     p.setDefaultTimeout(30000);
     const cube = (name, [x, y, z], r) => {
@@ -4818,7 +4565,7 @@ async function studioInnerPicking() {
     };
     const selected = (name) => p.locator(".studio-inspector-title").filter({ hasText: name }).waitFor();
     await btn("Fade unchanged").click();
-    await p.waitForTimeout(500);
+    await still(p);
     screw = await pointAt(p, /^Screw$/);
     await btn("Fade unchanged").click();
     await names(/^Housing$/, await center(), "a solid housing hides the screw");
@@ -4842,7 +4589,7 @@ async function studioInnerPicking() {
     await p.locator(".studio-pane-canvas").last().waitFor();
     await pointAt(p, /^Screw$/, ".studio-pane-canvas");
     console.log("Studio picks the screw inside a faded housing, and the housing when it is solid");
-  } finally { await browser.close(); }
+  });
 }
 
 // The middle of where the pointer names a part, near the middle of the view. The model stands above the toolbar.
@@ -4875,10 +4622,7 @@ const areasOf = (p, png, color) => p.evaluate(async ([url, color]) => {
 
 // The size of the one selected part is in the inspector and at the edges of the part, and goes with the selection.
 async function studioPartSize() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
     await p.goto(root + "studio/?sample=openhand-prosthetic");
@@ -4902,15 +4646,12 @@ async function studioPartSize() {
     await size.waitFor({ state: "detached" });
     assert.equal(await lines.getAttribute("data-on"), null, "the lines go with the selection");
     console.log("the selected part shows its own size in the inspector and on the model");
-  } finally { await browser.close(); }
+  });
 }
 
 // A part that was reshaped and moved is orange where its surface changed and blue elsewhere, and each color leads to its own change.
 async function studioTwoColors() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
     const { changes } = JSON.parse(await readFile(new URL("../public/samples/gantry-review/report.json", import.meta.url), "utf8"));
@@ -4919,7 +4660,8 @@ async function studioTwoColors() {
     for (const [color, status, row] of [["orange", "Reshaped · Moved", reshaped], ["blue", "Moved · Reshaped elsewhere", moved], ["gray", "Unchanged here · Reshaped elsewhere", reshaped]]) {
       await p.goto(`${root}studio/?sample=gantry-review&sel=c:${reshaped}&isolate=1`);
       await p.locator(".studio-inspector-title").waitFor();
-      await p.waitForTimeout(800);
+      await p.locator(".studio-stage canvas").waitFor();
+      await still(p);
       const stage = await p.locator(".studio-stage canvas").boundingBox(), tip = p.locator(".studio-hover-tip-status");
       let found = false;
       for (const [x, y] of await areasOf(p, await p.screenshot({ clip: stage }), color)) {
@@ -4931,20 +4673,17 @@ async function studioTwoColors() {
         break;
       }
       assert.ok(found, `no ${color} surface says "${status}"`);
-      await p.waitForTimeout(300);
+      await still(p);
       // A click on the selected change clears the selection.
       assert.deepEqual(new URL(await linkOf(p)).searchParams.getAll("sel"), row === reshaped ? [] : [`c:${row}`], color);
     }
     console.log("Studio colors a reshaped and moved part by surface, and each color selects its own change");
-  } finally { await browser.close(); }
+  });
 }
 
 // Shift-click adds to the selection in the lists and in the model. Hide, Isolate, Approve and links then apply to all of it.
 async function studioSelectSeveral() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
     const cube = (name, [x, y, z], r) => {
@@ -4993,7 +4732,7 @@ async function studioSelectSeveral() {
     assert.equal(await p.locator(".studio-decision-mark").count(), 0, "approving again takes both back");
 
     await p.keyboard.press("r");
-    await p.waitForTimeout(500);
+    await still(p);
     const stage = await p.locator(".studio-stage canvas").boundingBox();
     const middle = { position: { x: stage.width / 2, y: stage.height / 2 }, force: true, ...shift };
     await p.locator(".studio-stage canvas").click(middle);
@@ -5023,7 +4762,7 @@ async function studioSelectSeveral() {
     await lines.filter({ hasText: "Removed" }).click();
     await lines.filter({ hasText: "Added" }).click(shift);
     await title(/^2 selected$/);
-    await p.waitForTimeout(800);
+    await still(p);
     const png = await p.locator(".studio-stage").screenshot();
     const counts = await p.evaluate(async (src) => {
       const image = await createImageBitmap(await (await fetch(src)).blob());
@@ -5039,14 +4778,11 @@ async function studioSelectSeveral() {
     }, "data:image/png;base64," + png.toString("base64"));
     assert.ok(counts.red > 100 && counts.green > 100, JSON.stringify(counts));
     console.log("Studio selects several parts with Shift-click, and hides, isolates, approves and links them together");
-  } finally { await browser.close(); }
+  });
 }
 
 async function studioChangeGroups() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
     const box = (name, x, size = 5) => {
@@ -5164,20 +4900,17 @@ async function studioChangeGroups() {
       await send("touchStart", 0);
       for (let x = 10; x <= 60; x += 10) await send("touchMove", x);
       await send("touchEnd");
-      await phone.waitForTimeout(600);
+      await still(phone);
       return new URL(await linkOf(phone)).searchParams.get("cam").split(",").slice(3).map(Number);
     };
     const turned = await drag(150), panned = await drag(130, 210);
     assert.ok(Math.hypot(...turned.map((n, i) => n - panned[i])) > 1, `two fingers pan: ${turned} to ${panned}`);
     console.log("Studio shows the chosen groups in the list and in every view, keeps them in a link, and selects parts with their boxes");
-  } finally { await browser.close(); }
+  });
 }
 
 async function studioRowDrag() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
     const list = p.locator(".studio-list-scroll"), rows = list.locator("[data-rows]");
@@ -5238,8 +4971,7 @@ async function studioRowDrag() {
     await phone.locator(".studio-topbar").waitFor();
     if (!await phone.locator(".studio-cat-trigger").isVisible()) await phone.getByRole("button", { name: /^Open inspector/ }).tap();
     const ticks = phone.locator(".studio-list-scroll .studio-row-tick");
-    await ticks.first().waitFor();
-    await phone.waitForTimeout(500);
+    await ticks.nth(3).tap({ trial: true }); // the list is in place
     const touch = await phone.context().newCDPSession(phone);
     const swipe = async (x, from, to) => {
       const send = (type, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
@@ -5274,7 +5006,8 @@ async function studioRowDrag() {
     const shown = async (without) => {
       await p.goto(root + `studio/?sample=gantry-review${without ? `&without=${without}` : ""}`);
       await rows.first().waitFor();
-      await p.waitForTimeout(1500);
+      await p.locator(".studio-stage canvas").waitFor();
+      await still(p);
       return colors();
     };
     const all = await shown(""), unmoved = await shown("position_modified"), unshaped = await shown("geometry_modified");
@@ -5284,5 +5017,54 @@ async function studioRowDrag() {
     assert.ok(unshaped.blue > 50 && unshaped.orange < all.orange / 20, "without Reshaped the move stays");
     assert.ok(none.blue < all.blue / 20 && none.orange < all.orange / 20);
     console.log("a drag selects rows with a mouse or a finger, and a part with two colors goes only with both");
-  } finally { await browser.close(); }
+  });
 }
+
+// CI runs each group in a job of its own, as SHARD=1/3 to 3/3. Each check prints its seconds: keep the groups about as long.
+const groups = [
+  [
+    checkPageData, checkWithoutScript, homeReview, studioReview, ownFiles, publicPull, cadReaders, lostDrawingView, pageViews,
+    checkResponsive, checkLocalReviewVault, checkPortableReview, checkReviewEntry,
+  ],
+  [
+    checkDocs, checkDialog, homeFormats, homeWipe, homeFormatRow, touchFiles, previewNames, countedUse, endlessBrep, refusedWebGL,
+    withoutWebGL, drawings, memoryBudget, reviewAppearance, studioDepthPrecision, studioSharedFaces, checkFlicker,
+    checkCompactSplit, studioWholeFitResize, studioComparisonSettings, studioPartSize, checkCutFiles,
+  ],
+  [
+    studioHoverCoalescing, studioNativeIntake, studioSampleAbort, studioClippedPicking, studioInnerPicking, studioTwoColors,
+    studioSelectSeveral, studioChangeGroups, studioRowDrag, checkGuidedReview, studioVariantExport, studioLazyPrPairs, studioMixedPrPairs,
+    robotPrPairs, studioDecisionPersistence, studioBatchMemoryReservation, studioOccurrenceIdentity,
+    studioUnitRefit, studioLocalHistory, studioSampleMenu, studioRecent, studioPanelResize, studioTooltips,
+    studioMenusFit, studioLeaves, earlierSaves, checkThemeFoundation,
+  ],
+];
+const { ONLY, SHARD } = process.env, all = groups.flat();
+const [shard, total] = (SHARD || `1/${groups.length}`).split("/").map(Number);
+assert.ok(total === groups.length && groups[shard - 1], "SHARD does not match the groups");
+const unknown = ONLY?.split(",").filter((name) => !all.some((check) => check.name === name));
+assert.ok(!unknown?.length, `There is no check ${unknown}. Choose from ${all.map((check) => check.name).join(", ")}`);
+
+// A check that fails does not stop the others. The list at the end names all of them.
+const failures = new Map();
+let current;
+const failed = (error) => {
+  process.exitCode = 1;
+  const pictures = error?.pictures ?? [];
+  delete error?.pictures;
+  console.error(error);
+  failures.set(current, String(error?.message ?? error).split("\n").filter((line) => line.trim()).slice(0, 3).join(" "));
+  mkdirSync("failed", { recursive: true });
+  for (const [i, picture] of pictures.entries()) writeFileSync(`failed/${current}-${i + 1}.png`, picture);
+};
+// A check that failed can leave something behind that it waited for. That is not the reason.
+process.on("unhandledRejection", (error) => failures.has(current) || failed(error));
+for (const check of ONLY ? all.filter(({ name }) => ONLY.split(",").includes(name)) : SHARD ? groups[shard - 1] : all) {
+  current = check.name;
+  const start = performance.now();
+  try { await check(); } catch (error) { failed(error); }
+  await new Promise(setImmediate); // an error that nobody waited for arrives now
+  console.log(`${current}: ${((performance.now() - start) / 1000).toFixed(1)} s`);
+}
+if (failures.size)
+  console.error(`\n${failures.size} failed:\n${[...failures].map(([name, message]) => `  ${name}: ${message}`).join("\n")}`);

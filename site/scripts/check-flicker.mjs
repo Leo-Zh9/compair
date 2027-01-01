@@ -2,10 +2,9 @@
 // is drawn twice, 0.03 degrees apart. An outline then moves by less than a pixel, so only flicker changes the color of an area.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chromium } from "playwright";
 import { STUDIO_SAMPLES } from "../src/components/studio/studioSamples.ts";
+import { inBrowser, root, SOFTWARE_3D } from "./browser.mjs";
 
-const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
 const height = 14, turn = 113; // in degrees: every sample shows some of its changes from here
 const middle = (values, at = 0.5) => values.sort((a, b) => a - b)[Math.floor((values.length - 1) * at)];
 
@@ -55,9 +54,7 @@ async function changedAreas(pictures) {
   return { colored, changed };
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-  args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-try {
+export const checkFlicker = () => inBrowser(SOFTWARE_3D, async (browser) => {
   const waiting = STUDIO_SAMPLES.filter(({ id }) => id !== "gantry-3way") // the files of gantry-review
     .flatMap(({ id }) => ["standard", "overlay"].map((mode) => ({ id, mode })));
   const flicker = [];
@@ -93,6 +90,4 @@ try {
   await Promise.all([work(), work(), work()]);
   assert.deepEqual(flicker, []);
   console.log("no surface of a sample changes color when the camera turns a little");
-} finally {
-  await browser.close();
-}
+});

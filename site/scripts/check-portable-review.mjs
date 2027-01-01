@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
 import { build } from "esbuild";
+import { inBrowser } from "./browser.mjs";
 
 const bundle = await build({ stdin: { contents: 'export * from "./src/lib/portableReview.ts"; export * from "./src/lib/localReviewVault.ts"; export { decisionScope, decisionDigest } from "./src/lib/reviewDecisionStore.ts";',
   resolveDir: new URL("../", import.meta.url).pathname }, bundle: true, write: false,
   format: "iife", globalName: "review", platform: "browser" });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-  args: ["--no-sandbox"] });
 const external=[];
-async function browserPage() {
+async function browserPage(browser) {
   const context=await browser.newContext();
   await context.route("**/*",route=>{
     const url=new URL(route.request().url());
@@ -57,8 +55,8 @@ async function browserPage() {
   return {page,context};
 }
 
-try {
-  const {page,context}=await browserPage();
+export const checkPortableReview = () => inBrowser([], async (browser) => {
+  const {page,context}=await browserPage(browser);
   const original=await page.evaluate(async()=>{
     const input=fixture();
     window.packageBlob=await review.exportPortableReview(input);
@@ -76,7 +74,7 @@ try {
   assert.deepEqual(original.meta.files.map(f=>f.name),["model.obj","model.obj","model.obj"]);
   assert.equal(original.meta.bytes,3);
   assert.equal(await page.evaluate(()=>attempt(()=>review.exportPortableReview({...fixture(),includeOriginalFiles:false}))),"invalid");
-  const {page:foreign,context:foreignContext}=await browserPage();
+  const {page:foreign,context:foreignContext}=await browserPage(browser);
   assert.deepEqual(await foreign.evaluate(async data=>{
     // Export/import does not depend on IndexedDB.
     Object.defineProperty(window,"indexedDB",{configurable:true,get(){throw new DOMException("blocked","SecurityError")}});
@@ -156,4 +154,4 @@ try {
   await context.close();
   assert.deepEqual(external,[]);
   console.log("Portable review: explicit raw export, strict canonical package, independent browser transfer and exact decision scopes");
-}finally{await browser.close()}
+});

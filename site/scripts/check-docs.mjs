@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { inBrowser, NO_3D, root } from "./browser.mjs";
 
 export async function checkDocs() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     // Direct entry uses the saved site theme before React mounts, including Pages.
     const first = await browser.newPage();
     await first.addInitScript(() => localStorage.setItem("compair:prefs:v1", JSON.stringify({ theme: "dark" })));
@@ -57,7 +55,5 @@ export async function checkDocs() {
       await page.close();
     }
     console.log("Documentation: static navigation, all suffixes, keyboard, themes and narrow layouts");
-  } finally {
-    await browser.close();
-  }
+  });
 }

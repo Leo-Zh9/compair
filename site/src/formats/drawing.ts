@@ -387,7 +387,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]);
     let value = lines[i + 1]?.trim();
-    if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF. The file does not look like a plain-text DXF drawing.");
+    if (!Number.isInteger(code) || value === undefined) throw new Error("This is not an ASCII DXF file, or it is damaged. Export the drawing again as ASCII DXF.");
     if (code === 0) {
       let raw: Raw = { type, data, written };
       if (chain && type === "SEQEND") {

@@ -302,7 +302,7 @@ export async function model(
     case "ply":
       return ply(bytes, scale);
     case "stl": {
-      if (bytes.length < 15) throw new Error("Incomplete STL file.");
+      if (bytes.length < 15) throw new Error("This is not an STL file, or it is cut off. Download or export it again.");
       const count = bytes.length >= 84 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(80, true) : 0;
       // Binary STL stores three independent vertices per face. Read directly into
       // the comparison buffers without allocating normals or intermediate geometry.
@@ -320,7 +320,7 @@ export async function model(
       }
       if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
       if (!/^\s*solid/i.test(meshText(bytes.subarray(0, 100))))
-        throw new Error("Invalid STL triangle count.");
+        throw new Error("This is not an STL file, or it is cut off. Download or export it again.");
       return { parts: [{ ...part("Mesh", [], asciiStl(meshText(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
     }
     case "dae": {
@@ -334,7 +334,7 @@ export async function model(
         /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1].toLowerCase() ??
         (text.match(/<polygons\b[^]*?<\/polygons>/g)?.some((e) => e.match(/<ph?\b/g)?.[1]) && "polygons");
       const bones = Array.from(text.matchAll(/<vertex_weights\b[^]*?<vcount\b[^>]*>([^<]*)/g), ([, list]) => list.split(/\s+/)).flat();
-      const refused = /<!DOCTYPE/i.test(text) ? "Export the DAE without a DOCTYPE."
+      const refused = /<!DOCTYPE/i.test(text) ? "This is not a DAE file, or it has a DOCTYPE. Export it again without one."
         : /<(?:\w+:)?morph\b/i.test(text) ? "Export the DAE without morph targets."
         : bones.some((n) => +n > 4) ? "Export the model with at most four bones for each corner."
         : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
@@ -366,7 +366,7 @@ export async function model(
     case "glb": {
       const data = raw();
       const older = () => new Unsupported("Export the file as glTF 2.0. It holds glTF 1.0.");
-      if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("Incomplete GLB file.");
+      if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("This is not a GLB file, or it is cut off. Download or export it again.");
       if (type === "glb" && new DataView(data).getUint32(4, true) === 1) throw older();
       const length = type === "glb" ? new DataView(data).getUint32(12, true) : 0;
       const json = JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data));

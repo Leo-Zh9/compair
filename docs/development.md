@@ -25,7 +25,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Set `BASE` to check another URL, and `CHROMIUM_EXECUTABLE_PATH` to use an installed Chromium.
+Set `BASE` to check another URL, and `CHROMIUM_EXECUTABLE_PATH` to use an installed Chromium. `ONLY=studioRecent` runs one check, and `ONLY=studioRecent,checkDocs` runs two; a wrong name lists them all. Checks that fail are listed at the end, with pictures of their pages in `site/failed/`.
 
 The build writes `site/out/`. The [site guide](../site/README.md) covers assets and samples.
 

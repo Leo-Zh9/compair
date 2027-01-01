@@ -206,6 +206,6 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   );
   await assert.rejects(run(oldPoly(square).slice(0, -1), plate), /end marker \(SEQEND\) is missing/);
   await assert.rejects(run(plate, plate, { header: [[9, "$INSUNITS", 70, 99]] }), /unit code that cannot be read/);
-  assert.throws(() => drawing("not\na dxf", "mm"), /plain-text DXF drawing/);
+  assert.throws(() => drawing("not\na dxf", "mm"), /not an ASCII DXF file/);
   assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC", "mm"), /end marker \(EOF\) or shapes are missing/);
 });

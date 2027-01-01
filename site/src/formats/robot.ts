@@ -18,7 +18,7 @@ export function tree(text: string) {
   const parser = new SaxesParser();
   let n = 0;
   parser.on("doctype", () => {
-    throw new Unsupported("Save the file without a DOCTYPE before comparing.");
+    throw new Unsupported("This is not a robot description, or it has a DOCTYPE. Export it again without one.");
   });
   parser.on("opentag", ({ name, attributes: a }) => {
     if (stack.length > 64 || ++n > 100000) throw new Error("Robot description is too large.");
