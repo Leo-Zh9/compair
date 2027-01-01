@@ -116,7 +116,14 @@ test("a SubD is measured on its smooth surface", async () => {
 
 test("old, cut off and other files", async () => {
   const whole = boxes(box(0), box(50));
-  assert.equal((await read(file((f) => f.objects.add(box(0), null), 4))).parts.length, 1);
+  for (const version of [2, 3, 4, 5, 6, 7]) assert.equal((await read(file((f) => f.objects.add(box(0), null), version))).parts.length, 1);
+  // A record of the settings that says it is longer than the file, over which openNURBS takes half a minute
+  const long = whole.slice(), view = new DataView(long.buffer, long.byteOffset);
+  let table = 32;
+  while (view.getUint32(table, true) !== 0x10000015) table += 12 + Number(view.getBigInt64(table + 4, true));
+  long[table + 23] = 0x53;
+  const unread = { rhino: async () => ({ File3dm: { fromByteArray: () => assert.fail("openNURBS reads it") } }) };
+  await assert.rejects(model({ name: "a.3dm", bytes: long }, "mm", unread), /not a Rhino file, or it is incomplete/);
   for (const bytes of [whole.slice(0, -1), whole.slice(0, whole.length / 2), new TextEncoder().encode("3dm 2 1\ncone.png")]) await assert.rejects(read(bytes), /not a Rhino file, or it is incomplete/);
   const { warning } = await read(file((f) => { f.settings.modelUnitSystem = r.UnitSystem.None; f.objects.add(box(0), null); }));
   assert.match(warning, /read in millimeters/);
