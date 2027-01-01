@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { extensions } from "@/formats/registry";
+import { browserFormats } from "@/formats/registry";
 
 // 40 px a second.
 const MS_PER_PX = 25;
@@ -95,7 +95,9 @@ export function FormatRow() {
       <div className="format-track">
         {[false, true].map(copy => (
           <ul key={String(copy)} role="list" aria-hidden={copy || undefined}>
-            {extensions.map(extension => <li key={extension}>.{extension}</li>)}
+            {browserFormats.flatMap(({ extensions, beta }) => extensions.map(extension => (
+              <li key={extension}>.{extension}{beta && <small> Beta</small>}</li>
+            )))}
           </ul>
         ))}
       </div>

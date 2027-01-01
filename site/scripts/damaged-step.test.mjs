@@ -35,9 +35,13 @@ test("a STEP file counts as damaged only when something in it is missing", () =>
     ["#1/* = */=PRODUCT('',$,(/* a */#2));\n#2 /* it's\n #8 */ /**/ = PRODUCT_CONTEXT('',$,'');"],
     ["#1=PRODUCT('Peter's plate',$);\n#2=PRODUCT_CONTEXT('',(#3));\n#3=APPLICATION_CONTEXT('');"], // one quote too many
     ["#1=PRODUCT('','');", "\n\0\0(#9)"],
+    ["#1=PRODUCT('a ~ (b','it''s )',$);\n#2=AXIS2_PLACEMENT_3D('',*,-1.5E-07,+2.e3,.T.,(A_1()B2()));"],
+    ["#1=PRODUCT('5'6\" ~ (x',$);\n#2=PRODUCT('12' |',*);"], // nobody knows where these texts end
   ]) assert.equal(damagedStep(step(data, after)), undefined, data);
   assert.equal(damagedStep(bytes(Buffer.from(step("#1=PRODUCT('');")).toString().toLowerCase())), undefined);
-  for (const data of ["#1=PRODUCT('',(#2));", "#1=PRODUCT('',$,#2);", "#1=PRODUCT('');\0", "#1=PRODUCT('');/**/\0", "#1=PRODUCT('',(#2));\n2=PRODUCT_CONTEXT('');"])
+  for (const data of ["#1=PRODUCT('',(#2));", "#1=PRODUCT('',$,#2);", "#1=PRODUCT('');\0", "#1=PRODUCT('');/**/\0", "#1=PRODUCT('',(#2));\n2=PRODUCT_CONTEXT('');",
+    ...["#1=PRODUCT('',~0.);", "#1=PRODUcT('');", "#1=PRODUCT('',(1.,2.);", "#1=PRODUCT('',1.));", "#1=PRODUCT('',*=*);", "#1=PRODUCT('',#);", "#1=PRODUCT('',.T.*);", "#1=PRODUCT('',0.0V0);", "#1=PRODUCT#1('');",
+      "#1=PRODUCT('');\n#1=PRODUCT('');"]])
     assert.throws(() => damagedStep(step(data)), { message: damaged }, data);
   assert.equal(damagedStep(bytes("no STEP file (#1)")), undefined); // the kernel refuses it
 });

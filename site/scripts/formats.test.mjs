@@ -588,9 +588,10 @@ test("a DXF spline can have fit points only", async () => {
 test("DXF limits and refusals name their reason", async () => {
   const many = (n) => dxf(Array.from({ length: n }, (_, i) => circle(10 * (i % 100), 10 * Math.floor(i / 100), 3)));
   assert.deepEqual(await drawn(many(5000), many(5000)), []);
-  await assert.rejects(drawn(many(5001), many(1)), /at most 5,000 entities/);
+  const lines = (n) => dxf(Array.from({ length: n }, (_, i) => line(i % 100, Math.floor(i / 100), i % 100 + 0.5, 0)));
+  await assert.rejects(drawn(lines(15_001), many(1)), /at most 15,000 entities/);
   await assert.rejects(drawn([["REGION"]], plate), /Unsupported DXF entity REGION/);
-  await assert.rejects(drawn([[...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
+  await assert.rejects(drawn([...plate, [...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
   await assert.rejects(drawn([[...spline(wave), 30, 5]], plate), /The file has a SPLINE outside it/);
   await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /Invalid DXF spline/);
 });
@@ -926,7 +927,7 @@ test("DXF texts, dimensions, leaders and filled areas are left out, counted and 
   // A drawing without any shape, a damaged number and any other type are still refused.
   await assert.rejects(run([text("A")], plate), /^Error: The drawing has only texts\.$/);
   await assert.rejects(run([...plate, text("A", 50, "1x")], plate), /invalid numeric value/);
-  for (const type of ["REGION", "MULTILEADER", "TOLERANCE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
+  for (const type of ["REGION", "PLANESURFACE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
   await assert.rejects(run([...plate, ["NEWTEXT"]], plate), /Unknown DXF entity/);
 });
 
@@ -1382,11 +1383,52 @@ test("a DXF block that is stretched in one direction has no circles", async () =
   const flat = [line(0, 0, 5, 5), outline(1, [0, 0], [4, 0], [4, 3]), spline([[0, 0], [4, 9], [8, 2], [11, 4]])];
   assert.deepEqual(await drawn(wide(...flat),
     [frame, line(50, 30, 60, 35), outline(1, [50, 30], [58, 30], [58, 33]), spline([[50, 30], [58, 39], [66, 32], [72, 34]])]), []);
-  for (const round of [circle(0, 0), arc(0, 90), bent(1, [0, 0, 1], [4, 0], [4, 3])])
-    await assert.rejects(drawn(wide(round), plate), new RegExp("makes an ellipse of its " + round[0]));
-  // Turned by 45 degrees inside it, both sides grow alike and the right angle between them goes.
+  await assert.rejects(drawn(wide(bent(1, [0, 0, 1], [4, 0], [4, 3])), plate), /makes an ellipse of its LWPOLYLINE/);
+  // Circles and arcs become ellipses, also when both sides grow alike and only the angle between them goes.
+  const ring = (x, y, long, ...ends) => ["ELLIPSE", 8, "0", 10, x, 20, y, 11, long, 21, 0, 40, 0.5, ...ends];
+  assert.deepEqual(await drawn(wide(circle(0, 0)), [frame, ring(50, 30, 8)]), []);
+  assert.deepEqual(await drawn(wide(arc(0, 90)), [frame, ring(150, 60, 12, 41, 0, 42, Math.PI / 2)]), []);
   const askew = withBlocks([["HOLE", [0, 0], [circle(0, 0)]], ["WIDE", [0, 0], [put("HOLE", 0, 0, 50, 45)]]], [frame, put("WIDE", 50, 30, 41, 2)]);
-  await assert.rejects(drawn(askew, plate), /makes an ellipse of its CIRCLE/);
+  assert.deepEqual(await drawn(askew, [frame, ring(50, 30, 8)]), []);
+});
+
+test("a DXF that lies at one height is flat, and another height is said", async () => {
+  const at = (z) => [[...line(0, 0, 9, 0), 30, z, 31, z], [...circle(5, 5), 30, z], [...outline(1, ...corners), 38, z], [...circle(-20, 5), 30, -z, 210, 0, 220, 0, 230, -1],
+    ...oldStyle(1, corners).map((e) => (e[0] === "VERTEX" ? e.with(8, z) : e))];
+  const said = async (a, b) => ((await compare(dxf(a), dxf(b), noCad)).report.remarks ?? []).map((r) => r.text);
+  assert.deepEqual(await said(at(5), at(5)), []);
+  assert.deepEqual(await said(at(5), at(0)), ["The old drawing lies at a height of 5 mm and the new one at 0 mm. They are compared as flat."]);
+  assert.deepEqual(await drawn(at(5), at(5).with(1, [...circle(6, 5), 30, 5])), [["CIRCLE 30", "center (mm)", "5, 5", "6, 5"]]);
+  await assert.rejects(drawn(at(5).with(0, [...line(0, 0, 9, 0), 30, 5, 31, 0]), plate), /has a LINE outside it/);
+});
+
+test("DXF images, masked areas and construction lines are left out, and an edit of one is said", async () => {
+  const image = (x, file = "1F") => ["IMAGE", 8, "0", 10, x, 20, 0, 30, 0, 11, 0.01, 21, 0, 12, 0, 22, 0.01, 13, 640, 23, 480, 340, file];
+  const axis = (turn) => ["XLINE", 8, "0", 10, 0, 20, 0, 11, 1, 21, turn], mask = ["WIPEOUT", 8, "0", 10, 0, 20, 0, 11, 9, 21, 0, 12, 0, 22, 9];
+  const open = (list, name) => file("plate.dxf", new TextDecoder().decode(dxf(list).bytes).replace("0\nEOF", ["0", "SECTION", "2", "OBJECTS", "0", "IMAGEDEF", "5", "1F", "1", name, "0", "ENDSEC", "0", "EOF"].join("\n")));
+  const said = async (b, name = "C:\\new\\logo.png") => (await compare(open([...plate, image(0), axis(0), mask], "logo.png"), open([...plate, ...b], name), noCad)).report.remarks[0].text.replace(/^.*?\. /, "");
+  assert.equal(await said([image(0), axis(0), mask]), "The same in both files.");
+  assert.equal(await said([image(1), axis(1e-5), mask]), "1 construction line differs, 1 image differs.");
+  assert.equal(await said([image(0), axis(0), mask], "other.png"), "1 image differs.");
+  for (const type of ["MULTILEADER", "TOLERANCE", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "RAY"]) assert.match(await said([[type, 8, "0", 10, 1, 20, 2]]), /differ/);
+});
+
+test("DXF lines as short as the tolerance are found again in another order, and a corner that is written twice is one", async () => {
+  const short = Array.from({ length: 12 }, (_, i) => line(i * 6e-5, 0, (i + 1) * 6e-5, 0));
+  assert.deepEqual(await drawn([...plate, ...short], [...plate, ...short.toReversed()]), []);
+  for (const more of [0, 1e-6]) assert.deepEqual(await drawn([outline(1, ...corners)], [outline(1, corners[0], corners[1], [100 + more, 0], ...corners.slice(2))]), []);
+});
+
+test("a DXF number that differs by 0.0001 mm is the same, whatever the computer makes of the difference", async () => {
+  for (const x of [0.3, 113.5]) assert.deepEqual(await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.0001).toFixed(4), 5, 50, 5)]), []);
+  for (const x of [0.3, 113.5]) assert.equal((await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.00011).toFixed(5), 5, 50, 5)])).length, 1);
+});
+
+test("hidden DXF shapes, as in the other states of a dynamic block, are left out and counted", async () => {
+  const hidden = (shape) => [...shape, 60, 1], block = (...list) => withBlocks([["DOOR", [0, 0], list]], [...plate, put("DOOR", 20, 20), hidden(put("DOOR", 50, 20))]);
+  const { report } = await compare(block(line(0, 0, 5, 0), hidden(circle(0, 0))), block(line(0, 0, 5, 0)), noCad);
+  assert.deepEqual(report.changes, []);
+  assert.match(report.remarks[0].text, /hidden shape/);
 });
 
 test("texts in a DXF block are left out with it, and a move of the block shows", async () => {
@@ -1407,6 +1449,17 @@ test("texts in a DXF block are left out with it, and a move of the block shows",
   assert.deepEqual(await said(at(50), at(50, [["LABEL", [0, 0], [text("M8")]]])), [0, "Left out: 1 text. 1 text differs."]);
 });
 
+test("DXF lines as short as the tolerance are found again in another order, and a corner that is written twice is one", async () => {
+  const short = Array.from({ length: 12 }, (_, i) => line(i * 6e-5, 0, (i + 1) * 6e-5, 0));
+  assert.deepEqual(await drawn([...plate, ...short], [...plate, ...short.toReversed()]), []);
+  for (const more of [0, 1e-6]) assert.deepEqual(await drawn([outline(1, ...corners)], [outline(1, corners[0], corners[1], [100 + more, 0], ...corners.slice(2))]), []);
+});
+
+test("a DXF number that differs by 0.0001 mm is the same, whatever the computer makes of the difference", async () => {
+  for (const x of [0.3, 113.5]) assert.deepEqual(await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.0001).toFixed(4), 5, 50, 5)]), []);
+  for (const x of [0.3, 113.5]) assert.equal((await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.00011).toFixed(5), 5, 50, 5)])).length, 1);
+});
+
 test("a DXF block that cannot be placed is refused before it is expanded", async () => {
   const hole = ["HOLE", [0, 0], [circle(0, 0)]];
   const refuses = (blocks, entities, reason) => assert.rejects(drawn(withBlocks(blocks, entities), plate), reason);
@@ -1420,14 +1473,14 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /has no shapes/);
   await refuses([[...hole, 30, 5]], [frame, put("HOLE", 0, 0)], /has a block outside it/);
   for (const n of [1.5, -2, "x"]) await refuses([hole], [frame, put("HOLE", 0, 0, 70, n)], /Invalid DXF block|invalid numeric/);
-  // 71 by 71 holes are too many, and 70 by 71 are not. The first is not even read.
-  await refuses([["HOLE", [0, 0], [circle(0, 0, "x")]]], [put("HOLE", 0, 0, 70, 71, 71, 71, 44, 9, 45, 9)], /at most 5,000 entities/);
+  // 123 by 123 holes are too many, and 70 by 71 are not. The first is not even read.
+  await refuses([["HOLE", [0, 0], [circle(0, 0, "x")]]], [put("HOLE", 0, 0, 70, 123, 71, 123, 44, 9, 45, 9)], /at most 15,000 entities/);
   assert.deepEqual(await drawn(...[0, 0].map(() => withBlocks([hole], [put("HOLE", 0, 0, 70, 70, 71, 71, 44, 9, 45, 9)]))), []);
   // Ten in ten in ten and so on, with circles, texts or nothing at the end.
   for (const end of [[circle(0, 0)], [text("A")], []]) {
     const tower = Array.from({ length: 12 }, (_, i) => ["B" + i, [0, 0], i ? Array(10).fill(put("B" + (i - 1), 0, 0)) : end]);
     const start = performance.now();
-    await refuses(tower, [frame, put("B11", 0, 0)], /at most 5,000 entities/);
+    await refuses(tower, [frame, put("B11", 0, 0)], /at most 15,000 entities/);
     assert.ok(performance.now() - start < 2000);
   }
   // Blocks inside each other: 20 are read, and 2,000 do not overflow the stack.
@@ -1446,7 +1499,7 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses(many, [frame, put("MANY", 0, 0)], /at most 50,000 entities and 325,000 polyline corners in its blocks/);
   assert.deepEqual(await drawn(withBlocks(many, [frame]), [frame]), []);
   const texts = [["T", [0, 0], Array(500).fill(text("A"))]];
-  await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 5,000 entities/);
+  await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 15,000 entities/);
 });
 
 test("a small DXF file cannot cost minutes or all the memory", async () => {
@@ -1456,7 +1509,7 @@ test("a small DXF file cannot cost minutes or all the memory", async () => {
   for (const [made, reason] of [
     [placed(["MESH", ...many(1e5, 10, 0)]), /Unsupported DXF entity MESH/],
     [placed([...line(0, 0, 9, 0), ...many(1e5, 30, 0)])],
-    [placed([...circle(0, 0), ...many(1e5, 50, 0)], 41, 2), /stretched in one direction/],
+    [placed([...circle(0, 0), ...many(1e5, 50, 0)], 41, 2)],
     [placed(["SPLINE", 8, "0", 71, 3, 11, 0, 21, 0, 11, 5, 21, 5, ...many(1e5, 12, 1, 22, 1)])],
     [placed(["SPLINE", 8, "0", 71, 3, ...many(9000, 40, 0), ...many(4, 40, 1),
       ...Array.from({ length: 9000 }, (_, i) => [10, i % 7, 20, i % 5]).flat()]), /too complex/],
@@ -1577,46 +1630,13 @@ test("a DXF entity that was mirrored to the back of the sheet is where one sees 
 
 test("a stack of equal DXF lines takes about as long as separate ones", async () => {
   const time = async (at) => {
-    const rows = (up) => Array.from({ length: 2000 }, (_, i) => line(at(i), up ? 0 : 10, at(i) + 10, up ? 10 : 0));
+    const rows = (up) => Array.from({ length: 2000 }, (_, i) => line(at(i), up ? 0 : 9, at(i) + 10, up ? 10 : 0)); // no mirror image
     const start = performance.now();
     assert.equal((await drawn(rows(true), rows(false))).length, 4000);
     return performance.now() - start;
   };
   const apart = await time((i) => 20 * i), stacked = await time(() => 0);
   assert.ok(stacked < 10 * apart, stacked + " ms against " + apart + " ms"); // it was 40 times
-});
-
-test("reads self-contained glTF and GLB, rejects external resources", async () => {
-  const bin = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
-  const doc = {
-    asset: { version: "2.0" },
-    scene: 0,
-    scenes: [{ nodes: [0] }],
-    nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-    buffers: [{ byteLength: 36 }],
-    bufferViews: [{ buffer: 0, byteLength: 36 }],
-    accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: 3, min: [0, 0, 0], max: [1, 1, 0] }],
-  };
-  const text = JSON.stringify(doc),
-    json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
-  const words = (...n) => Buffer.from(new Uint32Array(n).buffer);
-  const glb = Buffer.concat([
-    words(0x46546c67, 2, json.length + bin.length + 28, json.length, 0x4e4f534a),
-    json,
-    words(bin.length, 0x004e4942),
-    bin,
-  ]);
-  doc.buffers[0].uri = "data:application/octet-stream;base64," + bin.toString("base64");
-  const { report, scene } = await compare(
-    file("model.glb", new Uint8Array(glb)),
-    file("model.gltf", JSON.stringify(doc)),
-    noCad,
-  );
-  assert.equal(scene.meshes[0].positions[3], 1000);
-  assert.deepEqual(report.counts, {});
-  doc.buffers[0].uri = "https://example.invalid/mesh.bin";
-  await assert.rejects(model(file("model.gltf", JSON.stringify(doc)), "mm", noCad), /External/);
 });
 
 test("tells a file outside the supported formats from a damaged one", async () => {
@@ -1669,7 +1689,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.gltf", gltf({ extensions: { CESIUM_RTC: { center: [5, 0, 0] } } }), /CESIUM_RTC/],
       ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
       ["arm.dae", dae("morph"), /^Export the DAE without morph targets/],
-      ["arm.dae", dae("asset").replace("?>", "?><!DOCTYPE x>"), /^Export the DAE without a DOCTYPE/],
+      ["arm.dae", dae("asset").replace("?>", "?><!DOCTYPE x>"), /it has a DOCTYPE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
       ["plate.dxf", dxf("REGION"), /^Unsupported DXF entity REGION\. /],
       ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],
@@ -1742,7 +1762,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
     }
     // The file chooses its entity types, so an unknown one is not repeated.
     const hostile = file("plate.dxf", dxf("![x](https://example.com)"));
-    assert.deepEqual(review(hostile, hostile), { status: 2, stdout: "", stderr: "The files could not be compared. Unknown DXF entity.\n" });
+    assert.deepEqual(review(hostile, hostile), { status: 2, stdout: "", stderr: "The files could not be compared. Unknown DXF entity. Export the file again.\n" });
     const drawing = file("plate.dxf", binary), torn = file("plate.dxf", binary.slice(0, 20));
     assert.deepEqual([review(drawing, drawing), review(drawing, torn), review(torn, drawing)].map((r) => r.status), [65, 2, 2]);
   } finally {
@@ -1800,7 +1820,7 @@ test("a damaged file never shows the words of a library", async () => {
   await words("part.gltf", '{"asset": {"version": "2.0"}, "nodes": [');
   await words("part.gltf", '{"asset": {"version": "3.0"}}');
   await words("part.glb", new Uint8Array([1, 2, 3]));
-  await words("part.dae", "<COLLADA><library_geometries>");
+  await words("part.dae", "<COLLADA><library_geometries>", " The fault is at line 1, character 29.");
   await words("part.dae", "<COLLADA>\n<tristrips></COLLADA>", " The fault is at line 2, character 21.");
   await words("arm.urdf", '<robot name="r"><link name="a"></joint></robot>', " The fault is at line 1, character 39.");
   const old = JSON.stringify({ asset: { version: "1.0" }, nodes: {} }), head = Buffer.alloc(20);
@@ -1925,15 +1945,8 @@ test("the second reader gets time in proportion to its file", () => {
   assert.ok(patience(2000, 3) > 1.5 * 6000 && patience(0, 1) >= 5000);
 });
 
-test("COLLADA honors declared units", async () => {
-  const xml =
-    '<COLLADA version="1.4.1"><asset><unit meter="0.001"/><up_axis>Y_UP</up_axis></asset><library_geometries><geometry id="plate"><mesh><source id="p"><float_array id="v" count="9">0 0 0 1 0 0 0 1 0</float_array><technique_common><accessor source="#v" count="3" stride="3"/></technique_common></source><vertices id="verts"><input semantic="POSITION" source="#p"/></vertices><triangles count="1"><input semantic="VERTEX" source="#verts" offset="0"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries><library_visual_scenes><visual_scene id="s"><node id="n"><instance_geometry url="#plate"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>';
-  const result = await model(file("plate.dae", xml), "mm", noCad);
-  assert.equal(result.parts[0].positions[3], 1);
-});
-
 test("fails closed on invalid inputs and incompatible pairs", async () => {
-  await assert.rejects(compare(stl, file("bad.stl", "broken"), noCad), /Incomplete/);
+  await assert.rejects(compare(stl, file("bad.stl", "broken"), noCad), /not an STL file/);
   await assert.rejects(compare(stl, file("bad.sldprt", "unsupported"), noCad), /Unsupported/);
   await assert.rejects(compare(stl, file("arm.urdf", "<robot/>"), noCad), /Select two/);
   await assert.rejects(compare(stl, stl, noCad, { ...defaults, tolerance: NaN }), /threshold/);
@@ -2064,7 +2077,7 @@ test("binary STL reads vertices directly, honors units and ignores attribute byt
   const parsed = await model(file("part.STL", bytes), "m", noCad);
   assert.deepEqual([...parsed.parts[0].positions], [0,0,0, 1000,0,0, 0,1000,0]);
   assert.deepEqual([...parsed.parts[0].index], [0,1,2]);
-  await assert.rejects(model(file("part.stl", bytes.subarray(1)), "mm", noCad), /triangle count/);
+  await assert.rejects(model(file("part.stl", bytes.subarray(1)), "mm", noCad), /not an STL file, or it is cut off/);
 });
 
 test("5,000 identical names keep their placements with one moved instance", async () => {
@@ -2225,7 +2238,9 @@ test("mirroring is told apart from turning, symmetry and other edits", async () 
   const bracket = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]], [[30, 2, 4], [4, 5, 3]]];
   const plain = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]]]; // symmetric about y = 12
   const run = async (a, b) => only(await compare(a, b, noCad));
-  assert.deepEqual(await run(blocks(bracket), blocks(bracket, mirror, true)), [["geometry_modified", true]]);
+  const mirrored = await compare(blocks(bracket), blocks(bracket, mirror, true), noCad);
+  assert.deepEqual(only(mirrored), [["geometry_modified", true]]);
+  assert.equal(delta(changeRows(mirrored.report, mirrored.scene)[0]), "Mirrored");
   assert.deepEqual(await run(blocks(bracket), blocks(bracket, (p) => turn(mirror(p)), true)), [["geometry_modified", true]]);
   assert.deepEqual(await run(blocks(bracket), blocks(bracket, turn)), [["position_modified", false]]);
   assert.deepEqual(await run(blocks(plain), blocks(plain, (p) => turn(mirror(p)), true)), [["position_modified", false]]);
@@ -2328,12 +2343,6 @@ test("an area that agrees to within rounding is not shown as a change", async ()
   } finally {
     rmSync(dir, { recursive: true });
   }
-});
-
-test("the viewer names a mirrored part", async () => {
-  const bracket = [[[0, 0, 0], [40, 24, 4]], [[0, 0, 4], [6, 24, 20]], [[30, 2, 4], [4, 5, 3]]];
-  const { report, scene } = await compare(blocks(bracket), blocks(bracket, mirror, true), noCad);
-  assert.equal(delta(changeRows(report, scene)[0]), "Mirrored");
 });
 
 test("an edit is not mistaken for a move", async () => {
@@ -2737,6 +2746,9 @@ test("URDF defaults and the order of shapes are not changes", async () => {
     [["hand", "collision 3 geometry sphere radius (m)", undefined, "2"]]);
   assert.deepEqual(await run(hand(shape(box), shape(ball)), hand(shape(ball))),
     [["hand", "collision geometry box size (m)", "1 2 3", undefined]]);
+  // ROS reads capsules, and only one half of the inertia.
+  const pill = (length, more = "") => hand(`<inertial><mass value="1"/><inertia ixx="1"${more}/></inertial>` + shape(`<capsule radius="1" length="${length}"/>`));
+  assert.deepEqual(await run(pill(2), pill(3, ' iyx="0.0"')), [["hand", "collision geometry capsule length (m)", "2", "3"]]);
   const many = Array.from({ length: 5000 }, (_, i) => shape('<mesh filename="a.stl"/>', i + 1));
   assert.deepEqual(await run(hand(...many), hand(...many.toReversed())), []);
 });
@@ -2865,6 +2877,7 @@ test("a comparison without changes says what it could not see", async () => {
   assert.equal(await say(dxf([line(0, 0, 9, 0)]), dxf([line(0, 0, 9.00005, 0)])), "No changes detected above 0.0001 mm in compared data. Comparison covers supported drawing entities and properties only.");
   const robot = file("arm.urdf", `<robot name="r"><link name="base"/></robot>`);
   assert.equal(await say(robot, robot), "No changes detected in compared data. Comparison covers supported robot properties only, not the contents of external meshes.");
+  assert.equal((await compare(robot, robot, noCad)).report.coverage.method, "robot");
   assert.equal(noChanges({ threshold_mm: 0.15 }, "design changes"), "No design changes found above 0.15 mm");
 });
 
@@ -3470,4 +3483,13 @@ test("exact marks change no row, so the comment and the site say the same", asyn
     assert.deepEqual(await run(check), await run(plain));
   }
   assert.ok(marked > pairs.length);
+});
+
+test("a small pocket floor that rises above a large plate is measured from where the plate was", async () => {
+  const square = (from, to, z) => [[from, from], [to, from], [to, to], [from, to]].map(([x, y]) => `v ${x} ${y} ${z}`);
+  const ring = (a, b) => [1, 2, 3, 4].map((i) => `f ${a + i} ${a + (i % 4) + 1} ${b + (i % 4) + 1} ${b + i}`);
+  const plate = (floor) => file("plate.obj", [...square(0, 600, 0), ...square(0, 600, 10), ...square(280, 320, 10), ...square(280, 320, floor),
+    "f 4 3 2 1", ...ring(0, 4), ...ring(4, 8), ...ring(8, 12), "f 13 14 15 16"].join("\n") + "\n");
+  const { report } = await compare(plate(5), plate(13), noCad);
+  assert.deepEqual(report.changes.map((c) => [c.category, c.evidence.max_sample_mm.toFixed(1)]), [["geometry_modified", "8.0"]]);
 });

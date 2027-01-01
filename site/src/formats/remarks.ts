@@ -124,3 +124,16 @@ export function comparePieces(base: Pieces, head: Pieces, placed = true) {
   const said = [...(differing.length ? [differing.join(", ") + "."] : []), ...unsure].join(" ");
   return counts.length ? leftOut(counts, said) : undefined;
 }
+
+// The same for what is only counted: how often each text is there
+export function compareCounts(base: Map<string, Map<string, number>>, head: Map<string, Map<string, number>>) {
+  const counts: [string, number][] = [], differing: string[] = [];
+  for (const noun of [...new Set([...base.keys(), ...head.keys()])].sort()) {
+    const [old, now] = [base, head].map((side) => side.get(noun) ?? new Map<string, number>());
+    const all = Math.max(...[old, now].map((side) => [...side.values()].reduce((sum, n) => sum + n, 0)));
+    const same = [...old].reduce((sum, [text, n]) => sum + Math.min(n, now.get(text) ?? 0), 0);
+    counts.push([noun, all]);
+    if (all > same) differing.push(count(all - same, noun) + (all - same === 1 ? " differs" : " differ"));
+  }
+  return counts.length ? leftOut(counts, differing.length ? differing.join(", ") + "." : "") : undefined;
+}

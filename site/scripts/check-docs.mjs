@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { inBrowser, NO_3D, root } from "./browser.mjs";
 
 export async function checkDocs() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     // Direct entry uses the saved site theme before React mounts, including Pages.
     const first = await browser.newPage();
     await first.addInitScript(() => localStorage.setItem("compair:prefs:v1", JSON.stringify({ theme: "dark" })));
@@ -27,7 +25,8 @@ export async function checkDocs() {
       const prefix = new URL(root).pathname.replace(/\/$/, "");
       assert.equal(await page.getByRole("link", { name: "Compare files", exact: true }).getAttribute("href"), prefix + "/studio/?files=1");
       assert.equal(await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "GitHub" }).getAttribute("href"), "https://github.com/Leo-Zh9/compair");
-      assert.deepEqual(await page.locator(".docs-extensions").allTextContents().then(rows => [...rows.join(" ").matchAll(/\(([^)]+)\)/g)].flatMap(match => match[1].split(", "))), [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"]);
+      assert.deepEqual(await page.locator(".docs-formats code").allTextContents().then(rows => rows.join(" ").split(" ")), [".step", ".stp", ".iges", ".igs", ".brep", ".fcstd", ".stl", ".obj", ".ply", ".3mf", ".glb", ".gltf", ".dae", ".3dm", ".ifc", ".urdf", ".xacro", ".sdf", ".xml", ".dxf", ".dwg", ".svg", ".lbrn2", ".lbrn", ".gbr", ".ger", ".gtl", ".gbl", ".gts", ".gbs", ".gto", ".gbo", ".gtp", ".gbp", ".gko", ".gm1", ".g1", ".g2", ".g3", ".g4", ".drl", ".xln", ".kicad_pcb", ".brd", ".kicad_sch", ".sch", ".gds", ".gdsii", ".gds2"]);
+      assert.deepEqual(await page.locator(".docs-formats dt", { has: page.locator(".docs-beta") }).evaluateAll(names => names.map(name => name.firstChild.textContent)), ["Rhino", "IFC", "AutoCAD DWG", "LightBurn"]);
       await page.keyboard.press("Tab");
       const skip = page.getByRole("link", { name: "Skip to documentation" });
       await skip.focus();
@@ -39,7 +38,7 @@ export async function checkDocs() {
         await page.locator(`.docs[data-studio-theme=${theme}]`).waitFor();
         assert.deepEqual(await page.evaluate(() => ({ html: document.documentElement.dataset.studioTheme, scheme: getComputedStyle(document.documentElement).colorScheme, docs: getComputedStyle(document.querySelector(".docs")).colorScheme })), { html: theme, scheme: theme, docs: theme });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${viewport.width} ${theme} overflow`);
-        assert.ok(await page.locator(".docs-extensions").evaluateAll(rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1)), `${viewport.width} ${theme} suffixes`);
+        assert.ok(await page.locator(".docs-formats code").evaluateAll(rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1)), `${viewport.width} ${theme} suffixes`);
         if (process.env.DOCS_SCREENSHOTS) await page.screenshot({ path: `${process.env.DOCS_SCREENSHOTS}/docs-top-${viewport.width}-${theme}.png` });
         const anchor = nav.getByRole("link", { name: "Supported formats" });
         await anchor.click();
@@ -57,7 +56,5 @@ export async function checkDocs() {
       await page.close();
     }
     console.log("Documentation: static navigation, all suffixes, keyboard, themes and narrow layouts");
-  } finally {
-    await browser.close();
-  }
+  });
 }

@@ -59,7 +59,7 @@ const components: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 
 export function checkGltf({ scene = 0, scenes = [], nodes = [], meshes = [], accessors = [], bufferViews = [] }: Gltf) {
   const size = sizes((id: number) => 1 + (meshes[nodes[id]?.mesh ?? -1]?.primitives?.length ?? 0), (id) => nodes[id]?.children ?? []);
   refuseCopies((scenes[scene]?.nodes ?? []).reduce((sum, id) => sum + size(id), 0));
-  if (accessors.reduce((sum, { bufferView, count }) => sum + (bufferView === undefined ? count : 0), 0) > 6000000) throw new Error("Invalid or oversized glTF accessor.");
+  if (accessors.reduce((sum, { bufferView, count }) => sum + (bufferView === undefined ? count : 0), 0) > 6000000) throw new Error("Invalid or oversized glTF accessor. Export the file again.");
   for (const { bufferView, count, type = "", componentType = 0, sparse } of accessors) {
     if (sparse === undefined) continue;
     const size = components[type] * componentBytes[componentType];

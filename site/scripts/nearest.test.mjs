@@ -26,3 +26,12 @@ test("the nearest point of a surface is the one that the library finds, to the l
   }
   assert.ok(Math.min(...Object.values(answers)) > 500, JSON.stringify(answers));
 });
+
+test("a surface in national coordinates is found as well as one at the origin", () => {
+  const corners = Array.from({ length: 900 }, (_, i) => 5412345678 + ((i * 7919) % 1000) + i / 1000), index = new Uint32Array(300).map((_, i) => i);
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float64Array(corners), 3));
+  g.setIndex(new BufferAttribute(index, 1));
+  const nearest = nearestOn(new MeshBVH(g, { maxLeafTris: 10, indirect: true }));
+  for (let i = 0; i < 300; i++) assert.equal(nearest(new Vector3().fromArray(corners, 3 * i), { point: new Vector3() }).distance, 0);
+});

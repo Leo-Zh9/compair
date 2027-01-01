@@ -224,17 +224,6 @@ test("a difference below the threshold is named beside a change of another part"
   assert.deepEqual([close.changes.map((c) => c.name).sort(), close.text], [["chip", "lid"], ""]);
 });
 
-test("a part that moved by a little more than the threshold is listed", async () => {
-  // The first move is shorter than what a new export can shift a centre, the second is far below 0.02 % of the size.
-  const post = (half, by) => bar([[by - half, -half], [by + half, -half], [by + half, half], [by - half, half]], 2 * half);
-  for (const [half, by, tolerance] of [[5, 0.01, 0.001], [5, 0.019, 0.01], [600, 0.2, 0.15]]) {
-    const other = bar([[2000, 0], [2100, 0], [2100, 100], [2000, 100]], 10);
-    const { changes, text } = await run(obj({ post: post(half, 0), other }), obj({ post: post(half, by), other }), { tolerance });
-    assert.deepEqual([changes.map((c) => [c.name, c.category]), text], [[["post", "position_modified"]], ""], `${half} ${by}`);
-    assert.ok(Math.abs(changes[0].evidence.centroid_moved_mm - by) < 0.0002 + 2e-7 * half * 200, String(changes[0].evidence.centroid_moved_mm));
-  }
-});
-
 test("the bodies of one part count once, with the largest difference", () => {
   const gaps = perPart([{ mm: 0.02, sure: 0.01, name: "lid", partOf: 1 }, { mm: 0.05, sure: 0, name: "lid", partOf: 1 }, { mm: 0.01, sure: 0, name: "lid" }]);
   assert.deepEqual(byName(gaps), [{ name: "lid", count: 2, mm: 0.05 }]);

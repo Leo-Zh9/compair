@@ -33,6 +33,10 @@ export interface ParsedPart {
   undrawn?: number; // faces that the CAD kernel could not make triangles for
   torn?: boolean; // whether it has a hole that a closed solid cannot have
   faces?: number; // of a part from an exact format
+  id?: string; // of the same object in both files, where the program keeps one
+  data?: string; // its surfaces as the file has them, where the triangles are only a picture of them
+  kind?: string; // what an IFC file says that it is, such as IfcWall
+  facts?: string; // its properties in an IFC file, as sorted pairs of name and value in JSON
 }
 
 export interface Parsed {
@@ -47,6 +51,8 @@ export interface Parsed {
   unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
   unmeasured?: Unmeasured;
+  hidden?: number; // objects that only one of the files shows
+  units?: string; // of the properties in an IFC file
   loose?: "sorted" | "apart"; // an IGES file without solids: its surfaces were sorted into parts, or they do not meet
 }
 
@@ -742,11 +748,14 @@ export function approximateDiff(
     return sameShape(b.d, h.d, tol) && orient(f, g).opposite;
   };
   const alike = (b: Part, h: Part) => sameShape(b.d, h.d, tol) && !opposite(b, h);
+  // An object that keeps its id is the same one, whatever else changed.
+  const byId = new Map(head.flatMap((h): [string, Part][] => (h.id ? [[h.id, h]] : [])));
+  take(base.flatMap((b): [Part, Part][] => { const h = b.id && byId.get(b.id); return h ? [[b, h]] : []; }));
   const named: [Part[], Part[]][] = [];
   for (const [k, bs] of before) {
     const hs = after.get(k);
     if (!k || !hs) continue;
-    take(pairsAt(shift, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)));
+    take(pairsAt(shift, free(bs), free(hs), tol, (b, h) => sameShape(b.d, h.d, tol)));
     if (reg) { // left behind by the model
       const at = new Map(free(bs).map((b) => [oldOf.get(b)!, b]));
       take(pairsAt([0, 0, 0], [...at.keys()], free(hs), tol, alike).map(([b, h]) => [at.get(b)!, h]));
@@ -1018,7 +1027,8 @@ export function approximateDiff(
         return place.gap < 0.75 * x.gap && !keepsProof(b, x, place) ? place : x;
       }, places[0].aligned().closely());
       const enough = (gap: number) => (best.kind === "turn" && !pc.isTurned ? 0.25 : 0.45) * gap <= best.gap;
-      return best.kind !== "stay" && enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap) ? stayed().aligned().closely() : best;
+      const stays = best.kind === "stay" || (enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap));
+      return stays ? stayed().closely() : best; // a part that stayed is measured where it was
     };
     if (!pc.isMoved && !pc.isTurned && !stayed().found) return stayed();
     const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
@@ -1306,7 +1316,7 @@ export function approximateDiff(
     geometry_bom: geometryBom,
     impacted_assemblies: impactedList,
   };
-  const opened = pairs.filter(([b, h]) => b.d.closed && !h.d.closed).length;
+  const opened = pairs.filter(([b, h]) => b.d.closed && !h.d.closed && h.data === undefined).length;
   return { report, scene, opened, compared: { parts: base, shift, laid } };
 }
 

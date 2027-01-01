@@ -69,14 +69,21 @@ def main():
     def git(*args):
         return subprocess.run(["git", *args], stdout=subprocess.PIPE, check=True).stdout.split(b"\0")[:-1]
 
-    everything = git("ls-tree", "-r", "-z", "--name-only", head)
+    # Of the XML files only the MuJoCo models count, and git grep fails when there are none.
+    found = subprocess.run(["git", "grep", "-lzF", "<mujoco", head, "--", ":(icase)*.xml"], stdout=subprocess.PIPE).stdout.split(b"\0")
+    models = {path.partition(b":")[2] for path in found}
+
+    def known(paths):
+        return [path for path in paths if extension(path) != "xml" or path in models]
+
+    everything = known(git("ls-tree", "-r", "-z", "--name-only", head))
     empty = subprocess.run(["git", "hash-object", "-t", "tree", "/dev/null"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
     # Only git diff knows every kind of path that the paths input accepts.
-    reviewed = by_format(git("diff", "--name-only", "-z", "--no-renames", empty, head, "--", *specs), formats)
+    reviewed = by_format(known(git("diff", "--name-only", "-z", "--no-renames", empty, head, "--", *specs)), formats)
     setup = {"new": status == "A", "reviewed": reviewed, "leftOut": sum(by_format(everything, formats).values()) - sum(reviewed.values()),
              "other": by_format(everything, OTHER)}
     setup["examples"], candidates = [], []
-    for commit, files in (last_changes(base, formats, specs) if reviewed else {}).items():
+    for commit, files in (last_changes(base, [f for f in formats if f != "xml"], specs) if reviewed else {}).items():
         parent = subprocess.run(["git", "rev-parse", f"{commit}^"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
         # The smallest ones are the quickest.
         sizes = blob_sizes(files.values(), SECONDS / COMMITS)

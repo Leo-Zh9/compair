@@ -1,5 +1,5 @@
 import { maxTriangles, standardBytes } from "./limits.ts";
-import { LoadingManager, Matrix4, type Object3D } from "three";
+import { LoadingManager, Matrix4, Vector3, type Object3D } from "three";
 import { SaxesParser } from "saxes";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -13,6 +13,7 @@ import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
 import { addPiece, type Unmeasured } from "./helpers.ts";
+import { freecad, freecadShown } from "./freecad.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
@@ -20,17 +21,23 @@ import { damagedStep } from "./damagedStep.ts";
 import { verifyStepSphericalTrim } from "./stepSphericalTrim.ts";
 import { looks } from "./look.ts";
 import { noMesh, noShape } from "./noShape.ts";
+import { ply } from "./ply.ts";
 import { sortLooseFaces } from "./looseFaces.ts";
 import { begun, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
+import type { Convert } from "./dwg.ts";
+import { rhino } from "./rhino.ts";
+import { ifc } from "./ifc.ts";
 import { ext, units, type Unit } from "./settings.ts";
-import { joinFaces, type CadMesh } from "./shells.ts";
+import { join, joinFaces, type CadMesh } from "./shells.ts";
 import { onlySolids, partsElsewhere } from "./stepShapes.ts";
 import { torn, undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
 import { checkGltf, checkGroups, checkSparse, positionTargets } from "./unfold.ts";
+import type { RhinoModule } from "rhino3dm";
+import type { IfcAPI } from "web-ifc";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
@@ -82,7 +89,12 @@ const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length
 type Kernel = Record<string, (bytes: Uint8Array, options: TessellationParams) => CadResult>;
 // `limit` is the budget for the kernel's memory, in bytes. `over` is called once when a file asks for more, and returns
 // what the visitor is told.
-export type Reader = (() => Promise<Kernel>) & { limit?: { bytes: number; over: (file: Input) => string } };
+export type Reader = (() => Promise<Kernel>) & {
+  limit?: { bytes: number; over: (file: Input) => string };
+  dwg?: () => Promise<Convert>;
+  rhino?: () => Promise<RhinoModule>; // a new one each time, so that its memory is free when the files are read
+  ifc?: () => Promise<{ api: IfcAPI; locate?: (file: string) => string }>; // the same
+};
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
 const another = (kind: string) => new Damaged(`This is not ${kind} file, or it is damaged. Download or export it again.`);
@@ -172,6 +184,54 @@ export async function readStepDef(
   return { meshes: r.meshes, full };
 }
 
+// What the reading of one FreeCAD file takes from the other one: which objects it shows, and the shapes that both have.
+export type Beside = { shown: Set<string>; shapes: Map<string, CadMesh | undefined> };
+export function besideFreecad(base: Input, head: Input): [Beside, Beside] | undefined {
+  if (ext(base.name) !== "fcstd" || ext(head.name) !== "fcstd") return;
+  const shapes: Beside["shapes"] = new Map();
+  return [{ shown: freecadShown(head.bytes), shapes }, { shown: freecadShown(base.bytes), shapes }];
+}
+function contentKey(bytes: Uint8Array) {
+  let a = 2166136261, b = 5381;
+  for (const byte of bytes) a = Math.imul(a ^ byte, 16777619), b = (Math.imul(b, 33) + byte) | 0;
+  return [bytes.length, a, b].join();
+}
+
+// The shapes of a FreeCAD file, each read by the kernel once and put where the file shows it.
+async function readFreecad(input: Input, reader: Reader, occtParams: TessellationParams, beside?: Beside) {
+  const { parts, files, warning } = freecad(input.bytes, beside?.shown), none = new Unsupported("No part is shown in this FreeCAD file. Show the parts to compare and save it again.");
+  if (!parts.length) throw none;
+  const api = await reader(), { limit } = reader, shapes = beside?.shapes ?? new Map<string, CadMesh | undefined>(), keys = new Map<string, string>(), meshes: CadMesh[] = [];
+  const root: OcctNode = { name: "", meshes: [], children: [] };
+  for (const { name, path, file, matrix } of parts) {
+    const key = keys.get(file) ?? contentKey(files[file]);
+    keys.set(file, key);
+    if (!shapes.has(key)) {
+      if (incomplete("brep", files[file])) throw new Damaged("This FreeCAD file is damaged. Save or download it again.");
+      const { result, short, stopped } = watched(() => api.ReadBrepFile(files[file], occtParams), limit?.bytes, () => limit!.over(input));
+      if (stopped !== undefined) throw new Error(stopped);
+      if (short || size(api) >= 2 ** 31 - 65536) throw new Error("This FreeCAD file needs more memory than the browser gives to it. Export the changed parts from both revisions as STEP.");
+      const solid = result?.success ? result.meshes.filter((mesh) => mesh.index.array.length) : [];
+      shapes.set(key, solid.length ? join(solid) : undefined); // only lines or points
+    }
+    const mesh = shapes.get(key);
+    if (!mesh) continue;
+    let parent = root;
+    for (const step of path) {
+      let next = parent.children.find((child) => child.name === step && !child.meshes.length);
+      if (!next) parent.children.push((next = { name: step, meshes: [], children: [] }));
+      parent = next;
+    }
+    const array = [...mesh.attributes.position.array], point = new Vector3();
+    for (let i = 0; i < array.length; i += 3) point.fromArray(array, i).applyMatrix4(matrix).toArray(array, i);
+    parent.children.push({ name, meshes: [meshes.length], children: [] });
+    meshes.push({ ...mesh, name, attributes: { position: { array } } });
+  }
+  if (!meshes.length) throw none;
+  const read = finalizeCadRead(root, meshes, input.bytes, "fcstd", 1, occtParams);
+  return { ...read, warning: [warning, read.warning].filter(Boolean).join(" ") || undefined, unread: { what: "Hidden objects and colors", text: null } };
+}
+
 // The lines, points and curves of an OBJ file, which are taken out before the loader reads it.
 function objWires(text: string, scale: number) {
   const all: Unmeasured = new Map(), vertices: number[][] = [];
@@ -192,12 +252,36 @@ function objWires(text: string, scale: number) {
 // Whether a DAE says that its Z axis points up.
 export const zUpDae = (bytes: Uint8Array) => /<up_axis>Z_UP<\/up_axis>/.test(meshText(bytes).replace(/<!--[^]*?-->/g, ""));
 
+export async function rhinoModels(files: Input[], { rhino: start, limit }: Reader) {
+  const module = await Promise.resolve().then(start).catch((error) => {
+    throw new Error("The Rhino reader could not be loaded. Try again.", { cause: error });
+  });
+  if (!module) throw new Error("Rhino files cannot be read here.");
+  return rhino(files, module, (file, read) => {
+    const { result, short, stopped } = watched(read, limit?.bytes ?? 1e9, () => limit?.over(file) ?? "These Rhino files need too much memory. Choose smaller ones, or save them again in Rhino.");
+    if (!result || short || stopped) throw new Error(stopped ?? unreadable("3dm"));
+    return result;
+  });
+}
+
+async function ifcModel(file: Input, { ifc: start, limit }: Reader) {
+  const reader = await Promise.resolve().then(start).catch((error) => {
+    throw new Error("The IFC reader could not be loaded. Try again.", { cause: error });
+  });
+  if (!reader) throw new Error("IFC files cannot be read here.");
+  const read = await ifc(reader.api, reader.locate, file.bytes);
+  const { result, short, stopped } = watched(read, limit?.bytes, () => limit!.over(file));
+  if (!result || short || stopped) throw new Error(stopped ?? "This IFC file needs more memory than the browser gives to it. Export one storey, or try the GitHub Action.");
+  return result;
+}
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
   reader: Reader,
   occtParams: TessellationParams = OCCT_PARAMS,
   asWritten = false, // keep the coordinates of a Z-up DAE, for a comparison with a file that is Z-up as written
+  beside?: Beside,
 ): Promise<Parsed & { linearDeflection?: number }> {
   const type = ext(name),
     scale = units[unit];
@@ -207,6 +291,12 @@ export async function model(
   switch (type) {
     case "3mf":
       return threeMF(bytes);
+    case "fcstd":
+      return readFreecad({ name, bytes }, reader, occtParams, beside);
+    case "3dm":
+      return (await rhinoModels([{ name, bytes }], reader))[0];
+    case "ifc":
+      return ifcModel({ name, bytes }, reader);
     case "obj": {
       const text = meshText(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
@@ -225,8 +315,10 @@ export async function model(
       if (!parts.length) say(noShape(type, bytes, text));
       return { parts, warning, besides, unmeasured: objWires(text, scale), unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
+    case "ply":
+      return ply(bytes, scale);
     case "stl": {
-      if (bytes.length < 15) throw new Error("Incomplete STL file.");
+      if (bytes.length < 15) throw new Error("This is not an STL file, or it is cut off. Download or export it again.");
       const count = bytes.length >= 84 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(80, true) : 0;
       // Binary STL stores three independent vertices per face. Read directly into
       // the comparison buffers without allocating normals or intermediate geometry.
@@ -244,7 +336,7 @@ export async function model(
       }
       if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
       if (!/^\s*solid/i.test(meshText(bytes.subarray(0, 100))))
-        throw new Error("Invalid STL triangle count.");
+        throw new Error("This is not an STL file, or it is cut off. Download or export it again.");
       return { parts: [{ ...part("Mesh", [], asciiStl(meshText(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
     }
     case "dae": {
@@ -258,14 +350,12 @@ export async function model(
         /<(?:\w+:)?(tristrips|trifans)\b/i.exec(text)?.[1].toLowerCase() ??
         (text.match(/<polygons\b[^]*?<\/polygons>/g)?.some((e) => e.match(/<ph?\b/g)?.[1]) && "polygons");
       const bones = Array.from(text.matchAll(/<vertex_weights\b[^]*?<vcount\b[^>]*>([^<]*)/g), ([, list]) => list.split(/\s+/)).flat();
-      const refused = /<!DOCTYPE/i.test(text) ? "Export the DAE without a DOCTYPE."
+      const refused = /<!DOCTYPE/i.test(text) ? "This is not a DAE file, or it has a DOCTYPE. Export it again without one."
         : /<(?:\w+:)?morph\b/i.test(text) ? "Export the DAE without morph targets."
         : bones.some((n) => +n > 4) ? "Export the model with at most four bones for each corner."
         : partial && `Export the DAE with triangles. Its "${partial}" elements cannot be read in full.`;
-      if (refused) {
-        new SaxesParser().write(meshText(bytes)).close(); // throws when the file is damaged, and names the line
-        throw new Unsupported(refused);
-      }
+      new SaxesParser().write(meshText(bytes)).close(); // throws when the file is damaged, and names the line. The loader would skip that part
+      if (refused) throw new Unsupported(refused);
       // The loader needs this element, but not what is in it. The standard has a value for each part of it.
       if (!/<asset\b/.test(text)) text = text.replace(/<COLLADA\b[^>]*>/, "$&<asset/>");
       const unit = /<unit\b[^>]*/.exec(/<asset\b[^>]*(?<!\/)>[^]*?<\/asset>/.exec(text)?.[0] ?? "")?.[0] ?? "";
@@ -290,7 +380,7 @@ export async function model(
     case "glb": {
       const data = raw();
       const older = () => new Unsupported("Export the file as glTF 2.0. It holds glTF 1.0.");
-      if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("Incomplete GLB file.");
+      if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("This is not a GLB file, or it is cut off. Download or export it again.");
       if (type === "glb" && new DataView(data).getUint32(4, true) === 1) throw older();
       const length = type === "glb" ? new DataView(data).getUint32(12, true) : 0;
       const json = JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data));
@@ -304,7 +394,7 @@ export async function model(
         throw new Unsupported("Export the glTF without extensions. It uses one that is not supported, listed under extensionsUsed in the file.");
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
-          throw new Error("Invalid or oversized glTF accessor.");
+          throw new Error("Invalid or oversized glTF accessor. Export the file again.");
       const selected = json.scene === undefined ? 0 : json.scene;
       if (
         !Number.isInteger(selected) ||

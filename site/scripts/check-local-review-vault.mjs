@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
 import { build } from "esbuild";
+import { inBrowser } from "./browser.mjs";
 
 const bundle = await build({ stdin: { contents: 'export * from "./src/lib/localReviewVault.ts"; export { decisionScope, decisionDigest } from "./src/lib/reviewDecisionStore.ts";',
   resolveDir: new URL("../", import.meta.url).pathname }, bundle: true, write: false,
   format: "iife", globalName: "vault", platform: "browser" });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-  args: ["--no-sandbox"] });
-try {
+export const checkLocalReviewVault = () => inBrowser([], async (browser) => {
   const context = await browser.newContext();
   const external = [];
   await context.route("**/*", route => {
@@ -218,4 +216,4 @@ try {
   assert.equal(await fresh.evaluate(async()=> (await vault.listLocalReviews()).length),0);
   assert.deepEqual(external,[]);
   console.log("IndexedDB local vault: isolated A/B/duplicate sessions, exact decisions, failure and capacity checks passed");
-} finally { await browser.close(); }
+});

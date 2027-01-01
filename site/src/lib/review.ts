@@ -23,7 +23,7 @@ export function displayName(part: string) {
 }
 
 // What the list and the caption call the part of a change. A file name stays as it is written.
-export const partName = (row: ChangeRow) => row.file ?? displayName(row.part);
+export const partName = (row: ChangeRow) => row.file ?? (row.exact ? row.part : displayName(row.part));
 
 const number = (n: number) => (n && Math.abs(n) < 0.001 ? n.toPrecision(2) : String(+n.toFixed(3)));
 // Samples can miss the farthest point, so more digits would only look exact.
@@ -40,6 +40,7 @@ export function delta(row: ChangeRow): string {
   ].filter(Boolean);
   switch (row.cat) {
     case "position_modified":
+      if (row.moved) return row.moved;
       return !movedMm && (row.movedDeg || row.turned)
         ? (row.whole ? "Whole model turned" : "Turned") + (row.movedDeg ? " " + number(row.movedDeg) + "°" : "")
         : (row.whole ? "Whole model moved" : "Moved") + (move.length ? " " + move.join(" · ") : "");
@@ -122,7 +123,7 @@ export function ofOnePart(rows: ChangeRow[]) {
 // What a closed row says about all its placements.
 export function groupText(group: ChangeRow[], report: Report) {
   const rows = copies(group, report), r = rows[0];
-  const name = displayName(r.part);
+  const name = r.exact ? r.part : displayName(r.part);
   if (rows.length < 2) return { name, label: delta(r) };
   if (!isPart(r, report)) return { name, label: rows.length + " " + LABEL[r.cat] };
   if (r.body) {

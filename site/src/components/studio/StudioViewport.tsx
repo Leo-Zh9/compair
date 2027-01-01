@@ -48,6 +48,7 @@ import { occurrenceChanges, paintedChanges } from "@/lib/partChanges";
 import type { Settings } from "@/formats/settings";
 import type { UnitFit } from "./localComparison";
 import { partName } from "@/lib/review";
+import type { ChangeRow } from "@/lib/rows";
 import type { Spot } from "@/lib/regions";
 import { changeRows } from "@/lib/rows";
 import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene, type Side } from "@/types";
@@ -204,6 +205,9 @@ export function cleanDisplayName(raw: string): string {
   }
   return s;
 }
+
+// The name of a change as the list shows it
+export const shownName = (row: ChangeRow) => (row.exact ? partName(row) : cleanDisplayName(partName(row)));
 
 export function cleanAssemblyPath(raw: string): string {
   if (!raw) return "";
@@ -825,7 +829,7 @@ function StudioEngine({
       prepareChangeIndex(v);
       const inner = new Map<number, string>();
       for (const row of changeRows(v.report, v.scene, v.fileName)) {
-        inner.set(row.i, cleanDisplayName(partName(row)));
+        inner.set(row.i, shownName(row));
       }
       map.set(v.id, inner);
     }

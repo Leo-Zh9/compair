@@ -59,7 +59,7 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 
 ## Assets and deployment
 
-`npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
+`npm run vendor` bundles the worker and copies the unmodified occt-import-js, rhino3dm and web-ifc readers, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
 
 [Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair-cad.vercel.app/.
 
@@ -108,4 +108,4 @@ Publish only samples whose licenses allow redistribution. The public hardware sa
 
 ## Licenses
 
-Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.
+Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. rhino3dm is MIT and holds openNURBS, zlib, Draco (Apache-2.0) and libuuid (BSD). web-ifc is MPL-2.0 and holds Manifold, GLM and other permissively licensed libraries. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.

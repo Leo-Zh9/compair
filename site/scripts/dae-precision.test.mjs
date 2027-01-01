@@ -106,7 +106,7 @@ test("non-finite vertex tokens and out-of-range indices fail as invalid, not Uns
     const used = wrap(badGeom, '<node id="n"><instance_geometry url="#bad"/></node>');
     await assert.rejects(
       () => compare(used, used, noCad, settings),
-      (err) => err instanceof Error && !(err instanceof Unsupported) && err.message === "Invalid vertices or triangles.",
+      (err) => err instanceof Error && !(err instanceof Unsupported) && err.message === "Invalid vertices or triangles. Export the file again.",
       `used ${label}`,
     );
     const withUnused = wrap(
