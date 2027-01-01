@@ -236,6 +236,16 @@ The reports are kept:
 deployment, production accuracy percentages or improvement in the underlying
 comparison algorithm.
 
+The evidence is still uneven. OBJ pairs are 24 of the 68 cases. IGES and BREP have only a box,
+STEP a box and a cylinder, DXF a circle and an arc, and robots only a mass and a joint limit.
+PLY, 3DM, IFC, FreeCAD, SDF, MuJoCo, SVG, LightBurn, DWG, circuit boards, schematics and chip layouts
+have no case here. They have tests of their own, which are no substitute for this gate. The tests for
+partial results, damage and refusals elsewhere are separate too.
+
+Real revisions are not part of the score. The samples on the site and the
+[real revision evidence](../results/real/README.md) show known changes, but not every change in them
+was labelled independently. They do not tell how many changes are missed.
+
 ## Curved, topology, assembly, conversion and adverse cases
 
 Another 29 pairs cannot be answered in full and are scored apart.
