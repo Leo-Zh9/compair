@@ -1662,7 +1662,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.gltf", gltf({ extensions: { CESIUM_RTC: { center: [5, 0, 0] } } }), /CESIUM_RTC/],
       ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
       ["arm.dae", dae("morph"), /^Export the DAE without morph targets/],
-      ["arm.dae", dae("asset").replace("?>", "?><!DOCTYPE x>"), /^Export the DAE without a DOCTYPE/],
+      ["arm.dae", dae("asset").replace("?>", "?><!DOCTYPE x>"), /it has a DOCTYPE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
       ["plate.dxf", dxf("REGION"), /^Unsupported DXF entity REGION\. /],
       ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],
@@ -1919,7 +1919,7 @@ test("the second reader gets time in proportion to its file", () => {
 });
 
 test("fails closed on invalid inputs and incompatible pairs", async () => {
-  await assert.rejects(compare(stl, file("bad.stl", "broken"), noCad), /Incomplete/);
+  await assert.rejects(compare(stl, file("bad.stl", "broken"), noCad), /not an STL file/);
   await assert.rejects(compare(stl, file("bad.sldprt", "unsupported"), noCad), /Unsupported/);
   await assert.rejects(compare(stl, file("arm.urdf", "<robot/>"), noCad), /Select two/);
   await assert.rejects(compare(stl, stl, noCad, { ...defaults, tolerance: NaN }), /threshold/);
@@ -2050,7 +2050,7 @@ test("binary STL reads vertices directly, honors units and ignores attribute byt
   const parsed = await model(file("part.STL", bytes), "m", noCad);
   assert.deepEqual([...parsed.parts[0].positions], [0,0,0, 1000,0,0, 0,1000,0]);
   assert.deepEqual([...parsed.parts[0].index], [0,1,2]);
-  await assert.rejects(model(file("part.stl", bytes.subarray(1)), "mm", noCad), /triangle count/);
+  await assert.rejects(model(file("part.stl", bytes.subarray(1)), "mm", noCad), /not an STL file, or it is cut off/);
 });
 
 test("5,000 identical names keep their placements with one moved instance", async () => {

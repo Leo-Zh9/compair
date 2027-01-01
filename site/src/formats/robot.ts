@@ -19,7 +19,7 @@ function parse(text: string) {
   let n = 0,
     macros = false;
   parser.on("doctype", () => {
-    throw new Error("XML entities are disabled.");
+    throw new Error("This is not a robot description, or it has a DOCTYPE. Export it again without one.");
   });
   parser.on("opentag", ({ name, attributes: a }) => {
     if (name.includes(":") || Object.values(a).some((s) => /\$[{(]/.test(s))) macros = true;
