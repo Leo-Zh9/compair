@@ -8,7 +8,7 @@
     "dev": "npm run vendor && next dev",
     "build": "npm run vendor && next build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test scripts/*.test.mjs",
+    "test": "node --test scripts/*.test.mjs src/formats/*/*.test.mjs",
     "eval": "node scripts/eval-fixtures.ts",
     "test:browser": "node scripts/check-review.mjs",
     "eval:accuracy": "node scripts/accuracy/run.mjs"
