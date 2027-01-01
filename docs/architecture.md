@@ -29,7 +29,7 @@ compair (Go, services/api)                   compair-geom (Python, workers/geome
   Markdown, JSON or CSV report
 ```
 
-Go does the matching, classification, cache keys and reports, and never parses CAD. It starts the Python worker as a subprocess. The worker reads STEP and does all geometry with Open CASCADE. See [revision matching](revisions.md) and [geometry checks](geometry.md).
+Go does the matching, classification, cache keys and reports. It never parses STEP. For `compair reprint` it reads STL files itself. It starts the Python worker as a subprocess. The worker reads STEP and does all geometry with Open CASCADE. See [revision matching](revisions.md) and [geometry checks](geometry.md).
 
 ## Incremental analysis
 
@@ -41,8 +41,8 @@ Every unit of work has a key made from all of its inputs (`services/api/internal
 | interference pair | both B-rep hashes, relative placement A⁻¹B, algorithm version, tolerances | renames, moving the whole sub-assembly |
 | assembly summary | Merkle content hash of the sub-tree, pair keys below it | renames |
 
-Baseline mode computes every distinct unit once. Incremental mode reads the cache first. Given the previous revision, it reuses the candidate pairs of occurrences that did not move or change, and runs the broad phase only for the others. Inconclusive kernel results are never cached. `compair verify-incremental` checks that both modes agree.
+Baseline mode computes every distinct unit once. Incremental mode reads the cache first. `compair analyze` always computes everything. Given the previous revision, it reuses the candidate pairs of occurrences that did not move or change, and runs the broad phase only for the others. Inconclusive kernel results are never cached. `compair verify-incremental` checks that both modes agree.
 
 ## Removed: self-hosted workbench
 
-A web app with uploads, a job queue, PostgreSQL, Kafka and object storage was part of this repository until commit [`a1bb0ac`](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172). Its [design](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/docs/architecture.md#self-hosted-step-stack) is described there. `services/api/cmd/compair-api`, `bench-db`, `bench-incremental` and `compair-geom worker` are what is left of it. They need its database or queue.
+A web app with uploads, a job queue, PostgreSQL, Kafka and object storage was part of this repository until commit [`a1bb0ac`](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172). Its [design](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/docs/architecture.md#self-hosted-step-stack) is described there. What is left of it needs its database or queue: `compair-api`, `bench-db` and `bench-incremental` in `services/api/cmd/`, the packages `api`, `blob`, `events`, `jobs`, `metrics` and `store` in `services/api/internal/`, and `worker.py` and `storage.py` in `workers/geometry/compair_geom/`.

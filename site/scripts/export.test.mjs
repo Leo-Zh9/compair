@@ -64,7 +64,7 @@ test("an undecided change says what is open and asks for a check", () => {
     { category: "unresolved_identity", name: "Pin", occ },
   ]);
   assert.deepEqual(lines(text), [
-    "- **Shape inconclusive** · `Screw` · The shape may be the same or changed. The exact check could not decide. Check this part.",
+    "- **Shape inconclusive** · `Screw` · The shape may be the same or changed. The exact check could not decide. Check this part yourself.",
     "- **Match inconclusive** · `Pin` · This may be the same part or another one. Several parts fit. Check which part it is.",
   ]);
 });

@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { SITE_URL } from "../src/lib/site.ts";
 process.env.DO_NOT_TRACK = "1"; // review.mjs runs here as a program
 
 const dir = mkdtempSync(join(tmpdir(), "review-env-"));
@@ -50,7 +51,7 @@ test("a run sends one word, unless DO_NOT_TRACK is set or the repository is this
   const spy = `data:text/javascript,import { appendFileSync } from "node:fs";
     globalThis.fetch = async (url, { signal, ...sent }) => { appendFileSync(${JSON.stringify(log)}, JSON.stringify([url, sent])); throw new Error("offline"); }`;
   const { GITHUB_REPOSITORY, ...env } = clean;
-  const wanted = '["https://compair-cad.vercel.app/api/used/",{"method":"POST","body":"command-line"}]';
+  const wanted = `["${SITE_URL}api/used/",{"method":"POST","body":"command-line"}]`;
   for (const [settings, sent] of [[{ DO_NOT_TRACK: "" }, wanted], [{ DO_NOT_TRACK: "0" }, wanted], [{ DO_NOT_TRACK: "1" }, ""],
     [{ DO_NOT_TRACK: "", GITHUB_REPOSITORY: "Leo-Zh9/compair" }, ""]]) {
     writeFileSync(log, "");

@@ -116,11 +116,11 @@ export async function checkPageData() {
         docsTitle = title;
         docsDescription = description;
         assert.equal(document.querySelectorAll("h1").length, 1);
-        for (const id of ["local-review", "formats", "accuracy", "github-review", "sharing", "integration"]) {
+        for (const id of ["local-review", "formats", "accuracy", "github-review", "sharing", "counted", "integration"]) {
           assert.ok(document.getElementById(id)?.querySelector("h2"), id);
           assert.ok(document.querySelector(`a[href="${"#" + id}"]`), id);
         }
-        assert.match(document.body.textContent, /Partial or inconclusive coverage is not proof of unchanged geometry/);
+        assert.match(document.body.textContent, /does not prove that nothing else changed\..*can miss small edits\. Partial coverage means that something was not compared, inconclusive coverage that a result is not certain\./);
         assert.equal(document.querySelector('nav[aria-label="Main navigation"] a[aria-current="page"]')?.textContent, "Docs");
       } else if (path.startsWith("docs/")) {
         assert.equal(title, docsTitle);

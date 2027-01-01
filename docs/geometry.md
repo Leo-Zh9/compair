@@ -21,7 +21,7 @@ Read with the XDE reader (`STEPCAFControl_Reader`), names, colours and product m
 
 Native SolidWorks, CATIA, Inventor or Fusion files are not read. External references (assemblies split across files) are not followed.
 
-Most damage to a file is found before the kernel reads it, and the file is then refused. The kernel leaves out what it cannot read, or crashes, and a part would then seem to be reshaped or removed. A file counts as damaged when its end is missing, when it holds zero bytes, when a shape or the assembly names an entity that is nowhere in the file, or when a part has lost the line that gives it a shape or a place. Damage that leaves a sound text, such as a changed digit or a whole part that is gone with everything about it, cannot be seen. The pull request comment then says which file it is, and the other files are still compared. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. None of 6,784 sound STEP files was refused. The check takes about 1.5 s for 74 MB.
+Most damage to a file is found before the kernel reads it, and the file is then refused. The pull request comment says which file it is, and the other files are still compared. The kernel leaves out what it cannot read, or crashes, and a part would then seem to be reshaped or removed. A file counts as damaged when its end is missing, when it holds zero bytes, when a shape or the assembly names an entity that is nowhere in the file, or when a part has lost the line that gives it a shape or a place. Damage that leaves a sound text, such as a changed digit or a whole part that is gone with everything about it, cannot be seen. When only other data is missing, such as a color, the files are compared and the report says that one is damaged.
 
 ## Per-part properties
 
@@ -29,13 +29,13 @@ Computed in the definition's own frame: volume, area, centroid, principal moment
 
 ## Meshes for the 3D view
 
-Each part is drawn with triangles that aim to stay within 0.1 mm of its surfaces. In 7 real revision pairs, 6 of 24,181 faces were further off, at most 0.6 mm. The kernel does not keep to that for some whole cones, such as countersinks. It draws them not at all or only in part, because of a rounding error in the file, or it draws triangles that cut across. Such a cone is drawn as a line that turns about an axis, with the same edges, so the mesh stays closed. This was needed in 8 of 13 real revision pairs.
+Each part is drawn with triangles that aim to stay within 0.1 mm of its surfaces. The kernel does not keep to that for some whole cones, such as countersinks. It draws them not at all or only in part, because of a rounding error in the file, or it draws triangles that cut across. Such a cone is drawn as a line that turns about an axis, with the same edges, so the mesh stays closed.
 
 A face that still covers less than 85% of its exact area, with more than 0.01 mm² missing, is counted as not drawn. The report names the part, the JSON lists it under `undrawn`, and the 3D view says so under the part. It is never listed as a change: the exact comparison uses the surfaces, not the triangles. The browser comparison has only triangles, so when just one revision has such a gap and the shapes differ, the part is inconclusive.
 
 ## Three identities
 
-- File bytes: SHA-256 of the uploaded file. Identical files are one artifact.
+- File bytes: SHA-256 of the file. Identical files are one artifact.
 - Kernel data: SHA-256 of the binary B-rep without triangulation. Equal hashes mean identical geometry; different hashes mean nothing, because two exports of the same part usually differ.
 - Geometric equivalence: decided by the layered check below.
 
@@ -127,49 +127,4 @@ Checks against independent answers (Benchmark C):
 - A part turned about its axis of mass symmetry is reported as a spin, not a move. Whether its shape is symmetric about that axis (a hex head is not) is not checked. If it also moved, the turn about that axis is left out of the angle.
 - The smallest turn is searched for among the alignments of step 3. A part with a six-fold or similar symmetry that really turned can show a larger turn that fits as well.
 - Meshes are display artifacts (0.1 mm linear, 0.5 rad angular deflection). The D2 descriptor and the sample points of steps 4 and 6 come from them. Distances are measured to the exact surfaces.
-- Parsing limits: 200 MiB per file, 20,000 definitions, 200,000 placements, 600 s CPU per parse, 4 GiB address space on Linux (macOS does not enforce `RLIMIT_AS`).
-
-### Bounded verification of small mesh pairs
-
-The final (non-quick) browser mesh comparison follows its sampled surface check with bounded
-continuous verification when both corresponding parts have at most 256 triangles and the product
-of their triangle counts is at most 8,192. The pass projects near-coplanar target triangles onto
-the source triangle plane, conservatively subtracts their coverage, and subdivides remaining
-regions until a continuous distance bound settles the selected threshold. A point-to-surface
-distance is a lower witness; the distance function is 1-Lipschitz, and distance to one convex
-target triangle is bounded by its distances at the vertices of a source subtriangle. Verification
-runs in both directions. For a witnessed change the refinement goal is a bound interval no wider
-than one quarter of the selected tolerance, with an additional floating-point roundoff guard.
-
-The work cap is 60,000 refinement/coverage operations per part comparison and 240,000 per model
-comparison. Reaching a cap retains a conservative (possibly broad) upper bound, rather than claiming
-that a sampled fit is conclusive. Changes can include `surface_lower_mm`, `surface_upper_mm`,
-and `surface_refinement_complete` (0 or 1); `max_sample_mm` remains the measured witness,
-not a certified maximum. A bounded verification with an interval crossing the comparison
-threshold is reported as unverified. Larger pairs still rely on the existing sampled mesh
-comparison; the new bounds are not a universal guarantee. All such bounds concern the imported
-polygonal geometry and working numerical coordinates—not the accuracy of source tessellation or
-unit assumptions. The tests in `site/scripts/surface-coverage.test.mjs` cover both directions of square
-openings of 0.02, 0.1, 0.5 and 2 mm on a 200 mm sheet at a 0.001 mm threshold, equivalent
-retessellations and an exhausted work allowance.
-
-### Rectilinear planar openings on larger meshes
-
-For non-quick pairs beyond the small-mesh bounded pass, a rectilinear planar pass
-(`site/src/formats/planarRectangles.ts`) checks pairs with at most `planarFaceLimit = 10,000`
-combined triangles against a comparison-wide budget of `planarFaces = 40,000` (deducted for every
-attempted eligible pair, even when the proof declines). Both meshes must lie in the exact same
-axis-aligned plane and cancel to at most 8 disjoint axis-aligned residual rectangles (32 perimeter
-edges) after merging collinear T-junction subdivisions. No snapping or approximate edge welding is
-performed.
-
-Verified changes include `surface_planar: 1` alongside `surface_lower_mm`, `surface_upper_mm`,
-and `surface_refinement_complete`, and localized change cuts receive only the exact residual
-rectangle perimeter edges on the covering side. As with `obj`, `stl`, and `3mf`, `dae`, `gltf`,
-and `glb` pairs skip facet reinterpretation when `surface_planar === 1` and
-`surface_lower_mm > tolerance`. Ambiguous multiplicity (such as doubled versus
-single layers sharing the same footprint) cannot be settled tightly: the proof retains
-`lower = 0`, `upper = radius + pad`, and `surface_refinement_complete = 0`, reporting the region as
-unverified rather than as a fit. Non-coplanar, non-axis-aligned, non-rectilinear, disconnected,
-degenerate, non-finite, or over-budget pairs decline and fall back to the existing sampled
-comparison.
+- Parsing limits: 200 MiB per file, 20,000 definitions and 200,000 placements. There is no limit of time unless you set `-time-limit`, and none of memory. The GitHub Action sets both.
