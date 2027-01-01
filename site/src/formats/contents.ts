@@ -35,6 +35,7 @@ export async function contents(file: Input, unit: Unit, reader: Reader): Promise
   if (error) throw new Error(error);
   const type = ext(file.name), cad = /^(ste?p|ige?s|brep)$/.test(type), family = kind(file.name);
   if (family === "robot") return; // its meshes are in other files
+  if (family === "drawing" && type !== "dxf") return; // only a DXF is read here
   if (family === "drawing") {
     refuseBinary(file.bytes);
     const text = drawingText(file.bytes), { items, left, skipped } = drawing(text, unit);

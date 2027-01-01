@@ -58,6 +58,7 @@ test("without a part of the file there is no size", async () => {
   assert.deepEqual(await holds("a.3mf", threeMF("")), { dimensionsMm: [29 * 25.4, 5 * 25.4, 3 * 25.4], parts: 2 });
   assert.equal(await holds("a.3mf", threeMF(' printable="0"')), undefined);
   assert.equal(await holds("a.urdf", '<robot name="a"><link name="b"/></robot>'), undefined);
+  for (const type of ["svg", "lbrn2"]) assert.equal(await holds("a." + type, "<svg/>"), undefined);
 });
 
 test("a drawing has a width and a height, also around an arc", async () => {
