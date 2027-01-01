@@ -1,8 +1,8 @@
 // Compare two boards. A footprint that moved is one change, and tracks that came or went are one for each layer and net.
 import type { EntityChange } from "../types.ts";
-import type { Board, Footprint } from "./board.ts";
+import type { Board, Footprint } from "./kicad/board.ts";
 import type { Point } from "./entities.ts";
-import { placeStep, type Item } from "./kicad.ts";
+import { placeStep, type Item } from "./kicad/kicad.ts";
 import {
   apart, collect, grouped, leftPieces, listed, middle, nearPoint, nouns, number, pairKeys, pairPlaces, quoted, sameShape, show, size, tally, turnBetween,
   type Edit, type Paired,

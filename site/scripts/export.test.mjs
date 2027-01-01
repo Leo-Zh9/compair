@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { browserLimits } from "../src/lib/browserLimits.ts";
+import { known } from "./known-types.mjs";
 import { extensions } from "../src/formats/settings.ts";
 import { code, markdown } from "../src/lib/markdown.ts";
 import { withoutChanges } from "../src/lib/remarks.ts";
@@ -140,7 +141,8 @@ test("the export does not say that nothing changed when the threshold hides a di
 test("the limits are those of the open formats", () => {
   const firstWords = (...formats) => browserLimits(...formats).map((text) => text.split(/[ ,]/)[0]);
   const all = ["Beta", "STEP", "FreeCAD", "STL", "Check", "Use", "Rhino", "IFC", "Surface", "URDF", "SDF", "MuJoCo", "ASCII", "SVG", "LightBurn", "KiCad", "DWG", "KiCad", "Eagle", "GDSII", "Gerber"];
-  assert.deepEqual(firstWords(), all);
+  assert.deepEqual(firstWords(known), all);
+  assert.deepEqual(browserLimits(), browserLimits(extensions));
   assert.deepEqual(firstWords(["stl", "stl"]), ["STL", "Surface"]);
   assert.deepEqual(firstWords(["step", "stl"]), ["STEP", "STL", "Check", "Surface"]);
   assert.deepEqual(firstWords(["brep", "igs"]), ["STEP", "STL", "Check", "Surface"]);

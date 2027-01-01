@@ -1,3 +1,5 @@
+import { checkText } from "./damaged.ts";
+
 // The letters of a drawing or a robot description. Programs write them in more ways than UTF-8.
 const start = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes.subarray(0, 65536));
 function decode(bytes: Uint8Array, encoding = "utf-8") {
@@ -28,7 +30,7 @@ export function meshText(bytes: Uint8Array) {
 export function kicadText(bytes: Uint8Array) {
   const text = decode(bytes);
   if (text === undefined) throw new Error("The letters of this KiCad file cannot be read. Save it again in KiCad.");
-  return text;
+  return checkText(text, "KiCad");
 }
 
 export function xmlText(bytes: Uint8Array) {

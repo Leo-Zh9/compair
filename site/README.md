@@ -1,6 +1,6 @@
 # Site
 
-The [homepage](https://compair-cad.vercel.app/) introduces Compair with a before-and-after example. [Studio](https://compair-cad.vercel.app/studio/) is the viewer for samples, local files and public pull requests. Local files stay on the device.
+The [homepage](https://compair3d.vercel.app/) introduces Compair with a before-and-after example. [Studio](https://compair3d.vercel.app/studio/) is the viewer for samples, local files and public pull requests. Local files stay on the device.
 
 The samples are Satellite Circuit (the default), RC Race Car, Blade Server and Bionic Hand. Their reports come from the comparison that runs in the browser and are stored in `public/samples/`. The earlier samples, with reports from the exact STEP pipeline, open only from a link. The three gantry versions among them are made in the browser from one designed pair.
 
@@ -31,7 +31,7 @@ The [browser evaluation](../docs/browser-evaluation.md) covers controlled fixtur
 
 ## Page views
 
-`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), only on compair-cad.vercel.app. It lists every page name that can be sent.
+`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), only on compair3d.vercel.app. It lists every page name that can be sent.
 
 - A page is a state with its own address, such as a sample or a pull request. It counts when it starts to open, even if loading fails, and twice in a row counts once.
 - Your own files count once the comparison succeeds. Clicks and windows are not counted. Finished comparisons have their own [counter](#comparisons).
@@ -61,7 +61,7 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js, dwgdxf, rhino3dm and web-ifc readers, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
 
-[Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair-cad.vercel.app/.
+[Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair3d.vercel.app/.
 
 ## Change the logo
 

@@ -160,7 +160,7 @@ runs:
       shell: bash
       run: |
         if [[ "${DO_NOT_TRACK:-0}" == 0 ]]; then
-          curl -s -o /dev/null -m 3 -H "Content-Type: text/plain" -d action https://compair-cad.vercel.app/api/used/ || echo "Not counted."
+          curl -s -o /dev/null -m 3 -H "Content-Type: text/plain" -d action https://compair3d.vercel.app/api/used/ || echo "Not counted."
         fi
     - name: Check review policy
       if: steps.report.outputs.failed == 'true'

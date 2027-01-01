@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strToU8 } from "fflate";
-import { compareFaces, skinsOf } from "../src/formats/exact.ts";
-import { exactFaces, solidsOf, Step } from "../src/formats/solids.ts";
+import { compareFaces, skinsOf } from "../src/formats/step/exact.ts";
+import { exactFaces, solidsOf, Step } from "../src/formats/step/solids.ts";
 import { turnedPart } from "./accuracy/turned.mjs";
 
 // The plate writer of the hole tests. A test file cannot be imported without running its tests again.
