@@ -5,12 +5,13 @@ import assert from "node:assert/strict";
 import { randomFillSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { SITE_URL } from "../src/lib/site.ts";
 import { decide } from "../../share/src/gate.mjs";
 import { serve } from "../../share/src/service.mjs";
 import { kvStore } from "../../share/src/store.mjs";
 
 const MiB = 1048576, PIECE = 8 * MiB, MINUTE = 60000, WEEK = 7 * 86400000;
-const SITE = "https://compair-cad.vercel.app";
+const SITE = SITE_URL.slice(0, -1);
 const START = Date.UTC(2026, 11, 24, 10, 0, 30);
 const KEY = "a-test-value-for-the-sender-key-0123456789";
 // Every request comes from an address of its own, unless a test names one.
@@ -605,7 +606,7 @@ test("only the site's address gets CORS headers; other origins get nothing and c
   assert.deepEqual([refused.status, refused.headers.get("access-control-allow-origin")], [409, SITE]); // errors are readable too
 
   const asked = w.asked.length, puts = w.kv.puts.length;
-  const others = ["https://evil.example", `${SITE}.evil.example`, "http://compair-cad.vercel.app", `${SITE}/`, "null", "",
+  const others = ["https://evil.example", `${SITE}.evil.example`, SITE.replace("https", "http"), `${SITE}/`, "null", "",
     "https://second.example,", SITE.slice(0, -1), SITE.slice(8), `${SITE}, https://second.example`];
   for (const origin of others) {
     const seen = await w.get(share, 0, { origin }); // reading is open; the browser of another site gets no permission
