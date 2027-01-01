@@ -2179,6 +2179,12 @@ test("names that changed in place are renames", async () => {
     ["left position_modified", "middle position_modified", "right position_modified"]);
 });
 
+test("a name that only the assembly lends to a part does not outweigh an equal part in its place", async () => {
+  const arm = async (named) => ({ parts: (await model(tetras([["plate", 0, 5], ["encoder", 8, 4.8]]), "mm", noCad)).parts.map((p, i) => ({ ...p, name: named[i], node: "arm", path: ["arm", named[i]] })) });
+  const { changes } = approximateDiff(await arm(["arm", "encoder"]), await arm(["COMPOUND", "SOLID"])).report;
+  assert.deepEqual(changes.filter((c) => c.category !== "metadata_changed"), []);
+});
+
 test("two groups of the same part each follow their own assembly", async () => {
   const at = (a, b) => tetras([["left", 200 + a, 5], ["right", 900 + b, 6], ["pin", a], ["pin", 30 + a], ["pin", 500 + b], ["pin", 533 + b]]);
   assert.deepEqual(moved(await compare(at(0, 0), at(40, 15), noCad)),
