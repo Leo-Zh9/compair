@@ -2620,6 +2620,48 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   color: var(--studio-ink-3);
 }
 
+.studio-size > span:not(:last-child) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.studio-size s {
+  color: var(--studio-ink-3);
+}
+
+/* The size of the selected part, on the model. */
+.studio-size-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms var(--studio-ease);
+}
+.studio-size-lines[data-on] { opacity: 1; }
+.studio-size-lines g {
+  opacity: 0;
+  transition: opacity 120ms var(--studio-ease);
+}
+.studio-size-lines g[data-seen] { opacity: 1; }
+.studio-size-lines path {
+  fill: none;
+  stroke: var(--studio-ink-2);
+  stroke-width: 1;
+}
+.studio-size-lines text {
+  fill: var(--studio-ink);
+  stroke: var(--studio-bg);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font: 500 12px var(--studio-font-mono);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
 .studio-inspector-facts {
   font-size: var(--ui-text-sm);
   color: var(--studio-ink-2);

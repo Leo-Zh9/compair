@@ -26,6 +26,8 @@ import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { VENDOR } from "@/lib/paths";
+import { partSize } from "@/lib/partSize";
+import { sizeText } from "./SizeLines";
 import { BEFORE, pairNames, versionLabel } from "./pairNames";
 import { forgetComparison, forgetComparisons, forgetUnlisted, keepComparison, keptComparison, keptKeys, type Finished, type KeptComparison } from "@/lib/recentFiles";
 import { changeSpots, type Spot } from "@/lib/regions";
@@ -33,11 +35,10 @@ import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
 import { linkedFiles, linkView, pairUnits, safeLinkedView, type LinkedFiles, type LinkView } from "./studioLink";
 import { setupInAddress } from "../Integration";
-import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
+import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene, type Side } from "@/types";
 import {
   cleanAssemblyPath,
   cleanDisplayName,
-  computeOccurrenceDims,
   mostSpecificChangeIndex,
   partAt,
   partStatus,
@@ -461,6 +462,8 @@ interface ChangeGroup {
   items: ChangeRow[];
 }
 
+const SIZE_NAMES: Record<string, string> = { X: "Along X in the file", Y: "Along Y in the file", Z: "Along Z in the file", L: "Length along the part", W: "Width along the part", H: "Height along the part" };
+
 function instanceMetric(row: ChangeRow, report: Report) {
   if (row.cat !== "position_modified") return fmtDelta(row, report);
   return [
@@ -469,18 +472,22 @@ function instanceMetric(row: ChangeRow, report: Report) {
   ].filter(Boolean).join(" · ");
 }
 
-function selectedDimensions(variant: VariantRevision, index: number) {
-  const change = variant.report.changes[index];
-  for (const side of ["head", "base"] as const) {
-    const indices = change.occ[side];
-    if (indices.length === 0) continue;
-    if (indices.length !== 1) return null;
-    const occ = variant.scene[side][indices[0]];
-    if (!occ || occ.g < 0) return null;
-    const dims = computeOccurrenceDims(variant.scene, occ);
-    return dims.some((n) => n > 0) ? { label: side === "head" ? "New bounds (XYZ)" : "Old bounds (XYZ)", dims } : null;
-  }
-  return null;
+// The size of the selected part, at the first of its places, and of the old version where that differs.
+function measure(target: SelectedTarget | null, variant: VariantRevision | undefined) {
+  if (!target || !variant || variant.scene.flat) return null; // a drawing would measure its drawn line
+  const { scene, report } = variant;
+  const at = target.kind === "part" ? { base: [], head: [], [target.side]: [target.occIndex] } : report.changes[target.changeIndex]?.occ;
+  if (!at) return null;
+  const of = (side: Side) => {
+    const places = at[side].map((i) => scene[side][i]), [first] = places;
+    return first && places.every(({ g }) => g === first.g) ? partSize(scene.meshes[first.g], first.m) : null;
+  };
+  const side: Side = at.head.length ? "head" : "base", size = of(side);
+  if (!size?.mm.some((v) => v > 0)) return null;
+  const old = side === "head" ? of("base") : null;
+  const least = Math.max(report.threshold_mm ?? 0, 0.01);
+  const before = old?.letters === size.letters ? old.mm.map((v, k) => (Math.abs(v - size.mm[k]) < least ? null : sizeText(v))) : [];
+  return { variantId: variant.id, side, size, before };
 }
 
 // The loading bar keeps moving while the model is made ready.
@@ -2561,16 +2568,7 @@ export function StudioApp() {
   const inspectorPath = cleanAssemblyPath(
     selected?.kind === "part" ? selected.path : selectedRow?.assembly ?? "",
   );
-  const bounds = useMemo(() => {
-    if (selectedVariant?.scene.flat) return null; // it would measure the drawn line
-    if (selected?.kind === "part" && selected.dimsMm.some((n) => n > 0)) {
-      return { label: "Bounds (XYZ)", dims: selected.dimsMm };
-    }
-    if (selected?.kind === "change" && selectedVariant && selectedRow) {
-      return selectedDimensions(selectedVariant, selectedRow.i);
-    }
-    return null;
-  }, [selected, selectedVariant, selectedRow]);
+  const measured = useMemo(() => (several ? null : measure(selected, selectedVariant)), [several, selected, selectedVariant]);
 
   const filledNewSlots = localNewSlots.filter((s): s is LocalSlot & { file: File } => !!s.file);
   const filledNewFiles = filledNewSlots.map((s) => s.file);
@@ -3042,6 +3040,7 @@ export function StudioApp() {
               scrubbing={scrubbing}
               angle={heroAngle}
               selection={selection}
+              measured={measured}
               isolated={isolated}
               hiddenKeys={hiddenKeys}
               hiddenCats={hiddenCats}
@@ -3528,10 +3527,16 @@ export function StudioApp() {
 
                 {!several && inspectorPath && <div className="studio-inspector-path">{inspectorPath}</div>}
 
-                {!several && bounds && (
-                  <div className="studio-inspector-metric">
-                    <span className="studio-inspector-metric-label">{bounds.label}</span>
-                    <span>{bounds.dims.map(fmtNum).join(" × ")} mm</span>
+                {measured && (
+                  <div className="studio-inspector-metric studio-size" role="group" aria-label="Size in mm">
+                    {[...measured.size.letters].map((letter, k) => (
+                      <span key={letter} data-tip={SIZE_NAMES[letter]}>
+                        <span className="studio-inspector-metric-label">{letter}</span>
+                        {measured.before[k] && <s aria-label={`${measured.before[k]} before`}>{measured.before[k]}</s>}
+                        {sizeText(measured.size.mm[k])}
+                      </span>
+                    ))}
+                    <span className="studio-inspector-metric-label">mm</span>
                   </div>
                 )}
 
