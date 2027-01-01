@@ -72,7 +72,7 @@ export function gds(bytes: Uint8Array): Layout {
         if (element === SREF || element === AREF) cell!.places.set(placed, (cell!.places.get(placed) ?? 0) + times);
         element = 0;
       } else if (type === XY) {
-        if ((size - 4) % 8 || size === 4 || (element === AREF && size !== 28) || (element === SREF && size !== 12) || hole(bytes, from, to, 8)) throw cut();
+        if ((size - 4) % 8 || size === 4 || (element === AREF && size !== 28) || (element === SREF && size !== 12) || hole(bytes, from, to)) throw cut();
         needs &= ~1;
       } else if (type === SNAME) {
         placed = words(bytes, from, to);

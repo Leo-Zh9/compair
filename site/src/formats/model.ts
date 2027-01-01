@@ -324,7 +324,7 @@ export async function model(
       // the comparison buffers without allocating normals or intermediate geometry.
       if (count * 50 + 84 === bytes.length) {
         if (count > maxTriangles) throw new Error("Choose a smaller STL.");
-        if (hole(bytes, 84, bytes.length, 50)) throw damaged("STL");
+        if (hole(bytes, 84, bytes.length, 150)) throw damaged("STL");
         const input = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const positions = new Float32Array(count * 9);
         const index = new Uint32Array(count * 3);
