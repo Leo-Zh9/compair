@@ -1233,6 +1233,18 @@ test("a DXF block is compared by the geometry that it places", async () => {
   const drill = [[nested[0][0], [0, 0], [circle(3, 0, 2), circle(9, 0, 3, "drill")]], nested[1]];
   assert.deepEqual(await drawn(withBlocks(nested, deep), withBlocks(drill, deep)),
     [["PAIR (1 place), HOLE 1010, CIRCLE 1001", "radius (mm)", "2", "3"]]);
+  // Where the inner block is also placed by itself, its edit is said once.
+  const both = [...deep, put("HOLE", 80, 40)], once = ["HOLE (2 places), CIRCLE 1001", "radius (mm)", "2", "3"];
+  assert.deepEqual(await drawn(withBlocks(nested, both), withBlocks(drill, both)), [once]);
+  // The outer block keeps its row where it changed by itself: another shape, or the inner block in another place or twice.
+  const pair = (...list) => [drill[0], ["PAIR", [0, 0], list]], hole = put("HOLE", 10, 0, 50, 90), lone = circle(20, 0, 1);
+  for (const list of [[hole, lone, circle(30, 0, 1)], [put("HOLE", 15, 0, 50, 90), lone], [hole, put("HOLE", 40, 0), lone]]) {
+    const old = withBlocks(nested, both), now = withBlocks(pair(...list), both);
+    for (const rows of [await drawn(old, now), await drawn(now, old)]) {
+      const [hole, pair, ...more] = rows.map(([name]) => name).sort();
+      assert.deepEqual([hole.slice(0, 6), pair.slice(0, 14), more], ["HOLE (", "PAIR (1 place)", []]);
+    }
+  }
 });
 
 test("a DXF block that moved, changed, came or went is one row", async () => {

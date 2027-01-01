@@ -19,6 +19,7 @@ export type Place = {
   handle: string;
   cell: string; // the place in the grid of the outermost block
   inner: string; // the handles of the blocks inside that one
+  within?: { key: string; spot: string }[]; // their names in capitals, and how each lies in the one around it
   loose?: boolean; // its scale or angle was rounded, so what it holds can be elsewhere
 };
 
@@ -107,6 +108,7 @@ export function places(insert: Insert, outer?: Place): Place[] {
       const [x, y] = [column * gap[0], row * gap[1]]; // the grid is turned with the block, not scaled
       let matrix: Matrix = [cos * sx, sin * sx, -sin * sy, cos * sy, at[0] + cos * x - sin * y, at[1] + sin * x + cos * y];
       matrix = times(matrix, [1, 0, 0, 1, -base[0], -base[1]]);
+      const spot = outer && [layer, ...matrix.map((v) => +v.toFixed(6) + 0)].join();
       if (outer) matrix = times(outer.matrix, matrix);
       const [a, b, c, d] = matrix,
         size = Math.hypot(a, b);
@@ -121,6 +123,7 @@ export function places(insert: Insert, outer?: Place): Place[] {
         handle: (outer?.handle ?? "") + insert.handle + cell + "/",
         cell: outer ? outer.cell : cell,
         inner: outer ? outer.inner + insert.handle + cell + "/" : "",
+        within: outer && [...(outer.within ?? []), { key: insert.name.toUpperCase(), spot: spot! }],
       });
     }
   return out;

@@ -32,6 +32,7 @@ export type Entity = RecordItem & {
   shape: Shape;
   cell?: string; // for an entity of a block: its place in the grid of the block
   local?: string; // and its handle in the definition
+  within?: { key: string; spot: string }[]; // the blocks around it inside that block
   exact?: Entity; // as its file has it, when this one was rounded for the comparison
   cuts?: Cut[]; // the numbers of it that were rounded
   named?: boolean; // the handle is the name of a pin, which stays with it

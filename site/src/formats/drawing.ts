@@ -361,6 +361,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       course,
       cell: at?.cell,
       local: at && at.inner + own,
+      within: at?.within,
     };
     items.set(handle, item);
     if (!at) order.push(item);
