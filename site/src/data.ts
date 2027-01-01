@@ -72,7 +72,7 @@ export async function loadSample(name: string, signal?: AbortSignal, onBytes?: (
 const asked = new Map<string, Promise<unknown>>();
 let kernel: Promise<WebAssembly.Module | undefined> | undefined;
 let kernelReady = false;
-const needsKernel = (names: string[]) => names.some((name) => /\.(ste?p|ige?s|brep)$/i.test(name));
+const needsKernel = (names: string[]) => names.some((name) => /\.(ste?p|ige?s|brep|fcstd)$/i.test(name));
 const isStepPair = (names: string[]) => names.every((name) => /\.ste?p$/i.test(name));
 // Get the code of the reader before it is needed: its worker, and the CAD kernel (3 MB) for files that need it.
 // A download that fails counts as finished. The comparison asks again and says so.
@@ -129,7 +129,8 @@ export async function compareFiles(
   const resolvedSettings: Settings = { ...settings, precision: resolved.tier };
   const totalBytes = base.bytes.length + head.bytes.length;
   const anyCad = needsKernel([base.name, head.name]);
-  const bothCad = needsKernel([base.name]) && needsKernel([head.name]);
+  // Two FreeCAD files are read by one reader, which takes the shapes that both have only once.
+  const bothCad = needsKernel([base.name]) && needsKernel([head.name]) && ![base, head].every(({ name }) => /\.fcstd$/i.test(name));
   const headroomRatio =
     originalPlan?.kernel !== undefined
       ? originalPlan.kernel / Math.max(1, Math.max(oldCounted.kernel, nowCounted.kernel))

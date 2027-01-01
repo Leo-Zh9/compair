@@ -24,7 +24,7 @@ export function pairSettingsNotes(report: Report, settings: Settings, old: strin
   if (threshold !== undefined) {
     notes.push(`Surface threshold requested: ${settings.tolerance} mm. Reported: ${threshold} mm.`);
   }
-  if ([old, next].some(name => /\.(ste?p|ige?s|brep)$/i.test(name))) {
+  if ([old, next].some(name => /\.(ste?p|ige?s|brep|fcstd)$/i.test(name))) {
     const tier = report.error_bounds?.precisionTier;
     notes.push(`Requested CAD precision: ${settings.precision ?? "standard"}.${tier ? ` Reported tier: ${tier}.` : ""}`);
   }
