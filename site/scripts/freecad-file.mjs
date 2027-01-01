@@ -8,9 +8,10 @@ export const links = (name, all) => `<Property name="${name}"><LinkList count="$
 export const shape = (file) => `<Property name="Shape"><Part file="${file}"/></Property>`;
 
 // Objects are [name, type, properties, visible]. Without any `visible` the file has no view, as when a script saved it.
-export function file(objects, files = {}) {
+// The file holds the time at which it was saved. Without a fixed one, two equal files can differ.
+export function file(objects, files = {}, mtime = new Date(2026, 0, 1)) {
   const document = `<Document><Objects>${objects.map(([name, type]) => `<Object type="${type}" name="${name}"/>`).join("")}</Objects><ObjectData>${objects
     .map(([name, , properties = ""]) => `<Object name="${name}"><Properties><Property name="Label"><String value="${name}"/></Property>${properties}</Properties></Object>`).join("")}</ObjectData></Document>`;
   const view = `<Document><ViewProviderData>${objects.map(([name, , , visible]) => `<ViewProvider name="${name}"><Property name="Visibility"><Bool value="${!!visible}"/></Property></ViewProvider>`).join("")}</ViewProviderData></Document>`;
-  return zipSync({ "Document.xml": strToU8(document), ...(objects.some((o) => o.length > 3) && { "GuiDocument.xml": strToU8(view) }), "box.brp": fixture("box"), "grown.brp": fixture("box-grown"), ...files });
+  return zipSync({ "Document.xml": strToU8(document), ...(objects.some((o) => o.length > 3) && { "GuiDocument.xml": strToU8(view) }), "box.brp": fixture("box"), "grown.brp": fixture("box-grown"), ...files }, { mtime });
 }

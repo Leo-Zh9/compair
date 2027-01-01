@@ -7,6 +7,8 @@ declare module "three/examples/jsm/loaders/collada/ColladaComposer.js" {
   export class ColladaComposer {
     library: { nodes: Record<string, Node> };
     compose(): unknown;
+    buildNode(data: Node): import("three").Object3D;
+    buildObjects(geometries: unknown, materials: unknown): import("three").Object3D[];
     buildGeometryType(primitives: GeometryPrimitive[], sources: Record<string, GeometrySource>, vertices: Record<string, string>): { data: import("three").BufferGeometry; type: string; materialKeys: string[] };
     buildGeometryData(primitive: GeometryPrimitive, source: GeometrySource, offset: number, array: number[], isColor?: boolean): void;
     hasPivotTransforms(node: Node): boolean;

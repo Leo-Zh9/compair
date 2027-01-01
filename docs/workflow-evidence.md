@@ -24,7 +24,7 @@ These are public, mostly open-hardware examples. They are selected examples, not
 | [Anduril · PLM Administrator](https://boards.greenhouse.io/andurilindustries/jobs/5278611007?gh_jid=5278611007) | Describes design changes propagating to BOM, planning, work instructions, quality and supplier systems. | Large teams invest in change propagation. Their PLM stack is not the initial market. |
 | [Anduril · Senior PLM Software Engineer](https://boards.greenhouse.io/andurilindustries/jobs/5267493007?gh_jid=5267493007) | Describes automating EBOM-to-MBOM and model-definition handoffs into manufacturing and quality systems. | Manual handoffs are a recognized systems problem. This is evidence for enterprise PLM work, not GitHub PR geometry comparison. |
 
-Job listings change or expire. The quotes describe the role at the time checked; they are not customer interviews or proof that Compair fits those companies' existing systems.
+Job listings change or expire. The summaries describe the role at the time checked; they are not customer interviews or proof that Compair fits those companies' existing systems.
 
 ## The job to help with
 
@@ -36,6 +36,4 @@ That saving remains a hypothesis. Measure it with engineers doing the same repre
 
 The first group to interview is small hardware companies and open-hardware teams that already put STEP exports in GitHub and review design PRs there. Teams whose source of truth is an established CAD/PDM or PLM approval flow are a different integration problem. Public evidence has not yet established that the GitHub-plus-STEP group is large enough to be a standalone market.
 
-The browser and Action now accept neutral CAD, common meshes, robot descriptions and basic DXF. The `compair` command and the Action run exact STEP checks. Exact CLI and Action reprint checks compare released STL files against STEP designs. See the [format guide](formats.md) for supported subsets. Native CAD history, source-code execution and PDM connectors remain outside current support.
-
-Reddit search endpoints returned 403/429 responses during this review, so this document makes no Reddit-derived claims. Search access should be retried before drawing a conclusion from community discussions.
+The [format guide](formats.md) lists what the browser and the Action read. The `compair` command and the Action run exact STEP checks. Exact CLI and Action reprint checks compare released STL files against STEP designs. Native CAD history, source-code execution and PDM connectors remain outside current support.
