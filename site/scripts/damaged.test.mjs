@@ -33,6 +33,13 @@ test("a damaged DAE is refused and does not list a removed part", async () => {
   }
 });
 
+test("a DAE with a broken tag is refused, which the loader would skip", async () => {
+  for (const [tag, broken] of [["</source><vertices id=\"v1\"", "</sourc=><vertices id=\"v1\""], ['<geometry id="g1"><mesh><source', '<geometry id="g1"><mesh><fource'], ['id="a1" count', 'id="a1< count']]) {
+    assert.ok(dae.includes(tag));
+    await assert.rejects(compare(file("tips.dae", dae), file("tips.dae", dae.replace(tag, broken))), /^Error: This DAE file cannot be read\..* The fault is at line 2, /);
+  }
+});
+
 test("a DAE is read with all lists of its triangles", async () => {
   const lists = (between) => dae.replace(/<p>0 2 1 0 1 3 1 2 3 2 0 3<\/p>/g, `<p>0 2 1</p>${between}<p>0 1 3 1 2 3</p>${between}<p>2 0 3</p>`);
   for (const between of ["", "\n  ", " <!-- the <p> of the lid --> "]) {

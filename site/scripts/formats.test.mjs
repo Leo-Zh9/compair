@@ -1760,7 +1760,7 @@ test("a damaged file never shows the words of a library", async () => {
   await words("part.gltf", '{"asset": {"version": "2.0"}, "nodes": [');
   await words("part.gltf", '{"asset": {"version": "3.0"}}');
   await words("part.glb", new Uint8Array([1, 2, 3]));
-  await words("part.dae", "<COLLADA><library_geometries>");
+  await words("part.dae", "<COLLADA><library_geometries>", " The fault is at line 1, character 29.");
   await words("part.dae", "<COLLADA>\n<tristrips></COLLADA>", " The fault is at line 2, character 21.");
   await words("arm.urdf", '<robot name="r"><link name="a"></joint></robot>', " The fault is at line 1, character 39.");
   const old = JSON.stringify({ asset: { version: "1.0" }, nodes: {} }), head = Buffer.alloc(20);
