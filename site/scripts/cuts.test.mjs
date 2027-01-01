@@ -66,6 +66,18 @@ test("many new holes, as in a circuit board, mark only their outlines on the old
   assert.ok(Math.abs(found - 2 * holes.length * circle) < 0.02 * holes.length * circle, "marked " + found);
 });
 
+test("new holes in a sheet thinner than the threshold are marked in full", () => {
+  const thin = (mesh) => {
+    for (let i = 2; i < mesh.positions.length; i += 3) mesh.positions[i] /= 200; // 0.04 mm, as a copper layer
+    return mesh;
+  };
+  const before = thin(plate([15, 15])), after = thin(plate([15, 15], [40, 20], [70, 25], [55, 45]));
+  surfaces(0.15, 1)(before, after, [0, 0, 0]);
+  const old = marked(before);
+  assert.ok(Math.abs(area(old) - 6 * circle) < 0.02 * 6 * circle, "marked " + area(old));
+  for (const { corners } of old) for (const p of corners) assert.ok([[40, 20], [70, 25], [55, 45]].some(([x, y]) => Math.hypot(p.x - x, p.y - y) < 4.01));
+});
+
 test("a piece that only touches a change is not marked along with it", () => {
   // The lower face went up by less than the threshold, so the old outline of the new hole is not quite on it.
   const thinner = (mesh) => {
