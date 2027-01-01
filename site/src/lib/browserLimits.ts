@@ -13,6 +13,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "Check both units and coordinate frames before comparing different formats."],
   [any(/^(glb|gltf|dae)$/),
     "Use static GLB, glTF or DAE files. A DAE must be untextured. External resources stay unopened."],
+  [any(/^ifc$/),
+    "IFC objects are compared with their openings cut out. Spaces, grids and annotations are counted. A file can have at most 5,000 objects. Use IFC2x3, IFC4 or IFC4.3."],
   [(formats) => formats.some((x) => kind("." + x) === "model"),
     "Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry."],
   [any(/^(urdf|xacro)$/),

@@ -90,6 +90,7 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 | --- | --- |
 | STEP | Shape, placement, assembly and quantities |
 | IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
+| IFC (Beta, still being tested) | Shape, placement, storey and properties of building objects |
 | URDF, expanded Xacro | Link and joint properties, not the meshes they refer to |
 | Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |
 
@@ -103,4 +104,4 @@ Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP co
 
 ## License
 
-The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files.
+The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files, and web-ifc (MPL-2.0) for IFC files.

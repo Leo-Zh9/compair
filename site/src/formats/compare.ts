@@ -19,6 +19,7 @@ import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
 import { model, zUpDae, type Input, type Reader } from "./model.ts";
+import { changedFacts } from "./ifc.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
@@ -252,7 +253,7 @@ export async function compare(
     // A Z-up DAE beside a file that is Z-up as written keeps its own coordinates. Beside any other it stands
     // upright, as such files do.
     const asWritten = (file: Input, other: Input) => ext(file.name) === "dae" &&
-      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|ste?p|ige?s|brep)$/.test(ext(other.name)));
+      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|ifc|ste?p|ige?s|brep)$/.test(ext(other.name)));
     const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head));
     const old = second && (await beside(readOld)), spent = performance.now() - start;
     if (second) reading("new", head);
@@ -429,14 +430,16 @@ export async function compare(
   const alike = reads(base.name) === reads(head.name); // another format often has other colors for the same model
   const numbers = alike && reads(head.name) === "step" && changedNumbers(base.bytes, head.bytes);
   const colors = alike ? recolored(a, b, result.scene, result.report.changes, compared.laid, settings.tolerance) : { found: [], open: 0 };
+  const facts = changedFacts(a, b, result.scene);
   const details = [
-    ...colors.found.map((change) => ({ level: "part", ...change })),
+    ...[...colors.found, ...facts.found].map((change) => ({ level: "part", ...change })),
     ...(numbers ? [{ level: "file", ...numbers }] : []),
   ];
   if (details.length) {
     result.report.changes.push(...details);
-    result.report.counts.metadata_changed = (result.report.counts.metadata_changed ?? 0) + details.length;
+    for (const { category } of details) result.report.counts[category] = (result.report.counts[category] ?? 0) + 1;
   }
+  if (facts.left) remark(result.report, facts.left);
   if (colors.open) {
     const text = `Whether the same colors are on other faces of ${count(colors.open, "part")} was not compared.`;
     // Most of these parts are listed as reshaped or turned. Beside a list this is a detail for the Report tab.

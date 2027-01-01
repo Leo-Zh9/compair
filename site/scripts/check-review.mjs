@@ -10,8 +10,11 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { BoxGeometry, Euler, Matrix4, PerspectiveCamera, Vector3 } from "three";
+import { browserFormats } from "../src/formats/registry.ts";
 import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
 
+// The file types that the first screen lists, as it writes them.
+const FORMATS = browserFormats.flatMap(({ extensions, beta }) => extensions.map((extension) => "." + extension + (beta ? " Beta" : "")));
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
 // Studio's window for files and pull requests, and the state after it has compared.
 // The samples that the menu lists, in its order. The first one opens when an address names none.
@@ -119,7 +122,7 @@ async function homeFormats() {
     assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
-    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
+    const expected = FORMATS;
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
     assert.equal(await suffixes.textContent(), expected.join(""));
@@ -157,14 +160,14 @@ async function homeFormats() {
           const boxes = buttons.map(button => button.getBoundingClientRect());
           return boxes.length === 2 && boxes.every(box => box.height >= 40) && boxes[0].top === boxes[1].top;
         }), `${theme} 320px actions fit on one row without reducing height`);
-        assert.ok(await section.evaluate(el => {
+        assert.ok(await section.evaluate((el, count) => {
           const frame = el.getBoundingClientRect();
           const strip = el.querySelector(".format-suffixes");
           const rows = [...strip.querySelectorAll("ul:not([aria-hidden]) li")].map(item => item.getBoundingClientRect());
           return frame.left >= 0 && frame.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
-            rows.length === 14 && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
+            rows.length === count && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
             parseFloat(getComputedStyle(strip).fontSize) >= 14 && getComputedStyle(strip).overflowX === "auto";
-        }), `${theme} all suffixes share a readable scrollable row at ${width}px`);
+        }, FORMATS.length), `${theme} all suffixes share a readable scrollable row at ${width}px`);
         if (width === 320) {
           const strip = section.locator(".format-suffixes");
           await strip.evaluate(el => { el.scrollLeft = 0; });
@@ -188,7 +191,7 @@ async function homeFormats() {
     await formatsTitle.waitFor();
     assert.ok(await formatsTitle.evaluate(el => el.getBoundingClientRect().top >= 48 &&
       el.getBoundingClientRect().top < innerHeight), "format details anchor is visible below the mast");
-    console.log("all 14 format extensions visible in both themes, with local format details");
+    console.log("all format extensions visible in both themes, with local format details");
   } finally {
     await browser.close();
   }
@@ -422,7 +425,7 @@ async function homeFormatRow() {
     const row = p.locator(".format-suffixes");
     await p.locator(".format-suffixes[data-looping]").waitFor();
     await row.scrollIntoViewIfNeeded();
-    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), 14, "the copy is hidden from screen readers");
+    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), FORMATS.length, "the copy is hidden from screen readers");
     await p.mouse.move(0, 0);
     await moves(p, "the row moves by itself");
     await row.hover();

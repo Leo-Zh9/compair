@@ -88,6 +88,7 @@ export function prepareReader(names: string[]) {
       return mod;
     })().catch((error) => void console.warn(error));
   }
+  if (names.some((name) => /\.ifc$/i.test(name))) files.push("web-ifc-api-iife.js", "web-ifc.wasm");
   for (const file of files)
     if (!asked.has(file)) asked.set(file, fetch(VENDOR + file).then((r) => r.arrayBuffer()).then(() => {}).catch(console.warn));
   return Promise.all([...files.map((file) => asked.get(file)), kernel]);

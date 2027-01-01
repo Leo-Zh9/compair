@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { browserFormats, extensions, formatLabel } from "../src/formats/registry.ts";
+import { betaLine, browserFormats, extensions, formatLabel } from "../src/formats/registry.ts";
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
-const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae"];
+const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae", "ifc"];
 const robots = ["urdf", "xacro"];
 const drawings = ["dxf"];
 const all = [...models, ...robots, ...drawings];
@@ -18,6 +18,8 @@ test("format registry names all accepted suffixes once, preserving picker order"
     assert.doesNotThrow(() => kind("model." + extension.toUpperCase()));
   }
   assert.equal(new Set(extensions).size, all.length);
+  assert.match(labels, /IFC Beta \(\.ifc\)/);
+  assert.equal(betaLine, "Beta, still being tested: IFC.");
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {

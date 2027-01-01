@@ -32,6 +32,7 @@ try {
     tolerance: Number(process.env.COMPAIR_THRESHOLD || 0.15),
   };
   const cad = freshWhenFull(occt);
+  cad.ifc = async () => ({ api: new (await import("web-ifc")).IfcAPI() });
   const run = (a, b) => compare(a, b, cad, settings);
   const files = [[old, base], [next, head]].map(([name, path]) => ({ name, bytes: new Uint8Array(readFileSync(path)) }));
   const { report } = await run(...files).catch(async (error) => {
