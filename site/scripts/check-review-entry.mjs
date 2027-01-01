@@ -257,6 +257,23 @@ export async function checkReviewEntry() {
       assert.equal(await source(), pull);
       assert.equal(p.url(), local.href);
     }
+    // The files are there as soon as the result shows, also where saving takes long.
+    const slow = await newPage();
+    await slow.addInitScript(() => {
+      const start = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (names, mode, ...rest) {
+        const change = start.call(this, names, mode, ...rest), until = performance.now() + 400;
+        const wait = () => { if (performance.now() < until) change.objectStore([names].flat()[0]).count().onsuccess = wait; };
+        if (mode === "readwrite") wait();
+        return change;
+      };
+    });
+    await slow.goto(root + "studio/?files=1");
+    await compareFiles(slow, plans);
+    await slow.reload();
+    await listed(slow).first().waitFor();
+    assert.equal(await picker(slow).count(), 0);
+    await slow.context().close();
     // An unrelated fragment does not reload an open review, and dropped drawings are compared like chosen ones.
     await listed(p).first().click();
     await btn(p, "Flag").click();
