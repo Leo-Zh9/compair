@@ -16,8 +16,7 @@ from select_files import blob_sizes, lfs_sizes
 
 SAME = {"STP": "STEP", "IGS": "IGES"}
 # CAD formats that cannot be read. Extensions that other programs use as well, such as asm, are left out.
-OTHER = ("sldprt sldasm slddrw ipt iam idw f3d f3z catpart catproduct catdrawing prt psm 3dm fcstd scad skp dwg "
-         "x_t x_b jt").split()
+OTHER = ("sldprt sldasm slddrw ipt iam idw f3d f3z catpart catproduct catdrawing prt psm scad skp x_t x_b jt").split()
 SECONDS = 20  # to look for an example in a long history, and again to find the smallest files
 COMMITS, FILES = 5, 10  # to choose the example from
 
