@@ -243,10 +243,10 @@ class SelectionTest(unittest.TestCase):
         self.assertGreater(len(formats), 10)
         files = [f"part.{f}" for f in formats] + ["part.sldprt", "step", "partstep"]
         for text in "12":
-            self.commit({name: text for name in files})
+            self.commit({name: f"<mujoco>{text}</mujoco>" for name in files} | {"package.xml": f"<package>{text}</package>"})
         chosen, notes, _ = self.select(".")
         self.assertEqual({name for _, name in chosen}, set(files[:-3]))
-        self.assertIn("Skipped 3 changed files in formats that cannot be read.", notes)
+        self.assertIn("Skipped 4 changed files in formats that cannot be read.", notes)
 
     def test_mixed_folder(self):
         body = "".join(f"line {i}\n" for i in range(50))
@@ -1107,13 +1107,13 @@ esac""")
 
     def test_setup_pull_request(self):
         part = "CAD files/![x](y) <b>|`plate.step"
-        first = {part: "1", "b.step": "1", "print.stl": "1", "old.sldprt": "1", "x.F3D": "1", "notes.md": "1"}
+        first = {part: "1", "b.step": "1", "print.stl": "1", "old.sldprt": "1", "x.F3D": "1", "notes.md": "1", "arm.xml": "<mujoco/>", "package.xml": "<package/>"}
         edited = {**first, part: "2"}
         summary, comment, out = self.set_up([first, edited, {**edited, "notes.md": "2"}], paths="*", FAIL_ON="geometry_modified", STL_DIR="prints")
         example = self.rev("HEAD~2")
         for text in (summary, comment):
             self.assertIn(f"**{NAME}** · the review of CAD files is set up\n", text)
-            self.assertIn("\n3 files here can be reviewed: 2 STEP, 1 STL. A pull request that changes one of them gets a review.\n", text)
+            self.assertIn("\n4 files here can be reviewed: 2 STEP, 1 STL, 1 XML. A pull request that changes one of them gets a review.\n", text)
             self.assertIn("\n2 CAD files cannot be read: 1 F3D, 1 SLDPRT. Export such files as STEP, STL or DXF to have them reviewed.\n", text)
             answer, review = text.split("\n**Example, not a change in this pull request.** ")
             self.assertIn(f"This is the review of [`{example[:8]}`](https://github.com/owner/repo/commit/{example}), an earlier commit", review)

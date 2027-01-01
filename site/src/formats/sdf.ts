@@ -32,7 +32,7 @@ const shapes: Record<string, [name: string, count: number, otherwise?: string][]
   ellipsoid: [["radii", 3]],
   plane: [["normal", 3, "0 0 1"], ["size", 2, "1 1"]],
 };
-const drawn: typeof solids = {
+export const drawn: typeof solids = {
   ...solids,
   capsule: (r, length) => new CapsuleGeometry(r, length, 8, 24).rotateX(Math.PI / 2),
   cone: (r, length) => new ConeGeometry(r, length, 24).rotateX(Math.PI / 2),
@@ -42,10 +42,10 @@ const drawn: typeof solids = {
 const unplaced = () => new Unsupported("The file has a pose that cannot be worked out.");
 const template = () => new Unsupported("Expand the template to plain SDF before comparing.");
 // What a plugin holds is its own matter, and only compared as text.
-const templated = ({ name, a, text = "", children }: Tag): boolean => name !== "plugin" &&
+export const templated = ({ name, a, text = "", children }: Tag): boolean => name !== "plugin" &&
   (name.startsWith("xacro:") || [...Object.values(a), text].some((s) => /\$[{(]|\{\{|@[[({]/.test(s)) || children.some(templated));
 const meters = (name: string) => (["size", "radius", "length", "radii"].includes(name) ? " (m)" : "");
-const numeric = (text: string | undefined, count: number) => numbers(text, count).map(tidy).join(" ");
+export const numeric = (text: string | undefined, count: number) => numbers(text, count).map(tidy).join(" ");
 // No limit is written as inf, as a huge number and, for effort and velocity, as a negative one.
 function limit(name: string, text: string) {
   const infinite = /^([+-]?)inf(?:inity)?$/i.exec(text);
@@ -54,10 +54,11 @@ function limit(name: string, text: string) {
   return Math.abs(value) >= 1e16 ? (value < 0 ? "-inf" : "inf") : String(tidy(value));
 }
 // Roll, pitch and yaw. The ones of three.js are off by up to 0.0005 rad where the pitch is a right angle.
-function angles({ elements: [xx, xy, xz, , yx, yy, yz, , , , zz] }: Matrix4) {
+export function angles({ elements: [xx, xy, xz, , yx, yy, yz, , , , zz] }: Matrix4) {
   const flat = Math.hypot(xx, xy);
   return [flat > 1e-9 ? Math.atan2(yz, zz) : Math.atan2(yx, yy) * Math.sign(-xz), Math.atan2(-xz, flat), flat > 1e-9 ? Math.atan2(xy, xx) : 0];
 }
+export const flat = (m: Matrix4) => [...new Vector3().setFromMatrixPosition(m).toArray(), ...[0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => m.elements[i])];
 function yes(text = "") {
   if (!/^(true|false|1|0|)$/i.test(text)) throw new Error("Missing or invalid true or false.");
   return /^(true|1)$/i.test(text);
@@ -155,7 +156,6 @@ export function sdf(text: string): Document {
     const matrix = new Matrix4().makeRotationFromQuaternion(new Quaternion(...turn).normalize()).setPosition(...(xyz as [number, number, number]));
     return { xyz, turn: angles(matrix), frame, matrix };
   }
-  const flat = (m: Matrix4) => [...new Vector3().setFromMatrixPosition(m).toArray(), ...[0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => m.elements[i])];
   function write(item: Pick<Shape, "fields" | "places">, name: string, { xyz, turn, frame, matrix }: ReturnType<typeof pose>, place: Pick<Placed, "frame" | "implied">, model: Matrix4) {
     item.fields.set(name + " xyz (m)", xyz.map(tidy).join(" "));
     item.fields.set(name + " rpy (rad)", turn.map(tidy).join(" "));

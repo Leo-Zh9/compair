@@ -15,6 +15,7 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | Rhino 3DM (Beta) | Objects, layers, block instances, shape, placement and display colors | Surfaces, solids and extrusions are compared by the meshes that Rhino saved with them. See [Rhino files](#rhino-files). |
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. Default values and the order of visual and collision elements do not count as changes, and neither does rounding: lengths and angles that differ by up to 0.0000005 m or rad are equal, and other numbers, such as masses and mesh scales, by up to a billionth of their value. A joint with a new name between the same two links is listed as renamed. |
 | Gazebo SDF | The same as for URDF, and poses, frames, nested models and the second axis of a joint | SDFormat 1.3 to 1.12, with one model or one world. A pose is compared in the frame that it is written in, so only the element that was edited is listed. The same pose in another frame, in degrees or as a quaternion is no change, up to 0.000001. Expand includes first, for example with `gz sdf -p`. A template, a DOCTYPE or a pose that cannot be worked out is refused. Materials, sensors, plugins, lights, contact, physics and world settings are counted, and the report says when they differ. Compare an SDF only with an SDF. |
+| MuJoCo MJCF (.xml) | Bodies, joints, limits, axes, mass, inertia, geoms, sites, and the paths and scales of meshes | Values from default classes are worked out first, so moving a value into a class is no change. The same pose as another kind of angle, as a quaternion or as two end points is no change, up to 0.000002. A geom that collides with nothing is listed as visual, a colliding one in a group from 3 as collision, and any other as geom. Without names, bodies and joints are paired by what they hold and by their order. Planes, meshes and height fields are compared, but not drawn. Actuators, sensors, tendons, contact, colors, cameras, lights, flexible, composite and replicated bodies, plugins and all settings are counted, and the report says when they differ. Expand includes first. A template, a DOCTYPE, global coordinates or a scaled frame is refused, and so is an XML file that is neither a MuJoCo model nor a URDF. Compare a MuJoCo model only with a MuJoCo model. |
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
 | SVG | Layer, color, coordinates and sizes of paths, rectangles, circles, ellipses, lines, polylines and polygons | For laser cutting. Transforms, `viewBox`, `use` and `symbol` are applied. Texts and images are left out and counted. Clips, masks and filters are not applied, only counted. |
 | LightBurn LBRN2 or LBRN (Beta) | Cut layer, coordinates and sizes of rectangles, ellipses, paths and groups | Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted. |
@@ -33,7 +34,7 @@ For STEP pairs where both revisions are safely splittable and at least one cross
 
 A STEP file that is cut off, or in which something is missing that belongs to a shape or to the assembly, is refused when the text of the file shows it. The CAD kernel would leave out parts of it, and they would seem to be removed. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. Parts of an assembly that are STEP files of their own are not opened, and the report says so. Export the assembly as one file to compare them.
 
-A DAE, glTF or GLB file that holds less than it announces is refused too, and so is an OBJ file that ends within a line. Zero bytes in the text of a DAE, OBJ, 3MF, URDF or SDF file are damage as well. A STEP, IGES, BREP or OBJ file that is something else, such as the error page of a website, is refused as such. A STEP, IGES, BREP, OBJ, DAE or glTF file without a shape says so, and so does one that holds only lines or points. A STEP file in XML, a compressed IGES file and a binary BREP file are sound, but cannot be read. An OBJ file does not say how much it holds. When it ends with corners that no face uses, the report says that it may be cut off. A cut between two faces cannot be seen.
+A DAE, glTF or GLB file that holds less than it announces is refused too, and so is an OBJ file that ends within a line. Zero bytes in the text of a DAE, OBJ, 3MF, URDF, SDF or MuJoCo file are damage as well. A STEP, IGES, BREP or OBJ file that is something else, such as the error page of a website, is refused as such. A STEP, IGES, BREP, OBJ, DAE or glTF file without a shape says so, and so does one that holds only lines or points. A STEP file in XML, a compressed IGES file and a binary BREP file are sound, but cannot be read. An OBJ file does not say how much it holds. When it ends with corners that no face uses, the report says that it may be cut off. A cut between two faces cannot be seen.
 
 ## Read the evidence
 
@@ -136,14 +137,15 @@ To have the Action run on pull requests that only change a DWG, add `- "**/*.[dD
 
 Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm-v1.urdf) and [arm-v2.urdf](../site/public/examples/arm-v2.urdf). Select a mass or a joint limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded. Plugins, transmissions, sensors and other elements that are not compared are counted, and the report says when they differ between the files.
 
-Expand macros in a trusted ROS workspace before review. Xacro, includes and expressions from a pull request are never executed. Do the same with the includes of an SDF.
+Expand macros in a trusted ROS workspace before review. Xacro, includes and expressions from a pull request are never executed. Do the same with the includes of an SDF or a MuJoCo model. The `compile` tool comes with MuJoCo.
 
 ```sh
 xacro robot.urdf.xacro > robot.urdf
 gz sdf -p model.sdf > expanded.sdf
+compile scene.xml expanded.xml
 ```
 
-For repositories that store both files, scope the Action to the generated URDF and the mesh paths. A file with raw macros is listed as not compared.
+For repositories that store both files, scope the Action to the generated URDF and the mesh paths. A file with raw macros is listed as not compared. Of the XML files, the Action only takes MuJoCo models.
 
 ## Rhino files
 

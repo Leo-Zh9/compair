@@ -26,6 +26,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "URDF", extensions: ["urdf"], family: "robot", group: "structured" },
   { name: "Expanded Xacro", extensions: ["xacro"], family: "robot", group: "structured" },
   { name: "Gazebo SDF", extensions: ["sdf"], family: "robot", group: "structured" },
+  { name: "MuJoCo MJCF", extensions: ["xml"], family: "robot", group: "structured" },
   { name: "ASCII DXF", extensions: ["dxf"], family: "drawing", group: "structured" },
   { name: "AutoCAD DWG", extensions: ["dwg"], family: "drawing", group: "structured", beta: true },
   { name: "SVG", extensions: ["svg"], family: "drawing", group: "structured" },

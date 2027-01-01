@@ -20,7 +20,7 @@ const sections = [
 const families = [
   { label: "CAD exports", formats: browserFormats.filter(f => f.group === "cad"), note: "Part, placement, shape and quantity changes. Names and assemblies depend on the export." },
   { label: "3D meshes", formats: browserFormats.filter(f => f.group === "mesh"), note: "Static surfaces and placements. Use self-contained files. Textures, alternative poses and some slicer or format-specific features are not compared." },
-  { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro and SDF includes first; external mesh contents are not read." },
+  { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro and the includes of SDF and MuJoCo files first; external mesh contents are not read." },
   { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "Model space of ASCII DXF and AutoCAD DWG, and the outlines of SVG and LightBurn files for laser cutting. Text and images are not visualized; limitations are reported. 3D solids in a DWG are not read. Cut settings are not compared." },
   { label: "Circuit boards", formats: browserFormats.filter(f => f.family === "board"), note: "Boards from KiCad 5 or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
 ];

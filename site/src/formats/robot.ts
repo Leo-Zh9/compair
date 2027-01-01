@@ -78,8 +78,9 @@ function implied({ name, a }: Tag) {
 // A number without the rounding errors of the program that computed it: 6.123e-17 is 0.
 export const tidy = (n: number) => (Math.abs(n) < 1e-15 ? 0 : +n.toPrecision(12));
 // Lengths and angles are often written with six decimals. Those within half of the last one are equal, in m and
-// rad. Masses, inertia, ratios and the like can be far smaller than that, so they only allow rounding errors.
-const measure = /(?:xyz|rpy|size|radius|radii|normal|length|lower|upper|limit|rising|falling|offset)(?: \(.*\))?$/;
+// rad, also where the difference itself is rounded. Masses, inertia, ratios and the like can be far smaller than that,
+// so they only allow rounding errors.
+const measure = /(?:xyz|rpy|size|radius|radii|normal|length|lower|upper|limit|rising|falling|offset|ref)(?: \(.*\))?$/;
 const words = /(?:link|joint|filename|name|type|uri|submesh|_to|_in|_frame|_body)$/;
 // The new value of a field, with the old number where the two only differ by that.
 function settled(field: string, old: string, value: string) {
@@ -87,7 +88,7 @@ function settled(field: string, old: string, value: string) {
   if (words.test(field) || before.length !== after.length) return value;
   return after.map((now, i) => {
     const [a, b] = [Number(before[i]), Number(now)];
-    return Math.abs(a - b) <= (measure.test(field) ? 5e-7 : 1e-9 * Math.max(Math.abs(a), Math.abs(b))) ? before[i] : now;
+    return Math.abs(a - b) <= (measure.test(field) ? 5.000001e-7 : 1e-9 * Math.max(Math.abs(a), Math.abs(b))) ? before[i] : now;
   }).join(" ");
 }
 
@@ -175,7 +176,8 @@ const known: Record<string, string[]> = {
 // one of the child link of a joint, which has a row of its own.
 export type Placed = { frame: string; implied?: boolean; own: number[]; model: number[] };
 type Places = { fields: Map<string, string>; places?: Map<string, Placed> };
-export type Shape = Places & { kind: string; name?: string };
+// The label is what a shape is listed as, if that is not its kind.
+export type Shape = Places & { kind: string; name?: string; label?: string };
 export type Item = RecordItem & Places & { shapes?: Shape[] };
 
 // A pose can be written in another frame, in degrees or as a quaternion, and mean the same. Then it keeps its old text.
@@ -198,6 +200,23 @@ function samePlaces(a: Places, b: Places) {
   }
 }
 
+// For each old and new thing of a pair its place in the old list. An earlier key goes first, and an empty one pairs nothing.
+export function pair<T>(old: T[], next: T[], keys: ((t: T) => string)[]) {
+  const match = new Map<T, number>();
+  for (const key of keys) {
+    const free = new Map<string, T[]>();
+    for (const s of next) {
+      const k = match.has(s) ? "" : key(s);
+      if (k && !free.get(k)?.push(s)) free.set(k, [s]);
+    }
+    old.forEach((s, i) => {
+      const same = match.has(s) ? undefined : free.get(key(s))?.shift();
+      if (same) match.set(s, i).set(same, i);
+    });
+  }
+  return match;
+}
+
 // Pair the visual and collision elements of each link: equal ones first, then by name, by geometry
 // and by order. Add their fields under the number of the old file. New ones get the numbers after that.
 export function matchShapes(a: Document, b: Document, unwritten = defaults) {
@@ -205,27 +224,18 @@ export function matchShapes(a: Document, b: Document, unwritten = defaults) {
     const before = a.items.get(id);
     if (!before) continue;
     samePlaces(before, after);
-    for (const kind of ["visual", "collision"]) {
+    for (const kind of ["visual", "collision", "geom", "site"]) {
       const [old, next] = [before, after].map((item: Item) => item.shapes?.filter((s) => s.kind === kind) ?? []);
-      const match = new Map<Shape, number>();
       const text = (s: Shape, only = "") => JSON.stringify([...s.fields].filter(([k]) => k !== "name" && k.startsWith(only)).sort());
       const named = (s: Shape) => s.name ?? "";
-      for (const key of [(s: Shape) => named(s) + text(s), (s: Shape) => text(s), named, (s: Shape) => text(s, "geometry "), () => "any"]) {
-        const free = new Map<string, Shape[]>();
-        for (const s of next) {
-          const k = key(s);
-          if (match.has(s) || !k) continue;
-          if (!free.get(k)?.push(s)) free.set(k, [s]);
-        }
-        old.forEach((s, i) => {
-          const same = match.has(s) ? undefined : free.get(key(s))?.shift();
-          if (same) match.set(s, i).set(same, i);
-        });
+      const match = pair(old, next, [(s) => named(s) + text(s), (s) => text(s), named, (s) => text(s, "geometry "), () => "any"]);
+      for (const [s, i] of match) if (old[i] !== s) {
+        samePlaces(old[i], s);
+        s.label = old[i].label;
       }
-      for (const [s, i] of match) if (old[i] !== s) samePlaces(old[i], s);
       let count = old.length;
       const write = (item: RecordItem, s: Shape, i: number) => {
-        for (const [k, v] of s.fields) item.fields.set(kind + (i ? " " + (i + 1) : "") + " " + k, v);
+        for (const [k, v] of s.fields) item.fields.set((s.label ?? kind) + (i ? " " + (i + 1) : "") + " " + k, v);
       };
       old.forEach((s, i) => write(before, s, i));
       next.forEach((s) => write(after, s, match.get(s) ?? count++));

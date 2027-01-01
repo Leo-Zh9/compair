@@ -23,6 +23,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are excluded."],
   [any(/^sdf$/),
     "SDF compares declared properties. Expand includes first. Referenced mesh contents and simulation behavior are excluded."],
+  [any(/^xml$/),
+    "MuJoCo models are compared by their declared properties. Expand includes first. Referenced mesh contents and simulation behavior are excluded."],
   [any(/^dxf$/),
     "ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place."],
   [any(/^svg$/),

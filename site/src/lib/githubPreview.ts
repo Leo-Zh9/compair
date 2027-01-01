@@ -224,8 +224,9 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     omitted.length ? `${showing(files.length, total)} Not shown: ${list(omitted)}.` : "",
     cut,
   );
-  // A large mixed listing opens on a model.
-  const index = files.length > 3 ? Math.max(0, files.findIndex(file => kind(file.next) === "model")) : 0;
+  // A large mixed listing opens on a model. Most XML files are no robots, so they come last.
+  const model = files.length > 3 ? files.findIndex(file => kind(file.next) === "model") : -1;
+  const index = Math.max(0, model < 0 ? files.findIndex(file => ext(file.next) !== "xml") : model);
   return {
     repo, pr, run: "", base, head, files, settings: defaults, index, note,
     ...(omitted.length && { omitted }), ...((omitted.length || cut) && { total }),
