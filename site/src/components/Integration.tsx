@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { seen } from "@/lib/analytics";
-import { DOCS_URL, SOURCE_URL } from "@/lib/site";
+import { DOCS_URL, SITE_URL, SOURCE_URL } from "@/lib/site";
 import { glideHeight } from "./glideHeight";
 
 function makeWorkflow(detail: string) {
@@ -50,7 +50,7 @@ jobs:
         env:
           PR: \${{ github.event.pull_request.html_url }}
         run: |
-          echo "[Compare local files](https://compair-cad.vercel.app/studio/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
+          echo "[Compare local files](${SITE_URL}studio/?files=1#source=$PR)" >> "$GITHUB_STEP_SUMMARY"`;
 }
 
 function Integration() {

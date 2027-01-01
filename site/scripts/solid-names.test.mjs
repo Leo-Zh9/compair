@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import occt from "occt-import-js";
 import { flatten } from "../src/approx/flatten.ts";
 import { compare } from "../src/formats/compare.ts";
-import { nameSolids } from "../src/formats/solidNames.ts";
+import { nameSolids } from "../src/formats/step/solidNames.ts";
 import { delta, facts, groupsFor, groupText, rowText } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 

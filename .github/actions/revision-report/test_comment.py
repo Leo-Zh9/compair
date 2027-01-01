@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from render_comment import NAME, code, describe, preview_links, render, render_setup
+from render_comment import NAME, SITE, code, describe, preview_links, render, render_setup
 import result_file
 
 
@@ -78,7 +78,7 @@ class CommentTest(unittest.TestCase):
         # The page asks for both numbers. A push has no pull request.
         for numbers in (dict(run="1"), dict(pr="6"), dict(pr="0", run="1")):
             body = render(data, "standard", None, **numbers, **args)
-            self.assertNotIn("compair-cad.vercel.app/compare", body)
+            self.assertNotIn(SITE + "compare", body)
             self.assertIn(f"[`arm.step`](https://github.com/owner/repo/blob/{'b' * 40}/arm.step)", body)
         # One name that the page refuses must not take the link from the other files.
         data["files"][0].update(basePath="\ufffd.step", headPath="\ufffd.step")
@@ -265,7 +265,7 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        links = re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", body)
+        links = re.findall(re.escape(SITE) + r"studio/[^ )]+", body)
         self.assertEqual(len(links), 7)
         self.assertEqual(parse_qs(urlparse(links[0]).fragment)["new"], ["0.stp", "1.stp", "2.stp"])
         for i, link in enumerate(links[1:]):
@@ -290,7 +290,7 @@ class CommentTest(unittest.TestCase):
         # One more character in each path, until the third and then the second file no longer fits.
         for length in range(200, 420):
             long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
-            for link in re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
+            for link in re.findall(re.escape(SITE) + r"studio/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
                 self.assertIn("&total=6", link)
                 self.assertLessEqual(len(link + "&index=2"), 1800)
         brief = render(data, "brief", "url", **args)
@@ -817,7 +817,7 @@ class CommentTest(unittest.TestCase):
         change = dict(category="geometry_inconclusive", name="ring", evidence={"max_sample_mm": 0.3, "remeshed": True})
         body = render(report(dict(file(), basePath="ring.stl", headPath="ring.stl", report={"changes": [change]})), "standard", "url")
         self.assertIn("`ring` · **shape inconclusive**, an export with other settings can explain the difference", body)
-        self.assertIn("May have changed, check before printing (1)", body)
+        self.assertIn("May have changed, check yourself before printing (1)", body)
 
     def test_columns_without_values_are_left_out(self):
         two, four = "| File | Change |\n| --- | --- |\n", "| File | Change | Before | After |\n| --- | --- | ---: | ---: |\n"
@@ -856,7 +856,7 @@ class CommentTest(unittest.TestCase):
             return [line for line in body[:table if table > 0 else None].splitlines() if line.startswith("- ")]
         def remark(kind, differs=True):
             return {"remarks": [{"kind": kind, "text": "Words.", "differs": differs}]}
-        again, unknown, same = "- **Print again (1)**: ", "- **May have changed, check before printing (1)**: ", "- **Same shape (1)**: "
+        again, unknown, same = "- **Print again (1)**: ", "- **May have changed, check yourself before printing (1)**: ", "- **Same shape (1)**: "
         proof = {"same_triangles": True}
         for file_, want in (
             (item("a.stl", "geometry_modified"), again), (item("a.STL", "geometry_modified", state="review_required"), again),
@@ -936,7 +936,7 @@ class CommentTest(unittest.TestCase):
         rest = [item(f"{'ü' * 100}{i}.stl") for i in range(300)]
         added = [{"fileStatus": "A", "headPath": f"{'ë' * 100}{i}.stl", "state": "added"} for i in range(300)]
         body = render(report(*long, *late, *added, *rest), "full", "url", repo="https://github.com/owner/repo", public=True, pr="5", run="1")
-        for label, group in (("Print again", long), ("May have changed, check before printing", late), ("New", added)):
+        for label, group in (("Print again", long), ("May have changed, check yourself before printing", late), ("New", added)):
             line = next(line for line in body.splitlines() if line.startswith(f"- **{label} (300)**: "))
             self.assertTrue(line.endswith(f", and {300 - line.count('.stl')} more"))
             self.assertGreater(line.count(".stl"), 5)
