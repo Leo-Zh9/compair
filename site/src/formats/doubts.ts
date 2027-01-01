@@ -29,11 +29,12 @@ function area(p: ParsedPart) {
   return sums;
 }
 
-// How much a model grew or shrank as a whole, when its sides and its surface say the same.
+// How much a model of several parts grew or shrank as a whole, when its sides and its surface say the same. One part
+// alone may well have been edited like that.
 function proportional(a: Parsed, b: Parsed, old: number[], now: number[]) {
   const surface = (parts: ParsedPart[]) => parts.reduce((sum, p) => sum + area(p).at(-1)!, 0);
   const by = now[2] / old[2], slack = Math.abs(by - 1) / 20;
-  if (a.parts.length !== b.parts.length || !(slack > 0.0001) || !now.every((side, i) => near(side, old[i] * by, slack))) return;
+  if (a.parts.length < 2 || a.parts.length !== b.parts.length || !(slack > 0.0001) || !now.every((side, i) => near(side, old[i] * by, slack))) return;
   if (!near(Math.sqrt(surface(b.parts) / surface(a.parts)), by, slack)) return;
   return `${Number((100 * Math.abs(by - 1)).toPrecision(3))}% ${by > 1 ? "larger" : "smaller"}`;
 }
