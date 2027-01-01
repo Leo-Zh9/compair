@@ -32,7 +32,8 @@ const size = (shape: Shape) => {
 // The corners of both that are at one place, as the longest run that has the same order in both
 function kept(a: Corner[], b: Corner[], shift: Point, reach: number) {
   const cell = (v: number) => Math.floor(v / (10 * reach) + 0.37),
-    place = (x: number, y: number) => cell(x) * 2 ** 26 + cell(y), // two far cells can share a number, so the distance decides
+    [left, low] = b[0]?.at.map(cell) ?? [0, 0], // counted from here, as large numbers lose their last digits
+    place = (x: number, y: number) => (cell(x) - left) * 2 ** 26 + cell(y) - low, // two cells can share a number, so the distance decides
     places = new Map<number, number[]>();
   b.forEach(({ at: [x, y] }, j) => {
     const key = place(x, y);

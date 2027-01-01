@@ -35,7 +35,8 @@ const fewest = 10; // entities. In a smaller drawing they speak for themselves.
 const most = 200_000; // votes. Of thousands of equal circles, some from all over the drawing vote for the others.
 
 // Each pair of entities that look alike votes for the move between them. The best moves of all are tried.
-// A turn that cannot win is not counted: with too few alike, or no more than an earlier turn has votes.
+// A turn is not counted when it can neither win nor be taken before the winner, see onSheet: with too few alike,
+// or no more than an earlier turn has votes.
 function candidates(old: Entity[], now: Entity[], least: number) {
   const found: { sheet: Sheet; votes: number }[] = [];
   const alike = new Map<string, Point[]>();
@@ -45,7 +46,7 @@ function candidates(old: Entity[], now: Entity[], least: number) {
   }
   for (const sheet of simplest) {
     const looks = old.map((a) => look(a, sheetPlace(sheet))).filter(([key]) => alike.has(key));
-    if (looks.length < least || looks.length <= Math.max(0, ...found.map(({ votes }) => votes))) continue;
+    if (looks.length < 0.95 * least || looks.length <= Math.max(0, ...found.map(({ votes }) => votes))) continue;
     const equal = (i: number) => alike.get(looks[i][0])!.length, mixed = (i: number) => (i * 7919) % looks.length;
     const order = looks.map((_, i) => i).sort((i, k) => equal(i) - equal(k) || mixed(i) - mixed(k)); // the rare ones first
     let [left, voted] = [most, 0];
