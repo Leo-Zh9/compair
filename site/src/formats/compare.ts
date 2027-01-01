@@ -66,7 +66,7 @@ export function check(parsed: Parsed, name: string) {
       !positions.every(Number.isFinite) ||
       index.some((i) => i >= positions.length / 3)
     )
-      throw new Error("Invalid vertices or triangles.");
+      throw new Error("Invalid vertices or triangles. Export the file again.");
   }
 }
 

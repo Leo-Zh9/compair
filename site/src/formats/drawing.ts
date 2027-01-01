@@ -197,7 +197,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       return skip(type === "VIEWPORT" && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
     const shown = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
     if (!at && onPaper()) return skip("layout shape");
-    if (!shown && !known.has(type)) throw new Error("Unknown DXF entity.");
+    if (!shown && !known.has(type)) throw new Error("Unknown DXF entity. Export the file again.");
     if (!shown) {
       const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : type === "VIEWPORT" ? " in model space or a block" : "");
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
@@ -427,7 +427,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
       scale = lengths.get(id) ?? scale;
     } else if (type) {
-      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read.");
+      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read. Export the file again.");
       if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
         const name = valueOf(type, code), short = fewer?.digits.get(name);
         const whole = value;

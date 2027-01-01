@@ -109,19 +109,19 @@ function read(model: Uint8Array, unmeasured: Unmeasured) {
     switch (element) {
       case "model":
         scale = scales.get(a.unit ?? "millimeter") ?? 0;
-        if (!scale) throw new Error("Unsupported 3MF unit.");
+        if (!scale) throw new Error("Unsupported 3MF unit. Export the file again.");
         production = Object.keys(a).filter((k) => a[k] === productionSpace).map((k) => k.replace(/^xmlns:/, ""));
         if (a.requiredextensions?.trim().split(/\s+/).some((prefix) => !production.includes(prefix)))
           refused = "The 3MF model needs an extension. Export a plain 3MF model.";
         break;
       case "object":
-        if (!a.id || objects.has(a.id) || current) throw new Error("Invalid 3MF object.");
+        if (!a.id || objects.has(a.id) || current) throw new Error("Invalid 3MF object. Export the file again.");
         current = { name: a.name || "Object " + a.id, unnamed: !a.name, p: [], index: [], refs: [] };
         objects.set(a.id, current);
         break;
       case "vertex":
         for (const n of [a.x, a.y, a.z].map(Number)) {
-          if (current && !Number.isFinite(n)) throw new Error("Invalid 3MF vertex.");
+          if (current && !Number.isFinite(n)) throw new Error("Invalid 3MF vertex. Export the file again.");
           current?.p.push(n);
         }
         break;
@@ -129,7 +129,7 @@ function read(model: Uint8Array, unmeasured: Unmeasured) {
         for (const k of ["v1", "v2", "v3"]) {
           const id = Number(a[k]);
           if (!Number.isInteger(id) || id < 0 || id >= (current?.p.length ?? 0) / 3)
-            throw new Error("Invalid 3MF triangle.");
+            throw new Error("Invalid 3MF triangle. Export the file again.");
           current!.index.push(id);
         }
         break;
@@ -245,7 +245,7 @@ function piece({ p, index }: Object3MF, { first, last }: Volume) {
 export function threeMF(bytes: Uint8Array) {
   const unmeasured: Unmeasured = new Map();
   const models = new Map([...unzip(bytes, isModel)].map(([name, data]) => [name, read(data, unmeasured)]));
-  if (!models.size) throw new Error("Missing 3MF model.");
+  if (!models.size) throw new Error("Missing 3MF model. Export the file again.");
   const beside = unzip(bytes, /^_rels\/\.rels$|^metadata\/(?:model_settings|slic3r_pe_model)\.config$/i);
   let slicer = settings(undefined),
     warning: string | undefined;

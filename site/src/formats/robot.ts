@@ -9,7 +9,7 @@ import type { Document, RecordItem } from "./records.ts";
 export type Tag = { name: string; a: Record<string, string>; children: Tag[]; text?: string };
 export const child = (tag: Tag, name: string) => tag.children.find((t) => t.name === name);
 export const required = (value: string | undefined) => {
-  if (!value?.trim()) throw new Error("Missing robot field.");
+  if (!value?.trim()) throw new Error("Missing robot field. Correct the file or export it again.");
   return value;
 };
 export function tree(text: string) {
@@ -333,7 +333,7 @@ export function robot(text: string): Document {
     items.set(id, item);
   }
   if (!links.size || parents.size !== links.size - 1 || [...parents.keys()].some((k) => !links.has(k)))
-    throw new Error("Expected a connected URDF link tree.");
+    throw new Error("Expected a connected URDF link tree. Correct the file or export it again.");
   const world = new Map<string, Matrix4>(),
     active = new Set<string>();
   function frame(name: string): Matrix4 {
@@ -368,7 +368,7 @@ export function robot(text: string): Document {
       const sizes = { box: () => numbers(geo.a.size, 3), sphere: () => numbers(geo.a.radius, 1),
         cylinder: () => [...numbers(geo.a.radius, 1), ...numbers(geo.a.length, 1)] }[geo.name];
       const shape = sizes && solids[geo.name](...sizes());
-      if (!shape) throw new Error("Unsupported URDF primitive.");
+      if (!shape) throw new Error("Unsupported URDF primitive. Correct the file or export it again.");
       if (
         t.name === "visual" ||
         !tag.children.some((c) => c.name === "visual" && child(c, "geometry")?.children[0]?.name !== "mesh")

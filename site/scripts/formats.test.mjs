@@ -1702,7 +1702,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
     }
     // The file chooses its entity types, so an unknown one is not repeated.
     const hostile = file("plate.dxf", dxf("![x](https://example.com)"));
-    assert.deepEqual(review(hostile, hostile), { status: 2, stdout: "", stderr: "The files could not be compared. Unknown DXF entity.\n" });
+    assert.deepEqual(review(hostile, hostile), { status: 2, stdout: "", stderr: "The files could not be compared. Unknown DXF entity. Export the file again.\n" });
     const drawing = file("plate.dxf", binary), torn = file("plate.dxf", binary.slice(0, 20));
     assert.deepEqual([review(drawing, drawing), review(drawing, torn), review(torn, drawing)].map((r) => r.status), [65, 2, 2]);
   } finally {

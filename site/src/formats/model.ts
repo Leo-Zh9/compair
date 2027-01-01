@@ -255,7 +255,7 @@ export async function rhinoModels(files: Input[], { rhino: start, limit }: Reade
   });
   if (!module) throw new Error("Rhino files cannot be read here.");
   return rhino(files, module, (file, read) => {
-    const { result, short, stopped } = watched(read, limit?.bytes ?? 1e9, () => limit?.over(file) ?? "These Rhino files need too much memory.");
+    const { result, short, stopped } = watched(read, limit?.bytes ?? 1e9, () => limit?.over(file) ?? "These Rhino files need too much memory. Choose smaller ones, or save them again in Rhino.");
     if (!result || short || stopped) throw new Error(stopped ?? unreadable("3dm"));
     return result;
   });
@@ -380,7 +380,7 @@ export async function model(
         throw new Unsupported("Export the glTF without extensions. It uses one that is not supported, listed under extensionsUsed in the file.");
       for (const a of json.accessors ?? [])
         if (!Number.isInteger(a.count) || a.count < 0 || a.count > 6000000)
-          throw new Error("Invalid or oversized glTF accessor.");
+          throw new Error("Invalid or oversized glTF accessor. Export the file again.");
       const selected = json.scene === undefined ? 0 : json.scene;
       if (
         !Number.isInteger(selected) ||

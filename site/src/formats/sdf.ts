@@ -39,7 +39,7 @@ const drawn: typeof solids = {
   ellipsoid: (x, y, z) => new SphereGeometry(1, 20, 14).scale(x, y, z),
 };
 
-const unplaced = () => new Unsupported("The file has a pose that cannot be worked out.");
+const unplaced = () => new Unsupported("The file has a pose that cannot be worked out. Correct the file or export it again.");
 const template = () => new Unsupported("Expand the template to plain SDF before comparing.");
 // What a plugin holds is its own matter, and only compared as text.
 const templated = ({ name, a, text = "", children }: Tag): boolean => name !== "plugin" &&

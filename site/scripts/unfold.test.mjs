@@ -42,7 +42,7 @@ test("a glTF is refused when its scene places nodes too often or its accessors a
   await assert.rejects(open("a.gltf", gltf([0], [{ mesh: 0 }], { meshes: [{ primitives: Array(50000).fill({ attributes: { POSITION: 0 } }) }] })), many);
   const empty = (count) => ({ accessors: [{ count }, { count, bufferView: 0 }, { count }] });
   checkGltf(empty(3e6));
-  assert.throws(() => checkGltf(empty(3e6 + 1)), { message: "Invalid or oversized glTF accessor." });
+  assert.throws(() => checkGltf(empty(3e6 + 1)), { message: "Invalid or oversized glTF accessor. Export the file again." });
   checkGltf({});
 });
 
