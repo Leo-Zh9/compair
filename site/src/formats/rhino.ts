@@ -54,7 +54,7 @@ function counted(bytes: Uint8Array) {
           if (size(i) < 0 || i + head + size(i) > end) throw damaged(); // openNURBS can take a minute over this
           const record = view.getUint32(i, true);
           if ([0x20008070, 0x20008060].includes(record)) objects++; // objects and lights
-          if ([0x20008070, 0x20008060, 0x20008050].includes(record)) inside(i + head, i + head + size(i)); // and layers
+          if ([0x20008070, 0x20008060, 0x20008050, 0x20008040, 0x20008076].includes(record)) inside(i + head, i + head + size(i)); // and layers, materials and blocks
         }
       at = end;
     }
