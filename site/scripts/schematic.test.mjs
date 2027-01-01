@@ -69,6 +69,16 @@ test("a wire that was cut and one that now ends elsewhere change a connection", 
     ["R3 pin 1 · connection | Property changed | net of R1 pin 1 → not connected", "1 wire, net of R1 pin 1 | Removed"]);
 });
 
+test("a pin stays on its net when the others on it are exchanged", async () => {
+  const all = [resistor("R1", 10, 10, { own: r1 }), resistor("R2", 10, 20, { own: r2 }), resistor("R3", 10, 30, { own: r3 }), resistor("U1", 40, 10, { own: l1 })];
+  const out = [wire(20, 10, 37.46, 10), label("OUT", 30, 10)], pair = [wire(12.54, 20, 20, 20), wire(12.54, 30, 20, 30), wire(20, 20, 20, 30)];
+  const lines = await rows([...all, ...out, ...pair, wire(12.54, 10, 20, 10)], [...all, ...out, ...pair, wire(20, 10, 20, 20)]);
+  assert.deepEqual(lines.filter((line) => line.includes("connection")).sort(), [
+    "R1 pin 2 · connection | Property changed | OUT → not connected",
+    "R2 pin 2, R3 pin 2 · connection | Property changed | net of R2 pin 2 → OUT",
+  ]);
+});
+
 test("wires that only cross are not joined, and the same name joins two wires", async () => {
   const cross = [resistor("R1", 10, 10, { own: r1 }), wire(12.54, 10, 30, 10), resistor("R2", 22.54, 20, { own: r2 }), wire(20, 20, 20, 0)];
   assert.deepEqual(await rows(cross, [...cross, "(no_connect (at 90 90))"]), ["1 no-connect flag | Added"]);

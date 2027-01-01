@@ -183,7 +183,7 @@ export function compareSchematics(a: Schematic, b: Schematic) {
   texts(a.labels, b.labels, ({ kind }) => kind, titled, "Labels");
 
   // Connections. Nets are paired by the pins that both files have, and a pin that is now in the partner of another net has
-  // another connection.
+  // another connection. Nets with the same name go first.
   const before = netsOf(a), after = netsOf(b), [old, now] = [before.of, after.of];
   const shared = new Map<Net, Map<Net, number>>();
   for (const [p, q] of partners) {
@@ -193,7 +193,7 @@ export function compareSchematics(a: Schematic, b: Schematic) {
   }
   const known = new Set(partners.values()), same = new Map<Net, Net>(), taken = new Set<Net>();
   const named = (p: Net, q: Net) => +p.names.some(({ text }) => q.names.some((other) => other.text === text));
-  for (const [from, to] of [...shared].flatMap(([from, all]) => [...all].map(([to, n]) => [from, to, n, named(from, to)] as const)).sort((x, y) => y[2] - x[2] || y[3] - x[3]))
+  for (const [from, to] of [...shared].flatMap(([from, all]) => [...all].map(([to, n]) => [from, to, n, named(from, to)] as const)).sort((x, y) => y[3] - x[3] || y[2] - x[2]))
     if (!same.has(from) && !taken.has(to)) {
       same.set(from, to);
       taken.add(to);
