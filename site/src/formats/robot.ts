@@ -1,4 +1,4 @@
-import { BoxGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
+import { BoxGeometry, type BufferGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { SaxesParser } from "saxes";
 import { maxParts } from "./limits.ts";
 import { numbers, fromGeometry } from "./parts.ts";
@@ -6,23 +6,21 @@ import { Unsupported } from "./unsupported.ts";
 import { addPiece, type Unmeasured } from "./helpers.ts";
 import type { Document, RecordItem } from "./records.ts";
 
-type Tag = { name: string; a: Record<string, string>; children: Tag[]; text?: string };
-const child = (tag: Tag, name: string) => tag.children.find((t) => t.name === name);
-const required = (value: string | undefined) => {
+export type Tag = { name: string; a: Record<string, string>; children: Tag[]; text?: string };
+export const child = (tag: Tag, name: string) => tag.children.find((t) => t.name === name);
+export const required = (value: string | undefined) => {
   if (!value?.trim()) throw new Error("Missing robot field.");
   return value;
 };
-function parse(text: string) {
+export function tree(text: string) {
   const root: Tag = { name: "", a: {}, children: [] },
     stack = [root];
   const parser = new SaxesParser();
-  let n = 0,
-    macros = false;
+  let n = 0;
   parser.on("doctype", () => {
-    throw new Error("XML entities are disabled.");
+    throw new Unsupported("Save the file without a DOCTYPE before comparing.");
   });
   parser.on("opentag", ({ name, attributes: a }) => {
-    if (name.includes(":") || Object.values(a).some((s) => /\$[{(]/.test(s))) macros = true;
     if (stack.length > 64 || ++n > 100000) throw new Error("Robot description is too large.");
     const node: Tag = { name, a, children: [] };
     stack.at(-1)!.children.push(node);
@@ -38,8 +36,13 @@ function parse(text: string) {
   parser.on("text", written);
   parser.on("cdata", written);
   parser.write(text).close();
-  // Only now, so that a damaged file is reported as damaged.
-  if (macros) throw new Unsupported("Expand Xacro locally to URDF before comparing. Macros and includes are disabled.");
+  return root;
+}
+const macros = ({ name, a, children }: Tag): boolean =>
+  name.includes(":") || Object.values(a).some((s) => /\$[{(]/.test(s)) || children.some(macros);
+function parse(text: string) {
+  const root = tree(text);
+  if (macros(root)) throw new Unsupported("Expand Xacro locally to URDF before comparing. Macros and includes are disabled.");
   const robot = child(root, "robot");
   if (!robot) throw new Error("Expected a URDF robot.");
   return robot;
@@ -49,11 +52,14 @@ function pose(tag: Tag) {
   const origin = child(tag, "origin")?.a;
   const [x, y, z] = numbers(origin?.xyz ?? "0 0 0", 3);
   const [roll, pitch, yaw] = numbers(origin?.rpy ?? "0 0 0", 3);
-  return new Matrix4().makeRotationFromEuler(new Euler(roll, pitch, yaw, "ZYX")).setPosition(x, y, z);
+  return placement([x, y, z], [roll, pitch, yaw]);
 }
+export const placement = ([x, y, z]: number[], [roll, pitch, yaw]: number[]) =>
+  new Matrix4().makeRotationFromEuler(new Euler(roll, pitch, yaw, "ZYX")).setPosition(x, y, z);
 
 // What the URDF specification says about a value that is not written.
-const defaults: Record<string, Record<string, string>> = {
+export type Defaults = Record<string, Record<string, string>>;
+const defaults: Defaults = {
   origin: { xyz: "0 0 0", rpy: "0 0 0" },
   mesh: { scale: "1 1 1" },
   axis: { xyz: "1 0 0" },
@@ -70,11 +76,11 @@ function implied({ name, a }: Tag) {
 }
 
 // A number without the rounding errors of the program that computed it: 6.123e-17 is 0.
-const tidy = (n: number) => (Math.abs(n) < 1e-15 ? 0 : +n.toPrecision(12));
+export const tidy = (n: number) => (Math.abs(n) < 1e-15 ? 0 : +n.toPrecision(12));
 // Lengths and angles are often written with six decimals. Those within half of the last one are equal, in m and
 // rad. Masses, inertia, ratios and the like can be far smaller than that, so they only allow rounding errors.
-const measure = /(?:xyz|rpy|size|radius|length|lower|upper|limit|rising|falling|offset)(?: \(.*\))?$/;
-const words = /(?:link|joint|filename|name|type)$/;
+const measure = /(?:xyz|rpy|size|radius|radii|normal|length|lower|upper|limit|rising|falling|offset)(?: \(.*\))?$/;
+const words = /(?:link|joint|filename|name|type|uri|submesh|_to|_in|_frame|_body)$/;
 // The new value of a field, with the old number where the two only differ by that.
 function settled(field: string, old: string, value: string) {
   const [before, after] = [old, value].map((v) => v.split(" "));
@@ -156,8 +162,8 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
 }
 
 // An element as one text, whatever the order of its attributes and its spaces.
-const canonical = ({ name, a, text = "", children }: Tag): string =>
-  JSON.stringify([name, Object.entries(a).sort(), text.trim(), children.map(canonical)]);
+const plain = ({ name, a, text = "", children }: Tag): unknown[] => [name, Object.entries(a).sort(), text.trim(), children.map(plain)];
+export const canonical = (tag: Tag) => JSON.stringify(plain(tag));
 // The elements of the robot, of a link and of a joint that are compared, or only change its look.
 const known: Record<string, string[]> = {
   robot: ["link", "joint", "material"],
@@ -165,19 +171,44 @@ const known: Record<string, string[]> = {
   joint: ["origin", "parent", "child", "axis", "calibration", "dynamics", "limit", "mimic", "safety_controller"],
 };
 
-type Shape = { kind: string; name?: string; fields: Map<string, string> };
-type Item = RecordItem & { shapes?: Shape[] };
+// A pose or an axis, in the frame that it is written in and in that of its model. The frame is implied when it is the
+// one of the child link of a joint, which has a row of its own.
+export type Placed = { frame: string; implied?: boolean; own: number[]; model: number[] };
+type Places = { fields: Map<string, string>; places?: Map<string, Placed> };
+export type Shape = Places & { kind: string; name?: string };
+export type Item = RecordItem & Places & { shapes?: Shape[] };
+
+// A pose can be written in another frame, in degrees or as a quaternion, and mean the same. Then it keeps its old text.
+function samePlaces(a: Places, b: Places) {
+  for (const [name, now] of b.places ?? []) {
+    const was = a.places?.get(name);
+    if (!was) continue;
+    const near = (p: number[], q: number[], by: number) => p.every((n, i) => Math.abs(n - q[i]) <= by);
+    const same = was.frame === now.frame || (was.implied && now.implied);
+    const keep = (...fields: string[]) => {
+      for (const field of fields.map((f) => name + " " + f)) {
+        const old = a.fields.get(field);
+        if (old === undefined) b.fields.delete(field);
+        else b.fields.set(field, old);
+      }
+    };
+    if (same) keep("relative_to", "expressed_in");
+    if (same && near(was.own.slice(3), now.own.slice(3), 5e-7)) keep("rpy (rad)");
+    if (!same && near(was.model, now.model, 1e-6)) keep("xyz", "xyz (m)", "rpy (rad)", "relative_to", "expressed_in");
+  }
+}
 
 // Pair the visual and collision elements of each link: equal ones first, then by name, by geometry
 // and by order. Add their fields under the number of the old file. New ones get the numbers after that.
-export function matchShapes(a: Document, b: Document) {
+export function matchShapes(a: Document, b: Document, unwritten = defaults) {
   for (const [id, after] of b.items) {
     const before = a.items.get(id);
     if (!before) continue;
+    samePlaces(before, after);
     for (const kind of ["visual", "collision"]) {
       const [old, next] = [before, after].map((item: Item) => item.shapes?.filter((s) => s.kind === kind) ?? []);
       const match = new Map<Shape, number>();
-      const text = (s: Shape, only = "") => JSON.stringify([...s.fields].filter(([k]) => k.startsWith(only)).sort());
+      const text = (s: Shape, only = "") => JSON.stringify([...s.fields].filter(([k]) => k !== "name" && k.startsWith(only)).sort());
       const named = (s: Shape) => s.name ?? "";
       for (const key of [(s: Shape) => named(s) + text(s), (s: Shape) => text(s), named, (s: Shape) => text(s, "geometry "), () => "any"]) {
         const free = new Map<string, Shape[]>();
@@ -191,6 +222,7 @@ export function matchShapes(a: Document, b: Document) {
           if (same) match.set(s, i).set(same, i);
         });
       }
+      for (const [s, i] of match) if (old[i] !== s) samePlaces(old[i], s);
       let count = old.length;
       const write = (item: RecordItem, s: Shape, i: number) => {
         for (const [k, v] of s.fields) item.fields.set(kind + (i ? " " + (i + 1) : "") + " " + k, v);
@@ -202,7 +234,7 @@ export function matchShapes(a: Document, b: Document) {
     for (const [one, other] of [[before.fields, after.fields], [after.fields, before.fields]])
       for (const [key, value] of one) {
         const [, tag, name] = /(\w+) (\w+)(?: \(.*\))?$/.exec(key) ?? [];
-        if (!other.has(key) && defaults[tag]?.[name] === value) one.delete(key);
+        if (!other.has(key) && unwritten[tag]?.[name] === value) one.delete(key);
       }
     for (const [key, value] of after.fields) {
       const old = before.fields.get(key);
@@ -221,12 +253,12 @@ export function matchJoints(a: Document, b: Document) {
   for (const [id, item] of b.items) {
     const was = ends(item) && !a.items.has(id) ? old.get(ends(item)) : undefined;
     const before = was && !b.items.has(was) ? a.items.get(was) : undefined;
-    if (before) {
+    if (before && !items.has(was!)) {
       before.fields.set("name", before.name);
       item.fields.set("name", item.name);
       renamed.set(before.name, item.name);
-    }
-    items.set(before ? was! : id, item);
+      items.set(was!, item);
+    } else items.set(id, item);
   }
   // A joint that mimics it still follows the same one when it has the new name too.
   for (const [id, { fields }] of a.items) {
@@ -234,6 +266,32 @@ export function matchJoints(a: Document, b: Document) {
     if (name && items.get(id)?.fields.get("mimic joint") === name) fields.set("mimic joint", name);
   }
   return { ...b, items };
+}
+
+// What a shape is drawn as, from the numbers that its element has.
+export const solids: Record<string, (...sizes: number[]) => BufferGeometry> = {
+  box: (x, y, z) => new BoxGeometry(x, y, z),
+  sphere: (r) => new SphereGeometry(r, 20, 14),
+  cylinder: (r, length) => new CylinderGeometry(r, r, length, 24).rotateX(Math.PI / 2),
+};
+export const marker = (name: string, at: Matrix4, radius = 0.016) => fromGeometry(new SphereGeometry(radius, 12, 8), name, at, 1000);
+// A joint is drawn as a ball and a rod from its parent link.
+export function drawJoint({ name, parts }: RecordItem, parent: Matrix4, at: Matrix4) {
+  const a = new Vector3().setFromMatrixPosition(parent),
+    b = new Vector3().setFromMatrixPosition(at);
+  const dir = b.clone().sub(a);
+  if (dir.length() > 1e-6) {
+    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.clone().normalize());
+    parts.push(
+      fromGeometry(
+        new CylinderGeometry(0.004, 0.004, dir.length(), 10),
+        name,
+        new Matrix4().makeRotationFromQuaternion(q).setPosition(a.lerp(b, 0.5)),
+        1000,
+      ),
+    );
+  }
+  parts.push(marker(name, at, 0.012));
 }
 
 export function robot(text: string): Document {
@@ -295,22 +353,7 @@ export function robot(text: string): Document {
       matrix = frame(name);
     const p = parents.get(name);
     if (p) {
-      const joint = items.get("joint:" + p.joint.a.name)!;
-      const a = new Vector3().setFromMatrixPosition(frame(p.parent)),
-        b = new Vector3().setFromMatrixPosition(matrix);
-      const dir = b.clone().sub(a);
-      if (dir.length() > 1e-6) {
-        const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.clone().normalize());
-        joint.parts.push(
-          fromGeometry(
-            new CylinderGeometry(0.004, 0.004, dir.length(), 10),
-            joint.name,
-            new Matrix4().makeRotationFromQuaternion(q).setPosition(a.lerp(b, 0.5)),
-            1000,
-          ),
-        );
-      }
-      joint.parts.push(fromGeometry(new SphereGeometry(0.012, 12, 8), joint.name, matrix, 1000));
+      drawJoint(items.get("joint:" + p.joint.a.name)!, frame(p.parent), matrix);
     }
     for (const t of tag.children.filter((t) => t.name === "visual" || t.name === "collision")) {
       const geo = child(t, "geometry")?.children[0];
@@ -322,15 +365,9 @@ export function robot(text: string): Document {
         continue;
       }
       const m = matrix.clone().multiply(pose(t));
-      const r = () => numbers(geo.a.radius, 1)[0];
-      const shape =
-        geo.name === "box"
-          ? new BoxGeometry(...numbers(geo.a.size, 3))
-          : geo.name === "sphere"
-            ? new SphereGeometry(r(), 20, 14)
-            : geo.name === "cylinder"
-              ? new CylinderGeometry(r(), r(), numbers(geo.a.length, 1)[0], 24).rotateX(Math.PI / 2)
-              : null;
+      const sizes = { box: () => numbers(geo.a.size, 3), sphere: () => numbers(geo.a.radius, 1),
+        cylinder: () => [...numbers(geo.a.radius, 1), ...numbers(geo.a.length, 1)] }[geo.name];
+      const shape = sizes && solids[geo.name](...sizes());
       if (!shape) throw new Error("Unsupported URDF primitive.");
       if (
         t.name === "visual" ||
@@ -338,7 +375,7 @@ export function robot(text: string): Document {
       )
         item.parts.push(fromGeometry(shape, name, m, 1000));
     }
-    if (!item.parts.length) item.parts.push(fromGeometry(new SphereGeometry(0.016, 12, 8), name, matrix, 1000));
+    if (!item.parts.length) item.parts.push(marker(name, matrix));
   }
   if (references)
     notes.unshift("Schematic view. External mesh paths and scales are compared. Referenced files stay unopened.");

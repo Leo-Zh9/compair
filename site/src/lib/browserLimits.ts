@@ -17,6 +17,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry."],
   [any(/^(urdf|xacro)$/),
     "URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are excluded."],
+  [any(/^sdf$/),
+    "SDF compares declared properties. Expand includes first. Referenced mesh contents and simulation behavior are excluded."],
   [any(/^dxf$/),
     "ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place."],
 ];

@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { compare } from "../src/formats/compare.ts";
+import { Unsupported } from "../src/formats/unsupported.ts";
+
+const file = (text, name = "arm.sdf") => ({ name, bytes: new TextEncoder().encode(text) });
+const noCad = () => assert.fail("SDF needs no CAD kernel");
+const report = async (a, b) => (await compare(file(a), file(b), noCad)).report;
+const run = async (a, b) => (await report(a, b)).changes.map((c) => [c.name, c.field ?? c.category, c.before, c.after]);
+const edit = (text, ...pairs) => pairs.reduce((t, [from, to]) => {
+  assert.ok(t.includes(from), from);
+  return t.replace(from, to);
+}, text);
+
+const arm = `<?xml version="1.0"?>
+<sdf version="1.9"><model name="arm">
+  <link name="base"><pose>0 0 1 0 0 1.5707963267948966</pose>
+    <inertial><mass>2</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy><izz>0.1</izz></inertia></inertial>
+    <collision name="hull"><geometry><box><size>1 2 3</size></box></geometry><surface><friction><ode><mu>1</mu></ode></friction></surface></collision>
+    <visual name="look"><geometry><mesh><uri>base.stl</uri></mesh></geometry></visual></link>
+  <link name="tip"><pose relative_to="elbow"/>
+    <visual name="ball"><pose>0 0 0.5 0 0 0</pose><geometry><sphere><radius>0.1</radius></sphere></geometry></visual></link>
+  <joint name="elbow" type="revolute"><pose relative_to="base">1 0 0 0 0 0</pose><parent>base</parent><child>tip</child>
+    <axis><xyz>1 0 0</xyz><limit><lower>-1</lower><upper>1</upper></limit></axis></joint>
+  <plugin name="drive" filename="drive.so"><gain>1</gain></plugin>
+</model></sdf>`;
+
+test("an SDF lists the value that was edited, and no other", async () => {
+  // Other spaces, quotes, decimals, and defaults that are written or not
+  const again = edit(arm, ['name="arm"', "name = 'arm'"], ["<mass>2</mass>", "<pose/>\n<mass> 2.000 </mass>"], ["<size>1 2 3<", "<size>\n1.0 2e0  3<"],
+    ["<lower>-1<", "<effort>-1</effort><velocity>inf</velocity><lower>-1.0<"], ["<uri>base.stl</uri>", "<uri>base.stl</uri><scale>1 1 1</scale>"]);
+  const same = await report(arm, again);
+  assert.deepEqual([same.changes, same.remarks.map((r) => r.differs)], [[], [false]]);
+  for (const [from, to, name, field, before, after] of [
+    ["<upper>1<", "<upper>1.001<", "elbow", "limit upper (rad)", "1", "1.001"],
+    ["<mass>2<", "<mass>2.00001<", "base", "mass (kg)", "2", "2.00001"],
+    ["<size>1 2 3<", "<size>1 2 3.1<", "base", "collision geometry box size (m)", "1 2 3", "1 2 3.1"],
+    ["base.stl", "new.stl", "base", "visual geometry mesh uri", "base.stl", "new.stl"],
+    ["<xyz>1 0 0<", "<xyz>0 1 0<", "elbow", "axis xyz", "1 0 0", "0 1 0"],
+    // The tip stands on the elbow and the elbow on the base, but only the base was moved.
+    ["<pose>0 0 1 ", "<pose>0 0 2 ", "base", "pose xyz (m)", "0 0 1", "0 0 2"],
+    ['name="arm"', 'name="leg"', "leg", "name", "arm", "leg"],
+    ['version="1.9"', 'version="1.10"', "arm", "SDF version", "1.9", "1.10"],
+  ]) assert.deepEqual(await run(arm, edit(arm, [from, to])), [[name, field, before, after]]);
+  // Two new joints can stand for one old joint. Only one of them has a new name.
+  const [joint] = /<joint[^]*<\/joint>/.exec(arm);
+  const pin = (name) => joint.replace("elbow", name);
+  const fixed = edit(arm, ['relative_to="elbow"', ""]);
+  assert.deepEqual(await run(fixed, edit(fixed, [joint, pin("a") + pin("b")])), [["a", "name", "elbow", "a"], ["b", "added", undefined, undefined]]);
+});
+
+test("an SDF pose in another frame or notation is the same pose", async () => {
+  const world = [['<pose relative_to="elbow"/>', "<pose>0 1 1 0 0 1.5707963267948966</pose>"]];
+  for (const pairs of [
+    world,
+    [['<pose relative_to="base">1 0 0 0 0 0<', "<pose>0 0 0 0 0 0<"], ...world],
+    [["<pose>0 0 1 0 0 1.5707963267948966<", '<pose degrees="true">0 0 1 0 0 90<']],
+    [["<pose>0 0 1 0 0 1.5707963267948966<", '<pose rotation_format="quat_xyzw" relative_to="__model__">0 0 1 0 0 0.7071067811865476 0.7071067811865476<']],
+    [["<pose>0 0 0.5 ", '<pose relative_to="base">1 0 0.5 ']],
+    [["<xyz>1 0 0<", '<xyz expressed_in="__model__">0 1 0<']],
+  ]) assert.deepEqual(await run(arm, edit(arm, ...pairs)), [], JSON.stringify(pairs));
+  // In the new frame it stands elsewhere.
+  assert.deepEqual(await run(arm, edit(arm, ["<pose>0 0 0.5 ", '<pose relative_to="base">0 0 0.5 '])),
+    [["tip", "visual pose relative_to", undefined, "base"]]);
+  // Two poses that swap their frames and move: each one alone still looks right in its old frame.
+  const two = (a, b) => `<sdf version="1.9"><model name="m"><link name="a">${a}</link><link name="b">${b}</link></model></sdf>`;
+  const x = (at, frame = "") => `<pose${frame && ` relative_to="${frame}"`}>${at} 0 0 0 0 0</pose>`;
+  assert.deepEqual((await run(two(x(1), x(1, "a")), two(x(-1, "b"), x(5)))).map(([name]) => name), ["a", "a", "b", "b"]);
+  // Close to a right angle, a quaternion keeps its small turns.
+  const quat = (turn) => two(`<pose rotation_format="quat_xyzw">0 0 0 ${turn}</pose>`, "");
+  assert.notDeepEqual(await run(quat("0 0.70710678 0 0.70710678"), quat("0.0001 0.70710678 0.0001 0.70710678")), []);
+  // Up to version 1.4 an axis is in the frame of the model.
+  const old = two("", "<pose>0 0 0 0 0 1.5707963267948966</pose>").replace("</model>", '<joint name="j" type="revolute"><parent>a</parent><child>b</child><axis><xyz>1 0 0</xyz></axis></joint></model>');
+  const axis = (version, from = "", to = "") => old.replace("1.9", version).replace(from, to);
+  assert.deepEqual(await run(axis("1.4"), axis("1.5", "</xyz>", "</xyz><use_parent_model_frame>1</use_parent_model_frame>")), [["m", "SDF version", "1.4", "1.5"]]);
+  assert.deepEqual((await run(axis("1.4"), axis("1.5"))).map(([name]) => name), ["m", "j"]);
+});
+
+test("nested models in an SDF keep their places", async () => {
+  const nest = (pose, link) => `<sdf version="1.9"><world name="w"><model name="car"><link name="body"/>
+    <model name="hand"${pose}<link name="palm">${link}</link></model>
+    <joint name="grip" type="fixed"><parent>body</parent><child>hand::palm</child></joint></model></world></sdf>`;
+  const plain = nest("><pose>0 0 2 0 0 0</pose>", "<pose>0 0 1 0 0 0</pose>");
+  // The same place, given for the palm inside the hand
+  assert.deepEqual(await run(plain, nest(' placement_frame="palm"><pose>0 0 3 0 0 0</pose>', "<pose>0 0 1 0 0 0</pose>")), [["car::hand", "placement_frame", undefined, "palm"]]);
+  assert.deepEqual(await run(plain, nest("><pose>0 0 2 0 0 0</pose>", "<pose>0 0 1.5 0 0 0</pose>")), [["car::hand::palm", "pose xyz (m)", "0 0 1", "0 0 1.5"]]);
+});
+
+test("what an SDF comparison leaves out is said", async () => {
+  for (const [from, to, said] of [
+    ["<gain>1<", "<gain>2<", "The plugins differ."],
+    ["<mu>1<", "<mu>2<", "The contact settings differ."],
+    ["</geometry></visual></link>\n  <link", '</geometry></visual><sensor name="s" type="imu"/></link>\n  <link', "The sensors differ."],
+    ['<link name="tip">', '<link name="tip" new="1">', "The other robot elements differ."],
+    ["<mass>2</mass>", "<mass>2</mass><mass>3</mass>", "The other robot elements differ."],
+  ]) {
+    const { changes, remarks } = await report(arm, edit(arm, [from, to]));
+    assert.deepEqual(changes, []);
+    assert.ok(remarks[0].differs && remarks[0].text.endsWith(said), remarks[0].text);
+  }
+});
+
+test("an SDF that cannot be compared in full is refused", async () => {
+  const refuses = async (text, message, name) => assert.rejects(compare(file(arm), file(text, name), noCad), (error) => {
+    assert.deepEqual([error.constructor, error.message], [Unsupported, message]);
+    return true;
+  });
+  const unplaced = "The file has a pose that cannot be worked out.";
+  await refuses(edit(arm, ["<link", "<include><uri>model://hand</uri></include><link"]), "Expand the includes with gz sdf -p before comparing.");
+  for (const template of [["<mass>2", "<mass>${m}"], ["<mass>2", "<mass><%= m %>"], ["<link", "{% if a < b %}<link"], ["base.stl", "$(find arm)/base.stl"]])
+    await refuses(edit(arm, template), "Expand the template to plain SDF before comparing.");
+  await refuses(edit(arm, ["?>", "?><!DOCTYPE sdf>"]), "Save the file without a DOCTYPE before comparing.");
+  for (const pose of [['relative_to="elbow"', 'relative_to="wrist"'], ['relative_to="base"', 'relative_to="tip"'], ["0 0 1 0 0 1.5", "0 0 1 0 0 0 1.5"],
+    ['<pose relative_to="base"', '<pose rotation_format="axis"'], ["<parent>base<", "<parent>bass<"]])
+    await refuses(edit(arm, pose), unplaced);
+  await refuses(edit(arm, ['version="1.9"', 'version="2.0"']), "Only SDFormat versions 1.3 to 1.12 can be compared.");
+  await refuses("aspirin\n  tool\n\n 21 21  0\nM  END\n$$$$\n", "Only SDF files of Gazebo can be compared."); // molecules have the same extension
+  await refuses(edit(arm, ["<model", '<world name="w"><model'], ["</model>", "</model></world>"]), "Compare a world with a world, or a model with a model.");
+  await refuses('<robot name="r"><link name="base"/></robot>', "An SDF file can only be compared with another SDF file.", "arm.urdf");
+  // A parameter of a plugin is no template.
+  assert.deepEqual(await run(edit(arm, ["<gain>1", "<gain>$(find arm)"]), edit(arm, ["<gain>1", "<gain>$(find arm)"])), []);
+});

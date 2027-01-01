@@ -5,7 +5,7 @@ import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
 const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae"];
-const robots = ["urdf", "xacro"];
+const robots = ["urdf", "xacro", "sdf"];
 const drawings = ["dxf"];
 const all = [...models, ...robots, ...drawings];
 const input = (extension, size = 100) => ({ name: "model." + extension, size });
@@ -26,7 +26,7 @@ test("the workbench's model family and two-file pairing agree with the registry"
       assert.equal(kind("model." + extension), family);
       for (const other of all) {
         const error = pairError({ base: input(extension), head: input(other) }, defaults);
-        assert.equal(error === "", list.includes(other), extension + " with " + other);
+        assert.equal(error === "", list.includes(other) && (extension === "sdf") === (other === "sdf"), extension + " with " + other);
       }
     }
   }
