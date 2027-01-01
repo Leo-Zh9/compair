@@ -21,6 +21,8 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "URDF", extensions: ["urdf"], family: "robot", group: "structured" },
   { name: "Expanded Xacro", extensions: ["xacro"], family: "robot", group: "structured" },
   { name: "ASCII DXF", extensions: ["dxf"], family: "drawing", group: "structured" },
+  { name: "SVG", extensions: ["svg"], family: "drawing", group: "structured" },
+  { name: "LightBurn", extensions: ["lbrn2", "lbrn"], family: "drawing", group: "structured" },
 ];
 
 export const extensions = browserFormats.flatMap((format) => format.extensions);

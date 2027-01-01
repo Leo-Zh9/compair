@@ -4,6 +4,7 @@ import type { RecordItem } from "./records.ts";
 import type { Placement } from "./placements.ts";
 import type { Cut, Digits } from "./fewer.ts";
 import type { Pieces } from "./remarks.ts";
+import type { Stroke } from "./strokes.ts";
 import { describeEllipse, ellipseLike, type Axes } from "./ellipse.ts";
 import { alikeSplineKey, buildSplineIndex, curveLike, curveStackKey, describeCurve, sameCurve, type Curve } from "./spline.ts";
 
@@ -31,6 +32,7 @@ export type Entity = RecordItem & {
   local?: string; // and its handle in the definition
   exact?: Entity; // as its file has it, when this one was rounded for the comparison
   cuts?: Cut[]; // the numbers of it that were rounded
+  drawn?: Stroke; // the lines and curves of a cut file that it was read from
   course: () => Point[]; // points of it that show how far the rounding took it, as many in both readings of a file
 };
 export type Drawing = {
@@ -42,6 +44,10 @@ export type Drawing = {
   definitions: Map<string, Entity[]>; // the entities of each block that is placed, where the block has them
   digits: Digits;
   scale: number; // mm for each unit of the file
+  page?: number; // the height of an SVG page in mm, from which its places are counted
+  perInch?: number; // how many units of an SVG were taken for an inch, when it does not say
+  settings?: string; // the cut settings of a LightBurn project, as written
+  origin?: string; // and the corner of the machine that it counts from
 };
 
 // Old entities with the new ones that they became.

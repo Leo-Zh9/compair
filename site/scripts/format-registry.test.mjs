@@ -6,7 +6,7 @@ import { pairError } from "../src/lib/filePair.ts";
 
 const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae"];
 const robots = ["urdf", "xacro"];
-const drawings = ["dxf"];
+const drawings = ["dxf", "svg", "lbrn2", "lbrn"];
 const all = [...models, ...robots, ...drawings];
 const input = (extension, size = 100) => ({ name: "model." + extension, size });
 
