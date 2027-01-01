@@ -1,5 +1,5 @@
 import { browserFormats, formatForExtension } from "../formats/registry.ts";
-import { extensions, kind } from "../formats/settings.ts";
+import { extensions } from "../formats/settings.ts";
 
 const any = (format: RegExp) => (formats: string[]) => formats.some((x) => format.test(x));
 // One format can have two extensions.
@@ -22,7 +22,7 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "Rhino files are compared by the meshes saved in them. Surfaces without one are counted, or the file is refused. Curves, points and annotations are counted. Materials are excluded."],
   [any(/^ifc$/),
     "IFC objects are compared with their openings cut out. Spaces, grids and annotations are counted. A file can have at most 5,000 objects. Use IFC2x3, IFC4 or IFC4.3."],
-  [(formats) => formats.some((x) => kind("." + x) === "model"),
+  [(formats) => formats.some((x) => formatForExtension(x)?.family === "model"),
     "Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry."],
   [any(/^(urdf|xacro)$/),
     "URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are excluded."],
