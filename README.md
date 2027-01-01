@@ -90,19 +90,19 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 | --- | --- |
 | STEP | Shape, placement, assembly and quantities |
 | IGES, BREP, FreeCAD, STL, OBJ, PLY, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
-| Rhino 3DM (Beta, still being tested) | Shape and placement of objects by the meshes saved in the file |
-| IFC (Beta, still being tested) | Shape, placement, storey and properties of building objects |
+| Rhino 3DM (Beta) | Shape and placement of objects by the meshes saved in the file |
+| IFC (Beta) | Shape, placement, storey and properties of building objects |
 | URDF, expanded Xacro, Gazebo SDF, MuJoCo MJCF | Link and joint properties, not the meshes they refer to |
 | Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |
-| SVG, LightBurn (Beta, still being tested) | Outlines for laser cutting by layer and color, not cut settings. The Action reviews SVG only when `paths` names it |
+| AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD 2000 to 2018 |
+| SVG, LightBurn (Beta) | Outlines for laser cutting by layer and color, not cut settings. The Action reviews SVG only when `paths` names it |
+| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board. The Action reviews them only when `paths` names them |
 | KiCad boards (`.kicad_pcb`) | Footprints, pads, tracks, vias, zones, graphics, texts and the board outline |
-| AutoCAD DWG (Beta, still being tested) | The same as DXF, in the formats of AutoCAD 2000 to 2018 |
 | KiCad schematics (`.kicad_sch`) | Symbols and their fields, labels, wires, and which pins are connected on the sheet |
 | Eagle boards (`.brd`) and schematics (`.sch`) | Parts, pads, tracks, vias, polygons, graphics and texts; symbols, labels, wires and the pins on each net, on all sheets |
 | GDSII chip layouts (`.gds`) | Shapes, paths, texts and placed cells, for each cell and layer |
-| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board. The Action reviews them only when `paths` names them |
 
-Export SolidWorks, Fusion and Onshape designs as STEP. The [format guide](docs/formats.md) lists the limits.
+**Beta** types are still being tested. Export SolidWorks, Fusion and Onshape designs as STEP. The [format guide](docs/formats.md) lists the limits.
 
 The Action compares STEP pairs with exact geometry checks. Other shapes, and all shapes in the browser, are sampled, which can miss small edits. A result can be inconclusive.
 

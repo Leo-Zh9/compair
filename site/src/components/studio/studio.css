@@ -3391,6 +3391,16 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   min-width: 0;
 }
 
+.studio-beta {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--studio-hairline-strong);
+  border-radius: 999px;
+  color: var(--studio-ink-2);
+  font-size: var(--ui-text-sm);
+  font-weight: 500;
+}
+
 .studio-file-remove {
   width: 30px;
   height: 30px;

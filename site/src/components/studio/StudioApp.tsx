@@ -9,7 +9,7 @@ import { IconCheck, IconChevronDown, IconX, StudioBrand, ThemeButton } from "../
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, prepareReader, readPair } from "@/data";
 import { assertCadBatchInputMemory } from "@/formats/budget";
-import { betaLine, browserFormats } from "@/formats/registry";
+import { browserFormats, formatForExtension } from "@/formats/registry";
 import { defaults, ext, extensions, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
@@ -25,7 +25,7 @@ import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
-import { VENDOR } from "@/lib/paths";
+import { asset, VENDOR } from "@/lib/paths";
 import { partSize } from "@/lib/partSize";
 import { sizeText } from "./SizeLines";
 import { BEFORE, pairNames, versionLabel } from "./pairNames";
@@ -96,7 +96,7 @@ type PanelTab = "changes" | "parts" | "bom" | "about";
 
 const NO_DECISIONS: Decisions = {};
 const unlessStated = (file: File | null) => file && /\.d(xf|wg)$/i.test(file.name) && " (if unspecified)";
-const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
+const isBeta = (file: File | null) => !!file && formatForExtension(ext(file.name))?.beta;
 
 const SHORTCUT_GROUPS = [
   {
@@ -2572,6 +2572,7 @@ export function StudioApp() {
   const measured = useMemo(() => (several ? null : measure(selected, selectedVariant)), [several, selected, selectedVariant]);
 
   const filledNewSlots = localNewSlots.filter((s): s is LocalSlot & { file: File } => !!s.file);
+  const picked = [localBase, ...filledNewSlots.map(({ file }) => file)].filter((file) => file !== null);
   const filledNewFiles = filledNewSlots.map((s) => s.file);
   const installedLocal = source.kind === "local" && source.baseFile === localBase ? source : null;
   const basePickerName = localBaseNameDraft.value ?? (installedLocal ? versionNames[`${sourceKey}:__base__`] ?? "" : "");
@@ -3801,6 +3802,7 @@ export function StudioApp() {
                         <span className="studio-file-slot-name">
                           {localBase ? localBase.name : "Choose the old file…"}
                         </span>
+                        {isBeta(localBase) && <span className="studio-beta">Beta</span>}
                       </label>
                     </div>
 
@@ -3838,6 +3840,7 @@ export function StudioApp() {
                           <span className="studio-file-slot-name">
                             {slot.file ? slot.file.name : localNewSlots.length > 1 ? `Choose version ${idx + 1}…` : "Choose the new file…"}
                           </span>
+                          {isBeta(slot.file) && <span className="studio-beta">Beta</span>}
                         </label>
                         {localNewSlots.length > 1 && (
                           <button
@@ -3945,8 +3948,10 @@ export function StudioApp() {
                   </button>
                   <details className="studio-comparison-limits">
                     <summary>Comparison limits</summary>
-                    <p>{browserFormats.map(({ name }) => name).join(", ")}. {betaLine} Up to 100 MB each, about 200 MB for binary STL, or 20 MB for DWG.</p>
-                    <BrowserLimits formats={LOCAL_FORMATS} />
+                    {picked.length > 0
+                      ? <BrowserLimits formats={picked.map(({ name }) => ext(name))} />
+                      : <p>{browserFormats.map(({ name, beta }) => name + (beta ? " (Beta)" : "")).join(", ")}. <a href={asset("/docs/#formats")}>What is compared</a></p>}
+                    <p>Up to 100 MB each, about 200 MB for binary STL, or 20 MB for DWG.</p>
                   </details>
                   {source.kind === "empty" && intakeSamples}
                 </>
