@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compare } from "../compare.ts";
 import { contents } from "../contents.ts";
+import { spline } from "../spline.ts";
 import { Unsupported } from "../unsupported.ts";
+import { corrected } from "./splines.ts";
 import { dwgReader } from "../../../scripts/dwg-reader.mjs";
 
 const noCad = async () => assert.fail("no CAD kernel needed for a drawing");
@@ -62,11 +64,71 @@ test("what the library would leave out or what is not drawn is said", async () =
   await assert.rejects(read(dxf(...section("ENTITIES"))), /This DWG has no shapes in model space\./);
 });
 
-test("a spline whose control points the library works out in another way is refused", async () => {
-  const spline = (flags, more = [], knots = [0, 0, 0, 0, 1, 2, 2, 2, 2]) => read(drawn(entity("SPLINE", 5, "30", 8, "0", 70, flags, 71, 3,
-    ...knots.flatMap((k) => [40, k]), ...[[0, 0], [1, 2], [2, 2], [3, 0], [4, 1]].flatMap(([x, y]) => [10, x, 20, y]), ...more)));
-  const points = [11, 0, 21, 0, 11, 2, 21, 1, 11, 4, 21, 1], ends = (long) => [12, long, 22, 0, 13, 0, 23, 1];
-  for (const good of [[8], [1064, points], [1064, [...points, ...ends(1), 44, 1e-10]], [1065, [...points, ...ends(1)]], [11]]) await spline(...good);
-  for (const bad of [[1064, [...points, 44, 0.5]], [1064, [...points, ...ends(5)]], [1065, points], [11, [], [0, 0, 0, 0, 1, 3, 3, 3, 3]]])
-    await assert.rejects(spline(...bad), refused(/^A spline of this DWG .* as DXF/));
+// The tags of a spline with these points on it, whose knots are the distances along it, as the library writes it.
+const passing = (flags, points, more = {}) => {
+  const steps = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1])), at = steps.reduce((all, step) => [...all, all.at(-1) + step], [0]);
+  const coordinates = (code, list) => ({ [code]: list.map(([x]) => x), [code + 10]: list.map(([, y]) => y) });
+  return { 70: [flags], 71: [3], 40: [0, 0, 0, ...at, at.at(-1), at.at(-1), at.at(-1)], ...coordinates(10, Array(points.length + 2).fill([0, 0])), ...coordinates(11, points), ...more };
+};
+const fixed = (tags) => corrected((code) => (tags[code] ?? []).map(String));
+const course = (tags, control) => spline(control, 3, tags[40], control.map(() => 1)).curve.at;
+const near = (a, b, by = 1e-9) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < by, a + " is not " + b);
+const along = (list) => list.slice(1).reduce((all, p, i) => [...all, all.at(-1) + Math.hypot(p[0] - list[i][0], p[1] - list[i][1])], [0]);
+
+test("a spline passes through its points, in the directions and with the speed that the file has", () => {
+  const points = [[0, 0], [11, 7], [24, -4], [36, 12], [52, 5]], at = along(points);
+  for (const more of [{ 12: [3], 22: [4] }, { 12: [3], 22: [4], 13: [0.6], 23: [-0.8] }]) {
+    const tags = passing(1064, points, more), control = fixed(tags), curve = course(tags, control);
+    points.forEach((p, i) => near(curve(at[i] / at.at(-1)), p));
+    near([0, 1].map((k) => ((control[1][k] - control[0][k]) * 3) / at[1]), [3, 4]);
+    if (more[13]) near([0, 1].map((k) => ((control.at(-1)[k] - control.at(-2)[k]) * 3) / (at[4] - at[3])), [0.6, -0.8]);
+  }
+  assert.equal(fixed(passing(1064, points)), undefined);
+});
+
+test("a ring with uneven knots is the same curve from whichever knot it starts", () => {
+  const ring = [[0, 0], [23, -3], [30, 19], [9, 26], [-5, 14]], steps = [23, 9, 22, 18, 5], n = ring.length;
+  // What the library makes of it: as if all steps were the same
+  const opened = (s) => {
+    const d = ring.map((_, i) => ring[(i + s) % n]), h = steps.map((_, i) => steps[(i + s) % n]), part = (p, q, t) => p.map((x, k) => x + t * (q[k] - x));
+    const after = part(d[0], d[1], 1 / 3), before = part(d[0], d[n - 1], 1 / 3), at = h.reduce((all, step) => [...all, all.at(-1) + step], [0]);
+    const control = [part(before, after, 0.5), after, ...d.slice(1), before, part(before, after, 0.5)];
+    return { 70: [11], 71: [3], 40: [0, 0, 0, ...at, at[n], at[n], at[n]], 10: control.map(([x]) => x), 20: control.map(([, y]) => y) };
+  };
+  const [one, other] = [0, 2].map((s) => course(opened(s), fixed(opened(s)))), all = steps.reduce((sum, v) => sum + v), shift = (steps[0] + steps[1]) / all;
+  for (let t = 0; t < 1; t += 0.05) near(one((t + shift) % 1), other(t));
+  // Too small beside its place, and with two knots at one place
+  const far = opened(0), twice = opened(0);
+  for (const code of [10, 20]) far[code] = far[code].map((v) => v / 35 + 5e9);
+  twice[40] = twice[40].map((v, i) => (i === 4 ? 0 : v));
+  for (const tags of [far, twice]) assert.equal(fixed(tags), "unknown");
+  assert.equal(fixed({ ...opened(0), 10: opened(0)[10].map((x, i) => x + +(i === 1)) }), undefined, "one that was open in the file stays as it is");
+});
+
+test("a closed spline with even knots stays as the library gives it, also with weights or of degree 2", () => {
+  const tags = (degree, knots, points, weights = []) => ({ 70: [11], 71: [degree], 40: knots, 41: weights, 10: points.map(([x]) => x), 20: points.map(([, y]) => y) });
+  const circle = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0]], s = Math.SQRT1_2;
+  assert.equal(fixed(tags(2, [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4], circle, [1, s, 1, s, 1, s, 1, s, 1])), undefined);
+  assert.equal(fixed(tags(2, [0, 0, 0, 1, 2, 3, 4, 4, 4], [[0.5, 0], [1, 0], [1, 1], [0, 1], [0, 0], [0.5, 0]])), undefined);
+  assert.equal(fixed(tags(3, [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 3], [...circle.slice(0, 7), [1, 0]], [1, 0.5, 1, 1, 1, 1, 0.5, 1])), undefined);
+  assert.equal(fixed(tags(2, [0, 0, 0, 1, 2, 3, 5, 5, 5], [[0.5, 0], [1, 0], [1, 1], [0, 1], [0, 0], [0.5, 0]])), "unknown");
+});
+
+test("the corrected points reach the comparison, and a spline that nobody can work out is refused", async () => {
+  const entityOf = (tags) => entity("SPLINE", 5, "30", 8, "0", ...[70, 71, 40].flatMap((code) => tags[code].flatMap((v) => [code, v])), ...[10, 11, 12, 13].flatMap((code) => (tags[code] ?? []).flatMap((x, i) => [code, x, code + 10, tags[code + 10][i], code + 20, 0])), ...(tags[44] ?? []).flatMap((v) => [44, v]));
+  const points = [[0, 0], [11, 7], [24, -4]], tags = passing(1064, points, { 12: [3], 22: [4] }), control = fixed(tags);
+  const asDxf = { ...tags, 10: control.map(([x]) => x), 20: control.map(([, y]) => y) };
+  const answer = { dxf: new TextEncoder().encode(drawn(entityOf(tags))), skippedRecords: 0, diagnostics: [] };
+  const { report } = await compare({ name: "a.dwg", bytes: start("AC1032") }, { name: "a.dxf", bytes: new TextEncoder().encode(drawn(entityOf(asDxf))) }, Object.assign(noCad.bind(), { dwg: async () => () => answer }));
+  assert.deepEqual(report.changes, []);
+  // On a paper layout it is not compared, so there it refuses nothing
+  const vague = entityOf({ ...tags, 44: [0.5] }), within = (name, ...placed) => read(dxf(...section("BLOCKS", entity("BLOCK", 2, name, 10, 0, 20, 0), vague, entity("ENDBLK")), ...section("ENTITIES", line, ...placed)));
+  const one = await read(drawn([...vague, " 67", "1"]));
+  assert.deepEqual([one.report.changes, one.scene.base.length], [[], 1]);
+  assert.equal((await within("*Paper_Space8")).scene.base.length, 1);
+  await assert.rejects(within("*Paper_Space8", entity("INSERT", 5, "31", 8, "0", 2, "*PAPER_SPACE8", 10, 0, 20, 0)), refused(/^A spline of this DWG/));
+  await assert.rejects(within("TB"), refused(/^A spline of this DWG/));
+  await assert.rejects(read(dxf(...section("BLOCKS", entity("BLOCK", 2, "*Paper_Space8", 10, 0, 20, 0), entity("ENDBLK")), ...section("ENTITIES", line, vague))), refused(/^A spline of this DWG/));
+  for (const bad of [{ ...tags, 44: [0.5] }, { ...tags, 70: [1065] }, { ...tags, 10: [0], 20: [0] }, passing(1065, [...points, points[0]]), passing(1064, [[0, 0], [0, 0], [1, 1]], { 12: [3], 22: [4] })])
+    await assert.rejects(read(drawn(entityOf(bad))), refused(/^A spline of this DWG .* as DXF/));
 });

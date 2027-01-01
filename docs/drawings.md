@@ -61,7 +61,7 @@ These are refused with a message, not left out:
 - 3D solids. Export them as STEP. Regions, meshes, blocks from another file and objects of other programs are refused as in a DXF.
 - A drawing that can hold objects of AutoCAD Architecture or Civil 3D, because the library can leave them out without saying so.
 - A file with a password, or in which the library finds a part that it cannot read.
-- A spline that is stored as points with a fit tolerance, as a closed loop without tangents, or with tangents of another length than 1, and a ring with uneven knots. The library draws these in another way than AutoCAD. A DXF from AutoCAD has their exact course.
+- A spline that only passes near its points, within a fit tolerance, one that ends where it starts and has no direction at both ends, one with two equal points in a row, and a closed ring with a double knot, or with uneven knots and also weights, another degree than 3 or a size below a hundred-millionth of its distance from the origin. On a paper layout such a spline is skipped like the other shapes there. A DXF from AutoCAD has their exact course.
 
 Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
 
