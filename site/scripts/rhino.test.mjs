@@ -90,6 +90,23 @@ test("a surface without a mesh is counted, or the file is refused", async () => 
   assert.deepEqual(kinds(await diff(fresh(box(0), box(50)), fresh(box(0), box(50, 10, 0)))), []);
 });
 
+test("a solid that is broken inside is not called unchanged", async () => {
+  const whole = boxes(box(0)), first = (bytes) => [...(r.File3dm.fromByteArray(bytes)?.objects ?? [])][0]?.geometry;
+  const sum = first(whole).dataCRC(0), view = new DataView(whole.buffer, whole.byteOffset);
+  let at = 32, broken;
+  while (view.getUint32(at, true) !== 0x10000013) at += 12 + Number(view.getBigInt64(at + 4, true));
+  for (at += 60; !broken && at < whole.length; at++) {
+    const bytes = whole.slice();
+    bytes[at] ^= 1;
+    const brep = first(bytes);
+    if (brep && !brep.isValid && brep.dataCRC(0) === sum) broken = bytes;
+  }
+  const report = await diff(whole, broken);
+  assert.deepEqual(kinds(report), []);
+  assert.match(said(report), /The surface data of 1 object differs/);
+  assert.equal(said(await diff(broken, broken)), "");
+});
+
 test("what is hidden or has no surface is said", async () => {
   const make = (mode, to) => file((f) => {
     f.objects.add(box(0), attributes({ objectId: ids[0], mode }));
