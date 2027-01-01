@@ -2,13 +2,14 @@
 import type { Point } from "./entities.ts";
 import {
   arc, child, circle, fieldsOf, flags, geometry, idOf, lists, number, numbers, outline, point, rotated, shape, shortId, text, turned, words, written,
-  type Fields, type Item,
+  kicad, type Fields, type Item, type Program,
 } from "./kicad.ts";
 import type { Pieces } from "./remarks.ts";
+import type { Nets } from "./schematicNets.ts";
 import { sexprs, type Sexpr } from "./sexpr.ts";
 import { Unsupported } from "./unsupported.ts";
 
-export type Pin = { key: string; at: Point; power?: string }; // its number or name, and the net that it names itself
+export type Pin = { key: string; at: Point; power?: string; shown?: Point }; // its number or name, the net that it names itself, and its place in the view
 // What is in the library: the drawing and the pins of each unit and body style
 type Definition = { parts: { unit: number; style: number; item: Item }[]; power: boolean; jumpers: string[][] };
 // A symbol, or the box of another sheet
@@ -30,6 +31,7 @@ export type Placed = {
   lines: Point[][];
 };
 export type Schematic = {
+  program: Program;
   version: number;
   fields: Fields;
   symbols: Placed[];
@@ -40,6 +42,8 @@ export type Schematic = {
   texts: Item[];
   shapes: Item[];
   left: Pieces;
+  nets?: Nets; // where the file says what is connected
+  renamed?: { from: string; to: string; lines: [Point[][], Point[][]] }[]; // nets that have a new name and the same pins
 };
 
 const oldest = 20211123; // KiCad 6
@@ -95,7 +99,7 @@ function pin(list: Sexpr): Item {
 }
 
 export function schematic(source: string): Schematic {
-  const found: Schematic = { version: 0, fields: new Map(), symbols: [], sheets: [], wires: [], marks: [], labels: [], texts: [], shapes: [], left: new Map() };
+  const found: Schematic = { program: kicad, version: 0, fields: new Map(), symbols: [], sheets: [], wires: [], marks: [], labels: [], texts: [], shapes: [], left: new Map() };
   const library = new Map<string, Definition>(), used = new Set<string>(), ids = new Map<string, Placed>(), uses: (readonly [string, Sexpr])[] = [];
   const leave = (noun: string, ...piece: string[]) => found.left.set(noun, [...(found.left.get(noun) ?? []), piece]);
 

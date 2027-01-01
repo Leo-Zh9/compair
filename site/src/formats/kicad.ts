@@ -1,4 +1,5 @@
 // What the boards and the schematics of KiCad have in common. Places are in millimeters, as KiCad shows them, with y downward.
+// Those of Eagle are read into the same lists, see eagle.ts.
 import type { Point } from "./entities.ts";
 import type { Sexpr } from "./sexpr.ts";
 import { Unsupported } from "./unsupported.ts";
@@ -18,6 +19,27 @@ export type Item = {
   turn: number; // degrees
   fields: Fields;
   lines: Point[][]; // to draw it, on the board
+};
+
+// What differs between the programs, for the comparison and its words
+export type Program = {
+  name: string;
+  up: boolean; // y goes upward
+  sides: [front: string, back: string];
+  edge: string; // the layer with the outline of the board
+  automatic: RegExp; // names of nets that the program gives
+  footprint: string;
+  zone: string;
+  box: string; // what stands for another sheet
+  always: (field: string) => boolean; // fields of a board that mean the same in every version when they are missing
+  board: string; // what the report says about the files
+  schematic: string;
+};
+export const kicad: Program = {
+  name: "KiCad", up: false, sides: ["F.Cu", "B.Cu"], edge: "Edge.Cuts", automatic: /^(?:Net-\(|unconnected-\()/, footprint: "footprint", zone: "Zone", box: "Sheet",
+  always: () => false,
+  board: "KiCad board in millimeters, as in the file. Tracks are shown as center lines. Copper fills are not drawn, and texts are small crosses.",
+  schematic: "KiCad schematic in millimeters, as in the file. Connections are compared on this sheet only. Other sheets are listed by name and file, and not opened. Labels and texts are shown as lines.",
 };
 
 export const placeStep = 1e-5; // mm. KiCad counts boards in nanometers, and a footprint that turned is rounded to them.

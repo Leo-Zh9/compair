@@ -32,6 +32,7 @@ The 100% target applies to the verified in-scope release corpus, not to all desi
 | KiCad boards | Footprints, pads, tracks, vias, zones, graphics and texts across KiCad versions; files saved again with another order, other ids and other net numbers; report copper fills and other parts that are left out. |
 | DWG | The same drawing saved as DXF by AutoCAD in every supported version; splines stored as points; damaged, locked and too old files; what the library leaves out is refused. |
 | KiCad schematics | Symbols, fields, labels, sheets and wires across KiCad versions; connections against netlists that KiCad wrote; a symbol moved with its wires, a cut wire, a renamed label; files saved again with another order and other ids. |
+| Eagle boards and schematics | Parts, pads, tracks, vias, polygons, symbols, labels and wires from version 6 on; pads and pins against the nets in the file; mirrored parts; several sheets; old binary files and old KiCad files with the same suffix are refused with the reason. |
 | GDSII | Shapes, paths, texts and placements in every cell; files saved again with another order, other points for the same outline, another database unit, or arrays as single placements; areas that are cut in another way; report what is left out. |
 | Gerber and drill files | Units and number formats, apertures, macros, arcs, areas, repeats and polarity; a board that moved as a whole, renumbered apertures and rounding; what is refused. |
 

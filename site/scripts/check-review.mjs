@@ -1,5 +1,6 @@
 import { checkCompactSplit } from "./check-compact-split.mjs";
 import { checkBoardFiles } from "./check-board-files.mjs";
+import { checkEagle } from "./check-eagle.mjs";
 import { checkCutFiles } from "./check-cut-files.mjs";
 import { checkDialog } from "./check-dialog.mjs";
 import { checkPageData, checkWithoutScript } from "./check-discovery.mjs";
@@ -496,7 +497,7 @@ async function touchFiles() {
         assert.equal(await compare.isDisabled(), true);
       };
       await said("notes.txt is unsupported.", textFile("notes.txt", "a"), textFile("new.obj", "a"));
-      await said("Select two 3D models, two robot descriptions, two drawings, two KiCad boards, two KiCad schematics or two GDSII layouts.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
+      await said("Select two 3D models, two robot descriptions, two drawings, two GDSII layouts, or two boards or two schematics from the same program.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
       await p.close();
     }
     console.log("a touch screen offers all files");
@@ -5030,7 +5031,7 @@ const groups = [
   [
     checkDocs, checkDialog, homeFormats, homeWipe, homeFormatRow, touchFiles, previewNames, countedUse, endlessBrep, refusedWebGL,
     withoutWebGL, drawings, memoryBudget, reviewAppearance, studioDepthPrecision, studioSharedFaces, checkFlicker,
-    checkCompactSplit, studioWholeFitResize, studioComparisonSettings, studioPartSize, checkCutFiles, checkBoardFiles,
+    checkCompactSplit, studioWholeFitResize, studioComparisonSettings, studioPartSize, checkCutFiles, checkBoardFiles, checkEagle,
   ],
   [
     studioHoverCoalescing, studioNativeIntake, studioSampleAbort, studioClippedPicking, studioInnerPicking, studioTwoColors,

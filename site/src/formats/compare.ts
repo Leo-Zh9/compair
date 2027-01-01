@@ -14,7 +14,10 @@ import { isMjcf, matchMjcf, mjcf } from "./mjcf.ts";
 import { board } from "./board.ts";
 import { compareBoards } from "./boardChanges.ts";
 import { placeStep } from "./kicad.ts";
-import { schematic } from "./schematic.ts";
+import { eagleFile, type Layers } from "./eagle.ts";
+import { eagleBoard, sameNames } from "./eagleBoard.ts";
+import { eagleSchematic, together } from "./eagleSchematic.ts";
+import { schematic, type Schematic } from "./schematic.ts";
 import { compareSchematics } from "./schematicChanges.ts";
 import { gds } from "./gds.ts";
 import { compareLayouts } from "./gdsChanges.ts";
@@ -228,7 +231,7 @@ async function compareOnce(
   const start = performance.now();
   validate(settings);
   const family = kind(base.name);
-  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings, two KiCad boards, two KiCad schematics or two GDSII layouts.");
+  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings, two GDSII layouts, or two boards or two schematics from the same program.");
   if (onlySdf(base.name, head.name)) throw new Unsupported(onlySdf(base.name, head.name));
   for (const file of [base, head]) {
     if (!file.bytes.length) throw new Error("Choose non-empty files.");
@@ -252,8 +255,9 @@ async function compareOnce(
       if (other) remark(result.report, other);
       return result;
     });
-    if (family === "board") return run(({ bytes }) => board(kicadText(bytes)), (a, b) => {
-      const { documents, remarks, moved } = compareBoards(a, b), result = records(...documents);
+    const names: Layers = new Map(); // of the layers of Eagle. The old file is read first, so its names are shown.
+    if (family === "board" || family === "eagle board") return run(({ bytes }) => (family === "board" ? board(kicadText(bytes)) : eagleBoard(eagleFile(bytes, "board"), names)), (a, b) => {
+      const { documents, remarks, moved } = compareBoards(...(family === "board" ? [a, b] as const : sameNames(a, b))), result = records(...documents);
       result.report.threshold_mm = placeStep;
       if (moved) result.report.registration = {
         translation_mm: [...moved.by, 0], rotation_deg: 0, agreeing_occurrences: moved.found, next_largest_group: 0, of_occurrences: moved.of, drawing: true,
@@ -268,13 +272,15 @@ async function compareOnce(
       result.scene.flat = true;
       return result;
     });
-    if (family === "schematic") return run(({ bytes }) => schematic(kicadText(bytes)), (a, b) => {
+    const sheets = (a: Schematic, b: Schematic) => {
       const { documents, remarks } = compareSchematics(a, b), result = records(...documents);
       result.report.threshold_mm = placeStep;
       for (const found of remarks) remark(result.report, found);
       result.scene.flat = true;
       return result;
-    });
+    };
+    if (family === "schematic") return run(({ bytes }) => schematic(kicadText(bytes)), sheets);
+    if (family === "eagle schematic") return run(({ bytes }) => eagleSchematic(eagleFile(bytes, "schematic"), names), (a, b) => sheets(...together(a, b)));
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
     const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after || dwgVersion(base.bytes) !== dwgVersion(head.bytes) && before === "AutoCAD DWG";
     const cut = before !== after && [before, after].some((name) => name === "SVG" || name === "LightBurn"); // those sort lines in their own way

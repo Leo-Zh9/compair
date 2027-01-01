@@ -8,7 +8,7 @@ Compair shows what changed between two versions of a CAD file, in the browser or
 
 ## In the browser
 
-[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro, SDF, DXF, SVG, LightBurn, DWG, MuJoCo, KiCad, Gerber or GDSII files, or the files of a public pull request. Check the units for STL, OBJ, PLY and BREP. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
+[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro, SDF, DXF, SVG, LightBurn, DWG, MuJoCo, KiCad, Eagle, Gerber or GDSII files, or the files of a public pull request. Check the units for STL, OBJ, PLY and BREP. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
 
 Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, a public pull request's repository and paths, and any issue or pull request you linked.
 
@@ -98,6 +98,7 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 | KiCad boards (`.kicad_pcb`) | Footprints, pads, tracks, vias, zones, graphics, texts and the board outline |
 | AutoCAD DWG (Beta, still being tested) | The same as DXF, in the formats of AutoCAD 2000 to 2018 |
 | KiCad schematics (`.kicad_sch`) | Symbols and their fields, labels, wires, and which pins are connected on the sheet |
+| Eagle boards (`.brd`) and schematics (`.sch`) | Parts, pads, tracks, vias, polygons, graphics and texts; symbols, labels, wires and the pins on each net, on all sheets |
 | GDSII chip layouts (`.gds`) | Shapes, paths, texts and placed cells, for each cell and layer |
 | Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board. The Action reviews them only when `paths` names them |
 

@@ -12,7 +12,8 @@ import { count, notCompared } from "./remarks.ts";
 // Logos can have the same name and lie on top of each other, so their sides, turns and layers count too.
 function pairFootprints(old: Footprint[], now: Footprint[]) {
   const layers = new Map([...old, ...now].map((f) => [f, [...new Set(f.shapes.map(({ layer }) => layer))].sort().join()]));
-  return pairKeys(old, now, [(f) => f.id, (f) => f.name && f.name + "\n" + f.library, (f) => f.name, (f) => f.path, (f) => (f.name ? "" : f.library)],
+  return pairKeys(old, now, [(f) => f.id, (f) => f.name && f.name + "\n" + f.library, (f) => f.name, (f) => f.path, (f) => (f.name ? "" : f.library),
+    (f) => (f.id ? "" : [f.library, f.value, ...f.at, f.turn].join("\n"))], // Eagle has no ids, so a new name at the same place
     (a, b) => apart(a.at, b.at) + (a.name === b.name ? 0 : 1e6) + (a.back === b.back ? 0 : 1e5) + (turnBetween(a.turn, b.turn) + +(layers.get(a) !== layers.get(b))) / 1e6);
 }
 
@@ -66,11 +67,11 @@ const net = (name: string) => name || "no net";
 
 export function compareBoards(old: Board, now: Board) {
   const moved = sheetMove(old, now), a = moved?.board ?? old, b = now;
-  const sameFormat = a.version === b.version;
-  const { draw, row, edited, fieldEdits, documents, versions, skip } = collect(sameFormat);
+  const sameFormat = a.version === b.version, { program } = b, [front, back] = program.sides, print_ = program.footprint;
+  const { draw, row, edited, fieldEdits, documents, versions, skip } = collect(program, sameFormat);
 
   const shifted = (title: string, from: Point, to: Point): Edit => ({
-    field: title + "place in the footprint (mm)", before: show(from), after: show(to), by: show(from.map((v, k) => number(to[k] - v))),
+    field: `${title}place in the ${print_} (mm)`, before: show(from), after: show(to), by: show(from.map((v, k) => number(to[k] - v))),
   });
 
   // What has another net, for each old and new one
@@ -91,12 +92,12 @@ export function compareBoards(old: Board, now: Board) {
 
   const prints = pairFootprints(a.footprints, b.footprints), swaps: { name: string; id: string; from: string; to: string; details: EntityChange[] }[] = [];
   prints.pairs.forEach(([p, q], i) => {
-    const id = "footprint " + i, name = q.name || q.library || "Footprint", flip = p.back !== q.back, from = flip ? flipped(p) : p;
+    const id = "footprint " + i, name = q.name || q.library || "Footprint", flip = p.back !== q.back, from = flip && !program.up ? flipped(p) : p;
     const found: { name: string; edit: Edit }[] = [];
     const say = (edit: Edit, which = name) => found.push({ name: which, edit });
     // The same footprint can come from another library.
     const [[lib, print], [lib2, print2]] = [p, q].map(({ library }) => library.includes(":") ? library.split(/:(.*)/s) : ["", library]), swapped = print !== print2;
-    if (!swapped && lib !== lib2) say({ field: "footprint library", before: lib || "none", after: lib2 || "none" });
+    if (!swapped && lib !== lib2) say({ field: print_ + " library", before: lib || "none", after: lib2 || "none" });
     const details: EntityChange[] = []; // of another footprint, which is one change
     const detail = (edit: Edit, which = name) => (swapped ? details.push({ name: which, category: "property_changed", ...edit }) : say(edit, which));
     for (const edit of fieldEdits(from.fields, q.fields)) /^(?:description|tags|3D model)/.test(edit.field) ? detail(edit) : say(edit);
@@ -109,7 +110,7 @@ export function compareBoards(old: Board, now: Board) {
       for (const edit of fieldEdits(x.fields, y.fields)) detail(edit, pad);
       if (!nearPoint(x.points[0], y.points[0])) detail(shifted("", x.points[0], y.points[0]), pad);
       // A round or square pad looks the same after some turns, but thermal spokes may not.
-      if (turnBetween(x.turn, y.turn) > placeStep) detail({ field: "turn in the footprint (°)", before: show([x.turn]), after: show([y.turn]) }, pad);
+      if (turnBetween(x.turn, y.turn) > placeStep) detail({ field: `turn in the ${print_} (°)`, before: show([x.turn]), after: show([y.turn]) }, pad);
     }
     if (more.gone.length || more.come.length) {
       const said = (list: Item[], n: number, word: string) => count(n, "pad") + (list.length ? `, ${listed(list.map((pad) => pad.name || "without a number"))} ${word}` : "");
@@ -128,7 +129,7 @@ export function compareBoards(old: Board, now: Board) {
       const title = key.toLowerCase() + " text ";
       if (!x || !y) {
         // Without its text there is nothing to see.
-        if (sameFormat || /^(Reference|Value)$/.test(key)) say({ field: title.trim(), before: x ? "shown" : "hidden", after: y ? "shown" : "hidden" });
+        if (sameFormat || program.up || /^(Reference|Value)$/.test(key)) say({ field: title.trim(), before: x ? "shown" : "hidden", after: y ? "shown" : "hidden" });
         else skip();
         continue;
       }
@@ -142,29 +143,29 @@ export function compareBoards(old: Board, now: Board) {
     const went = !nearPoint(p.at, q.at) || (!flip && degrees > placeStep), renamed = p.name !== q.name, valued = p.value !== q.value;
     const changed = went || flip || renamed || valued || swapped || found.length > 0;
     const lines = (f: Footprint) => [...f.pads, ...f.shapes].flatMap((item) => item.lines);
-    draw(id, name, [q.back ? "B.Cu" : "F.Cu"], changed ? lines(p) : undefined, lines(q), changed);
+    draw(id, name, [q.back ? back : front], changed ? lines(p) : undefined, lines(q), changed);
     if (went) row(name, [id], {
       category: "position_modified", before: [...p.at, 0], after: [...q.at, 0],
       evidence: { world_translation_mm: +mm.toFixed(6), world_rotation_deg: flip ? 0 : +degrees.toFixed(6) },
     });
-    const own = (field: string, before: string, after: string, all?: EntityChange[]) => row(name, [id], { category: "property_changed", field, before, after }, all);
+    const own = (field: string, before?: string, after?: string, all?: EntityChange[]) => row(name, [id], { category: "property_changed", field, before, after }, all);
     if (flip) own("side", `${p.back ? "back" : "front"}, at ${show([p.turn])}°`, `${q.back ? "back" : "front"}, at ${show([q.turn])}°`);
     if (renamed) own("reference", p.name, q.name);
-    if (valued) own("value", p.value, q.value);
-    if (swapped) swaps.push({ name, id, from: p.library, to: q.library, details: [{ name, category: "property_changed", field: "footprint", before: p.library, after: q.library }, ...details] });
+    if (valued) own("value", p.value || undefined, q.value || undefined);
+    if (swapped) swaps.push({ name, id, from: p.library, to: q.library, details: [{ name, category: "property_changed", field: print_, before: p.library, after: q.library }, ...details] });
     for (const { name: which, edit } of found) edited(which, id, edit);
   });
   for (const list of grouped(swaps, ({ from, to, details }) => [from, to, details.length > 1].join("\n")).values()) {
     const [{ from, to, details }] = list;
     row(listed(list.map(({ name }) => name)), list.map(({ id }) => id),
-      { category: "property_changed", field: details.length > 1 ? "footprint and its contents" : "footprint", before: from, after: to }, list.flatMap(({ details }) => details));
+      { category: "property_changed", field: details.length > 1 ? print_ + " and its contents" : print_, before: from, after: to }, list.flatMap(({ details }) => details));
   }
   const lone = (f: Footprint) => [f.name || "Footprint", f.value, f.library].filter(Boolean).join(" · ");
   const linesOf = (items: Item[]) => items.flatMap((item) => item.lines);
   for (const [list, category] of [[prints.gone, "removed"], [prints.come, "added"]] as const)
     list.forEach((f, i) => {
       const lines = linesOf([...f.pads, ...f.shapes]);
-      row(lone(f), [draw(category + " footprint " + i, f.name || f.library, [f.back ? "B.Cu" : "F.Cu"], category === "removed" ? lines : undefined, category === "added" ? lines : undefined)], { category });
+      row(lone(f), [draw(category + " footprint " + i, f.name || f.library, [f.back ? back : front], category === "removed" ? lines : undefined, category === "added" ? lines : undefined)], { category });
     });
 
   // What did not change is one thing in the view for each layer.
@@ -197,14 +198,14 @@ export function compareBoards(old: Board, now: Board) {
   }
   for (const [id, list] of grouped(changes, ({ q, edit, noun }) => JSON.stringify([noun, q.layer, q.net, edit]))) {
     const [{ q, edit, noun }] = list, name = `${count(list.length, noun)}${places(q)}, ${net(q.net)}`;
-    row(name, [draw(id, name, [q.layer], linesOf(list.map(({ p }) => p)), linesOf(list.map(({ q }) => q)))], { category: "property_changed", ...edit });
+    row(name, [draw(id, name, q.layer ? [q.layer] : [], linesOf(list.map(({ p }) => p)), linesOf(list.map(({ q }) => q)))], { category: "property_changed", ...edit });
   }
   perGroup(tracks, "tracks", (item) => [item.kind === "via" ? "via" : "", item.layer, item.net].join("\n"),
     (items) => `${count(items.length, items[0].kind === "via" ? "via" : "track")}${places(items[0])}, ${net(items[0].net)}`);
 
-  // Graphics. Those on Edge.Cuts are the outline of the board.
+  // Graphics. Those on one layer are the outline of the board.
   const graphics = pairPlaces(a.shapes, b.shapes, ({ kind, layer, points }) => [kind, layer, points.length].join("\n"));
-  const edge = (item: Item) => item.layer === "Edge.Cuts";
+  const edge = (item: Item) => item.layer === program.edge;
   const edges: [Item | undefined, Item | undefined][] = [];
   graphics.pairs.forEach(([p, q], i) => {
     const all = fieldEdits(p.fields, q.fields), name = nouns[q.kind] ?? q.kind;
@@ -221,7 +222,7 @@ export function compareBoards(old: Board, now: Board) {
       const all = [a, b][side].shapes.filter(edge), own = edges.flatMap((pair) => pair[side] ?? []);
       return { lines: linesOf(own), text: all.length ? `${size(linesOf(all).flat())}, ${count(all.length, "line")}${own.length ? `, ${own.length} ${side ? "new" : "gone"}` : ""}` : "none" };
     });
-    row("Board outline", [draw("outline", "Board outline", ["Edge.Cuts"], sides[0].lines, sides[1].lines)], { category: "property_changed", field: "shape", before: sides[0].text, after: sides[1].text });
+    row("Board outline", [draw("outline", "Board outline", [program.edge], sides[0].lines, sides[1].lines)], { category: "property_changed", field: "shape", before: sides[0].text, after: sides[1].text });
   }
   const others = (list: Item[]) => list.filter((item) => !edge(item));
   perGroup({ pairs: [], gone: others(graphics.gone), come: others(graphics.come) }, "graphics", (item) => item.layer, (items) => tally(items) + on(items[0].layer));
@@ -229,7 +230,7 @@ export function compareBoards(old: Board, now: Board) {
   // Texts
   const sameText = pairPlaces(a.texts, b.texts, ({ name, layer }) => name + "\n" + layer);
   const again = pairPlaces(sameText.gone, sameText.come, ({ layer }) => layer);
-  const close = pairKeys(again.gone, again.come, [(t) => t.id, (t) => t.name + "\n" + t.layer], (x, y) => apart(x.points[0], y.points[0]) + (x.name === y.name ? 0 : 1e6));
+  const close = pairKeys(again.gone, again.come, [(t) => t.id, (t) => t.name + "\n" + t.layer, (t) => (t.id ? "" : t.name)], (x, y) => apart(x.points[0], y.points[0]) + (x.name === y.name ? 0 : 1e6));
   [...sameText.pairs, ...again.pairs, ...close.pairs].forEach(([p, q], i) => {
     const found = fieldEdits(p.fields, q.fields), name = "Text " + quoted(q.name), id = "text " + i;
     if (p.name !== q.name) found.unshift({ field: "text", before: p.name, after: q.name });
@@ -255,7 +256,7 @@ export function compareBoards(old: Board, now: Board) {
   const byId = pairKeys(zones.gone, zones.come, [(z) => z.id], () => 0);
   const [onlyOld, onlyNew] = [alone(a.zones), alone(b.zones)], from = new Set(a.zones);
   const last = pairKeys(byId.gone, byId.come, [(z) => (from.has(z) ? onlyOld(z) : onlyNew(z))], () => 0);
-  const titled = (z: Item) => `${z.fields.has("keepout tracks") || z.fields.has("keepout copperpour") ? "Keep-out zone" : "Zone"}${z.name ? " " + quoted(z.name) : ""}${on(z.layer)}${z.net ? ", " + z.net : ""}`;
+  const titled = (z: Item) => `${z.fields.has("keepout tracks") || z.fields.has("keepout copperpour") ? "Keep-out zone" : program.zone}${z.name ? " " + quoted(z.name) : ""}${on(z.layer)}${z.net ? ", " + z.net : ""}`;
   const corners = (z: Item) => `${count(z.points.length, "corner")}, ${size(z.points)}`;
   [...zones.pairs, ...byId.pairs, ...last.pairs].forEach(([p, q], i) => {
     const found = fieldEdits(p.fields, q.fields), id = "zone " + i, name = titled(q);
@@ -266,14 +267,14 @@ export function compareBoards(old: Board, now: Board) {
       found.unshift({ field: "outline", before: corners(p), after: corners(q) + (far.length ? `, ${far.length} moved up to ${number(Math.max(...far))} mm` : "") });
     }
     if (found.length) draw(id, name, [q.layer], p.lines, q.lines);
-    else if (p.net === q.net) keep(q.layer, "Zones", q);
+    else if (p.net === q.net) keep(q.layer, program.zone + "s", q);
     for (const edit of found) row(name, [id], { category: "property_changed", ...edit });
   });
   for (const [list, category] of [[last.gone, "removed"], [last.come, "added"]] as const)
     list.forEach((item, i) => oneSided([item], category, [category, "zone", i].join("\n"), titled(item)));
 
   // Nets. Where everything on one net is on another now and nothing else is, the net has a new name.
-  const made = /^(?:Net-\(|unconnected-\()/, renumbered: [Item, Item, string][] = [];
+  const made = program.automatic, renumbered: [Item, Item, string][] = [];
   let automatic = 0;
   for (const [key, { from, to, items }] of nets) {
     const renamed = from && to && became.get(from)!.size === 1 && was.get(to)!.size === 1;
@@ -290,7 +291,7 @@ export function compareBoards(old: Board, now: Board) {
   if (automatic) {
     const id = draw("automatic nets", "Nets with a new automatic name", ["Nets"], linesOf(renumbered.map(([p]) => p)), linesOf(renumbered.map(([, q]) => q)));
     const all = [...new Map(renumbered.map(([p, q]) => [p.net, q.net]))];
-    row(`${count(automatic, "net")} named by KiCad`, [id], { category: "metadata_changed", field: "name", before: all[0][0] + (automatic > 1 ? ", …" : ""), after: all[0][1] + (automatic > 1 ? ", …" : "") },
+    row(`${count(automatic, "net")} named by ${program.name}`, [id], { category: "metadata_changed", field: "name", before: all[0][0] + (automatic > 1 ? ", …" : ""), after: all[0][1] + (automatic > 1 ? ", …" : "") },
       all.map(([before, after]) => ({ name: "net", category: "metadata_changed", field: "name", before, after })));
   }
 
@@ -299,7 +300,7 @@ export function compareBoards(old: Board, now: Board) {
   const counts = (pieces: Board["left"]) => new Map([...pieces].map(([noun, list]) => [noun, list.length]));
   const unseen = moved && notCompared(counts(a.left), counts(b.left));
   return {
-    documents: documents("board", "KiCad board in millimeters, as in the file. Tracks are shown as center lines. Copper fills are not drawn, and texts are small crosses."),
+    documents: documents("board", program.board),
     remarks: [...(moved ? (unseen ? [unseen] : []) : leftPieces(a.left, b.left)), ...versions()], moved,
   };
 }

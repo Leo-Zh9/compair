@@ -170,6 +170,16 @@ const sheet = (parts) => `(kicad_sch (version 20230121) (generator eeschema) (uu
   (symbol "R_1_1" ${[1, 2].map((n) => `(pin passive line (at 0 ${n === 1 ? 5 : -5} 0) (length 1) (name "~") (number "${n}"))`).join(" ")}))) ${parts.map(({ name, at: [x, y], size: [w] }) =>
   `(symbol (lib_id "lib:R") (at ${x} ${y} 0) (unit 1) (uuid ${name}) (property "Reference" "${name}" (at ${x} ${y} 0)) (property "Value" "${w}k" (at ${x} ${y} 0)))`).join("\n")})`;
 
+// The same for Eagle, where the values and packages are in a library
+const eagle = (inner) => `<?xml version="1.0" encoding="utf-8"?><eagle version="9.6.2"><drawing><layers><layer number="1" name="Top"/><layer number="20" name="Dimension"/><layer number="91" name="Nets"/><layer number="94" name="Symbols"/></layers>${inner}</drawing></eagle>`;
+const brd = (parts) => eagle(`<board><plain>${parts.filter((part) => part.name === "plate").map(({ at: [x, y], size: [w, d] }) => `<rectangle x1="${x}" y1="${y}" x2="${x + w}" y2="${y + d}" layer="20"/>`).join("")}</plain>
+  <libraries><library name="lib"><packages>${parts.map(({ name, size: [w, d] }) => `<package name="${name}"><smd name="1" x="0" y="0" dx="${w}" dy="${d}" layer="1"/></package>`).join("")}</packages></library></libraries>
+  <elements>${parts.filter((part) => part.name !== "plate").map(({ name, at: [x, y] }) => `<element name="${name}" library="lib" package="${name}" value="" x="${x}" y="${y}"/>`).join("")}</elements><signals/></board>`);
+const sch = (parts) => eagle(`<schematic><libraries><library name="lib"><packages/><symbols><symbol name="R"><pin name="1" x="0" y="5"/><pin name="2" x="0" y="-5"/></symbol></symbols>
+  <devicesets><deviceset name="R" uservalue="yes"><gates><gate name="G" symbol="R" x="0" y="0"/></gates><devices><device name=""/></devices></deviceset></devicesets></library></libraries>
+  <parts>${parts.map(({ name, size: [w] }) => `<part name="${name}" library="lib" deviceset="R" device="" value="${w}k"/>`).join("")}</parts>
+  <sheets><sheet><instances>${parts.map(({ name, at: [x, y] }) => `<instance part="${name}" gate="G" x="${x}" y="${y}"/>`).join("")}</instances><nets/></sheet></sheets></schematic>`);
+
 // Each part is a pad or a hole, and the order of the parts numbers them.
 const gerber = (parts) => `%FSLAX46Y46*%\n%MOMM*%\n${parts.map(({ size: [w] }, i) => `%ADD${i + 10}C,${w}*%\n`).join("")}${parts.map(({ at: [x, y] }, i) => `D${i + 10}*\nX${x * 1e6}Y${y * 1e6}D03*\n`).join("")}M02*\n`;
 const drill = (parts) => `M48\nMETRIC\n${parts.map(({ size: [w] }, i) => `T${i + 1}C${w}.0\n`).join("")}%\n${parts.map(({ at: [x, y] }, i) => `T${i + 1}\nX${x}.0Y${y}.0\n`).join("")}M30\n`;
@@ -270,7 +280,7 @@ const types = {
   urdf: [robot, links, /URDF|robot description/], xacro: [robot, links, /XACRO|robot description/], dxf: [dxf, shapes("CIRCLE #2", "CIRCLE #3"), /DXF/],
   ply: [ply, oneMesh, /PLY/], fcstd: [fcstd, model(), /FreeCAD/], "3dm": [rhino, model(), /Rhino/], sdf: [sdf, poses, /SDF|robot description/], kicad_pcb: [board, footprints, /KiCad/],
   svg: [svg, shapes("circle pin", "circle stop", "25"), /SVG/], lbrn: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN/], lbrn2: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN2/],
-  dwg: [dwg, {}, /DWG/], kicad_sch: [sheet, resistors, /KiCad/], ifc: [ifc, model(), /IFC/],
+  dwg: [dwg, {}, /DWG/], brd: [brd, footprints, /Eagle|BRD/], sch: [sch, resistors, /Eagle|SCH/], kicad_sch: [sheet, resistors, /KiCad/], ifc: [ifc, model(), /IFC/],
   xml: [mjcf, { ...poses, reshaped: [["property_changed", "pin", "geom geometry box half-size (m)", "0.0015 0.0015 0.005", "0.002 0.0015 0.005"]] }, /MuJoCo|XML/],
   ...Object.fromEntries(formatForExtension("gds").extensions.map((type) => [type, [gds, areas, /GDSII/]])),
   ...Object.fromEntries(formatForExtension("gbr").extensions.map((type) => [type, [gerber, pads("pad", "shape", "round 3 mm", "round 4 mm"), /Gerber/]])),

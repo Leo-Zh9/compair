@@ -2,7 +2,7 @@
 import type { Point } from "./entities.ts";
 import {
   along, arc, child, circle, fieldsOf, flags, geometry, idOf, lists, number, numbers, outline, plain, point, rotated, shape, shortId, text, turned, words, written,
-  type Fields, type Item, type Value,
+  kicad, type Fields, type Item, type Program, type Value,
 } from "./kicad.ts";
 import type { Piece, Pieces } from "./remarks.ts";
 import { sexprs, type Sexpr } from "./sexpr.ts";
@@ -23,6 +23,7 @@ export type Footprint = {
   labels: Map<string, Item>; // texts of the reference, the value and other properties that can be seen
 };
 export type Board = {
+  program: Program;
   version: number;
   fields: Fields;
   footprints: Footprint[];
@@ -55,7 +56,7 @@ const usual = /^(?:Datasheet|Description|Footprint|ki_\w+)$/; // KiCad writes th
 const drawnLayers = /(?:SilkS|\.Cu|Edge\.Cuts)$/; // in a footprint, where the others only repeat its outline
 
 export function board(source: string): Board {
-  const found: Board = { version: 0, fields: new Map(), footprints: [], tracks: [], shapes: [], texts: [], zones: [], left: new Map() };
+  const found: Board = { program: kicad, version: 0, fields: new Map(), footprints: [], tracks: [], shapes: [], texts: [], zones: [], left: new Map() };
   const nets = new Map<string, string>();
   const renamed = new Map<string, string>(); // KiCad 5 writes the name that the user gave to a copper layer
   const leave = (noun: string, ...piece: Piece) => found.left.set(noun, [...(found.left.get(noun) ?? []), piece]);

@@ -1,5 +1,5 @@
 // Browser import families; only files from the same family can be compared.
-type Family = "model" | "robot" | "drawing" | "board" | "schematic" | "layout";
+type Family = "model" | "robot" | "drawing" | "board" | "schematic" | "eagle board" | "eagle schematic" | "layout";
 type Group = "cad" | "mesh" | "structured";
 
 export type BrowserFormat = {
@@ -36,6 +36,8 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "Excellon drill", extensions: ["drl", "xln"], family: "drawing", group: "structured" },
   { name: "KiCad board", extensions: ["kicad_pcb"], family: "board", group: "structured" },
   { name: "KiCad schematic", extensions: ["kicad_sch"], family: "schematic", group: "structured" },
+  { name: "Eagle board", extensions: ["brd"], family: "eagle board", group: "structured" },
+  { name: "Eagle schematic", extensions: ["sch"], family: "eagle schematic", group: "structured" },
   { name: "GDSII", extensions: ["gds", "gdsii", "gds2"], family: "layout", group: "structured" },
 ];
 

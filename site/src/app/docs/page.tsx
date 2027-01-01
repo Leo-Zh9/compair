@@ -22,8 +22,8 @@ const families = [
   { label: "3D meshes", formats: browserFormats.filter(f => f.group === "mesh"), note: "Static surfaces and placements. Use self-contained files. Textures, alternative poses and some slicer or format-specific features are not compared." },
   { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro and the includes of SDF and MuJoCo files first; external mesh contents are not read." },
   { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "Model space of ASCII DXF and AutoCAD DWG, the outlines of SVG and LightBurn files for laser cutting, and single layers of circuit boards. Text and images are not visualized; limitations are reported. 3D solids in a DWG are not read. Cut settings are not compared." },
-  { label: "Circuit boards", formats: browserFormats.filter(f => f.family === "board"), note: "Boards from KiCad 5 or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
-  { label: "Schematics", formats: browserFormats.filter(f => f.family === "schematic"), note: "Sheets from KiCad 6 or later. Symbols, fields, labels, wires, and the pins that are connected on the sheet. Each sheet is a file of its own; other sheets are not opened." },
+  { label: "Circuit boards", formats: browserFormats.filter(f => f.family.endsWith("board")), note: "Boards from KiCad 5 or Eagle 6, or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
+  { label: "Schematics", formats: browserFormats.filter(f => f.family.endsWith("schematic")), note: "Schematics from KiCad 6 or Eagle 6, or later. Symbols, fields, labels, wires, and the pins that are connected. In KiCad each sheet is a file of its own, and other sheets are not opened. An Eagle file has all its sheets." },
   { label: "Chip layouts", formats: browserFormats.filter(f => f.family === "layout"), note: "Shapes, texts and placed cells, for each cell and layer. Attributes are not compared; the report says when they differ. Save OASIS as GDSII first." },
 ];
 
@@ -47,7 +47,7 @@ export default function DocsPage() {
           <section id="local-review" aria-labelledby="local-title">
             <h2 id="local-title">Compare local files</h2>
             <ol className="docs-steps">
-              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions, drawings, KiCad boards, KiCad schematics or GDSII layouts.</li>
+              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions, drawings, boards, schematics or GDSII layouts.</li>
               <li><strong>Check the settings.</strong> Set units for unitless files. Export both revisions with the same origin and units.</li>
               <li><strong>Inspect the changes.</strong> Select a row to see it in both revisions, then approve or flag it where available.</li>
             </ol>

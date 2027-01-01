@@ -34,6 +34,7 @@ Some details that help with particular formats:
 - DXF and DWG: name the entity type, layer, relevant block and entity handle if known.
 - KiCad boards: name the KiCad version, the reference, net or layer, and whether the zones were filled again.
 - KiCad schematics: name the KiCad version, the reference, label or net, and the sheet.
+- Eagle boards and schematics: name the Eagle or Fusion version, the part, net or layer, and the sheet.
 - GDSII: name the tool that wrote the file, the cell, and the layer with its datatype.
 - URDF and expanded Xacro: identify the link, joint or property; state whether the macros were expanded and whether an external mesh changed.
 

@@ -5,9 +5,9 @@
 ## Usage
 
 - [Documentation](https://compair-cad.vercel.app/docs/): browser workflow, supported file types, units and coverage, report sharing and GitHub reviews.
-- [Review workbench](https://compair-cad.vercel.app/studio/): compare a base CAD or mesh model with up to four revisions, or two URDF, Xacro, SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo, KiCad, Gerber, drill or GDSII files.
+- [Review workbench](https://compair-cad.vercel.app/studio/): compare a base CAD or mesh model with up to four revisions, or two URDF, Xacro, SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo, KiCad, Eagle, Gerber, drill or GDSII files.
 - [Home](https://compair-cad.vercel.app/): overview, supported formats and sample comparison.
-- [Format guide](https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md): STEP/STP, IGES/IGS, BREP, FreeCAD FCStd, STL, OBJ, PLY, 3MF, GLB/glTF, DAE, Rhino 3DM (Beta), IFC (Beta), URDF/Xacro, Gazebo SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo MJCF, KiCad boards (.kicad_pcb), KiCad schematics (.kicad_sch), Gerber, Excellon drill files and GDSII (.gds, .gdsii, .gds2); supported entities and limits differ by format.
+- [Format guide](https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md): STEP/STP, IGES/IGS, BREP, FreeCAD FCStd, STL, OBJ, PLY, 3MF, GLB/glTF, DAE, Rhino 3DM (Beta), IFC (Beta), URDF/Xacro, Gazebo SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo MJCF, KiCad boards (.kicad_pcb), KiCad schematics (.kicad_sch), Eagle boards (.brd) and schematics (.sch), Gerber, Excellon drill files and GDSII (.gds, .gdsii, .gds2); supported entities and limits differ by format.
 - [GitHub review guide](https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md): run the Action in a repository and produce review reports.
 - [Source and local usage](https://github.com/Leo-Zh9/compair): source code, license and instructions.
 
