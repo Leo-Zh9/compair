@@ -60,7 +60,7 @@ export function pairPlaces(old: Item[], now: Item[], tag: (item: Item) => string
   return { pairs, gone: gone.filter((a) => !found.has(a)), come: now.filter((b) => rest.has(b)) };
 }
 
-// Pair what has the same key. Of several, those that are closest go together.
+// Pair what has the same key. Of several, those that are closest go together, and none that are infinitely far.
 export function pairKeys<T>(old: T[], now: T[], keys: ((one: T) => string)[], far: (a: T, b: T) => number) {
   const pairs: [T, T][] = [];
   for (const key of keys) {
@@ -73,7 +73,7 @@ export function pairKeys<T>(old: T[], now: T[], keys: ((one: T) => string)[], fa
     }));
     const done = new Set<T>();
     for (const [as, bs] of groups.values()) {
-      const all = as.flatMap((a) => bs.map((b) => ({ a, b, far: far(a, b) }))).sort((p, q) => p.far - q.far);
+      const all = as.flatMap((a) => bs.map((b) => ({ a, b, far: far(a, b) }))).filter((one) => one.far < Infinity).sort((p, q) => p.far - q.far);
       for (const { a, b } of all) if (!done.has(a) && !done.has(b)) {
         pairs.push([a, b]);
         done.add(a).add(b);

@@ -1,4 +1,4 @@
-import { BoxGeometry, type BufferGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
+import { BoxGeometry, type BufferGeometry, CapsuleGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { SaxesParser } from "saxes";
 import { maxParts } from "./limits.ts";
 import { numbers, fromGeometry } from "./parts.ts";
@@ -35,7 +35,8 @@ export function tree(text: string) {
   };
   parser.on("text", written);
   parser.on("cdata", written);
-  parser.write(text).close();
+  // ROS, Gazebo and MuJoCo take a comment with two dashes in it, which XML forbids.
+  parser.write(text.replace(/<!--([^]*?)-->/g, (_, said) => `<!--${said.replaceAll("-", " ")}-->`)).close();
   return root;
 }
 const macros = ({ name, a, children }: Tag): boolean =>
@@ -107,6 +108,7 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
         "mesh",
         "sphere",
         "cylinder",
+        "capsule",
         "box",
         "axis",
         "limit",
@@ -122,7 +124,8 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
     const own = new Map<string, string>();
     const unlimited = t.name === "limit" && !["revolute", "prismatic"].includes(tag.a.type);
     for (const [k, v] of Object.entries({ ...(unlimited ? {} : defaults[t.name]), ...t.a })) {
-      if (k === "name") continue;
+      // The other half of the symmetric matrix, which no program reads
+      if (k === "name" || (t.name === "inertia" && /^i(yx|zx|zy)$/.test(k))) continue;
       const jointUnit = tag.a.type === "prismatic" ? "m" : "rad";
       const unit =
         t.name === "limit" && ["lower", "upper"].includes(k)
@@ -283,6 +286,7 @@ export const solids: Record<string, (...sizes: number[]) => BufferGeometry> = {
   box: (x, y, z) => new BoxGeometry(x, y, z),
   sphere: (r) => new SphereGeometry(r, 20, 14),
   cylinder: (r, length) => new CylinderGeometry(r, r, length, 24).rotateX(Math.PI / 2),
+  capsule: (r, length) => new CapsuleGeometry(r, length, 8, 24).rotateX(Math.PI / 2),
 };
 export const marker = (name: string, at: Matrix4, radius = 0.016) => fromGeometry(new SphereGeometry(radius, 12, 8), name, at, 1000);
 // A joint is drawn as a ball and a rod from its parent link.
@@ -375,8 +379,8 @@ export function robot(text: string): Document {
         continue;
       }
       const m = matrix.clone().multiply(pose(t));
-      const sizes = { box: () => numbers(geo.a.size, 3), sphere: () => numbers(geo.a.radius, 1),
-        cylinder: () => [...numbers(geo.a.radius, 1), ...numbers(geo.a.length, 1)] }[geo.name];
+      const long = () => [...numbers(geo.a.radius, 1), ...numbers(geo.a.length, 1)];
+      const sizes = { box: () => numbers(geo.a.size, 3), sphere: () => numbers(geo.a.radius, 1), cylinder: long, capsule: long }[geo.name];
       const shape = sizes && solids[geo.name](...sizes());
       if (!shape) throw new Error("Unsupported URDF primitive. Correct the file or export it again.");
       if (

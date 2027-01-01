@@ -148,7 +148,7 @@ export function compareSchematics(a: Schematic, b: Schematic) {
       [kind === "sheet" ? box + "s" : q.power ? "Power" : "Symbols"], p.lines, q.lines, moving || turn > 0 || found.length + looks.length + details.length > 0);
     if (turn) row(name, [id], {
       category: "position_modified", before: [...p.at, 0], after: [...q.at, 0],
-      evidence: { world_translation_mm: +apart(p.at, q.at).toFixed(4), world_rotation_deg: turn },
+      evidence: { world_translation_mm: +apart(p.at, q.at).toFixed(6), world_rotation_deg: turn },
     });
     else if (moving) moved(name, id, p.at, q.at, +automatic(q));
     for (const edit of found) edited(name, id, edit);
@@ -296,7 +296,7 @@ export function compareSchematics(a: Schematic, b: Schematic) {
   for (const { mm, by, things } of moves.values()) {
     things.sort((p, q) => p.last - q.last); // parts are named before power symbols
     row(listed(things.map(({ name }) => name)), things.map(({ id }) => id), {
-      category: "position_modified", evidence: { world_translation_mm: +mm.toFixed(4), world_rotation_deg: 0 },
+      category: "position_modified", evidence: { world_translation_mm: +mm.toFixed(6), world_rotation_deg: 0 },
       ...(things.length === 1 && { before: [...things[0].from, 0], after: [...things[0].to, 0] }),
     }, things.map(({ name, from, to }) => ({ name, category: "position_modified", field: "moved by", before: show(from), after: `${show(to)} (${show(by)} mm)` })));
   }

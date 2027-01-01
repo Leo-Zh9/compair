@@ -13,7 +13,8 @@ import { count, notCompared } from "./remarks.ts";
 function pairFootprints(old: Footprint[], now: Footprint[]) {
   const layers = new Map([...old, ...now].map((f) => [f, [...new Set(f.shapes.map(({ layer }) => layer))].sort().join()]));
   return pairKeys(old, now, [(f) => f.id, (f) => f.name && f.name + "\n" + f.library, (f) => f.name, (f) => f.path, (f) => (f.name ? "" : f.library),
-    (f) => (f.id ? "" : [f.library, f.value, ...f.at, f.turn].join("\n"))], // Eagle has no ids, so a new name at the same place
+    // Eagle has no ids, so a new name at the same place. In KiCad a footprint can have neither a name nor a library.
+    (f) => (f.id && (f.name || f.library) ? "" : [f.library, f.value, ...f.at, f.turn].join("\n"))],
     (a, b) => apart(a.at, b.at) + (a.name === b.name ? 0 : 1e6) + (a.back === b.back ? 0 : 1e5) + (turnBetween(a.turn, b.turn) + +(layers.get(a) !== layers.get(b))) / 1e6);
 }
 
@@ -33,7 +34,7 @@ function flipped(f: Footprint): Footprint {
   return { ...f, pads: f.pads.map(flip), shapes: f.shapes.map(flip), labels: new Map([...f.labels].map(([key, item]) => [key, flip(item)])) };
 }
 
-// The whole board at another place of the sheet: at least ten things and half of all are found again there, and none
+// The whole board at another place of the sheet: at least ten things and half of the smaller board are found again there, and none
 // of them stayed. The places of the old one are then given after that move.
 function sheetMove(a: Board, b: Board) {
   const moves = new Map<string, { by: Point; n: number }>();
@@ -47,9 +48,9 @@ function sheetMove(a: Board, b: Board) {
   const spots = ({ footprints, tracks, shapes }: Board, [x, y]: Point) => [
     ...footprints.map((f) => [f.library, f.at] as const), ...[...tracks, ...shapes].map((item) => [item.kind + item.layer, middle(item.points)] as const),
   ].map(([what, at]) => what + [at[0] + x, at[1] + y].map((v) => v.toFixed(3)).join());
-  const after = new Set(spots(b, [0, 0])), all = spots(a, best.by);
+  const next = spots(b, [0, 0]), after = new Set(next), all = spots(a, best.by);
   const found = all.filter((spot) => after.has(spot)).length, stayed = spots(a, [0, 0]).filter((spot) => after.has(spot)).length;
-  if (found < 10 || found < all.length / 2 || stayed > found / 100) return undefined;
+  if (found < 10 || found < Math.min(all.length, next.length) / 2 || stayed > found / 100) return undefined;
   const to = ([x, y]: Point): Point => [x + best.by[0], y + best.by[1]];
   const moved = (item: Item, points = item.points.map(to)) => ({ ...item, points, lines: item.lines.map((line) => line.map(to)) });
   const [tracks, zones, texts, lines] = [a.tracks, a.zones, a.texts, a.shapes].map((list) => list.map((item) => moved(item)));
@@ -62,6 +63,7 @@ function sheetMove(a: Board, b: Board) {
   };
 }
 
+const worded = ({ name, value, fields }: Footprint, label: string) => (label === "Reference" ? !!name : label === "Value" ? !!value : fields.has(`“${label}”`));
 const perLayer = (items: Item[]) => [...grouped(items, (item) => item.layer)].map(([layer, list]) => `${tally(list)} on ${layer || "no layer"}`).join(", ") || "none";
 const net = (name: string) => name || "no net";
 
@@ -128,6 +130,7 @@ export function compareBoards(old: Board, now: Board) {
       const [x, y] = [from.labels.get(key), q.labels.get(key)];
       const title = key.toLowerCase() + " text ";
       if (!x || !y) {
+        if (worded(from, key) !== worded(q, key)) continue; // it came or went with its words
         // Without its text there is nothing to see.
         if (sameFormat || program.up || /^(Reference|Value)$/.test(key)) say({ field: title.trim(), before: x ? "shown" : "hidden", after: y ? "shown" : "hidden" });
         else skip();
@@ -255,11 +258,18 @@ export function compareBoards(old: Board, now: Board) {
   };
   const byId = pairKeys(zones.gone, zones.come, [(z) => z.id], () => 0);
   const [onlyOld, onlyNew] = [alone(a.zones), alone(b.zones)], from = new Set(a.zones);
-  const last = pairKeys(byId.gone, byId.come, [(z) => (from.has(z) ? onlyOld(z) : onlyNew(z))], () => 0);
+  const single = pairKeys(byId.gone, byId.come, [(z) => (from.has(z) ? onlyOld(z) : onlyNew(z))], () => 0);
+  // Of several on one net, those that have half of their corners in common
+  const spots = new Map([...single.gone, ...single.come].map((z) => [z, new Set(z.points.map((p) => p.map((v) => v.toFixed(4)).join()))]));
+  const last = pairKeys(single.gone, single.come, [(z) => [z.net, z.layer, z.name].join("\n")], (p, q) => {
+    const [x, y] = [spots.get(p)!, spots.get(q)!], same = [...x].filter((spot) => y.has(spot)).length / Math.max(x.size, y.size);
+    return same < 0.5 ? Infinity : -same;
+  });
   const titled = (z: Item) => `${z.fields.has("keepout tracks") || z.fields.has("keepout copperpour") ? "Keep-out zone" : program.zone}${z.name ? " " + quoted(z.name) : ""}${on(z.layer)}${z.net ? ", " + z.net : ""}`;
   const corners = (z: Item) => `${count(z.points.length, "corner")}, ${size(z.points)}`;
-  [...zones.pairs, ...byId.pairs, ...last.pairs].forEach(([p, q], i) => {
-    const found = fieldEdits(p.fields, q.fields), id = "zone " + i, name = titled(q);
+  [...zones.pairs, ...byId.pairs, ...single.pairs, ...last.pairs].forEach(([p, q], i) => {
+    // Where its arcs are follows from the outline.
+    const found = fieldEdits(p.fields, q.fields).filter(({ field }) => field !== "arcs at" || sameShape(p, q)), id = "zone " + i, name = titled(q);
     netOf(p, q, name);
     if (p.layer !== q.layer) found.push({ field: "layers", before: p.layer, after: q.layer });
     if (!sameShape(p, q)) {

@@ -47,6 +47,22 @@ test("each edit of a board is one change", async () => {
   ]);
 });
 
+test("a first value is one change, and a polygon keeps its pair when the net has several", async () => {
+  const area = (x, right) => `<polygon width="0.2" layer="1"><vertex x="${x}" y="0"/><vertex x="${right}" y="0"/><vertex x="${right}" y="9"/><vertex x="${x}" y="9.5"/></polygon>`.replace(`x="${right}" y="9"`, `x="${x + 9}" y="9"`);
+  const filled = (value, right) => board([part("R1", 10, 10, { value })], [signal("GND", ["R1.1"], area(0, 9) + area(20, right))]).replace("</package>", '<text x="0" y="-3" size="1" layer="27">&gt;VALUE</text></package>');
+  assert.deepEqual(await rows("brd", filled("", 29), filled("10k", 33)), [
+    "R1 · value | Property changed | — → 10k",
+    "Polygon on Top, GND · outline | Property changed | 4 corners, 9 × 9.5 mm → 4 corners, 13 × 9.5 mm, 1 moved up to 4 mm",
+  ]);
+});
+
+test("a new corner before an arc is one change of the outline", async () => {
+  const area = (more) => board([part("R1", 10, 10)], [signal("GND", ["R1.1"], `<polygon width="0.2" layer="1"><vertex x="0" y="0"/>${more}<vertex x="9" y="0"/><vertex x="9" y="9" curve="90"/><vertex x="0" y="9"/></polygon>`)]);
+  const found = await rows("brd", area(""), area('<vertex x="5" y="1"/>'));
+  assert.equal(found.length, 1, found.join("\n"));
+  assert.match(found[0], /^Polygon on Top, GND · outline/);
+});
+
 test("a part is turned first and mirrored then", async () => {
   // Pad 2 is 2 mm above the middle. Turned by 90° it is at the left, and on the other side of the board at the right.
   const one = board([part("R1", 10, 10, { rot: "MR90" })], [signal("A", ["R1.2"])]);

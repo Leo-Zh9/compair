@@ -56,6 +56,11 @@ test("each edit is one change", async () => {
   ]);
 });
 
+test("a very small move has its distance", async () => {
+  const { report } = await found(sheet([resistor("R1", 10, 10, { own: r1 })]), sheet([resistor("R1", 10, 10.00002, { own: r1 })]));
+  assert.deepEqual(report.changes.map(({ name, evidence }) => [name, evidence.world_translation_mm]), [["R1", 0.00002]]);
+});
+
 test("a symbol that moved with its wire keeps its connections, and one that moved off it does not", async () => {
   assert.deepEqual(await rows(row(), row({ x: 5 })), ["R1 | Moved 5 mm", "1 wire, OUT | Added"]);
   const off = row();

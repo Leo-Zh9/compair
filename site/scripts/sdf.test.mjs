@@ -28,7 +28,8 @@ const arm = `<?xml version="1.0"?>
 test("an SDF lists the value that was edited, and no other", async () => {
   // Other spaces, quotes, decimals, and defaults that are written or not
   const again = edit(arm, ['name="arm"', "name = 'arm'"], ["<mass>2</mass>", "<pose/>\n<mass> 2.000 </mass>"], ["<size>1 2 3<", "<size>\n1.0 2e0  3<"],
-    ["<lower>-1<", "<effort>-1</effort><velocity>inf</velocity><lower>-1.0<"], ["<uri>base.stl</uri>", "<uri>base.stl</uri><scale>1 1 1</scale>"]);
+    ["<lower>-1<", "<effort>-1</effort><velocity>inf</velocity><lower>-1.0<"], ["<uri>base.stl</uri>", "<uri>base.stl</uri><scale>1 1 1</scale>"],
+    ["<sdf", "<!-- gz sim -r --headless --><sdf"]); // Gazebo reads such a comment, which XML forbids
   const same = await report(arm, again);
   assert.deepEqual([same.changes, same.remarks.map((r) => r.differs)], [[], [false]]);
   for (const [from, to, name, field, before, after] of [
