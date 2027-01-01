@@ -18,6 +18,7 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | SVG | Layer, color, coordinates and sizes of paths, rectangles, circles, ellipses, lines, polylines and polygons | For laser cutting. Transforms, `viewBox`, `use` and `symbol` are applied. Texts and images are left out and counted. Clips, masks and filters are not applied, only counted. |
 | LightBurn LBRN2 or LBRN (Beta) | Cut layer, coordinates and sizes of rectangles, ellipses, paths and groups | Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted. |
 | KiCad board (`.kicad_pcb`) | Footprints with reference, value, library, place, turn and side, their pads and graphics, tracks, vias, zones, graphics, texts, the board outline and board settings | KiCad 5 and later. Copper fills, teardrops, dimensions, groups, tables, pictures, embedded files, net classes, plot settings, hidden texts and schematic links are left out and counted. See [KiCad boards](#kicad-boards). |
+| AutoCAD DWG (Beta) | The same as DXF | Saved in the format of AutoCAD 2000, 2004, 2007, 2010, 2013 or 2018, up to 20 MB. 3D solids are refused. See [AutoCAD DWG](#autocad-dwg). |
 
 Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings, boards with boards and robots with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
@@ -110,6 +111,25 @@ Saving a file again in another order, with other ids or other net numbers is no 
 Copper fills, teardrops, dimensions, groups, tables, text boxes, pictures, embedded files, net classes, plot settings, hidden texts and links to the schematic are left out. The report says how many there are and how many differ. Copper fills usually differ after any edit, because KiCad computes them again. The outline and settings of each zone are compared.
 
 When the whole board moved on the sheet, this is said once, and edits are measured apart from it. The view shows tracks as lines of one width and texts as small crosses.
+
+### AutoCAD DWG
+
+DWG is in beta and still being tested. Its format has no public specification. A library, [dwgdxf](https://github.com/ducflair/dwgdxf), turns the file into DXF on your device, and the drawing is then compared as described above. Units, blocks, texts, layouts and limits are the same. The library is loaded only for a DWG.
+
+AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of 2000 to 2013. Older drawings, such as R14, are refused. Save them in a newer format.
+
+A DWG can be compared with a DXF, or with a DWG of another version. Each writes texts, dimensions and filled areas in its own way, so these are then only counted, not compared.
+
+These are refused with a message, not left out:
+
+- 3D solids. Export them as STEP. Regions, meshes, images, multileaders, construction lines, blocks from another file and objects of other programs are refused as in a DXF.
+- A drawing that can hold objects of AutoCAD Architecture or Civil 3D, because the library can leave them out without saying so.
+- A file with a password, or in which the library finds a part that it cannot read.
+- A spline that is stored as points with a fit tolerance, as a closed loop without tangents, or with tangents of another length than 1, and a ring with uneven knots. The library draws these in another way than AutoCAD. A DXF from AutoCAD has their exact course.
+
+Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
+
+To have the Action run on pull requests that only change a DWG, add `- "**/*.[dD][wW][gG]"` to the `paths` of the workflow.
 
 ## Robotics
 

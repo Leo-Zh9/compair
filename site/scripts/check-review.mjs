@@ -205,7 +205,7 @@ async function homeFormats() {
     await formatsTitle.waitFor();
     assert.ok(await formatsTitle.evaluate(el => el.getBoundingClientRect().top >= 48 &&
       el.getBoundingClientRect().top < innerHeight), "format details anchor is visible below the mast");
-    console.log("all 14 format extensions visible in both themes, with local format details");
+    console.log("all 15 format extensions visible in both themes, with local format details");
   } finally {
     await browser.close();
   }

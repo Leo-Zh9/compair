@@ -74,7 +74,8 @@ let kernel: Promise<WebAssembly.Module | undefined> | undefined;
 let kernelReady = false;
 const needsKernel = (names: string[]) => names.some((name) => /\.(ste?p|ige?s|brep|fcstd)$/i.test(name));
 const isStepPair = (names: string[]) => names.every((name) => /\.ste?p$/i.test(name));
-// Get the code of the reader before it is needed: its worker, and the CAD kernel (3 MB) for files that need it.
+// Get the code of the reader before it is needed: its worker, and the CAD kernel (3 MB) or the DWG reader (1.4 MB)
+// for files that need it.
 // A download that fails counts as finished. The comparison asks again and says so.
 export function prepareReader(names: string[]) {
   const files = ["parse-worker.js"];
@@ -88,6 +89,7 @@ export function prepareReader(names: string[]) {
       return mod;
     })().catch((error) => void console.warn(error));
   }
+  if (names.some((name) => /\.dwg$/i.test(name))) files.push("dwgdxf.js", "dwgdxf_bg.wasm");
   for (const file of files)
     if (!asked.has(file)) asked.set(file, fetch(VENDOR + file).then((r) => r.arrayBuffer()).then(() => {}).catch(console.warn));
   return Promise.all([...files.map((file) => asked.get(file)), kernel]);

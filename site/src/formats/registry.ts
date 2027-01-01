@@ -26,6 +26,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "Expanded Xacro", extensions: ["xacro"], family: "robot", group: "structured" },
   { name: "Gazebo SDF", extensions: ["sdf"], family: "robot", group: "structured" },
   { name: "ASCII DXF", extensions: ["dxf"], family: "drawing", group: "structured" },
+  { name: "AutoCAD DWG", extensions: ["dwg"], family: "drawing", group: "structured", beta: true },
   { name: "SVG", extensions: ["svg"], family: "drawing", group: "structured" },
   { name: "LightBurn", extensions: ["lbrn2", "lbrn"], family: "drawing", group: "structured", beta: true },
   { name: "KiCad board", extensions: ["kicad_pcb"], family: "board", group: "structured" },

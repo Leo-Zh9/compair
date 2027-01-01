@@ -29,6 +29,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "LightBurn projects compare rectangles, ellipses, paths and groups by layer. Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted."],
   [any(/^kicad_pcb$/),
     "KiCad boards from version 5 or later are compared as they are written: footprints, pads, tracks, vias, zones, graphics and texts. Copper fills, dimensions, groups and plot settings are left out and counted."],
+  [any(/^dwg$/),
+    "DWG files of AutoCAD 2000 to 2018 formats are turned into DXF first and compared like one. 3D solids are refused. Texts, dimensions, leaders and filled areas are left out and counted. Files go up to 20 MB."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

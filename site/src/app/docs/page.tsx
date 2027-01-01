@@ -21,7 +21,7 @@ const families = [
   { label: "CAD exports", formats: browserFormats.filter(f => f.group === "cad"), note: "Part, placement, shape and quantity changes. Names and assemblies depend on the export." },
   { label: "3D meshes", formats: browserFormats.filter(f => f.group === "mesh"), note: "Static surfaces and placements. Use self-contained files. Textures, alternative poses and some slicer or format-specific features are not compared." },
   { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro and SDF includes first; external mesh contents are not read." },
-  { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "ASCII DXF model space, and the outlines of SVG and LightBurn files for laser cutting. Text and images are not visualized; limitations are reported. Cut settings are not compared." },
+  { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "Model space of ASCII DXF and AutoCAD DWG, and the outlines of SVG and LightBurn files for laser cutting. Text and images are not visualized; limitations are reported. 3D solids in a DWG are not read. Cut settings are not compared." },
   { label: "Circuit boards", formats: browserFormats.filter(f => f.family === "board"), note: "Boards from KiCad 5 or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
 ];
 
@@ -67,7 +67,7 @@ export default function DocsPage() {
           </section>
           <section id="accuracy" aria-labelledby="accuracy-title">
             <h2 id="accuracy-title">Units and accuracy</h2>
-            <p>STL, OBJ and PLY files do not declare units; BREP and DXF can need a fallback unit. The surface threshold for models is 0.15 mm unless you change it in the comparison settings. Automatic CAD precision adapts to the files and available memory and does not guarantee measurement accuracy.</p>
+            <p>STL, OBJ and PLY files do not declare units; BREP, DXF and DWG can need a fallback unit. The surface threshold for models is 0.15 mm unless you change it in the comparison settings. Automatic CAD precision adapts to the files and available memory and does not guarantee measurement accuracy.</p>
             <div className="docs-note">
               <strong>Check the evidence, not just the change count.</strong>
               <p>Browser comparisons sample tessellated surfaces and can miss small edits. Partial or inconclusive coverage is not proof of unchanged geometry. Use the CLI or GitHub Action for exact STEP checks, and verify critical tolerances separately.</p>

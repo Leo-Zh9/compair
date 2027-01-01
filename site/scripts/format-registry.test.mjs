@@ -6,7 +6,7 @@ import { pairError } from "../src/lib/filePair.ts";
 
 const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae"];
 const robots = ["urdf", "xacro", "sdf"];
-const drawings = ["dxf", "svg", "lbrn2", "lbrn"], boards = ["kicad_pcb"];
+const drawings = ["dxf", "dwg", "svg", "lbrn2", "lbrn"], boards = ["kicad_pcb"];
 const all = [...models, ...robots, ...drawings, ...boards];
 const input = (extension, size = 100) => ({ name: "model." + extension, size });
 
@@ -17,9 +17,10 @@ test("format registry names all accepted suffixes once, preserving picker order"
     assert.ok(labels.match(new RegExp("\\." + extension + "[,)]")), extension);
     assert.doesNotThrow(() => kind("model." + extension.toUpperCase()));
   }
+  assert.match(labels, /AutoCAD DWG Beta \(\.dwg\)/);
   assert.equal(new Set(extensions).size, all.length);
   assert.match(labels, /SVG \(\.svg\) LightBurn Beta \(/);
-  assert.equal(betaLine, "Beta, still being tested: LightBurn.");
+  assert.equal(betaLine, "Beta, still being tested: AutoCAD DWG, LightBurn.");
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {
@@ -32,9 +33,10 @@ test("the workbench's model family and two-file pairing agree with the registry"
       }
     }
   }
-  for (const extension of ["zip", "7z", "tar.gz", "sldprt", "f3d", "dwg", "fbx", "bin", "mtl"]) {
+  for (const extension of ["zip", "7z", "tar.gz", "sldprt", "f3d", "fbx", "bin", "mtl"]) {
     assert.throws(() => kind("model." + extension), /Unsupported file/);
     assert.match(pairError({ base: input(extension) }, defaults), /unsupported|Unpack/);
   }
   assert.match(pairError({ base: input("step", 0) }, defaults), /empty/);
+  assert.match(pairError({ base: input("dwg", 20 * 2 ** 20 + 1) }, defaults), /DWG files up to 20 MB/);
 });

@@ -95,7 +95,7 @@ const DrawingStage = dynamic(() => import("./DrawingStage").then(mod => mod.Draw
 type PanelTab = "changes" | "parts" | "bom" | "about";
 
 const NO_DECISIONS: Decisions = {};
-const unlessStated = (file: File | null) => file && ext(file.name) === "dxf" && " (if unspecified)";
+const unlessStated = (file: File | null) => file && /\.d(xf|wg)$/i.test(file.name) && " (if unspecified)";
 const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
 
 const SHORTCUT_GROUPS = [
@@ -3945,7 +3945,7 @@ export function StudioApp() {
                   </button>
                   <details className="studio-comparison-limits">
                     <summary>Comparison limits</summary>
-                    <p>{browserFormats.map(({ extensions }) => extensions[0].toUpperCase()).join(", ").replace("KICAD_PCB", "KiCad boards")}. {betaLine} Up to 100 MB each, or about 200 MB for binary STL.</p>
+                    <p>{browserFormats.map(({ extensions }) => extensions[0].toUpperCase()).join(", ").replace("KICAD_PCB", "KiCad boards")}. {betaLine} Up to 100 MB each, about 200 MB for binary STL, or 20 MB for DWG.</p>
                     <BrowserLimits formats={LOCAL_FORMATS} />
                   </details>
                   {source.kind === "empty" && intakeSamples}

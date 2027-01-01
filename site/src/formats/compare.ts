@@ -12,7 +12,8 @@ import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { matchSdf, sdf } from "./sdf.ts";
 import { board, placeStep } from "./board.ts";
 import { compareBoards } from "./boardChanges.ts";
-import { drawing, refuseBinary } from "./drawing.ts";
+import { drawing } from "./drawing.ts";
+import { dwgVersion, inDwg, sourceText } from "./dwg.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
@@ -34,7 +35,7 @@ import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
-import { boardText, drawingText, xmlText } from "./text.ts";
+import { boardText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
@@ -157,7 +158,10 @@ async function readable<T>(file: Input, read: () => T) {
   } catch (error) {
     const { message, constructor } = error as Error,
       place = /^(\d+):(\d+): /.exec(message); // from the XML reader
-    if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) throw error;
+    if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) {
+      if (ext(file.name) === "dwg") (error as Error).message = inDwg(message);
+      throw error;
+    }
     const where = place ? ` The fault is at line ${place[1]}, character ${place[2]}.` : "";
     throw new Error(unreadable(ext(file.name), where), { cause: error });
   }
@@ -222,21 +226,21 @@ async function compareOnce(
       throw new Error("Resolve the Git LFS pointer before comparing.");
   }
   if (family !== "model") {
-    const run = async <T>(read: (bytes: Uint8Array, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
-      const a = await readable(base, () => read(base.bytes, "base")),
-        b = await readable(head, () => read(head.bytes, "head"));
+    const run = async <T>(read: (file: Input, side: "base" | "head") => T | Promise<T>, diff: (a: T, b: T) => ReturnType<typeof records>) => {
+      const a = await readable(base, () => read(base, "base")),
+        b = await readable(head, () => read(head, "head"));
       const parsed = performance.now();
       const result = diff(a, b);
       setCoverage(result.report, family === "robot" ? "robot" : "drawing");
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
     const gazebo = ext(base.name) === "sdf";
-    if (family === "robot") return run((bytes) => (gazebo ? sdf : robot)(xmlText(bytes)), (a, b) => {
+    if (family === "robot") return run(({ bytes }) => (gazebo ? sdf : robot)(xmlText(bytes)), (a, b) => {
       const result = records(a, gazebo ? matchSdf(a, b) : matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
       if (other) remark(result.report, other);
       return result;
     });
-    if (family === "board") return run((bytes) => board(boardText(bytes)), (a, b) => {
+    if (family === "board") return run(({ bytes }) => board(boardText(bytes)), (a, b) => {
       const { documents, remarks, moved } = compareBoards(a, b), result = records(...documents);
       result.report.threshold_mm = placeStep;
       if (moved) result.report.registration = {
@@ -247,27 +251,27 @@ async function compareOnce(
       return result;
     });
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
-    const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after;
+    const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after || dwgVersion(base.bytes) !== dwgVersion(head.bytes) && before === "AutoCAD DWG";
+    const cut = before !== after && [before, after].some((name) => name === "SVG" || name === "LightBurn"); // those sort lines in their own way
     let page: number | undefined; // two SVGs count from the page of the old one
     return run(
-      (bytes, side) => {
+      async (file, side) => {
         const type = side === "base" ? before : after;
-        if (type !== "ASCII DXF") {
-          const read = (type === "SVG" ? svgReader : lightburnReader)(xmlText(bytes)), counted = page;
-          const again = (sheet?: Sheet, placeless?: boolean) => (mixed ? plain : same)(read(sheet, placeless, counted));
+        if (type === "SVG" || type === "LightBurn") {
+          const read = (type === "SVG" ? svgReader : lightburnReader)(xmlText(file.bytes)), counted = page;
+          const again = (sheet?: Sheet, placeless?: boolean) => (cut ? plain : same)(read(sheet, placeless, counted));
           const drawing = again();
           page = drawing.page;
           return { drawing, text: "", again };
         }
-        refuseBinary(bytes);
-        const text = drawingText(bytes);
+        const text = await sourceText(file, reader);
         const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) =>
-          (mixed ? plain : same)(drawing(text, settings[side], sheet, placeless, fewer, layers));
+          (cut ? plain : same)(drawing(text, settings[side], sheet, placeless, fewer, layers));
         return { drawing: again(), text, again };
       },
       (old, now) => {
         const rounded = sameDecimals(old, now), laid = rounded ? { ...rounded, found: undefined } : laidOut(old, now), { found } = laid;
-        const [a, b] = mixed ? sameJoins(laid.a, laid.b) : [laid.a, laid.b];
+        const [a, b] = cut ? sameJoins(laid.a, laid.b) : [laid.a, laid.b];
         const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
           left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
@@ -278,12 +282,13 @@ async function compareOnce(
           remark(result.report, { kind: "fewer_decimals", text, differs: true });
         }
         if (left) remark(result.report, left);
-        // Two file types write the same text in their own way, so then it is only counted.
+        // Two file types or versions of DWG write the same text in their own way, so then it is only counted.
         const [was, is] = [old, now].map(({ drawing: { skipped, left } }) =>
           (mixed ? new Map([...skipped, ...[...left].map(([noun, list]) => [noun, list.length] as const)]) : skipped));
         const skipped = notCompared(was, is);
         if (skipped) remark(result.report, skipped);
-        for (const said of cutFileRemarks(old.drawing, now.drawing, mixed)) remark(result.report, said);
+        for (const said of cutFileRemarks(old.drawing, now.drawing, cut)) remark(result.report, said);
+        if ([base, head].every(({ name }) => ext(name) === "dwg")) result.report.notes = result.report.notes?.map(inDwg);
         result.scene.flat = true;
         return result;
       },

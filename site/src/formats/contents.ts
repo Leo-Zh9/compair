@@ -1,14 +1,14 @@
 import { lacksUnit } from "./registry.ts";
 import { PRECISION_PROFILES } from "../approx/flatten.ts";
 import { boundsOf, check, dropUnused } from "./compare.ts";
-import { drawing, refuseBinary } from "./drawing.ts";
+import { drawing } from "./drawing.ts";
+import { sourceText } from "./dwg.ts";
 import { bounds, marks, type Shape } from "./entities.ts";
 import { sizeError } from "./limits.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { besides } from "./noShape.ts";
 import { along, turn } from "./outline.ts";
 import { ext, kind, type Unit } from "./settings.ts";
-import { drawingText } from "./text.ts";
 
 export type Contents = {
   dimensionsMm: number[]; // along X, Y and Z, or X and Y of a drawing
@@ -37,8 +37,7 @@ export async function contents(file: Input, unit: Unit, reader: Reader): Promise
   const type = ext(file.name), cad = /^(ste?p|ige?s|brep|fcstd)$/.test(type), family = kind(file.name);
   if (family === "robot" || family === "board") return; // its meshes are in other files, and a board is more than its size
   if (family === "drawing") {
-    refuseBinary(file.bytes);
-    const text = drawingText(file.bytes), { items, left, skipped } = drawing(text, unit);
+    const text = await sourceText(file, reader), { items, left, skipped } = drawing(text, unit);
     const shapes = [...items.values()];
     if (left.size || skipped.size || shapes.some(({ shape }) => shape.curve)) return; // a spline is only known by samples
     const [low, high] = bounds(shapes.flatMap(({ shape, stroke }) => [...marks(shape), ...furthest(shape), ...stroke!.points]));
