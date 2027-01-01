@@ -31,7 +31,7 @@ The build writes `site/out/`. The [site guide](../site/README.md) covers assets 
 
 ## Exact STEP tools
 
-To only use the command, follow [local STEP comparison](integrations/step-cli.md). To work on it, install Go 1.27, Python 3.12 and uv, then:
+To only use the command, follow [local STEP comparison](integrations/step-cli.md). To work on it, install Go 1.27.5, Python 3.12 and uv, then:
 
 ```sh
 make setup
@@ -44,9 +44,9 @@ services/api/bin/compair analyze -exhaustive assembly.step
 | `make test` | Go and Python checks |
 | `make samples` | Rebuild the earlier samples with the exact STEP engine. For those in the menu see the [site guide](../site/README.md) |
 | `make datasets` | Fetch the public revision pairs |
-| `make fixtures` | Rebuild the controlled cases, needs FreeCAD |
+| `make fixtures` | Rebuild the controlled cases, needs FreeCAD. The Makefile looks for the macOS app. Elsewhere add `FREECAD=freecadcmd` |
 | `make workloads` | Build the benchmark assemblies, needs FreeCAD |
-| `make bench-a`, `make bench-c` | Run the matching and interference benchmarks |
+| `make bench-a`, `make bench-c` | Run the matching and interference benchmarks. `bench-c` needs FreeCAD. They write into `results/`, so do not commit those files |
 
 Benchmarks B, D and E ran on the [self-hosted workbench](architecture.md#removed-self-hosted-workbench), which was removed. See the [benchmark summary](benchmarks.md), [protocol](evaluation.md) and [raw results](../results/README.md).
 
@@ -78,4 +78,4 @@ The STEP tools keep extracted geometry in `COMPAIR_CACHE`, or in the user cache 
 
 ## Deployment
 
-Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it.
+Vercel publishes `site/` from a chosen commit of `main`. A merge alone does not publish it.
