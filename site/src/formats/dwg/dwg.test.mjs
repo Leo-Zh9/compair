@@ -86,13 +86,6 @@ test("a spline passes through its points, in the directions and with the speed t
   assert.equal(fixed(passing(1064, points)), undefined);
 });
 
-test("a closed spline is the same curve from whichever point it starts", () => {
-  const points = [[0, 0], [23, -3], [30, 19], [9, 26], [-5, 14]], turned = (s) => [...points.slice(s), ...points.slice(0, s + 1)];
-  const [one, other] = [0, 2].map((s) => { const tags = passing(1065, turned(s)); return course(tags, fixed(tags)); });
-  const all = along(turned(0)).at(-1), shift = along(turned(0))[2] / all;
-  for (let t = 0; t < 1; t += 0.05) near(one((t + shift) % 1), other(t));
-});
-
 test("a ring with uneven knots is the same curve from whichever knot it starts", () => {
   const ring = [[0, 0], [23, -3], [30, 19], [9, 26], [-5, 14]], steps = [23, 9, 22, 18, 5], n = ring.length;
   // What the library makes of it: as if all steps were the same
@@ -104,6 +97,11 @@ test("a ring with uneven knots is the same curve from whichever knot it starts",
   };
   const [one, other] = [0, 2].map((s) => course(opened(s), fixed(opened(s)))), all = steps.reduce((sum, v) => sum + v), shift = (steps[0] + steps[1]) / all;
   for (let t = 0; t < 1; t += 0.05) near(one((t + shift) % 1), other(t));
+  // Too small beside its place, and with two knots at one place
+  const far = opened(0), twice = opened(0);
+  for (const code of [10, 20]) far[code] = far[code].map((v) => v / 35 + 5e9);
+  twice[40] = twice[40].map((v, i) => (i === 4 ? 0 : v));
+  for (const tags of [far, twice]) assert.equal(fixed(tags), "unknown");
   assert.equal(fixed({ ...opened(0), 10: opened(0)[10].map((x, i) => x + +(i === 1)) }), undefined, "one that was open in the file stays as it is");
 });
 
@@ -114,6 +112,6 @@ test("the corrected points reach the comparison, and a spline that nobody can wo
   const answer = { dxf: new TextEncoder().encode(drawn(entityOf(tags))), skippedRecords: 0, diagnostics: [] };
   const { report } = await compare({ name: "a.dwg", bytes: start("AC1032") }, { name: "a.dxf", bytes: new TextEncoder().encode(drawn(entityOf(asDxf))) }, Object.assign(noCad.bind(), { dwg: async () => () => answer }));
   assert.deepEqual(report.changes, []);
-  for (const bad of [{ ...tags, 44: [0.5] }, { ...tags, 70: [1065] }, { ...tags, 10: [0], 20: [0] }, passing(1065, points), passing(1064, [[0, 0], [0, 0], [1, 1]], { 12: [3], 22: [4] })])
+  for (const bad of [{ ...tags, 44: [0.5] }, { ...tags, 70: [1065] }, { ...tags, 10: [0], 20: [0] }, passing(1065, [...points, points[0]]), passing(1064, [[0, 0], [0, 0], [1, 1]], { 12: [3], 22: [4] })])
     await assert.rejects(read(drawn(entityOf(bad))), refused(/^A spline of this DWG .* as DXF/));
 });
