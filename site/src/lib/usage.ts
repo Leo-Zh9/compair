@@ -3,7 +3,6 @@ import { SITE_URL } from "./site.ts";
 export type Use = "own-files" | "pull-request";
 
 const KEY = "compair:used";
-const COPY = "https://leo-zh9.github.io"; // the same site on GitHub Pages
 const ACTIONS = ["pointerdown", "keydown", "wheel"];
 let counted: unknown[] = []; // the UTC day, then what this tab has counted on it
 let waiting: [Use, string] | undefined;
@@ -20,7 +19,7 @@ function act(event: Event) {
 // Called when a comparison of someone's own files or of a pull request is shown. Samples do not count.
 // The kind is all that is sent. What was compared stays in this tab, so that the same comparison counts once a day.
 export function used(kind: Use, thing: string): void {
-  if (navigator.webdriver || ![new URL(SITE_URL).origin, COPY].includes(location.origin)) return;
+  if (navigator.webdriver || location.origin !== new URL(SITE_URL).origin) return;
   waiting = [kind, thing];
   if (acted) count();
 }

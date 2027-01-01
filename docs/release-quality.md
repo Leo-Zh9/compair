@@ -24,10 +24,19 @@ The 100% target applies to the verified in-scope release corpus, not to all desi
 | 3MF | Model units, build-item transforms, nested components, disabled prints, multiple plates and supported project features. Report exclusions rather than comparing unsupported print settings as if understood. |
 | GLB and glTF | Embedded geometry, scenes, node transforms, instancing, supported compression, static pose and material/texture handling within the documented subset. Measure static shape separately from appearance; refuse unsupported shape-changing extensions. |
 | DAE | Coordinate system, units, transforms, mesh primitives and supported scene attributes. Test common exporters separately. |
+| Rhino 3DM | Units, layers, hidden objects and nested blocks; equal surface data under other mesh settings; objects without a saved mesh; what is counted or refused instead of compared. |
+| IFC | Units, storeys, openings, shared shapes and placements far from the origin; new GlobalIds and entity numbers; changed properties; what is counted or refused instead of compared. |
 | URDF and expanded Xacro | Link/joint declarations, frame and axis, mass, inertia, limits, primitive and collision geometry; referenced mesh changes require their own mesh comparison. |
 | DXF | Model-space entity geometry, units, relative and far-origin coordinates, blocks, splines, arcs, circles, supported layers and precision; distinguish ignored annotations from compared entities. |
+| SVG and LightBurn | Real size and assumed units, nested transforms, equal paths written in another way, layers and colors, a DXF of the same drawing; what is counted or refused instead of compared. |
+| KiCad boards | Footprints, pads, tracks, vias, zones, graphics and texts across KiCad versions; files saved again with another order, other ids and other net numbers; report copper fills and other parts that are left out. |
+| DWG | The same drawing saved as DXF by AutoCAD in every supported version; splines stored as points; damaged, locked and too old files; what the library leaves out is refused. |
+| KiCad schematics | Symbols, fields, labels, sheets and wires across KiCad versions; connections against netlists that KiCad wrote; a symbol moved with its wires, a cut wire, a renamed label; files saved again with another order and other ids. |
+| Eagle boards and schematics | Parts, pads, tracks, vias, polygons, symbols, labels and wires from version 6 on; pads and pins against the nets in the file; mirrored parts; several sheets; old binary files and old KiCad files with the same suffix are refused with the reason. |
+| GDSII | Shapes, paths, texts and placements in every cell; files saved again with another order, other points for the same outline, another database unit, or arrays as single placements; areas that are cut in another way; report what is left out. |
+| Gerber and drill files | Units and number formats, apertures, macros, arcs, areas, repeats and polarity; a board that moved as a whole, renumbered apertures and rounding; what is refused. |
 
-Semiconductor package models, board-level enclosures, robotics assemblies, industrial tooling, scanned meshes, manufacturing parts and general 3D assets are use cases, not format names. Include real examples at different length scales and complexity levels. Native CAD, semiconductor layout databases such as GDSII/OASIS, and other representations not currently supported need their own reader, documented semantics and corpus before being advertised. A file extension alone is not evidence of support.
+Semiconductor package models, board-level enclosures, robotics assemblies, industrial tooling, scanned meshes, manufacturing parts and general 3D assets are use cases, not format names. Include real examples at different length scales and complexity levels. Native CAD, OASIS layouts, and other representations not currently supported need their own reader, documented semantics and corpus before being advertised. A file extension alone is not evidence of support.
 
 ## Resilience
 

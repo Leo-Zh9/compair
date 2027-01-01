@@ -1,4 +1,3 @@
-import { unzipSync } from "fflate";
 import { SaxesParser } from "saxes";
 import { Matrix4 } from "three";
 import type { ParsedPart } from "../approx/diff.ts";
@@ -7,6 +6,7 @@ import { numbers, part } from "./parts.ts";
 import { addPiece, type Helpers, type Unmeasured } from "./helpers.ts";
 import { nameCounter } from "./unfold.ts";
 import { Unsupported } from "./unsupported.ts";
+import { unzip } from "./unzip.ts";
 
 type Ref = { id: string; m: Matrix4; path?: string; disabled?: boolean };
 type Object3MF = { name: string; unnamed: boolean; p: number[]; index: number[]; refs: Ref[] };
@@ -22,17 +22,11 @@ function refuse(): never {
 const limit = 200 * 1024 * 1024; // two files of 158 MB need 1 GB of memory
 const productionSpace = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06";
 const isModel = /^3d\/.*\.model$/i;
-function unzip(bytes: Uint8Array, wanted: RegExp) {
+function entries(bytes: Uint8Array, wanted: RegExp) {
   let size = 0;
   let files: Record<string, Uint8Array> = {};
   try {
-    files = unzipSync(bytes, {
-      filter(file) {
-        if (!wanted.test(file.name)) return false;
-        size += file.originalSize;
-        return size <= limit;
-      },
-    });
+    files = unzip(bytes, (file) => wanted.test(file.name) && (size += file.originalSize) <= limit);
   } catch {
     refuse(); // the messages of the zip and XML readers do not name the file
   }
@@ -68,9 +62,7 @@ function besides(bytes: Uint8Array) {
   let size = 0,
     files: Record<string, Uint8Array>;
   try {
-    files = unzipSync(bytes, {
-      filter: (file) => !pictures.test(file.name) && (size += file.originalSize) <= limit,
-    });
+    files = unzip(bytes, (file) => !pictures.test(file.name) && (size += file.originalSize) <= limit);
   } catch {
     return null;
   }
@@ -109,19 +101,19 @@ function read(model: Uint8Array, unmeasured: Unmeasured) {
     switch (element) {
       case "model":
         scale = scales.get(a.unit ?? "millimeter") ?? 0;
-        if (!scale) throw new Error("Unsupported 3MF unit.");
+        if (!scale) throw new Error("Unsupported 3MF unit. Export the file again.");
         production = Object.keys(a).filter((k) => a[k] === productionSpace).map((k) => k.replace(/^xmlns:/, ""));
         if (a.requiredextensions?.trim().split(/\s+/).some((prefix) => !production.includes(prefix)))
           refused = "The 3MF model needs an extension. Export a plain 3MF model.";
         break;
       case "object":
-        if (!a.id || objects.has(a.id) || current) throw new Error("Invalid 3MF object.");
+        if (!a.id || objects.has(a.id) || current) throw new Error("Invalid 3MF object. Export the file again.");
         current = { name: a.name || "Object " + a.id, unnamed: !a.name, p: [], index: [], refs: [] };
         objects.set(a.id, current);
         break;
       case "vertex":
         for (const n of [a.x, a.y, a.z].map(Number)) {
-          if (current && !Number.isFinite(n)) throw new Error("Invalid 3MF vertex.");
+          if (current && !Number.isFinite(n)) throw new Error("Invalid 3MF vertex. Export the file again.");
           current?.p.push(n);
         }
         break;
@@ -129,7 +121,7 @@ function read(model: Uint8Array, unmeasured: Unmeasured) {
         for (const k of ["v1", "v2", "v3"]) {
           const id = Number(a[k]);
           if (!Number.isInteger(id) || id < 0 || id >= (current?.p.length ?? 0) / 3)
-            throw new Error("Invalid 3MF triangle.");
+            throw new Error("Invalid 3MF triangle. Export the file again.");
           current!.index.push(id);
         }
         break;
@@ -244,9 +236,9 @@ function piece({ p, index }: Object3MF, { first, last }: Volume) {
 
 export function threeMF(bytes: Uint8Array) {
   const unmeasured: Unmeasured = new Map();
-  const models = new Map([...unzip(bytes, isModel)].map(([name, data]) => [name, read(data, unmeasured)]));
-  if (!models.size) throw new Error("Missing 3MF model.");
-  const beside = unzip(bytes, /^_rels\/\.rels$|^metadata\/(?:model_settings|slic3r_pe_model)\.config$/i);
+  const models = new Map([...entries(bytes, isModel)].map(([name, data]) => [name, read(data, unmeasured)]));
+  if (!models.size) throw new Error("Missing 3MF model. Export the file again.");
+  const beside = entries(bytes, /^_rels\/\.rels$|^metadata\/(?:model_settings|slic3r_pe_model)\.config$/i);
   let slicer = settings(undefined),
     warning: string | undefined;
   try {

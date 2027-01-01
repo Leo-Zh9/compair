@@ -242,8 +242,8 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
         // An opening can be entirely absent from one revision: its exact
         // residual rectangle perimeter edges cut the covering sheet without
         // flooding the shared edge or piece limits with the whole mesh.
-        const onB = planar && proof ? proof.edges[1] : outline(a, shift, l);
-        const onA = planar && proof ? proof.edges[0] : outline(b, back, r);
+        const onB = planar && proof ? proof.edges[1] : outline(a, shift, l, b);
+        const onA = planar && proof ? proof.edges[0] : outline(b, back, r, a);
         const cutsA = cut(a, l.faces, onA, r.tree, (at) => l.beyond(at.add(shift)), tolerance, allowance, (at, normal) => l.apart(moved.copy(at).add(shift), normal));
         const cutsB = cut(b, r.faces, onB, l.tree, (at) => r.beyond(at.add(back)), tolerance, allowance, (at, normal) => r.apart(moved.copy(at).add(back), normal));
         return [{ changedFaces: l.faces, changedCuts: cutsA }, { changedFaces: r.faces, changedCuts: cutsB }];

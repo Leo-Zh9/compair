@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { inBrowser, NO_3D, root } from "./browser.mjs";
 
 // Clicks a control in a dialog and reads the dialog at the start, middle and end of its glide,
 // by holding the animation: nothing here depends on how fast the browser draws.
@@ -43,9 +43,7 @@ function glided({ before, start, middle, after, others }, what) {
 const settle = (dialog) => dialog.evaluate((el) => el.getAnimations({ subtree: true }).forEach((a) => a.finish()));
 
 export async function checkDialog() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     const recent = Array.from({ length: 12 }, (_, i) => ({ kind: "local", key: `${i}`, title: `bracket-${i}.step`, files: [`bracket-${i}-b.step`], viewedAt: 1e12 + i }));
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: "no-preference" });
@@ -116,7 +114,5 @@ export async function checkDialog() {
       glided(await change(dialog, control), `${name} closing`);
     }
     console.log("dialogs glide between heights with their head and controls in place");
-  } finally {
-    await browser.close();
-  }
+  });
 }

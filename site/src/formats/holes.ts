@@ -1,6 +1,6 @@
 import type { ParsedPart } from "../approx/diff.ts";
 import { above, beside, held, parallel, SAME, sameFree, sameShape, sameSolid, sameSurface, shapeOf, type Shape, type Skin } from "./exact.ts";
-import { cross, dot, far, fits, Nodes, plus, put, sub, unit, type Point, type Pose, type Solid, type Step, type solidsOf } from "./solids.ts";
+import { cross, dot, far, fits, nodesOf, plus, put, sub, unit, type Point, type Pose, type Solid, type solidsOf } from "./solids.ts";
 
 // Names the round holes of a reshaped STEP part that came, went, moved or have another diameter. Both
 // the text of the file and the triangles have to show them. In doubt it says nothing.
@@ -70,13 +70,13 @@ class Side {
   private part: ParsedPart;
   private shift: number[];
   private arcs?: { shape: Shape; p: Point; into: Point }[]; // the bent edges of flat faces, and the way into the face
-  constructor(solid: Solid, pose: Pose, file: Step, part: ParsedPart, shift: number[]) {
+  constructor(solid: Solid, pose: Pose, part: ParsedPart, shift: number[]) {
     [this.part, this.shift] = [part, shift];
     const moved = (p: Point) => put(pose, p);
     this.skins = solid.faces.map((face) => {
       const edges = face.edges.map(({ id, ends, along }) => ({ id, ends: ends.map(moved), along: (at?: number[]) => along(at)?.map(moved) }));
       const surface = face.surface.map((v) => (Array.isArray(v) ? moved(v) : v)); // of a free-form face, these are its poles
-      return { face: { ...face, edges, surface }, shape: shapeOf(face, pose, file), corners: edges.flatMap(({ ends }) => ends) };
+      return { face: { ...face, edges, surface }, shape: shapeOf(face, pose, solid), corners: edges.flatMap(({ ends }) => ends) };
     });
     for (const r of rounds(this.skins)) if (this.closed(r)) this.rounds.push(r);
   }
@@ -141,9 +141,9 @@ export function changedHoles(files: ReturnType<typeof solidsOf>) {
   return (a: ParsedPart, b: ParsedPart, shift: number[]): { faces: RoundFaces[]; others: boolean } | undefined => {
     const [old, now] = files();
     const read = (file: typeof old, part: ParsedPart, by: number[]) => {
-      const found = fits(file, part, new Nodes(part, by));
+      const found = fits(file, part, nodesOf(part, by));
       if (!found.length || !found.every(({ solid }) => solid === found[0].solid || sameSolid(solid, found[0].solid))) return;
-      return new Side(found[0].solid, found[0].pose, file, part, by);
+      return new Side(found[0].solid, found[0].pose, part, by);
     };
     const before = read(old, a, shift), after = read(now, b, [0, 0, 0]);
     return before && after && compareSides(before, after);
@@ -262,7 +262,8 @@ function compareSides(before: Side, after: Side): { faces: RoundFaces[]; others:
     // What is in such a hole in one file only was cut away, closed or laid open by it.
     const within = (some: Reach[], none: Reach[], p: Point) => some.some((h) => h(p, 0.01)) && !none.some((h) => h(p, -0.01));
     const cut = (p: Point) => within(mine, theirs, p) || within(theirs, mine, p);
-    others = a.some((line) => missingLine(line, b, cut)) || b.some((line) => missingLine(line, a, cut));
+    const [inA, inB] = [a, b].map(onSurface);
+    others = a.some((line) => missingLine(line, inB(line.skin), cut)) || b.some((line) => missingLine(line, inA(line.skin), cut));
   }
   // A free-form face can be written in two ways, so alone it does not say that something changed.
   return free && !others ? undefined : { faces, others };
@@ -282,9 +283,19 @@ function reachOf(r: Round, done: Set<Skin>): Reach {
   return (p, by) => parts.some(({ wide, low, high }) => beside(r, p) <= wide + by && above(r, p) >= low - by && above(r, p) <= high + by);
 }
 
+// Finds the outlines on the same surface as a face. Faces have many outlines, so each two faces are compared once.
+function onSurface(lines: Line[]) {
+  const bySkin = new Map<Skin, Line[]>(), found = new Map<Skin, Line[]>();
+  for (const line of lines) bySkin.set(line.skin, [...(bySkin.get(line.skin) ?? []), line]);
+  return (skin: Skin) => {
+    if (!found.has(skin)) found.set(skin, [...bySkin].flatMap(([other, its]) => (sameSurface(skin, other) ? its : [])));
+    return found.get(skin)!;
+  };
+}
+
 // Whether some place of an outline is on none of the others of the same surface, with the face on the same side.
-function missingLine({ skin, points }: Line, others: Line[], cut: (p: Point) => boolean) {
-  const last = points.length - 1, same = (p: Point, q: Point) => far(p, q) <= SAME, theirs = others.filter((o) => sameSurface(skin, o.skin));
+function missingLine({ points }: Line, theirs: Line[], cut: (p: Point) => boolean) {
+  const last = points.length - 1, same = (p: Point, q: Point) => far(p, q) <= SAME;
   const at = (all: Point[], part: number) => {
     const n = all.length - 1, i = Math.min(n - 1, Math.floor(part * n));
     return plus(all[i], sub(all[i + 1], all[i]), part * n - i);

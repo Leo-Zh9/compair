@@ -41,7 +41,7 @@ The [browser evaluation](../docs/browser-evaluation.md) covers controlled fixtur
 
 The site counts finished comparisons by kind (`own-files` or `pull-request`) and UTC day. Runs of the Action (`action`) and of `compair diff`, `git`, `reprint`, `analyze` and `review.mjs` (`command-line`) are added to the same counter. It stores only that and a number, in the Redis hash `usage` with fields such as `2026-12-30 own-files`.
 
-- **Counted on the site:** a comparison that has finished and is shown, once per browser tab and day, after the first click, scroll or key press on the page. Samples do not count. The copy on GitHub Pages counts too. Several revisions compared together are one. Other units or settings do not make it a new one.
+- **Counted on the site:** a comparison that has finished and is shown, once per browser tab and day, after the first click, scroll or key press on the page. Samples do not count. Several revisions compared together are one. Other units or settings do not make it a new one.
 - **Counted elsewhere:** every run of the Action that finishes its review, once however many files it has, and every finished run on the command line. Only the one word is sent. `DO_NOT_TRACK=1` turns it off. Tests and the GitHub Actions of this repository do not count, but your own runs of the tools do, unless you set it. Older versions send nothing, also the Action at a commit from before the counter.
 - **Filtered out on the site:** known bots, headless browsers, more than 10 counts a minute from one address, visits without an action on the page, and other addresses of the site, previews and localhost. The address is held only in the memory of the function. From the Action and the command line it takes 60 a minute from one address. No counter can prove that a visitor is a person, and anyone can send a false run.
 
@@ -59,7 +59,7 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 
 ## Assets and deployment
 
-`npm run vendor` bundles the worker and copies the unmodified occt-import-js reader, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
+`npm run vendor` bundles the worker and copies the unmodified occt-import-js, rhino3dm and web-ifc readers, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
 
 [Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair-cad.vercel.app/.
 
@@ -108,4 +108,4 @@ Publish only samples whose licenses allow redistribution. The public hardware sa
 
 ## Licenses
 
-Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.
+Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. rhino3dm is MIT and holds openNURBS, zlib, Draco (Apache-2.0) and libuuid (BSD). web-ifc is MPL-2.0 and holds Manifold, GLM and other permissively licensed libraries. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.

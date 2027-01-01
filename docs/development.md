@@ -25,7 +25,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Set `BASE` to check another URL, and `CHROMIUM_EXECUTABLE_PATH` to use an installed Chromium.
+Set `BASE` to check another URL, and `CHROMIUM_EXECUTABLE_PATH` to use an installed Chromium. `ONLY=studioRecent` runs one check, and `ONLY=studioRecent,checkDocs` runs two; a wrong name lists them all. Checks that fail are listed at the end, with pictures of their pages in `site/failed/`.
 
 The build writes `site/out/`. The [site guide](../site/README.md) covers assets and samples.
 
@@ -78,4 +78,4 @@ The STEP tools keep extracted geometry in `COMPAIR_CACHE`, or in the user cache 
 
 ## Deployment
 
-Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it. GitHub Pages builds the same app under `/compair/` when enabled, and fails when `site/out/` is over 28 MB.
+Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it.

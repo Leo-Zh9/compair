@@ -80,6 +80,11 @@ test("a solid that a program wrote or split in another way is the same", () => {
   for (const schema of ["CONFIG_CONTROL_DESIGN", "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }"]) assert.equal(compare(plain, edit(plain, "AUTOMOTIVE_DESIGN", schema)), "same");
   assert.equal(compare(plain, inches(plain)), "same");
   assert.equal(compare(inches(plain, true), plain), "same");
+  // A unit under any name that says how large it is, left-out names, and another part with a unit of its own.
+  const named = edit(add(inches(plain), "#900001=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.));#900002=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(2.54),#900001);"), "'INCH',#1", "'__CONSTANT UNIT inch',#900002");
+  assert.equal(compare(plain, named), "same");
+  assert.equal(compare(plain, plain.replaceAll("('',", "($,")), "same");
+  assert.equal(compare(plain, add(plain, "#900001=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.));#900002=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#900001))REPRESENTATION_CONTEXT('',''));")), "same");
   // Two exports of one assembly by the kernel, as AP214 and as AP242.
   const [old, now] = ["base", "head"].map((side) => solids(readFileSync(new URL(`../../fixtures/controlled/c02_reexport_ap242/${side}.step`, import.meta.url), "utf8")));
   assert.equal(old.length, 10);

@@ -165,8 +165,8 @@ test("flat entities with DXF thickness (39) are compared as flat and thickness c
   await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, 5)], plate), /conflicting thickness values/);
   await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, "4,2")], plate), /decimal comma, as in 4,2/);
 
-  // True 3D elevation (30) is still refused.
-  await assert.rejects(run([circle(10, 20, 5, 30, 5, 39, 2)], plate), /has a CIRCLE outside it/);
+  // A shape at another height than the others is still refused.
+  await assert.rejects(run([...plate, circle(10, 20, 5, 30, 5, 39, 2)], plate), /has a CIRCLE outside it/);
 });
 
 test("DXF refusal messages explain the reason in plain words", async () => {
@@ -206,6 +206,6 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   );
   await assert.rejects(run(oldPoly(square).slice(0, -1), plate), /end marker \(SEQEND\) is missing/);
   await assert.rejects(run(plate, plate, { header: [[9, "$INSUNITS", 70, 99]] }), /unit code that cannot be read/);
-  assert.throws(() => drawing("not\na dxf", "mm"), /plain-text DXF drawing/);
+  assert.throws(() => drawing("not\na dxf", "mm"), /not an ASCII DXF file/);
   assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC", "mm"), /end marker \(EOF\) or shapes are missing/);
 });

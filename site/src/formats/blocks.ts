@@ -4,7 +4,7 @@ import type { Long } from "./remarks.ts";
 
 // An entity as the file has it: its values by code, and its text when it is compared as written.
 // It can be placed thousands of times, so what does not depend on the place is found out once.
-export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: Long; flat?: boolean; label?: string };
+export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: Long; flat?: boolean; height?: number; label?: string };
 export type Block = { data: Raw["data"]; entities: Raw[]; cut?: boolean }; // cut when it has too many to keep
 const deepest = 20; // blocks inside each other
 export const blockName = (data: Raw["data"]) => (data.get(2)?.[0] ?? "").toUpperCase();

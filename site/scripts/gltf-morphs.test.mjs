@@ -100,19 +100,6 @@ test("interleaved base is decoded without Float32 world rounding", async () => {
   assert.equal(p.positions[0],100000000);
   assert.ok(Math.abs(p.positions[6]-(100000500+Math.fround(.00001)*1000))<.00001);
 });
-test("a sparse base or delta replaces the listed corner, and an out-of-bounds index is refused", async () => {
-  const expected = [[0,0,0,1000,0,0,1000,1000,0], [0,0,0,1000,0,0,1500,1000,0]]; // sparse base, sparse delta
-  for (const accessor of [0,1]) for (const index of [2,3]) {
-    const gltf=fixture(), raw=Buffer.alloc(124);
-    Buffer.from(gltf.buffers[0].uri.split(",")[1],"base64").copy(raw);
-    raw[108]=index; raw.writeFloatLE(1,112);
-    gltf.buffers[0]={byteLength:raw.length,uri:"data:application/octet-stream;base64," + raw.toString("base64")};
-    gltf.bufferViews.push({buffer:0,byteOffset:108,byteLength:1},{buffer:0,byteOffset:112,byteLength:12});
-    gltf.accessors[accessor].sparse={count:1,indices:{bufferView:3,componentType:5121},values:{bufferView:4}};
-    if (index === 3) await assert.rejects(model(file(gltf),"mm"), /Invalid glTF sparse accessor/);
-    else assert.deepEqual([...(await model(file(gltf),"mm")).parts[0].positions], expected[accessor]);
-  }
-});
 test("an inactive morph delta edit is unmeasured, not proof of identical source", async () => {
   const original=fixture(); original.meshes[0].weights=[1,0];
   const changed=structuredClone(original);

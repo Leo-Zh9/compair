@@ -7,9 +7,9 @@ branding:
 inputs:
   paths:
     description: Space-separated git pathspecs of the CAD files to report on.
-    default: ":(icase)*.step :(icase)*.stp :(icase)*.iges :(icase)*.igs :(icase)*.brep :(icase)*.stl :(icase)*.obj :(icase)*.3mf :(icase)*.gltf :(icase)*.glb :(icase)*.dae :(icase)*.urdf :(icase)*.xacro :(icase)*.dxf"
+    default: ":(icase)*.step :(icase)*.stp :(icase)*.iges :(icase)*.igs :(icase)*.brep :(icase)*.fcstd :(icase)*.stl :(icase)*.obj :(icase)*.ply :(icase)*.3mf :(icase)*.gltf :(icase)*.glb :(icase)*.dae :(icase)*.3dm :(icase)*.ifc :(icase)*.urdf :(icase)*.xacro :(icase)*.sdf :(icase)*.xml :(icase)*.dxf :(icase)*.lbrn2 :(icase)*.lbrn :(icase)*.kicad_pcb :(icase)*.kicad_sch :(icase)*.brd :(icase)*.sch :(icase)*.dwg :(icase)*.gds :(icase)*.gdsii :(icase)*.gds2"
   unit:
-    description: Units for STL, OBJ, BREP and unitless DXF (mm, cm, m or in).
+    description: Units for STL, OBJ, PLY, BREP and unitless DXF or DWG (mm, cm, m or in).
     default: "mm"
   surface-threshold:
     description: Threshold in mm for sampled surface checks. Does not affect exact STEP checks.

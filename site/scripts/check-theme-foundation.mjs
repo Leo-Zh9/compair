@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { inBrowser, NO_3D, root } from "./browser.mjs";
 
 /** Verify first-load metadata and real keyboard focus on each review surface. */
 export async function checkThemeFoundation() {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"],
-  });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
   const expected = {
     light: { color: "#FAF9F5", ring: "rgb(120, 124, 133)" },
     dark: { color: "#050505", ring: "rgb(120, 124, 133)" },
@@ -24,7 +19,7 @@ export async function checkThemeFoundation() {
       scheme: [...document.querySelectorAll('meta[name="color-scheme"]')].map(meta => meta.content),
     })), { html: theme, tags: [expected[theme].color], scheme: [theme] });
   };
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     // The inline initializer must work even before the framework hydrates.
     for (const theme of ["light", "dark"]) {
       const p = await browser.newPage();
@@ -93,7 +88,5 @@ export async function checkThemeFoundation() {
       await p.close();
     }
     console.log("review theme: first paint, browser metadata, shared keyboard focus and reduced-motion layouts");
-  } finally {
-    await browser.close();
-  }
+  });
 }

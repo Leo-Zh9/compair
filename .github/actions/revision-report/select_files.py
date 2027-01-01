@@ -25,11 +25,25 @@ def entries(raw):
             yield status, [(next(fields), old if status == b"D" else new)]
 
 
+def models(items):
+    """The XML files among these that are MuJoCo models. Most XML files in a repository are something else."""
+    blobs = {blob for _, files in items for path, blob in files if blob and path.lower().endswith(b".xml")}
+    out, found = cat_file("--batch", blobs) if blobs else b"", set()
+    while out:
+        header, out = out.split(b"\n", 1)
+        blob, _, length = header.split()
+        if b"<mujoco" in out[:int(length)]:
+            found.add(blob)
+        out = out[int(length) + 1:]
+    return found
+
+
 def readable(items, formats):
     """Drop what cannot be read. A rename from or to such a file is an added or a deleted file."""
-    kept, skipped = [], 0
+    items, kept, skipped = list(items), [], 0
+    robots = models(items)
     for status, files in items:
-        good = [path.lower().endswith(formats) for path, _ in files]
+        good = [path.lower().endswith(formats) and (blob in robots or not path.lower().endswith(b".xml")) for path, blob in files]
         if all(good):
             kept.append((status, files))
         elif any(good):
