@@ -92,7 +92,7 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 | IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
 | URDF, expanded Xacro | Link and joint properties, not the meshes they refer to |
 | Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |
-| SVG, LightBurn | Outlines for laser cutting by layer and color, not cut settings. The Action reviews SVG only when `paths` names it |
+| SVG, LightBurn (Beta, still being tested) | Outlines for laser cutting by layer and color, not cut settings. The Action reviews SVG only when `paths` names it |
 
 Export SolidWorks, Fusion and Onshape designs as STEP. The [format guide](docs/formats.md) lists the limits.
 

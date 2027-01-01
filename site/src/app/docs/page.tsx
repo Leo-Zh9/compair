@@ -2,7 +2,7 @@ import { DocsShell } from "./DocsShell";
 import { pageMetadata } from "@/lib/discovery";
 import { asset } from "@/lib/paths";
 import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
-import { browserFormats, formatLabel } from "@/formats/registry";
+import { betaLine, browserFormats, formatLabel } from "@/formats/registry";
 import "../home.css";
 import "./docs.css";
 
@@ -61,6 +61,7 @@ export default function DocsPage() {
                 </div>
               ))}
             </dl>
+            <p>{betaLine}</p>
             <p><a href={DOCS_URL + "formats.md"}>Full format limits and supported entities</a></p>
           </section>
           <section id="accuracy" aria-labelledby="accuracy-title">

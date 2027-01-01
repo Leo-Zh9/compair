@@ -802,6 +802,10 @@ html[data-studio-theme="dark"] .home,
   white-space: nowrap;
 }
 
+.format-suffixes small {
+  font-size: var(--text-small);
+}
+
 /* The loop: the list and its copy move left by the width of one, then start again. Each is at least as wide as
    the row, and half a gap at each end keeps the spacing across the seam. */
 .format-suffixes[data-looping] {

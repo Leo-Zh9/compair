@@ -7,6 +7,7 @@ export type BrowserFormat = {
   extensions: readonly string[];
   family: Family;
   group: Group;
+  beta?: true; // shown as Beta wherever the formats are listed
 };
 
 export const browserFormats: readonly BrowserFormat[] = [
@@ -22,7 +23,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "Expanded Xacro", extensions: ["xacro"], family: "robot", group: "structured" },
   { name: "ASCII DXF", extensions: ["dxf"], family: "drawing", group: "structured" },
   { name: "SVG", extensions: ["svg"], family: "drawing", group: "structured" },
-  { name: "LightBurn", extensions: ["lbrn2", "lbrn"], family: "drawing", group: "structured" },
+  { name: "LightBurn", extensions: ["lbrn2", "lbrn"], family: "drawing", group: "structured", beta: true },
 ];
 
 export const extensions = browserFormats.flatMap((format) => format.extensions);
@@ -31,6 +32,8 @@ export function formatForExtension(extension: string) {
   return browserFormats.find((format) => format.extensions.includes(extension));
 }
 
+export const betaLine = "Beta, still being tested: " + browserFormats.filter(({ beta }) => beta).map(({ name }) => name).join(", ") + ".";
+
 export function formatLabel(format: BrowserFormat) {
-  return format.name + " (" + format.extensions.map((extension) => "." + extension).join(", ") + ")";
+  return format.name + (format.beta ? " Beta" : "") + " (" + format.extensions.map((extension) => "." + extension).join(", ") + ")";
 }
