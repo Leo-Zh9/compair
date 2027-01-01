@@ -3680,10 +3680,7 @@ async function studioLocalHistory() {
     const flag = p.getByRole("button", { name: "Flag", exact: true });
     await flag.click();
     const original = await list.innerText();
-    await opened(p).click();
-    const samples = openMenu(p).getByRole("group", { name: "Samples" }).getByRole("menuitemradio");
-    await samples.first().press("ArrowDown");
-    assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
+    // The open menu already starts to load the samples.
     let releaseReport;
     const held = new Promise(resolve => { releaseReport = resolve; });
     const requestStarted = p.waitForRequest(url => url.url().endsWith("/samples/upsat-power-board/report.json"));
@@ -3691,6 +3688,10 @@ async function studioLocalHistory() {
       await held;
       await route.continue();
     });
+    await opened(p).click();
+    const samples = openMenu(p).getByRole("group", { name: "Samples" }).getByRole("menuitemradio");
+    await samples.first().press("ArrowDown");
+    assert.ok(await samples.nth(1).evaluate(el => el === document.activeElement));
     await samples.first().click();
     await requestStarted;
     // Old review is still installed, and permitted layout/selection edits
