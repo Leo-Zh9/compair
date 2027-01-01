@@ -64,7 +64,7 @@ export function* sexprs(text: string, name: string, whole: ReadonlySet<string>):
     }
   }
   skip();
-  if (text[at] !== "(" || open() !== name) throw new Error(`Expected a KiCad ${name === "kicad_sch" ? "schematic" : "board"}. The file does not begin like one.`);
+  if (text[at] !== "(" || open() !== name) throw new Error(`This is not a KiCad ${name === "kicad_sch" ? "schematic" : "board"}, or it is damaged. Download it or save it again in KiCad.`);
   for (;;) {
     skip();
     if (at >= text.length) throw damaged();

@@ -197,7 +197,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       return skip(type === "VIEWPORT" && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
     const shown = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
     if (!at && onPaper()) return skip("layout shape");
-    if (!shown && !known.has(type)) throw new Error("Unknown DXF entity.");
+    if (!shown && !known.has(type)) throw new Error("Unknown DXF entity. Export the file again.");
     if (!shown) {
       const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : type === "VIEWPORT" ? " in model space or a block" : "");
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
@@ -387,7 +387,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]);
     let value = lines[i + 1]?.trim();
-    if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF. The file does not look like a plain-text DXF drawing.");
+    if (!Number.isInteger(code) || value === undefined) throw new Error("This is not an ASCII DXF file, or it is damaged. Export the drawing again as ASCII DXF.");
     if (code === 0) {
       let raw: Raw = { type, data, written };
       if (chain && type === "SEQEND") {
@@ -427,7 +427,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
       scale = lengths.get(id) ?? scale;
     } else if (type) {
-      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read.");
+      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read. Export the file again.");
       if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
         const name = valueOf(type, code), short = fewer?.digits.get(name);
         const whole = value;

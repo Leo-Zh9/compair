@@ -105,11 +105,11 @@ test("an SDF that cannot be compared in full is refused", async () => {
     assert.deepEqual([error.constructor, error.message], [Unsupported, message]);
     return true;
   });
-  const unplaced = "The file has a pose that cannot be worked out.";
+  const unplaced = "The file has a pose that cannot be worked out. Correct the file or export it again.";
   await refuses(edit(arm, ["<link", "<include><uri>model://hand</uri></include><link"]), "Expand the includes with gz sdf -p before comparing.");
   for (const template of [["<mass>2", "<mass>${m}"], ["<mass>2", "<mass><%= m %>"], ["<link", "{% if a < b %}<link"], ["base.stl", "$(find arm)/base.stl"]])
     await refuses(edit(arm, template), "Expand the template to plain SDF before comparing.");
-  await refuses(edit(arm, ["?>", "?><!DOCTYPE sdf>"]), "Save the file without a DOCTYPE before comparing.");
+  await refuses(edit(arm, ["?>", "?><!DOCTYPE sdf>"]), "This is not a robot description, or it has a DOCTYPE. Export it again without one.");
   for (const pose of [['relative_to="elbow"', 'relative_to="wrist"'], ['relative_to="base"', 'relative_to="tip"'], ["0 0 1 0 0 1.5", "0 0 1 0 0 0 1.5"],
     ['<pose relative_to="base"', '<pose rotation_format="axis"'], ["<parent>base<", "<parent>bass<"]])
     await refuses(edit(arm, pose), unplaced);

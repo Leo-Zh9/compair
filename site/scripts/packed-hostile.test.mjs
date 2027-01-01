@@ -139,6 +139,7 @@ for (const [name, [files, proves, settings]] of Object.entries(pairs)) {
       // Nothing was put in another order or written another way: the checked review packs to the same block.
       assert.ok(Buffer.from(pack(now, filter)).equals(Buffer.from(block)));
       same(now, open(block));
+      assert.ok(now.scene.meshes.every((m, g) => m.positions.buffer !== was.scene.meshes[g].positions.buffer));
     }
   });
 }

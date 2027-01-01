@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { inBrowser, root, SOFTWARE_3D } from "./browser.mjs";
 
 const svg = (x) => `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60"><g fill="none" stroke="red">
   <rect id="plate" x="5" y="5" width="90" height="50" rx="6"/><circle id="hole" cx="${x}" cy="30" r="8"/></g></svg>`;
@@ -8,12 +8,7 @@ const project = (x) => `<LightBurnProject FormatVersion="1"><Shape Type="Rect" C
 
 /** Opens a pair of each type of cut file: the plate stayed and the hole moved. */
 export async function checkCutFiles() {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-  });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(30000);
     for (const [name, file] of [["panel.svg", svg], ["panel.lbrn2", project]]) {
@@ -30,6 +25,5 @@ export async function checkCutFiles() {
       await p.getByText("42, 30").first().waitFor();
     }
     console.log("an SVG pair and a LightBurn pair open, and only the moved hole is listed");
-  } finally { await browser.close(); }
+  });
 }
-if (import.meta.filename === process.argv[1]) await checkCutFiles();

@@ -42,10 +42,10 @@ function counted(bytes: Uint8Array) {
       const code = view.getUint32(at, true), end = at + head + size(at);
       if (end <= at || end > bytes.length) throw damaged();
       if (code === 0x7fff) return objects;
-      if (code === 0x10000013 || code === 0x10000012) // the objects and the lights
+      if (code >>> 16 === 0x1000) // a table
         for (let i = at + head; i < end; i += head + size(i)) {
-          if (size(i) < 0) throw damaged();
-          if ([0x20008070, 0x20008060].includes(view.getUint32(i, true))) objects++;
+          if (size(i) < 0 || i + head + size(i) > end) throw damaged(); // openNURBS can take a minute over this
+          if ([0x20008070, 0x20008060].includes(view.getUint32(i, true))) objects++; // objects and lights
         }
       at = end;
     }

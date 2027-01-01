@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
 import { readFile } from "node:fs/promises";
+import { inBrowser, root, SOFTWARE_3D, still } from "./browser.mjs";
 
 export async function checkCompactSplit() {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-  });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", hasTouch: true, acceptDownloads: true });
     p.setDefaultTimeout(30000);
     // Observe the actual WebGL model-view matrix used for each draw. The test
@@ -156,7 +151,7 @@ export async function checkCompactSplit() {
     await verify(430, 320, "paired-columns", 2);
     await p.evaluate(() => { window.splitViewMatrices = {}; });
     await verify(1440, 900, "all", 5);
-    await p.waitForTimeout(1500);
+    await still(p);
     samePose(await viewMatrix(2, true), cameras[0], "hidden independent camera preserved on rotation");
     samePose(await viewMatrix(3, true), cameras[1], "active independent camera preserved on rotation");
     await verify(2560, 1080, "all", 5);
@@ -190,7 +185,5 @@ export async function checkCompactSplit() {
     assert.equal(await picker.locator(".studio-file-slot[data-filled=true]").count(), 5);
     await btn("Close modal").click();
     console.log("compact comparisons retain five file revisions, cameras and decisions across displays");
-  } finally {
-    await browser.close();
-  }
+  });
 }

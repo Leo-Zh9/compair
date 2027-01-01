@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { inBrowser, root, SOFTWARE_3D, still } from "./browser.mjs";
 
-const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
 const mesh = (name, height) => ({ name, mimeType: "text/plain", buffer: Buffer.from(
   `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
 const openPair = async p => {
@@ -16,11 +15,7 @@ const openPair = async p => {
 const checkProgress = async p => {
   assert.match(await p.getByRole("region", { name: "Review progress" }).innerText(), /0 of 1 approved\s*1 unresolved/);
 };
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-  args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-});
-try {
+export const checkGuidedReview = () => inBrowser(SOFTWARE_3D, async (browser) => {
   const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
   p.setDefaultTimeout(30000);
   await p.addInitScript(() => {
@@ -74,7 +69,7 @@ try {
   await p.locator(".studio-stage canvas").evaluate(canvas => {
     for (let i = 0; i < 12; i++) canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true }));
   });
-  await p.waitForTimeout(400);
+  await still(p);
   await next.click();
   await p.getByRole("button", { name: "Hide selected" }).click();
   await next.click();
@@ -104,6 +99,4 @@ try {
   assert.match(await noGL.locator(".studio-review-selection").textContent(), /Unreviewed/);
   await checkProgress(noGL);
   console.log("guided review: free camera, explicit frame, hidden evidence, changed spot and no-WebGL report path verified");
-} finally {
-  await browser.close();
-}
+});
