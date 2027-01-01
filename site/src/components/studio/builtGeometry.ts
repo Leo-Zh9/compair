@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from "three";
-import { sharpEdges } from "@/lib/edges";
-import { markedGeometry } from "@/lib/marks";
-import type { MeshData, Scene } from "@/types";
+import { sharpEdges } from "../../lib/edges.ts";
+import { markedGeometry } from "../../lib/marks.ts";
+import type { MeshData, Scene } from "../../types.ts";
 
 export interface BuiltGeometry {
   mesh: BufferGeometry;
@@ -21,7 +21,7 @@ function build(m: MeshData): BuiltGeometry {
   let finalGeo: BufferGeometry = g;
   let edgeSource: BufferGeometry = g;
 
-  const marked = !!m.changedFaces?.some((v) => v === 1);
+  const marked = !!m.changedFaces; // with no face marked, the change is on the other side only
   if (marked) {
     const { geometry, hot } = markedGeometry(g, m);
     finalGeo = geometry;

@@ -5,6 +5,7 @@ import { MeshBVH } from "three-mesh-bvh";
 import { surfaces as measured } from "../src/formats/surface.ts";
 import { cut, NEAR, outlined } from "../src/formats/cuts.ts";
 import { CUT } from "../src/lib/packed.ts";
+import { geometriesOf } from "../src/components/studio/builtGeometry.ts";
 import { markedGeometry } from "../src/lib/marks.ts";
 
 // Marks both parts exactly after measuring them, as the page does.
@@ -226,6 +227,16 @@ test("many edited parts share one limit on cutting", () => {
     rows += ((before.changedCuts?.length ?? 0) + (after.changedCuts?.length ?? 0)) / CUT;
   }
   assert.ok(rows > 0 && rows < 100000, "pieces " + rows);
+});
+
+test("a block that is set on a plate is marked, and the plate below it stays gray", () => {
+  const merge = (a, b) => ({ ...a, positions: Float32Array.from([...a.positions, ...b.positions]), index: Uint32Array.from([...a.index, ...b.index.map((i) => i + a.positions.length / 3)]) });
+  const before = plate(), after = merge(plate(), part(new BoxGeometry(6, 6, 6).translate(30, 30, 11)));
+  assert.ok(surfaces(0.15, 1)(before, after, [0, 0, 0], false, false));
+  const [old, now] = geometriesOf({ meshes: [before, after] }).map(({ mesh, marked }) => ({ marked, gray: mesh.groups[0].count / 3, orange: mesh.groups[1].count / 3 }));
+  assert.deepEqual(old, { marked: true, gray: before.index.length / 3, orange: 0 });
+  assert.deepEqual([now.marked, now.orange], [true, 10]); // all sides of the block but the one that lies on the plate
+  assert.equal(geometriesOf({ meshes: [plate()] })[0].marked, false); // nothing was marked here, so all of it is colored
 });
 
 test("exact marks are only computed when somebody asks, and once for both revisions", () => {
