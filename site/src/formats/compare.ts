@@ -8,6 +8,8 @@ import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
+import { board, placeStep } from "./board.ts";
+import { compareBoards } from "./boardChanges.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
@@ -26,7 +28,7 @@ import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
-import { drawingText, xmlText } from "./text.ts";
+import { boardText, drawingText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
@@ -174,7 +176,7 @@ export async function compare(
   const start = performance.now();
   validate(settings);
   const family = kind(base.name);
-  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions or two drawings.");
+  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings or two KiCad boards.");
   for (const file of [base, head]) {
     if (!file.bytes.length) throw new Error("Choose non-empty files.");
     const error = sizeError({ name: file.name, size: file.bytes.length });
@@ -188,12 +190,22 @@ export async function compare(
         b = await readable(head, () => read(head.bytes, "head"));
       const parsed = performance.now();
       const result = diff(a, b);
-      setCoverage(result.report, family);
+      setCoverage(result.report, family === "robot" ? "robot" : "drawing");
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
     if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => {
       const result = records(a, matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
       if (other) remark(result.report, other);
+      return result;
+    });
+    if (family === "board") return run((bytes) => board(boardText(bytes)), (a, b) => {
+      const { documents, remarks, moved } = compareBoards(a, b), result = records(...documents);
+      result.report.threshold_mm = placeStep;
+      if (moved) result.report.registration = {
+        translation_mm: [...moved.by, 0], rotation_deg: 0, agreeing_occurrences: moved.found, next_largest_group: 0, of_occurrences: moved.of, drawing: true,
+      };
+      for (const found of remarks) remark(result.report, found);
+      result.scene.flat = true;
       return result;
     });
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown

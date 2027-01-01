@@ -15,7 +15,7 @@ import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
 import { withoutChanges } from "@/lib/remarks";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
-import { facts, githubLink, isUncertain, partName, revision, type Decision, type Decisions } from "@/lib/review";
+import { facts, githubLink, isUncertain, revision, type Decision, type Decisions } from "@/lib/review";
 import { downloadReview, pairSettingsNotes, previewReviewNotes, reportNotes, reviewExport, type ReviewExportFormat } from "@/lib/reviewExport";
 import { decisionDigest, decisionScope, hasEarlierDecisions, hasQuarantinedDecisions, hasEarlierFlags, readFlags, readReviewDecisions, writeFlags, writeReviewDecisions, type DecisionScope } from "@/lib/reviewDecisionStore";
 import { changeRows, type ChangeRow } from "@/lib/rows";
@@ -37,6 +37,7 @@ import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scen
 import {
   cleanAssemblyPath,
   cleanDisplayName,
+  shownName,
   computeOccurrenceDims,
   mostSpecificChangeIndex,
   partAt,
@@ -1576,7 +1577,7 @@ export function StudioApp() {
     const map = new Map<string, ChangeGroup>();
     const order: string[] = [];
     for (const row of visibleRows) {
-      const name = cleanDisplayName(partName(row));
+      const name = shownName(row);
       const metric = instanceMetric(row, activeVariant.report);
       const key = `${row.cat}::${name}::${metric}`;
       const existing = map.get(key);
@@ -1627,7 +1628,7 @@ export function StudioApp() {
           partKey: key,
           side,
           occIndex: idx,
-          displayName: cleanDisplayName(rawName),
+          displayName: activeVariant.scene.flat ? rawName : cleanDisplayName(rawName),
           rawName,
           cleanPath: cleanAssemblyPath(rawPath),
           rawPath,
@@ -2475,7 +2476,7 @@ export function StudioApp() {
       uncertain ? "Needs verification" : "",
       !group ? "Outside current filter" : "",
     ].filter(Boolean).join(". ");
-    return `Selected ${cleanDisplayName(partName(selectedRow))}${instance}. ${status}.`;
+    return `Selected ${shownName(selectedRow)}${instance}. ${status}.`;
   }, [selection, selectedReviewId, selectedRow, groupedChanges, activeDecisions]);
   const reviewListRef = useRef<HTMLDivElement>(null);
   const pendingReviewScroll = useRef<{ variantId: string; id: number } | null>(null);
@@ -2549,9 +2550,9 @@ export function StudioApp() {
   const selectedChangeRows = selection.flatMap((t) =>
     t.kind === "change" ? rowsByVariant.get(t.variantId)?.find((row) => row.i === t.changeIndex) ?? [] : []);
   const inspectorTitle = selectedRow
-    ? cleanDisplayName(partName(selectedRow))
+    ? shownName(selectedRow)
     : selected?.kind === "part"
-      ? cleanDisplayName(selected.name)
+      ? selectedVariant?.scene.flat ? selected.name : cleanDisplayName(selected.name)
       : "";
   const inspectorSubtitle = selectedRow
     ? categoryShortLabel(selectedRow.cat)
@@ -3939,7 +3940,7 @@ export function StudioApp() {
                   </button>
                   <details className="studio-comparison-limits">
                     <summary>Comparison limits</summary>
-                    <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF. Up to 100 MB each, or about 200 MB for binary STL.</p>
+                    <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro, basic DXF and KiCad boards. Up to 100 MB each, or about 200 MB for binary STL.</p>
                     <BrowserLimits formats={LOCAL_FORMATS} />
                   </details>
                   {source.kind === "empty" && intakeSamples}

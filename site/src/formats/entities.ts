@@ -108,8 +108,8 @@ export function describe(layer: string, shape: Shape) {
 // Find equal numbers without comparing all of them. Each entry is stored in one cell and looked up
 // in every cell that rounding could have put it in. The offset keeps round numbers off the edges.
 const cell = (v: number) => Math.floor(v / (100 * tolerance) + 0.37);
-const cellOf = (values: number[]) => values.map(cell).join();
-const cellsNear = (values: number[]) =>
+export const cellOf = (values: number[]) => values.map(cell).join();
+export const cellsNear = (values: number[]) =>
   values
     .map((v) => [...new Set([cell(v - 5 * tolerance), cell(v + 5 * tolerance)])])
     .reduce<string[]>((keys, cells, i) => cells.flatMap((c) => keys.map((k) => (i ? k + "," : "") + c)), [""]);

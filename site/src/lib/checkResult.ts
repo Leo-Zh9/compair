@@ -108,7 +108,7 @@ const stored = record<Stored>({
   made: record({ by: only("site", "check"), app: text(64), at: text(32) }),
   title: name,
   files: record({ old: name, new: name }),
-  formats: list(text(8), 2),
+  formats: list(text(16), 2),
   settings: record({ base: unit, head: unit, tolerance: number(Number.MIN_VALUE, 1000), precision: maybe(only(...PRECISION_MODES)) }),
   notes: list(words, 50),
   timing: maybe(text(200)),

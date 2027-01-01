@@ -6,19 +6,36 @@ import type { BufferGeometry, Intersection, Material, Raycaster } from "three";
 const RING = 7;
 
 // Keep with each vertex the point of the line, and which way and how far the edge of the line is from it.
+// One geometry can have several lines. A new one starts where no triangle goes back to the point before.
 export function centerLine(geometry: BufferGeometry) {
   const { array, count } = geometry.getAttribute("position");
   const points = Array.from({ length: count / RING }, (_, i) => {
     const [a, b] = [0, 3].map((k) => new Vector2().fromArray(array, 3 * (RING * i + k)));
     return a.add(b).divideScalar(2);
   });
+  const center = new Float32Array(count * 4), index = geometry.index, starts = new Uint8Array(points.length).fill(index ? 1 : 0);
+  for (let t = 0; t < (index?.count ?? 0); t += 3) {
+    const rings = [0, 1, 2].map((k) => Math.floor(index!.getX(t + k) / RING)), last = Math.max(...rings);
+    if (Math.min(...rings) < last) starts[last] = 0;
+  }
+  starts[0] = 1;
+  for (let from = 0, to; from < points.length; from = to) {
+    to = from + 1;
+    while (to < points.length && !starts[to]) to++;
+    if (to > from + 1) center.set(edges(points.slice(from, to)), 4 * RING * from);
+  }
+  geometry.userData.starts = starts;
+  geometry.setAttribute("center", new BufferAttribute(center, 4));
+}
+
+function edges(points: Vector2[]) {
   const lines = points.slice(1).map((p, i) => p.clone().sub(points[i]).normalize()),
     last = lines.length - 1;
   // Far from the origin two points can fall together. They have the direction of the line before them.
   lines.forEach((line, i) => line.lengthSq() || line.copy(lines[i - 1] ?? lines.find((l) => l.lengthSq()) ?? line.set(1, 0)));
   const [start, end] = [points[0], points[last + 1]];
   const closed = start.distanceTo(end) <= 1e-6 * Math.max(1, start.length());
-  const center = new Float32Array(count * 4);
+  const center = new Float32Array(points.length * RING * 4);
   points.forEach((p, i) => {
     const into = lines[i - 1] ?? lines[closed ? last : 0],
       out = lines[i] ?? lines[closed ? 0 : last];
@@ -30,7 +47,7 @@ export function centerLine(geometry: BufferGeometry) {
       center.set([p.x, p.y, -along.y * side, along.x * side], 4 * (RING * i + k));
     }
   });
-  geometry.setAttribute("center", new BufferAttribute(center, 4));
+  return center;
 }
 
 export const viewHeight = { value: 1 }; // of the canvas, in CSS pixels
@@ -62,8 +79,10 @@ export function pickLine(this: Mesh, raycaster: Raycaster, hits: Intersection[])
   if (Math.hypot(point.x - middle.x, point.y - middle.y) > radius + reach) return;
   const { array, count } = this.geometry.getAttribute("center");
   const at = new Vector2(point.x, point.y), a = new Vector2(), b = new Vector2();
+  const starts: Uint8Array = this.geometry.userData.starts;
   let best = Infinity;
   for (let i = RING; i < count; i += RING) {
+    if (starts[i / RING]) continue;
     a.fromArray(array, 4 * (i - RING));
     b.fromArray(array, 4 * i).sub(a);
     const f = Math.min(1, Math.max(0, at.clone().sub(a).dot(b) / (b.lengthSq() || 1)));
