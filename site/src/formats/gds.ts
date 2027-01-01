@@ -1,4 +1,5 @@
 // Read a GDSII layout. An element stays in the bytes of the file until it is needed, because a chip has millions.
+import { hole } from "./damaged.ts";
 import { Damaged, Unsupported } from "./unsupported.ts";
 
 export type Element = {
@@ -71,7 +72,7 @@ export function gds(bytes: Uint8Array): Layout {
         if (element === SREF || element === AREF) cell!.places.set(placed, (cell!.places.get(placed) ?? 0) + times);
         element = 0;
       } else if (type === XY) {
-        if ((size - 4) % 8 || size === 4 || (element === AREF && size !== 28) || (element === SREF && size !== 12)) throw cut();
+        if ((size - 4) % 8 || size === 4 || (element === AREF && size !== 28) || (element === SREF && size !== 12) || hole(bytes, from, to)) throw cut();
         needs &= ~1;
       } else if (type === SNAME) {
         placed = words(bytes, from, to);
