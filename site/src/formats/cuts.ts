@@ -33,20 +33,40 @@ interface Marks {
   hot: Uint8Array;
 }
 
-// Edges of the changed triangles, moved by `shift` to where the other revision is. An edge in the
-// middle of the change, with both ends away from the other revision, cannot be on its outline. Where
-// two surfaces part slowly, the outline is on a triangle that does not differ enough to be marked.
-export function outline({ positions, index }: ParsedPart, shift: Vector3, { faces, loose, hot }: Marks) {
-  const edges: Line3[] = [], seen = new Set<number>(), vertices = positions.length / 3;
-  const corner = (i: number) => new Vector3().fromArray(positions, 3 * index[i]).add(shift);
-  for (const marks of [faces, loose]) {
+// Edges of a part, moved by `shift` to where the other revision is, that the outline of a change can be on. An edge
+// in the middle of the change, with both ends away from the other revision, cannot. Nor can one inside a flat face,
+// which is there only because faces are made of triangles.
+export function outline(part: ParsedPart, shift: Vector3, { faces, loose, hot }: Marks, other: ParsedPart) {
+  const ids = new Map<string, number>(), index = part.index, count = (part.positions.length + other.positions.length) / 3;
+  const corner = (i: number) => new Vector3().fromArray(part.positions, 3 * index[i]).add(shift);
+  const next = (i: number) => (i % 3 === 2 ? i - 2 : i + 1);
+  // Corners at one place are one, also where triangles do not share them.
+  const welded = ({ positions }: ParsedPart, by?: Vector3) => Uint32Array.from({ length: positions.length / 3 }, (_, i) => {
+    const at = new Vector3().fromArray(positions, 3 * i), key = (by ? at.add(by) : at).toArray().map((x) => Math.round(x * 1e4)).join();
+    return ids.get(key) ?? (ids.set(key, ids.size), ids.size - 1);
+  });
+  const named = (at: Uint32Array, p: number, q: number) => Math.min(at[p], at[q]) * count + Math.max(at[p], at[q]);
+  const places = welded(part, shift), others = welded(other), both = new Set<number>();
+  for (let i = 0; i < other.index.length; i++) both.add(named(others, other.index[i], other.index[next(i)]));
+  const normals = new Map<number, Vector3 | undefined>(), flat = new Set<number>();
+  for (let i = 0; i < index.length; i++) {
+    const edge = named(places, index[i], index[next(i)]), face = i - (i % 3);
+    const normal = Triangle.getNormal(corner(face), corner(face + 1), corner(face + 2), new Vector3()), known = normals.get(edge);
+    if (!normals.has(edge)) normals.set(edge, normal);
+    else if (known && known.dot(normal) > 1 - 1e-9) flat.add(edge);
+    else normals.set(edge, undefined);
+  }
+  const edges: Line3[] = [], seen = new Set<number>();
+  // The changed triangles first. Where two surfaces part slowly, the outline is on a triangle that does not differ enough
+  // to be marked. The wall of a hole in a sheet thinner than the threshold does not differ at all, but the hole does.
+  for (const rank of [2, 1, 0]) {
     for (let i = 0; i < index.length; i++) {
-      const face = Math.floor(i / 3), j = i % 3 === 2 ? i - 2 : i + 1;
-      if (!marks[face] || (marks === loose && faces[face]) || (hot[index[i]] && hot[index[j]])) continue;
-      const edge = Math.min(index[i], index[j]) * vertices + Math.max(index[i], index[j]);
-      if (seen.has(edge)) continue; // the other triangle beside it has it too
-      seen.add(edge);
-      if (edges.length === EDGES) return marks === loose ? edges : [];
+      const face = Math.floor(i / 3), j = next(i);
+      if ((faces[face] ? 2 : loose[face]) !== rank || (hot[index[i]] && hot[index[j]])) continue;
+      const edge = named(places, index[i], index[j]);
+      if (seen.has(edge) || (flat.has(edge) && normals.get(edge)) || (!rank && both.has(edge))) continue;
+      seen.add(edge); // the other triangle beside it has it too
+      if (edges.length === EDGES) return rank === 2 ? [] : edges;
       edges.push(new Line3(corner(i), corner(j)));
     }
   }

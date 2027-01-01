@@ -31,6 +31,7 @@ export interface ParsedPart {
   painted?: Painted; // in a format whose colors are read
   shape?: string; // the same for all copies of a part in one file
   undrawn?: number; // faces that the CAD kernel could not make triangles for
+  torn?: boolean; // whether it has a hole that a closed solid cannot have
   faces?: number; // of a part from an exact format
 }
 
@@ -1120,7 +1121,7 @@ export function approximateDiff(
     }
     if ((!same && meshed !== "same") || sampled || reflected) {
       // A face that only one of the two shows is no difference between them.
-      const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0);
+      const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0) || !b.torn !== !h.torn;
       add({
         category: gap || meshed ? "geometry_inconclusive" : "geometry_modified", name: h.label, occ,
         // The gap to a mirror image says nothing more.
