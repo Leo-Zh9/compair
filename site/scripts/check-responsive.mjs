@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { inBrowser, NO_3D, root } from "./browser.mjs";
+import { drawer, inBrowser, NO_3D, root } from "./browser.mjs";
 
 // CSS viewport sizes, not a claim of hardware/browser certification. Half-width
 // desktop viewports exercise the reflow expected at 200% browser zoom.
@@ -30,9 +30,9 @@ export async function checkDrawerFocus(browser, root) {
     const action = p.getByRole("group", { name: "Suggested units" }).getByRole("button");
     await action.waitFor();
     const panel = p.locator(".studio-panel");
-    const trigger = p.getByRole("button", { name: /inspector panel/i });
+    const trigger = p.getByRole("button", { name: /inspector panel/i }), focused = trigger.and(p.locator(":focus"));
     await p.setViewportSize({ width: 568, height: 320 });
-    await p.getByRole("dialog", { name: "Inspector", exact: true }).waitFor();
+    await drawer(p);
     await action.scrollIntoViewIfNeeded();
     await action.focus();
     assert.equal(await action.evaluate(el => document.activeElement === el), true);
@@ -45,21 +45,19 @@ export async function checkDrawerFocus(browser, root) {
     // Genuine dismissal still restores focus. The drawer also keeps keyboard
     // focus inside while it is modal.
     await p.setViewportSize({ width: 568, height: 320 });
-    await p.getByRole("dialog", { name: "Inspector", exact: true }).waitFor();
+    await drawer(p);
     await action.focus();
     await p.locator(".studio-open-trigger").focus();
     assert.equal(await panel.evaluate(el => el.contains(document.activeElement)), true);
     await action.focus();
     await p.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
-    assert.equal(await trigger.evaluate(el => document.activeElement === el), true,
-      "Escape restores focus to the inspector trigger");
+    await focused.waitFor(); // Escape restores the focus to the trigger, a moment after the panel is gone
     await trigger.click();
     await p.getByRole("dialog", { name: "Inspector", exact: true }).waitFor();
     await p.getByRole("button", { name: "Collapse inspector", exact: true }).click();
     await panel.waitFor({ state: "hidden" });
-    assert.equal(await trigger.evaluate(el => document.activeElement === el), true,
-      "close still restores focus to the inspector trigger");
+    await focused.waitFor(); // and so does the button
     console.log("inspector focus survives desktop resize and returns on dismissal");
   } finally {
     await p.close();
