@@ -7,11 +7,15 @@ function endOfIges(text: string) {
   return ["S", "G", "D", "P"].every((section, i) => (found.get(section) ?? 0) >= +(end?.[i + 1] ?? Infinity)) ? end!.index : -1;
 }
 
+// A word in the list of shapes of a BREP file that is no number, kind of shape or continuity (3CN). The kernel
+// can run on without end from there.
+const stray = /(?<!\S)(?!(?:[-+ie]?\d+|-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\*|Ve|Ed|Wi|Fa|Sh|So|CS|Co|\d*[CG][\dN])(?!\S))\S/;
+
 // A BREP file ends with its shapes, after their number. The last line names the shape that holds the others.
 function endOfBrep(text: string) {
   const [, announced, shapes = ""] = /^TShapes (\d+)\s*$([^]*)/m.exec(text) ?? [];
   const count = shapes.match(/^(?:Ve|Ed|Wi|Fa|Sh|So|CS|Co)\s*$/gm)?.length;
-  return count === +announced && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
+  return count === +announced && !stray.test(shapes.slice(0, shapes.lastIndexOf("*"))) && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
 }
 
 const begins: Record<string, RegExp> = {

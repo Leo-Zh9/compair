@@ -59,7 +59,8 @@ test("a BREP or IGES file that holds less than it announces is refused before th
   const zeros = (text, at) => text.slice(0, at) + "\0".repeat(9) + text.slice(at + 9), without = (text, n) => text.split("\n").toSpliced(n, 1).join("\n");
   const cuts = (text, ends) => ends.map((end) => text.slice(0, end * text.length));
   for (const [type, sound, broken] of [
-    ["brep", brep, [...cuts(brep, [0.4, 0.7, 0.9]), brep.slice(0, -5), zeros(brep, 160), brep.replace("Ve\n", ""), brep.replace("TShapes 3", "TShapes 4")]],
+    ["brep", brep, [...cuts(brep, [0.4, 0.7, 0.9]), brep.slice(0, -5), zeros(brep, 160), brep.replace("Ve\n", ""), brep.replace("TShapes 3", "TShapes 4"),
+      brep.replace("1  1 0", "1  z 0"), brep.replace("+3 0", "+3 B")]], // the kernel never ends, or takes 10 s
     ["iges", iges, [...cuts(iges, [0.3, 0.7, 0.85]), zeros(iges, 330), ...[1, 2, 4].map((n) => without(iges, n))]],
   ]) {
     assert.equal(incomplete(type, bytes(sound)), false);
@@ -74,7 +75,7 @@ test("a BREP or IGES file that holds less than it announces is refused before th
 
 test("a sound BREP or IGES file is never called incomplete", () => {
   // As older programs, Windows and the test harness of Open CASCADE write them.
-  for (const text of [brep.replace("DBRep_DrawableShape\n", ""), brep.replaceAll("\n", "\r\n"), brep + "\n0\n\n", brep.replace("+1 0 ", "i1 12\n"), brep + "\n\0\0"])
+  for (const text of [brep.replace("DBRep_DrawableShape\n", ""), brep.replace("1  1 0 0 9", "3  1 2CN 1 0 0 9"), brep.replaceAll("\n", "\r\n"), brep + "\n0\n\n", brep.replace("+1 0 ", "i1 12\n"), brep + "\n\0\0"])
     assert.equal(incomplete("brep", bytes(text)), false, text.slice(-9));
   for (const text of [iges.replaceAll("\n", "\r\n"), iges.replace(/([SGDPT])( +)(\d)$/gm, (_, s, zeros, n) => s + "0".repeat(zeros.length) + n), iges.trimEnd(),
     iges.replace("S      1G      1D      2P      1", "S0000001G0000001D0000002P0000001"), iges.replace("aces", "\xfc\xfcs"), iges + "\n\0\0", iges.replace("aces", "\xc3\xbcces")])
