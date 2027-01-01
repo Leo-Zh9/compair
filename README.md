@@ -2,13 +2,13 @@
 
 Compair shows what changed between two versions of a CAD file, in the browser or on a GitHub pull request.
 
-[Open Studio](https://compair-cad.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
+[Open Studio](https://compair3d.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
 
 ![two versions of a bionic hand in Compair: added parts are green, removed ones red and reshaped ones orange](docs/screenshots/review.png)
 
 ## In the browser
 
-[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro, SDF, DXF, SVG, LightBurn, DWG, MuJoCo, KiCad, Eagle, Gerber or GDSII files, or the files of a public pull request. Check the units for STL, OBJ, PLY and BREP. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
+[Studio](https://compair3d.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro, SDF, DXF, SVG, LightBurn, DWG, MuJoCo, KiCad, Eagle, Gerber or GDSII files, or the files of a public pull request. Check the units for STL, OBJ, PLY and BREP. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
 
 Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, a public pull request's repository and paths, and any issue or pull request you linked.
 
