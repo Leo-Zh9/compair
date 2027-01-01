@@ -1,5 +1,6 @@
 "use client";
 
+import { BEFORE } from "./pairNames";
 import { useCallback, useRef, useState } from "react";
 import type { DragMode, OverlayFocus, SingleMode, StudioLayout } from "./StudioViewport";
 
@@ -40,6 +41,19 @@ function IconFit() {
   );
 }
 
+// An axis with an arrow around it: from left to right, or into the screen.
+const TURNS = {
+  turnToward: "M1 11.2H4.2M8 11.2H19M13.6 8A4 7.6 0 1 0 6.7 15.6M7.8 12.3L6.7 15.6L4.1 13.4",
+  turnRight: "M2 18L10 10M16 4L18 2M3.6 12.8A5.4 7.4 45 1 1 7.9 16.5M10.9 18.1L7.9 16.5L10.5 14.3",
+};
+function IconTurn({ d }: { d: string }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
 function IconEye() {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -51,8 +65,18 @@ function IconEye() {
 
 function IconPan() {
   return (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M8 1.8v12.4M1.8 8h12.4M6 3.8 8 1.8l2 2M6 12.2l2 2 2-2M3.8 6l-2 2 2 2M12.2 6l2 2-2 2" />
+    </svg>
+  );
+}
+
+// A bulb, struck through while the lights are off.
+function IconLights({ on }: { on: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.2 11.6c0-.8-.3-1.3-.9-1.9a4.2 4.2 0 1 1 5.4 0c-.6.6-.9 1.1-.9 1.9ZM6.7 14.2h2.6" />
+      {!on && <path d="M2 2l12 12" />}
     </svg>
   );
 }
@@ -94,11 +118,15 @@ export interface VernierScrubberProps {
   onToggleSync: () => void;
   dragMode?: DragMode;
   onToggleDragMode?: () => void;
+  lit: boolean;
+  onToggleLights?: () => void;
   wipe: number;
   targetWipe?: number;
   onWipe: (wipe: number) => void;
   onScrubChange: (scrubbing: boolean) => void;
-  onFitAll: () => void;
+  /** For drawings, which have only one side. */
+  onFitAll?: () => void;
+  onTurn: (way: "toward" | "right") => void;
   baseLabel?: string;
   activeLabel: string;
   hiddenCount: number;
@@ -109,6 +137,7 @@ export interface VernierScrubberProps {
   /** Nothing is open yet, so the loading bar takes the middle of the stage. */
   empty?: boolean;
   progressMessage?: string | null;
+  progressPart?: number;
   onCancelProgress?: () => void;
 }
 
@@ -124,12 +153,15 @@ export function VernierScrubber({
   onToggleSync,
   dragMode = "orbit",
   onToggleDragMode,
+  lit,
+  onToggleLights,
   wipe,
   targetWipe,
   onWipe,
   onScrubChange,
   onFitAll,
-  baseLabel = "Original",
+  onTurn,
+  baseLabel = BEFORE,
   activeLabel,
   hiddenCount,
   onShowAllHidden,
@@ -137,6 +169,7 @@ export function VernierScrubber({
   onShowAllGroups,
   empty,
   progressMessage,
+  progressPart,
   onCancelProgress,
 }: VernierScrubberProps) {
   const rulerRef = useRef<HTMLDivElement | null>(null);
@@ -233,17 +266,39 @@ export function VernierScrubber({
       {onToggleDragMode && (
         <button
           type="button"
-          className="studio-bar-btn studio-pan-btn"
+          className="studio-bar-btn is-icon-only studio-pan-btn"
           aria-pressed={dragMode === "pan"}
           onClick={onToggleDragMode}
           {...studioHint(studioActions.pan)}
           aria-label={studioActions.pan.label}
         >
           <IconPan />
-          <span className="studio-bar-fade-label-full">{studioActions.pan.label}</span>
+        </button>
+      )}
+
+      {onToggleLights && (
+        <button type="button" className="studio-bar-btn is-icon-only studio-lights-btn" onClick={onToggleLights} aria-keyshortcuts={studioActions.lights.key}
+          {...studioHint({ ...studioActions.lights, label: lit ? "Turn off lights" : "Turn on lights" })} aria-label={lit ? "Turn off lights" : "Turn on lights"}>
+          <IconLights on={lit} />
         </button>
       )}
     </>
+  );
+
+  const turnButtons = onFitAll ? (
+    <button type="button" className="studio-bar-btn" onClick={onFitAll} {...studioHint(studioActions.reset)} aria-label={studioActions.reset.label}>
+      <IconFit />
+      <span>{studioActions.reset.label}</span>
+    </button>
+  ) : (
+    <div className="studio-turn-group" role="group" aria-label="Rotate the model">
+      {(["turnToward", "turnRight"] as const).map((name) => (
+        <button key={name} type="button" className="studio-bar-btn is-icon-only" onClick={() => onTurn(name === "turnToward" ? "toward" : "right")}
+          {...studioHint(studioActions[name])} aria-label={studioActions[name].label} aria-keyshortcuts={studioActions[name].key}>
+          <IconTurn d={TURNS[name]} />
+        </button>
+      ))}
+    </div>
   );
 
   return (
@@ -252,7 +307,7 @@ export function VernierScrubber({
       {hasTray && (
         <div ref={leaves} className="studio-tray-anchor" data-alone={(empty && !!progressMessage) || undefined}>
           {progressMessage ? (
-            <LoadingBar onCancel={onCancelProgress}>{progressMessage}</LoadingBar>
+            <LoadingBar step={progressMessage} part={progressPart} onCancel={onCancelProgress} />
           ) : (
             <>
               {showWipeTray && (
@@ -438,16 +493,7 @@ export function VernierScrubber({
 
             <span className="studio-tray-sep" aria-hidden="true" />
 
-            <button
-              type="button"
-              className="studio-bar-btn"
-              onClick={onFitAll}
-              {...studioHint(studioActions.reset)}
-              aria-label={studioActions.reset.label}
-            >
-              <IconFit />
-              <span>{studioActions.reset.label}</span>
-            </button>
+            {turnButtons}
           </>
         ) : (
           <>
@@ -468,16 +514,7 @@ export function VernierScrubber({
 
             <span className="studio-tray-sep" aria-hidden="true" />
 
-            <button
-              type="button"
-              className="studio-bar-btn"
-              onClick={onFitAll}
-              {...studioHint(studioActions.reset)}
-              aria-label={studioActions.reset.label}
-            >
-              <IconFit />
-              <span>{studioActions.reset.label}</span>
-            </button>
+            {turnButtons}
           </>
         )}
       </nav>

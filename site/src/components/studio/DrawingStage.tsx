@@ -82,7 +82,7 @@ export function DrawingStage({
       const picked = own.length > 0 || parts.has(key);
       // The standard view is the new revision, with what was removed and where the selected part was.
       const old = standard && side === "base" && occ.s !== "removed" && !own.some(change => change.category === "position_modified");
-      if (hiddenKeys.has(key) || old || (!picked && ((isolated && selection.length > 0) || (occ.s && hiddenCats.has(occ.s))))) hidden[side].add(i);
+      if (old || (!picked && (hiddenKeys.has(key) || (isolated && selection.length > 0) || (occ.s && hiddenCats.has(occ.s))))) hidden[side].add(i);
       else if (picked) chosen[side].add(i);
     });
     return [chosen, hidden];

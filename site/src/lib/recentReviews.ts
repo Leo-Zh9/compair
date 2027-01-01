@@ -69,6 +69,12 @@ export function readRecentReviews(): RecentReview[] {
   }
 }
 
+export function pruneRecentReviews(keep: (review: RecentReview) => boolean): RecentReview[] {
+  const next = readRecentReviews().filter(keep);
+  try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
+  return next;
+}
+
 export function saveRecentReview(review: RecentReview, current: RecentReview[] = []): RecentReview[] {
   const insert = (entries: RecentReview[]) => [review, ...entries.filter((r) => r.key !== review.key)].slice(0, maximum);
   try {
@@ -77,6 +83,18 @@ export function saveRecentReview(review: RecentReview, current: RecentReview[] =
     return next;
   } catch {
     return insert(current);
+  }
+}
+
+export function removeRecentReview(review: RecentReview, current: RecentReview[]): RecentReview[] {
+  const without = (entries: RecentReview[]) => entries.filter((r) => r.key !== review.key);
+  try {
+    if (review.kind === "pr" && JSON.parse(localStorage.getItem(omittedKey) ?? "[]")[0] === listingKey(parsePreview(new URLSearchParams(review.params)))) keepListing([]);
+    const next = without(readRecentReviews());
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    return next;
+  } catch {
+    return without(current);
   }
 }
 

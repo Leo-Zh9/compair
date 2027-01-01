@@ -386,13 +386,16 @@ export const GENERIC = /^(solid|body|shape|brep)?\s*\d*$/i;
 // Names that a program made up. Their number says little: one more part shifts all that follow.
 const MADE_UP = /^(unnamed|((solid|body|shape|brep|object|mesh|part__feature|open cascade step translator [\d.]+)[\s_]*)?[\d.]*)$/;
 const NAMELESS = "#";
+// A name that says which program wrote the file. The component around it says which part it is.
+const WRITER = /^open cascade step translator\b/i;
 
 function prepare(parsed: Parsed): Part[] {
   return parsed.parts.map((p) => {
     const own = GENERIC.test(p.name.trim()) ? "" : p.name;
     const raw = own || p.node || p.name || "unnamed";
     const key = normaliseName(raw);
-    return { ...p, key, group: MADE_UP.test(key) ? NAMELESS : key, label: raw, d: describe(p.positions, p.index) };
+    const label = WRITER.test(raw) ? [...p.path].reverse().find((name) => name && !WRITER.test(name)) ?? raw : raw;
+    return { ...p, key, group: MADE_UP.test(key) ? NAMELESS : key, label, d: describe(p.positions, p.index) };
   });
 }
 

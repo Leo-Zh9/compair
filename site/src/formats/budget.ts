@@ -244,7 +244,8 @@ export function adaptivePrecision(
   if (maxFaces <= 1000 && maxCurved <= 400 && maxMb <= 20 && headroomRatio >= 1.35) {
     return pick("high", `Medium CAD input (${countsNote}); using high precision (0.02 mm).`);
   }
-  if (maxFaces <= 4000 && maxMb <= 60) {
+  // Many faces take no more time to read finely, only more memory. Coarse triangles are farther off than the changes looked for.
+  if ((maxFaces <= 4000 || (maxFaces <= 16000 && headroomRatio >= 1.35)) && maxMb <= 60) {
     return pick("standard", `Large CAD input (${countsNote}); using standard precision (0.1 mm).`);
   }
   return pick("coarse", `Heavy CAD input (${countsNote}); using coarse precision (0.25 mm).`);
